@@ -1,0 +1,103 @@
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
+import { describe, expect, it } from "vitest";
+
+import type { ProviderSetting, ProviderSettingList } from "../../api/client";
+import { TestApp } from "../../test/TestApp";
+import { server } from "../../test/server";
+
+function provider(overrides: Partial<ProviderSetting>): ProviderSetting {
+  return {
+    provider_key: "deepseek",
+    label: "DeepSeek",
+    role: "Production text reasoning",
+    kinds: ["text"],
+    base_url: "https://api.deepseek.com/v1",
+    model: "deepseek-v4-pro",
+    candidate_models: ["deepseek-v4-pro"],
+    configured: false,
+    masked_key: null,
+    source: null,
+    enabled: false,
+    revision: null,
+    updated_at: null,
+    ...overrides,
+  };
+}
+
+function fixture(): ProviderSettingList {
+  return {
+    providers: [
+      provider({
+        configured: true,
+        masked_key: "****abcd",
+        source: "environment",
+        enabled: true,
+      }),
+      provider({
+        provider_key: "openai",
+        label: "OpenAI compatible",
+        role: "Fallback text and image",
+        kinds: ["text", "image"],
+        base_url: "https://api.openai.com/v1",
+        model: "gpt-4o",
+        candidate_models: ["gpt-4o", "gpt-4.1"],
+      }),
+    ],
+    encryption_configured: true,
+    write_protected: false,
+  };
+}
+
+describe("provider settings", () => {
+  it("reads the provider list without any login token", async () => {
+    let sawAuthorization: string | null = "unset";
+    server.use(
+      http.get("/api/v1/settings/providers", ({ request }) => {
+        sawAuthorization = request.headers.get("authorization");
+        return HttpResponse.json(fixture());
+      }),
+    );
+
+    render(<TestApp initialEntries={["/settings/providers"]} />);
+
+    expect(await screen.findByText("DeepSeek")).toBeVisible();
+    expect(screen.getByText("****abcd")).toBeVisible();
+    expect(sawAuthorization).toBeNull();
+  });
+
+  it("saves a new key without rendering it back", async () => {
+    let saved: Record<string, unknown> | null = null;
+    server.use(
+      http.get("/api/v1/settings/providers", () => HttpResponse.json(fixture())),
+      http.put("/api/v1/settings/providers/openai", async ({ request }) => {
+        saved = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(
+          provider({
+            provider_key: "openai",
+            label: "OpenAI compatible",
+            kinds: ["text", "image"],
+            configured: true,
+            masked_key: "****1234",
+            source: "database",
+            enabled: true,
+            revision: 1,
+          }),
+        );
+      }),
+    );
+
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/settings/providers"]} />);
+    await screen.findByText("DeepSeek");
+
+    const keyInputs = screen.getAllByLabelText("API Key");
+    await user.type(keyInputs[1], "sk-secret-1234");
+    await user.click(screen.getAllByRole("button", { name: "保存" })[1]);
+
+    await waitFor(() => expect(saved).not.toBeNull());
+    expect(saved).toMatchObject({ api_key: "sk-secret-1234", enabled: false });
+    expect(screen.queryByDisplayValue("sk-secret-1234")).toBeNull();
+  });
+});

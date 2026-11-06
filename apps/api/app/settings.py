@@ -15,9 +15,17 @@ class Settings(BaseSettings):
     )
     redis_url: str = "redis://localhost:56379/0"
     script_provider: Literal["deterministic", "openai_compatible"] = "deterministic"
+    script_provider_key: str = "openai"
     provider_base_url: str = "https://api.openai.com/v1"
     provider_model: str = "gpt-5-mini"
     provider_api_key: SecretStr | None = None
+    credential_encryption_key: SecretStr | None = None
+    settings_write_token: SecretStr | None = None
+    provider_test_timeout_seconds: float = Field(default=10, ge=1, le=60)
+    video_output_dir: str = "outputs/video-generations"
+    video_project_output_dir: str = "outputs/video-projects"
+    video_poll_interval_seconds: float = Field(default=10, ge=1, le=120)
+    video_max_polls: int = Field(default=60, ge=1, le=240)
     outbox_max_delivery_attempts: int = Field(default=10, ge=1, le=1_000)
     outbox_max_delivery_age_seconds: int = Field(default=3_600, ge=60, le=604_800)
     outbox_retry_base_seconds: int = Field(default=5, ge=1, le=3_600)

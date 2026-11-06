@@ -7,7 +7,10 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db.session import get_db_session
-from app.settings import provider_api_key_is_configured, settings
+from app.application.provider_credential_factory import build_provider_credential_service
+from app.domain.providers.errors import CredentialEncryptionUnavailable
+from app.domain.providers.model_routes import model_route
+from app.settings import settings
 
 router = APIRouter(tags=["health"])
 
@@ -35,18 +38,23 @@ async def readiness(
                 "code": "DEPENDENCY_UNAVAILABLE",
             },
         )
-    if settings.script_provider == "openai_compatible" and not provider_api_key_is_configured(
-        settings.provider_api_key
-    ):
-        return JSONResponse(
-            status_code=503,
-            media_type="application/problem+json",
-            content={
-                "type": "about:blank",
-                "title": "Service Misconfigured",
-                "status": 503,
-                "detail": "The configured script provider is missing its API key.",
-                "code": "PROVIDER_MISCONFIGURED",
-            },
-        )
+    if settings.script_provider == "openai_compatible":
+        try:
+            resolved = await build_provider_credential_service(session).resolve_route(
+                model_route("script.generate")
+            )
+        except CredentialEncryptionUnavailable:
+            resolved = []
+        if not resolved:
+            return JSONResponse(
+                status_code=503,
+                media_type="application/problem+json",
+                content={
+                    "type": "about:blank",
+                    "title": "Service Misconfigured",
+                    "status": 503,
+                    "detail": "No script provider route has a configured API key.",
+                    "code": "PROVIDER_MISCONFIGURED",
+                },
+            )
     return {"status": "ok"}

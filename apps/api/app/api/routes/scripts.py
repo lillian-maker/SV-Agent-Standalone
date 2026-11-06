@@ -56,6 +56,7 @@ from app.application.generations import (
     PromotionSelectionInvalidError,
 )
 from app.application.outbox import publish_job_outbox
+from app.application.provider_credential_factory import build_provider_credential_service
 from app.application.script_revisions import (
     FactBinding,
     FactRebindCommand,
@@ -78,6 +79,8 @@ from app.application.storyboards import (
     StoryboardPreflightService,
 )
 from app.application.version_diff import diff_versions
+from app.domain.providers.errors import CredentialEncryptionUnavailable
+from app.domain.providers.model_routes import model_route
 from app.domain.scripts.models import ScriptDraft, ValidationReport
 from app.domain.scripts.patterns import (
     CREATIVE_PATTERNS,
@@ -85,7 +88,7 @@ from app.domain.scripts.patterns import (
     compile_pattern,
 )
 from app.domain.scripts.storyboard import StoryboardPreflight, StoryboardPreview
-from app.settings import provider_api_key_is_configured, settings
+from app.settings import settings
 from app.worker.tasks import dispatch_job
 
 router = APIRouter(tags=["scripts"])
@@ -214,15 +217,22 @@ async def create_script_generation(
         Header(alias="Idempotency-Key", min_length=1, max_length=255),
     ],
 ) -> JobOutput:
-    if settings.script_provider == "openai_compatible" and not provider_api_key_is_configured(
-        settings.provider_api_key
-    ):
-        raise ApiProblem(
-            status=503,
-            code="PROVIDER_MISCONFIGURED",
-            title="Script provider misconfigured",
-            detail="The configured script provider is missing its API key.",
-        )
+    model = "deterministic-v1"
+    if settings.script_provider == "openai_compatible":
+        try:
+            resolved = await build_provider_credential_service(session).resolve_route(
+                model_route("script.generate")
+            )
+        except CredentialEncryptionUnavailable:
+            resolved = []
+        if not resolved:
+            raise ApiProblem(
+                status=503,
+                code="PROVIDER_MISCONFIGURED",
+                title="Script provider misconfigured",
+                detail="No script provider route has a configured API key.",
+            )
+        model = resolved[0][0].model
     try:
         async with session.begin():
             queued = await GenerationService(session).queue(
@@ -238,11 +248,7 @@ async def create_script_generation(
                     promotion_fact_id=payload.promotion_fact_id,
                 ),
                 provider=settings.script_provider,
-                model=(
-                    settings.provider_model
-                    if settings.script_provider == "openai_compatible"
-                    else "deterministic-v1"
-                ),
+                model=model,
             )
     except GenerationProductNotFoundError as exc:
         raise ApiProblem(

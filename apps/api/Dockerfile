@@ -12,6 +12,9 @@ RUN uv sync --project apps/api --frozen --no-dev --no-install-project
 COPY apps/api apps/api
 COPY migrations migrations
 RUN uv sync --project apps/api --frozen --no-dev
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ffmpeg \
+    && rm -rf /var/lib/apt/lists/*
 RUN groupadd --system app && useradd --system --gid app --home-dir /nonexistent app \
     && chown -R app:app /workspace
 ENV PATH="/workspace/apps/api/.venv/bin:${PATH}"

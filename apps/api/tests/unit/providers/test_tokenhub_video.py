@@ -1,0 +1,362 @@
+import json
+from typing import Any
+
+import httpx
+import pytest
+
+from app.adapters.providers.tokenhub_video import TokenHubVideoProvider
+from app.domain.video.contracts import VideoTaskState
+from app.ports.video_provider import (
+    VideoBudgetExceeded,
+    VideoGenerationRequest,
+    VideoInputUnsupported,
+    VideoProviderRateLimited,
+    VideoProviderUnavailable,
+)
+
+BASE_URL = "https://tokenhub.example/v1"
+
+
+def _request(model: str, **overrides: Any) -> VideoGenerationRequest:
+    values: dict[str, Any] = {
+        "model": model,
+        "prompt": "A baby bottle on a clean kitchen counter, soft morning light.",
+        "duration_seconds": 5,
+        "resolution": "720p",
+        "aspect_ratio": "9:16",
+        "idempotency_key": "video-smoke-001",
+    }
+    values.update(overrides)
+    return VideoGenerationRequest(**values)
+
+
+def _provider(handler: Any) -> TokenHubVideoProvider:
+    return TokenHubVideoProvider(
+        client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        base_url=BASE_URL,
+        api_key="test-secret",
+    )
+
+
+async def test_kling_submit_and_status() -> None:
+    calls: list[tuple[str, dict[str, Any]]] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content) if request.content else {}
+        calls.append((request.url.path, body))
+        if request.url.path == "/v1/wand/kling/text-to-video":
+            return httpx.Response(
+                200,
+                json={"code": 0, "message": "SUCCEED", "data": {"id": "kling-1"}},
+            )
+        return httpx.Response(
+            200,
+            json={
+                "code": 0,
+                "data": [
+                    {
+                        "status": "succeeded",
+                        "outputs": [
+                            {
+                                "type": "video",
+                                "duration": "3.041",
+                                "url": "https://cdn.test/kling.mp4",
+                            }
+                        ],
+                    }
+                ],
+                "tokenhub_usage": {"total_tokens": 180000},
+            },
+        )
+
+    provider = _provider(handler)
+    request = _request("kling-video-v3", resolution="1080p", audio=True, multi_shot=True)
+    submission = await provider.submit(request)
+    status = await provider.get_status(submission)
+
+    assert submission.task_id == "kling-1"
+    assert submission.state is VideoTaskState.QUEUED
+    assert calls[0][1]["settings"]["audio"] == "native"
+    assert calls[0][1]["settings"]["multi_shot"] is True
+    assert calls[0][1]["options"]["external_task_id"] == "video-smoke-001"
+    assert status.state is VideoTaskState.SUCCEEDED
+    assert status.output_url == "https://cdn.test/kling.mp4"
+    assert calls[1][0] == "/v1/wand/kling/tasks/kling-1"
+
+
+async def test_minimax_submit_and_status() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/wand/minimax-video-v2/generation":
+            return httpx.Response(200, json={"task_id": "mm-1"})
+        return httpx.Response(
+            200,
+            json={
+                "task": {
+                    "status": "succeeded",
+                    "content": {"url": "https://cdn.test/minimax.mp4"},
+                },
+                "tokenhub_usage": {"total_tokens": 42},
+            },
+        )
+
+    provider = _provider(handler)
+    submission = await provider.submit(
+        _request("minimax-video-h3", duration_seconds=6, resolution="2K")
+    )
+    status = await provider.get_status(submission)
+
+    assert submission.task_id == "mm-1"
+    assert status.state is VideoTaskState.SUCCEEDED
+    assert status.output_url == "https://cdn.test/minimax.mp4"
+    assert status.usage == {"total_tokens": 42}
+
+
+async def test_pixverse_submit_and_status() -> None:
+    captured: dict[str, Any] = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/wand/pixverse/text-to-video":
+            captured.update(json.loads(request.content))
+            return httpx.Response(200, json={"ErrCode": 0, "Resp": {"video_id": "pv-1"}})
+        return httpx.Response(
+            200,
+            json={
+                "ErrCode": 0,
+                "Resp": {
+                    "status": 1,
+                    "url": "https://cdn.test/pixverse.mp4",
+                    "outputWidth": 360,
+                    "outputHeight": 640,
+                    "duration": 1,
+                },
+            },
+        )
+
+    provider = _provider(handler)
+    submission = await provider.submit(
+        _request(
+            "pixverse-video-c1",
+            duration_seconds=1,
+            resolution="360p",
+            audio=True,
+        )
+    )
+    status = await provider.get_status(submission)
+
+    assert submission.task_id == "pv-1"
+    assert captured["quality"] == "360p"
+    assert captured["generate_audio_switch"] is True
+    assert status.state is VideoTaskState.SUCCEEDED
+    assert status.output_url == "https://cdn.test/pixverse.mp4"
+
+
+async def test_pixverse_moderation_failure_is_failed() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/text-to-video"):
+            return httpx.Response(200, json={"ErrCode": 0, "Resp": {"video_id": "pv-2"}})
+        return httpx.Response(
+            200,
+            json={
+                "ErrCode": 0,
+                "Resp": {"status": 7},
+                "ErrMsg": "content rejected",
+            },
+        )
+
+    provider = _provider(handler)
+    submission = await provider.submit(
+        _request("pixverse-video-c1", duration_seconds=1, resolution="360p")
+    )
+    status = await provider.get_status(submission)
+
+    assert status.state is VideoTaskState.FAILED
+    assert status.error_code == "VIDEO_CONTENT_REJECTED"
+
+
+@pytest.mark.parametrize(
+    ("status_code", "expected"),
+    [
+        (402, VideoBudgetExceeded),
+        (429, VideoProviderRateLimited),
+        (400, VideoInputUnsupported),
+        (500, VideoProviderUnavailable),
+    ],
+)
+async def test_submit_maps_provider_http_errors(
+    status_code: int, expected: type[Exception]
+) -> None:
+    provider = _provider(
+        lambda _request: httpx.Response(status_code, json={"error": {"message": "nope"}})
+    )
+
+    with pytest.raises(expected):
+        await provider.submit(_request("pixverse-video-c1", duration_seconds=1, resolution="360p"))
+
+
+async def test_unsupported_resolution_is_rejected_before_a_paid_call() -> None:
+    provider = _provider(lambda _request: httpx.Response(200, json={}))
+
+    with pytest.raises(VideoInputUnsupported):
+        await provider.submit(_request("minimax-video-h3", duration_seconds=6, resolution="720p"))
+
+
+async def test_kling_v4_rejects_native_audio() -> None:
+    provider = _provider(lambda _request: httpx.Response(200, json={}))
+
+    with pytest.raises(VideoInputUnsupported):
+        await provider.submit(_request("kling-video-v4", audio=True))
+
+
+async def test_kling_image_to_video_payload() -> None:
+    captured: dict[str, Any] = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        captured["path"] = request.url.path
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"code": 0, "data": {"id": "kling-image-1"}})
+
+    provider = _provider(handler)
+    await provider.submit(
+        _request(
+            "kling-video-v3",
+            first_frame_url="https://cdn.test/start.jpg",
+            last_frame_url="https://cdn.test/end.jpg",
+        )
+    )
+
+    body = captured["body"]
+    assert captured["path"] == "/v1/wand/kling/image-to-video"
+    assert [item["type"] for item in body["contents"]] == [
+        "prompt",
+        "first_frame",
+        "last_frame",
+    ]
+    assert "aspect_ratio" not in body["settings"]
+
+
+async def test_kling_v4_uses_omni_for_reference_media() -> None:
+    captured: dict[str, Any] = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        captured["path"] = request.url.path
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"code": 0, "data": {"id": "kling-omni-1"}})
+
+    provider = _provider(handler)
+    await provider.submit(
+        _request(
+            "kling-video-v4",
+            first_frame_url="https://cdn.test/start.jpg",
+            reference_image_urls=["https://cdn.test/product.jpg"],
+            reference_video_url="https://cdn.test/motion.mp4",
+        )
+    )
+
+    body = captured["body"]
+    assert captured["path"] == "/v1/wand/kling/omni-video"
+    assert [item["type"] for item in body["contents"]] == [
+        "prompt",
+        "first_frame",
+        "refer_image",
+        "feature_video",
+    ]
+
+
+async def test_kling_motion_control_payload() -> None:
+    captured: dict[str, Any] = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        captured["path"] = request.url.path
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"code": 0, "data": {"id": "kling-motion-1"}})
+
+    provider = _provider(handler)
+    await provider.submit(
+        _request(
+            "kling-video-motion-control-v3.0",
+            first_frame_url="https://cdn.test/character.jpg",
+            motion_video_url="https://cdn.test/motion.mp4",
+            character_orientation="image",
+        )
+    )
+
+    body = captured["body"]
+    assert captured["path"] == "/v1/wand/kling/motion-control"
+    assert [item["type"] for item in body["contents"]] == [
+        "prompt",
+        "image",
+        "video",
+    ]
+    assert body["settings"] == {
+        "character_orientation": "image",
+        "audio": "off",
+        "resolution": "720p",
+    }
+
+
+async def test_minimax_image_to_video_payload() -> None:
+    captured: dict[str, Any] = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"task_id": "mm-image-1"})
+
+    provider = _provider(handler)
+    await provider.submit(
+        _request(
+            "minimax-video-h3",
+            duration_seconds=6,
+            resolution="768P",
+            first_frame_url="https://cdn.test/start.jpg",
+            last_frame_url="https://cdn.test/end.jpg",
+        )
+    )
+
+    body = captured["body"]
+    assert [item["type"] for item in body["content"]] == [
+        "text",
+        "image_url",
+        "image_url",
+    ]
+    assert [item.get("role") for item in body["content"]] == [
+        None,
+        "first_frame",
+        "last_frame",
+    ]
+    assert "ratio" not in body
+
+
+async def test_pixverse_image_to_video_payload() -> None:
+    captured: dict[str, Any] = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        captured["path"] = request.url.path
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(200, json={"ErrCode": 0, "Resp": {"video_id": "pv-image-1"}})
+
+    provider = _provider(handler)
+    await provider.submit(
+        _request(
+            "pixverse-video-c1",
+            duration_seconds=1,
+            resolution="360p",
+            first_frame_url="https://cdn.test/start.jpg",
+        )
+    )
+
+    body = captured["body"]
+    assert captured["path"] == "/v1/wand/pixverse/image-to-video"
+    assert body["img_id"] == "https://cdn.test/start.jpg"
+    assert "aspect_ratio" not in body
+
+
+async def test_motion_control_requires_a_motion_video() -> None:
+    provider = _provider(lambda _request: httpx.Response(200, json={}))
+
+    with pytest.raises(VideoInputUnsupported):
+        await provider.submit(
+            _request(
+                "kling-video-motion-control-v3.0",
+                first_frame_url="https://cdn.test/character.jpg",
+            )
+        )

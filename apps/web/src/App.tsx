@@ -12,9 +12,12 @@ import { MissionControlPage } from "./routes/MissionControlPage";
 import { ProductDetailPage } from "./routes/ProductDetailPage";
 import { ProductsPage } from "./routes/ProductsPage";
 import { ScriptPage } from "./routes/ScriptPage";
+import { SettingsPage } from "./routes/SettingsPage";
 import { StoryboardPreflightPage } from "./routes/StoryboardPreflightPage";
 import { StoryboardReviewPage } from "./routes/StoryboardReviewPage";
 import { TaskInboxPage } from "./routes/TaskInboxPage";
+import { VideoProjectPage } from "./routes/VideoProjectPage";
+import { VideoProjectsPage } from "./routes/VideoProjectsPage";
 
 const DecisionWorkbenchPrototypePage = import.meta.env.DEV
   ? lazy(() => import("./routes/DecisionWorkbenchPrototypePage").then((module) => ({ default: module.DecisionWorkbenchPrototypePage })))
@@ -30,7 +33,9 @@ export function AppRoutes() {
         </NavLink>
         <nav aria-label="主导航">
           <NavLink to="/sv-agent/tasks">SV-Agent</NavLink>
+          <NavLink to="/video-projects">视频项目</NavLink>
           <NavLink to="/products">商品事实</NavLink>
+          <NavLink to="/settings/providers">设置</NavLink>
           <span className="nav-muted">脚本版本</span>
         </nav>
       </header>
@@ -39,6 +44,8 @@ export function AppRoutes() {
           <Route path="/" element={<Navigate to="/products" replace />} />
           <Route path="/products" element={<ProductsPage />} />
           <Route path="/sv-agent/tasks" element={<TaskInboxPage />} />
+          <Route path="/video-projects" element={<VideoProjectsPage />} />
+          <Route path="/video-projects/:projectId" element={<VideoProjectPage />} />
           <Route path="/sv-agent/tasks/new" element={<NewTaskPage />} />
           <Route path="/sv-agent/tasks/:taskId/approval-replay" element={<ApprovalReplayPage />} />
           <Route path="/sv-agent/tasks/:taskId/evidence" element={<EvidenceArtifactsPage />} />
@@ -51,6 +58,8 @@ export function AppRoutes() {
           <Route path="/storyboards/:id" element={<StoryboardReviewPage />} />
           <Route path="/scripts/:id" element={<ScriptPage />} />
           <Route path="/scripts/:id/compare" element={<CompareVersionsPage />} />
+          <Route path="/settings" element={<Navigate to="/settings/providers" replace />} />
+          <Route path="/settings/providers" element={<SettingsPage />} />
           {DecisionWorkbenchPrototypePage && <Route path="/prototype/momcozy-decision-workbench" element={<Suspense fallback={<div className="state-card">正在打开原型…</div>}><DecisionWorkbenchPrototypePage /></Suspense>} />}
         </Routes>
       </main>

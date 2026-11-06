@@ -2,7 +2,6 @@ from collections.abc import AsyncIterator
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from pydantic import SecretStr
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -48,7 +47,14 @@ async def test_readiness_reports_missing_provider_key(
     db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(health.settings, "script_provider", "openai_compatible")
-    monkeypatch.setattr(health.settings, "provider_api_key", None)
+
+    class NoRouteCredentials:
+        async def resolve_route(self, _route: object) -> list[object]:
+            return []
+
+    monkeypatch.setattr(
+        health, "build_provider_credential_service", lambda _session: NoRouteCredentials()
+    )
     app = create_app()
 
     async def override_session() -> AsyncIterator[AsyncSession]:
@@ -66,7 +72,14 @@ async def test_readiness_reports_blank_provider_key(
     db_session: AsyncSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(health.settings, "script_provider", "openai_compatible")
-    monkeypatch.setattr(health.settings, "provider_api_key", SecretStr("   "))
+
+    class NoRouteCredentials:
+        async def resolve_route(self, _route: object) -> list[object]:
+            return []
+
+    monkeypatch.setattr(
+        health, "build_provider_credential_service", lambda _session: NoRouteCredentials()
+    )
     app = create_app()
 
     async def override_session() -> AsyncIterator[AsyncSession]:

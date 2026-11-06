@@ -1,7 +1,13 @@
 from logging.config import fileConfig
 
 from alembic import context
-from app.adapters.db import models, sv_agent_models  # noqa: F401
+from app.adapters.db import (  # noqa: F401
+    models,
+    provider_credential_models,
+    sv_agent_models,
+    video_generation_models,
+    video_project_models,
+)
 from app.adapters.db.base import Base
 from app.settings import settings
 from sqlalchemy import pool

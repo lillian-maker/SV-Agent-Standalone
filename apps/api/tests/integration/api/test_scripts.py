@@ -5,7 +5,6 @@ from uuid import UUID, uuid4
 
 import pytest
 from httpx import AsyncClient
-from pydantic import SecretStr
 from sqlalchemy import event, update
 from sqlalchemy.exc import DBAPIError, IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -63,7 +62,9 @@ async def create_ready_product(client: AsyncClient, *, lock_fact: bool = True) -
     return product_id
 
 
-async def create_ready_product_with_facts(client: AsyncClient, claims: list[str]) -> tuple[str, list[str]]:
+async def create_ready_product_with_facts(
+    client: AsyncClient, claims: list[str]
+) -> tuple[str, list[str]]:
     created = await client.post(
         "/api/v1/products",
         json={
@@ -340,7 +341,16 @@ async def test_generation_rejects_missing_provider_key(
 ) -> None:
     product_id = await create_ready_product(client)
     monkeypatch.setattr(script_routes.settings, "script_provider", "openai_compatible")
-    monkeypatch.setattr(script_routes.settings, "provider_api_key", None)
+
+    class NoRouteCredentials:
+        async def resolve_route(self, _route: object) -> list[object]:
+            return []
+
+    monkeypatch.setattr(
+        script_routes,
+        "build_provider_credential_service",
+        lambda _session: NoRouteCredentials(),
+    )
 
     response = await client.post(
         f"/api/v1/products/{product_id}/script-generations",
@@ -357,7 +367,16 @@ async def test_generation_rejects_blank_provider_key(
 ) -> None:
     product_id = await create_ready_product(client)
     monkeypatch.setattr(script_routes.settings, "script_provider", "openai_compatible")
-    monkeypatch.setattr(script_routes.settings, "provider_api_key", SecretStr(""))
+
+    class NoRouteCredentials:
+        async def resolve_route(self, _route: object) -> list[object]:
+            return []
+
+    monkeypatch.setattr(
+        script_routes,
+        "build_provider_credential_service",
+        lambda _session: NoRouteCredentials(),
+    )
 
     response = await client.post(
         f"/api/v1/products/{product_id}/script-generations",
@@ -424,9 +443,10 @@ async def test_completed_script_can_be_viewed_compared_and_exported(
     assert script_response.json()["versions"][0]["validation_report"]["acceptable"] is True
     assert json_export.status_code == 200
     assert json_export.json()["metadata"]["script_id"] == generation_id
-    assert json_export.json()["metadata"]["selected_fact_ids"] == script_response.json()[
-        "generation"
-    ]["selected_fact_ids"]
+    assert (
+        json_export.json()["metadata"]["selected_fact_ids"]
+        == script_response.json()["generation"]["selected_fact_ids"]
+    )
     assert json_export.json()["metadata"]["excluded_fact_ids"] == []
     markdown = markdown_export.text
     headings = [
@@ -480,8 +500,7 @@ async def test_storyboard_preflight_revalidates_and_exposes_frozen_fact_contract
     assert [item["id"] for item in body["selected_facts"]] == [fact_ids[1], fact_ids[0]]
     assert [item["id"] for item in body["excluded_facts"]] == [fact_ids[2]]
     assert all(
-        set(shot["supported_fact_ids"]).issubset(set(fact_ids[:2]))
-        for shot in body["shots"]
+        set(shot["supported_fact_ids"]).issubset(set(fact_ids[:2])) for shot in body["shots"]
     )
 
 
@@ -492,9 +511,9 @@ async def test_storyboard_preflight_is_blocked_for_an_unacceptable_version(
     product_id = await create_ready_product(client)
     job = await _queue_generation(client, product_id, key="storyboard-preflight-blocked-001")
     generation_id = str(job["result_id"])
-    version_id = await GenerationWorker(
-        _worker_factory(db_session), BlockingProvider()
-    ).run(UUID(str(job["id"])))
+    version_id = await GenerationWorker(_worker_factory(db_session), BlockingProvider()).run(
+        UUID(str(job["id"]))
+    )
     assert version_id is not None
 
     response = await client.get(
@@ -526,7 +545,11 @@ async def test_storyboard_preflight_is_blocked_for_an_unacceptable_version(
     )
     assert comparison.status_code == 200
     assert comparison.json()["changed"] == [
-        {"path": "titles[0]", "left": "Fact-led product script · General routine", "right": "A changed title"}
+        {
+            "path": "titles[0]",
+            "left": "Fact-led product script · General routine",
+            "right": "A changed title",
+        }
     ]
 
 
@@ -682,9 +705,7 @@ async def test_creative_comparison_keeps_script_fact_mismatch_out_of_truth_gate(
 
     assert projection.readiness.state == "blocked"
     assert projection.product_truth_gate.status == "pass"
-    assert "FACT_RENDER_MISMATCH" in {
-        item.code for item in projection.readiness.blockers
-    }
+    assert "FACT_RENDER_MISMATCH" in {item.code for item in projection.readiness.blockers}
     assert [(item.path, item.kind) for item in projection.differences] == [
         ("shots[0].voiceover", "fact_binding_change")
     ]
@@ -706,8 +727,11 @@ async def test_creative_comparison_blocks_a_frozen_audience_change(
     changed_draft = deepcopy(control.draft)
     changed_draft["audience"] = "new_parents"
     variant = ScriptVersionRecord(
-        id=uuid4(), generation_id=generation_id, parent_version_id=control_id,
-        draft=changed_draft, validation_report=control.validation_report,
+        id=uuid4(),
+        generation_id=generation_id,
+        parent_version_id=control_id,
+        draft=changed_draft,
+        validation_report=control.validation_report,
     )
     db_session.add(variant)
     await db_session.flush()
@@ -841,9 +865,7 @@ async def test_creative_comparison_rechecks_current_fact_eligibility(
 
     assert projection.readiness.state == "blocked"
     assert projection.product_truth_gate.status == "blocked"
-    assert "FACTS_NOT_READY" in {
-        item.code for item in projection.readiness.blockers
-    }
+    assert "FACTS_NOT_READY" in {item.code for item in projection.readiness.blockers}
     assert projection.product_truth_gate.selected_facts[0].availability == "present"
     assert projection.product_truth_gate.selected_facts[0].status == "rejected"
 
@@ -886,9 +908,7 @@ async def test_creative_comparison_fails_closed_for_corrupt_stored_validation(
     db_session: AsyncSession,
 ) -> None:
     product_id = await create_ready_product(client)
-    job = await _queue_generation(
-        client, product_id, key="creative-lab-validation-integrity-001"
-    )
+    job = await _queue_generation(client, product_id, key="creative-lab-validation-integrity-001")
     generation_id = UUID(str(job["result_id"]))
     control_id = await GenerationWorker(
         _worker_factory(db_session), DeterministicScriptProvider()
@@ -932,8 +952,11 @@ async def test_creative_comparison_rejects_unknown_draft_fields_without_leaking_
     corrupt_draft = deepcopy(control.draft)
     corrupt_draft["private_path"] = "/private/tmp/do-not-return"
     corrupt = ScriptVersionRecord(
-        id=uuid4(), generation_id=generation_id, parent_version_id=control_id,
-        draft=corrupt_draft, validation_report=control.validation_report,
+        id=uuid4(),
+        generation_id=generation_id,
+        parent_version_id=control_id,
+        draft=corrupt_draft,
+        validation_report=control.validation_report,
     )
     db_session.add(corrupt)
     await db_session.flush()
@@ -966,9 +989,7 @@ async def test_creative_comparison_rejects_sensitive_values_in_typed_fields(
     sensitive_value: str,
 ) -> None:
     product_id = await create_ready_product(client)
-    job = await _queue_generation(
-        client, product_id, key=f"creative-lab-sensitive-{case}"
-    )
+    job = await _queue_generation(client, product_id, key=f"creative-lab-sensitive-{case}")
     generation_id = UUID(str(job["result_id"]))
     control_id = await GenerationWorker(
         _worker_factory(db_session), DeterministicScriptProvider()
@@ -979,8 +1000,11 @@ async def test_creative_comparison_rejects_sensitive_values_in_typed_fields(
     corrupt_draft = deepcopy(control.draft)
     corrupt_draft["titles"] = [sensitive_value]
     corrupt = ScriptVersionRecord(
-        id=uuid4(), generation_id=generation_id, parent_version_id=control_id,
-        draft=corrupt_draft, validation_report=control.validation_report,
+        id=uuid4(),
+        generation_id=generation_id,
+        parent_version_id=control_id,
+        draft=corrupt_draft,
+        validation_report=control.validation_report,
     )
     db_session.add(corrupt)
     await db_session.flush()
@@ -1291,9 +1315,7 @@ async def test_only_celery_redelivery_can_resume_a_running_generation(
     duplicate_provider = CountingProvider()
     duplicate = await GenerationWorker(factory, duplicate_provider).run(job_id)
     redelivery_provider = CountingProvider()
-    recovered = await GenerationWorker(factory, redelivery_provider).run(
-        job_id, allow_retry=True
-    )
+    recovered = await GenerationWorker(factory, redelivery_provider).run(job_id, allow_retry=True)
 
     assert duplicate is None
     assert duplicate_provider.calls == 0
@@ -1368,9 +1390,9 @@ async def test_transient_database_failure_keeps_job_retryable(
     with pytest.raises(SQLAlchemyError):
         await GenerationWorker(factory, TransientDatabaseProvider()).run(job_id)
     interrupted = await client.get(f"/api/v1/jobs/{job_id}")
-    recovered = await GenerationWorker(
-        factory, DeterministicScriptProvider()
-    ).run(job_id, allow_retry=True)
+    recovered = await GenerationWorker(factory, DeterministicScriptProvider()).run(
+        job_id, allow_retry=True
+    )
     completed = await client.get(f"/api/v1/jobs/{job_id}")
 
     assert interrupted.json()["state"] == "generating"
@@ -1397,8 +1419,7 @@ async def test_worker_enforces_persisted_generation_contract(
     assert stored["draft"]["snapshot_id"] == script.json()["generation"]["snapshot_id"]
     assert stored["validation_report"]["acceptable"] is False
     assert any(
-        item["rule_id"] == "TIMELINE_END"
-        for item in stored["validation_report"]["findings"]
+        item["rule_id"] == "TIMELINE_END" for item in stored["validation_report"]["findings"]
     )
 
 
@@ -1508,9 +1529,9 @@ async def test_fact_bound_rebind_rejects_blocked_parent_and_excluded_fact(
     assert queued.status_code == 202
     job = queued.json()
 
-    version_id = await GenerationWorker(
-        _worker_factory(db_session), ExcludedFactProvider()
-    ).run(UUID(str(job["id"])))
+    version_id = await GenerationWorker(_worker_factory(db_session), ExcludedFactProvider()).run(
+        UUID(str(job["id"]))
+    )
     assert version_id is not None
     blocked = await client.get(f"/api/v1/scripts/{job['result_id']}")
     assert blocked.json()["versions"][0]["validation_report"]["acceptable"] is False
@@ -1552,10 +1573,7 @@ async def test_fact_bound_rebind_rejects_blocked_parent_and_excluded_fact(
         f"/api/v1/scripts/{clean_job.json()['result_id']}/versions/{clean_version}/derive",
         headers={"Idempotency-Key": "excluded-fact-rebind-001"},
         json={
-            "fact_bindings": [
-                {"shot_index": index, "fact_id": fact_ids[1]}
-                for index in range(4)
-            ]
+            "fact_bindings": [{"shot_index": index, "fact_id": fact_ids[1]} for index in range(4)]
         },
     )
 
@@ -1616,9 +1634,7 @@ async def test_worker_rechecks_fact_status_before_calling_provider(
     assert rejected.status_code == 200
     provider = CountingProvider()
 
-    result = await GenerationWorker(_worker_factory(db_session), provider).run(
-        UUID(str(job["id"]))
-    )
+    result = await GenerationWorker(_worker_factory(db_session), provider).run(UUID(str(job["id"])))
     stored_job = await client.get(f"/api/v1/jobs/{job['id']}")
 
     assert result is None
@@ -1647,9 +1663,7 @@ async def test_worker_rechecks_promotion_before_calling_provider(
     assert rejected.status_code == 200
     provider = CountingProvider()
 
-    result = await GenerationWorker(_worker_factory(db_session), provider).run(
-        UUID(str(job["id"]))
-    )
+    result = await GenerationWorker(_worker_factory(db_session), provider).run(UUID(str(job["id"])))
     stored_job = await client.get(f"/api/v1/jobs/{job['id']}")
     script = await client.get(f"/api/v1/scripts/{job['result_id']}")
 
@@ -1754,10 +1768,7 @@ async def test_fact_bound_rebind_appends_an_idempotent_acceptable_child(
     assert incomplete.json()["code"] == "SCRIPT_EDIT_INVALID"
 
     payload = {
-        "fact_bindings": [
-            {"shot_index": index, "fact_id": fact_ids[1]}
-            for index in range(4)
-        ]
+        "fact_bindings": [{"shot_index": index, "fact_id": fact_ids[1]} for index in range(4)]
     }
     headers = {"Idempotency-Key": "fact-rebind-001"}
     derived = await client.post(
@@ -1792,10 +1803,7 @@ async def test_fact_bound_rebind_appends_an_idempotent_acceptable_child(
         f"/api/v1/scripts/{job['result_id']}/versions/{first_version_id}/derive",
         headers=headers,
         json={
-            "fact_bindings": [
-                {"shot_index": index, "fact_id": fact_ids[0]}
-                for index in range(4)
-            ]
+            "fact_bindings": [{"shot_index": index, "fact_id": fact_ids[0]} for index in range(4)]
         },
     )
     assert conflict.status_code == 409

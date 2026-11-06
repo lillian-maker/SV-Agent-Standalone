@@ -22,6 +22,8 @@ The repository keeps executable code in `apps/`, migrations in `migrations/`, ag
 - Structure, timeline, strict fact binding, server-owned creative-copy and prohibited-claim validation
 - Database-enforced append-only snapshots/versions, field-level comparison and JSON/Markdown export
 - Immutable storyboard review, deterministic zero-cost animatic preview and local approval events
+- TokenHub-backed asynchronous video generation with five selected models, a PostgreSQL head plus append-only event ledger, SHA-256 media intake and ffprobe receipts; publishing remains disabled
+- S1-S6 video project orchestration with real text, video and ffmpeg assembly execution, gate decisions and a React scene/project workspace; image and TTS steps fail closed until their services are enabled
 - Deterministic local Momcozy Aggregate Index over validated Asset Bundles, with explicit missing-evidence coverage
 - Read-only Momcozy Private Gate with public synthetic CI and physically isolated local-library validation
 - SV-Agent domain kernel plus local Task CAS, immutable journal schema, factual replay, a closed read-tool registry and pure typed plan evaluation; durable execution and public writes remain disabled
@@ -57,18 +59,31 @@ npm --prefix apps/web run dev
 uv run --project apps/api celery -A app.worker.celery_app:celery_app worker --loglevel=INFO
 ```
 
-## Optional real provider
+## Provider keys from the UI
 
-Set these environment values without committing `.env`:
+Open <http://localhost:5173/settings/providers>. The page lists the shared provider matrix
+(Tencent TokenHub, Tencent VOD relay, DeepSeek, OpenAI, Anthropic, poyo.ai, Seedance,
+SiliconFlow and ElevenLabs). A saved key is
+encrypted with `REM_CREDENTIAL_ENCRYPTION_KEY` and stored in PostgreSQL. The API only returns
+`configured`, the last four characters and the source; it never returns the plaintext key.
 
-```dotenv
-REM_SCRIPT_PROVIDER=openai_compatible
-REM_PROVIDER_BASE_URL=https://api.openai.com/v1
-REM_PROVIDER_MODEL=gpt-5-mini
-REM_PROVIDER_API_KEY=replace-locally
+Generate the encryption key once and keep it out of git:
+
+```bash
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
 ```
 
-The adapter sends only the selected snapshot fields, confirmed/locked facts and creative configuration. It does not send raw pages or unconfirmed facts.
+Then set it on the `api` and `worker` services. A saved UI credential wins over an environment
+fallback. The script workflow reads `REM_SCRIPT_PROVIDER_KEY` (default `openai`) and falls back to
+`REM_PROVIDER_API_KEY` when no UI credential exists.
+
+The application has no login, session or account layer. Anyone with the URL can read pages and
+create work. Set `REM_SETTINGS_WRITE_TOKEN` to require `X-Settings-Token` for provider mutations
+while leaving reads open. Do not expose this deployment to the public internet without a network
+boundary you control.
+
+The adapter sends only the selected snapshot fields, confirmed/locked facts and creative
+configuration. It does not send raw pages or unconfirmed facts.
 
 ## Verification
 
@@ -76,4 +91,4 @@ Start at [`docs/index.md`](docs/index.md). Use the complete commands and test ar
 
 ## Safety and scope
 
-The current system does not include accounts, billing, sales rankings, RenderJob, video generation or social publishing. A local Storyboard Approval is only a future quote gate, never permission to render or publish. URL import handles public structured product data only and deliberately rejects credentials, query strings, fragments and non-standard ports; blocked or incomplete pages fall back to manual entry. PostgreSQL—not Redis, research files, generated assets, capability graphs or model prose—determines visible business execution state.
+The current system does not include accounts, billing, sales rankings or social publishing. It now includes TokenHub text-to-video generation and a controlled local artifact store, but image-conditioned generation, Kling motion control, image generation and TTS are not implemented yet. A local Storyboard Approval is only a future quote gate, never permission to render or publish. A provider `succeeded` state is never content, rights, commercial or publication approval. URL import handles public structured product data only and deliberately rejects credentials, query strings, fragments and non-standard ports; blocked or incomplete pages fall back to manual entry. PostgreSQL—not Redis, research files, generated assets, capability graphs or model prose—determines visible business execution state.

@@ -1,0 +1,194 @@
+from collections.abc import Iterator
+
+import pytest
+from cryptography.fernet import Fernet
+from httpx import AsyncClient
+from pydantic import SecretStr
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.adapters.db.provider_credential_models import ProviderCredentialRecord
+from app.settings import settings
+
+_PROVIDER_ENV_NAMES = (
+    "REM_TOKENHUB_API_KEY",
+    "REM_VOD_API_KEY",
+    "REM_DEEPSEEK_API_KEY",
+    "REM_OPENAI_API_KEY",
+    "REM_ANTHROPIC_API_KEY",
+    "REM_POYO_API_KEY",
+    "REM_SEEDANCE_API_KEY",
+    "REM_SILICONFLOW_API_KEY",
+    "REM_ELEVENLABS_API_KEY",
+    "REM_PROVIDER_API_KEY",
+)
+
+
+@pytest.fixture(autouse=True)
+def provider_settings_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> Iterator[None]:
+    for name in _PROVIDER_ENV_NAMES:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(
+        settings,
+        "credential_encryption_key",
+        SecretStr(Fernet.generate_key().decode()),
+    )
+    monkeypatch.setattr(settings, "settings_write_token", None)
+    monkeypatch.setattr(settings, "script_provider_key", "openai")
+    yield
+
+
+async def test_list_returns_the_catalog_without_login(client: AsyncClient) -> None:
+    response = await client.get("/api/v1/settings/providers")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["encryption_configured"] is True
+    assert body["write_protected"] is False
+    assert {item["provider_key"] for item in body["providers"]} == {
+        "tokenhub",
+        "vod",
+        "deepseek",
+        "openai",
+        "anthropic",
+        "poyo",
+        "seedance",
+        "siliconflow",
+        "elevenlabs",
+    }
+    assert all(item["configured"] is False for item in body["providers"])
+
+
+async def test_put_encrypts_the_key_and_only_returns_a_mask(
+    client: AsyncClient, db_session: AsyncSession
+) -> None:
+    response = await client.put(
+        "/api/v1/settings/providers/openai",
+        json={
+            "base_url": "https://api.openai.com/v1",
+            "model": "gpt-4o",
+            "api_key": "sk-secret-1234",
+            "enabled": True,
+        },
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["configured"] is True
+    assert body["masked_key"] == "****1234"
+    assert body["source"] == "database"
+    assert "sk-secret-1234" not in response.text
+
+    record = await db_session.scalar(
+        select(ProviderCredentialRecord).where(ProviderCredentialRecord.provider_key == "openai")
+    )
+    assert record is not None
+    assert "sk-secret-1234" not in record.encrypted_api_key
+    assert record.key_last4 == "1234"
+    assert record.revision == 1
+
+    listed = await client.get("/api/v1/settings/providers")
+    openai = next(item for item in listed.json()["providers"] if item["provider_key"] == "openai")
+    assert openai["source"] == "database"
+    assert openai["masked_key"] == "****1234"
+
+
+async def test_update_without_a_key_preserves_the_stored_secret(
+    client: AsyncClient,
+) -> None:
+    first = await client.put(
+        "/api/v1/settings/providers/deepseek",
+        json={
+            "base_url": "https://api.deepseek.com/v1",
+            "model": "deepseek-v4-pro",
+            "api_key": "sk-deepseek-9876",
+            "enabled": True,
+        },
+    )
+    assert first.status_code == 200
+
+    second = await client.put(
+        "/api/v1/settings/providers/deepseek",
+        json={
+            "base_url": "https://api.deepseek.com/v1",
+            "model": "deepseek-v4-flash",
+            "enabled": True,
+        },
+    )
+
+    assert second.status_code == 200
+    assert second.json()["masked_key"] == "****9876"
+    assert second.json()["revision"] == 2
+
+
+async def test_optional_write_token_protects_mutations_but_not_reads(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(settings, "settings_write_token", SecretStr("write-token"))
+
+    listed = await client.get("/api/v1/settings/providers")
+    assert listed.status_code == 200
+    assert listed.json()["write_protected"] is True
+
+    denied = await client.put(
+        "/api/v1/settings/providers/openai",
+        json={
+            "base_url": "https://api.openai.com/v1",
+            "model": "gpt-4o",
+            "api_key": "sk-secret-1234",
+            "enabled": True,
+        },
+    )
+    assert denied.status_code == 403
+    assert denied.json()["code"] == "SETTINGS_WRITE_FORBIDDEN"
+
+    allowed = await client.put(
+        "/api/v1/settings/providers/openai",
+        json={
+            "base_url": "https://api.openai.com/v1",
+            "model": "gpt-4o",
+            "api_key": "sk-secret-1234",
+            "enabled": True,
+        },
+        headers={"X-Settings-Token": "write-token"},
+    )
+    assert allowed.status_code == 200
+
+
+async def test_environment_key_is_reported_as_a_fallback(
+    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("REM_DEEPSEEK_API_KEY", "sk-env-deepseek-0001")
+
+    listed = await client.get("/api/v1/settings/providers")
+    deepseek = next(
+        item for item in listed.json()["providers"] if item["provider_key"] == "deepseek"
+    )
+
+    assert deepseek["configured"] is True
+    assert deepseek["source"] == "environment"
+    assert deepseek["masked_key"] == "****0001"
+
+
+async def test_delete_removes_a_database_credential(client: AsyncClient) -> None:
+    await client.put(
+        "/api/v1/settings/providers/seedance",
+        json={
+            "base_url": "https://ark.cn-beijing.volces.com/api/v3",
+            "model": "seedance-2.0",
+            "api_key": "sk-seedance-4321",
+            "enabled": True,
+        },
+    )
+
+    deleted = await client.delete("/api/v1/settings/providers/seedance")
+
+    assert deleted.status_code == 200
+    assert deleted.json() == {"provider_key": "seedance", "deleted": True}
+    listed = await client.get("/api/v1/settings/providers")
+    seedance = next(
+        item for item in listed.json()["providers"] if item["provider_key"] == "seedance"
+    )
+    assert seedance["configured"] is False

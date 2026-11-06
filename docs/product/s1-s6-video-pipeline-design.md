@@ -1,0 +1,145 @@
+# S1-S6 视频生成链路设计
+
+> 更新日期：2026-11-06  
+> 状态：**Phase 1 后端已实施**。TokenHub 文生视频、首帧/首尾帧、参考图/参考视频、Kling 动作控制请求映射、异步任务轮询、PostgreSQL head + append-only 事件、受控媒体接收、SHA-256 与 ffprobe 已落地。PixVerse C1、Kling V3、Kling V4、MiniMax H3 的文生与图生模式已通过真实 smoke；Kling V4 Omni 参考图模式已通过。动作控制的真实 smoke 需要已授权的公网动作视频。图像与 TTS 的 OpenAI-compatible adapter 已实现并通过 mock 测试，但当前 key/地域没有可用的图像服务与 TTS 路由，尚未通过真实 smoke。S1-S6 项目编排、步骤 Gate、React 工作区和真实 executor 已实现：文本步骤用 `vod/gpt-5.5`（备选 `tokenhub/deepseek-v4-flash`），视频步骤用场景的 TokenHub 路由，`assemble_final` 用 ffmpeg。Fast 模式已跑通真实成片：gpt-5.5 草稿 → PixVerse C1 片段 → ffmpeg 合成 → gpt-5.5 审计，输出 720×1280、3.03 秒 MP4。图像与 TTS 步骤仍 blocked；动作控制 smoke 仍缺授权动作视频。
+
+## 1. 目标
+
+把 Short Video Factory（`video.lute-tlz-dddd.top`）的六个创作场景接入 SV-Agent，让每个场景都能从一份 brief 跑到可预览的成片。
+
+| 编号 | 场景 | 内部 key | 核心输入 |
+| --- | --- | --- | --- |
+| S1 | 商品直拍 | `product_direct` | 商品名、卖点、使用场景、语气 |
+| S2 | 品牌宣传片 | `brand_campaign` | 品牌包、活动主题、核心信息、目标受众 |
+| S3 | 网红二创 | `influencer_remix` | 源视频、商品、网红名称 |
+| S4 | 实拍素材生成 | `live_shoot_to_video` | 实拍素材、品牌包 |
+| S5 | 品牌VLOG | `brand_vlog` | SKU、模特角色、空间场景、故事方向 |
+| Fast | 快速模式 | `fast_mode` | 一句话提示词 |
+
+场景步骤与 Gate 的机器权威是 `apps/api/app/domain/video/scenes.py`。S1 是 12 步 4 Gate：
+
+```text
+strategy → scripts ─[Gate 1 脚本]→ compliance → storyboards
+→ keyframe_images ─[Gate 2 关键帧]→ video_prompts → thumbnail_prompts
+→ seedance_clips ─[Gate 3 片段]→ tts_audio → thumbnail_images
+→ assemble_final ─[Gate 4 终审]→ audit
+```
+
+其他场景复用同一批 step key，只改变顺序、输入与 Gate 数量。
+
+## 2. 定义完成
+
+一条场景链路算“跑通”，必须同时满足：
+
+1. 从 brief 创建 `VideoProject`，所有步骤有终态（completed / failed / awaiting_approval）。
+2. 每个媒体产物有受控存储路径、SHA-256、容器/时长/分辨率探测结果。
+3. 最终成片可播放，且 `assemble_final` 的事实与输入 digest 可回放。
+4. 失败有稳定错误码，不把 provider 失败写成业务成功。
+5. 不把“API 返回 succeeded”当成内容、权利或发布批准。
+
+只跑通 fake provider 不算真实能力；必须另有真实 provider smoke 与人工验收。
+
+## 3. 数据形状
+
+| 实体 | 作用 | 关键字段 |
+| --- | --- | --- |
+| `VideoProject` | 一次创作 | id、scene_key、brief JSONB、status、current_step、created_at、updated_at |
+| `VideoStepRun` | 单步执行 | id、project_id、step_key、status、attempt、input_digest、output JSONB、error_code |
+| `VideoAsset` | 受控媒体 | id、project_id、kind、storage_path、sha256、mime、duration、width、height |
+| `VideoApproval` | Gate 决策 | id、project_id、gate_key、decision、actor、rationale、created_at |
+
+业务事实仍以 PostgreSQL 为准；Redis/Celery 只负责调度。媒体文件落在受控目录（默认 `outputs/video-projects/<project_id>/`，gitignored），数据库只存相对路径与 digest。
+
+## 4. 端口与 provider 路由
+
+```text
+VideoProjectService
+  → SceneRegistry (pure)
+  → TextGenerationProvider     [DeepSeek / OpenAI / Anthropic / Kimi]
+  → ImageGenerationProvider    [poyo GPT Image / OpenAI image]
+  → VideoGenerationProvider    [poyo Seedance / Seedance native]
+  → TtsProvider                [SiliconFlow CosyVoice / ElevenLabs]
+  → MediaAssembler             [ffmpeg, local]
+  → ProviderRun ledger         [PostgreSQL, append-only]
+```
+
+`VideoGenerationProvider` 必须是独立 port，不能复用 `ScriptProvider`。契约与错误码沿用 `docs/research/sv-agent-video-model-selection.md` 的 `VIDEO_*` 稳定错误码。
+
+真实 provider 解析复用 `provider_credentials`：文本走 `text` 路由，图片走 `image`，视频走 `video`，配音走 `voice`。UI 已支持这 7 个 provider。
+
+## 5. 分阶段实施
+
+### Phase 0：契约与注册表（已完成一部分）
+
+- 六场景注册表与单元测试：`apps/api/app/domain/video/scenes.py`。
+- 本设计文档。
+- 尚未写 ADR；视频生成范围需要单独批准。
+
+### Phase 1：本地可跑的假链路
+
+- additive migration：project / step / asset。
+- Deterministic text provider（按场景模板）。
+- Fake image/video/TTS provider：用 ffmpeg 生成真实可播放的测试素材。
+- `MediaAssembler`：拼接片段、混入音轨、输出 MP4。
+- API：创建 project、执行一步、执行全部、读取 project、下载资产。
+- UI：场景选择页、project 工作区、步骤时间线、成片预览。
+- 验收：六个场景各跑一次，输出六个可播放 MP4。
+
+Phase 1 证明编排、账本、存储与 UI，不证明任何真实模型能力。
+
+### Phase 2：真实文本 provider
+
+- 通过 `provider_credentials` 解析 DeepSeek/OpenAI/Anthropic。
+- 把 strategy/scripts/compliance/storyboards/prompts 的严格 JSON schema 固定下来。
+- 失败映射到稳定错误码；记录 token 与费用。
+
+### Phase 3：真实视频、图片、配音
+
+- Seedance/poyo 视频 adapter：需要官方异步任务 API、轮询、结果 URL 转存、费用回执。
+- poyo/OpenAI 图片 adapter。
+- SiliconFlow CosyVoice / ElevenLabs adapter。
+- 每个 provider 独立 contract test 与受控 smoke。
+
+### Phase 4：Gate 与审计
+
+- 四道 Gate 的人工决策、版本绑定、stale 检查。
+- 质量审计（画面、音轨、文字、品牌事实、儿童/真人风险）。
+- 发布仍然不在范围内。
+
+### Phase 5：付费 smoke 与验收
+
+- 每个场景最小样本，禁止自动重试，记录实际费用。
+- 人工盲评与 Media Integrity 双门。
+- 通过后才把场景标为“可用”。
+
+## 6. 当前阻塞
+
+| 阻塞 | 需要什么 |
+| --- | --- |
+| 动作控制 smoke | `kling-video-motion-control-v3.0` 的 adapter 已实现，但需要公网可访问且已授权的动作参考视频 |
+| 视频编辑 | `base_video` 与 Kling Omni 的视频改写尚未实现 |
+| 付费幂等 | 项目视频步骤尚未持久化 provider task id 或 `submit_attempted`；崩溃后重试可能重复扣费，生产前需接 `ProviderRun`/`VideoGeneration` 账本 |
+| 严格脚本合同 | 文本步骤目前使用通用 `{summary, items, notes}` 或视频 prompt schema，尚未复用 `ScriptDraft`/`StoryboardVersion` 的严格合同 |
+| 图像生成 | adapter 已实现；当前 key/地域对 `hy-image-v3.5-preview` 与 `seedream-image-v5.0-pro` 返回 400 service ID not found，需要在控制台启用对应在线推理服务 |
+| TTS | adapter 已实现；国内 TokenHub 的 `/v1/audio/speech` 返回 404，`/wand/minimax-tts/*` 没有可用 request type，需要国际站 key 或控制台确认的专用端点 |
+| 合成 | `FfmpegMediaAssembler` 已实现片段归一化、拼接、配音/音乐混音、可选 SRT 烧录和 ffprobe；本机 ffmpeg 缺 libass 时字幕会明确报错，Docker 的 Debian ffmpeg 应带 libass。尚未接 S1-S6 编排和 UI |
+| 前端工作区 | 场景选择、步骤时间线、Gate、成片预览与下载 |
+| 权利与安全 | 真人、儿童、声音克隆、第三方素材的授权与保留策略 |
+| 预算 | 每次 smoke 的单次上限与日预算；当前只有 `video_smoke` 的手动确认 |
+
+## 7. 非目标
+
+- 不做账号、RBAC、计费、排名或社交发布。
+- 不把 provider 的 `succeeded` 当成内容验收或发布批准。
+- 不在没有权利证明时生成真人/儿童/声音克隆内容。
+- 不把 fake provider 的结果报告为真实视频生成能力。
+
+## 8. 验证
+
+```bash
+rtk uv run --project apps/api python -m pytest apps/api/tests/unit/video -q
+rtk uv run --project apps/api python -m ruff check apps/api/app/domain/video
+rtk uv run --project apps/api python -m mypy apps/api/app/domain/video
+```
+
+Phase 1 之后追加：project/step/asset 的 PostgreSQL 集成测试、ffmpeg 合成测试、六场景端到端测试。

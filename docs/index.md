@@ -18,6 +18,10 @@
 - [SV-Agent Native Agent specification](product/sv-agent-native-agent-spec.md)：爆款复刻 Native Agent 的产品边界、模块、artifact chain、状态机、工具与审批契约。
 - [SV-Agent implementation tickets](product/sv-agent-implementation-tickets.md)：SV-Agent 分阶段依赖、验收标准、批准门与当前 SV-104A/B、SV-105、SV-201 至 SV-205 本地实现状态。
 - [SV-Agent UI/UX Taste audit](product/sv-agent-ui-ux-taste-audit.md)：基于真实浏览器三档视口与 Taste App Screen 规则的现状审计、Framed Sheet 方向、优先级和分批验收标准。
+- [Provider settings and open access](product/provider-settings.md)：7 个 provider 的密钥界面配置、Fernet 加密、解析顺序、可选写入令牌与无登录部署边界。
+- [S1-S6 video pipeline design](product/s1-s6-video-pipeline-design.md)：六个创作场景的步骤、Gate、数据形状、provider 端口、分阶段实施与当前阻塞。
+- [Magpie model routing plan](product/model-routing-plan.md)：`tokenhub` 与 `vod` 的实测结果、每个 LLM 调用点的主/备模型、JSON 模式和 fallback 规则。
+- [Magpie model catalog](product/magpie-model-catalog.md)：两个中转站 `/v1/models` 返回的完整模型清单，按文本、视觉、视频、图像、语音、向量和 3D 分类。
 - [Roadmap](product/roadmap.md)：已实现能力、当前 gap、批准门和推荐顺序。
 - [Development and testing](development/testing.md)：本地、CI、证据链和图谱验证方式。
 - Scoped Agent guides：进入高风险目录前读取 [SV-Agent domain](../apps/api/app/domain/sv_agent/AGENTS.md)、[migrations](../migrations/AGENTS.md)、[Momcozy asset tools](../tools/momcozy_assets/AGENTS.md) 或 [SV-Agent Web feature](../apps/web/src/features/sv-agent/AGENTS.md)；它们只增加局部规则，根 `AGENTS.md` 仍是全局 authority。
@@ -28,6 +32,7 @@
 - [ADRs](adr/)：难以逆转且存在真实取舍的系统决策。
 - [Public synthetic CI / private asset validation boundary](adr/0006-separate-public-synthetic-ci-from-private-asset-validation.md)：真实素材不进入公开 runner 的长期安全决策。
 - [SV-Agent Task runtime and authorization decision](adr/0007-sv-agent-task-runtime-and-authorization.md)：已接受的 Task/Run、Human Approval、actor、迁移、回滚与恢复边界；SV-101 领域内核、SV-102 本地持久化/事实回放、SV-103 内部只读工具审计、SV-104A/B 纯规划/评估契约、SV-105 纯独立审查、SV-201 只读 Task Inbox、SV-202 浏览器本地 New Task brief、SV-203 只读 Mission Control、SV-204 只读 Evidence and Artifact workspace 与 SV-205 只读 Approval and Replay workspace 已实现，持久化执行、公开写入与授权运行时仍关闭。
+- [Video generation runtime](adr/0008-video-generation-runtime.md)：已接受的 TokenHub 视频异步任务、五模型路由、append-only 事件账本、受控媒体接收与 submit_attempted 防重复付费边界。
 - [Implemented decisions](decisions/)：P0/P1/P2 已实施合同与回归边界，保留原日期。
 
 ## Research and evidence

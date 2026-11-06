@@ -1,0 +1,212 @@
+# Magpie 中转站模型路由方案
+
+> 测试日期：2026-11-06  
+> 中转站：`tokenhub`（`https://tokenhub.tencentmaas.com/v1`）与 `vod`（`https://mmu.vod-qcloud.com/v1`）  
+> 状态：测试与选型完成；provider 已加入设置页；自动 fallback 路由尚未接入运行时
+
+## 1. 测试方法
+
+两个中转站都提供 OpenAI-compatible `/v1/chat/completions` 与 `/v1/models`。测试使用：
+
+- 严格 JSON Schema 小任务。
+- 3 镜头分镜 JSON（嵌套数组、数字、字符串）。
+- 本地静帧视觉任务（一张 256px JPEG，base64 data URI）。
+- 翻译任务。
+
+每次记录状态码、延迟、finish_reason、是否解析出 JSON、token 用量。没有记录或输出任何密钥。
+
+## 2. 实测结果
+
+| 中转站 | 模型 | 严格 JSON 小任务 | 3 镜头分镜 | 视觉 | 延迟 | 结论 |
+| --- | --- | --- | --- | --- | --- | --- |
+| tokenhub | `deepseek-v4-flash` | OK | OK | - | 1.4s / 5.4s | 结构化首选，快 |
+| tokenhub | `deepseek-v4-pro` | OK | OK（需 2500 tokens） | - | 4.6s / 15.5s | 深度推理，慢 |
+| tokenhub | `kimi-k3` | OK | OK | - | 2.4s / 13.2s | 中文创意可靠 |
+| tokenhub | `glm-5.2` | OK | OK | - | 9.8s / 10.4s | 中文创意备选 |
+| tokenhub | `mimo-v2.6-pro` | OK | OK | - | 9.0s / 16.3s | 可用但慢 |
+| tokenhub | `hy3` | 严格失败 | OK（纯提示词） | - | 3.1s / 8.8s | 只适合 plain JSON |
+| tokenhub | `hy-vision-2.0-instruct` | - | - | OK（plain） | 2.4s | 视觉备选 |
+| tokenhub | `glm-5v-turbo` | - | - | OK（plain） | 3.4s | 视觉备选 |
+| tokenhub | `hy-mt2-pro` | - | - | 翻译 OK | 0.9s | 翻译首选 |
+| tokenhub | `hy-mt2-lite` | - | - | 翻译 OK | 10.1s | 太慢，不首选 |
+| tokenhub | `kimi-k2.7-code` | 400 | 400 | - | - | 不可用 |
+| tokenhub | `kimi-k3.1-pro` | 400 | 400 | - | - | 不可用 |
+| tokenhub | `glm-5.3` / `glm-5.3-flash` | 空 content | - | - | - | 暂不用 |
+| tokenhub | `minimax-m3` | 失败 | 失败 | - | - | 暂不用 |
+| tokenhub | `minimax-m3.1-flash` / `mimo-v2.6-flash` / `hy4` | 配额耗尽 | - | - | - | 需开通后复测 |
+| vod | `gpt-5.4` | OK | OK | OK（strict） | 2.4s / 3.8s / 4.2s | 质量与延迟最均衡 |
+| vod | `gpt-5.4-mini` | OK | OK | - | 1.7s / 7.4s | 快速结构化 |
+| vod | `gpt-5.5` | OK | OK | OK（strict） | 3.1s / 6.5s | 最高质量 |
+| vod | `gpt-5.2` | OK | OK | - | 2.2s / 5.7s | 稳定备选 |
+| vod | `gpt-5-mini` | OK | OK | - | 1.7s / 9.3s | 可用 |
+| vod | `gpt-5.1-chat` | OK | OK | - | 1.5s / 4.3s | 快速备选 |
+| vod | `gpt-5.3-chat` | OK | OK | - | 4.2s | 可用 |
+| vod | `gpt-5.4-pro` | OK（必须省略 temperature） | - | - | 6.9s | 可用，注意参数 |
+| vod | `gemini-3.8-flash` | OK | OK | 返回 markdown 围栏 | 8.8s | 文本可用，视觉需清洗 |
+| vod | `gemini-3.1-pro-preview` | 严格失败 | OK（plain） | 围栏 | 16.3s | 只适合 plain JSON |
+| vod | `deepseek-v3.2` | OK | OK | - | 1.4s / 7.0s | 稳定备选 |
+| vod | `deepseek-v4-pro` / `deepseek-v4-flash` | 不支持 response_format | - | - | - | 用 plain JSON |
+| vod | `deepseek-v4.1-flash` | TPM 限制 | - | - | - | 需提额 |
+| vod | `gpt-5.5-pro` | 404 | - | - | - | 不可用 |
+| vod | `glm-5.2` | account config empty | - | - | - | 不可用 |
+| vod | `kimi-k2.7-code` | 400 | - | - | - | 不可用 |
+
+## 3. 文本与视觉路由
+
+每个调用点只保留主模型和一个备选。所有文本任务共用同一对模型。
+
+| 覆盖的调用点 | 大模型执行什么 | 主模型 | 备选 |
+| --- | --- | --- | --- |
+| 脚本生成、内容策略、多平台脚本、合规检查、分镜、视频提示词、缩略图提示词、质量审计、角色设定、二创脚本、VLOG 策略、快速模式、翻译 | 生成或校验结构化文本；脚本还负责事实逐字绑定 | `vod/gpt-5.5` | `tokenhub/deepseek-v4-flash` |
+| 视频分析、视觉审计 | 抽帧识别镜头、动作、人物、产品、场景、字幕 | `vod/gpt-5.5` | `tokenhub/hy-vision-2.0-instruct` |
+
+`vod/gpt-5.5` 在实测中 strict JSON、分镜、视觉和中文都通过。`tokenhub/deepseek-v4-flash` 是最快的 strict JSON 备选。`hy-vision-2.0-instruct` 只在主模型视觉失败时使用，支持 plain JSON。翻译复用 `gpt-5.5`，没有单独做翻译基准。
+
+不再保留 `gpt-5.4`、`gpt-5.4-mini`、`deepseek-v4-pro`、`kimi-k3`、`glm-5.2`、`hy-mt2-pro` 等中间层。它们不是不可用，而是为了减少模型数量被移除。
+
+## 4. 视频生成模型路由
+
+视频生成只走 `tokenhub`。`vod` 的 68 个模型里没有视频生成模型，也没有 `/v1/videos` 或
+`/v1/wand/*` 端点。TokenHub 的视频接口是异步任务模式：
+
+- Kling：`POST /v1/wand/kling/text-to-video`、`/image-to-video`、`/omni-video`、`/motion-control`
+- MiniMax：`POST /v1/wand/minimax-video-v2/generation`、`GET /v1/wand/minimax-video-v2/tasks/{task_id}`
+- PixVerse：`POST /v1/wand/pixverse/text-to-video`、`GET /v1/wand/pixverse/tasks/{task_id}`
+- Vidu：`POST /v1/wand/vidu/text-to-video`、`GET /v1/wand/vidu/tasks/{task_id}`
+
+### 4.1 选中的 5 个视频模型
+
+| 模型 | 最强能力 | 时长 | 清晰度 | 用途 |
+| --- | --- | --- | --- | --- |
+| `minimax-video-h3` | 2K、多模态参考、原生立体声 | 4-15s | 768P/2K | S1 商品一致性；Fast 备选 |
+| `kling-video-v3` | 多镜头、原生音频、4K | 3-15s | 720p/1080p/4K | S2/S5 叙事；S4 备选 |
+| `kling-video-v4` | 新旗舰、Omni、最长 30s、21:9 | 3-30s | 720p/1080p | S4 改写；S1/S2/S5 备选 |
+| `kling-video-motion-control-v3.0` | 动作迁移、单主体 | 3-30s | 720p/1080p | S3 主模型 |
+| `pixverse-video-c1` | 高速动态、1-15s、9:16 | 1-15s | 360p-1080p | Fast 主模型；S3 降级备选 |
+
+其他视频模型（Kling V3 Omni、Kling V3 Turbo、MiniMax H3 Max、Vidu Q3/Q4、PixVerse v6、HY Video、WAND Vega）没有进入默认路由，需要时可以按单场景重新评估。
+
+### 4.2 六个场景的视频选型
+
+| 场景 | 主模型 | 备选 |
+| --- | --- | --- |
+| S1 商品直拍 | `tokenhub/minimax-video-h3` | `tokenhub/kling-video-v4` |
+| S2 品牌宣传片 | `tokenhub/kling-video-v3` | `tokenhub/kling-video-v4` |
+| S3 网红二创 | `tokenhub/kling-video-motion-control-v3.0` | `tokenhub/pixverse-video-c1` |
+| S4 实拍素材生成 | `tokenhub/kling-video-v4` | `tokenhub/kling-video-v3` |
+| S5 品牌VLOG | `tokenhub/kling-video-v3` | `tokenhub/kling-video-v4` |
+| Fast 快速模式 | `tokenhub/pixverse-video-c1` | `tokenhub/minimax-video-h3` |
+
+只保留 5 个视频模型：`minimax-video-h3`、`kling-video-v3`、`kling-video-v4`、`kling-video-motion-control-v3.0`、`pixverse-video-c1`。
+
+- S1 商品一致性：MiniMax H3 的 2K 和多模态参考最合适。
+- S2/S5 多镜头和原生音频：Kling V3；Kling V4 作为新旗舰备选。
+- S3 动作迁移：Motion Control V3；PixVerse C1 是明确标注的降级备选，不冒充动作迁移。
+- S4 实拍包装/视频改写：Kling V4 的 Omni 能力；Kling V3 作为多镜头/音频备选。
+- Fast：PixVerse C1 的 1-15 秒和 9:16 最快；MiniMax H3 作为质量备选。
+
+### 4.3 图像模型
+
+| 用途 | 主模型 | 备选 |
+| --- | --- | --- |
+| 关键帧 / 缩略图 / 商品多视图 | `tokenhub/hy-image-v3.5-preview` | `tokenhub/seedream-image-v5.0-pro` |
+
+### 4.4 配音
+
+| 用途 | 主模型 | 备选 |
+| --- | --- | --- |
+| 中文口播 | `tokenhub/minimax-speech-2.8-hd` | `tokenhub/minimax-speech-2.6-hd` |
+
+声音克隆、音乐和真人素材需要单独的权利门，不进入当前默认路由。
+
+### 4.5 真实 smoke 结果
+
+2026-11-06 至 2026-11-07 付费开启后，以下链路真实生成、下载并 ffprobe 成功：
+
+| 模型 | 模式 | 请求 | 产物 |
+| --- | --- | --- | --- |
+| `pixverse-video-c1` | 文生 | 1s / 360p / 9:16 | 360×640, h264, 1.04s, 77KB |
+| `kling-video-v3` | 文生 | 3s / 720p / 9:16 | 720×1280, h264, 3.04s, 1.46MB |
+| `kling-video-v4` | 文生 | 3s / 720p / 9:16 | 720×1280, h264, 3.04s, 1.00MB |
+| `minimax-video-h3` | 文生 | 4s / 768P / 9:16 | 768×1344, h264, 4.46s, 534KB, 有音轨 |
+| `pixverse-video-c1` | 首帧 | 1s / 360p | 360×640, h264, 1.04s, 149KB |
+| `kling-video-v3` | 首帧 | 3s / 720p | 720×1280, h264, 3.04s, 1.93MB |
+| `minimax-video-h3` | 首帧 | 4s / 768P | 768×1344, h264, 4.46s, 574KB, 有音轨 |
+| `kling-video-v4` | 参考图 Omni | 3s / 720p / 9:16 | 720×1280, h264, 3.04s, 1.74MB, 有音轨 |
+
+真实 smoke 发现并修复的 adapter bug：
+
+- PixVerse 的 `status` 在 `Resp.status`，不在顶层。
+- Kling 的视频地址在 `data[0].outputs[0].url`。
+
+已实现的输入模式：
+
+- 首帧 / 首尾帧：Kling V3/V4、MiniMax H3、PixVerse C1。
+- 参考图 / 参考视频：Kling V4 Omni、MiniMax H3；PixVerse 使用 `img_ids`。
+- 动作控制请求映射：Kling Motion Control V3，`contents` 包含 `image` + `video`，`settings` 包含 `character_orientation`、`audio=off`、`resolution`。
+
+S1-S6 Fast 模式真实 executor 已跑通：
+
+```text
+fast_draft      vod/gpt-5.5
+seedance_clips  tokenhub/pixverse-video-c1, 3s / 360p / 9:16
+assemble_final  ffmpeg
+audit           vod/gpt-5.5
+final           720x1280, 3.03s, h264, no audio
+```
+
+这条链路不经过 PostgreSQL/Celery，直接验证了 `VideoProjectStepExecutor` 的文本、视频和合成执行。
+
+尚未做真实 smoke：
+
+- `kling-video-motion-control-v3.0`：需要公网可访问且已授权的动作参考视频。当前 adapter 已实现，但没有合适素材。
+- 图生图 / 缩略图：图像 adapter 未实现。
+- TTS：语音 adapter 未实现。
+- 视频编辑：`base_video` 未实现。
+
+每个真实产物都保存了本地文件、SHA-256 和 ffprobe 结果；一次 `succeeded` 仍不等于内容、权利或发布批准。
+
+图像与 TTS 端点状态（2026-11-07）：
+
+- `/v1/images/generations` 存在，响应按 OpenAI-compatible `data[].b64_json | data[].url` 解析。
+- `hy-image-v3.5-preview` 与 `seedream-image-v5.0-pro` 在当前 key/地域返回 400 `service ID does not exist`。`wand-vega-image-flash`、`kling-image-v3`、`vidu-image-q2` 返回 402 未开启后付费。需要在控制台“在线推理服务”里启用对应图像服务。
+- 国内 TokenHub 的 `/v1/audio/speech` 返回 404；`/v1/wand/minimax-tts/*` 对所有已尝试的 request type 返回 invalid segment 或 unknown request_type。TTS 需要国际站 key 或控制台确认的专用端点。
+- 图像与 TTS adapter 已实现并通过 mock 单元测试，但没有真实调用成功，不能报告为可用。
+
+
+## 5. 最终模型清单
+
+| 类别 | 模型数 | 主 | 备选 |
+| --- | --- | --- | --- |
+| 文本 | 2 | `vod/gpt-5.5` | `tokenhub/deepseek-v4-flash` |
+| 视觉 | 2 | `vod/gpt-5.5` | `tokenhub/hy-vision-2.0-instruct` |
+| 视频 | 5 | 见 4.2 | 见 4.2 |
+| 图像 | 2 | `tokenhub/hy-image-v3.5-preview` | `tokenhub/seedream-image-v5.0-pro` |
+| 配音 | 2 | `tokenhub/minimax-speech-2.8-hd` | `tokenhub/minimax-speech-2.6-hd` |
+
+合计 12 个不同模型。文本和视觉的主模型同为 `gpt-5.5`，所以实际不同 ID 是 12 个。
+
+## 6. 运行时规则
+
+- Fallback 只在 429、5xx、超时、连接失败、空 content 或 JSON 解析失败时触发。
+- `vod/gpt-5.5` 和 `tokenhub/deepseek-v4-flash` 都支持 strict JSON；`hy-vision-2.0-instruct` 使用 plain JSON。
+- S3 的 PixVerse C1 是降级备选，必须标注“非动作迁移”，不能静默替换成普通图生视频。
+- 每次调用记录 relay、model、attempt、延迟、token、是否 fallback。
+- 付费视频任务提交后不自动重试，先按 task_id 对账。
+- 不把 provider 的 200 当成内容验收。
+
+## 7. 已完成的代码改动
+
+- `tokenhub` 与 `vod` 已加入 `provider_credentials` provider 目录、设置页、migration check constraint、`.env.example` 和 Docker Compose。
+- `ModelRoute` 注册表已实现：`apps/api/app/domain/providers/model_routes.py`。
+- `FallbackScriptProvider` 已实现：`apps/api/app/adapters/providers/fallback.py`。
+- `OpenAICompatibleScriptProvider` 支持 strict / plain 两种 JSON 模式、`max_tokens`、可省略的 `temperature` 和 markdown 围栏清洗。
+- Worker、建任务接口和 readiness 已改为解析 `script.generate` 路由，而不是单个 provider key。
+- 真实脚本生成已跑通：`vod/gpt-5.5` 第一次尝试成功，4 个镜头，校验 `acceptable=True`。脚本路由现在是 `vod/gpt-5.5` → `tokenhub/deepseek-v4-flash`。
+
+## 8. 下一步
+
+1. 为 S1-S6 的每个 step 增加对应 `ModelRoute`。
+2. 视频任务接入 `VideoGenerationProvider`、`ProviderRun` 账本和 TokenHub 的 `/v1/wand/*` 异步任务。
+3. 付费开启后按 4.5 的 smoke 顺序验证视频、图像和 TTS。
+4. 在设置页增加路由覆盖，让运营可以改主/备模型而不改代码。

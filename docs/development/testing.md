@@ -477,3 +477,98 @@ Track only `.ua/knowledge-graph.json`, `.ua/fingerprints.json`, `.ua/meta.json`,
 - Job remains queued: inspect the worker and Redis, then query the Job API; do not infer state from Redis alone. If its latest event is `dispatch_dead_lettered`, do not replay it from an HTTP client. A deployment operator may run `python -m app.worker.reconciler retry-dead-letter --job-id <uuid> --confirm DEAD_LETTER_RETRY` in the reconciler environment.
 - URL import blocked: use manual input. Do not weaken SSRF validation for local/private hosts.
 - uv-installed source contains binary/NUL data: run a full locked, no-cache reinstall: `rtk uv sync --project apps/api --python 3.12 --all-extras --reinstall --no-cache`.
+
+## Provider credential gates
+
+The settings UI stores provider keys in `provider_credentials` after Fernet encryption. Run the focused gates:
+
+```bash
+rtk uv run --project apps/api python -m pytest apps/api/tests/unit/providers/test_credential_cipher.py -q
+rtk env TEST_DATABASE_URL=postgresql+asyncpg://reverse_engineer_mode:local-development-only@localhost:55432/rem_test uv run --project apps/api python -m pytest apps/api/tests/integration/api/test_provider_settings.py -q
+rtk npm --prefix apps/web test -- --run src/routes/__tests__/settings-providers.test.tsx
+```
+
+The integration gate needs migration `0013_provider_credentials`. It proves masking, ciphertext storage, key preservation on update, environment fallback, optional write-token behavior and unauthenticated reads. It does not prove a live provider call, video generation, deployment or production acceptance.
+
+## Video generation gates
+
+The TokenHub text-to-video runtime is covered by unit tests that do not need PostgreSQL:
+
+```bash
+rtk uv run --project apps/api python -m pytest apps/api/tests/unit/video apps/api/tests/unit/media apps/api/tests/unit/providers/test_tokenhub_video.py apps/api/tests/unit/providers/test_fallback_video.py -q
+```
+
+The real media probe test generates a one-second MP4 with ffmpeg and is skipped when ffmpeg or ffprobe is missing. The API and worker images install ffmpeg explicitly.
+
+PostgreSQL integration tests for the head, append-only events, idempotency and artifact download:
+
+```bash
+rtk env TEST_DATABASE_URL=postgresql+asyncpg://reverse_engineer_mode:local-development-only@localhost:55432/rem_test uv run --project apps/api python -m pytest apps/api/tests/integration/test_video_generation_repository.py apps/api/tests/integration/api/test_video_generations.py -q
+```
+
+These require migrations `0014_video_generations` and `0015_video_generation_inputs`. A green unit suite does not prove the PostgreSQL runtime, the Celery dispatch, the worker or the real provider.
+
+One controlled paid smoke:
+
+```bash
+export REM_TOKENHUB_API_KEY=...
+rtk uv run --project apps/api python tools/video_smoke/run.py \
+  --model pixverse-video-c1 --prompt "A white baby bottle on a clean kitchen counter" \
+  --duration 1 --resolution 360p --aspect-ratio 9:16 --confirm-paid
+```
+
+First-frame image smoke:
+
+```bash
+rtk uv run --project apps/api python tools/video_smoke/run.py   --model pixverse-video-c1 --prompt "The product rotates slowly"   --duration 1 --resolution 360p   --first-frame sites/viral-replication-workbench/dist/cases/kleanpal/stills/S01.png   --confirm-paid
+```
+
+Motion control requires a public HTTPS motion video and an authorized subject image:
+
+```bash
+rtk uv run --project apps/api python tools/video_smoke/run.py   --model kling-video-motion-control-v3.0 --prompt "Keep the subject steady"   --duration 5 --resolution 720p   --first-frame path/to/character.png   --motion-video https://your-controlled-host/motion.mp4   --confirm-paid
+```
+
+The tool prints the local artifact path, SHA-256 and ffprobe fields. It never prints the provider output URL or the API key. A provider `succeeded` state is not content, rights or publication approval.
+
+Image and TTS adapter gates:
+
+```bash
+rtk uv run --project apps/api python -m pytest apps/api/tests/unit/providers/test_tokenhub_image.py apps/api/tests/unit/providers/test_openai_tts.py -q
+```
+
+These are mock-transport tests. The live image endpoint is `/v1/images/generations`, but the selected image models currently return `400 service ID does not exist` on the configured key/region. The domestic TokenHub has no working `/v1/audio/speech` route. Do not report either adapter as live until a real smoke succeeds.
+
+Media assembly gate:
+
+```bash
+rtk uv run --project apps/api python -m pytest apps/api/tests/unit/media/test_ffmpeg_assembler.py -q
+```
+
+The tests generate real clips with ffmpeg, compose them, and probe the result. The subtitle burn-in test is skipped when the local ffmpeg build lacks the `subtitles` filter (libass). The API/worker image installs Debian ffmpeg, which includes libass. A skipped subtitle test is not a pass for subtitle burn-in in that local build.
+
+S1-S6 project orchestration gates:
+
+```bash
+rtk uv run --project apps/api python -m pytest apps/api/tests/unit/video/test_video_projects.py -q
+rtk npm --prefix apps/web test -- --run src/routes/__tests__/video-projects.test.tsx src/routes/__tests__/video-project.test.tsx
+```
+
+PostgreSQL contract tests require migration `0016_video_projects`:
+
+```bash
+rtk env TEST_DATABASE_URL=postgresql+asyncpg://reverse_engineer_mode:local-development-only@localhost:55432/rem_test uv run --project apps/api python -m pytest apps/api/tests/integration/api/test_video_projects.py -q
+```
+
+The current executor is deterministic and records orchestration state only. A green project test does not prove text, image, TTS, video or final assembly execution.
+
+The S1-S6 project executor has a real Fast-mode smoke path:
+
+```text
+fast_draft      -> vod/gpt-5.5
+seedance_clips  -> tokenhub/pixverse-video-c1 (3s / 360p / 9:16)
+assemble_final  -> ffmpeg
+audit           -> vod/gpt-5.5
+```
+
+The API/worker path requires PostgreSQL and Celery; the direct executor script is a provider-level smoke and does not prove the queue, project transaction or browser flow. Image and TTS steps remain blocked and must be skipped until those services are enabled.

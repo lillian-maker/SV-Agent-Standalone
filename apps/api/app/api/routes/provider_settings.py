@@ -1,0 +1,182 @@
+from typing import Annotated
+
+import httpx
+from fastapi import APIRouter, Depends, Header
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.adapters.db.session import get_db_session
+from app.api.problems import ApiProblem
+from app.api.schemas.provider_settings import (
+    ProviderDeleteOutput,
+    ProviderSettingListOutput,
+    ProviderSettingOutput,
+    ProviderSettingUpdateInput,
+    ProviderTestOutput,
+)
+from app.application.provider_credential_factory import (
+    build_provider_credential_service,
+    credential_cipher,
+)
+from app.application.provider_credentials import ProviderSettingView
+from app.domain.providers.credentials import ProviderKey
+from app.domain.providers.errors import (
+    CredentialEncryptionUnavailable,
+    ProviderCredentialInvalid,
+    ProviderTestUnsupported,
+)
+from app.settings import settings
+
+router = APIRouter(tags=["settings"])
+
+
+def _write_protected() -> bool:
+    configured = settings.settings_write_token
+    return configured is not None and bool(configured.get_secret_value().strip())
+
+
+async def require_settings_write_access(
+    x_settings_token: Annotated[str | None, Header(alias="X-Settings-Token")] = None,
+) -> None:
+    configured = settings.settings_write_token
+    if configured is None or not configured.get_secret_value().strip():
+        return
+    if x_settings_token != configured.get_secret_value():
+        raise ApiProblem(
+            status=403,
+            code="SETTINGS_WRITE_FORBIDDEN",
+            title="Settings write forbidden",
+            detail="The settings write token is missing or invalid.",
+        )
+
+
+def _output(view: ProviderSettingView) -> ProviderSettingOutput:
+    return ProviderSettingOutput(
+        provider_key=view.provider_key,
+        label=view.label,
+        role=view.role,
+        kinds=[kind.value for kind in view.kinds],
+        base_url=view.base_url,
+        model=view.model,
+        candidate_models=list(view.candidate_models),
+        configured=view.configured,
+        masked_key=view.masked_key,
+        source=view.source,
+        enabled=view.enabled,
+        revision=view.revision,
+        updated_at=view.updated_at,
+    )
+
+
+def _problem(exc: Exception) -> ApiProblem:
+    if isinstance(exc, CredentialEncryptionUnavailable):
+        return ApiProblem(
+            status=503,
+            code=exc.code,
+            title="Credential encryption unavailable",
+            detail=str(exc),
+        )
+    if isinstance(exc, ProviderTestUnsupported):
+        return ApiProblem(
+            status=422,
+            code=exc.code,
+            title="Provider test unsupported",
+            detail=str(exc),
+        )
+    if isinstance(exc, ProviderCredentialInvalid):
+        return ApiProblem(
+            status=422,
+            code=exc.code,
+            title="Provider credential invalid",
+            detail=str(exc),
+        )
+    return ApiProblem(
+        status=500,
+        code="PROVIDER_SETTINGS_ERROR",
+        title="Provider settings error",
+        detail="The provider settings request could not be completed.",
+    )
+
+
+@router.get(
+    "/api/v1/settings/providers",
+    response_model=ProviderSettingListOutput,
+)
+async def list_provider_settings(
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> ProviderSettingListOutput:
+    try:
+        views = await build_provider_credential_service(session).list_settings()
+    except (CredentialEncryptionUnavailable, ProviderCredentialInvalid) as exc:
+        raise _problem(exc) from exc
+    return ProviderSettingListOutput(
+        providers=[_output(view) for view in views],
+        encryption_configured=credential_cipher() is not None,
+        write_protected=_write_protected(),
+    )
+
+
+@router.put(
+    "/api/v1/settings/providers/{provider_key}",
+    response_model=ProviderSettingOutput,
+    dependencies=[Depends(require_settings_write_access)],
+)
+async def upsert_provider_setting(
+    provider_key: ProviderKey,
+    payload: ProviderSettingUpdateInput,
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> ProviderSettingOutput:
+    service = build_provider_credential_service(session)
+    try:
+        async with session.begin():
+            view = await service.upsert(
+                provider_key,
+                base_url=payload.base_url,
+                model=payload.model,
+                api_key=payload.api_key,
+                enabled=payload.enabled,
+            )
+    except (CredentialEncryptionUnavailable, ProviderCredentialInvalid) as exc:
+        raise _problem(exc) from exc
+    return _output(view)
+
+
+@router.delete(
+    "/api/v1/settings/providers/{provider_key}",
+    response_model=ProviderDeleteOutput,
+    dependencies=[Depends(require_settings_write_access)],
+)
+async def delete_provider_setting(
+    provider_key: ProviderKey,
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> ProviderDeleteOutput:
+    async with session.begin():
+        deleted = await build_provider_credential_service(session).delete(provider_key)
+    return ProviderDeleteOutput(provider_key=provider_key.value, deleted=deleted)
+
+
+@router.post(
+    "/api/v1/settings/providers/{provider_key}/test",
+    response_model=ProviderTestOutput,
+    dependencies=[Depends(require_settings_write_access)],
+)
+async def test_provider_setting(
+    provider_key: ProviderKey,
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> ProviderTestOutput:
+    service = build_provider_credential_service(session)
+    try:
+        async with httpx.AsyncClient(
+            timeout=settings.provider_test_timeout_seconds, trust_env=False
+        ) as client:
+            result = await service.test(provider_key, client)
+    except (
+        CredentialEncryptionUnavailable,
+        ProviderCredentialInvalid,
+        ProviderTestUnsupported,
+    ) as exc:
+        raise _problem(exc) from exc
+    return ProviderTestOutput(
+        provider_key=result.provider_key,
+        ok=result.ok,
+        detail=result.detail,
+    )

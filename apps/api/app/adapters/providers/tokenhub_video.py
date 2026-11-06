@@ -1,0 +1,555 @@
+import json
+from typing import Any
+
+import httpx
+
+from app.domain.video.contracts import (
+    VideoModelFamily,
+    VideoModelSpec,
+    VideoTaskState,
+    video_model,
+)
+from app.ports.video_provider import (
+    VideoBudgetExceeded,
+    VideoGenerationRequest,
+    VideoInputUnsupported,
+    VideoOutputInvalid,
+    VideoProviderRateLimited,
+    VideoProviderUnavailable,
+    VideoSubmission,
+    VideoTaskStatus,
+)
+
+
+class TokenHubVideoProvider:
+    provider_label = "tokenhub"
+
+    def __init__(
+        self,
+        *,
+        client: httpx.AsyncClient,
+        base_url: str,
+        api_key: str,
+    ) -> None:
+        self.client = client
+        self.base_url = base_url.rstrip("/")
+        self.api_key = api_key
+
+    async def submit(self, request: VideoGenerationRequest) -> VideoSubmission:
+        spec = video_model(request.model)
+        self._validate_request(spec, request)
+        path, payload = self._submit_payload(spec, request)
+        body = await self._post(path, payload)
+        task_id = self._task_id(spec, body)
+        return VideoSubmission(
+            provider=self.provider_label,
+            model=request.model,
+            task_id=task_id,
+            state=VideoTaskState.QUEUED,
+        )
+
+    async def get_status(self, submission: VideoSubmission) -> VideoTaskStatus:
+        spec = video_model(submission.model)
+        body = await self._get(self._status_path(spec, submission.task_id))
+        return self._status(spec, submission.task_id, body)
+
+    def _validate_request(self, spec: VideoModelSpec, request: VideoGenerationRequest) -> None:
+        if spec.motion_control:
+            if not request.first_frame_url or not request.motion_video_url:
+                raise VideoInputUnsupported(
+                    "Motion control requires first_frame_url and motion_video_url."
+                )
+            if (
+                request.last_frame_url
+                or request.reference_image_urls
+                or request.reference_video_url
+                or request.base_video_url
+            ):
+                raise VideoInputUnsupported(
+                    "Motion control accepts only one image and one motion video."
+                )
+            if request.audio:
+                raise VideoInputUnsupported("Motion control audio is disabled.")
+            if request.duration_seconds not in spec.durations:
+                raise VideoInputUnsupported(
+                    f"{spec.model_id} does not support {request.duration_seconds}s."
+                )
+            if request.resolution not in spec.resolutions:
+                raise VideoInputUnsupported(
+                    f"{spec.model_id} does not support resolution {request.resolution}."
+                )
+            return
+
+        if request.motion_video_url:
+            raise VideoInputUnsupported(
+                "motion_video_url is only supported by motion-control models."
+            )
+        if request.last_frame_url and not request.first_frame_url:
+            raise VideoInputUnsupported("last_frame_url requires first_frame_url.")
+        if request.duration_seconds not in spec.durations:
+            raise VideoInputUnsupported(
+                f"{spec.model_id} does not support {request.duration_seconds}s."
+            )
+        if request.resolution not in spec.resolutions:
+            raise VideoInputUnsupported(
+                f"{spec.model_id} does not support resolution {request.resolution}."
+            )
+        if spec.aspect_ratios and request.aspect_ratio not in spec.aspect_ratios:
+            raise VideoInputUnsupported(
+                f"{spec.model_id} does not support aspect ratio {request.aspect_ratio}."
+            )
+        if request.audio and not spec.native_audio:
+            raise VideoInputUnsupported(f"{spec.model_id} does not support native audio.")
+        if request.multi_shot and not spec.multi_shot:
+            raise VideoInputUnsupported(f"{spec.model_id} does not support multi-shot.")
+        if len(request.reference_image_urls) > 10:
+            raise VideoInputUnsupported("At most 10 reference images are supported.")
+        has_frames = bool(request.first_frame_url or request.last_frame_url)
+        has_references = bool(request.reference_image_urls or request.reference_video_url)
+
+        if spec.model_id == "kling-video-v3" and has_references:
+            raise VideoInputUnsupported(
+                "kling-video-v3 supports only first/last frame image-to-video."
+            )
+        if spec.model_id == "kling-video-v4" and request.base_video_url:
+            raise VideoInputUnsupported("kling-video-v4 does not support base_video.")
+        if spec.model_id == "kling-video-motion-control-v3.0":
+            raise VideoInputUnsupported("motion control must use the motion branch.")
+        if spec.family is VideoModelFamily.MINIMAX:
+            if has_frames and has_references:
+                raise VideoInputUnsupported(
+                    "MiniMax cannot mix first/last frame with reference assets."
+                )
+            if spec.model_id == "minimax-video-h3-max" and has_references:
+                raise VideoInputUnsupported(
+                    "minimax-video-h3-max does not support reference assets."
+                )
+            if request.base_video_url:
+                raise VideoInputUnsupported("MiniMax does not support base_video.")
+        if spec.family is VideoModelFamily.PIXVERSE:
+            if has_frames and request.reference_image_urls:
+                raise VideoInputUnsupported(
+                    "PixVerse cannot mix first/last frame with reference images."
+                )
+            if request.reference_video_url or request.base_video_url:
+                raise VideoInputUnsupported("PixVerse does not support reference or base video.")
+
+    @staticmethod
+    def _submit_payload(
+        spec: VideoModelSpec, request: VideoGenerationRequest
+    ) -> tuple[str, dict[str, Any]]:
+        if spec.family is VideoModelFamily.KLING:
+            return _kling_payload(spec, request)
+        if spec.family is VideoModelFamily.MINIMAX:
+            return _minimax_payload(request)
+        if spec.family is VideoModelFamily.PIXVERSE:
+            return _pixverse_payload(request)
+        raise VideoInputUnsupported(f"Unsupported video model family: {spec.family}")
+
+    @staticmethod
+    def _status_path(spec: VideoModelSpec, task_id: str) -> str:
+        if spec.family is VideoModelFamily.KLING:
+            return f"/wand/kling/tasks/{task_id}"
+        if spec.family is VideoModelFamily.MINIMAX:
+            return f"/wand/minimax-video-v2/tasks/{task_id}"
+        if spec.family is VideoModelFamily.PIXVERSE:
+            return f"/wand/pixverse/tasks/{task_id}"
+        raise VideoInputUnsupported(f"Unsupported video model family: {spec.family}")
+
+    @staticmethod
+    def _task_id(spec: VideoModelSpec, body: dict[str, Any]) -> str:
+        if spec.family is VideoModelFamily.KLING:
+            data = body.get("data")
+            task_id = data.get("id") if isinstance(data, dict) else None
+        elif spec.family is VideoModelFamily.PIXVERSE:
+            if body.get("ErrCode") not in (0, None):
+                raise VideoOutputInvalid(
+                    f"PixVerse rejected the task: {body.get('ErrMsg', 'unknown error')}"
+                )
+            response = body.get("Resp")
+            task_id = response.get("video_id") if isinstance(response, dict) else None
+        else:
+            task_id = body.get("task_id")
+        if not isinstance(task_id, str) or not task_id:
+            raise VideoOutputInvalid("Provider response did not contain a task id.")
+        return task_id
+
+    @staticmethod
+    def _status(spec: VideoModelSpec, task_id: str, body: dict[str, Any]) -> VideoTaskStatus:
+        if spec.family is VideoModelFamily.PIXVERSE:
+            response = _dict(body.get("Resp"))
+            raw_status = response.get("status")
+            if raw_status is None:
+                raw_status = body.get("status")
+            state = _pixverse_state(raw_status)
+            return VideoTaskStatus(
+                task_id=task_id,
+                state=state,
+                output_url=_first_url(response) if state is VideoTaskState.SUCCEEDED else None,
+                provider_status=str(raw_status) if raw_status is not None else None,
+                error_code="VIDEO_CONTENT_REJECTED" if raw_status == 7 else None,
+                error_message=body.get("ErrMsg") if state is VideoTaskState.FAILED else None,
+            )
+        if spec.family is VideoModelFamily.MINIMAX:
+            task = _dict(body.get("task")) or body
+            state = _state(task.get("status"))
+            return VideoTaskStatus(
+                task_id=task_id,
+                state=state,
+                output_url=_first_url(task.get("content"))
+                if state is VideoTaskState.SUCCEEDED
+                else None,
+                provider_status=_text(task.get("status")),
+                usage=_dict(body.get("tokenhub_usage")),
+            )
+        data = body.get("data")
+        item = _first_dict(data)
+        raw_status = item.get("status") if item else None
+        state = _state(raw_status)
+        return VideoTaskStatus(
+            task_id=task_id,
+            state=state,
+            output_url=_first_url(item) if state is VideoTaskState.SUCCEEDED else None,
+            provider_status=_text(raw_status),
+            error_message=_text(item.get("message")) if item else None,
+            usage=_dict(body.get("tokenhub_usage")),
+        )
+
+    async def _post(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
+        try:
+            response = await self.client.post(
+                self.base_url + path,
+                headers=self._headers(),
+                json=payload,
+                timeout=httpx.Timeout(60, connect=10),
+            )
+        except httpx.TimeoutException as exc:
+            raise VideoProviderUnavailable("Video provider request timed out.") from exc
+        except httpx.RequestError as exc:
+            raise VideoProviderUnavailable("Video provider request failed.") from exc
+        self._raise_for_status(response)
+        return self._json(response)
+
+    async def _get(self, path: str) -> dict[str, Any]:
+        try:
+            response = await self.client.get(
+                self.base_url + path,
+                headers=self._headers(),
+                timeout=httpx.Timeout(30, connect=10),
+            )
+        except httpx.TimeoutException as exc:
+            raise VideoProviderUnavailable("Video provider status request timed out.") from exc
+        except httpx.RequestError as exc:
+            raise VideoProviderUnavailable("Video provider status request failed.") from exc
+        self._raise_for_status(response)
+        return self._json(response)
+
+    def _headers(self) -> dict[str, str]:
+        return {
+            "Authorization": f"Bearer {self.api_key}",
+            "Content-Type": "application/json",
+            "User-Agent": "Magpie/0.1.1255",
+        }
+
+    @staticmethod
+    def _raise_for_status(response: httpx.Response) -> None:
+        if response.status_code < 400:
+            return
+        message = _provider_message(response)
+        if response.status_code == 429:
+            raise VideoProviderRateLimited(message)
+        if response.status_code == 402:
+            raise VideoBudgetExceeded(message)
+        if response.status_code == 400:
+            raise VideoInputUnsupported(message)
+        if response.status_code in (401, 403):
+            raise VideoProviderUnavailable("Video provider authentication failed.")
+        raise VideoProviderUnavailable(message)
+
+    @staticmethod
+    def _json(response: httpx.Response) -> dict[str, Any]:
+        try:
+            body = response.json()
+        except (json.JSONDecodeError, ValueError) as exc:
+            raise VideoOutputInvalid("Video provider returned non-JSON output.") from exc
+        if not isinstance(body, dict):
+            raise VideoOutputInvalid("Video provider returned a non-object response.")
+        return body
+
+
+def _kling_payload(
+    spec: VideoModelSpec, request: VideoGenerationRequest
+) -> tuple[str, dict[str, Any]]:
+    options = {"external_task_id": request.idempotency_key}
+    if spec.motion_control:
+        first = request.first_frame_url
+        motion = request.motion_video_url
+        if not first or not motion:
+            raise VideoInputUnsupported(
+                "Motion control requires first_frame_url and motion_video_url."
+            )
+        contents: list[dict[str, Any]] = []
+        if request.prompt:
+            contents.append({"type": "prompt", "text": request.prompt})
+        contents.append({"type": "image", "url": first})
+        contents.append({"type": "video", "url": motion})
+        return "/wand/kling/motion-control", {
+            "model": request.model,
+            "contents": contents,
+            "settings": {
+                "character_orientation": request.character_orientation,
+                "audio": "off",
+                "resolution": request.resolution,
+            },
+            "options": options,
+        }
+
+    has_references = bool(request.reference_image_urls or request.reference_video_url)
+    if has_references:
+        contents = [{"type": "prompt", "text": request.prompt}]
+        if request.first_frame_url:
+            contents.append({"type": "first_frame", "url": request.first_frame_url})
+        if request.last_frame_url:
+            contents.append({"type": "last_frame", "url": request.last_frame_url})
+        for url in request.reference_image_urls:
+            contents.append({"type": "refer_image", "url": url})
+        if request.reference_video_url:
+            contents.append({"type": "feature_video", "url": request.reference_video_url})
+        return "/wand/kling/omni-video", {
+            "model": request.model,
+            "contents": contents,
+            "settings": {
+                "resolution": request.resolution,
+                "aspect_ratio": request.aspect_ratio,
+                "duration": request.duration_seconds,
+            },
+            "options": options,
+        }
+
+    if request.first_frame_url or request.last_frame_url:
+        contents = [{"type": "prompt", "text": request.prompt}]
+        if request.first_frame_url:
+            contents.append({"type": "first_frame", "url": request.first_frame_url})
+        if request.last_frame_url:
+            contents.append({"type": "last_frame", "url": request.last_frame_url})
+        return "/wand/kling/image-to-video", {
+            "model": request.model,
+            "contents": contents,
+            "settings": {
+                "resolution": request.resolution,
+                "duration": request.duration_seconds,
+            },
+            "options": options,
+        }
+
+    settings: dict[str, Any] = {
+        "resolution": request.resolution,
+        "aspect_ratio": request.aspect_ratio,
+        "duration": request.duration_seconds,
+    }
+    if spec.model_id == "kling-video-v3":
+        if request.audio:
+            settings["audio"] = "native"
+        if request.multi_shot:
+            settings["multi_shot"] = True
+    return "/wand/kling/text-to-video", {
+        "model": request.model,
+        "prompt": request.prompt,
+        "settings": settings,
+        "options": options,
+    }
+
+
+def _minimax_payload(
+    request: VideoGenerationRequest,
+) -> tuple[str, dict[str, Any]]:
+    content: list[dict[str, Any]] = [{"type": "text", "text": request.prompt}]
+    if request.first_frame_url or request.last_frame_url:
+        if request.first_frame_url:
+            content.append(
+                {
+                    "type": "image_url",
+                    "image_url": {"url": request.first_frame_url},
+                    "role": "first_frame",
+                }
+            )
+        if request.last_frame_url:
+            content.append(
+                {
+                    "type": "image_url",
+                    "image_url": {"url": request.last_frame_url},
+                    "role": "last_frame",
+                }
+            )
+        return "/wand/minimax-video-v2/generation", {
+            "model": request.model,
+            "content": content,
+            "resolution": request.resolution,
+            "duration": request.duration_seconds,
+        }
+    if request.reference_image_urls or request.reference_video_url:
+        for url in request.reference_image_urls:
+            content.append(
+                {
+                    "type": "image_url",
+                    "image_url": {"url": url},
+                    "role": "reference_image",
+                }
+            )
+        if request.reference_video_url:
+            content.append(
+                {
+                    "type": "video_url",
+                    "video_url": {"url": request.reference_video_url},
+                    "role": "reference_video",
+                }
+            )
+        return "/wand/minimax-video-v2/generation", {
+            "model": request.model,
+            "content": content,
+            "resolution": request.resolution,
+            "duration": request.duration_seconds,
+            "ratio": request.aspect_ratio,
+        }
+    return "/wand/minimax-video-v2/generation", {
+        "model": request.model,
+        "content": content,
+        "resolution": request.resolution,
+        "duration": request.duration_seconds,
+        "ratio": request.aspect_ratio,
+    }
+
+
+def _pixverse_payload(
+    request: VideoGenerationRequest,
+) -> tuple[str, dict[str, Any]]:
+    if request.first_frame_url and request.last_frame_url:
+        payload: dict[str, Any] = {
+            "model": request.model,
+            "prompt": request.prompt,
+            "first_frame_img": request.first_frame_url,
+            "last_frame_img": request.last_frame_url,
+            "duration": request.duration_seconds,
+            "quality": request.resolution,
+            "generate_audio_switch": request.audio,
+        }
+        if request.seed is not None:
+            payload["seed"] = request.seed
+        return "/wand/pixverse/start-end-to-video", payload
+    if request.first_frame_url or request.reference_image_urls:
+        primary = request.first_frame_url or request.reference_image_urls[0]
+        payload = {
+            "model": request.model,
+            "prompt": request.prompt,
+            "img_id": primary,
+            "duration": request.duration_seconds,
+            "quality": request.resolution,
+            "generate_audio_switch": request.audio,
+        }
+        if request.reference_image_urls:
+            payload["img_ids"] = list(request.reference_image_urls)
+        if request.seed is not None:
+            payload["seed"] = request.seed
+        return "/wand/pixverse/image-to-video", payload
+    payload = {
+        "model": request.model,
+        "prompt": request.prompt,
+        "duration": request.duration_seconds,
+        "quality": request.resolution,
+        "aspect_ratio": request.aspect_ratio,
+        "generate_audio_switch": request.audio,
+    }
+    if request.seed is not None:
+        payload["seed"] = request.seed
+    return "/wand/pixverse/text-to-video", payload
+
+
+def _provider_message(response: httpx.Response) -> str:
+    try:
+        body = response.json()
+    except (json.JSONDecodeError, ValueError):
+        return f"Video provider returned HTTP {response.status_code}."
+    if isinstance(body, dict):
+        error = body.get("error")
+        if isinstance(error, dict):
+            message = error.get("message")
+            if isinstance(message, str) and message:
+                return message[:300]
+        for key in ("Msg", "message", "ErrMsg"):
+            value = body.get(key)
+            if isinstance(value, str) and value:
+                return value[:300]
+    return f"Video provider returned HTTP {response.status_code}."
+
+
+def _state(value: object) -> VideoTaskState:
+    normalized = str(value or "").lower()
+    if normalized in {"queued", "created", "queueing", "submitted", "pending"}:
+        return VideoTaskState.QUEUED
+    if normalized in {"running", "processing", "in_progress"}:
+        return VideoTaskState.RUNNING
+    if normalized in {"succeeded", "success", "completed", "complete"}:
+        return VideoTaskState.SUCCEEDED
+    if normalized in {"failed", "error"}:
+        return VideoTaskState.FAILED
+    if normalized in {"cancelled", "canceled"}:
+        return VideoTaskState.CANCELLED
+    return VideoTaskState.UNKNOWN
+
+
+def _pixverse_state(value: object) -> VideoTaskState:
+    if value == 1:
+        return VideoTaskState.SUCCEEDED
+    if value == 5:
+        return VideoTaskState.RUNNING
+    if value in (6, 8):
+        return VideoTaskState.FAILED
+    if value == 7:
+        return VideoTaskState.FAILED
+    return VideoTaskState.UNKNOWN
+
+
+def _dict(value: object) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
+def _first_dict(value: object) -> dict[str, Any]:
+    if isinstance(value, dict):
+        return value
+    if isinstance(value, list):
+        for item in value:
+            if isinstance(item, dict):
+                return item
+    return {}
+
+
+def _text(value: object) -> str | None:
+    return str(value) if isinstance(value, (str, int)) and str(value) else None
+
+
+def _first_url(value: object) -> str | None:
+    if isinstance(value, str):
+        return value if value.startswith(("http://", "https://")) else None
+    if isinstance(value, dict):
+        for key in ("video_url", "videoUrl", "url", "download_url"):
+            found = _first_url(value.get(key))
+            if found is not None:
+                return found
+        for key in (
+            "creations",
+            "videos",
+            "result",
+            "task_result",
+            "output",
+            "outputs",
+            "content",
+        ):
+            found = _first_url(value.get(key))
+            if found is not None:
+                return found
+    if isinstance(value, list):
+        for item in value:
+            found = _first_url(item)
+            if found is not None:
+                return found
+    return None

@@ -36,9 +36,7 @@ def _request() -> ScriptGenerationRequest:
         target_duration_seconds=15,
         language="en",
         audience="busy professionals",
-        pattern_definition=compile_pattern(
-            "problem_solution", duration_seconds=15, language="en"
-        ),
+        pattern_definition=compile_pattern("problem_solution", duration_seconds=15, language="en"),
     )
 
 
@@ -89,9 +87,7 @@ async def test_openai_compatible_provider_parses_structured_draft() -> None:
         return httpx.Response(
             200,
             json={
-                "choices": [
-                    {"message": {"content": json.dumps(_draft().model_dump(mode="json"))}}
-                ]
+                "choices": [{"message": {"content": json.dumps(_draft().model_dump(mode="json"))}}]
             },
         )
 
@@ -193,3 +189,57 @@ async def test_openai_compatible_provider_records_successful_format_repair() -> 
 
     assert result == _draft()
     assert provider.last_attempt_count == 2
+
+
+async def test_plain_json_mode_omits_response_format_and_strips_a_fence() -> None:
+    captured: dict[str, object] = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        captured.update(json.loads(request.content))
+        fenced = "```json\n" + json.dumps(_draft().model_dump(mode="json")) + "\n```"
+        return httpx.Response(200, json={"choices": [{"message": {"content": fenced}}]})
+
+    provider = OpenAICompatibleScriptProvider(
+        client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        base_url="https://provider.example/v1",
+        model="plain-model",
+        api_key="test-secret",
+        json_mode="plain",
+        max_tokens=1200,
+        temperature=0.2,
+    )
+
+    result = await provider.generate(_request())
+
+    assert result == _draft()
+    assert "response_format" not in captured
+    assert captured["max_tokens"] == 1200
+    assert captured["temperature"] == 0.2
+    messages = captured["messages"]
+    assert isinstance(messages, list)
+    assert "Schema:" in messages[0]["content"]
+
+
+async def test_temperature_none_is_omitted_for_models_that_reject_it() -> None:
+    captured: dict[str, object] = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        captured.update(json.loads(request.content))
+        return httpx.Response(
+            200,
+            json={
+                "choices": [{"message": {"content": json.dumps(_draft().model_dump(mode="json"))}}]
+            },
+        )
+
+    provider = OpenAICompatibleScriptProvider(
+        client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        base_url="https://provider.example/v1",
+        model="no-temperature-model",
+        api_key="test-secret",
+        temperature=None,
+    )
+
+    await provider.generate(_request())
+
+    assert "temperature" not in captured

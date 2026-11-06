@@ -1,5 +1,5 @@
 import json
-from typing import Any
+from typing import Any, Literal, cast
 
 import httpx
 from pydantic import ValidationError
@@ -11,6 +11,8 @@ from app.ports.script_provider import (
     ProviderUnavailable,
     ScriptGenerationRequest,
 )
+
+JsonMode = Literal["strict", "plain"]
 
 
 def _strict_json_schema(value: object) -> object:
@@ -34,23 +36,36 @@ class OpenAICompatibleScriptProvider:
         base_url: str,
         model: str,
         api_key: str,
+        json_mode: JsonMode = "strict",
+        max_tokens: int | None = None,
+        temperature: float | None = 0.0,
     ) -> None:
+        if json_mode not in {"strict", "plain"}:
+            raise ValueError("json_mode must be 'strict' or 'plain'")
         self.client = client
         self.base_url = base_url.rstrip("/")
         self.model = model
         self.api_key = api_key
+        self.json_mode = json_mode
+        self.max_tokens = max_tokens
+        self.temperature = temperature
         self.last_attempt_count = 0
 
     async def generate(self, request: ScriptGenerationRequest) -> ScriptDraft:
+        system_content = (
+            "Return only a JSON script matching the supplied schema. "
+            "Use only supplied facts and bind each product claim to fact IDs. "
+            "Never render excluded facts in any visible script field. "
+            "Every shots[].voiceover and shots[].caption must be copied verbatim "
+            "from one supplied fact claim. Do not paraphrase, add words, or combine claims. "
+            "The declared product_claims entry must be that exact same string. "
+            "Respect each shot's start and end seconds and the pattern speaking_rate: "
+            "the voiceover word count must not exceed duration_seconds * speaking_rate.max."
+        )
+        if self.json_mode == "plain":
+            system_content += " Schema: " + self._schema_text()
         messages: list[dict[str, str]] = [
-            {
-                "role": "system",
-                "content": (
-                    "Return only a JSON script matching the supplied schema. "
-                    "Use only supplied facts and bind each product claim to fact IDs. "
-                    "Never render excluded facts in any visible script field."
-                ),
-            },
+            {"role": "system", "content": system_content},
             {"role": "user", "content": self._provider_input(request)},
         ]
         invalid_content = ""
@@ -72,7 +87,7 @@ class OpenAICompatibleScriptProvider:
                 exc.attempt_count = self.last_attempt_count
                 raise
             try:
-                return ScriptDraft.model_validate_json(invalid_content)
+                return ScriptDraft.model_validate_json(_strip_json_fence(invalid_content))
             except (ValidationError, ValueError, json.JSONDecodeError):
                 continue
         raise ProviderOutputInvalid(
@@ -92,25 +107,38 @@ class OpenAICompatibleScriptProvider:
             pattern.pop("cta_policy", None)
         return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
 
+    @staticmethod
+    def _schema() -> dict[str, Any]:
+        return cast(dict[str, Any], _strict_json_schema(ScriptDraft.model_json_schema()))
+
+    @classmethod
+    def _schema_text(cls) -> str:
+        return json.dumps(cls._schema(), ensure_ascii=False, separators=(",", ":"))
+
     async def _request_completion(self, messages: list[dict[str, str]]) -> str:
         payload: dict[str, Any] = {
             "model": self.model,
             "messages": messages,
-            "response_format": {
+        }
+        if self.json_mode == "strict":
+            payload["response_format"] = {
                 "type": "json_schema",
                 "json_schema": {
                     "name": "script_draft",
                     "strict": True,
-                    "schema": _strict_json_schema(ScriptDraft.model_json_schema()),
+                    "schema": self._schema(),
                 },
-            },
-        }
+            }
+        if self.max_tokens is not None:
+            payload["max_tokens"] = self.max_tokens
+        if self.temperature is not None:
+            payload["temperature"] = self.temperature
         try:
             response = await self.client.post(
                 f"{self.base_url}/chat/completions",
                 headers={"Authorization": f"Bearer {self.api_key}"},
                 json=payload,
-                timeout=httpx.Timeout(30, connect=5),
+                timeout=httpx.Timeout(120, connect=10),
             )
         except httpx.TimeoutException as exc:
             raise ProviderUnavailable("Provider request timed out") from exc
@@ -128,3 +156,11 @@ class OpenAICompatibleScriptProvider:
         if not isinstance(content, str):
             raise ProviderOutputInvalid("Provider content must be a JSON string")
         return content
+
+
+def _strip_json_fence(value: str) -> str:
+    text = value.strip()
+    if not text.startswith("```"):
+        return text
+    text = text.strip("`").strip()
+    return text.removeprefix("json").strip()

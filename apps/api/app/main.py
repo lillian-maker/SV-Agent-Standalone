@@ -6,8 +6,11 @@ from app.api.problems import ApiProblem, api_problem_handler, validation_problem
 from app.api.routes.jobs import router as jobs_router
 from app.api.routes.product_imports import router as product_imports_router
 from app.api.routes.products import router as products_router
+from app.api.routes.provider_settings import router as provider_settings_router
 from app.api.routes.scripts import router as scripts_router
 from app.api.routes.sv_agent import router as sv_agent_router
+from app.api.routes.video_generations import router as video_generations_router
+from app.api.routes.video_projects import router as video_projects_router
 from app.settings import settings
 
 
@@ -18,9 +21,12 @@ def create_app() -> FastAPI:
     application.include_router(health_router)
     application.include_router(products_router)
     application.include_router(product_imports_router)
+    application.include_router(provider_settings_router)
     application.include_router(jobs_router)
     application.include_router(scripts_router)
     application.include_router(sv_agent_router)
+    application.include_router(video_generations_router)
+    application.include_router(video_projects_router)
     return application
 
 

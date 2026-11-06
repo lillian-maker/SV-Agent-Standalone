@@ -803,7 +803,144 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
 }
 
+export type VideoProjectStatus =
+  | "draft"
+  | "running"
+  | "awaiting_approval"
+  | "completed"
+  | "failed";
+
+export type VideoStepStatus =
+  | "pending"
+  | "running"
+  | "completed"
+  | "skipped"
+  | "failed";
+
+export interface VideoProjectStep {
+  key: string;
+  label: string;
+  gate_after: string | null;
+  status: VideoStepStatus;
+  output: Record<string, unknown> | null;
+  error_code: string | null;
+  error_message: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+}
+
+export interface VideoProject {
+  id: string;
+  scene_key: string;
+  title: string;
+  brief: Record<string, unknown>;
+  status: VideoProjectStatus;
+  current_step_index: number;
+  steps: VideoProjectStep[];
+  revision: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export type ProviderKind = "text" | "image" | "video" | "voice" | "music";
+
+export interface ProviderSetting {
+  provider_key: string;
+  label: string;
+  role: string;
+  kinds: ProviderKind[];
+  base_url: string;
+  model: string;
+  candidate_models: string[];
+  configured: boolean;
+  masked_key: string | null;
+  source: "database" | "environment" | null;
+  enabled: boolean;
+  revision: number | null;
+  updated_at: string | null;
+}
+
+export interface ProviderSettingList {
+  providers: ProviderSetting[];
+  encryption_configured: boolean;
+  write_protected: boolean;
+}
+
+export interface ProviderSettingUpdate {
+  base_url: string;
+  model: string;
+  api_key?: string;
+  enabled: boolean;
+}
+
+export interface ProviderTestResult {
+  provider_key: string;
+  ok: boolean;
+  detail: string;
+}
+
+export interface ProviderDeleteResult {
+  provider_key: string;
+  deleted: boolean;
+}
+
+function settingsHeaders(token: string | undefined): Record<string, string> {
+  return token ? { "X-Settings-Token": token } : {};
+}
+
 export const api = {
+  listVideoProjects: () =>
+    request<VideoProject[]>("/api/v1/video-projects"),
+  createVideoProject: (input: {
+    scene_key: string;
+    title: string;
+    brief: Record<string, unknown>;
+  }) =>
+    request<VideoProject>("/api/v1/video-projects", {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  getVideoProject: (id: string) =>
+    request<VideoProject>(`/api/v1/video-projects/${id}`),
+  runVideoProjectStep: (id: string) =>
+    request<VideoProject>(`/api/v1/video-projects/${id}/run-next`, {
+      method: "POST",
+    }),
+  skipVideoProjectStep: (id: string, reason: string) =>
+    request<VideoProject>(`/api/v1/video-projects/${id}/skip`, {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    }),
+  decideVideoProjectGate: (
+    id: string,
+    input: { decision: "approved" | "rejected"; rationale?: string },
+  ) =>
+    request<VideoProject>(`/api/v1/video-projects/${id}/approve`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+  getProviderSettings: () =>
+    request<ProviderSettingList>("/api/v1/settings/providers"),
+  updateProviderSetting: (
+    providerKey: string,
+    input: ProviderSettingUpdate,
+    settingsToken?: string,
+  ) =>
+    request<ProviderSetting>(`/api/v1/settings/providers/${providerKey}`, {
+      method: "PUT",
+      headers: settingsHeaders(settingsToken),
+      body: JSON.stringify(input),
+    }),
+  deleteProviderSetting: (providerKey: string, settingsToken?: string) =>
+    request<ProviderDeleteResult>(`/api/v1/settings/providers/${providerKey}`, {
+      method: "DELETE",
+      headers: settingsHeaders(settingsToken),
+    }),
+  testProviderSetting: (providerKey: string, settingsToken?: string) =>
+    request<ProviderTestResult>(
+      `/api/v1/settings/providers/${providerKey}/test`,
+      { method: "POST", headers: settingsHeaders(settingsToken) },
+    ),
   listSvAgentTasks: () => request<TaskInboxProjection>("/api/v1/sv-agent/tasks"),
   getSvAgentMissionControl: (taskId: string) =>
     request<MissionControlProjection>(
