@@ -33,7 +33,7 @@
       "Vitest"
     ],
     "description": "以 PostgreSQL 产品事实与不可变版本为底座的 evidence-first AI 视频工作台；SV-Agent 在其上增加爆款复刻 Task/Run 合同、能力工作流、只读 Native Shell、审计前沿与人工门边界。注意：该项目超过 100 个源文件，完整分析耗时较长。",
-    "analyzedAt": "2026-10-22T02:36:15Z",
+    "analyzedAt": "2026-10-22T10:21:37Z",
     "gitCommitHash": "ff85cb8caee40a01015f9b3b4f097bd3d7477161"
   },
   "nodes": [
@@ -4596,308 +4596,6 @@
         "python"
       ],
       "complexity": "moderate"
-    },
-    {
-      "id": "file:apps/api/app/domain/sv_agent/errors.py",
-      "type": "file",
-      "name": "errors.py",
-      "filePath": "apps/api/app/domain/sv_agent/errors.py",
-      "summary": "声明 SV-Agent 领域错误，区分冲突、无效转换、授权和找不到资源等失败。",
-      "tags": [
-        "domain-model",
-        "business-rules",
-        "sv-agent",
-        "python"
-      ],
-      "complexity": "simple"
-    },
-    {
-      "id": "class:apps/api/app/domain/sv_agent/errors.py:InvalidRunTransition",
-      "type": "class",
-      "name": "InvalidRunTransition",
-      "filePath": "apps/api/app/domain/sv_agent/errors.py",
-      "lineRange": [
-        1,
-        2
-      ],
-      "summary": "`InvalidRunTransition` 为 SV-Agent 封装领域数据与业务不变量。",
-      "tags": [
-        "class",
-        "domain-model",
-        "sv-agent",
-        "python"
-      ],
-      "complexity": "simple"
-    },
-    {
-      "id": "class:apps/api/app/domain/sv_agent/errors.py:InvalidReplicationAxis",
-      "type": "class",
-      "name": "InvalidReplicationAxis",
-      "filePath": "apps/api/app/domain/sv_agent/errors.py",
-      "lineRange": [
-        5,
-        6
-      ],
-      "summary": "`InvalidReplicationAxis` 为 SV-Agent 封装领域数据与业务不变量。",
-      "tags": [
-        "class",
-        "domain-model",
-        "sv-agent",
-        "python"
-      ],
-      "complexity": "simple"
-    },
-    {
-      "id": "class:apps/api/app/domain/sv_agent/errors.py:InvalidTaskRevision",
-      "type": "class",
-      "name": "InvalidTaskRevision",
-      "filePath": "apps/api/app/domain/sv_agent/errors.py",
-      "lineRange": [
-        9,
-        10
-      ],
-      "summary": "`InvalidTaskRevision` 为 SV-Agent 封装领域数据与业务不变量。",
-      "tags": [
-        "class",
-        "domain-model",
-        "sv-agent",
-        "python"
-      ],
-      "complexity": "simple"
-    },
-    {
-      "id": "class:apps/api/app/domain/sv_agent/errors.py:InvalidTaskBrief",
-      "type": "class",
-      "name": "InvalidTaskBrief",
-      "filePath": "apps/api/app/domain/sv_agent/errors.py",
-      "lineRange": [
-        13,
-        14
-      ],
-      "summary": "`InvalidTaskBrief` 为 SV-Agent 封装领域数据与业务不变量。",
-      "tags": [
-        "class",
-        "domain-model",
-        "sv-agent",
-        "python"
-      ],
-      "complexity": "simple"
-    },
-    {
-      "id": "class:apps/api/app/domain/sv_agent/errors.py:InvalidRunRevision",
-      "type": "class",
-      "name": "InvalidRunRevision",
-      "filePath": "apps/api/app/domain/sv_agent/errors.py",
-      "lineRange": [
-        17,
-        18
-      ],
-      "summary": "`InvalidRunRevision` 为 SV-Agent 封装领域数据与业务不变量。",
-      "tags": [
-        "class",
-        "domain-model",
-        "sv-agent",
-        "python"
-      ],
-      "complexity": "simple"
-    },
-    {
-      "id": "class:apps/api/app/domain/sv_agent/errors.py:InvalidRunPlan",
-      "type": "class",
-      "name": "InvalidRunPlan",
-      "filePath": "apps/api/app/domain/sv_agent/errors.py",
-      "lineRange": [
-        21,
-        22
-      ],
-      "summary": "`InvalidRunPlan` 为 SV-Agent 定义严格类型化的数据契约与领域状态。",
-      "tags": [
-        "class",
-        "data-model",
-        "sv-agent",
-        "python"
-      ],
-      "complexity": "simple"
-    },
-    {
-      "id": "class:apps/api/app/domain/sv_agent/errors.py:TaskNotFound",
-      "type": "class",
-      "name": "TaskNotFound",
-      "filePath": "apps/api/app/domain/sv_agent/errors.py",
-      "lineRange": [
-        25,
-        26
-      ],
-      "summary": "`TaskNotFound` 为 SV-Agent 封装领域数据与业务不变量。",
-      "tags": [
-        "class",
-        "domain-model",
-        "sv-agent",
-        "python"
-      ],
-      "complexity": "simple"
-    },
-    {
-      "id": "class:apps/api/app/domain/sv_agent/errors.py:TaskRevisionConflict",
-      "type": "class",
-      "name": "TaskRevisionConflict",
-      "filePath": "apps/api/app/domain/sv_agent/errors.py",
-      "lineRange": [
-        29,
-        30
-      ],
-      "summary": "`TaskRevisionConflict` 为 SV-Agent 表示稳定、可分类的失败条件，供上层映射为明确错误语义。",
-      "tags": [
-        "class",
-        "error",
-        "sv-agent",
-        "python"
-      ],
-      "complexity": "simple"
-    },
-    {
-      "id": "class:apps/api/app/domain/sv_agent/errors.py:RunRevisionConflict",
-      "type": "class",
-      "name": "RunRevisionConflict",
-      "filePath": "apps/api/app/domain/sv_agent/errors.py",
-      "lineRange": [
-        33,
-        34
-      ],
-      "summary": "`RunRevisionConflict` 为 SV-Agent 表示稳定、可分类的失败条件，供上层映射为明确错误语义。",
-      "tags": [
-        "class",
-        "error",
-        "sv-agent",
-        "python"
-      ],
-      "complexity": "simple"
-    },
-    {
-      "id": "class:apps/api/app/domain/sv_agent/errors.py:RunNotFound",
-      "type": "class",
-      "name": "RunNotFound",
-      "filePath": "apps/api/app/domain/sv_agent/errors.py",
-      "lineRange": [
-        37,
-        38
-      ],
-      "summary": "`RunNotFound` 为 SV-Agent 封装领域数据与业务不变量。",
-      "tags": [
-        "class",
-        "domain-model",
-        "sv-agent",
-        "python"
-      ],
-      "complexity": "simple"
-    },
-    {
-      "id": "class:apps/api/app/domain/sv_agent/errors.py:ToolRunNotFound",
-      "type": "class",
-      "name": "ToolRunNotFound",
-      "filePath": "apps/api/app/domain/sv_agent/errors.py",
-      "lineRange": [
-        41,
-        42
-      ],
-      "summary": "`ToolRunNotFound` 为 SV-Agent 封装领域数据与业务不变量。",
-      "tags": [
-        "class",
-        "domain-model",
-        "sv-agent",
-        "python"
-      ],
-      "complexity": "simple"
-    },
-    {
-      "id": "class:apps/api/app/domain/sv_agent/errors.py:ToolRunRevisionConflict",
-      "type": "class",
-      "name": "ToolRunRevisionConflict",
-      "filePath": "apps/api/app/domain/sv_agent/errors.py",
-      "lineRange": [
-        45,
-        46
-      ],
-      "summary": "`ToolRunRevisionConflict` 为 SV-Agent 表示稳定、可分类的失败条件，供上层映射为明确错误语义。",
-      "tags": [
-        "class",
-        "error",
-        "sv-agent",
-        "python"
-      ],
-      "complexity": "simple"
-    },
-    {
-      "id": "class:apps/api/app/domain/sv_agent/errors.py:IdempotencyConflict",
-      "type": "class",
-      "name": "IdempotencyConflict",
-      "filePath": "apps/api/app/domain/sv_agent/errors.py",
-      "lineRange": [
-        49,
-        50
-      ],
-      "summary": "`IdempotencyConflict` 为 SV-Agent 表示稳定、可分类的失败条件，供上层映射为明确错误语义。",
-      "tags": [
-        "class",
-        "error",
-        "sv-agent",
-        "python"
-      ],
-      "complexity": "simple"
-    },
-    {
-      "id": "class:apps/api/app/domain/sv_agent/errors.py:EventSchemaUnsupported",
-      "type": "class",
-      "name": "EventSchemaUnsupported",
-      "filePath": "apps/api/app/domain/sv_agent/errors.py",
-      "lineRange": [
-        53,
-        54
-      ],
-      "summary": "`EventSchemaUnsupported` 为 SV-Agent 表示稳定、可分类的失败条件，供上层映射为明确错误语义。",
-      "tags": [
-        "class",
-        "error",
-        "sv-agent",
-        "python"
-      ],
-      "complexity": "simple"
-    },
-    {
-      "id": "class:apps/api/app/domain/sv_agent/errors.py:EventDigestMismatch",
-      "type": "class",
-      "name": "EventDigestMismatch",
-      "filePath": "apps/api/app/domain/sv_agent/errors.py",
-      "lineRange": [
-        57,
-        58
-      ],
-      "summary": "`EventDigestMismatch` 为 SV-Agent 封装领域数据与业务不变量。",
-      "tags": [
-        "class",
-        "domain-model",
-        "sv-agent",
-        "python"
-      ],
-      "complexity": "simple"
-    },
-    {
-      "id": "class:apps/api/app/domain/sv_agent/errors.py:JournalIntegrityError",
-      "type": "class",
-      "name": "JournalIntegrityError",
-      "filePath": "apps/api/app/domain/sv_agent/errors.py",
-      "lineRange": [
-        61,
-        62
-      ],
-      "summary": "`JournalIntegrityError` 为 SV-Agent 表示稳定、可分类的失败条件，供上层映射为明确错误语义。",
-      "tags": [
-        "class",
-        "error",
-        "sv-agent",
-        "python"
-      ],
-      "complexity": "simple"
     },
     {
       "id": "file:apps/api/app/domain/sv_agent/planning.py",
@@ -28473,19 +28171,6 @@
       "complexity": "simple"
     },
     {
-      "id": "config:.ua/config.json",
-      "type": "config",
-      "name": "config.json",
-      "filePath": ".ua/config.json",
-      "summary": "配置 Understand-Anything 项目分析的语言与生成式知识图谱行为。",
-      "tags": [
-        "configuration",
-        "knowledge-graph",
-        "analysis"
-      ],
-      "complexity": "simple"
-    },
-    {
       "id": "config:apps/api/alembic.ini",
       "type": "config",
       "name": "alembic.ini",
@@ -28692,20 +28377,6 @@
         "frontend"
       ],
       "complexity": "simple"
-    },
-    {
-      "id": "file:.ua/.understandignore",
-      "type": "file",
-      "name": ".understandignore",
-      "filePath": ".ua/.understandignore",
-      "summary": "定义 Understand-Anything 扫描的排除规则，防止私有资产、生成中间物和不应进入能力图谱的路径被分析。",
-      "tags": [
-        "configuration",
-        "knowledge-graph",
-        "scan-policy",
-        "exclusions"
-      ],
-      "complexity": "moderate"
     },
     {
       "id": "file:apps/api/app/__init__.py",
@@ -31270,6 +30941,1595 @@
         "regression"
       ],
       "complexity": "simple"
+    },
+    {
+      "id": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "type": "file",
+      "name": "human_approval.py",
+      "filePath": "apps/api/app/application/sv_agent/human_approval.py",
+      "summary": "SV-301 的内部 HumanApproval 写入边界：用 trusted authority verifier、版本绑定与 PostgreSQL 锁校验审批输入，并以不可变 DecisionEvent 加幂等 receipt 记录决定；当前只支持 ReplicationContract，Storyboard resolver 尚未装配。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "authorization",
+        "postgresql",
+        "fail-closed",
+        "python"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "class:apps/api/app/application/sv_agent/human_approval.py:AuthorityKind",
+      "type": "class",
+      "name": "AuthorityKind",
+      "filePath": "apps/api/app/application/sv_agent/human_approval.py",
+      "lineRange": [
+        66,
+        71
+      ],
+      "summary": "定义 AuthorityKind 的 SV-Agent 审批与运行时数据边界。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "python",
+        "class",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:apps/api/app/application/sv_agent/human_approval.py:AuthorityScope",
+      "type": "class",
+      "name": "AuthorityScope",
+      "filePath": "apps/api/app/application/sv_agent/human_approval.py",
+      "lineRange": [
+        72,
+        76
+      ],
+      "summary": "定义 AuthorityScope 的 SV-Agent 审批与运行时数据边界。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "python",
+        "class",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:apps/api/app/application/sv_agent/human_approval.py:VerifiedHumanCall",
+      "type": "class",
+      "name": "VerifiedHumanCall",
+      "filePath": "apps/api/app/application/sv_agent/human_approval.py",
+      "lineRange": [
+        77,
+        105
+      ],
+      "summary": "承载已经过可信边界验证的人类调用证明与 authority/policy 版本，不能单独作为信任来源。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "python",
+        "class",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:apps/api/app/application/sv_agent/human_approval.py:HumanDecisionCommand",
+      "type": "class",
+      "name": "HumanDecisionCommand",
+      "filePath": "apps/api/app/application/sv_agent/human_approval.py",
+      "lineRange": [
+        106,
+        124
+      ],
+      "summary": "承载审批 handle、期望任务版本、决定、幂等键与可选 rationale 的不可变命令。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "python",
+        "class",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:apps/api/app/application/sv_agent/human_approval.py:HumanAuthorityVerifier",
+      "type": "class",
+      "name": "HumanAuthorityVerifier",
+      "filePath": "apps/api/app/application/sv_agent/human_approval.py",
+      "lineRange": [
+        125,
+        136
+      ],
+      "summary": "由 composition root 注入的可信人类授权验证边界，阻止调用者仅凭自报字段冒充 human。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "python",
+        "class",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:apps/api/app/application/sv_agent/human_approval.py:TaskTurn",
+      "type": "class",
+      "name": "TaskTurn",
+      "filePath": "apps/api/app/application/sv_agent/human_approval.py",
+      "lineRange": [
+        137,
+        148
+      ],
+      "summary": "返回审批决定后的任务、运行、请求与事件序号，区分新写入与 receipt replay。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "python",
+        "class",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:apps/api/app/application/sv_agent/human_approval.py:HumanApproval",
+      "type": "class",
+      "name": "HumanApproval",
+      "filePath": "apps/api/app/application/sv_agent/human_approval.py",
+      "lineRange": [
+        149,
+        484
+      ],
+      "summary": "在同一 PostgreSQL 事务内校验人类授权、任务运行头、审批请求、canonical Artifact 与 precondition，并写入绑定的 DecisionEvent 与幂等 receipt；未配置可信 host verifier 或目标解析器时 fail closed。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "python",
+        "class",
+        "data-model"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:apps/api/app/application/sv_agent/human_approval.py:approval_precondition_digest",
+      "type": "function",
+      "name": "approval_precondition_digest",
+      "filePath": "apps/api/app/application/sv_agent/human_approval.py",
+      "lineRange": [
+        485,
+        502
+      ],
+      "summary": "根据当前 Artifact payload digest 计算闭合的审批 precondition，未知 stale primitive 会拒绝继续。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/app/application/sv_agent/human_approval.py:_request_matches_handle",
+      "type": "function",
+      "name": "_request_matches_handle",
+      "filePath": "apps/api/app/application/sv_agent/human_approval.py",
+      "lineRange": [
+        503,
+        521
+      ],
+      "summary": "校验 ApprovalRequest journal payload 与封闭 ApprovalHandle 的逐字段绑定。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/app/application/sv_agent/human_approval.py:_artifact_matches_request",
+      "type": "function",
+      "name": "_artifact_matches_request",
+      "filePath": "apps/api/app/application/sv_agent/human_approval.py",
+      "lineRange": [
+        522,
+        537
+      ],
+      "summary": "校验 Artifact row、handle、request 与当前版本的目标一致性。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/app/application/sv_agent/human_approval.py:_assert_canonical_artifact",
+      "type": "function",
+      "name": "_assert_canonical_artifact",
+      "filePath": "apps/api/app/application/sv_agent/human_approval.py",
+      "lineRange": [
+        538,
+        575
+      ],
+      "summary": "重新验证 Artifact canonical payload、digest、schema 与 envelope 绑定，拒绝非规范数据。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/app/application/sv_agent/human_approval.py:_stale_conditions",
+      "type": "function",
+      "name": "_stale_conditions",
+      "filePath": "apps/api/app/application/sv_agent/human_approval.py",
+      "lineRange": [
+        576,
+        581
+      ],
+      "summary": "解析并限制审批 precondition 的闭合 stale_if 词汇。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/app/application/sv_agent/human_approval.py:_turn_from_payload",
+      "type": "function",
+      "name": "_turn_from_payload",
+      "filePath": "apps/api/app/application/sv_agent/human_approval.py",
+      "lineRange": [
+        582,
+        629
+      ],
+      "summary": "把已验证的 receipt payload 转换为不可变 TaskTurn 返回值。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/app/application/sv_agent/human_approval.py:_is_digest",
+      "type": "function",
+      "name": "_is_digest",
+      "filePath": "apps/api/app/application/sv_agent/human_approval.py",
+      "lineRange": [
+        630,
+        637
+      ],
+      "summary": "检查值是否为十六进制 SHA-256 digest。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/app/application/sv_agent/human_approval.py:_require_text",
+      "type": "function",
+      "name": "_require_text",
+      "filePath": "apps/api/app/application/sv_agent/human_approval.py",
+      "lineRange": [
+        638,
+        641
+      ],
+      "summary": "限制公开文本的非空性与长度，避免非法授权字段进入命令。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:apps/api/app/domain/sv_agent/errors.py",
+      "type": "file",
+      "name": "errors.py",
+      "filePath": "apps/api/app/domain/sv_agent/errors.py",
+      "summary": "定义 SV-Agent Task/Run、审批授权、幂等与事件完整性的稳定领域错误码；审批写入层使用这些错误保持 RFC 9457 映射边界稳定。",
+      "tags": [
+        "sv-agent",
+        "errors",
+        "stable-codes",
+        "python"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "class:apps/api/app/domain/sv_agent/errors.py:InvalidRunTransition",
+      "type": "class",
+      "name": "InvalidRunTransition",
+      "filePath": "apps/api/app/domain/sv_agent/errors.py",
+      "lineRange": [
+        1,
+        4
+      ],
+      "summary": "定义 InvalidRunTransition 的 SV-Agent 审批与运行时数据边界。",
+      "tags": [
+        "sv-agent",
+        "errors",
+        "python",
+        "class",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:apps/api/app/domain/sv_agent/errors.py:InvalidReplicationAxis",
+      "type": "class",
+      "name": "InvalidReplicationAxis",
+      "filePath": "apps/api/app/domain/sv_agent/errors.py",
+      "lineRange": [
+        5,
+        8
+      ],
+      "summary": "定义 InvalidReplicationAxis 的 SV-Agent 审批与运行时数据边界。",
+      "tags": [
+        "sv-agent",
+        "errors",
+        "python",
+        "class",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:apps/api/app/domain/sv_agent/errors.py:InvalidTaskRevision",
+      "type": "class",
+      "name": "InvalidTaskRevision",
+      "filePath": "apps/api/app/domain/sv_agent/errors.py",
+      "lineRange": [
+        9,
+        12
+      ],
+      "summary": "定义 InvalidTaskRevision 的 SV-Agent 审批与运行时数据边界。",
+      "tags": [
+        "sv-agent",
+        "errors",
+        "python",
+        "class",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:apps/api/app/domain/sv_agent/errors.py:InvalidTaskBrief",
+      "type": "class",
+      "name": "InvalidTaskBrief",
+      "filePath": "apps/api/app/domain/sv_agent/errors.py",
+      "lineRange": [
+        13,
+        16
+      ],
+      "summary": "定义 InvalidTaskBrief 的 SV-Agent 审批与运行时数据边界。",
+      "tags": [
+        "sv-agent",
+        "errors",
+        "python",
+        "class",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:apps/api/app/domain/sv_agent/errors.py:InvalidRunRevision",
+      "type": "class",
+      "name": "InvalidRunRevision",
+      "filePath": "apps/api/app/domain/sv_agent/errors.py",
+      "lineRange": [
+        17,
+        20
+      ],
+      "summary": "定义 InvalidRunRevision 的 SV-Agent 审批与运行时数据边界。",
+      "tags": [
+        "sv-agent",
+        "errors",
+        "python",
+        "class",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:apps/api/app/domain/sv_agent/errors.py:InvalidRunPlan",
+      "type": "class",
+      "name": "InvalidRunPlan",
+      "filePath": "apps/api/app/domain/sv_agent/errors.py",
+      "lineRange": [
+        21,
+        24
+      ],
+      "summary": "定义 InvalidRunPlan 的 SV-Agent 审批与运行时数据边界。",
+      "tags": [
+        "sv-agent",
+        "errors",
+        "python",
+        "class",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:apps/api/app/domain/sv_agent/errors.py:TaskNotFound",
+      "type": "class",
+      "name": "TaskNotFound",
+      "filePath": "apps/api/app/domain/sv_agent/errors.py",
+      "lineRange": [
+        25,
+        28
+      ],
+      "summary": "定义 TaskNotFound 的 SV-Agent 审批与运行时数据边界。",
+      "tags": [
+        "sv-agent",
+        "errors",
+        "python",
+        "class",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:apps/api/app/domain/sv_agent/errors.py:TaskRevisionConflict",
+      "type": "class",
+      "name": "TaskRevisionConflict",
+      "filePath": "apps/api/app/domain/sv_agent/errors.py",
+      "lineRange": [
+        29,
+        32
+      ],
+      "summary": "定义 TaskRevisionConflict 的 SV-Agent 审批与运行时数据边界。",
+      "tags": [
+        "sv-agent",
+        "errors",
+        "python",
+        "class",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:apps/api/app/domain/sv_agent/errors.py:RunRevisionConflict",
+      "type": "class",
+      "name": "RunRevisionConflict",
+      "filePath": "apps/api/app/domain/sv_agent/errors.py",
+      "lineRange": [
+        33,
+        36
+      ],
+      "summary": "定义 RunRevisionConflict 的 SV-Agent 审批与运行时数据边界。",
+      "tags": [
+        "sv-agent",
+        "errors",
+        "python",
+        "class",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:apps/api/app/domain/sv_agent/errors.py:RunNotFound",
+      "type": "class",
+      "name": "RunNotFound",
+      "filePath": "apps/api/app/domain/sv_agent/errors.py",
+      "lineRange": [
+        37,
+        40
+      ],
+      "summary": "定义 RunNotFound 的 SV-Agent 审批与运行时数据边界。",
+      "tags": [
+        "sv-agent",
+        "errors",
+        "python",
+        "class",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:apps/api/app/domain/sv_agent/errors.py:ToolRunNotFound",
+      "type": "class",
+      "name": "ToolRunNotFound",
+      "filePath": "apps/api/app/domain/sv_agent/errors.py",
+      "lineRange": [
+        41,
+        44
+      ],
+      "summary": "定义 ToolRunNotFound 的 SV-Agent 审批与运行时数据边界。",
+      "tags": [
+        "sv-agent",
+        "errors",
+        "python",
+        "class",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:apps/api/app/domain/sv_agent/errors.py:ToolRunRevisionConflict",
+      "type": "class",
+      "name": "ToolRunRevisionConflict",
+      "filePath": "apps/api/app/domain/sv_agent/errors.py",
+      "lineRange": [
+        45,
+        48
+      ],
+      "summary": "定义 ToolRunRevisionConflict 的 SV-Agent 审批与运行时数据边界。",
+      "tags": [
+        "sv-agent",
+        "errors",
+        "python",
+        "class",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:apps/api/app/domain/sv_agent/errors.py:IdempotencyConflict",
+      "type": "class",
+      "name": "IdempotencyConflict",
+      "filePath": "apps/api/app/domain/sv_agent/errors.py",
+      "lineRange": [
+        49,
+        52
+      ],
+      "summary": "定义 IdempotencyConflict 的 SV-Agent 审批与运行时数据边界。",
+      "tags": [
+        "sv-agent",
+        "errors",
+        "python",
+        "class",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:apps/api/app/domain/sv_agent/errors.py:ApprovalStale",
+      "type": "class",
+      "name": "ApprovalStale",
+      "filePath": "apps/api/app/domain/sv_agent/errors.py",
+      "lineRange": [
+        53,
+        56
+      ],
+      "summary": "定义 ApprovalStale 的 SV-Agent 审批与运行时数据边界。",
+      "tags": [
+        "sv-agent",
+        "errors",
+        "python",
+        "class",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:apps/api/app/domain/sv_agent/errors.py:ApprovalAlreadyDecided",
+      "type": "class",
+      "name": "ApprovalAlreadyDecided",
+      "filePath": "apps/api/app/domain/sv_agent/errors.py",
+      "lineRange": [
+        57,
+        60
+      ],
+      "summary": "定义 ApprovalAlreadyDecided 的 SV-Agent 审批与运行时数据边界。",
+      "tags": [
+        "sv-agent",
+        "errors",
+        "python",
+        "class",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:apps/api/app/domain/sv_agent/errors.py:HumanActorRequired",
+      "type": "class",
+      "name": "HumanActorRequired",
+      "filePath": "apps/api/app/domain/sv_agent/errors.py",
+      "lineRange": [
+        61,
+        64
+      ],
+      "summary": "定义 HumanActorRequired 的 SV-Agent 审批与运行时数据边界。",
+      "tags": [
+        "sv-agent",
+        "errors",
+        "python",
+        "class",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:apps/api/app/domain/sv_agent/errors.py:ActorUnauthorized",
+      "type": "class",
+      "name": "ActorUnauthorized",
+      "filePath": "apps/api/app/domain/sv_agent/errors.py",
+      "lineRange": [
+        65,
+        68
+      ],
+      "summary": "定义 ActorUnauthorized 的 SV-Agent 审批与运行时数据边界。",
+      "tags": [
+        "sv-agent",
+        "errors",
+        "python",
+        "class",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:apps/api/app/domain/sv_agent/errors.py:AuthorizationUnavailable",
+      "type": "class",
+      "name": "AuthorizationUnavailable",
+      "filePath": "apps/api/app/domain/sv_agent/errors.py",
+      "lineRange": [
+        69,
+        72
+      ],
+      "summary": "定义 AuthorizationUnavailable 的 SV-Agent 审批与运行时数据边界。",
+      "tags": [
+        "sv-agent",
+        "errors",
+        "python",
+        "class",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:apps/api/app/domain/sv_agent/errors.py:EventSchemaUnsupported",
+      "type": "class",
+      "name": "EventSchemaUnsupported",
+      "filePath": "apps/api/app/domain/sv_agent/errors.py",
+      "lineRange": [
+        73,
+        76
+      ],
+      "summary": "定义 EventSchemaUnsupported 的 SV-Agent 审批与运行时数据边界。",
+      "tags": [
+        "sv-agent",
+        "errors",
+        "python",
+        "class",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:apps/api/app/domain/sv_agent/errors.py:EventDigestMismatch",
+      "type": "class",
+      "name": "EventDigestMismatch",
+      "filePath": "apps/api/app/domain/sv_agent/errors.py",
+      "lineRange": [
+        77,
+        80
+      ],
+      "summary": "定义 EventDigestMismatch 的 SV-Agent 审批与运行时数据边界。",
+      "tags": [
+        "sv-agent",
+        "errors",
+        "python",
+        "class",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:apps/api/app/domain/sv_agent/errors.py:JournalIntegrityError",
+      "type": "class",
+      "name": "JournalIntegrityError",
+      "filePath": "apps/api/app/domain/sv_agent/errors.py",
+      "lineRange": [
+        81,
+        83
+      ],
+      "summary": "定义 JournalIntegrityError 的 SV-Agent 审批与运行时数据边界。",
+      "tags": [
+        "sv-agent",
+        "errors",
+        "python",
+        "class",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "type": "file",
+      "name": "test_human_approval.py",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "summary": "使用真实 PostgreSQL 验证 HumanApproval 的授权、版本绑定、canonical Artifact、receipt/event 完整性与四类多连接并发边界。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "integration-test",
+        "concurrency",
+        "python"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "class:apps/api/tests/integration/sv_agent/test_human_approval.py:FixedAuthorityVerifier",
+      "type": "class",
+      "name": "FixedAuthorityVerifier",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        69,
+        83
+      ],
+      "summary": "定义 FixedAuthorityVerifier 的 SV-Agent 审批与运行时数据边界。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "class",
+        "data-model"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:_service",
+      "type": "function",
+      "name": "_service",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        84,
+        94
+      ],
+      "summary": "验证或转换 _service 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:_canonical_replication_contract_payload",
+      "type": "function",
+      "name": "_canonical_replication_contract_payload",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        95,
+        175
+      ],
+      "summary": "验证或转换 _canonical_replication_contract_payload 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:_handle",
+      "type": "function",
+      "name": "_handle",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        176,
+        214
+      ],
+      "summary": "验证或转换 _handle 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:_human",
+      "type": "function",
+      "name": "_human",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        215,
+        224
+      ],
+      "summary": "验证或转换 _human 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:_seed_pending_approval",
+      "type": "function",
+      "name": "_seed_pending_approval",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        225,
+        374
+      ],
+      "summary": "验证或转换 _seed_pending_approval 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:_decision_write_counts",
+      "type": "function",
+      "name": "_decision_write_counts",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        375,
+        382
+      ],
+      "summary": "验证或转换 _decision_write_counts 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_records_one_bound_human_decision_and_receipt",
+      "type": "function",
+      "name": "test_decide_records_one_bound_human_decision_and_receipt",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        383,
+        451
+      ],
+      "summary": "验证或转换 test_decide_records_one_bound_human_decision_and_receipt 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_each_decision_is_accepted_by_the_factual_approval_replay",
+      "type": "function",
+      "name": "test_each_decision_is_accepted_by_the_factual_approval_replay",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        452,
+        476
+      ],
+      "summary": "验证或转换 test_each_decision_is_accepted_by_the_factual_approval_replay 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_replays_the_same_receipt_without_rechecking_stale_state",
+      "type": "function",
+      "name": "test_decide_replays_the_same_receipt_without_rechecking_stale_state",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        477,
+        510
+      ],
+      "summary": "验证或转换 test_decide_replays_the_same_receipt_without_rechecking_stale_state 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_a_reused_key_with_a_different_server_digest",
+      "type": "function",
+      "name": "test_decide_rejects_a_reused_key_with_a_different_server_digest",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        511,
+        535
+      ],
+      "summary": "验证或转换 test_decide_rejects_a_reused_key_with_a_different_server_digest 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_agent_impersonation_before_any_write",
+      "type": "function",
+      "name": "test_decide_rejects_agent_impersonation_before_any_write",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        536,
+        561
+      ],
+      "summary": "验证或转换 test_decide_rejects_agent_impersonation_before_any_write 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_fails_closed_without_a_verified_human_adapter",
+      "type": "function",
+      "name": "test_decide_fails_closed_without_a_verified_human_adapter",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        562,
+        583
+      ],
+      "summary": "验证或转换 test_decide_fails_closed_without_a_verified_human_adapter 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_service_identity_for_a_human_decision",
+      "type": "function",
+      "name": "test_decide_rejects_service_identity_for_a_human_decision",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        584,
+        614
+      ],
+      "summary": "验证或转换 test_decide_rejects_service_identity_for_a_human_decision 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_denies_unknown_authority_or_policy_versions",
+      "type": "function",
+      "name": "test_decide_denies_unknown_authority_or_policy_versions",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        615,
+        636
+      ],
+      "summary": "验证或转换 test_decide_denies_unknown_authority_or_policy_versions 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_a_stale_task_head_without_writing",
+      "type": "function",
+      "name": "test_decide_rejects_a_stale_task_head_without_writing",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        637,
+        660
+      ],
+      "summary": "验证或转换 test_decide_rejects_a_stale_task_head_without_writing 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_a_stale_run_head_without_writing",
+      "type": "function",
+      "name": "test_decide_rejects_a_stale_run_head_without_writing",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        661,
+        713
+      ],
+      "summary": "验证或转换 test_decide_rejects_a_stale_run_head_without_writing 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_any_approval_handle_binding_drift",
+      "type": "function",
+      "name": "test_decide_rejects_any_approval_handle_binding_drift",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        714,
+        759
+      ],
+      "summary": "验证或转换 test_decide_rejects_any_approval_handle_binding_drift 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_task_and_run_handle_drift",
+      "type": "function",
+      "name": "test_decide_rejects_task_and_run_handle_drift",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        760,
+        781
+      ],
+      "summary": "验证或转换 test_decide_rejects_task_and_run_handle_drift 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_an_input_precondition_change_without_writing",
+      "type": "function",
+      "name": "test_decide_rejects_an_input_precondition_change_without_writing",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        782,
+        802
+      ],
+      "summary": "验证或转换 test_decide_rejects_an_input_precondition_change_without_writing 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_fails_closed_when_preconditions_cannot_be_resolved",
+      "type": "function",
+      "name": "test_decide_fails_closed_when_preconditions_cannot_be_resolved",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        803,
+        826
+      ],
+      "summary": "验证或转换 test_decide_fails_closed_when_preconditions_cannot_be_resolved 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_uses_the_built_in_authoritative_precondition_resolver",
+      "type": "function",
+      "name": "test_decide_uses_the_built_in_authoritative_precondition_resolver",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        827,
+        846
+      ],
+      "summary": "验证或转换 test_decide_uses_the_built_in_authoritative_precondition_resolver 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_an_unjournaled_approval_request_without_writing",
+      "type": "function",
+      "name": "test_decide_rejects_an_unjournaled_approval_request_without_writing",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        847,
+        867
+      ],
+      "summary": "验证或转换 test_decide_rejects_an_unjournaled_approval_request_without_writing 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_a_malformed_duplicate_approval_request_event",
+      "type": "function",
+      "name": "test_decide_rejects_a_malformed_duplicate_approval_request_event",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        868,
+        911
+      ],
+      "summary": "验证或转换 test_decide_rejects_a_malformed_duplicate_approval_request_event 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_a_noncanonical_artifact_payload",
+      "type": "function",
+      "name": "test_decide_rejects_a_noncanonical_artifact_payload",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        912,
+        943
+      ],
+      "summary": "验证或转换 test_decide_rejects_a_noncanonical_artifact_payload 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_a_stale_artifact_status_without_writing",
+      "type": "function",
+      "name": "test_decide_rejects_a_stale_artifact_status_without_writing",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        944,
+        964
+      ],
+      "summary": "验证或转换 test_decide_rejects_a_stale_artifact_status_without_writing 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_a_superseded_artifact_version_without_writing",
+      "type": "function",
+      "name": "test_decide_rejects_a_superseded_artifact_version_without_writing",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        965,
+        1006
+      ],
+      "summary": "验证或转换 test_decide_rejects_a_superseded_artifact_version_without_writing 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_a_second_decision_with_a_new_key",
+      "type": "function",
+      "name": "test_decide_rejects_a_second_decision_with_a_new_key",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        1007,
+        1036
+      ],
+      "summary": "验证或转换 test_decide_rejects_a_second_decision_with_a_new_key 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_deciding_one_request_does_not_resolve_a_parallel_request",
+      "type": "function",
+      "name": "test_deciding_one_request_does_not_resolve_a_parallel_request",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        1037,
+        1108
+      ],
+      "summary": "验证或转换 test_deciding_one_request_does_not_resolve_a_parallel_request 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_request_evidence_closes_only_the_existing_request",
+      "type": "function",
+      "name": "test_request_evidence_closes_only_the_existing_request",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        1109,
+        1137
+      ],
+      "summary": "验证或转换 test_request_evidence_closes_only_the_existing_request 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_reject_and_stop_are_recorded_as_closed_human_decisions",
+      "type": "function",
+      "name": "test_reject_and_stop_are_recorded_as_closed_human_decisions",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        1138,
+        1175
+      ],
+      "summary": "验证或转换 test_reject_and_stop_are_recorded_as_closed_human_decisions 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_local_review_authority_cannot_cross_independent_gate_boundaries",
+      "type": "function",
+      "name": "test_local_review_authority_cannot_cross_independent_gate_boundaries",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        1176,
+        1197
+      ],
+      "summary": "验证或转换 test_local_review_authority_cannot_cross_independent_gate_boundaries 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_self_declared_verified_human_is_not_trusted_without_an_authority_verifier",
+      "type": "function",
+      "name": "test_self_declared_verified_human_is_not_trusted_without_an_authority_verifier",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        1198,
+        1217
+      ],
+      "summary": "验证或转换 test_self_declared_verified_human_is_not_trusted_without_an_authority_verifier 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_trusted_authority_verifier_can_deny_a_declared_human_call",
+      "type": "function",
+      "name": "test_trusted_authority_verifier_can_deny_a_declared_human_call",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        1218,
+        1241
+      ],
+      "summary": "验证或转换 test_trusted_authority_verifier_can_deny_a_declared_human_call 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_storyboard_gate_cannot_approve_a_replication_contract_target",
+      "type": "function",
+      "name": "test_storyboard_gate_cannot_approve_a_replication_contract_target",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        1242,
+        1262
+      ],
+      "summary": "验证或转换 test_storyboard_gate_cannot_approve_a_replication_contract_target 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_a_run_that_is_not_awaiting_approval",
+      "type": "function",
+      "name": "test_decide_rejects_a_run_that_is_not_awaiting_approval",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        1263,
+        1287
+      ],
+      "summary": "验证或转换 test_decide_rejects_a_run_that_is_not_awaiting_approval 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_an_artifact_that_is_not_awaiting_approval",
+      "type": "function",
+      "name": "test_decide_rejects_an_artifact_that_is_not_awaiting_approval",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        1288,
+        1313
+      ],
+      "summary": "验证或转换 test_decide_rejects_an_artifact_that_is_not_awaiting_approval 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_receipt_replay_rejects_an_invalid_decision_event_binding",
+      "type": "function",
+      "name": "test_receipt_replay_rejects_an_invalid_decision_event_binding",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        1314,
+        1368
+      ],
+      "summary": "验证或转换 test_receipt_replay_rejects_an_invalid_decision_event_binding 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:_concurrency_database_url",
+      "type": "function",
+      "name": "_concurrency_database_url",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        1369,
+        1376
+      ],
+      "summary": "验证或转换 _concurrency_database_url 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_concurrent_same_decision_converges_on_one_receipt",
+      "type": "function",
+      "name": "test_concurrent_same_decision_converges_on_one_receipt",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        1377,
+        1436
+      ],
+      "summary": "验证或转换 test_concurrent_same_decision_converges_on_one_receipt 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_concurrent_distinct_decisions_allow_exactly_one_human_event",
+      "type": "function",
+      "name": "test_concurrent_distinct_decisions_allow_exactly_one_human_event",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        1437,
+        1511
+      ],
+      "summary": "验证或转换 test_concurrent_distinct_decisions_allow_exactly_one_human_event 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_concurrent_same_key_different_decisions_conflict_without_duplicate",
+      "type": "function",
+      "name": "test_concurrent_same_key_different_decisions_conflict_without_duplicate",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        1512,
+        1587
+      ],
+      "summary": "验证或转换 test_concurrent_same_key_different_decisions_conflict_without_duplicate 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_concurrent_new_artifact_version_makes_the_old_request_stale",
+      "type": "function",
+      "name": "test_concurrent_new_artifact_version_makes_the_old_request_stale",
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "lineRange": [
+        1588,
+        1703
+      ],
+      "summary": "验证或转换 test_concurrent_new_artifact_version_makes_the_old_request_stale 的审批运行时输入。",
+      "tags": [
+        "sv-agent",
+        "human-approval",
+        "test",
+        "python",
+        "function",
+        "helper"
+      ],
+      "complexity": "simple"
     }
   ],
   "edges": [
@@ -31737,13 +32997,6 @@
     },
     {
       "source": "file:apps/api/app/adapters/db/sv_agent_repository.py",
-      "target": "file:apps/api/app/domain/sv_agent/errors.py",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7
-    },
-    {
-      "source": "file:apps/api/app/adapters/db/sv_agent_repository.py",
       "target": "file:apps/api/app/domain/sv_agent/runtime_records.py",
       "type": "imports",
       "direction": "forward",
@@ -31759,13 +33012,6 @@
     {
       "source": "file:apps/api/app/adapters/db/sv_agent_tool_run_repository.py",
       "target": "file:apps/api/app/domain/common/canonical.py",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7
-    },
-    {
-      "source": "file:apps/api/app/adapters/db/sv_agent_tool_run_repository.py",
-      "target": "file:apps/api/app/domain/sv_agent/errors.py",
       "type": "imports",
       "direction": "forward",
       "weight": 0.7
@@ -31829,13 +33075,6 @@
     {
       "source": "file:apps/api/app/api/routes/sv_agent.py",
       "target": "file:apps/api/app/application/sv_agent/task_inbox.py",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7
-    },
-    {
-      "source": "file:apps/api/app/api/routes/sv_agent.py",
-      "target": "file:apps/api/app/domain/sv_agent/errors.py",
       "type": "imports",
       "direction": "forward",
       "weight": 0.7
@@ -33669,13 +34908,6 @@
     },
     {
       "source": "file:apps/api/app/application/sv_agent/approval_replay.py",
-      "target": "file:apps/api/app/domain/sv_agent/errors.py",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7
-    },
-    {
-      "source": "file:apps/api/app/application/sv_agent/approval_replay.py",
       "target": "file:apps/api/app/domain/sv_agent/runtime_records.py",
       "type": "imports",
       "direction": "forward",
@@ -33718,13 +34950,6 @@
     },
     {
       "source": "file:apps/api/app/application/sv_agent/evidence_workspace.py",
-      "target": "file:apps/api/app/domain/sv_agent/errors.py",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7
-    },
-    {
-      "source": "file:apps/api/app/application/sv_agent/evidence_workspace.py",
       "target": "file:apps/api/app/domain/sv_agent/runtime_records.py",
       "type": "imports",
       "direction": "forward",
@@ -33760,13 +34985,6 @@
     },
     {
       "source": "file:apps/api/app/application/sv_agent/mission_control.py",
-      "target": "file:apps/api/app/domain/sv_agent/errors.py",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7
-    },
-    {
-      "source": "file:apps/api/app/application/sv_agent/mission_control.py",
       "target": "file:apps/api/app/domain/sv_agent/runtime_records.py",
       "type": "imports",
       "direction": "forward",
@@ -34916,13 +36134,6 @@
     {
       "source": "file:apps/api/app/application/sv_agent/orchestration.py",
       "target": "file:apps/api/app/domain/sv_agent/entities.py",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7
-    },
-    {
-      "source": "file:apps/api/app/application/sv_agent/orchestration.py",
-      "target": "file:apps/api/app/domain/sv_agent/errors.py",
       "type": "imports",
       "direction": "forward",
       "weight": 0.7
@@ -34958,13 +36169,6 @@
     {
       "source": "file:apps/api/app/application/sv_agent/task_inbox.py",
       "target": "file:apps/api/app/domain/sv_agent/entities.py",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7
-    },
-    {
-      "source": "file:apps/api/app/application/sv_agent/task_inbox.py",
-      "target": "file:apps/api/app/domain/sv_agent/errors.py",
       "type": "imports",
       "direction": "forward",
       "weight": 0.7
@@ -35152,230 +36356,6 @@
       "weight": 0.8
     },
     {
-      "source": "file:apps/api/app/domain/sv_agent/errors.py",
-      "target": "class:apps/api/app/domain/sv_agent/errors.py:InvalidRunTransition",
-      "type": "contains",
-      "direction": "forward",
-      "weight": 1
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/errors.py",
-      "target": "class:apps/api/app/domain/sv_agent/errors.py:InvalidRunTransition",
-      "type": "exports",
-      "direction": "forward",
-      "weight": 0.8
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/errors.py",
-      "target": "class:apps/api/app/domain/sv_agent/errors.py:InvalidReplicationAxis",
-      "type": "contains",
-      "direction": "forward",
-      "weight": 1
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/errors.py",
-      "target": "class:apps/api/app/domain/sv_agent/errors.py:InvalidReplicationAxis",
-      "type": "exports",
-      "direction": "forward",
-      "weight": 0.8
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/errors.py",
-      "target": "class:apps/api/app/domain/sv_agent/errors.py:InvalidTaskRevision",
-      "type": "contains",
-      "direction": "forward",
-      "weight": 1
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/errors.py",
-      "target": "class:apps/api/app/domain/sv_agent/errors.py:InvalidTaskRevision",
-      "type": "exports",
-      "direction": "forward",
-      "weight": 0.8
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/errors.py",
-      "target": "class:apps/api/app/domain/sv_agent/errors.py:InvalidTaskBrief",
-      "type": "contains",
-      "direction": "forward",
-      "weight": 1
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/errors.py",
-      "target": "class:apps/api/app/domain/sv_agent/errors.py:InvalidTaskBrief",
-      "type": "exports",
-      "direction": "forward",
-      "weight": 0.8
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/errors.py",
-      "target": "class:apps/api/app/domain/sv_agent/errors.py:InvalidRunRevision",
-      "type": "contains",
-      "direction": "forward",
-      "weight": 1
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/errors.py",
-      "target": "class:apps/api/app/domain/sv_agent/errors.py:InvalidRunRevision",
-      "type": "exports",
-      "direction": "forward",
-      "weight": 0.8
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/errors.py",
-      "target": "class:apps/api/app/domain/sv_agent/errors.py:InvalidRunPlan",
-      "type": "contains",
-      "direction": "forward",
-      "weight": 1
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/errors.py",
-      "target": "class:apps/api/app/domain/sv_agent/errors.py:InvalidRunPlan",
-      "type": "exports",
-      "direction": "forward",
-      "weight": 0.8
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/errors.py",
-      "target": "class:apps/api/app/domain/sv_agent/errors.py:TaskNotFound",
-      "type": "contains",
-      "direction": "forward",
-      "weight": 1
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/errors.py",
-      "target": "class:apps/api/app/domain/sv_agent/errors.py:TaskNotFound",
-      "type": "exports",
-      "direction": "forward",
-      "weight": 0.8
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/errors.py",
-      "target": "class:apps/api/app/domain/sv_agent/errors.py:TaskRevisionConflict",
-      "type": "contains",
-      "direction": "forward",
-      "weight": 1
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/errors.py",
-      "target": "class:apps/api/app/domain/sv_agent/errors.py:TaskRevisionConflict",
-      "type": "exports",
-      "direction": "forward",
-      "weight": 0.8
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/errors.py",
-      "target": "class:apps/api/app/domain/sv_agent/errors.py:RunRevisionConflict",
-      "type": "contains",
-      "direction": "forward",
-      "weight": 1
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/errors.py",
-      "target": "class:apps/api/app/domain/sv_agent/errors.py:RunRevisionConflict",
-      "type": "exports",
-      "direction": "forward",
-      "weight": 0.8
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/errors.py",
-      "target": "class:apps/api/app/domain/sv_agent/errors.py:RunNotFound",
-      "type": "contains",
-      "direction": "forward",
-      "weight": 1
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/errors.py",
-      "target": "class:apps/api/app/domain/sv_agent/errors.py:RunNotFound",
-      "type": "exports",
-      "direction": "forward",
-      "weight": 0.8
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/errors.py",
-      "target": "class:apps/api/app/domain/sv_agent/errors.py:ToolRunNotFound",
-      "type": "contains",
-      "direction": "forward",
-      "weight": 1
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/errors.py",
-      "target": "class:apps/api/app/domain/sv_agent/errors.py:ToolRunNotFound",
-      "type": "exports",
-      "direction": "forward",
-      "weight": 0.8
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/errors.py",
-      "target": "class:apps/api/app/domain/sv_agent/errors.py:ToolRunRevisionConflict",
-      "type": "contains",
-      "direction": "forward",
-      "weight": 1
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/errors.py",
-      "target": "class:apps/api/app/domain/sv_agent/errors.py:ToolRunRevisionConflict",
-      "type": "exports",
-      "direction": "forward",
-      "weight": 0.8
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/errors.py",
-      "target": "class:apps/api/app/domain/sv_agent/errors.py:IdempotencyConflict",
-      "type": "contains",
-      "direction": "forward",
-      "weight": 1
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/errors.py",
-      "target": "class:apps/api/app/domain/sv_agent/errors.py:IdempotencyConflict",
-      "type": "exports",
-      "direction": "forward",
-      "weight": 0.8
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/errors.py",
-      "target": "class:apps/api/app/domain/sv_agent/errors.py:EventSchemaUnsupported",
-      "type": "contains",
-      "direction": "forward",
-      "weight": 1
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/errors.py",
-      "target": "class:apps/api/app/domain/sv_agent/errors.py:EventSchemaUnsupported",
-      "type": "exports",
-      "direction": "forward",
-      "weight": 0.8
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/errors.py",
-      "target": "class:apps/api/app/domain/sv_agent/errors.py:EventDigestMismatch",
-      "type": "contains",
-      "direction": "forward",
-      "weight": 1
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/errors.py",
-      "target": "class:apps/api/app/domain/sv_agent/errors.py:EventDigestMismatch",
-      "type": "exports",
-      "direction": "forward",
-      "weight": 0.8
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/errors.py",
-      "target": "class:apps/api/app/domain/sv_agent/errors.py:JournalIntegrityError",
-      "type": "contains",
-      "direction": "forward",
-      "weight": 1
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/errors.py",
-      "target": "class:apps/api/app/domain/sv_agent/errors.py:JournalIntegrityError",
-      "type": "exports",
-      "direction": "forward",
-      "weight": 0.8
-    },
-    {
       "source": "file:apps/api/app/domain/sv_agent/planning.py",
       "target": "function:apps/api/app/domain/sv_agent/planning.py:_is_digest",
       "type": "contains",
@@ -36172,13 +37152,6 @@
       "type": "exports",
       "direction": "forward",
       "weight": 0.8
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/entities.py",
-      "target": "file:apps/api/app/domain/sv_agent/errors.py",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7
     },
     {
       "source": "file:apps/api/app/domain/sv_agent/planning.py",
@@ -36190,13 +37163,6 @@
     {
       "source": "file:apps/api/app/domain/sv_agent/planning.py",
       "target": "file:apps/api/app/domain/sv_agent/entities.py",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/planning.py",
-      "target": "file:apps/api/app/domain/sv_agent/errors.py",
       "type": "imports",
       "direction": "forward",
       "weight": 0.7
@@ -36750,13 +37716,6 @@
     {
       "source": "file:apps/api/app/domain/sv_agent/runtime_records.py",
       "target": "file:apps/api/app/domain/common/canonical.py",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7
-    },
-    {
-      "source": "file:apps/api/app/domain/sv_agent/runtime_records.py",
-      "target": "file:apps/api/app/domain/sv_agent/errors.py",
       "type": "imports",
       "direction": "forward",
       "weight": 0.7
@@ -36812,13 +37771,6 @@
     },
     {
       "source": "file:apps/api/tests/integration/api/test_sv_agent_tasks.py",
-      "target": "file:apps/api/app/domain/sv_agent/errors.py",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7
-    },
-    {
-      "source": "file:apps/api/tests/integration/api/test_sv_agent_tasks.py",
       "target": "file:apps/api/app/domain/sv_agent/runtime_records.py",
       "type": "imports",
       "direction": "forward",
@@ -37940,13 +38892,6 @@
     {
       "source": "file:apps/api/tests/integration/sv_agent/test_approval_replay.py",
       "target": "file:apps/api/app/domain/sv_agent/entities.py",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7
-    },
-    {
-      "source": "file:apps/api/tests/integration/sv_agent/test_approval_replay.py",
-      "target": "file:apps/api/app/domain/sv_agent/errors.py",
       "type": "imports",
       "direction": "forward",
       "weight": 0.7
@@ -37989,13 +38934,6 @@
     {
       "source": "file:apps/api/tests/integration/sv_agent/test_approval_replay_concurrency.py",
       "target": "file:apps/api/app/domain/sv_agent/entities.py",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7
-    },
-    {
-      "source": "file:apps/api/tests/integration/sv_agent/test_approval_replay_concurrency.py",
-      "target": "file:apps/api/app/domain/sv_agent/errors.py",
       "type": "imports",
       "direction": "forward",
       "weight": 0.7
@@ -38050,13 +38988,6 @@
       "weight": 0.7
     },
     {
-      "source": "file:apps/api/tests/integration/sv_agent/test_evidence_artifact_workspace.py",
-      "target": "file:apps/api/app/domain/sv_agent/errors.py",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7
-    },
-    {
       "source": "file:apps/api/tests/integration/sv_agent/test_mission_control.py",
       "target": "file:apps/api/app/adapters/db/sv_agent_models.py",
       "type": "imports",
@@ -38093,13 +39024,6 @@
     },
     {
       "source": "file:apps/api/tests/integration/sv_agent/test_mission_control.py",
-      "target": "file:apps/api/app/domain/sv_agent/errors.py",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7
-    },
-    {
-      "source": "file:apps/api/tests/integration/sv_agent/test_mission_control.py",
       "target": "file:apps/api/app/domain/sv_agent/runtime_records.py",
       "type": "imports",
       "direction": "forward",
@@ -38527,13 +39451,6 @@
     },
     {
       "source": "file:apps/api/tests/integration/sv_agent/test_runtime_journal_schema.py",
-      "target": "file:apps/api/app/domain/sv_agent/errors.py",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7
-    },
-    {
-      "source": "file:apps/api/tests/integration/sv_agent/test_runtime_journal_schema.py",
       "target": "file:apps/api/app/domain/sv_agent/runtime_records.py",
       "type": "imports",
       "direction": "forward",
@@ -38549,13 +39466,6 @@
     {
       "source": "file:apps/api/tests/integration/sv_agent/test_task_concurrency.py",
       "target": "file:apps/api/app/domain/sv_agent/entities.py",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7
-    },
-    {
-      "source": "file:apps/api/tests/integration/sv_agent/test_task_concurrency.py",
-      "target": "file:apps/api/app/domain/sv_agent/errors.py",
       "type": "imports",
       "direction": "forward",
       "weight": 0.7
@@ -38596,13 +39506,6 @@
       "weight": 0.7
     },
     {
-      "source": "file:apps/api/tests/integration/sv_agent/test_task_inbox.py",
-      "target": "file:apps/api/app/domain/sv_agent/errors.py",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7
-    },
-    {
       "source": "file:apps/api/tests/integration/sv_agent/test_task_journal.py",
       "target": "file:apps/api/app/adapters/db/sv_agent_models.py",
       "type": "imports",
@@ -38626,13 +39529,6 @@
     {
       "source": "file:apps/api/tests/integration/sv_agent/test_task_journal.py",
       "target": "file:apps/api/app/domain/sv_agent/entities.py",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7
-    },
-    {
-      "source": "file:apps/api/tests/integration/sv_agent/test_task_journal.py",
-      "target": "file:apps/api/app/domain/sv_agent/errors.py",
       "type": "imports",
       "direction": "forward",
       "weight": 0.7
@@ -39571,13 +40467,6 @@
     {
       "source": "file:apps/api/tests/unit/domain/sv_agent/test_planning.py",
       "target": "file:apps/api/app/domain/sv_agent/entities.py",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7
-    },
-    {
-      "source": "file:apps/api/tests/unit/domain/sv_agent/test_planning.py",
-      "target": "file:apps/api/app/domain/sv_agent/errors.py",
       "type": "imports",
       "direction": "forward",
       "weight": 0.7
@@ -39627,20 +40516,6 @@
     {
       "source": "file:apps/api/tests/unit/domain/sv_agent/test_sv_agent_entities.py",
       "target": "file:apps/api/app/domain/sv_agent/entities.py",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7
-    },
-    {
-      "source": "file:apps/api/tests/unit/domain/sv_agent/test_sv_agent_entities.py",
-      "target": "file:apps/api/app/domain/sv_agent/errors.py",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7
-    },
-    {
-      "source": "file:apps/api/tests/unit/domain/sv_agent/test_sv_agent_runtime_records.py",
-      "target": "file:apps/api/app/domain/sv_agent/errors.py",
       "type": "imports",
       "direction": "forward",
       "weight": 0.7
@@ -40173,13 +41048,6 @@
     {
       "source": "file:apps/api/tests/unit/test_sv_agent_orchestration.py",
       "target": "file:apps/api/app/domain/sv_agent/entities.py",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7
-    },
-    {
-      "source": "file:apps/api/tests/unit/test_sv_agent_orchestration.py",
-      "target": "file:apps/api/app/domain/sv_agent/errors.py",
       "type": "imports",
       "direction": "forward",
       "weight": 0.7
@@ -49007,13 +49875,6 @@
     },
     {
       "source": "file:apps/api/tests/integration/sv_agent/test_read_tool_execution.py",
-      "target": "file:apps/api/app/domain/sv_agent/errors.py",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7
-    },
-    {
-      "source": "file:apps/api/tests/integration/sv_agent/test_read_tool_execution.py",
       "target": "file:apps/api/app/domain/sv_agent/runtime_records.py",
       "type": "imports",
       "direction": "forward",
@@ -56430,6 +57291,1420 @@
       "type": "imports",
       "direction": "forward",
       "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "class:apps/api/app/application/sv_agent/human_approval.py:AuthorityKind",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "class:apps/api/app/application/sv_agent/human_approval.py:AuthorityKind",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "class:apps/api/app/application/sv_agent/human_approval.py:AuthorityScope",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "class:apps/api/app/application/sv_agent/human_approval.py:AuthorityScope",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "class:apps/api/app/application/sv_agent/human_approval.py:VerifiedHumanCall",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "class:apps/api/app/application/sv_agent/human_approval.py:VerifiedHumanCall",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "class:apps/api/app/application/sv_agent/human_approval.py:HumanDecisionCommand",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "class:apps/api/app/application/sv_agent/human_approval.py:HumanDecisionCommand",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "class:apps/api/app/application/sv_agent/human_approval.py:HumanAuthorityVerifier",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "class:apps/api/app/application/sv_agent/human_approval.py:HumanAuthorityVerifier",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "class:apps/api/app/application/sv_agent/human_approval.py:TaskTurn",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "class:apps/api/app/application/sv_agent/human_approval.py:TaskTurn",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "class:apps/api/app/application/sv_agent/human_approval.py:HumanApproval",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "class:apps/api/app/application/sv_agent/human_approval.py:HumanApproval",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "function:apps/api/app/application/sv_agent/human_approval.py:approval_precondition_digest",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "function:apps/api/app/application/sv_agent/human_approval.py:approval_precondition_digest",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "function:apps/api/app/application/sv_agent/human_approval.py:_request_matches_handle",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "function:apps/api/app/application/sv_agent/human_approval.py:_request_matches_handle",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "function:apps/api/app/application/sv_agent/human_approval.py:_artifact_matches_request",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "function:apps/api/app/application/sv_agent/human_approval.py:_artifact_matches_request",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "function:apps/api/app/application/sv_agent/human_approval.py:_assert_canonical_artifact",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "function:apps/api/app/application/sv_agent/human_approval.py:_assert_canonical_artifact",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "function:apps/api/app/application/sv_agent/human_approval.py:_stale_conditions",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "function:apps/api/app/application/sv_agent/human_approval.py:_stale_conditions",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "function:apps/api/app/application/sv_agent/human_approval.py:_turn_from_payload",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "function:apps/api/app/application/sv_agent/human_approval.py:_turn_from_payload",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "function:apps/api/app/application/sv_agent/human_approval.py:_is_digest",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "function:apps/api/app/application/sv_agent/human_approval.py:_is_digest",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "function:apps/api/app/application/sv_agent/human_approval.py:_require_text",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "function:apps/api/app/application/sv_agent/human_approval.py:_require_text",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:InvalidRunTransition",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:InvalidRunTransition",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:InvalidReplicationAxis",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:InvalidReplicationAxis",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:InvalidTaskRevision",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:InvalidTaskRevision",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:InvalidTaskBrief",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:InvalidTaskBrief",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:InvalidRunRevision",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:InvalidRunRevision",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:InvalidRunPlan",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:InvalidRunPlan",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:TaskNotFound",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:TaskNotFound",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:TaskRevisionConflict",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:TaskRevisionConflict",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:RunRevisionConflict",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:RunRevisionConflict",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:RunNotFound",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:RunNotFound",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:ToolRunNotFound",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:ToolRunNotFound",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:ToolRunRevisionConflict",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:ToolRunRevisionConflict",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:IdempotencyConflict",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:IdempotencyConflict",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:ApprovalStale",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:ApprovalStale",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:ApprovalAlreadyDecided",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:ApprovalAlreadyDecided",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:HumanActorRequired",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:HumanActorRequired",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:ActorUnauthorized",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:ActorUnauthorized",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:AuthorizationUnavailable",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:AuthorizationUnavailable",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:EventSchemaUnsupported",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:EventSchemaUnsupported",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:EventDigestMismatch",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:EventDigestMismatch",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:JournalIntegrityError",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/errors.py",
+      "target": "class:apps/api/app/domain/sv_agent/errors.py:JournalIntegrityError",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "class:apps/api/tests/integration/sv_agent/test_human_approval.py:FixedAuthorityVerifier",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "class:apps/api/tests/integration/sv_agent/test_human_approval.py:FixedAuthorityVerifier",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:_service",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:_service",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:_canonical_replication_contract_payload",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:_canonical_replication_contract_payload",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:_handle",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:_handle",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:_human",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:_human",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:_seed_pending_approval",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:_seed_pending_approval",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:_decision_write_counts",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:_decision_write_counts",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_records_one_bound_human_decision_and_receipt",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_records_one_bound_human_decision_and_receipt",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_each_decision_is_accepted_by_the_factual_approval_replay",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_each_decision_is_accepted_by_the_factual_approval_replay",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_replays_the_same_receipt_without_rechecking_stale_state",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_replays_the_same_receipt_without_rechecking_stale_state",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_a_reused_key_with_a_different_server_digest",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_a_reused_key_with_a_different_server_digest",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_agent_impersonation_before_any_write",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_agent_impersonation_before_any_write",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_fails_closed_without_a_verified_human_adapter",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_fails_closed_without_a_verified_human_adapter",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_service_identity_for_a_human_decision",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_service_identity_for_a_human_decision",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_denies_unknown_authority_or_policy_versions",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_denies_unknown_authority_or_policy_versions",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_a_stale_task_head_without_writing",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_a_stale_task_head_without_writing",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_a_stale_run_head_without_writing",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_a_stale_run_head_without_writing",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_any_approval_handle_binding_drift",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_any_approval_handle_binding_drift",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_task_and_run_handle_drift",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_task_and_run_handle_drift",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_an_input_precondition_change_without_writing",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_an_input_precondition_change_without_writing",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_fails_closed_when_preconditions_cannot_be_resolved",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_fails_closed_when_preconditions_cannot_be_resolved",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_uses_the_built_in_authoritative_precondition_resolver",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_uses_the_built_in_authoritative_precondition_resolver",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_an_unjournaled_approval_request_without_writing",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_an_unjournaled_approval_request_without_writing",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_a_malformed_duplicate_approval_request_event",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_a_malformed_duplicate_approval_request_event",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_a_noncanonical_artifact_payload",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_a_noncanonical_artifact_payload",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_a_stale_artifact_status_without_writing",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_a_stale_artifact_status_without_writing",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_a_superseded_artifact_version_without_writing",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_a_superseded_artifact_version_without_writing",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_a_second_decision_with_a_new_key",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_a_second_decision_with_a_new_key",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_deciding_one_request_does_not_resolve_a_parallel_request",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_deciding_one_request_does_not_resolve_a_parallel_request",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_request_evidence_closes_only_the_existing_request",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_request_evidence_closes_only_the_existing_request",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_reject_and_stop_are_recorded_as_closed_human_decisions",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_reject_and_stop_are_recorded_as_closed_human_decisions",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_local_review_authority_cannot_cross_independent_gate_boundaries",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_local_review_authority_cannot_cross_independent_gate_boundaries",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_self_declared_verified_human_is_not_trusted_without_an_authority_verifier",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_self_declared_verified_human_is_not_trusted_without_an_authority_verifier",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_trusted_authority_verifier_can_deny_a_declared_human_call",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_trusted_authority_verifier_can_deny_a_declared_human_call",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_storyboard_gate_cannot_approve_a_replication_contract_target",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_storyboard_gate_cannot_approve_a_replication_contract_target",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_a_run_that_is_not_awaiting_approval",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_a_run_that_is_not_awaiting_approval",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_an_artifact_that_is_not_awaiting_approval",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_decide_rejects_an_artifact_that_is_not_awaiting_approval",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_receipt_replay_rejects_an_invalid_decision_event_binding",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_receipt_replay_rejects_an_invalid_decision_event_binding",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:_concurrency_database_url",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:_concurrency_database_url",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_concurrent_same_decision_converges_on_one_receipt",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_concurrent_same_decision_converges_on_one_receipt",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_concurrent_distinct_decisions_allow_exactly_one_human_event",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_concurrent_distinct_decisions_allow_exactly_one_human_event",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_concurrent_same_key_different_decisions_conflict_without_duplicate",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_concurrent_same_key_different_decisions_conflict_without_duplicate",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_concurrent_new_artifact_version_makes_the_old_request_stale",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "function:apps/api/tests/integration/sv_agent/test_human_approval.py:test_concurrent_new_artifact_version_makes_the_old_request_stale",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "file:apps/api/app/adapters/db/sv_agent_models.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "file:apps/api/app/domain/common/canonical.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "file:apps/api/app/domain/sv_agent/artifact_contracts.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "file:apps/api/app/domain/sv_agent/entities.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "file:apps/api/app/domain/sv_agent/errors.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "file:apps/api/app/domain/sv_agent/planning.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "target": "file:apps/api/app/domain/sv_agent/runtime_records.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "file:apps/api/app/adapters/db/sv_agent_models.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "file:apps/api/app/application/sv_agent/approval_replay.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "file:apps/api/app/domain/common/canonical.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "file:apps/api/app/domain/sv_agent/artifact_contracts.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "file:apps/api/app/domain/sv_agent/errors.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "file:apps/api/app/domain/sv_agent/planning.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "target": "file:apps/api/app/domain/sv_agent/runtime_records.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/app/adapters/db/sv_agent_repository.py",
+      "target": "file:apps/api/app/domain/sv_agent/errors.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/app/adapters/db/sv_agent_tool_run_repository.py",
+      "target": "file:apps/api/app/domain/sv_agent/errors.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/app/api/routes/sv_agent.py",
+      "target": "file:apps/api/app/domain/sv_agent/errors.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/approval_replay.py",
+      "target": "file:apps/api/app/domain/sv_agent/errors.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/evidence_workspace.py",
+      "target": "file:apps/api/app/domain/sv_agent/errors.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/mission_control.py",
+      "target": "file:apps/api/app/domain/sv_agent/errors.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/orchestration.py",
+      "target": "file:apps/api/app/domain/sv_agent/errors.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/app/application/sv_agent/task_inbox.py",
+      "target": "file:apps/api/app/domain/sv_agent/errors.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/entities.py",
+      "target": "file:apps/api/app/domain/sv_agent/errors.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/planning.py",
+      "target": "file:apps/api/app/domain/sv_agent/errors.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/app/domain/sv_agent/runtime_records.py",
+      "target": "file:apps/api/app/domain/sv_agent/errors.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/tests/integration/api/test_sv_agent_tasks.py",
+      "target": "file:apps/api/app/domain/sv_agent/errors.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_approval_replay.py",
+      "target": "file:apps/api/app/domain/sv_agent/errors.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_approval_replay_concurrency.py",
+      "target": "file:apps/api/app/domain/sv_agent/errors.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_evidence_artifact_workspace.py",
+      "target": "file:apps/api/app/domain/sv_agent/errors.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_mission_control.py",
+      "target": "file:apps/api/app/domain/sv_agent/errors.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_runtime_journal_schema.py",
+      "target": "file:apps/api/app/domain/sv_agent/errors.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_task_concurrency.py",
+      "target": "file:apps/api/app/domain/sv_agent/errors.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_task_inbox.py",
+      "target": "file:apps/api/app/domain/sv_agent/errors.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_task_journal.py",
+      "target": "file:apps/api/app/domain/sv_agent/errors.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/tests/unit/domain/sv_agent/test_planning.py",
+      "target": "file:apps/api/app/domain/sv_agent/errors.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/tests/unit/domain/sv_agent/test_sv_agent_entities.py",
+      "target": "file:apps/api/app/domain/sv_agent/errors.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/tests/unit/domain/sv_agent/test_sv_agent_runtime_records.py",
+      "target": "file:apps/api/app/domain/sv_agent/errors.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/tests/unit/test_sv_agent_orchestration.py",
+      "target": "file:apps/api/app/domain/sv_agent/errors.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/api/tests/integration/sv_agent/test_read_tool_execution.py",
+      "target": "file:apps/api/app/domain/sv_agent/errors.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "document:docs/adr/0007-sv-agent-task-runtime-and-authorization.md",
+      "target": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:docs/product/sv-agent-implementation-tickets.md",
+      "target": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:docs/contexts/viral-replication/CONTEXT.md",
+      "target": "file:apps/api/app/application/sv_agent/human_approval.py",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:docs/development/testing.md",
+      "target": "file:apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
     }
   ],
   "layers": [
@@ -56615,7 +58890,6 @@
         "file:apps/api/app/domain/sv_agent/__init__.py",
         "file:apps/api/app/domain/sv_agent/artifact_contracts.py",
         "file:apps/api/app/domain/sv_agent/entities.py",
-        "file:apps/api/app/domain/sv_agent/errors.py",
         "file:apps/api/app/domain/sv_agent/planning.py",
         "file:apps/api/app/domain/sv_agent/reviewing.py",
         "file:apps/api/app/domain/sv_agent/runtime_records.py",
@@ -56627,7 +58901,9 @@
         "file:apps/api/app/worker/__init__.py",
         "file:apps/api/app/worker/celery_app.py",
         "file:apps/api/app/worker/reconciler.py",
-        "file:apps/api/app/worker/tasks.py"
+        "file:apps/api/app/worker/tasks.py",
+        "file:apps/api/app/application/sv_agent/human_approval.py",
+        "file:apps/api/app/domain/sv_agent/errors.py"
       ]
     },
     {
@@ -56769,7 +59045,8 @@
         "file:tools/oumomo_experiments/tests/test_skill_evidence_validator.py",
         "file:tools/viral_replication/tests/__init__.py",
         "file:tools/viral_replication/tests/test_artifact_contracts.py",
-        "file:tools/viral_replication_oracle/tests/test_oracle.py"
+        "file:tools/viral_replication_oracle/tests/test_oracle.py",
+        "file:apps/api/tests/integration/sv_agent/test_human_approval.py"
       ]
     },
     {
@@ -56903,14 +59180,12 @@
       "description": "集中管理 Python、TypeScript、Vite、测试、环境示例和 Understand-Anything 配置，约束本地开发与构建行为。",
       "nodeIds": [
         "config:.env.example",
-        "config:.ua/config.json",
         "config:apps/api/alembic.ini",
         "config:apps/api/pyproject.toml",
         "config:apps/web/package.json",
         "config:apps/web/tsconfig.json",
         "config:tools/momcozy_assets/baselines/momcozy-m5-v1.json",
         "file:.python-version",
-        "file:.ua/.understandignore",
         "file:apps/api/app/settings.py",
         "file:apps/web/eslint.config.js",
         "file:apps/web/playwright.config.ts",
@@ -56986,7 +59261,8 @@
       "nodeIds": [
         "file:apps/api/app/application/sv_agent/evidence_workspace.py",
         "file:apps/api/app/application/sv_agent/approval_replay.py",
-        "file:apps/api/app/application/sv_agent/read_tools/contracts.py"
+        "file:apps/api/app/application/sv_agent/read_tools/contracts.py",
+        "file:apps/api/app/application/sv_agent/human_approval.py"
       ]
     },
     {
@@ -57043,7 +59319,8 @@
         "file:apps/api/tests/integration/sv_agent/test_evidence_artifact_workspace.py",
         "file:apps/api/tests/integration/sv_agent/test_approval_replay.py",
         "file:apps/web/src/routes/__tests__/mission-control.test.tsx",
-        "file:apps/web/src/routes/__tests__/approval-replay.test.tsx"
+        "file:apps/web/src/routes/__tests__/approval-replay.test.tsx",
+        "file:apps/api/tests/integration/sv_agent/test_human_approval.py"
       ]
     },
     {

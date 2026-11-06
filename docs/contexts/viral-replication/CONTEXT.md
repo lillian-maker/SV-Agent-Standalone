@@ -34,6 +34,18 @@ _Avoid_: generic approval, Agent recommendation
 可信 Human 对一个 Approval Request 作出的追加式决定；Agent 或 System 的推荐、状态转换和技术结果不是 Decision Event。
 _Avoid_: Agent approval, status update
 
+**Verified Human Call**:
+可信入口交给 HumanApproval 的人类调用声明，包含 Human actor ref、authority kind/version、policy version 与 authority scope。这个 value 的字段正确不等于已经可信；必须由 application composition root 注入的 Human Authority Verifier 再验证。没有 verifier 时 mutation 必须返回 `AUTHORIZATION_UNAVAILABLE`。
+_Avoid_: client-declared role, Agent-created human stamp, UI button visibility
+
+**Human Authority Verifier**:
+HumanApproval 之外的信任边界，用来证明本次 Verified Human Call 确实来自受信任 host。它在任何数据库锁之前执行；测试替身只能证明 service contract，不能替代真实 host adapter、membership 或 production identity。
+_Avoid_: boolean request field, self-signed actor, browser-local authority
+
+**Approval Precondition Digest**:
+由服务器根据 ApprovalRequest 的 closed `stale_if` primitive 和当前权威值重算的 digest。当前 SV-301 slice 只支持 canonical ReplicationContract 的 `artifact_digest`；未知 primitive、调用者提供的“当前 digest”或外部 Storyboard target 都必须 fail closed。
+_Avoid_: client-provided freshness, cached UI state, generic input hash
+
 **Runtime Lineage Link**:
 由权威 record 或 application service 验证后追加的 artifact 派生关系；它与 artifact payload 中的 declarative lineage 分开。
 _Avoid_: declared input ref, inferred relationship

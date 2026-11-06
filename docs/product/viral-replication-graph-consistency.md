@@ -179,6 +179,18 @@ Agent 项目目录重整与 bounded `SV-104A/B` 纯规划契约完成后，本�
 
 当前状态：`full graph refreshed / graph review approved with non-critical warnings`。
 
+## 2026-10-22 SV-301 incremental freshness 更新
+
+SV-301 加入内部 `HumanApproval` 核心、领域稳定错误码和真实 PostgreSQL 审批集成测试后，已重新扫描并刷新持久能力图谱：
+
+- deterministic scan：`427` files，`filteredByIgnore=269`，complexity=`large`；`.ua` 控制文件仍由 `--exclude-analysis-data` 排除；
+- graph：`1,916` nodes、`3,738` edges、`10` layers、`12` 步 tour；新增 HumanApproval 与其集成测试的结构节点，审批回放与跨层回归步骤已补入 tour；
+- file-set：scan、graph、fingerprints、meta 的 canonical 文件集合均为 `427`，差异为 `0`；
+- inline validator：`0` issues，`68` 个非阻塞孤立节点 warnings；无 dangling edge、duplicate ID、layer coverage 或 tour 引用错误；
+- fingerprints 与 meta 已在 fingerprint baseline 成功后刷新，`gitCommitHash` 与当前 `HEAD` 一致。
+
+本次图谱更新只证明目录导航、结构节点和生成物的一致性；不证明 trusted human host verifier、Storyboard target resolver、公共写入路由、部署、发布、商业批准或 production acceptance。
+
 ## VR-GRAPH-002 preflight 与完成记录
 
 本批在用户确认保持 `.agents/skills/` 排除后，已执行 deterministic preflight：

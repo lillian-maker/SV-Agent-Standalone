@@ -50,6 +50,26 @@ class IdempotencyConflict(Exception):
     code = "IDEMPOTENCY_CONFLICT"
 
 
+class ApprovalStale(Exception):
+    code = "APPROVAL_STALE"
+
+
+class ApprovalAlreadyDecided(Exception):
+    code = "APPROVAL_ALREADY_DECIDED"
+
+
+class HumanActorRequired(Exception):
+    code = "HUMAN_ACTOR_REQUIRED"
+
+
+class ActorUnauthorized(Exception):
+    code = "ACTOR_UNAUTHORIZED"
+
+
+class AuthorizationUnavailable(Exception):
+    code = "AUTHORIZATION_UNAVAILABLE"
+
+
 class EventSchemaUnsupported(Exception):
     code = "EVENT_SCHEMA_UNSUPPORTED"
 

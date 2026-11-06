@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
   "gitCommitHash": "ff85cb8caee40a01015f9b3b4f097bd3d7477161",
-  "generatedAt": "2026-10-22T02:36:26.057Z",
+  "generatedAt": "2026-10-22T10:21:35.656Z",
   "files": {
     ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md": {
       "filePath": ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md",
@@ -625,7 +625,7 @@
     },
     ".github/workflows/ci.yml": {
       "filePath": ".github/workflows/ci.yml",
-      "contentHash": "8df9acd0541040ec410a46276a0addabff27b0584f237689b153dfccb2ff48d5",
+      "contentHash": "91884c1c879fd35fc5c6982f8f90a90f2eacc90d1ee886c6c52719d804fea0f8",
       "functions": [],
       "classes": [],
       "imports": [],
@@ -642,26 +642,6 @@
       "exports": [],
       "totalLines": 2,
       "hasStructuralAnalysis": false
-    },
-    ".ua/.understandignore": {
-      "filePath": ".ua/.understandignore",
-      "contentHash": "67e2ec7935cc8e8ce5e5964eae10ab7cc2108e7cf59cb1527a709bb0307b8ec2",
-      "functions": [],
-      "classes": [],
-      "imports": [],
-      "exports": [],
-      "totalLines": 106,
-      "hasStructuralAnalysis": false
-    },
-    ".ua/config.json": {
-      "filePath": ".ua/config.json",
-      "contentHash": "5d2ff006cff22c68edd4776249d562ea8c73915a61c6214eb85933865a9402e7",
-      "functions": [],
-      "classes": [],
-      "imports": [],
-      "exports": [],
-      "totalLines": 4,
-      "hasStructuralAnalysis": true
     },
     "AGENTS.md": {
       "filePath": "AGENTS.md",
@@ -8249,6 +8229,319 @@
       "totalLines": 1402,
       "hasStructuralAnalysis": true
     },
+    "apps/api/app/application/sv_agent/human_approval.py": {
+      "filePath": "apps/api/app/application/sv_agent/human_approval.py",
+      "contentHash": "d99539a6af5c2d53a861d199033dab41eceba04dc8d245cbc48dee16f1088cc1",
+      "functions": [
+        {
+          "name": "approval_precondition_digest",
+          "params": [
+            "artifact_digest"
+          ],
+          "returnType": "str",
+          "exported": true,
+          "lineCount": 16
+        },
+        {
+          "name": "_request_matches_handle",
+          "params": [
+            "request",
+            "handle"
+          ],
+          "returnType": "bool",
+          "exported": true,
+          "lineCount": 17
+        },
+        {
+          "name": "_artifact_matches_request",
+          "params": [
+            "artifact",
+            "request"
+          ],
+          "returnType": "bool",
+          "exported": true,
+          "lineCount": 14
+        },
+        {
+          "name": "_assert_canonical_artifact",
+          "params": [
+            "artifact",
+            "task",
+            "run"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 36
+        },
+        {
+          "name": "_stale_conditions",
+          "params": [
+            "value"
+          ],
+          "returnType": "tuple[Mapping[str, object], ...]",
+          "exported": true,
+          "lineCount": 4
+        },
+        {
+          "name": "_turn_from_payload",
+          "params": [
+            "payload",
+            "replayed"
+          ],
+          "returnType": "TaskTurn",
+          "exported": true,
+          "lineCount": 46
+        },
+        {
+          "name": "_is_digest",
+          "params": [
+            "value"
+          ],
+          "returnType": "bool",
+          "exported": true,
+          "lineCount": 6
+        },
+        {
+          "name": "_require_text",
+          "params": [
+            "value",
+            "code",
+            "maximum"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 3
+        }
+      ],
+      "classes": [
+        {
+          "name": "AuthorityKind",
+          "methods": [],
+          "properties": [],
+          "exported": true,
+          "lineCount": 4
+        },
+        {
+          "name": "AuthorityScope",
+          "methods": [],
+          "properties": [],
+          "exported": true,
+          "lineCount": 2
+        },
+        {
+          "name": "VerifiedHumanCall",
+          "methods": [
+            "__post_init__",
+            "to_digest_payload"
+          ],
+          "properties": [
+            "actor",
+            "authority_kind",
+            "authority_version",
+            "policy_version",
+            "authority_scope"
+          ],
+          "exported": true,
+          "lineCount": 26
+        },
+        {
+          "name": "HumanDecisionCommand",
+          "methods": [
+            "__post_init__"
+          ],
+          "properties": [
+            "handle",
+            "expected_task_revision",
+            "decision",
+            "idempotency_key",
+            "rationale"
+          ],
+          "exported": true,
+          "lineCount": 17
+        },
+        {
+          "name": "HumanAuthorityVerifier",
+          "methods": [
+            "verify_human_call"
+          ],
+          "properties": [],
+          "exported": true,
+          "lineCount": 9
+        },
+        {
+          "name": "TaskTurn",
+          "methods": [],
+          "properties": [
+            "task_id",
+            "task_revision",
+            "run_id",
+            "run_revision",
+            "approval_request_id",
+            "approval_request_version",
+            "decision",
+            "event_sequence",
+            "replayed"
+          ],
+          "exported": true,
+          "lineCount": 10
+        },
+        {
+          "name": "HumanApproval",
+          "methods": [
+            "__init__",
+            "decide",
+            "_authorize",
+            "_verify_authority",
+            "_assert_request_journaled",
+            "_lock_key",
+            "_replay_receipt",
+            "_assert_receipt_decision_event",
+            "_next_event_sequence"
+          ],
+          "properties": [],
+          "exported": true,
+          "lineCount": 334
+        }
+      ],
+      "imports": [
+        {
+          "source": "collections.abc",
+          "specifiers": [
+            "Mapping"
+          ]
+        },
+        {
+          "source": "dataclasses",
+          "specifiers": [
+            "dataclass"
+          ]
+        },
+        {
+          "source": "datetime",
+          "specifiers": [
+            "datetime"
+          ]
+        },
+        {
+          "source": "enum",
+          "specifiers": [
+            "StrEnum"
+          ]
+        },
+        {
+          "source": "typing",
+          "specifiers": [
+            "Protocol"
+          ]
+        },
+        {
+          "source": "uuid",
+          "specifiers": [
+            "UUID",
+            "uuid4"
+          ]
+        },
+        {
+          "source": "sqlalchemy",
+          "specifiers": [
+            "func",
+            "select",
+            "text"
+          ]
+        },
+        {
+          "source": "sqlalchemy.ext.asyncio",
+          "specifiers": [
+            "AsyncSession"
+          ]
+        },
+        {
+          "source": "app.adapters.db.sv_agent_models",
+          "specifiers": [
+            "SvApprovalRequestRecord",
+            "SvArtifactRecord",
+            "SvCommandReceiptRecord",
+            "SvDecisionEventRecord",
+            "SvRunRecord",
+            "SvTaskEventRecord",
+            "SvTaskRecord"
+          ]
+        },
+        {
+          "source": "app.domain.common.canonical",
+          "specifiers": [
+            "canonical_digest"
+          ]
+        },
+        {
+          "source": "app.domain.sv_agent.artifact_contracts",
+          "specifiers": [
+            "ArtifactValidationError",
+            "validate_artifact"
+          ]
+        },
+        {
+          "source": "app.domain.sv_agent.entities",
+          "specifiers": [
+            "RunState"
+          ]
+        },
+        {
+          "source": "app.domain.sv_agent.errors",
+          "specifiers": [
+            "ActorUnauthorized",
+            "ApprovalAlreadyDecided",
+            "ApprovalStale",
+            "AuthorizationUnavailable",
+            "HumanActorRequired",
+            "IdempotencyConflict",
+            "JournalIntegrityError",
+            "RunRevisionConflict",
+            "TaskNotFound",
+            "TaskRevisionConflict"
+          ]
+        },
+        {
+          "source": "app.domain.sv_agent.planning",
+          "specifiers": [
+            "ApprovalHandle"
+          ]
+        },
+        {
+          "source": "app.domain.sv_agent.runtime_records",
+          "specifiers": [
+            "ActorKind",
+            "ActorStamp",
+            "ApprovalDecision",
+            "ApprovalGateKind",
+            "ArtifactStatus",
+            "ArtifactType",
+            "DecisionEventType",
+            "TaskEventType",
+            "validate_event_payload"
+          ]
+        }
+      ],
+      "exports": [
+        "AuthorityKind",
+        "AuthorityScope",
+        "VerifiedHumanCall",
+        "HumanDecisionCommand",
+        "HumanAuthorityVerifier",
+        "TaskTurn",
+        "HumanApproval",
+        "approval_precondition_digest",
+        "_request_matches_handle",
+        "_artifact_matches_request",
+        "_assert_canonical_artifact",
+        "_stale_conditions",
+        "_turn_from_payload",
+        "_is_digest",
+        "_require_text"
+      ],
+      "totalLines": 641,
+      "hasStructuralAnalysis": true
+    },
     "apps/api/app/application/sv_agent/mission_control.py": {
       "filePath": "apps/api/app/application/sv_agent/mission_control.py",
       "contentHash": "cbfe0b12855a603703723efa30077c7e7d32e2a3fb6f84b1bc8e23600aa177ca",
@@ -13044,7 +13337,7 @@
     },
     "apps/api/app/domain/sv_agent/errors.py": {
       "filePath": "apps/api/app/domain/sv_agent/errors.py",
-      "contentHash": "349a01afbe860e433a82864d50fb00d77219b98b7b73cfd9a1216be3080e1c17",
+      "contentHash": "9c35adf2636909f35821b8e344f6d8b6d2e39f68fc9f9fa4f46f72d04cb7ca84",
       "functions": [],
       "classes": [
         {
@@ -13139,6 +13432,41 @@
           "lineCount": 2
         },
         {
+          "name": "ApprovalStale",
+          "methods": [],
+          "properties": [],
+          "exported": true,
+          "lineCount": 2
+        },
+        {
+          "name": "ApprovalAlreadyDecided",
+          "methods": [],
+          "properties": [],
+          "exported": true,
+          "lineCount": 2
+        },
+        {
+          "name": "HumanActorRequired",
+          "methods": [],
+          "properties": [],
+          "exported": true,
+          "lineCount": 2
+        },
+        {
+          "name": "ActorUnauthorized",
+          "methods": [],
+          "properties": [],
+          "exported": true,
+          "lineCount": 2
+        },
+        {
+          "name": "AuthorizationUnavailable",
+          "methods": [],
+          "properties": [],
+          "exported": true,
+          "lineCount": 2
+        },
+        {
           "name": "EventSchemaUnsupported",
           "methods": [],
           "properties": [],
@@ -13175,11 +13503,16 @@
         "ToolRunNotFound",
         "ToolRunRevisionConflict",
         "IdempotencyConflict",
+        "ApprovalStale",
+        "ApprovalAlreadyDecided",
+        "HumanActorRequired",
+        "ActorUnauthorized",
+        "AuthorizationUnavailable",
         "EventSchemaUnsupported",
         "EventDigestMismatch",
         "JournalIntegrityError"
       ],
-      "totalLines": 63,
+      "totalLines": 83,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/domain/sv_agent/planning.py": {
@@ -17922,6 +18255,622 @@
         "test_workspace_rechecks_the_head_after_product_truth_queries"
       ],
       "totalLines": 2689,
+      "hasStructuralAnalysis": true
+    },
+    "apps/api/tests/integration/sv_agent/test_human_approval.py": {
+      "filePath": "apps/api/tests/integration/sv_agent/test_human_approval.py",
+      "contentHash": "9cfbefad19d5ca99cd232e0a6a6b57ab2d3d36f1ea9bb9a4617dc527689dfb79",
+      "functions": [
+        {
+          "name": "_service",
+          "params": [
+            "session",
+            "authority_verifier"
+          ],
+          "returnType": "HumanApproval",
+          "exported": true,
+          "lineCount": 9
+        },
+        {
+          "name": "_canonical_replication_contract_payload",
+          "params": [
+            "task_id",
+            "run_id",
+            "artifact_id",
+            "created_at",
+            "status"
+          ],
+          "returnType": "dict[str, object]",
+          "exported": true,
+          "lineCount": 79
+        },
+        {
+          "name": "_handle",
+          "params": [
+            "task_id",
+            "run_id",
+            "artifact_id",
+            "approval_id",
+            "request_digest",
+            "precondition_digest",
+            "artifact_status"
+          ],
+          "returnType": "ApprovalHandle",
+          "exported": true,
+          "lineCount": 37
+        },
+        {
+          "name": "_human",
+          "params": [],
+          "returnType": "VerifiedHumanCall",
+          "exported": true,
+          "lineCount": 8
+        },
+        {
+          "name": "_seed_pending_approval",
+          "params": [
+            "session",
+            "task_id",
+            "run_id",
+            "artifact_id",
+            "approval_id",
+            "approval_event_id",
+            "request_digest",
+            "precondition_digest",
+            "gate_kind",
+            "artifact_status",
+            "run_state",
+            "artifact_payload_override",
+            "stale_if",
+            "include_approval_event"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 148
+        },
+        {
+          "name": "_decision_write_counts",
+          "params": [
+            "session"
+          ],
+          "returnType": "tuple[int, int]",
+          "exported": true,
+          "lineCount": 6
+        },
+        {
+          "name": "test_decide_records_one_bound_human_decision_and_receipt",
+          "params": [
+            "db_session"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 66
+        },
+        {
+          "name": "test_each_decision_is_accepted_by_the_factual_approval_replay",
+          "params": [
+            "db_session",
+            "decision"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 23
+        },
+        {
+          "name": "test_decide_replays_the_same_receipt_without_rechecking_stale_state",
+          "params": [
+            "db_session"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 32
+        },
+        {
+          "name": "test_decide_rejects_a_reused_key_with_a_different_server_digest",
+          "params": [
+            "db_session"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 23
+        },
+        {
+          "name": "test_decide_rejects_agent_impersonation_before_any_write",
+          "params": [
+            "db_session"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 24
+        },
+        {
+          "name": "test_decide_fails_closed_without_a_verified_human_adapter",
+          "params": [
+            "db_session"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 20
+        },
+        {
+          "name": "test_decide_rejects_service_identity_for_a_human_decision",
+          "params": [
+            "db_session"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 21
+        },
+        {
+          "name": "test_decide_denies_unknown_authority_or_policy_versions",
+          "params": [
+            "db_session",
+            "human"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 20
+        },
+        {
+          "name": "test_decide_rejects_a_stale_task_head_without_writing",
+          "params": [
+            "db_session"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 22
+        },
+        {
+          "name": "test_decide_rejects_a_stale_run_head_without_writing",
+          "params": [
+            "db_session"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 20
+        },
+        {
+          "name": "test_decide_rejects_any_approval_handle_binding_drift",
+          "params": [
+            "db_session",
+            "handle"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 20
+        },
+        {
+          "name": "test_decide_rejects_task_and_run_handle_drift",
+          "params": [
+            "db_session",
+            "handle",
+            "expected_task_revision",
+            "error_type"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 20
+        },
+        {
+          "name": "test_decide_rejects_an_input_precondition_change_without_writing",
+          "params": [
+            "db_session"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 19
+        },
+        {
+          "name": "test_decide_fails_closed_when_preconditions_cannot_be_resolved",
+          "params": [
+            "db_session"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 22
+        },
+        {
+          "name": "test_decide_uses_the_built_in_authoritative_precondition_resolver",
+          "params": [
+            "db_session"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 18
+        },
+        {
+          "name": "test_decide_rejects_an_unjournaled_approval_request_without_writing",
+          "params": [
+            "db_session"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 19
+        },
+        {
+          "name": "test_decide_rejects_a_malformed_duplicate_approval_request_event",
+          "params": [
+            "db_session"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 42
+        },
+        {
+          "name": "test_decide_rejects_a_noncanonical_artifact_payload",
+          "params": [
+            "db_session"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 30
+        },
+        {
+          "name": "test_decide_rejects_a_stale_artifact_status_without_writing",
+          "params": [
+            "db_session"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 19
+        },
+        {
+          "name": "test_decide_rejects_a_superseded_artifact_version_without_writing",
+          "params": [
+            "db_session"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 40
+        },
+        {
+          "name": "test_decide_rejects_a_second_decision_with_a_new_key",
+          "params": [
+            "db_session"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 28
+        },
+        {
+          "name": "test_deciding_one_request_does_not_resolve_a_parallel_request",
+          "params": [
+            "db_session"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 70
+        },
+        {
+          "name": "test_request_evidence_closes_only_the_existing_request",
+          "params": [
+            "db_session"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 23
+        },
+        {
+          "name": "test_reject_and_stop_are_recorded_as_closed_human_decisions",
+          "params": [
+            "db_session",
+            "decision"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 20
+        },
+        {
+          "name": "test_local_review_authority_cannot_cross_independent_gate_boundaries",
+          "params": [
+            "db_session",
+            "gate_kind"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 20
+        },
+        {
+          "name": "test_self_declared_verified_human_is_not_trusted_without_an_authority_verifier",
+          "params": [
+            "db_session"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 18
+        },
+        {
+          "name": "test_trusted_authority_verifier_can_deny_a_declared_human_call",
+          "params": [
+            "db_session"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 22
+        },
+        {
+          "name": "test_storyboard_gate_cannot_approve_a_replication_contract_target",
+          "params": [
+            "db_session"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 18
+        },
+        {
+          "name": "test_decide_rejects_a_run_that_is_not_awaiting_approval",
+          "params": [
+            "db_session",
+            "run_state"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 19
+        },
+        {
+          "name": "test_decide_rejects_an_artifact_that_is_not_awaiting_approval",
+          "params": [
+            "db_session",
+            "artifact_status"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 19
+        },
+        {
+          "name": "test_receipt_replay_rejects_an_invalid_decision_event_binding",
+          "params": [
+            "db_session",
+            "event_sequence"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 53
+        },
+        {
+          "name": "_concurrency_database_url",
+          "params": [],
+          "returnType": "str",
+          "exported": true,
+          "lineCount": 6
+        },
+        {
+          "name": "test_concurrent_same_decision_converges_on_one_receipt",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 58
+        },
+        {
+          "name": "test_concurrent_distinct_decisions_allow_exactly_one_human_event",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 73
+        },
+        {
+          "name": "test_concurrent_same_key_different_decisions_conflict_without_duplicate",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 74
+        },
+        {
+          "name": "test_concurrent_new_artifact_version_makes_the_old_request_stale",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 115
+        }
+      ],
+      "classes": [
+        {
+          "name": "FixedAuthorityVerifier",
+          "methods": [
+            "__init__",
+            "verify_human_call"
+          ],
+          "properties": [],
+          "exported": true,
+          "lineCount": 13
+        }
+      ],
+      "imports": [
+        {
+          "source": "asyncio",
+          "specifiers": [
+            "asyncio"
+          ]
+        },
+        {
+          "source": "os",
+          "specifiers": [
+            "os"
+          ]
+        },
+        {
+          "source": "collections.abc",
+          "specifiers": [
+            "Mapping",
+            "Sequence"
+          ]
+        },
+        {
+          "source": "dataclasses",
+          "specifiers": [
+            "replace"
+          ]
+        },
+        {
+          "source": "datetime",
+          "specifiers": [
+            "UTC",
+            "date",
+            "datetime"
+          ]
+        },
+        {
+          "source": "typing",
+          "specifiers": [
+            "Any",
+            "cast"
+          ]
+        },
+        {
+          "source": "uuid",
+          "specifiers": [
+            "UUID",
+            "uuid4"
+          ]
+        },
+        {
+          "source": "pytest",
+          "specifiers": [
+            "pytest"
+          ]
+        },
+        {
+          "source": "sqlalchemy",
+          "specifiers": [
+            "func",
+            "select",
+            "text",
+            "update"
+          ]
+        },
+        {
+          "source": "sqlalchemy.ext.asyncio",
+          "specifiers": [
+            "AsyncSession",
+            "async_sessionmaker",
+            "create_async_engine"
+          ]
+        },
+        {
+          "source": "app.adapters.db.sv_agent_models",
+          "specifiers": [
+            "SvApprovalRequestRecord",
+            "SvArtifactRecord",
+            "SvCommandReceiptRecord",
+            "SvDecisionEventRecord",
+            "SvRunRecord",
+            "SvTaskEventRecord",
+            "SvTaskRecord",
+            "SvTaskRevisionRecord"
+          ]
+        },
+        {
+          "source": "app.application.sv_agent.approval_replay",
+          "specifiers": [
+            "ApprovalReplayWorkspace"
+          ]
+        },
+        {
+          "source": "app.application.sv_agent.human_approval",
+          "specifiers": [
+            "LOCAL_AUTHORITY_VERSION",
+            "LOCAL_REVIEW_POLICY_VERSION",
+            "AuthorityKind",
+            "AuthorityScope",
+            "HumanApproval",
+            "HumanDecisionCommand",
+            "TaskTurn",
+            "VerifiedHumanCall",
+            "approval_precondition_digest"
+          ]
+        },
+        {
+          "source": "app.domain.common.canonical",
+          "specifiers": [
+            "canonical_digest"
+          ]
+        },
+        {
+          "source": "app.domain.sv_agent.artifact_contracts",
+          "specifiers": [
+            "bind_artifact_digest"
+          ]
+        },
+        {
+          "source": "app.domain.sv_agent.errors",
+          "specifiers": [
+            "ActorUnauthorized",
+            "ApprovalAlreadyDecided",
+            "ApprovalStale",
+            "AuthorizationUnavailable",
+            "HumanActorRequired",
+            "IdempotencyConflict",
+            "JournalIntegrityError",
+            "RunRevisionConflict",
+            "TaskNotFound",
+            "TaskRevisionConflict"
+          ]
+        },
+        {
+          "source": "app.domain.sv_agent.planning",
+          "specifiers": [
+            "ApprovalHandle"
+          ]
+        },
+        {
+          "source": "app.domain.sv_agent.runtime_records",
+          "specifiers": [
+            "ActorKind",
+            "ActorStamp",
+            "ApprovalDecision",
+            "ApprovalGateKind",
+            "ArtifactType",
+            "DecisionEventType",
+            "TaskEventType"
+          ]
+        }
+      ],
+      "exports": [
+        "FixedAuthorityVerifier",
+        "_service",
+        "_canonical_replication_contract_payload",
+        "_handle",
+        "_human",
+        "_seed_pending_approval",
+        "_decision_write_counts",
+        "test_decide_records_one_bound_human_decision_and_receipt",
+        "test_each_decision_is_accepted_by_the_factual_approval_replay",
+        "test_decide_replays_the_same_receipt_without_rechecking_stale_state",
+        "test_decide_rejects_a_reused_key_with_a_different_server_digest",
+        "test_decide_rejects_agent_impersonation_before_any_write",
+        "test_decide_fails_closed_without_a_verified_human_adapter",
+        "test_decide_rejects_service_identity_for_a_human_decision",
+        "test_decide_denies_unknown_authority_or_policy_versions",
+        "test_decide_rejects_a_stale_task_head_without_writing",
+        "test_decide_rejects_a_stale_run_head_without_writing",
+        "test_decide_rejects_any_approval_handle_binding_drift",
+        "test_decide_rejects_task_and_run_handle_drift",
+        "test_decide_rejects_an_input_precondition_change_without_writing",
+        "test_decide_fails_closed_when_preconditions_cannot_be_resolved",
+        "test_decide_uses_the_built_in_authoritative_precondition_resolver",
+        "test_decide_rejects_an_unjournaled_approval_request_without_writing",
+        "test_decide_rejects_a_malformed_duplicate_approval_request_event",
+        "test_decide_rejects_a_noncanonical_artifact_payload",
+        "test_decide_rejects_a_stale_artifact_status_without_writing",
+        "test_decide_rejects_a_superseded_artifact_version_without_writing",
+        "test_decide_rejects_a_second_decision_with_a_new_key",
+        "test_deciding_one_request_does_not_resolve_a_parallel_request",
+        "test_request_evidence_closes_only_the_existing_request",
+        "test_reject_and_stop_are_recorded_as_closed_human_decisions",
+        "test_local_review_authority_cannot_cross_independent_gate_boundaries",
+        "test_self_declared_verified_human_is_not_trusted_without_an_authority_verifier",
+        "test_trusted_authority_verifier_can_deny_a_declared_human_call",
+        "test_storyboard_gate_cannot_approve_a_replication_contract_target",
+        "test_decide_rejects_a_run_that_is_not_awaiting_approval",
+        "test_decide_rejects_an_artifact_that_is_not_awaiting_approval",
+        "test_receipt_replay_rejects_an_invalid_decision_event_binding",
+        "_concurrency_database_url",
+        "test_concurrent_same_decision_converges_on_one_receipt",
+        "test_concurrent_distinct_decisions_allow_exactly_one_human_event",
+        "test_concurrent_same_key_different_decisions_conflict_without_duplicate",
+        "test_concurrent_new_artifact_version_makes_the_old_request_stale"
+      ],
+      "totalLines": 1703,
       "hasStructuralAnalysis": true
     },
     "apps/api/tests/integration/sv_agent/test_mission_control.py": {
@@ -25541,12 +26490,12 @@
     },
     "docs/adr/0007-sv-agent-task-runtime-and-authorization.md": {
       "filePath": "docs/adr/0007-sv-agent-task-runtime-and-authorization.md",
-      "contentHash": "efd1070ae2f4f5e9bbfcef04c8a33567a7d1c88b649a70854783a28f631f61b2",
+      "contentHash": "fc2c1fa038d4ab1d5e7d147abe8067d1d8e3615a75fca964b5cb6b29c718b7cd",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 398,
+      "totalLines": 413,
       "hasStructuralAnalysis": true
     },
     "docs/architecture/generated/README.md": {
@@ -25581,12 +26530,12 @@
     },
     "docs/architecture/system-overview.md": {
       "filePath": "docs/architecture/system-overview.md",
-      "contentHash": "bb7afcb6fd9258ddf3be6e217e955d8aa9e5027edac3d683dc416523df756977",
+      "contentHash": "33c4e9f95c3163e3e50a00fdd95d69b0c78fa48d16325250fd1ddc1e139af32f",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 216,
+      "totalLines": 232,
       "hasStructuralAnalysis": true
     },
     "docs/archive/implementation-plans/2026-08-10-product-facts-viral-script-p0.md": {
@@ -25661,12 +26610,12 @@
     },
     "docs/contexts/viral-replication/CONTEXT.md": {
       "filePath": "docs/contexts/viral-replication/CONTEXT.md",
-      "contentHash": "293e95cdfe9781c17ae9250ac3beacc63bbf8507cd1d26b7130f42fce4f4e265",
+      "contentHash": "892f3d9fcd9e660d143cc7dbcc7ecbdf162d1008d49829c6e1b699776127c654",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 186,
+      "totalLines": 198,
       "hasStructuralAnalysis": true
     },
     "docs/decisions/2026-08-10-product-facts-viral-script-p0-design.md": {
@@ -25771,12 +26720,12 @@
     },
     "docs/development/testing.md": {
       "filePath": "docs/development/testing.md",
-      "contentHash": "e6389800cdc284fe03998f6bbbe44f6e538e05aaf534a9ff4f8a7c3a2bcf0147",
+      "contentHash": "36888eda2963b2a264cd196def5bf1660e55209db33a4cb04822b6adac0bd523",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 446,
+      "totalLines": 480,
       "hasStructuralAnalysis": true
     },
     "docs/index.md": {
@@ -25861,22 +26810,22 @@
     },
     "docs/product/sv-agent-implementation-tickets.md": {
       "filePath": "docs/product/sv-agent-implementation-tickets.md",
-      "contentHash": "0949f407d00406073c37a22ae6cd2b3f958c44e11bb9ea5c5eb28809365ef17a",
+      "contentHash": "666c3613dc8de2b05c46e6184e550eebbb02b555f9cbb4eda3891bad702f5654",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 610,
+      "totalLines": 645,
       "hasStructuralAnalysis": true
     },
     "docs/product/sv-agent-native-agent-spec.md": {
       "filePath": "docs/product/sv-agent-native-agent-spec.md",
-      "contentHash": "7a57aea642affa835f39f3c0b174ac80db8d803eea122999e83d151599586ccf",
+      "contentHash": "0869c7c8e2e2cc3056f44403b36ffd0d51482e82f13cbabc888f2e1dc581059d",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 468,
+      "totalLines": 474,
       "hasStructuralAnalysis": true
     },
     "docs/product/sv-agent-sv104-planner-orchestrator-plan.md": {
@@ -25911,12 +26860,12 @@
     },
     "docs/product/viral-replication-graph-consistency.md": {
       "filePath": "docs/product/viral-replication-graph-consistency.md",
-      "contentHash": "4c0d7ab6e40208de557995d3184a2480adf661bd699086c672723fb71932689e",
+      "contentHash": "2366a3062f5ff928f1ae7139d2d436879b0665590b080bd69fd20a541956cabe",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 195,
+      "totalLines": 207,
       "hasStructuralAnalysis": true
     },
     "docs/reports/momcozy-capability-fusion.html": {

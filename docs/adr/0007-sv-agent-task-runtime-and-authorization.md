@@ -6,7 +6,11 @@ status: accepted
 
 SV-Agent 采用独立的 PostgreSQL `Task` / `Run` 业务运行时：可变 current head 提供当前状态，typed append-only ledger 保留历史，现有 `Job` / `JobEvent` / `OutboxEvent` 只负责具体异步工具的技术执行与投递。外部 mutation 通过一个深的 application command Module，Human Approval 使用独立 seam；actor 只能由可信 adapter 注入，不能由请求 body 自报。该方案保持 FactFrame 既有事实与版本权威，不引入账号、远程公开写入、媒体生成、发布、计费或商业批准。
 
-本 ADR 已于 2026-10-21 获用户批准；随后“同意，授权开始下一批任务”明确授权了 SV-102 的本地、test-first 实施。SV-102 的 additive migration 与内部 persistence adapter、SV-103 的内部只读 Tool Registry 与 factual ToolRun journal 已落地；公开写 route、actor/auth runtime、HumanApproval writer、提交、发布与部署仍受后续 ticket 和边界约束。
+本 ADR 已于 2026-10-21 获用户批准；随后“同意，授权开始下一批任务”明确授权了
+SV-102 的本地、test-first 实施。SV-102 的 additive migration 与内部 persistence adapter、
+SV-103 的内部只读 Tool Registry 与 factual ToolRun journal 已落地；SV-301 后续只加入了
+未装配的 ReplicationContract HumanApproval core。公开写 route、可信 host actor adapter、
+Storyboard resolver、提交、发布与部署仍受后续 ticket 和边界约束。
 
 ## 决策摘要
 
@@ -394,4 +398,15 @@ RunPlan 可以 pin workflow/capability version，并使用 closed guard primitiv
 - Job 仅作为 ToolRun 技术执行；
 - typed append-only history、exact replay、runtime verified lineage 与上述测试计划。
 
-当前完成只证明 migration 在 disposable PostgreSQL 上可逆、Task persistence/CAS/idempotency 和 factual replay 通过本地测试。它不表示 production database 已迁移，也不批准 controlled write、HumanApproval writer、公开 API、部署、真实素材验收、媒体生成、发布、权利、商业或 production acceptance。
+SV-102 当时的完成只证明 migration 在 disposable PostgreSQL 上可逆、Task
+persistence/CAS/idempotency 和 factual replay 通过本地测试。它不表示 production database
+已迁移，也不批准 controlled write、HumanApproval writer、公开 API、部署、真实素材验收、
+媒体生成、发布、权利、商业或 production acceptance。
+
+2026-10-22 实施补记：SV-301 已加入一个未装配到 route/UI 的内部 HumanApproval core，
+目前只解析 canonical ReplicationContract。它要求独立注入的 Human Authority Verifier；仅构造
+`VerifiedHumanCall` 不产生权限。服务在短事务内重新验证 Task/Run/Approval/Artifact、
+`awaiting_approval` 状态、唯一 request event 和服务器重算的 Artifact-digest precondition，
+并原子追加 CommandReceipt 与 DecisionEvent。当前没有可信 host verifier 或 Storyboard target
+resolver，因此本补记不把 SV-301 标为完成，也不改变公开写入、controlled write、部署、发布、
+权利、商业或 production acceptance 的排除边界。

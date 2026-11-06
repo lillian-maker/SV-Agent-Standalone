@@ -513,6 +513,7 @@ commercial approval or production acceptance.
 
 Priority: P1
 Depends on: SV-104, approved actor model
+Status: in progress; bounded ReplicationContract decision core implemented and validated locally on 2026-10-22, trusted host authority and Storyboard target integration remain open
 
 Acceptance:
 
@@ -520,6 +521,40 @@ Acceptance:
 - Input changes make affected approvals stale.
 - Agent recommendations cannot impersonate a human actor.
 - Fact, Contract, Storyboard, rights, Media, and commercial gates remain independent.
+
+Implemented result:
+
+- Internal `HumanApproval.decide` accepts the complete Approval handle, expected Task revision,
+  closed decision, rationale and server-derived idempotency key scope. It appends one
+  `DecisionEvent` and one `CommandReceipt` in the caller-owned transaction; it does not update the
+  Task, Run, Artifact or ApprovalRequest and exposes no HTTP/UI command surface.
+- A `VerifiedHumanCall` value is not authority by itself. The service requires a separately injected
+  `HumanAuthorityVerifier`; no verifier returns `AUTHORIZATION_UNAVAILABLE`, an Agent actor is
+  rejected, and unknown authority/policy versions or scopes are denied before database writes.
+  The trusted local host adapter that can supply this verifier is not implemented, so the ticket is
+  not complete and no production path can currently decide an approval.
+- The only resolved target pair is `replication_contract -> replication_contract`. Storyboard and
+  every other independent gate fail closed until their own authoritative resolver exists. The Run
+  and canonical Artifact must both still be `awaiting_approval`, and the Artifact row is revalidated
+  through the closed artifact schema and exact Task/Run envelope.
+- The supported stale contract is deliberately closed to
+  `stale_if=[{"field":"artifact_digest"}]`. Its precondition digest is recomputed from the locked,
+  PostgreSQL-authoritative Artifact payload digest. Unknown stale primitives fail closed; no caller
+  may provide the current digest.
+- A short PostgreSQL `SHARE` table lock prevents concurrent Artifact inserts from creating a newer
+  version between currentness validation and the DecisionEvent. Receipt replay also has to resolve
+  the exact immutable DecisionEvent; an orphaned or drifted receipt is a journal-integrity failure.
+  Approval-request journal duplicates, malformed canonical payloads and boolean-as-integer receipt
+  fields are rejected.
+
+Validation: the focused PostgreSQL suite passes with 65 routine cases and four intentionally
+separate multi-connection cases. The disposable-database concurrency gate proves same-command
+replay convergence, same-key/different-command conflict, one decision across competing commands,
+and stale rejection when a newer Artifact version commits ahead of the decision. The broader
+SV-Agent regression, Ruff and Mypy gates must remain green before this slice is handed off. This
+does not prove a trusted host authority adapter, external Storyboard resolution, a public write
+route, durable orchestration, deployment, publication, commercial approval or production
+acceptance.
 
 ### SV-302 - Approved write-tool adapters
 

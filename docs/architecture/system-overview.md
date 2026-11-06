@@ -204,10 +204,26 @@ The following are current implementation facts:
   Task/Run identity remains in the shell contract. The React route
   `/sv-agent/tasks/:taskId/approval-replay` shows version-bound cards and ordered factual replay but
   provides no decision control, mutation, Tool/provider call, render or publication action.
+- SV-Agent SV-301 now has a bounded internal HumanApproval decision core for canonical
+  ReplicationContract targets only. It requires an injected trusted-human verifier, exact
+  Task/Run/Approval/Artifact bindings, an `awaiting_approval` Run and Artifact, one valid
+  `approval.requested.v1` journal fact and the closed `artifact_digest` stale primitive. It writes
+  one command receipt and one immutable DecisionEvent in the caller-owned transaction and leaves
+  Task, Run, Artifact and ApprovalRequest unchanged. A short PostgreSQL `SHARE` lock freezes the
+  Artifact version set while currentness is checked, and receipt replay must rebind the exact
+  DecisionEvent. There is still no trusted host verifier implementation, Storyboard target resolver,
+  public write route or browser decision control, so SV-301 remains open rather than becoming an
+  active product capability.
 
 The following remain future design gates, not implemented capabilities:
 
-- SV-Agent durable Run/RunPlan orchestrator, command-receipt resume for tool invocation, verified actor and authorization adapter, Run/Artifact/runtime-lineage/reviewer writers, HumanApproval service, Policy workspace projection, and every public write route. The pure SV-104A/B planner, pure SV-105 reviewer, internal read ToolRun journal, read-only SV-201 Inbox, local-only SV-202 brief, read-only SV-203 Mission Control, read-only SV-204 Evidence and Artifact workspace and read-only SV-205 Approval and Replay workspace do not make those capabilities active.
+- SV-Agent durable Run/RunPlan orchestrator, command-receipt resume for tool invocation, trusted
+  host actor/authorization adapter, Storyboard approval target resolver,
+  Run/Artifact/runtime-lineage/reviewer writers, Policy workspace projection, and every public write
+  route. The pure SV-104A/B planner, pure SV-105 reviewer, internal read ToolRun journal, read-only
+  SV-201 Inbox, local-only SV-202 brief, read-only SV-203 Mission Control, read-only SV-204 Evidence
+  and Artifact workspace, read-only SV-205 Approval and Replay workspace, and uncomposed SV-301
+  decision core do not make those capabilities active.
 - Immutable `ProviderRun` attempt/cost records separated from script artifacts.
 - Structured render lexemes and attribute constraints for semantic visual exclusion.
 - Keyframe assets, quote state, RenderJob, video generation and publishing.

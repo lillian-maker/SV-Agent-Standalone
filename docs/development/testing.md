@@ -334,6 +334,40 @@ limited to safe event type, sequence and Task/Run revisions. This gate does not 
 actor, HumanApproval writer, durable orchestration, deployment, publication, commercial approval or
 production acceptance.
 
+## SV-Agent HumanApproval core gates
+
+SV-301 currently covers only the internal canonical ReplicationContract decision core. Run its
+routine PostgreSQL contract, type and style checks with:
+
+```bash
+rtk env TEST_DATABASE_URL=postgresql+asyncpg://reverse_engineer_mode:local-development-only@localhost:55432/rem_test uv run --project apps/api python -m pytest apps/api/tests/integration/sv_agent/test_human_approval.py -q
+rtk uv run --project apps/api python -m mypy apps/api/app/application/sv_agent/human_approval.py
+rtk uv run --project apps/api ruff check apps/api/app/application/sv_agent/human_approval.py apps/api/tests/integration/sv_agent/test_human_approval.py
+rtk uv run --project apps/api ruff format --check apps/api/app/application/sv_agent/human_approval.py apps/api/tests/integration/sv_agent/test_human_approval.py
+```
+
+The four multi-connection cases must run against a newly created disposable database rather than
+being counted as routine skips:
+
+```bash
+rtk docker compose -f infra/docker-compose.yml exec -T postgres createdb -U reverse_engineer_mode rem_sv301_concurrency_check
+rtk env REM_DATABASE_URL=postgresql+asyncpg://reverse_engineer_mode:local-development-only@localhost:55432/rem_sv301_concurrency_check uv run --project apps/api python -m alembic -c apps/api/alembic.ini upgrade head
+rtk env SV_CONCURRENCY_TEST_DATABASE_URL=postgresql+asyncpg://reverse_engineer_mode:local-development-only@localhost:55432/rem_sv301_concurrency_check uv run --project apps/api python -m pytest apps/api/tests/integration/sv_agent/test_human_approval.py -q -k concurrent
+rtk docker compose -f infra/docker-compose.yml exec -T postgres dropdb -U reverse_engineer_mode rem_sv301_concurrency_check
+```
+
+A green focused gate proves exact handle/current-state checks, a required external authority
+verifier, canonical Artifact validation, a server-recomputed Artifact-digest precondition,
+request/decision journal binding and idempotent receipt replay. The concurrency gate additionally
+proves one-decision convergence and that an Artifact insert which commits before the decision makes
+the old request stale. The implementation uses a short PostgreSQL `SHARE` table lock because
+`INSERT` takes a conflicting `ROW EXCLUSIVE` lock; keep the locked section free of provider calls,
+network I/O and user waits. See the
+[PostgreSQL explicit-locking matrix](https://www.postgresql.org/docs/current/explicit-locking.html).
+These gates do not prove a trusted host verifier implementation, Storyboard target resolver, public
+write route, durable orchestration, deployment, publication, commercial approval or production
+acceptance.
+
 `TEST_DATABASE_URL` must identify a disposable database, never the development or deployment database. Append-only ledger tests intentionally cannot clean rows by deleting them; use the fixture transaction rollback for routine tests and a one-off database for any multi-connection concurrency test.
 
 Migration rollback is destructive. Verify it only against a newly created disposable database, never against the application database:
