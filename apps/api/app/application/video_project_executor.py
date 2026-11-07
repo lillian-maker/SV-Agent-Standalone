@@ -1057,7 +1057,7 @@ def _asset_duration(project: VideoProject, kind: AssetKind) -> float | None:
     return asset.duration_seconds
 
 
-def target_video_duration(project: VideoProject) -> float:
+def _target_video_duration(project: VideoProject) -> float:
     try:
         duration = float(project.brief.get("duration_seconds") or 5.0)
     except (TypeError, ValueError):
@@ -1069,6 +1069,10 @@ def target_video_duration(project: VideoProject) -> float:
     if footage_duration is not None and footage_duration > 0:
         duration = min(duration, footage_duration)
     return max(1.0, min(duration, 60.0))
+
+
+def target_video_duration(project: VideoProject) -> float:
+    return _target_video_duration(project)
 
 
 def _step_duration(project: VideoProject, step_key: StepKey) -> float | None:
