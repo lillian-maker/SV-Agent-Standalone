@@ -98,8 +98,14 @@ class FakeAssembler:
 
 
 class FakeTtsProvider:
-    def __init__(self, audio: bytes = b"tts-audio") -> None:
+    def __init__(
+        self,
+        audio: bytes = b"tts-audio",
+        *,
+        duration_seconds: float | None = 1.5,
+    ) -> None:
         self.audio = audio
+        self.duration_seconds = duration_seconds
         self.requests: list[TtsRequest] = []
 
     async def synthesize(self, request: TtsRequest) -> TtsResult:
@@ -108,7 +114,7 @@ class FakeTtsProvider:
             model=request.model,
             audio=self.audio,
             mime_type="audio/mpeg",
-            duration_seconds=1.5,
+            duration_seconds=self.duration_seconds,
         )
 
 
@@ -237,6 +243,43 @@ async def test_text_step_uses_the_text_provider(tmp_path: Path) -> None:
 
     assert output["step"] == "fast_draft"
     assert output["data"]["prompt"] == "A bottle"
+
+
+async def test_scripts_step_requests_a_timed_voiceover(tmp_path: Path) -> None:
+    now = datetime(2026, 11, 7, tzinfo=UTC)
+    project = VideoProject(
+        id=uuid4(),
+        scene=SceneKey.S1_PRODUCT_DIRECT,
+        title="Scripts",
+        brief={"duration_seconds": 4},
+        status=VideoProjectStatus.RUNNING,
+        steps=(
+            VideoProjectStep(
+                key=StepKey.SCRIPTS,
+                label="Scripts",
+                gate_after=GateKey.SCRIPT,
+                status=VideoStepStatus.RUNNING,
+            ),
+        ),
+        current_step_index=0,
+        revision=2,
+        created_at=now,
+        updated_at=now,
+    )
+    executor = _executor(
+        tmp_path,
+        '{"voiceover":"A calm four second line.","summary":"ok","items":[],"notes":""}',
+    )
+
+    await executor.execute(project, project.steps[0])
+
+    provider = executor.text_provider
+    assert isinstance(provider, FakeTextProvider)
+    request = provider.requests[0]
+    assert request.json_schema is not None
+    assert "voiceover" in request.json_schema["properties"]
+    assert "at most 10 English words" in request.user_prompt
+    assert "speakable in 4.0 seconds" in request.user_prompt
 
 
 async def test_video_step_generates_and_copies_a_stable_clip(
@@ -571,6 +614,24 @@ async def test_tts_step_writes_an_audio_artifact(tmp_path: Path) -> None:
     assert provider.requests[0].model == "tts-l1-v3"
 
 
+async def test_tts_step_rejects_audio_longer_than_the_target(
+    tmp_path: Path,
+) -> None:
+    provider = FakeTtsProvider(duration_seconds=10.0)
+    project = _tts_project(
+        {
+            "voice_id": "voice-1",
+            "voiceover": "Hello product",
+            "duration_seconds": 4,
+        }
+    )
+
+    with pytest.raises(StepExecutionFailed) as failure:
+        await _executor(tmp_path, tts_provider=provider).execute(project, project.steps[0])
+
+    assert failure.value.code == "TTS_AUDIO_TOO_LONG"
+
+
 async def test_assemble_step_mixes_the_tts_audio(tmp_path: Path) -> None:
     now = datetime(2026, 11, 7, tzinfo=UTC)
     project_id = uuid4()
@@ -621,6 +682,66 @@ async def test_assemble_step_mixes_the_tts_audio(tmp_path: Path) -> None:
     assert isinstance(assembler, FakeAssembler)
     assert len(assembler.requests) == 1
     assert assembler.requests[0].voiceover_path == audio_path.resolve()
+
+
+async def test_assemble_records_audio_truncation(tmp_path: Path) -> None:
+    now = datetime(2026, 11, 7, tzinfo=UTC)
+    project_id = uuid4()
+    audio_path = tmp_path / str(project_id) / "audio" / "tts_audio.mp3"
+    clip_path = tmp_path / str(project_id) / "clips" / "seedance_clips.mp4"
+    audio_path.parent.mkdir(parents=True)
+    clip_path.parent.mkdir(parents=True)
+    audio_path.write_bytes(b"tts-audio")
+    clip_path.write_bytes(b"clip")
+    project = VideoProject(
+        id=project_id,
+        scene=SceneKey.FAST_MODE,
+        title="Assemble truncation",
+        brief={},
+        status=VideoProjectStatus.RUNNING,
+        steps=(
+            VideoProjectStep(
+                key=StepKey.TTS_AUDIO,
+                label="TTS",
+                gate_after=None,
+                status=VideoStepStatus.COMPLETED,
+                output={
+                    "data": {
+                        "storage_path": f"{project_id}/audio/tts_audio.mp3",
+                        "duration_seconds": 10.0,
+                    }
+                },
+            ),
+            VideoProjectStep(
+                key=StepKey.SEEDANCE_CLIPS,
+                label="Clips",
+                gate_after=None,
+                status=VideoStepStatus.COMPLETED,
+                output={
+                    "data": {
+                        "storage_path": f"{project_id}/clips/seedance_clips.mp4",
+                        "duration_seconds": 5.0,
+                    }
+                },
+            ),
+            VideoProjectStep(
+                key=StepKey.ASSEMBLE_FINAL,
+                label="Assemble",
+                gate_after=None,
+                status=VideoStepStatus.RUNNING,
+            ),
+        ),
+        current_step_index=2,
+        revision=3,
+        created_at=now,
+        updated_at=now,
+    )
+
+    output = await _executor(tmp_path).execute(project, project.current_step)
+
+    assert output["data"]["voiceover_duration_seconds"] == 10.0
+    assert output["data"]["video_duration_seconds"] == 5.0
+    assert output["data"]["audio_truncated"] is True
 
 
 async def test_invalid_text_json_fails_the_step(tmp_path: Path) -> None:

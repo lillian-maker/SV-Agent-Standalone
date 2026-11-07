@@ -2,7 +2,7 @@
 
 > 更新日期：2026-11-07
 >
-> 状态：**Phase 1 后端已实施**。TokenHub 文生视频、首帧/首尾帧、参考图/参考视频、Kling 动作控制请求映射、异步任务轮询、PostgreSQL head + append-only 事件、受控媒体接收、SHA-256 与 ffprobe 已落地。PixVerse C1、Kling V3、Kling V4、MiniMax H3 的文生与图生模式已通过真实 smoke；Kling V4 Omni 参考图模式已通过。动作控制的真实 smoke 需要已授权的公网动作视频。图像已改接腾讯云 VOD AIGC：`CreateAigcImageTask` + `DescribeTaskDetail`，`OG:image2_high` 已通过 1024×1024、1440×2560 真实 smoke，并跑通 `keyframe_images → seedance_clips` 首帧链路（PixVerse C1 360×640、1.04 秒）。TTS 已改接腾讯云 MPS `TextToSpeech`（TTS-L1，TC3-HMAC-SHA256），adapter、单测、TTS 步骤与合成音轨已实现；真实 smoke 已通过 `tts-l1-v3` + `5mZxJZhSmJTjL7GoYfYI`：工具生成 2.688 秒 MP3，executor 生成 3.168 秒 MP3，并与真实 PixVerse 片段合成 360×640、1.03 秒、有音轨 MP4。`tts-l1-multilingual_v2` 被底层 `t2a-v2` 拒绝，系统 `s1_` 音色与 TTS-L1 模型的兼容性仍需逐场景验证。S1-S6 项目编排、步骤 Gate、React 工作区和真实 executor 已实现：文本步骤用 `vod/gpt-5.5`（备选 `tokenhub/deepseek-v4-flash`），视频步骤用场景的 TokenHub 路由，`assemble_final` 用 ffmpeg。Fast 模式已跑通真实成片：gpt-5.5 草稿 → PixVerse C1 片段 → ffmpeg 合成 → gpt-5.5 审计，输出 720×1280、3.03 秒 MP4。动作控制 smoke 仍缺授权动作视频。
+> 状态：**Phase 1 后端已实施**。TokenHub 文生视频、首帧/首尾帧、参考图/参考视频、Kling 动作控制请求映射、异步任务轮询、PostgreSQL head + append-only 事件、受控媒体接收、SHA-256 与 ffprobe 已落地。PixVerse C1、Kling V3、Kling V4、MiniMax H3 的文生与图生模式已通过真实 smoke；Kling V4 Omni 参考图模式已通过。动作控制的真实 smoke 需要已授权的公网动作视频。图像已改接腾讯云 VOD AIGC：`CreateAigcImageTask` + `DescribeTaskDetail`，`OG:image2_high` 已通过 1024×1024、1440×2560 真实 smoke，并跑通 `keyframe_images → seedance_clips` 首帧链路（PixVerse C1 360×640、1.04 秒）。TTS 已改接腾讯云 MPS `TextToSpeech`（TTS-L1，TC3-HMAC-SHA256），adapter、单测、TTS 步骤与合成音轨已实现；真实 smoke 已通过 `tts-l1-v3` + `5mZxJZhSmJTjL7GoYfYI`：工具生成 2.688 秒 MP3，executor 生成 3.168 秒 MP3，并与真实 PixVerse 片段合成 360×640、1.03 秒、有音轨 MP4。P1 已加时长绑定：`scripts` 输出短 `voiceover`，4 秒目标真实合成 2.856 秒；TTS 超长以 `TTS_AUDIO_TOO_LONG` fail closed；`assemble_final` 记录 `voiceover_duration_seconds`、`video_duration_seconds` 和 `audio_truncated`。`tts-l1-multilingual_v2` 被底层 `t2a-v2` 拒绝，系统 `s1_` 音色与 TTS-L1 模型的兼容性仍需逐场景验证。S1-S6 项目编排、步骤 Gate、React 工作区和真实 executor 已实现：文本步骤用 `vod/gpt-5.5`（备选 `tokenhub/deepseek-v4-flash`），视频步骤用场景的 TokenHub 路由，`assemble_final` 用 ffmpeg。Fast 模式已跑通真实成片：gpt-5.5 草稿 → PixVerse C1 片段 → ffmpeg 合成 → gpt-5.5 审计，输出 720×1280、3.03 秒 MP4。动作控制 smoke 仍缺授权动作视频。
 
 ## 1. 目标
 
@@ -50,6 +50,15 @@ strategy → scripts ─[Gate 1 脚本]→ compliance → storyboards
 | `VideoApproval` | Gate 决策 | id、project_id、gate_key、decision、actor、rationale、created_at |
 
 业务事实仍以 PostgreSQL 为准；Redis/Celery 只负责调度。媒体文件落在受控目录（默认 `outputs/video-projects/<project_id>/`，gitignored），数据库只存相对路径与 digest。
+
+## 3.1 时长绑定与音频事实
+
+P1 把“脚本”和“配音”从自由文本改成受目标时长约束的合同：
+
+- `scripts` 步骤的严格 JSON schema 增加 `voiceover` 字段；提示词写明目标视频时长和最大英文词数，`summary`/`items` 只放视觉/分镜说明。
+- `tts_audio` 读取 `scripts.voiceover`，合成后如果音频时长超过目标视频时长 + 1 秒，直接以 `TTS_AUDIO_TOO_LONG` 失败，不再静默截断。
+- `assemble_final` 记录 `voiceover_duration_seconds`、`video_duration_seconds` 和 `audio_truncated`，让“音频被截断”成为可查询的执行事实。
+- 真实验证：4 秒目标下 `scripts` 产出“忙碌早晨，也能轻松随行。”，MPS 合成 2.856 秒；合成后 `audio_truncated=false`。
 
 ## 4. 端口与 provider 路由
 

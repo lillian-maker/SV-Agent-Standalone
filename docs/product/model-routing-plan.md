@@ -140,6 +140,7 @@ VOD AIGC 通过 `CreateAigcImageTask` 创建异步任务，`DescribeTaskDetail` 
 | `tencent_vod_aigc/OG:image2_high` → `pixverse-video-c1` | 首帧生视频 | 1s / 360p / 9:16 | 360×640, h264, 1.04s, 无音轨 |
 | `tencent_mps/tts-l1-v3` | 同步 TTS | `5mZxJZhSmJTjL7GoYfYI` | MP3, 2.688s, 16KB |
 | `tencent_mps/tts-l1-v3` | executor TTS 步骤 | `5mZxJZhSmJTjL7GoYfYI` | MP3, 3.168s, 19KB |
+| `tencent_mps/tts-l1-v3` | P1 时长绑定 | 4s 目标 / 短中文口播 | MP3, 2.856s；合成 4.466s，`audio_truncated=false` |
 | `pixverse-video-c1` + TTS | ffmpeg 合成 | 1s / 360p / 9:16 | 360×640, h264+aac, 1.03s, 58KB |
 
 真实 smoke 发现并修复的 adapter bug：

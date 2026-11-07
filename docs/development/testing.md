@@ -596,6 +596,16 @@ audit           -> vod/gpt-5.5
 
 The API/worker path requires PostgreSQL and Celery; the direct executor script is a provider-level smoke and does not prove the queue, project transaction or browser flow. Image steps run when a `tencent_vod_aigc` credential is present; the generated keyframe is passed to the video step as its first frame. TTS steps run only when a `tencent_mps` credential and a project `voice_id` are present; otherwise they fail closed with `TTS_PROVIDER_NOT_CONFIGURED` or `TTS_VOICE_REQUIRED` and must be skipped.
 
+A full S1 API loop has been run against disposable PostgreSQL/Redis with the host API and Celery worker: 12 steps, 4 gates, `video_submit_attempted`/`video_submitted` events, and a final 720×1280 h264+aac artifact. The Docker image build still needs a retry because the Debian package mirror returned intermittent 502 responses.
+
+P1 duration-binding tests:
+
+```bash
+rtk uv run --project apps/api python -m pytest apps/api/tests/unit/video/test_video_project_executor.py -q
+```
+
+They cover the `scripts.voiceover` schema, `TTS_AUDIO_TOO_LONG` fail-closed behavior and `assemble_final.audio_truncated`. A real 4-second target produced a 2.856-second MPS voiceover and a final 4.466-second clip with `audio_truncated=false`.
+
 Project video crash-safety tests:
 
 ```bash

@@ -53,6 +53,7 @@ class StepExecutionFailed(Exception):
 
 
 _IMAGE_STEPS = {StepKey.KEYFRAME_IMAGES, StepKey.THUMBNAIL_IMAGES}
+_TTS_DURATION_TOLERANCE_SECONDS = 1.0
 _GENERIC_SCHEMA = {
     "type": "object",
     "properties": {
@@ -61,6 +62,17 @@ _GENERIC_SCHEMA = {
         "notes": {"type": "string"},
     },
     "required": ["summary", "items", "notes"],
+    "additionalProperties": False,
+}
+_SCRIPT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "voiceover": {"type": "string"},
+        "summary": {"type": "string"},
+        "items": {"type": "array", "items": {"type": "string"}},
+        "notes": {"type": "string"},
+    },
+    "required": ["voiceover", "summary", "items", "notes"],
     "additionalProperties": False,
 }
 _FAST_SCHEMA = {
@@ -383,6 +395,17 @@ class VideoProjectStepExecutor:
             )
         except TtsProviderError as exc:
             raise StepExecutionFailed(exc.code, str(exc)) from exc
+        target_duration = _target_video_duration(project)
+        if (
+            result.duration_seconds is not None
+            and result.duration_seconds > target_duration + _TTS_DURATION_TOLERANCE_SECONDS
+        ):
+            raise StepExecutionFailed(
+                "TTS_AUDIO_TOO_LONG",
+                "The synthesized voiceover is "
+                f"{result.duration_seconds:.2f}s but the target video is "
+                f"{target_duration:.2f}s. Shorten the script voiceover.",
+            )
         audio_dir = self.output_root / str(project.id) / "audio"
         audio_dir.mkdir(parents=True, exist_ok=True)
         stable_path = audio_dir / f"tts_audio.{response_format}"
@@ -399,6 +422,7 @@ class VideoProjectStepExecutor:
                 "size_bytes": len(result.audio),
                 "mime_type": result.mime_type,
                 "duration_seconds": result.duration_seconds,
+                "target_duration_seconds": target_duration,
             },
         }
 
@@ -426,6 +450,13 @@ class VideoProjectStepExecutor:
             )
         except MediaAssemblyError as exc:
             raise StepExecutionFailed(exc.code, str(exc)) from exc
+        voiceover_duration = _step_duration(project, StepKey.TTS_AUDIO)
+        video_duration = _step_duration(project, StepKey.SEEDANCE_CLIPS)
+        audio_truncated = (
+            voiceover_duration is not None
+            and result.duration_seconds is not None
+            and voiceover_duration > result.duration_seconds + 0.1
+        )
         return {
             "step": StepKey.ASSEMBLE_FINAL.value,
             "data": {
@@ -435,11 +466,35 @@ class VideoProjectStepExecutor:
                 "width": result.width,
                 "height": result.height,
                 "has_audio": result.has_audio,
+                "voiceover_duration_seconds": voiceover_duration,
+                "video_duration_seconds": video_duration,
+                "audio_truncated": audio_truncated,
             },
         }
 
 
 _VOICE_KEYS = ("voiceover", "narration", "script", "text")
+
+
+def _target_video_duration(project: VideoProject) -> float:
+    try:
+        duration = float(project.brief.get("duration_seconds") or 5.0)
+    except (TypeError, ValueError):
+        duration = 5.0
+    return max(1.0, min(duration, 60.0))
+
+
+def _step_duration(project: VideoProject, step_key: StepKey) -> float | None:
+    data = _prior_step_data(project, step_key)
+    if data is None:
+        return None
+    value = data.get("duration_seconds")
+    if value is None:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
 
 
 def _voiceover_text(project: VideoProject) -> str:
@@ -665,6 +720,8 @@ def _first_image_data_uri(
 def _schema_for(step_key: StepKey) -> dict[str, Any]:
     if step_key is StepKey.FAST_DRAFT:
         return _FAST_SCHEMA
+    if step_key is StepKey.SCRIPTS:
+        return _SCRIPT_SCHEMA
     if step_key is StepKey.VIDEO_PROMPTS:
         return _VIDEO_PROMPT_SCHEMA
     return _GENERIC_SCHEMA
@@ -676,13 +733,23 @@ def _text_prompt(project: VideoProject, step: VideoProjectStep) -> str:
         for item in project.steps[: project.current_step_index]
         if item.output is not None
     ]
-    return (
+    prompt = (
         f"Scene: {project.scene.value}\n"
         f"Step: {step.label} ({step.key.value})\n"
         f"Brief: {json.dumps(project.brief, ensure_ascii=False)[:4000]}\n"
         f"Previous outputs: {json.dumps(previous, ensure_ascii=False)[:6000]}\n"
-        "Produce this step's output as JSON."
     )
+    if step.key is StepKey.SCRIPTS:
+        target = _target_video_duration(project)
+        max_words = max(6, int(target * 2.5))
+        prompt += (
+            "The voiceover field is the only text that will be spoken. "
+            f"It must be speakable in {target:.1f} seconds and contain at most "
+            f"{max_words} English words, or an equivalent short Chinese line. "
+            "Do not put stage directions or shot descriptions in voiceover; "
+            "use summary and items for those.\n"
+        )
+    return prompt + "Produce this step's output as JSON."
 
 
 def _video_prompt(project: VideoProject) -> str:
