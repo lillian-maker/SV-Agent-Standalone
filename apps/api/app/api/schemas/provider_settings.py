@@ -44,3 +44,18 @@ class ProviderTestOutput(BaseModel):
 class ProviderDeleteOutput(BaseModel):
     provider_key: str
     deleted: bool
+
+
+class TtsVoiceOutput(BaseModel):
+    voice_id: str
+    name: str
+    category: str | None = None
+    gender: str | None = None
+    languages: list[str] = Field(default_factory=list)
+    compatible: bool | None = None
+
+
+class TtsVoiceListOutput(BaseModel):
+    verified_voice_id: str
+    warning: str
+    voices: list[TtsVoiceOutput]

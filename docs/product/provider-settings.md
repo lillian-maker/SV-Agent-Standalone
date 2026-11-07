@@ -54,6 +54,7 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 | `PUT` | `/api/v1/settings/providers/{provider_key}` | 保存 base URL、模型、密钥、启用状态；省略 `api_key` 时保留旧密文 |
 | `DELETE` | `/api/v1/settings/providers/{provider_key}` | 删除数据库记录，环境变量回退仍然生效 |
 | `POST` | `/api/v1/settings/providers/{provider_key}/test` | 文本 provider 调用 `/models`；`tencent_mps` 调用 `DescribeVoices` 验证 SecretId/SecretKey；`tencent_vod_aigc` 不提供连接测试，由生图任务验证 |
+| `GET` | `/api/v1/settings/providers/tencent_mps/voices` | 返回已验证音色和 `DescribeVoices` 系统音色；系统音色的 `compatible` 为 `null`，需逐个 smoke |
 
 写入可选要求 `X-Settings-Token`，对应 `REM_SETTINGS_WRITE_TOKEN`。读取永远不需要令牌。
 

@@ -2,7 +2,12 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
-import { ApiProblem, api, type VideoProject } from "../api/client";
+import {
+  ApiProblem,
+  api,
+  type VideoProject,
+  type VideoProjectReceipt,
+} from "../api/client";
 
 const SCENES: Record<string, { code: string; label: string }> = {
   product_direct: { code: "S1", label: "商品直拍" },
@@ -42,6 +47,43 @@ function problemMessage(error: unknown): string | null {
   return null;
 }
 
+function receiptUnits(receipt: VideoProjectReceipt): Record<string, number> {
+  const units = receipt.payload.units;
+  if (!units || typeof units !== "object") return {};
+  return Object.fromEntries(
+    Object.entries(units).filter(([, value]) => typeof value === "number"),
+  );
+}
+
+function receiptOperation(receipt: VideoProjectReceipt): string {
+  const operation = receipt.payload.operation;
+  return typeof operation === "string" ? operation : "unknown";
+}
+
+function receiptTotals(receipts: VideoProjectReceipt[]) {
+  return receipts
+    .filter((receipt) => receipt.event_type.endsWith("provider_completed"))
+    .reduce(
+      (totals, receipt) => {
+        const units = receiptUnits(receipt);
+        const operation = receiptOperation(receipt);
+        if (operation === "image") totals.images += units.images ?? 0;
+        if (operation === "video") totals.videoSeconds += units.seconds ?? 0;
+        if (operation === "tts") {
+          totals.ttsCharacters += units.characters ?? 0;
+          totals.ttsSeconds += units.seconds ?? 0;
+        }
+        return totals;
+      },
+      {
+        images: 0,
+        videoSeconds: 0,
+        ttsCharacters: 0,
+        ttsSeconds: 0,
+      },
+    );
+}
+
 export function VideoProjectPage() {
   const { projectId = "" } = useParams();
   const queryClient = useQueryClient();
@@ -53,6 +95,12 @@ export function VideoProjectPage() {
     enabled: Boolean(projectId),
     refetchInterval: (query) =>
       query.state.data?.status === "running" ? 2000 : false,
+  });
+  const receipts = useQuery({
+    queryKey: ["video-project-receipts", projectId],
+    queryFn: () => api.getVideoProjectReceipts(projectId),
+    enabled: Boolean(projectId),
+    refetchInterval: project.data?.status === "running" ? 3000 : false,
   });
 
   const update = (data: VideoProject) => {
@@ -90,6 +138,10 @@ export function VideoProjectPage() {
   }
 
   const data = project.data;
+  const totals = receiptTotals(receipts.data ?? []);
+  const providerReceipts = (receipts.data ?? []).filter((receipt) =>
+    receipt.event_type.endsWith("provider_completed"),
+  );
   const scene = SCENES[data.scene_key] ?? { code: "S?", label: data.scene_key };
   const current = data.steps[data.current_step_index];
   const stepRunning = current?.status === "running";
@@ -269,12 +321,116 @@ export function VideoProjectPage() {
           <div className="project-note">
             <strong>真实执行已接入。</strong>
             <p>
-              文本、视频和合成步骤使用真实 provider；图像与 TTS
-              步骤当前会返回 blocked，需要先跳过。视频步骤异步执行，页面每 2
-              秒自动刷新。
+              文本、图像、视频、TTS 与合成步骤均使用真实 provider；图像和视频异步执行，页面每 2
+              秒自动刷新。费用金额等待账单 API，当前只记录用量。
             </p>
           </div>
         </aside>
+      </div>
+
+      <div className="project-receipts">
+        <div className="page-heading">
+          <div>
+            <p className="eyebrow">PROVIDER LEDGER</p>
+            <h2>Provider 用量</h2>
+            <p>
+              只统计 provider_completed；恢复执行不重复计量。费用金额等待账单 API。
+            </p>
+          </div>
+        </div>
+        <div className="receipt-summary">
+          <div>
+            <span>图片</span>
+            <strong>{totals.images}</strong>
+          </div>
+          <div>
+            <span>视频</span>
+            <strong>{totals.videoSeconds.toFixed(1)}s</strong>
+          </div>
+          <div>
+            <span>配音字符</span>
+            <strong>{totals.ttsCharacters}</strong>
+          </div>
+          <div>
+            <span>配音时长</span>
+            <strong>{totals.ttsSeconds.toFixed(1)}s</strong>
+          </div>
+        </div>
+        {receipts.isError && (
+          <p className="provider-error">
+            回执读取失败：{problemMessage(receipts.error)}
+          </p>
+        )}
+        {!receipts.isError && providerReceipts.length === 0 && (
+          <p className="provider-notice">还没有 provider 完成回执。</p>
+        )}
+        {providerReceipts.length > 0 && (
+          <div className="receipt-list">
+            {providerReceipts.map((receipt) => {
+              const operation = receiptOperation(receipt);
+              const provider =
+                typeof receipt.payload.provider === "string"
+                  ? receipt.payload.provider
+                  : "provider";
+              const model =
+                typeof receipt.payload.model === "string"
+                  ? receipt.payload.model
+                  : "—";
+              const status =
+                typeof receipt.payload.status === "string"
+                  ? receipt.payload.status
+                  : "—";
+              const units = receiptUnits(receipt);
+              const costBasis =
+                typeof receipt.payload.cost_basis === "string"
+                  ? receipt.payload.cost_basis
+                  : null;
+              const estimatedCost =
+                typeof receipt.payload.estimated_cost === "number"
+                  ? receipt.payload.estimated_cost
+                  : null;
+              return (
+                <div className="receipt-row" key={receipt.sequence}>
+                  <div>
+                    <strong>
+                      {operation === "image"
+                        ? "图像"
+                        : operation === "video"
+                          ? "视频"
+                          : operation === "tts"
+                            ? "配音"
+                            : operation}
+                    </strong>
+                    <span>
+                      {provider} · {model}
+                    </span>
+                  </div>
+                  <div>
+                    {Object.entries(units).length > 0
+                      ? Object.entries(units)
+                          .map(([key, value]) => `${key} ${value}`)
+                          .join(" · ")
+                      : "恢复执行，不重复计量"}
+                  </div>
+                  <div>
+                    <span>{status}</span>
+                    {estimatedCost !== null ? (
+                      <em>
+                        {estimatedCost}{" "}
+                        {typeof receipt.payload.currency === "string"
+                          ? receipt.payload.currency
+                          : ""}
+                      </em>
+                    ) : (
+                      costBasis && <em>{costBasis}</em>
+                    )}
+                    {receipt.payload.resumed === true && <em>resumed</em>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </section>
   );

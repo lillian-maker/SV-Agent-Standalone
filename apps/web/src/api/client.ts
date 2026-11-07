@@ -842,6 +842,13 @@ export interface VideoProject {
   updated_at: string;
 }
 
+export interface VideoProjectReceipt {
+  sequence: number;
+  event_type: string;
+  payload: Record<string, unknown>;
+  created_at: string;
+}
+
 export type ProviderKind = "text" | "image" | "video" | "voice" | "music";
 
 export interface ProviderSetting {
@@ -884,6 +891,21 @@ export interface ProviderDeleteResult {
   deleted: boolean;
 }
 
+export interface TtsVoice {
+  voice_id: string;
+  name: string;
+  category: string | null;
+  gender: string | null;
+  languages: string[];
+  compatible: boolean | null;
+}
+
+export interface TtsVoiceList {
+  verified_voice_id: string;
+  warning: string;
+  voices: TtsVoice[];
+}
+
 function settingsHeaders(token: string | undefined): Record<string, string> {
   return token ? { "X-Settings-Token": token } : {};
 }
@@ -902,6 +924,10 @@ export const api = {
     }),
   getVideoProject: (id: string) =>
     request<VideoProject>(`/api/v1/video-projects/${id}`),
+  getVideoProjectReceipts: (id: string) =>
+    request<VideoProjectReceipt[]>(
+      `/api/v1/video-projects/${id}/receipts`,
+    ),
   runVideoProjectStep: (id: string) =>
     request<VideoProject>(`/api/v1/video-projects/${id}/run-next`, {
       method: "POST",
@@ -921,6 +947,10 @@ export const api = {
     }),
   getProviderSettings: () =>
     request<ProviderSettingList>("/api/v1/settings/providers"),
+  listTencentMpsVoices: () =>
+    request<TtsVoiceList>(
+      "/api/v1/settings/providers/tencent_mps/voices",
+    ),
   updateProviderSetting: (
     providerKey: string,
     input: ProviderSettingUpdate,

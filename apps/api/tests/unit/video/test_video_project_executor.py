@@ -384,7 +384,10 @@ async def test_scripts_step_requests_a_timed_voiceover(tmp_path: Path) -> None:
     )
     executor = _executor(
         tmp_path,
-        '{"voiceover":"A calm four second line.","summary":"ok","items":[],"notes":""}',
+        '{"voiceover":"A calm four second line.","shots":['
+        '{"index":1,"duration_seconds":4,"visual":"Bottle on counter",'
+        '"voiceover":"A calm four second line."}],'
+        '"summary":"ok","items":[],"notes":""}',
     )
 
     await executor.execute(project, project.steps[0])
@@ -394,8 +397,10 @@ async def test_scripts_step_requests_a_timed_voiceover(tmp_path: Path) -> None:
     request = provider.requests[0]
     assert request.json_schema is not None
     assert "voiceover" in request.json_schema["properties"]
+    assert "shots" in request.json_schema["properties"]
     assert "at most 10 English words" in request.user_prompt
     assert "speakable in 4.0 seconds" in request.user_prompt
+    assert "structured shots" in request.user_prompt
 
 
 async def test_video_step_generates_and_copies_a_stable_clip(
@@ -613,6 +618,66 @@ async def test_image_task_records_a_usage_receipt(tmp_path: Path) -> None:
     assert receipt["units"] == {"images": 1}
     assert receipt["resumed"] is False
     assert receipt["status"] == "succeeded"
+
+
+async def test_keyframe_image_uses_the_first_shot_visual(
+    tmp_path: Path,
+) -> None:
+    now = datetime(2026, 11, 7, tzinfo=UTC)
+    project = VideoProject(
+        id=uuid4(),
+        scene=SceneKey.S1_PRODUCT_DIRECT,
+        title="Keyframe shot",
+        brief={},
+        status=VideoProjectStatus.RUNNING,
+        steps=(
+            VideoProjectStep(
+                key=StepKey.SCRIPTS,
+                label="Scripts",
+                gate_after=None,
+                status=VideoStepStatus.COMPLETED,
+                output={
+                    "data": {
+                        "shots": [
+                            {
+                                "index": 1,
+                                "duration_seconds": 4,
+                                "visual": "Bottle on a counter",
+                                "voiceover": "Hi",
+                            }
+                        ]
+                    }
+                },
+            ),
+            VideoProjectStep(
+                key=StepKey.STORYBOARDS,
+                label="Storyboards",
+                gate_after=None,
+                status=VideoStepStatus.COMPLETED,
+                output={
+                    "data": {
+                        "summary": "Generic storyboard summary",
+                        "items": ["Generic visual"],
+                    }
+                },
+            ),
+            VideoProjectStep(
+                key=StepKey.KEYFRAME_IMAGES,
+                label="Keyframes",
+                gate_after=GateKey.KEYFRAME,
+                status=VideoStepStatus.RUNNING,
+            ),
+        ),
+        current_step_index=2,
+        revision=4,
+        created_at=now,
+        updated_at=now,
+    )
+    provider = FakeImageProvider()
+
+    await _executor(tmp_path, image_provider=provider).execute(project, project.steps[2])
+
+    assert provider.requests[0].prompt == "Bottle on a counter"
 
 
 async def test_thumbnail_image_prefers_the_thumbnail_prompt(

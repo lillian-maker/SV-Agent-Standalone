@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Any
 
 import httpx
 from fastapi import APIRouter, Depends, Header
@@ -13,6 +13,8 @@ from app.api.schemas.provider_settings import (
     ProviderSettingOutput,
     ProviderSettingUpdateInput,
     ProviderTestOutput,
+    TtsVoiceListOutput,
+    TtsVoiceOutput,
 )
 from app.application.provider_credential_factory import (
     build_provider_credential_service,
@@ -209,4 +211,84 @@ async def test_provider_setting(
         provider_key=result.provider_key,
         ok=result.ok,
         detail=result.detail,
+    )
+
+
+@router.get(
+    "/api/v1/settings/providers/tencent_mps/voices",
+    response_model=TtsVoiceListOutput,
+)
+async def list_tencent_mps_voices(
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> TtsVoiceListOutput:
+    service = build_provider_credential_service(session)
+    try:
+        credential = await service.resolve(ProviderKey.TENCENT_MPS)
+    except (CredentialEncryptionUnavailable, ProviderCredentialInvalid) as exc:
+        raise _problem(exc) from exc
+    if credential is None:
+        raise _problem(
+            ProviderCredentialInvalid("Save a Tencent Cloud MPS credential before listing voices.")
+        )
+    async with httpx.AsyncClient(
+        timeout=settings.provider_test_timeout_seconds,
+        trust_env=False,
+    ) as client:
+        provider = TencentMpsTtsProvider(
+            client=client,
+            base_url=credential.base_url,
+            secret=credential.api_key,
+            timeout_seconds=settings.provider_test_timeout_seconds,
+        )
+        try:
+            raw_voices = await provider.describe_voices(page_size=50)
+        except TtsProviderError as exc:
+            raise ApiProblem(
+                status=502,
+                code="TTS_VOICES_UNAVAILABLE",
+                title="TTS voices unavailable",
+                detail=str(exc),
+            ) from exc
+    return _voice_list(raw_voices, settings.tencent_mps_voice_id)
+
+
+def _voice_list(
+    raw_voices: list[dict[str, Any]],
+    verified_voice_id: str,
+) -> TtsVoiceListOutput:
+    verified = verified_voice_id.strip()
+    voices: list[TtsVoiceOutput] = []
+    if verified:
+        voices.append(
+            TtsVoiceOutput(
+                voice_id=verified,
+                name="TTS-L1 default (verified)",
+                category="default",
+                compatible=True,
+            )
+        )
+    for item in raw_voices:
+        voice_id = item.get("VoiceId")
+        if not isinstance(voice_id, str) or not voice_id or voice_id == verified:
+            continue
+        languages = item.get("Languages")
+        voices.append(
+            TtsVoiceOutput(
+                voice_id=voice_id,
+                name=(item["Name"] if isinstance(item.get("Name"), str) else "Unnamed voice"),
+                category=(item["Category"] if isinstance(item.get("Category"), str) else None),
+                gender=(item["Gender"] if isinstance(item.get("Gender"), str) else None),
+                languages=[value for value in languages if isinstance(value, str)]
+                if isinstance(languages, list)
+                else [],
+                compatible=None,
+            )
+        )
+    return TtsVoiceListOutput(
+        verified_voice_id=verified,
+        warning=(
+            "System voices may belong to other engines. Prefer the verified "
+            "voice or smoke-test a voice before using it in a paid run."
+        ),
+        voices=voices,
     )

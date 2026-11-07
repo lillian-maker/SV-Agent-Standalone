@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db.provider_credential_models import ProviderCredentialRecord
+from app.adapters.providers.tencent_mps_tts import TencentMpsTtsProvider
 from app.settings import settings
 
 _PROVIDER_ENV_NAMES = (
@@ -194,3 +195,48 @@ async def test_delete_removes_a_database_credential(client: AsyncClient) -> None
         item for item in listed.json()["providers"] if item["provider_key"] == "seedance"
     )
     assert seedance["configured"] is False
+
+
+async def test_lists_tencent_mps_voices_with_the_verified_default(
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await client.put(
+        "/api/v1/settings/providers/tencent_mps",
+        json={
+            "base_url": "https://mps.tencentcloudapi.com",
+            "model": "tts-l1-v3",
+            "api_key": "AKIDtest:test-secret",
+            "enabled": True,
+        },
+    )
+
+    async def fake_describe(
+        self: TencentMpsTtsProvider,
+        *,
+        voice_type: str = "system",
+        page_size: int = 10,
+    ) -> list[dict[str, object]]:
+        return [
+            {
+                "VoiceId": "s1_test_voice",
+                "Name": "Test voice",
+                "Category": "system",
+                "Gender": "female",
+                "Languages": ["zh"],
+            }
+        ]
+
+    monkeypatch.setattr(
+        TencentMpsTtsProvider,
+        "describe_voices",
+        fake_describe,
+    )
+
+    response = await client.get("/api/v1/settings/providers/tencent_mps/voices")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["verified_voice_id"] == "5mZxJZhSmJTjL7GoYfYI"
+    assert body["voices"][0]["compatible"] is True
+    assert any(voice["voice_id"] == "s1_test_voice" for voice in body["voices"])

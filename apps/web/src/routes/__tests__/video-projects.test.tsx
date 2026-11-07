@@ -75,6 +75,51 @@ describe("video projects workspace", () => {
     expect(screen.getByText("进行中")).toBeVisible();
   });
 
+  it("loads verified and system TTS voices", async () => {
+    server.use(
+      http.get("/api/v1/video-projects", () => HttpResponse.json([])),
+      http.get("/api/v1/settings/providers/tencent_mps/voices", () =>
+        HttpResponse.json({
+          verified_voice_id: "5mZxJZhSmJTjL7GoYfYI",
+          warning:
+            "System voices may belong to other engines. Prefer the verified voice.",
+          voices: [
+            {
+              voice_id: "5mZxJZhSmJTjL7GoYfYI",
+              name: "TTS-L1 default (verified)",
+              category: "default",
+              gender: null,
+              languages: [],
+              compatible: true,
+            },
+            {
+              voice_id: "s1_test_voice",
+              name: "Test voice",
+              category: "system",
+              gender: "female",
+              languages: ["zh"],
+              compatible: null,
+            },
+          ],
+        }),
+      ),
+    );
+
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/video-projects"]} />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "查询音色" }),
+    );
+
+    expect(
+      await screen.findByText(/System voices may belong/),
+    ).toBeVisible();
+    expect(
+      document.querySelector('option[value="s1_test_voice"]'),
+    ).not.toBeNull();
+  });
+
   it("creates a project and opens its workspace", async () => {
     const created = project({
       id: "project-2",

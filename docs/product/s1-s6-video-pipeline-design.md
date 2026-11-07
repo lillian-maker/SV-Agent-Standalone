@@ -55,7 +55,7 @@ strategy → scripts ─[Gate 1 脚本]→ compliance → storyboards
 
 P1 把“脚本”和“配音”从自由文本改成受目标时长约束的合同：
 
-- `scripts` 步骤的严格 JSON schema 增加 `voiceover` 字段；提示词写明目标视频时长和最大英文词数，`summary`/`items` 只放视觉/分镜说明。
+- `scripts` 步骤的严格 JSON schema 增加 `voiceover` 和结构化 `shots`；每个 shot 包含 `index`、`duration_seconds`、`visual`、`voiceover`，提示词写明目标视频时长和最大英文词数。`summary`/`items` 只放视觉/分镜说明，图像/视频 prompt 优先使用 shot visual。
 - `tts_audio` 读取 `scripts.voiceover`，合成后如果音频时长超过目标视频时长 + 1 秒，直接以 `TTS_AUDIO_TOO_LONG` 失败，不再静默截断。
 - `assemble_final` 记录 `voiceover_duration_seconds`、`video_duration_seconds` 和 `audio_truncated`，让“音频被截断”成为可查询的执行事实。
 - 真实验证：4 秒目标下 `scripts` 产出“忙碌早晨，也能轻松随行。”，MPS 合成 2.856 秒；合成后 `audio_truncated=false`。
@@ -68,6 +68,7 @@ P1 把“脚本”和“配音”从自由文本改成受目标时长约束的�
 - TTS：`tts_submit_attempted` → `tts_completed`。输入按文本、音色、模型、格式、语速做 digest；重试命中同一 digest 且音频 SHA 一致时复用已有音频；只有 attempted 时以 `TTS_SUBMIT_UNRECONCILED` fail closed。
 - 视频：沿用 `video_submit_attempted` / `video_submitted`，完成后再写 `provider_completed`。
 - `provider_completed` 是用量账本，记录 operation、provider、model、用量（张数/字符/秒）、存储路径、SHA、状态和错误码；恢复执行时 `resumed=true` 且图像用量为空，避免把同一任务重复计费。
+- 费用字段为 `estimated_cost=null`、`currency=null`、`cost_basis="unpriced"`；没有费率表或腾讯云账单 API 证据时不编造金额，实际对账留到后续接入。
 - `GET /api/v1/video-projects/{id}/receipts` 返回脱敏后的回执；provider task id 和 input digest 不通过 API 暴露。
 
 ## 4. 端口与 provider 路由

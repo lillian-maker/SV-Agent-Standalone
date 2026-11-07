@@ -66,6 +66,9 @@ describe("video project workspace", () => {
       http.get("/api/v1/video-projects/project-1", () =>
         HttpResponse.json(project()),
       ),
+      http.get("/api/v1/video-projects/project-1/receipts", () =>
+        HttpResponse.json([]),
+      ),
       http.post("/api/v1/video-projects/project-1/run-next", () => {
         runCalls += 1;
         return HttpResponse.json(afterRun);
@@ -115,6 +118,9 @@ describe("video project workspace", () => {
       http.get("/api/v1/video-projects/project-1", () =>
         HttpResponse.json(atGate),
       ),
+      http.get("/api/v1/video-projects/project-1/receipts", () =>
+        HttpResponse.json([]),
+      ),
       http.post("/api/v1/video-projects/project-1/approve", () =>
         HttpResponse.json(afterApproval),
       ),
@@ -133,5 +139,55 @@ describe("video project workspace", () => {
     expect(
       await screen.findByRole("button", { name: "运行下一步" }),
     ).toBeVisible();
+  });
+
+  it("shows provider usage receipts and totals", async () => {
+    const completed = project({
+      status: "completed",
+      current_step_index: 3,
+    });
+    server.use(
+      http.get("/api/v1/video-projects/project-1", () =>
+        HttpResponse.json(completed),
+      ),
+      http.get("/api/v1/video-projects/project-1/receipts", () =>
+        HttpResponse.json([
+          {
+            sequence: 1,
+            event_type: "video.project.provider_completed",
+            payload: {
+              operation: "image",
+              provider: "tencent_vod_aigc",
+              model: "OG:image2_high",
+              units: { images: 1 },
+              status: "succeeded",
+            },
+            created_at: NOW,
+          },
+          {
+            sequence: 2,
+            event_type: "video.project.provider_completed",
+            payload: {
+              operation: "tts",
+              provider: "tencent_mps",
+              model: "tts-l1-v3",
+              units: { characters: 12, seconds: 2.8 },
+              status: "succeeded",
+            },
+            created_at: NOW,
+          },
+        ]),
+      ),
+    );
+
+    render(<TestApp initialEntries={["/video-projects/project-1"]} />);
+
+    expect(await screen.findByText("Provider 用量")).toBeVisible();
+    expect(
+      await screen.findByText("tencent_vod_aigc · OG:image2_high"),
+    ).toBeVisible();
+    expect(await screen.findByText("characters 12 · seconds 2.8")).toBeVisible();
+    expect(screen.getByText("配音字符")).toBeVisible();
+    expect(screen.getByText("配音时长")).toBeVisible();
   });
 });

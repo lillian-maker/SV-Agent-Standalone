@@ -37,6 +37,12 @@ export function VideoProjectsPage() {
     queryKey: ["video-projects"],
     queryFn: api.listVideoProjects,
   });
+  const voices = useQuery({
+    queryKey: ["tencent-mps-voices"],
+    queryFn: api.listTencentMpsVoices,
+    enabled: false,
+    retry: false,
+  });
   const create = useMutation({
     mutationFn: () =>
       api.createVideoProject({
@@ -109,13 +115,40 @@ export function VideoProjectsPage() {
         </label>
         <label>
           配音音色 ID（S1-S5 可选）
-          <input
-            value={voiceId}
-            onChange={(event) => setVoiceId(event.target.value)}
-            placeholder="例如：5mZxJZhSmJTjL7GoYfYI"
-            spellCheck={false}
-          />
+          <div className="voice-input-row">
+            <input
+              value={voiceId}
+              onChange={(event) => setVoiceId(event.target.value)}
+              placeholder="例如：5mZxJZhSmJTjL7GoYfYI"
+              list="mps-voices"
+              spellCheck={false}
+            />
+            <button
+              className="button button-secondary"
+              type="button"
+              onClick={() => void voices.refetch()}
+              disabled={voices.isFetching}
+            >
+              {voices.isFetching ? "查询中…" : "查询音色"}
+            </button>
+          </div>
+          <datalist id="mps-voices">
+            {voices.data?.voices.map((voice) => (
+              <option key={voice.voice_id} value={voice.voice_id}>
+                {voice.name}
+                {voice.compatible ? " · 已验证" : ""}
+              </option>
+            ))}
+          </datalist>
         </label>
+        {voices.data && (
+          <p className="provider-hint">{voices.data.warning}</p>
+        )}
+        {voices.isError && (
+          <p className="provider-error">
+            音色读取失败：{problemMessage(voices.error)}
+          </p>
+        )}
         <div className="form-actions">
           <button
             className="button button-primary"

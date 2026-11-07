@@ -72,11 +72,30 @@ _SCRIPT_SCHEMA = {
     "type": "object",
     "properties": {
         "voiceover": {"type": "string"},
+        "shots": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "index": {"type": "integer"},
+                    "duration_seconds": {"type": "number"},
+                    "visual": {"type": "string"},
+                    "voiceover": {"type": "string"},
+                },
+                "required": [
+                    "index",
+                    "duration_seconds",
+                    "visual",
+                    "voiceover",
+                ],
+                "additionalProperties": False,
+            },
+        },
         "summary": {"type": "string"},
         "items": {"type": "array", "items": {"type": "string"}},
         "notes": {"type": "string"},
     },
-    "required": ["voiceover", "summary", "items", "notes"],
+    "required": ["voiceover", "shots", "summary", "items", "notes"],
     "additionalProperties": False,
 }
 _FAST_SCHEMA = {
@@ -257,6 +276,7 @@ class VideoProjectStepExecutor:
                 "storage_path": str(stable_path.relative_to(self.output_root)),
                 "sha256": result.artifact.sha256,
                 "status": "succeeded",
+                **_unpriced_cost(),
             },
         )
         return {
@@ -344,6 +364,7 @@ class VideoProjectStepExecutor:
                 "resumed": resumed,
                 "storage_paths": [image["storage_path"] for image in images],
                 "status": "succeeded",
+                **_unpriced_cost(),
             },
         )
         return {
@@ -406,6 +427,7 @@ class VideoProjectStepExecutor:
                         "units": {"images": request.n},
                         "status": "failed",
                         "error_code": exc.code,
+                        **_unpriced_cost(),
                     },
                 )
                 raise StepExecutionFailed(exc.code, str(exc)) from exc
@@ -434,6 +456,7 @@ class VideoProjectStepExecutor:
                     "resumed": resumed,
                     "status": "failed",
                     "error_code": exc.code,
+                    **_unpriced_cost(),
                 },
             )
             raise StepExecutionFailed(exc.code, str(exc)) from exc
@@ -583,6 +606,7 @@ class VideoProjectStepExecutor:
                     "units": {"characters": len(text)},
                     "status": "failed",
                     "error_code": exc.code,
+                    **_unpriced_cost(),
                 },
             )
             raise StepExecutionFailed(exc.code, str(exc)) from exc
@@ -604,6 +628,7 @@ class VideoProjectStepExecutor:
                     },
                     "status": "failed",
                     "error_code": "TTS_AUDIO_TOO_LONG",
+                    **_unpriced_cost(),
                 },
             )
             raise StepExecutionFailed(
@@ -653,6 +678,7 @@ class VideoProjectStepExecutor:
                 "storage_path": data["storage_path"],
                 "sha256": data["sha256"],
                 "status": "succeeded",
+                **_unpriced_cost(),
             },
         )
         return {
@@ -748,6 +774,14 @@ def _tts_output_from_receipt(
     }
 
 
+def _unpriced_cost() -> dict[str, Any]:
+    return {
+        "estimated_cost": None,
+        "currency": None,
+        "cost_basis": "unpriced",
+    }
+
+
 def _target_video_duration(project: VideoProject) -> float:
     try:
         duration = float(project.brief.get("duration_seconds") or 5.0)
@@ -800,6 +834,17 @@ def _text_from_mapping(mapping: dict[str, Any]) -> str:
         value = mapping.get(key)
         if isinstance(value, str) and value.strip():
             return value.strip()
+    shots = mapping.get("shots")
+    if isinstance(shots, list):
+        joined = " ".join(
+            shot["voiceover"].strip()
+            for shot in shots
+            if isinstance(shot, dict)
+            and isinstance(shot.get("voiceover"), str)
+            and shot["voiceover"].strip()
+        )
+        if joined:
+            return joined
     items = mapping.get("items")
     if isinstance(items, list):
         joined = " ".join(item.strip() for item in items if isinstance(item, str) and item.strip())
@@ -853,7 +898,7 @@ def _prior_step_data(project: VideoProject, step_key: StepKey) -> dict[str, Any]
 
 def _image_prompt(project: VideoProject, step: VideoProjectStep) -> str:
     preferred = {
-        StepKey.KEYFRAME_IMAGES: (StepKey.STORYBOARDS, StepKey.SCRIPTS),
+        StepKey.KEYFRAME_IMAGES: (StepKey.SCRIPTS, StepKey.STORYBOARDS),
         StepKey.THUMBNAIL_IMAGES: (
             StepKey.THUMBNAIL_PROMPTS,
             StepKey.STORYBOARDS,
@@ -889,6 +934,14 @@ def _image_text_from_mapping(mapping: dict[str, Any]) -> str:
         value = mapping.get(key)
         if isinstance(value, str) and value.strip():
             return value.strip()
+    shots = mapping.get("shots")
+    if isinstance(shots, list):
+        for shot in shots:
+            if not isinstance(shot, dict):
+                continue
+            visual = shot.get("visual")
+            if isinstance(visual, str) and visual.strip():
+                return visual.strip()
     items = mapping.get("items")
     if isinstance(items, list):
         joined = " ".join(item.strip() for item in items if isinstance(item, str) and item.strip())
@@ -1015,11 +1068,14 @@ def _text_prompt(project: VideoProject, step: VideoProjectStep) -> str:
         target = _target_video_duration(project)
         max_words = max(6, int(target * 2.5))
         prompt += (
-            "The voiceover field is the only text that will be spoken. "
-            f"It must be speakable in {target:.1f} seconds and contain at most "
-            f"{max_words} English words, or an equivalent short Chinese line. "
-            "Do not put stage directions or shot descriptions in voiceover; "
-            "use summary and items for those.\n"
+            "Return 1-3 structured shots. Each shot must include index, "
+            "duration_seconds, visual and voiceover. The shot durations must "
+            "fit within the target duration. The top-level voiceover field is "
+            "the concatenation of the shot voiceovers and is the only text "
+            f"that will be spoken; it must be speakable in {target:.1f} seconds "
+            f"and contain at most {max_words} English words, or an equivalent "
+            "short Chinese line. Do not put stage directions or shot "
+            "descriptions in voiceover; use visual, summary and items for those.\n"
         )
     return prompt + "Produce this step's output as JSON."
 
@@ -1032,6 +1088,15 @@ def _video_prompt(project: VideoProject) -> str:
         data = output.get("data")
         if isinstance(data, dict) and isinstance(data.get("prompt"), str):
             return data["prompt"]
+        if isinstance(data, dict):
+            shots = data.get("shots")
+            if isinstance(shots, list):
+                for shot in shots:
+                    if not isinstance(shot, dict):
+                        continue
+                    visual = shot.get("visual")
+                    if isinstance(visual, str) and visual.strip():
+                        return visual.strip()
         if isinstance(output.get("prompt"), str):
             return output["prompt"]
     brief_prompt = project.brief.get("prompt")
