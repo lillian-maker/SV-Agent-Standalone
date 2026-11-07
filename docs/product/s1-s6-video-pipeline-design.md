@@ -6,7 +6,7 @@
 
 ## 1. 目标
 
-把 Short Video Factory（`video.lute-tlz-dddd.top`）的六个创作场景接入 SV-Agent，让每个场景都能从一份 brief 跑到可预览的成片。
+把 Short Video Factory（当前工作台 `https://video.luteos.com/`；旧域名 `video.lute-tlz-dddd.top` 已废弃）的六个创作场景接入 SV-Agent，让每个场景都能从一份 brief 跑到可预览的成片。
 
 | 编号 | 场景 | 内部 key | 核心输入 |
 | --- | --- | --- | --- |

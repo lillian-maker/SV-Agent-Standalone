@@ -26,7 +26,7 @@
 | `tencent_vod_aigc` | 图像 | `https://vod.tencentcloudapi.com` | `OG:image2_high` | `REM_TENCENT_VOD_AIGC_SECRET` |
 | `elevenlabs` | 配音 | `https://api.elevenlabs.io/v1` | `eleven_multilingual_v2` | `REM_ELEVENLABS_API_KEY` |
 
-这张表来自 `video.lute-tlz-dddd.top`（Short Video Factory）的 `MODEL_ROUTE_GROUPS`，是 S1-S6 场景要复用的模型矩阵。
+这张表来自 Short Video Factory（当前工作台 `https://video.luteos.com/`；旧域名 `video.lute-tlz-dddd.top` 已废弃）的 `MODEL_ROUTE_GROUPS`，是 S1-S6 场景要复用的模型矩阵。
 
 `tencent_mps` 使用腾讯云 API 3.0 的 TC3-HMAC-SHA256 签名，不是 Bearer key。界面只有一个加密密钥字段，因此把 `SecretId` 和 `SecretKey` 以 `SecretId:SecretKey` 形式保存；也接受两行或 JSON。`REM_TENCENT_MPS_SECRET` 使用同样格式。默认音色为 `REM_TENCENT_MPS_VOICE_ID=5mZxJZhSmJTjL7GoYfYI`，也可用项目 brief 的 `voice_id` 覆盖。TTS-L1 实测 `tts-l1-v3` + 该音色可生成 2.688 秒 MP3；`DescribeVoices` 返回的 `s1_` 系统音色可能绑定其他底层引擎，不能保证与 TTS-L1 模型兼容。
 
