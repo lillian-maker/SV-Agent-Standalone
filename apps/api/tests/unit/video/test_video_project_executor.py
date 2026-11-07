@@ -392,6 +392,94 @@ async def test_image_step_downloads_a_url_artifact(tmp_path: Path) -> None:
     assert (tmp_path / image["storage_path"]).read_bytes() == (b"\x89PNG\r\n\x1a\nurl")
 
 
+async def test_thumbnail_image_prefers_the_thumbnail_prompt(
+    tmp_path: Path,
+) -> None:
+    now = datetime(2026, 11, 7, tzinfo=UTC)
+    project = VideoProject(
+        id=uuid4(),
+        scene=SceneKey.S1_PRODUCT_DIRECT,
+        title="Thumbnail",
+        brief={},
+        status=VideoProjectStatus.RUNNING,
+        steps=(
+            VideoProjectStep(
+                key=StepKey.THUMBNAIL_PROMPTS,
+                label="Thumbnail prompts",
+                gate_after=None,
+                status=VideoStepStatus.COMPLETED,
+                output={"data": {"prompt": "Thumbnail prompt"}},
+            ),
+            VideoProjectStep(
+                key=StepKey.SEEDANCE_CLIPS,
+                label="Clips",
+                gate_after=None,
+                status=VideoStepStatus.COMPLETED,
+                output={"data": {"prompt": "Video prompt"}},
+            ),
+            VideoProjectStep(
+                key=StepKey.THUMBNAIL_IMAGES,
+                label="Thumbnails",
+                gate_after=None,
+                status=VideoStepStatus.RUNNING,
+            ),
+        ),
+        current_step_index=2,
+        revision=3,
+        created_at=now,
+        updated_at=now,
+    )
+    provider = FakeImageProvider()
+
+    await _executor(tmp_path, image_provider=provider).execute(project, project.steps[2])
+
+    assert provider.requests[0].prompt == "Thumbnail prompt"
+
+
+async def test_tts_prefers_the_script_over_storyboard_summary(
+    tmp_path: Path,
+) -> None:
+    now = datetime(2026, 11, 7, tzinfo=UTC)
+    project = VideoProject(
+        id=uuid4(),
+        scene=SceneKey.S1_PRODUCT_DIRECT,
+        title="TTS",
+        brief={"voice_id": "voice-1"},
+        status=VideoProjectStatus.RUNNING,
+        steps=(
+            VideoProjectStep(
+                key=StepKey.SCRIPTS,
+                label="Scripts",
+                gate_after=None,
+                status=VideoStepStatus.COMPLETED,
+                output={"data": {"items": ["Script line"]}},
+            ),
+            VideoProjectStep(
+                key=StepKey.STORYBOARDS,
+                label="Storyboards",
+                gate_after=None,
+                status=VideoStepStatus.COMPLETED,
+                output={"data": {"summary": "Storyboard summary"}},
+            ),
+            VideoProjectStep(
+                key=StepKey.TTS_AUDIO,
+                label="TTS",
+                gate_after=None,
+                status=VideoStepStatus.RUNNING,
+            ),
+        ),
+        current_step_index=2,
+        revision=3,
+        created_at=now,
+        updated_at=now,
+    )
+    provider = FakeTtsProvider()
+
+    await _executor(tmp_path, tts_provider=provider).execute(project, project.steps[2])
+
+    assert provider.requests[0].text == "Script line"
+
+
 async def test_video_step_passes_the_keyframe_as_first_frame(
     tmp_path: Path,
 ) -> None:

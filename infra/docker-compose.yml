@@ -62,13 +62,15 @@ services:
       REM_SILICONFLOW_API_KEY: ${REM_SILICONFLOW_API_KEY:-}
       REM_ELEVENLABS_API_KEY: ${REM_ELEVENLABS_API_KEY:-}
       REM_TENCENT_MPS_SECRET: ${REM_TENCENT_MPS_SECRET:-}
-      REM_TENCENT_MPS_VOICE_ID: ${REM_TENCENT_MPS_VOICE_ID:-}
+      REM_TENCENT_MPS_VOICE_ID: ${REM_TENCENT_MPS_VOICE_ID:-5mZxJZhSmJTjL7GoYfYI}
       REM_TENCENT_VOD_AIGC_SECRET: ${REM_TENCENT_VOD_AIGC_SECRET:-}
       REM_VIDEO_OUTPUT_DIR: ${REM_VIDEO_OUTPUT_DIR:-outputs/video-generations}
       REM_VIDEO_POLL_INTERVAL_SECONDS: ${REM_VIDEO_POLL_INTERVAL_SECONDS:-10}
       REM_VIDEO_MAX_POLLS: ${REM_VIDEO_MAX_POLLS:-60}
     ports:
       - "8000:8000"
+    volumes:
+      - outputs-data:/workspace/outputs
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=2)"]
       interval: 5s
@@ -105,11 +107,13 @@ services:
       REM_SILICONFLOW_API_KEY: ${REM_SILICONFLOW_API_KEY:-}
       REM_ELEVENLABS_API_KEY: ${REM_ELEVENLABS_API_KEY:-}
       REM_TENCENT_MPS_SECRET: ${REM_TENCENT_MPS_SECRET:-}
-      REM_TENCENT_MPS_VOICE_ID: ${REM_TENCENT_MPS_VOICE_ID:-}
+      REM_TENCENT_MPS_VOICE_ID: ${REM_TENCENT_MPS_VOICE_ID:-5mZxJZhSmJTjL7GoYfYI}
       REM_TENCENT_VOD_AIGC_SECRET: ${REM_TENCENT_VOD_AIGC_SECRET:-}
       REM_VIDEO_OUTPUT_DIR: ${REM_VIDEO_OUTPUT_DIR:-outputs/video-generations}
       REM_VIDEO_POLL_INTERVAL_SECONDS: ${REM_VIDEO_POLL_INTERVAL_SECONDS:-10}
       REM_VIDEO_MAX_POLLS: ${REM_VIDEO_MAX_POLLS:-60}
+    volumes:
+      - outputs-data:/workspace/outputs
     healthcheck:
       test: ["CMD-SHELL", "celery -A app.worker.celery_app:celery_app inspect ping --timeout 5 >/dev/null 2>&1"]
       interval: 10s
@@ -149,3 +153,4 @@ services:
 
 volumes:
   postgres-data:
+  outputs-data:

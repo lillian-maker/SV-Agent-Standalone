@@ -16,6 +16,7 @@ RUN apt-get update \
     && apt-get install -y --no-install-recommends ffmpeg \
     && rm -rf /var/lib/apt/lists/*
 RUN groupadd --system app && useradd --system --gid app --home-dir /nonexistent app \
+    && mkdir -p /workspace/outputs \
     && chown -R app:app /workspace
 ENV PATH="/workspace/apps/api/.venv/bin:${PATH}"
 USER app

@@ -447,6 +447,12 @@ def _voiceover_text(project: VideoProject) -> str:
         value = project.brief.get(key)
         if isinstance(value, str) and value.strip():
             return value.strip()
+    for source in (StepKey.SCRIPTS, StepKey.STORYBOARDS):
+        data = _prior_step_data(project, source)
+        if data is not None:
+            candidate = _text_from_mapping(data)
+            if candidate:
+                return candidate
     for item in reversed(project.steps[: project.current_step_index]):
         output = item.output
         if not isinstance(output, dict):
@@ -507,7 +513,31 @@ def _voiceover_path(project: VideoProject, output_root: Path) -> Path | None:
 _IMAGE_PROMPT_KEYS = ("image_prompt", "prompt", "visual_prompt", "description")
 
 
+def _prior_step_data(project: VideoProject, step_key: StepKey) -> dict[str, Any] | None:
+    for item in reversed(project.steps[: project.current_step_index]):
+        if item.key is not step_key or not isinstance(item.output, dict):
+            continue
+        data = item.output.get("data")
+        if isinstance(data, dict):
+            return data
+        return item.output
+    return None
+
+
 def _image_prompt(project: VideoProject, step: VideoProjectStep) -> str:
+    preferred = {
+        StepKey.KEYFRAME_IMAGES: (StepKey.STORYBOARDS, StepKey.SCRIPTS),
+        StepKey.THUMBNAIL_IMAGES: (
+            StepKey.THUMBNAIL_PROMPTS,
+            StepKey.STORYBOARDS,
+        ),
+    }.get(step.key, ())
+    for source in preferred:
+        data = _prior_step_data(project, source)
+        if data is not None:
+            candidate = _image_text_from_mapping(data)
+            if candidate:
+                return candidate
     for item in reversed(project.steps[: project.current_step_index]):
         output = item.output
         if not isinstance(output, dict):
