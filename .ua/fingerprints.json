@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "gitCommitHash": "3f3d41debee3ce1580a1d4703adfaf0ca645adcc",
-  "generatedAt": "2026-11-07T19:08:20.710Z",
+  "gitCommitHash": "281251eabf7001acea652e864720380d82a56ac3",
+  "generatedAt": "2026-11-07T21:09:15.575Z",
   "files": {
     ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md": {
       "filePath": ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md",
@@ -8209,7 +8209,7 @@
     },
     "apps/api/app/api/schemas/video_projects.py": {
       "filePath": "apps/api/app/api/schemas/video_projects.py",
-      "contentHash": "a13c7785ec088e38cdb3ce0d0763b359ebc9d71a61c4a13ffe0211f4f7ecca8f",
+      "contentHash": "cab261fd5187aa5ce02490cad53e4b11e035ecb17f91524d6c9f98cd6606be2b",
       "functions": [
         {
           "name": "video_scene_output",
@@ -8218,7 +8218,7 @@
           ],
           "returnType": "VideoSceneOutput",
           "exported": true,
-          "lineCount": 27
+          "lineCount": 28
         },
         {
           "name": "video_project_output",
@@ -8247,10 +8247,11 @@
             "key",
             "label",
             "kind",
-            "asset_kind"
+            "asset_kind",
+            "required"
           ],
           "exported": true,
-          "lineCount": 5
+          "lineCount": 6
         },
         {
           "name": "SceneStepOutput",
@@ -8438,7 +8439,7 @@
         "video_project_output",
         "video_project_asset_output"
       ],
-      "totalLines": 171,
+      "totalLines": 173,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/application/__init__.py": {
@@ -14638,7 +14639,7 @@
     },
     "apps/api/app/application/video_project_executor.py": {
       "filePath": "apps/api/app/application/video_project_executor.py",
-      "contentHash": "5aba5971d9e1f127bcabbc55cf5d8450e007da1a63689c13a7e30b0e3e9fc990",
+      "contentHash": "ba5c1758b4f0e41fab27886e4105c161b7d49e814c5daaceaf221048feeb919e",
       "functions": [
         {
           "name": "_tts_output_from_receipt",
@@ -14747,6 +14748,73 @@
           "lineCount": 16
         },
         {
+          "name": "_expected_video_duration",
+          "params": [
+            "project"
+          ],
+          "returnType": "float",
+          "exported": true,
+          "lineCount": 10
+        },
+        {
+          "name": "_shot_subtitle_text",
+          "params": [
+            "shot"
+          ],
+          "returnType": "str",
+          "exported": true,
+          "lineCount": 9
+        },
+        {
+          "name": "_cta_lines",
+          "params": [
+            "project"
+          ],
+          "returnType": "list[str]",
+          "exported": true,
+          "lineCount": 7
+        },
+        {
+          "name": "_strip_cta",
+          "params": [
+            "text",
+            "cta_lines"
+          ],
+          "returnType": "str",
+          "exported": true,
+          "lineCount": 4
+        },
+        {
+          "name": "_subtitle_cues",
+          "params": [
+            "project",
+            "expected_duration"
+          ],
+          "returnType": "list[tuple[float, float, str]]",
+          "exported": true,
+          "lineCount": 42
+        },
+        {
+          "name": "_srt_timestamp",
+          "params": [
+            "seconds"
+          ],
+          "returnType": "str",
+          "exported": true,
+          "lineCount": 6
+        },
+        {
+          "name": "_write_subtitles",
+          "params": [
+            "project",
+            "output_root",
+            "expected_duration"
+          ],
+          "returnType": "tuple[Path | None, int]",
+          "exported": true,
+          "lineCount": 16
+        },
+        {
           "name": "_prior_step_data",
           "params": [
             "project",
@@ -14837,7 +14905,7 @@
           ],
           "returnType": "dict[str, Any]",
           "exported": true,
-          "lineCount": 16
+          "lineCount": 18
         },
         {
           "name": "_asset_context",
@@ -14856,7 +14924,7 @@
           ],
           "returnType": "str",
           "exported": true,
-          "lineCount": 49
+          "lineCount": 78
         },
         {
           "name": "_video_prompt",
@@ -14924,7 +14992,7 @@
           ],
           "properties": [],
           "exported": true,
-          "lineCount": 695
+          "lineCount": 727
         }
       ],
       "imports": [
@@ -15052,6 +15120,13 @@
           ]
         },
         {
+          "source": "app.ports.media_quality",
+          "specifiers": [
+            "MediaQualityError",
+            "MediaQualityProbe"
+          ]
+        },
+        {
           "source": "app.ports.text_provider",
           "specifiers": [
             "TextGenerationRequest",
@@ -15097,6 +15172,13 @@
         "_text_from_mapping",
         "_voice_id",
         "_voiceover_path",
+        "_expected_video_duration",
+        "_shot_subtitle_text",
+        "_cta_lines",
+        "_strip_cta",
+        "_subtitle_cues",
+        "_srt_timestamp",
+        "_write_subtitles",
         "_prior_step_data",
         "_image_prompt",
         "_image_text_from_mapping",
@@ -15113,7 +15195,7 @@
         "_video_defaults",
         "_clip_paths"
       ],
-      "totalLines": 1480,
+      "totalLines": 1684,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/application/video_project_journal.py": {
@@ -20412,7 +20494,7 @@
     },
     "apps/api/app/domain/video/scenes.py": {
       "filePath": "apps/api/app/domain/video/scenes.py",
-      "contentHash": "757a1ec6a1d5148c21609cad7b8a1c1bb0fd3891fd8bede92d9fb5c4bff9e5c6",
+      "contentHash": "784e8ed65a33fb1bb22ea1699c70841ce8fea06d7bef5455d811b6806ce93b72",
       "functions": [
         {
           "name": "_input",
@@ -20420,11 +20502,12 @@
             "key",
             "label",
             "kind",
-            "asset_kind"
+            "asset_kind",
+            "required"
           ],
           "returnType": "SceneInputSpec",
           "exported": true,
-          "lineCount": 7
+          "lineCount": 14
         },
         {
           "name": "missing_brief_inputs",
@@ -20492,10 +20575,11 @@
             "key",
             "label",
             "kind",
-            "asset_kind"
+            "asset_kind",
+            "required"
           ],
           "exported": true,
-          "lineCount": 5
+          "lineCount": 6
         },
         {
           "name": "SceneStep",
@@ -20567,7 +20651,7 @@
         "scene_definition",
         "scene_step_definition"
       ],
-      "totalLines": 288,
+      "totalLines": 300,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/main.py": {
@@ -22077,7 +22161,7 @@
     },
     "apps/api/app/worker/tasks.py": {
       "filePath": "apps/api/app/worker/tasks.py",
-      "contentHash": "478c8725d634a4bbf5a972629600b0e64b3e2e552d47ba42f6e32520cfda4d35",
+      "contentHash": "1a453d64e4aa82f6eb9b479a3f825e363d0dac60439dad95a454a7a9897fc433",
       "functions": [
         {
           "name": "_script_provider_chain",
@@ -22174,7 +22258,7 @@
           ],
           "returnType": "str | None",
           "exported": true,
-          "lineCount": 94
+          "lineCount": 95
         },
         {
           "name": "run_video_project_step",
@@ -22315,6 +22399,12 @@
           "source": "app.adapters.media.ffmpeg_frames",
           "specifiers": [
             "FfmpegFrameExtractor"
+          ]
+        },
+        {
+          "source": "app.adapters.media.ffmpeg_quality",
+          "specifiers": [
+            "FfmpegQualityProbe"
           ]
         },
         {
@@ -22510,7 +22600,7 @@
         "_run_video_project_step",
         "run_video_project_step"
       ],
-      "totalLines": 575,
+      "totalLines": 577,
       "hasStructuralAnalysis": true
     },
     "apps/api/pyproject.toml": {
@@ -24621,7 +24711,7 @@
     },
     "apps/api/tests/integration/api/test_video_projects.py": {
       "filePath": "apps/api/tests/integration/api/test_video_projects.py",
-      "contentHash": "427b1a3863a79a62e2d523baa68a81379b5c5764877983bc671235d429179a5e",
+      "contentHash": "19b16a1b32a7e7b35bf8bfc9c087dc169d5efa973b15c778ea4a2ab2ebcc85ff",
       "functions": [
         {
           "name": "noop_dispatch",
@@ -24648,7 +24738,7 @@
           ],
           "returnType": "None",
           "exported": true,
-          "lineCount": 17
+          "lineCount": 49
         },
         {
           "name": "test_create_rejects_missing_scene_inputs",
@@ -24735,7 +24825,7 @@
           ],
           "returnType": "None",
           "exported": true,
-          "lineCount": 67
+          "lineCount": 69
         },
         {
           "name": "test_asset_upload_rejects_non_video_files",
@@ -24853,7 +24943,7 @@
         "test_asset_upload_probes_persists_and_serves",
         "test_asset_upload_rejects_non_video_files"
       ],
-      "totalLines": 354,
+      "totalLines": 388,
       "hasStructuralAnalysis": true
     },
     "apps/api/tests/integration/conftest.py": {
@@ -33627,7 +33717,7 @@
     },
     "apps/api/tests/unit/video/test_video_project_executor.py": {
       "filePath": "apps/api/tests/unit/video/test_video_project_executor.py",
-      "contentHash": "ef172779c6542e8c8ba184c6104776131fac5c17f18d5a1b2a7654f03f848c49",
+      "contentHash": "b9d3243145c671f58065684a1e7a0887c88f717f3bc80622e24e96a0ab756f56",
       "functions": [
         {
           "name": "_executor",
@@ -33643,11 +33733,12 @@
             "intake",
             "journal",
             "frame_extractor",
-            "assembler"
+            "assembler",
+            "quality_probe"
           ],
           "returnType": "VideoProjectStepExecutor",
           "exported": true,
-          "lineCount": 33
+          "lineCount": 35
         },
         {
           "name": "_fast_project",
@@ -33979,7 +34070,16 @@
           ],
           "returnType": "None",
           "exported": true,
-          "lineCount": 46
+          "lineCount": 49
+        },
+        {
+          "name": "test_audit_uses_media_quality_facts",
+          "params": [
+            "tmp_path"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 62
         },
         {
           "name": "test_s3_remix_script_uses_the_duration_contract",
@@ -34025,6 +34125,15 @@
           "returnType": "None",
           "exported": true,
           "lineCount": 15
+        },
+        {
+          "name": "test_assembly_writes_subtitles_cta_and_quality_facts",
+          "params": [
+            "tmp_path"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 106
         },
         {
           "name": "test_s4_assembly_uses_uploaded_live_footage",
@@ -34075,6 +34184,15 @@
           "properties": [],
           "exported": true,
           "lineCount": 16
+        },
+        {
+          "name": "FakeQualityProbe",
+          "methods": [
+            "measure"
+          ],
+          "properties": [],
+          "exported": true,
+          "lineCount": 9
         },
         {
           "name": "FakeAssembler",
@@ -34278,6 +34396,12 @@
           ]
         },
         {
+          "source": "app.ports.media_quality",
+          "specifiers": [
+            "MediaQualityResult"
+          ]
+        },
+        {
           "source": "app.ports.text_provider",
           "specifiers": [
             "TextGenerationRequest",
@@ -34303,6 +34427,7 @@
         "FakeIntake",
         "FakeProbe",
         "FakeFrameExtractor",
+        "FakeQualityProbe",
         "FakeAssembler",
         "FakeTtsProvider",
         "FakeJournal",
@@ -34348,19 +34473,21 @@
         "test_video_step_fails_closed_when_submit_was_attempted",
         "_asset_project",
         "test_s5_vlog_strategy_uses_the_scene_contract",
+        "test_audit_uses_media_quality_facts",
         "test_s3_remix_script_uses_the_duration_contract",
         "test_s2_scripts_use_brand_campaign_guidance",
         "test_s3_video_analysis_requires_an_uploaded_source_video",
         "test_s3_video_analysis_sends_keyframes_to_the_text_provider",
         "test_s4_assembly_requires_uploaded_live_footage",
+        "test_assembly_writes_subtitles_cta_and_quality_facts",
         "test_s4_assembly_uses_uploaded_live_footage"
       ],
-      "totalLines": 1627,
+      "totalLines": 1816,
       "hasStructuralAnalysis": true
     },
     "apps/api/tests/unit/video/test_video_projects.py": {
       "filePath": "apps/api/tests/unit/video/test_video_projects.py",
-      "contentHash": "fe09913fef62e43ccaf220c1a8a2ee9d04999b49d40412daca900a73d9a9444f",
+      "contentHash": "9483cadd1f31c2bf9f8123dc9ddea99746e190a8ff51f3a093387a2746ae67d6",
       "functions": [
         {
           "name": "_project",
@@ -34381,7 +34508,7 @@
           "params": [],
           "returnType": "None",
           "exported": true,
-          "lineCount": 11
+          "lineCount": 13
         },
         {
           "name": "test_create_builds_the_scene_steps",
@@ -34484,7 +34611,7 @@
         "test_invalid_transitions_are_rejected",
         "test_deterministic_executor_returns_orchestration_state"
       ],
-      "totalLines": 140,
+      "totalLines": 142,
       "hasStructuralAnalysis": true
     },
     "apps/web/Dockerfile": {
@@ -34732,7 +34859,7 @@
     },
     "apps/web/src/api/client.ts": {
       "filePath": "apps/web/src/api/client.ts",
-      "contentHash": "b9a562d01b969f3330f2de4d993f6175375ab06975732ad8ca7db591ee8baac5",
+      "contentHash": "3a395addcefc7b6427f0e2f7990f81e413e99de10d873e5723ae4118fb104ec8",
       "functions": [
         {
           "name": "safeJobPathFromLocation",
@@ -34800,7 +34927,7 @@
         "safeJobPathFromLocation",
         "api"
       ],
-      "totalLines": 1181,
+      "totalLines": 1182,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/features/generations/useJobPolling.test.ts": {
@@ -36668,7 +36795,7 @@
     },
     "apps/web/src/routes/VideoProjectPage.tsx": {
       "filePath": "apps/web/src/routes/VideoProjectPage.tsx",
-      "contentHash": "9022a92b2e0b38f975a6b22215af0bf34cd2830d63a4105a6a8afd6003b8e81b",
+      "contentHash": "80bd96927e3892f442d70a81dc652e95d4e473aae374304473e04b21e10b7407",
       "functions": [
         {
           "name": "problemMessage",
@@ -36709,7 +36836,7 @@
           "name": "VideoProjectPage",
           "params": [],
           "exported": true,
-          "lineCount": 434
+          "lineCount": 479
         }
       ],
       "classes": [],
@@ -36748,12 +36875,12 @@
       "exports": [
         "VideoProjectPage"
       ],
-      "totalLines": 531,
+      "totalLines": 576,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/VideoProjectsPage.tsx": {
       "filePath": "apps/web/src/routes/VideoProjectsPage.tsx",
-      "contentHash": "32cbb4989dfbfc0cfe36f473f9b0e23ee60f3b3389d66b15629b34da208d6358",
+      "contentHash": "cd662840a5fba65fcdb78866af4a95987f58559e5679fee9d189a2c6ffc73b6e",
       "functions": [
         {
           "name": "problemMessage",
@@ -36778,7 +36905,7 @@
           "name": "VideoProjectsPage",
           "params": [],
           "exported": true,
-          "lineCount": 255
+          "lineCount": 256
         }
       ],
       "classes": [],
@@ -36815,7 +36942,7 @@
       "exports": [
         "VideoProjectsPage"
       ],
-      "totalLines": 286,
+      "totalLines": 287,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/__tests__/approval-replay.test.tsx": {
@@ -37459,14 +37586,14 @@
     },
     "apps/web/src/routes/__tests__/video-projects.test.tsx": {
       "filePath": "apps/web/src/routes/__tests__/video-projects.test.tsx",
-      "contentHash": "7ff01e0c05c2e0abceb83d7b4c7b3cc85ee76057edafb3d18dc114123550e423",
+      "contentHash": "91c7072f8fa59ba4d53b2f366deddf1dede3181604b55615b643f15ef584a178",
       "functions": [
         {
           "name": "scenes",
           "params": [],
           "returnType": "VideoScene[]",
           "exported": false,
-          "lineCount": 96
+          "lineCount": 116
         },
         {
           "name": "step",
@@ -37542,17 +37669,17 @@
         }
       ],
       "exports": [],
-      "totalLines": 282,
+      "totalLines": 302,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/styles/index.css": {
       "filePath": "apps/web/src/styles/index.css",
-      "contentHash": "33a62053d17688e38d33da9a449d166a47a6ce0a2c8ebd378dc676ca105d18b8",
+      "contentHash": "82d3427137d24c3db5a828ae185e58ff0dbd2523212e090240eff9b7b365e6f5",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 207,
+      "totalLines": 212,
       "hasStructuralAnalysis": false
     },
     "apps/web/src/test/TestApp.tsx": {
@@ -37946,12 +38073,12 @@
     },
     "docs/architecture/system-overview.md": {
       "filePath": "docs/architecture/system-overview.md",
-      "contentHash": "7d5dce3e68a5f2ea0d51d3758d6ad910cef0c2cd7f491d3e181784750d4480a8",
+      "contentHash": "2d87468c7d0d73d2bfecabd6b28d4a06f9481f1980b1b834768a0fa32ed4c623",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 258,
+      "totalLines": 260,
       "hasStructuralAnalysis": false
     },
     "docs/archive/implementation-plans/2026-08-10-product-facts-viral-script-p0.md": {
@@ -38136,12 +38263,12 @@
     },
     "docs/development/testing.md": {
       "filePath": "docs/development/testing.md",
-      "contentHash": "12d8d08af3531ffe98650cdee305d3894b05c841f996e66e140dd3efa6b94876",
+      "contentHash": "5ca1cc6373e307dda6f8d3704eecdd7da3445acdd097678a751766945243e553",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 675,
+      "totalLines": 687,
       "hasStructuralAnalysis": false
     },
     "docs/index.md": {
@@ -38266,12 +38393,12 @@
     },
     "docs/product/s1-s6-video-pipeline-design.md": {
       "filePath": "docs/product/s1-s6-video-pipeline-design.md",
-      "contentHash": "fc88c65684df597a3ee03e8bfc69727f484e5b6e0ce86e98ca44c0490e99cc76",
+      "contentHash": "f39d3f693655dafe14a2670dcc4e615ceb7aa3316a89b02e2dbaad8089e6b308",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 226,
+      "totalLines": 249,
       "hasStructuralAnalysis": false
     },
     "docs/product/sv-agent-implementation-tickets.md": {
@@ -44155,6 +44282,209 @@
         "downgrade"
       ],
       "totalLines": 94,
+      "hasStructuralAnalysis": true
+    },
+    "apps/api/app/adapters/media/ffmpeg_quality.py": {
+      "filePath": "apps/api/app/adapters/media/ffmpeg_quality.py",
+      "contentHash": "0699d5dc52ea5c67675d2ee42b87ed284582630773ecb7d9c8bc60201ec4a256",
+      "functions": [],
+      "classes": [
+        {
+          "name": "FfmpegQualityProbe",
+          "methods": [
+            "__init__",
+            "measure",
+            "_measure_black",
+            "_measure_audio",
+            "_run"
+          ],
+          "properties": [],
+          "exported": true,
+          "lineCount": 90
+        }
+      ],
+      "imports": [
+        {
+          "source": "asyncio",
+          "specifiers": [
+            "asyncio"
+          ]
+        },
+        {
+          "source": "re",
+          "specifiers": [
+            "re"
+          ]
+        },
+        {
+          "source": "pathlib",
+          "specifiers": [
+            "Path"
+          ]
+        },
+        {
+          "source": "app.adapters.media.ffprobe",
+          "specifiers": [
+            "FfprobeMediaProbe"
+          ]
+        },
+        {
+          "source": "app.ports.media_intake",
+          "specifiers": [
+            "DownloadedMedia",
+            "MediaProbe",
+            "MediaProbeError"
+          ]
+        },
+        {
+          "source": "app.ports.media_quality",
+          "specifiers": [
+            "MediaQualityError",
+            "MediaQualityResult"
+          ]
+        }
+      ],
+      "exports": [
+        "FfmpegQualityProbe"
+      ],
+      "totalLines": 112,
+      "hasStructuralAnalysis": true
+    },
+    "apps/api/app/ports/media_quality.py": {
+      "filePath": "apps/api/app/ports/media_quality.py",
+      "contentHash": "554032e33e19efe7e4bcd25f293c1e148e90babec18eb7ccbceb4f88e9dde6da",
+      "functions": [],
+      "classes": [
+        {
+          "name": "MediaQualityResult",
+          "methods": [],
+          "properties": [
+            "mean_volume_db",
+            "max_volume_db",
+            "silence_seconds",
+            "black_seconds",
+            "has_audio"
+          ],
+          "exported": true,
+          "lineCount": 6
+        },
+        {
+          "name": "MediaQualityError",
+          "methods": [],
+          "properties": [],
+          "exported": true,
+          "lineCount": 2
+        },
+        {
+          "name": "MediaQualityProbe",
+          "methods": [
+            "measure"
+          ],
+          "properties": [],
+          "exported": true,
+          "lineCount": 2
+        }
+      ],
+      "imports": [
+        {
+          "source": "dataclasses",
+          "specifiers": [
+            "dataclass"
+          ]
+        },
+        {
+          "source": "pathlib",
+          "specifiers": [
+            "Path"
+          ]
+        },
+        {
+          "source": "typing",
+          "specifiers": [
+            "Protocol"
+          ]
+        }
+      ],
+      "exports": [
+        "MediaQualityResult",
+        "MediaQualityError",
+        "MediaQualityProbe"
+      ],
+      "totalLines": 21,
+      "hasStructuralAnalysis": true
+    },
+    "apps/api/tests/unit/media/test_ffmpeg_quality.py": {
+      "filePath": "apps/api/tests/unit/media/test_ffmpeg_quality.py",
+      "contentHash": "e040e39bb064cb48d8d90a70b8324dca014a2f50ee26f648d3c3a54973fc135a",
+      "functions": [
+        {
+          "name": "_video",
+          "params": [
+            "path",
+            "audio"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 18
+        },
+        {
+          "name": "test_quality_probe_reads_audio_and_black_facts",
+          "params": [
+            "tmp_path"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 11
+        },
+        {
+          "name": "test_quality_probe_skips_audio_measurement_for_silent_video",
+          "params": [
+            "tmp_path"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 12
+        }
+      ],
+      "classes": [],
+      "imports": [
+        {
+          "source": "shutil",
+          "specifiers": [
+            "shutil"
+          ]
+        },
+        {
+          "source": "subprocess",
+          "specifiers": [
+            "subprocess"
+          ]
+        },
+        {
+          "source": "pathlib",
+          "specifiers": [
+            "Path"
+          ]
+        },
+        {
+          "source": "pytest",
+          "specifiers": [
+            "pytest"
+          ]
+        },
+        {
+          "source": "app.adapters.media.ffmpeg_quality",
+          "specifiers": [
+            "FfmpegQualityProbe"
+          ]
+        }
+      ],
+      "exports": [
+        "_video",
+        "test_quality_probe_reads_audio_and_black_facts",
+        "test_quality_probe_skips_audio_measurement_for_silent_video"
+      ],
+      "totalLines": 60,
       "hasStructuralAnalysis": true
     }
   }
