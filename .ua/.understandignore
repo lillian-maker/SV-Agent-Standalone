@@ -44,6 +44,8 @@ outputs/oumomo-reverse-engineering/artifacts/*
 !outputs/oumomo-reverse-engineering/artifacts/hashes.csv
 !outputs/oumomo-reverse-engineering/artifacts/scorecards.csv
 outputs/oumomo-reverse-engineering/fixtures/scoring-degradations/
+# Generated navigation and scan scratch are not project sources.
+.ua/
 .ua/fingerprints.json
 .ua/knowledge-graph.json
 .ua/meta.json
