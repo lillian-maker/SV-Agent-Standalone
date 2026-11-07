@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "gitCommitHash": "281251eabf7001acea652e864720380d82a56ac3",
-  "generatedAt": "2026-11-07T21:09:15.575Z",
+  "gitCommitHash": "cf47e1658624437b5a4438344e97be114cd7aa1b",
+  "generatedAt": "2026-11-07T22:44:01.906Z",
   "files": {
     ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md": {
       "filePath": ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md",
@@ -2927,7 +2927,7 @@
     },
     "apps/api/app/adapters/db/video_project_repository.py": {
       "filePath": "apps/api/app/adapters/db/video_project_repository.py",
-      "contentHash": "21865a1c1eef805d2103643aee7383e7e6bee90d035c57d92db5d9d81d6c01e6",
+      "contentHash": "97e6799b0cca8c4d71afe401745be6cb2b52cf9285cc73d07b3a261b6be94170",
       "functions": [
         {
           "name": "_record",
@@ -2982,11 +2982,12 @@
             "save",
             "append_event",
             "list_provider_events",
+            "list_events",
             "list_recent"
           ],
           "properties": [],
           "exported": true,
-          "lineCount": 143
+          "lineCount": 160
         }
       ],
       "imports": [
@@ -3066,7 +3067,7 @@
         "_asset_record",
         "_asset_entity"
       ],
-      "totalLines": 237,
+      "totalLines": 254,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/adapters/media/__init__.py": {
@@ -6443,7 +6444,7 @@
     },
     "apps/api/app/api/routes/video_projects.py": {
       "filePath": "apps/api/app/api/routes/video_projects.py",
-      "contentHash": "c7e3741f9086025ec93a3183a603111066d431c0a7953042526661e98200e6fd",
+      "contentHash": "8b8acb0e371ee8187965d16bd6fb0cc389a1eabab3c1d6e38a45db23711e91a2",
       "functions": [
         {
           "name": "_not_found",
@@ -6524,6 +6525,37 @@
           "lineCount": 27
         },
         {
+          "name": "get_project_review",
+          "params": [
+            "project_id",
+            "session"
+          ],
+          "returnType": "VideoProjectReviewOutput",
+          "exported": true,
+          "lineCount": 9
+        },
+        {
+          "name": "record_project_review",
+          "params": [
+            "project_id",
+            "payload",
+            "session"
+          ],
+          "returnType": "VideoProjectReviewOutput",
+          "exported": true,
+          "lineCount": 23
+        },
+        {
+          "name": "download_project_review_bundle",
+          "params": [
+            "project_id",
+            "session"
+          ],
+          "returnType": "FileResponse",
+          "exported": true,
+          "lineCount": 28
+        },
+        {
           "name": "list_project_receipts",
           "params": [
             "project_id",
@@ -6576,6 +6608,15 @@
           "lineCount": 30
         },
         {
+          "name": "_review_service",
+          "params": [
+            "session"
+          ],
+          "returnType": "VideoProjectReviewService",
+          "exported": true,
+          "lineCount": 14
+        },
+        {
           "name": "_receipt_output",
           "params": [
             "record"
@@ -6596,6 +6637,12 @@
       ],
       "classes": [],
       "imports": [
+        {
+          "source": "os",
+          "specifiers": [
+            "os"
+          ]
+        },
         {
           "source": "pathlib",
           "specifiers": [
@@ -6639,6 +6686,12 @@
           ]
         },
         {
+          "source": "starlette.background",
+          "specifiers": [
+            "BackgroundTask"
+          ]
+        },
+        {
           "source": "app.adapters.db.session",
           "specifiers": [
             "get_db_session"
@@ -6657,6 +6710,12 @@
           ]
         },
         {
+          "source": "app.adapters.media.ffmpeg_contact_sheet",
+          "specifiers": [
+            "FfmpegContactSheet"
+          ]
+        },
+        {
           "source": "app.adapters.media.ffprobe",
           "specifiers": [
             "FfprobeMediaProbe"
@@ -6666,6 +6725,14 @@
           "source": "app.api.problems",
           "specifiers": [
             "ApiProblem"
+          ]
+        },
+        {
+          "source": "app.api.schemas.video_project_reviews",
+          "specifiers": [
+            "VideoProjectReviewInput",
+            "VideoProjectReviewOutput",
+            "video_project_review_output"
           ]
         },
         {
@@ -6694,6 +6761,15 @@
           ]
         },
         {
+          "source": "app.application.video_project_reviews",
+          "specifiers": [
+            "ReviewBundleUnavailable",
+            "ReviewGateBlocked",
+            "VideoProjectReviewNotFound",
+            "VideoProjectReviewService"
+          ]
+        },
+        {
           "source": "app.application.video_projects",
           "specifiers": [
             "VideoProjectCommand",
@@ -6718,9 +6794,21 @@
           ]
         },
         {
+          "source": "app.domain.video.review",
+          "specifiers": [
+            "ReviewThresholds"
+          ]
+        },
+        {
           "source": "app.domain.video.scenes",
           "specifiers": [
             "SCENE_CATALOG"
+          ]
+        },
+        {
+          "source": "app.ports.media_review",
+          "specifiers": [
+            "MediaContactSheetError"
           ]
         },
         {
@@ -6745,15 +6833,19 @@
         "get_video_project",
         "upload_project_asset",
         "download_project_asset",
+        "get_project_review",
+        "record_project_review",
+        "download_project_review_bundle",
         "list_project_receipts",
         "run_next_step",
         "skip_current_step",
         "decide_gate",
         "download_project_artifact",
+        "_review_service",
         "_receipt_output",
         "_artifact_storage_path"
       ],
-      "totalLines": 381,
+      "totalLines": 488,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/api/schemas/__init__.py": {
@@ -14639,7 +14731,7 @@
     },
     "apps/api/app/application/video_project_executor.py": {
       "filePath": "apps/api/app/application/video_project_executor.py",
-      "contentHash": "ba5c1758b4f0e41fab27886e4105c161b7d49e814c5daaceaf221048feeb919e",
+      "contentHash": "04cb5ab1f72cb66972fce1c8c897d7c8cdc1619b0f4388f1fa2d2529496e2247",
       "functions": [
         {
           "name": "_tts_output_from_receipt",
@@ -14699,6 +14791,15 @@
           "returnType": "float",
           "exported": true,
           "lineCount": 12
+        },
+        {
+          "name": "target_video_duration",
+          "params": [
+            "project"
+          ],
+          "returnType": "float",
+          "exported": true,
+          "lineCount": 2
         },
         {
           "name": "_step_duration",
@@ -15167,6 +15268,7 @@
         "_asset_path",
         "_asset_duration",
         "_target_video_duration",
+        "target_video_duration",
         "_step_duration",
         "_voiceover_text",
         "_text_from_mapping",
@@ -15195,7 +15297,7 @@
         "_video_defaults",
         "_clip_paths"
       ],
-      "totalLines": 1684,
+      "totalLines": 1688,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/application/video_project_journal.py": {
@@ -21949,7 +22051,7 @@
     },
     "apps/api/app/settings.py": {
       "filePath": "apps/api/app/settings.py",
-      "contentHash": "dd7abd153c6c9be4c5f8a598ae514d86239cc6ca12e60d30ff6fbc8c3508c1c5",
+      "contentHash": "6cb804f13d8cc9ecc1e24bae1632a868b6cf2c3583b069d9fc3c14f04940ec02",
       "functions": [
         {
           "name": "provider_api_key_is_configured",
@@ -21981,6 +22083,12 @@
             "video_output_dir",
             "video_project_output_dir",
             "video_project_asset_max_bytes",
+            "review_max_duration_deviation_seconds",
+            "review_warn_silence_ratio",
+            "review_max_silence_ratio",
+            "review_max_peak_db",
+            "review_max_black_seconds",
+            "review_min_subtitle_cues",
             "video_poll_interval_seconds",
             "video_max_polls",
             "tencent_mps_voice_id",
@@ -21990,7 +22098,7 @@
             "outbox_retry_max_seconds"
           ],
           "exported": true,
-          "lineCount": 32
+          "lineCount": 38
         }
       ],
       "imports": [
@@ -22019,7 +22127,7 @@
         "Settings",
         "provider_api_key_is_configured"
       ],
-      "totalLines": 46,
+      "totalLines": 52,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/worker/__init__.py": {
@@ -34859,7 +34967,7 @@
     },
     "apps/web/src/api/client.ts": {
       "filePath": "apps/web/src/api/client.ts",
-      "contentHash": "3a395addcefc7b6427f0e2f7990f81e413e99de10d873e5723ae4118fb104ec8",
+      "contentHash": "4e3cbbe85dd1454895c8aaeef54acf8a08e0ba19e10f09956b1b38e96a95c14f",
       "functions": [
         {
           "name": "safeJobPathFromLocation",
@@ -34927,7 +35035,7 @@
         "safeJobPathFromLocation",
         "api"
       ],
-      "totalLines": 1182,
+      "totalLines": 1243,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/features/generations/useJobPolling.test.ts": {
@@ -36795,7 +36903,7 @@
     },
     "apps/web/src/routes/VideoProjectPage.tsx": {
       "filePath": "apps/web/src/routes/VideoProjectPage.tsx",
-      "contentHash": "80bd96927e3892f442d70a81dc652e95d4e473aae374304473e04b21e10b7407",
+      "contentHash": "0ddddbf85eb598e996084c650bce5db74dfbe0bdc0f720680a2e647d16fbe6d4",
       "functions": [
         {
           "name": "problemMessage",
@@ -36836,7 +36944,7 @@
           "name": "VideoProjectPage",
           "params": [],
           "exported": true,
-          "lineCount": 479
+          "lineCount": 604
         }
       ],
       "classes": [],
@@ -36875,7 +36983,7 @@
       "exports": [
         "VideoProjectPage"
       ],
-      "totalLines": 576,
+      "totalLines": 701,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/VideoProjectsPage.tsx": {
@@ -37506,7 +37614,7 @@
     },
     "apps/web/src/routes/__tests__/video-project.test.tsx": {
       "filePath": "apps/web/src/routes/__tests__/video-project.test.tsx",
-      "contentHash": "a66e7167d3f9cb982cf0d3c2c254cadb699657c434bfa5997bc91cc59bd2e13f",
+      "contentHash": "dbecaf31c749ce4a36dce683a1327e3f0f6d648b2985cc70ec0f4e3a455e4d52",
       "functions": [
         {
           "name": "step",
@@ -37581,7 +37689,7 @@
         }
       ],
       "exports": [],
-      "totalLines": 251,
+      "totalLines": 350,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/__tests__/video-projects.test.tsx": {
@@ -37674,12 +37782,12 @@
     },
     "apps/web/src/styles/index.css": {
       "filePath": "apps/web/src/styles/index.css",
-      "contentHash": "82d3427137d24c3db5a828ae185e58ff0dbd2523212e090240eff9b7b365e6f5",
+      "contentHash": "0f251f453e4a3364a6e9e9d5117ec4ad535c5f3cf0d240c40d0dbfad382bc5bf",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 212,
+      "totalLines": 228,
       "hasStructuralAnalysis": false
     },
     "apps/web/src/test/TestApp.tsx": {
@@ -38073,12 +38181,12 @@
     },
     "docs/architecture/system-overview.md": {
       "filePath": "docs/architecture/system-overview.md",
-      "contentHash": "2d87468c7d0d73d2bfecabd6b28d4a06f9481f1980b1b834768a0fa32ed4c623",
+      "contentHash": "e1361ad136ed3dfaa073b05a9ccdcefc86dbf3f9f81b1ecdc402c16520ad81b0",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 260,
+      "totalLines": 262,
       "hasStructuralAnalysis": false
     },
     "docs/archive/implementation-plans/2026-08-10-product-facts-viral-script-p0.md": {
@@ -38263,22 +38371,22 @@
     },
     "docs/development/testing.md": {
       "filePath": "docs/development/testing.md",
-      "contentHash": "5ca1cc6373e307dda6f8d3704eecdd7da3445acdd097678a751766945243e553",
+      "contentHash": "ede137d23a9221125dfb5a2a5b0dee99fbe775892ddf7e97c0e309efa568c3a8",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 687,
+      "totalLines": 699,
       "hasStructuralAnalysis": false
     },
     "docs/index.md": {
       "filePath": "docs/index.md",
-      "contentHash": "9a5f28600af54bf879c7e6b5ef56017b91c6c6f5f8c16ccaf26fd4dcc833d827",
+      "contentHash": "49159fd7f3a528e85fc1b6e172464f7fe162950a4ae9ae6789edf707b2e049f5",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 71,
+      "totalLines": 72,
       "hasStructuralAnalysis": false
     },
     "docs/product/billing-reconciliation.md": {
@@ -38393,12 +38501,12 @@
     },
     "docs/product/s1-s6-video-pipeline-design.md": {
       "filePath": "docs/product/s1-s6-video-pipeline-design.md",
-      "contentHash": "f39d3f693655dafe14a2670dcc4e615ceb7aa3316a89b02e2dbaad8089e6b308",
+      "contentHash": "4544ffb2b77a34a78f0438f9a374614275936cbddbb679060d7c3e1bb78e9559",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 249,
+      "totalLines": 261,
       "hasStructuralAnalysis": false
     },
     "docs/product/sv-agent-implementation-tickets.md": {
@@ -44486,6 +44594,875 @@
       ],
       "totalLines": 60,
       "hasStructuralAnalysis": true
+    },
+    "apps/api/app/adapters/media/ffmpeg_contact_sheet.py": {
+      "filePath": "apps/api/app/adapters/media/ffmpeg_contact_sheet.py",
+      "contentHash": "8b7c0a03d358f0f7baf139fdf5dbad63aac21e65919013cc08b1383df3e978df",
+      "functions": [],
+      "classes": [
+        {
+          "name": "FfmpegContactSheet",
+          "methods": [
+            "__init__",
+            "create"
+          ],
+          "properties": [],
+          "exported": true,
+          "lineCount": 31
+        }
+      ],
+      "imports": [
+        {
+          "source": "asyncio",
+          "specifiers": [
+            "asyncio"
+          ]
+        },
+        {
+          "source": "pathlib",
+          "specifiers": [
+            "Path"
+          ]
+        },
+        {
+          "source": "app.ports.media_review",
+          "specifiers": [
+            "MediaContactSheetError"
+          ]
+        }
+      ],
+      "exports": [
+        "FfmpegContactSheet"
+      ],
+      "totalLines": 38,
+      "hasStructuralAnalysis": true
+    },
+    "apps/api/app/api/schemas/video_project_reviews.py": {
+      "filePath": "apps/api/app/api/schemas/video_project_reviews.py",
+      "contentHash": "f85dc2e7e24afa58dcd24fea365e7a6434be7962c8b4eec00aeb8e5a5a69fa98",
+      "functions": [
+        {
+          "name": "_check_output",
+          "params": [
+            "check"
+          ],
+          "returnType": "ReviewCheckOutput",
+          "exported": true,
+          "lineCount": 9
+        },
+        {
+          "name": "_facts_output",
+          "params": [
+            "facts"
+          ],
+          "returnType": "ReviewFactsOutput",
+          "exported": true,
+          "lineCount": 19
+        },
+        {
+          "name": "video_project_review_output",
+          "params": [
+            "review"
+          ],
+          "returnType": "VideoProjectReviewOutput",
+          "exported": true,
+          "lineCount": 14
+        }
+      ],
+      "classes": [
+        {
+          "name": "ReviewCheckOutput",
+          "methods": [],
+          "properties": [
+            "key",
+            "label",
+            "status",
+            "observed",
+            "threshold",
+            "detail"
+          ],
+          "exported": true,
+          "lineCount": 7
+        },
+        {
+          "name": "ReviewFactsOutput",
+          "methods": [],
+          "properties": [
+            "target_duration_seconds",
+            "duration_seconds",
+            "has_audio",
+            "has_subtitles",
+            "subtitle_cue_count",
+            "audio_truncated",
+            "quality_available",
+            "mean_volume_db",
+            "max_volume_db",
+            "silence_seconds",
+            "black_seconds",
+            "failed_steps",
+            "receipt_count",
+            "receipts_redacted",
+            "artifact_present",
+            "artifact_sha256_matches"
+          ],
+          "exported": true,
+          "lineCount": 17
+        },
+        {
+          "name": "VideoProjectReviewOutput",
+          "methods": [],
+          "properties": [
+            "project_id",
+            "scene_key",
+            "verdict",
+            "checks",
+            "facts",
+            "human_review",
+            "artifact_present",
+            "subtitle_present",
+            "created_at"
+          ],
+          "exported": true,
+          "lineCount": 10
+        },
+        {
+          "name": "VideoProjectReviewInput",
+          "methods": [],
+          "properties": [
+            "reviewer",
+            "decision",
+            "notes"
+          ],
+          "exported": true,
+          "lineCount": 4
+        }
+      ],
+      "imports": [
+        {
+          "source": "datetime",
+          "specifiers": [
+            "datetime"
+          ]
+        },
+        {
+          "source": "typing",
+          "specifiers": [
+            "Any",
+            "Literal",
+            "cast"
+          ]
+        },
+        {
+          "source": "uuid",
+          "specifiers": [
+            "UUID"
+          ]
+        },
+        {
+          "source": "pydantic",
+          "specifiers": [
+            "BaseModel",
+            "Field"
+          ]
+        },
+        {
+          "source": "app.application.video_project_reviews",
+          "specifiers": [
+            "VideoProjectReview"
+          ]
+        },
+        {
+          "source": "app.domain.video.review",
+          "specifiers": [
+            "ReviewCheck",
+            "ReviewFacts"
+          ]
+        }
+      ],
+      "exports": [
+        "ReviewCheckOutput",
+        "ReviewFactsOutput",
+        "VideoProjectReviewOutput",
+        "VideoProjectReviewInput",
+        "_check_output",
+        "_facts_output",
+        "video_project_review_output"
+      ],
+      "totalLines": 103,
+      "hasStructuralAnalysis": true
+    },
+    "apps/api/app/application/video_project_reviews.py": {
+      "filePath": "apps/api/app/application/video_project_reviews.py",
+      "contentHash": "3daf77aa1697b716a4887898001d5d5a70caefbcb66237eb8dab1f6250b9cfb4",
+      "functions": [
+        {
+          "name": "_review_payload",
+          "params": [
+            "review"
+          ],
+          "returnType": "dict[str, Any]",
+          "exported": true,
+          "lineCount": 12
+        },
+        {
+          "name": "_assemble_data",
+          "params": [
+            "project"
+          ],
+          "returnType": "dict[str, Any]",
+          "exported": true,
+          "lineCount": 10
+        },
+        {
+          "name": "_resolve",
+          "params": [
+            "storage_path",
+            "output_root"
+          ],
+          "returnType": "Path | None",
+          "exported": true,
+          "lineCount": 7
+        },
+        {
+          "name": "_sha256",
+          "params": [
+            "path"
+          ],
+          "returnType": "str",
+          "exported": true,
+          "lineCount": 6
+        },
+        {
+          "name": "_number",
+          "params": [
+            "value"
+          ],
+          "returnType": "float | None",
+          "exported": true,
+          "lineCount": 11
+        },
+        {
+          "name": "_integer",
+          "params": [
+            "value"
+          ],
+          "returnType": "int | None",
+          "exported": true,
+          "lineCount": 11
+        },
+        {
+          "name": "_boolean",
+          "params": [
+            "value"
+          ],
+          "returnType": "bool | None",
+          "exported": true,
+          "lineCount": 2
+        }
+      ],
+      "classes": [
+        {
+          "name": "VideoProjectReviewNotFound",
+          "methods": [],
+          "properties": [],
+          "exported": true,
+          "lineCount": 2
+        },
+        {
+          "name": "ReviewGateBlocked",
+          "methods": [],
+          "properties": [],
+          "exported": true,
+          "lineCount": 2
+        },
+        {
+          "name": "ReviewBundleUnavailable",
+          "methods": [],
+          "properties": [],
+          "exported": true,
+          "lineCount": 2
+        },
+        {
+          "name": "VideoProjectReview",
+          "methods": [],
+          "properties": [
+            "project_id",
+            "scene_key",
+            "verdict",
+            "checks",
+            "facts",
+            "human_review",
+            "receipts",
+            "artifact_present",
+            "subtitle_present",
+            "created_at"
+          ],
+          "exported": true,
+          "lineCount": 11
+        },
+        {
+          "name": "VideoProjectReviewService",
+          "methods": [
+            "__init__",
+            "get",
+            "record_human_review",
+            "bundle"
+          ],
+          "properties": [],
+          "exported": true,
+          "lineCount": 166
+        }
+      ],
+      "imports": [
+        {
+          "source": "hashlib",
+          "specifiers": [
+            "hashlib"
+          ]
+        },
+        {
+          "source": "json",
+          "specifiers": [
+            "json"
+          ]
+        },
+        {
+          "source": "os",
+          "specifiers": [
+            "os"
+          ]
+        },
+        {
+          "source": "tempfile",
+          "specifiers": [
+            "tempfile"
+          ]
+        },
+        {
+          "source": "zipfile",
+          "specifiers": [
+            "zipfile"
+          ]
+        },
+        {
+          "source": "dataclasses",
+          "specifiers": [
+            "asdict",
+            "dataclass"
+          ]
+        },
+        {
+          "source": "datetime",
+          "specifiers": [
+            "UTC",
+            "datetime"
+          ]
+        },
+        {
+          "source": "pathlib",
+          "specifiers": [
+            "Path"
+          ]
+        },
+        {
+          "source": "typing",
+          "specifiers": [
+            "Any"
+          ]
+        },
+        {
+          "source": "uuid",
+          "specifiers": [
+            "UUID"
+          ]
+        },
+        {
+          "source": "sqlalchemy.ext.asyncio",
+          "specifiers": [
+            "AsyncSession"
+          ]
+        },
+        {
+          "source": "app.adapters.db.video_project_repository",
+          "specifiers": [
+            "VideoProjectRepository"
+          ]
+        },
+        {
+          "source": "app.application.video_project_executor",
+          "specifiers": [
+            "target_video_duration"
+          ]
+        },
+        {
+          "source": "app.domain.video.projects",
+          "specifiers": [
+            "VideoProject"
+          ]
+        },
+        {
+          "source": "app.domain.video.review",
+          "specifiers": [
+            "ReviewCheck",
+            "ReviewFacts",
+            "ReviewThresholds",
+            "evaluate_review"
+          ]
+        },
+        {
+          "source": "app.ports.media_review",
+          "specifiers": [
+            "MediaContactSheet"
+          ]
+        }
+      ],
+      "exports": [
+        "VideoProjectReviewNotFound",
+        "ReviewGateBlocked",
+        "ReviewBundleUnavailable",
+        "VideoProjectReview",
+        "VideoProjectReviewService",
+        "_review_payload",
+        "_assemble_data",
+        "_resolve",
+        "_sha256",
+        "_number",
+        "_integer",
+        "_boolean"
+      ],
+      "totalLines": 293,
+      "hasStructuralAnalysis": true
+    },
+    "apps/api/app/domain/video/review.py": {
+      "filePath": "apps/api/app/domain/video/review.py",
+      "contentHash": "d808a8fcc82a9575c4703ed70bdf68d3dce83a8457eff835b44c96ece1433c4a",
+      "functions": [
+        {
+          "name": "_check",
+          "params": [
+            "key",
+            "label",
+            "passed",
+            "observed",
+            "threshold",
+            "detail",
+            "warn"
+          ],
+          "returnType": "ReviewCheck",
+          "exported": true,
+          "lineCount": 18
+        },
+        {
+          "name": "evaluate_review",
+          "params": [
+            "facts",
+            "thresholds"
+          ],
+          "returnType": "ReviewEvaluation",
+          "exported": true,
+          "lineCount": 160
+        }
+      ],
+      "classes": [
+        {
+          "name": "ReviewThresholds",
+          "methods": [],
+          "properties": [
+            "max_duration_deviation_seconds",
+            "warn_silence_ratio",
+            "max_silence_ratio",
+            "max_peak_db",
+            "max_black_seconds",
+            "min_subtitle_cues"
+          ],
+          "exported": true,
+          "lineCount": 7
+        },
+        {
+          "name": "ReviewFacts",
+          "methods": [],
+          "properties": [
+            "target_duration_seconds",
+            "duration_seconds",
+            "has_audio",
+            "has_subtitles",
+            "subtitle_cue_count",
+            "audio_truncated",
+            "quality_available",
+            "mean_volume_db",
+            "max_volume_db",
+            "silence_seconds",
+            "black_seconds",
+            "failed_steps",
+            "receipt_count",
+            "receipts_redacted",
+            "artifact_present",
+            "artifact_sha256_matches"
+          ],
+          "exported": true,
+          "lineCount": 17
+        },
+        {
+          "name": "ReviewCheck",
+          "methods": [],
+          "properties": [
+            "key",
+            "label",
+            "status",
+            "observed",
+            "threshold",
+            "detail"
+          ],
+          "exported": true,
+          "lineCount": 7
+        },
+        {
+          "name": "ReviewEvaluation",
+          "methods": [],
+          "properties": [
+            "verdict",
+            "checks"
+          ],
+          "exported": true,
+          "lineCount": 3
+        }
+      ],
+      "imports": [
+        {
+          "source": "dataclasses",
+          "specifiers": [
+            "dataclass"
+          ]
+        }
+      ],
+      "exports": [
+        "ReviewThresholds",
+        "ReviewFacts",
+        "ReviewCheck",
+        "ReviewEvaluation",
+        "_check",
+        "evaluate_review"
+      ],
+      "totalLines": 230,
+      "hasStructuralAnalysis": true
+    },
+    "apps/api/app/ports/media_review.py": {
+      "filePath": "apps/api/app/ports/media_review.py",
+      "contentHash": "3751e3c1aa8562da65e099622c53ec9f306d434a356157911fb5de3de9a5f74d",
+      "functions": [],
+      "classes": [
+        {
+          "name": "MediaContactSheetError",
+          "methods": [],
+          "properties": [],
+          "exported": true,
+          "lineCount": 2
+        },
+        {
+          "name": "MediaContactSheet",
+          "methods": [
+            "create"
+          ],
+          "properties": [],
+          "exported": true,
+          "lineCount": 2
+        }
+      ],
+      "imports": [
+        {
+          "source": "pathlib",
+          "specifiers": [
+            "Path"
+          ]
+        },
+        {
+          "source": "typing",
+          "specifiers": [
+            "Protocol"
+          ]
+        }
+      ],
+      "exports": [
+        "MediaContactSheetError",
+        "MediaContactSheet"
+      ],
+      "totalLines": 11,
+      "hasStructuralAnalysis": true
+    },
+    "apps/api/tests/integration/api/test_video_project_reviews.py": {
+      "filePath": "apps/api/tests/integration/api/test_video_project_reviews.py",
+      "contentHash": "ebc55fbaf6d07aee1904779e330201a6f8921f379a45410e07fa69c6476ced51",
+      "functions": [
+        {
+          "name": "_review_project",
+          "params": [
+            "client",
+            "session",
+            "tmp_path",
+            "monkeypatch",
+            "black_seconds",
+            "task_id"
+          ],
+          "returnType": "UUID",
+          "exported": true,
+          "lineCount": 93
+        },
+        {
+          "name": "test_review_projection_and_human_decision",
+          "params": [
+            "client",
+            "db_session",
+            "tmp_path",
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 32
+        },
+        {
+          "name": "test_review_fails_on_black_frames_and_blocks_pass",
+          "params": [
+            "client",
+            "db_session",
+            "tmp_path",
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 31
+        },
+        {
+          "name": "test_review_redacts_provider_task_ids_from_projection_and_bundle",
+          "params": [
+            "client",
+            "db_session",
+            "tmp_path",
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 39
+        },
+        {
+          "name": "test_review_bundle_contains_artifact_captions_and_facts",
+          "params": [
+            "client",
+            "db_session",
+            "tmp_path",
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 30
+        }
+      ],
+      "classes": [],
+      "imports": [
+        {
+          "source": "hashlib",
+          "specifiers": [
+            "hashlib"
+          ]
+        },
+        {
+          "source": "io",
+          "specifiers": [
+            "io"
+          ]
+        },
+        {
+          "source": "zipfile",
+          "specifiers": [
+            "zipfile"
+          ]
+        },
+        {
+          "source": "dataclasses",
+          "specifiers": [
+            "replace"
+          ]
+        },
+        {
+          "source": "datetime",
+          "specifiers": [
+            "UTC",
+            "datetime"
+          ]
+        },
+        {
+          "source": "pathlib",
+          "specifiers": [
+            "Path"
+          ]
+        },
+        {
+          "source": "uuid",
+          "specifiers": [
+            "UUID"
+          ]
+        },
+        {
+          "source": "pytest",
+          "specifiers": [
+            "pytest"
+          ]
+        },
+        {
+          "source": "httpx",
+          "specifiers": [
+            "AsyncClient"
+          ]
+        },
+        {
+          "source": "sqlalchemy.ext.asyncio",
+          "specifiers": [
+            "AsyncSession"
+          ]
+        },
+        {
+          "source": "app.adapters.db.video_project_repository",
+          "specifiers": [
+            "VideoProjectRepository"
+          ]
+        },
+        {
+          "source": "app.adapters.media.ffmpeg_contact_sheet",
+          "specifiers": [
+            "FfmpegContactSheet"
+          ]
+        },
+        {
+          "source": "app.api.routes",
+          "specifiers": [
+            "video_project_routes"
+          ]
+        },
+        {
+          "source": "app.domain.video.projects",
+          "specifiers": [
+            "VideoProjectStatus",
+            "VideoProjectStep",
+            "VideoStepStatus"
+          ]
+        },
+        {
+          "source": "app.domain.video.scenes",
+          "specifiers": [
+            "GateKey",
+            "StepKey"
+          ]
+        }
+      ],
+      "exports": [
+        "_review_project",
+        "test_review_projection_and_human_decision",
+        "test_review_fails_on_black_frames_and_blocks_pass",
+        "test_review_redacts_provider_task_ids_from_projection_and_bundle",
+        "test_review_bundle_contains_artifact_captions_and_facts"
+      ],
+      "totalLines": 257,
+      "hasStructuralAnalysis": true
+    },
+    "apps/api/tests/unit/video/test_review.py": {
+      "filePath": "apps/api/tests/unit/video/test_review.py",
+      "contentHash": "27b8f9dec413c9a5737b4cc725ebcac9b60d72420fdce8d17c8cec10fc29fbf3",
+      "functions": [
+        {
+          "name": "_facts",
+          "params": [],
+          "returnType": "ReviewFacts",
+          "exported": true,
+          "lineCount": 20
+        },
+        {
+          "name": "test_review_passes_when_all_technical_checks_hold",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 5
+        },
+        {
+          "name": "test_review_fails_on_black_frames_and_missing_audio",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 9
+        },
+        {
+          "name": "test_review_fails_when_quality_facts_are_unavailable",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 15
+        },
+        {
+          "name": "test_review_warns_when_no_provider_receipts_are_present",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 9
+        },
+        {
+          "name": "test_review_warns_on_moderate_silence_and_fails_on_extreme_silence",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 20
+        },
+        {
+          "name": "test_review_fails_on_duration_deviation_and_truncated_audio",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 9
+        },
+        {
+          "name": "test_review_fails_when_artifact_hash_does_not_match",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 9
+        }
+      ],
+      "classes": [],
+      "imports": [
+        {
+          "source": "dataclasses",
+          "specifiers": [
+            "replace"
+          ]
+        },
+        {
+          "source": "app.domain.video.review",
+          "specifiers": [
+            "ReviewFacts",
+            "ReviewThresholds",
+            "evaluate_review"
+          ]
+        }
+      ],
+      "exports": [
+        "_facts",
+        "test_review_passes_when_all_technical_checks_hold",
+        "test_review_fails_on_black_frames_and_missing_audio",
+        "test_review_fails_when_quality_facts_are_unavailable",
+        "test_review_warns_when_no_provider_receipts_are_present",
+        "test_review_warns_on_moderate_silence_and_fails_on_extreme_silence",
+        "test_review_fails_on_duration_deviation_and_truncated_audio",
+        "test_review_fails_when_artifact_hash_does_not_match"
+      ],
+      "totalLines": 116,
+      "hasStructuralAnalysis": true
+    },
+    "docs/product/quality-review-gate.md": {
+      "filePath": "docs/product/quality-review-gate.md",
+      "contentHash": "d59833f6b81fcdf8960d9725ad7a22307944d24abe5bfeaaf689d0c5ce17a145",
+      "functions": [],
+      "classes": [],
+      "imports": [],
+      "exports": [],
+      "totalLines": 111,
+      "hasStructuralAnalysis": false
     }
   }
 }
