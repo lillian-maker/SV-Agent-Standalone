@@ -110,6 +110,29 @@ def test_assembles_two_clips_with_voiceover_and_subtitles(tmp_path: Path) -> Non
     assert result.duration_seconds == pytest.approx(2.0, abs=0.3)
 
 
+def test_assembles_clips_with_voiceover_only(tmp_path: Path) -> None:
+    first = _clip(tmp_path / "first.mp4", "black")
+    voiceover = _audio(tmp_path / "voiceover.m4a")
+
+    result = asyncio.run(
+        FfmpegMediaAssembler().compose(
+            MediaAssemblyRequest(
+                clips=(first,),
+                output_path=tmp_path / "final.mp4",
+                voiceover_path=voiceover,
+                width=320,
+                height=240,
+            )
+        )
+    )
+
+    assert result.path.is_file()
+    assert result.has_audio is True
+    assert result.width == 320
+    assert result.height == 240
+    assert result.duration_seconds == pytest.approx(1.0, abs=0.3)
+
+
 def test_assembles_silent_clips_without_audio(tmp_path: Path) -> None:
     first = _clip(tmp_path / "first.mp4", "black")
     second = _clip(tmp_path / "second.mp4", "white")

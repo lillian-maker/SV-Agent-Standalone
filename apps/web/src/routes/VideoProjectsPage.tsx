@@ -32,6 +32,7 @@ export function VideoProjectsPage() {
   const [sceneKey, setSceneKey] = useState("product_direct");
   const [title, setTitle] = useState("");
   const [prompt, setPrompt] = useState("");
+  const [voiceId, setVoiceId] = useState("");
   const projects = useQuery({
     queryKey: ["video-projects"],
     queryFn: api.listVideoProjects,
@@ -41,7 +42,10 @@ export function VideoProjectsPage() {
       api.createVideoProject({
         scene_key: sceneKey,
         title: title.trim(),
-        brief: prompt.trim() ? { prompt: prompt.trim() } : {},
+        brief: {
+          ...(prompt.trim() ? { prompt: prompt.trim() } : {}),
+          ...(voiceId.trim() ? { voice_id: voiceId.trim() } : {}),
+        },
       }),
     onSuccess: (project) => navigate(`/video-projects/${project.id}`),
   });
@@ -52,7 +56,10 @@ export function VideoProjectsPage() {
         <div>
           <p className="eyebrow">SHORT VIDEO FACTORY</p>
           <h1>视频创作场景</h1>
-          <p>选择 S1-S6 场景，建立可审计的步骤链。当前步骤执行使用确定性占位输出，真实 provider 正在分阶段接入。</p>
+          <p>
+            选择 S1-S6 场景，建立可审计的步骤链。文本、视频与合成已接入真实
+            provider；图像步骤待服务开通，TTS 使用腾讯云 MPS。
+          </p>
         </div>
       </div>
 
@@ -98,6 +105,15 @@ export function VideoProjectsPage() {
             onChange={(event) => setPrompt(event.target.value)}
             rows={4}
             placeholder="商品、卖点、使用场景、语气；S3/S4 可写素材要求"
+          />
+        </label>
+        <label>
+          配音音色 ID（S1-S5 可选）
+          <input
+            value={voiceId}
+            onChange={(event) => setVoiceId(event.target.value)}
+            placeholder="例如：5mZxJZhSmJTjL7GoYfYI"
+            spellCheck={false}
           />
         </label>
         <div className="form-actions">

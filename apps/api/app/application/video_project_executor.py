@@ -1,7 +1,10 @@
+import base64
+import binascii
+import hashlib
 import json
 import shutil
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, cast
 
 from app.application.video_generation import (
     VideoGenerationFailed,
@@ -11,6 +14,11 @@ from app.application.video_generation import (
 from app.domain.video.contracts import video_model, video_route
 from app.domain.video.projects import VideoProject, VideoProjectStep
 from app.domain.video.scenes import StepKey
+from app.ports.image_provider import (
+    ImageGenerationRequest,
+    ImageProvider,
+    ImageProviderError,
+)
 from app.ports.media_assembly import MediaAssembler, MediaAssemblyError, MediaAssemblyRequest
 from app.ports.media_intake import (
     MediaIntake,
@@ -23,6 +31,8 @@ from app.ports.text_provider import (
     TextProvider,
     TextProviderError,
 )
+from app.ports.tts_provider import TtsProvider, TtsProviderError, TtsRequest
+from app.ports.video_project_journal import VideoProjectStepJournal
 from app.ports.video_provider import (
     VideoGenerationRequest,
     VideoProvider,
@@ -81,37 +91,53 @@ class VideoProjectStepExecutor:
         *,
         text_provider: TextProvider,
         video_provider: VideoProvider,
+        image_provider: ImageProvider | None = None,
+        image_model: str = "OG:image2_high",
+        tts_provider: TtsProvider | None = None,
+        tts_model: str = "tts-l1-v3",
+        default_voice_id: str = "",
         intake: MediaIntake,
         probe: MediaProbe,
         assembler: MediaAssembler,
+        journal: VideoProjectStepJournal,
         output_root: Path,
         poll_interval_seconds: float = 5.0,
         max_polls: int = 120,
     ) -> None:
         self.text_provider = text_provider
         self.video_provider = video_provider
+        self.image_provider = image_provider
+        self.image_model = image_model
+        self.tts_provider = tts_provider
+        self.tts_model = tts_model
+        self.default_voice_id = default_voice_id
         self.intake = intake
         self.probe = probe
         self.assembler = assembler
+        self.journal = journal
         self.output_root = output_root
         self.poll_interval_seconds = poll_interval_seconds
         self.max_polls = max_polls
 
     async def execute(self, project: VideoProject, step: VideoProjectStep) -> dict[str, Any]:
         if step.key in _IMAGE_STEPS:
-            raise StepBlocked(
-                "IMAGE_PROVIDER_NOT_ENABLED",
-                "The selected image services are not enabled in this TokenHub region.",
-            )
+            if self.image_provider is None:
+                raise StepBlocked(
+                    "IMAGE_PROVIDER_NOT_ENABLED",
+                    "Configure a Tencent Cloud VOD AIGC credential in Settings.",
+                )
+            return await self._image(project, step)
         if step.key is StepKey.TTS_AUDIO:
-            raise StepBlocked(
-                "TTS_ENDPOINT_UNAVAILABLE",
-                "The domestic TokenHub has no working TTS route.",
-            )
+            if self.tts_provider is None:
+                raise StepBlocked(
+                    "TTS_PROVIDER_NOT_CONFIGURED",
+                    "Configure a Tencent Cloud MPS TTS credential in Settings.",
+                )
+            return await self._tts(project)
         if step.key is StepKey.ASSEMBLE_FINAL:
             return await self._assemble(project)
         if step.key is StepKey.SEEDANCE_CLIPS:
-            return await self._video(project)
+            return await self._video(project, step)
         return await self._text(project, step)
 
     async def _text(self, project: VideoProject, step: VideoProjectStep) -> dict[str, Any]:
@@ -144,7 +170,7 @@ class VideoProjectStepExecutor:
             )
         return {"step": step.key.value, "model": result.model, "data": parsed}
 
-    async def _video(self, project: VideoProject) -> dict[str, Any]:
+    async def _video(self, project: VideoProject, step: VideoProjectStep) -> dict[str, Any]:
         route = video_route(project.scene)
         spec = video_model(route.primary)
         if spec.motion_control:
@@ -160,6 +186,7 @@ class VideoProjectStepExecutor:
             duration_seconds=duration,
             resolution=resolution,
             aspect_ratio=aspect_ratio,
+            first_frame_url=_first_image_data_uri(project, self.output_root),
             idempotency_key=f"project-{project.id}-{StepKey.SEEDANCE_CLIPS.value}",
         )
         clips_dir = self.output_root / str(project.id) / "clips"
@@ -170,8 +197,24 @@ class VideoProjectStepExecutor:
             poll_interval_seconds=self.poll_interval_seconds,
             max_polls=self.max_polls,
         )
+        existing = await self.journal.submitted_task(project.id, step.key.value)
+        if existing is None:
+            if await self.journal.submit_attempted(project.id, step.key.value):
+                raise StepBlocked(
+                    "VIDEO_SUBMIT_UNRECONCILED",
+                    "A previous submit may have reached the provider. "
+                    "Reconcile the provider task before retrying.",
+                )
+            await self.journal.record_submit_attempted(project.id, step.key.value)
+            try:
+                submission = await service.submit(request)
+            except VideoProviderError as exc:
+                raise StepExecutionFailed(exc.code, str(exc)) from exc
+            await self.journal.record_submitted(project.id, step.key.value, submission)
+        else:
+            submission = existing
         try:
-            result = await service.generate(request, clips_dir)
+            result = await service.complete(submission, clips_dir)
         except VideoProviderError as exc:
             raise StepExecutionFailed(exc.code, str(exc)) from exc
         except MediaIntakeError as exc:
@@ -199,6 +242,166 @@ class VideoProjectStepExecutor:
             },
         }
 
+    async def _image(
+        self,
+        project: VideoProject,
+        step: VideoProjectStep,
+    ) -> dict[str, Any]:
+        assert self.image_provider is not None
+        prompt = _image_prompt(project, step)
+        if not prompt:
+            raise StepBlocked(
+                "IMAGE_PROMPT_MISSING",
+                "No storyboard, prompt or product description is available for images.",
+            )
+        try:
+            count = int(project.brief.get("image_count") or 1)
+        except (TypeError, ValueError) as exc:
+            raise StepExecutionFailed(
+                "IMAGE_INPUT_INVALID",
+                "image_count must be an integer.",
+            ) from exc
+        if not 1 <= count <= 4:
+            raise StepExecutionFailed(
+                "IMAGE_INPUT_INVALID",
+                "image_count must be between 1 and 4.",
+            )
+        model = str(project.brief.get("image_model") or self.image_model).strip()
+        size = _image_size(project)
+        try:
+            result = await self.image_provider.generate(
+                ImageGenerationRequest(
+                    model=model,
+                    prompt=prompt,
+                    size=size,
+                    n=count,
+                    response_format="url",
+                    seed=_optional_int(project.brief.get("image_seed")),
+                    reference_images=_reference_images(project),
+                    idempotency_key=(f"project-{project.id}-{step.key.value}"[:50]),
+                )
+            )
+        except ImageProviderError as exc:
+            raise StepExecutionFailed(exc.code, str(exc)) from exc
+
+        images_dir = self.output_root / str(project.id) / "images"
+        images_dir.mkdir(parents=True, exist_ok=True)
+        images: list[dict[str, Any]] = []
+        for index, item in enumerate(result.images):
+            if item.b64_json:
+                try:
+                    data = base64.b64decode(item.b64_json, validate=True)
+                except (binascii.Error, ValueError, TypeError) as exc:
+                    raise StepExecutionFailed(
+                        "IMAGE_OUTPUT_INVALID",
+                        "The image provider returned invalid base64 data.",
+                    ) from exc
+                mime_type = _sniff_image_mime(data)
+                stable_path = images_dir / (f"{step.key.value}-{index}{_image_suffix(mime_type)}")
+                stable_path.write_bytes(data)
+                sha256 = hashlib.sha256(data).hexdigest()
+                size_bytes = len(data)
+            elif item.url:
+                try:
+                    downloaded = await self.intake.download(item.url, images_dir)
+                except MediaIntakeError as exc:
+                    raise StepExecutionFailed(exc.code, str(exc)) from exc
+                mime_type = downloaded.mime_type
+                if not mime_type.startswith("image/"):
+                    mime_type = _sniff_image_mime(downloaded.path.read_bytes()[:16])
+                stable_path = images_dir / (f"{step.key.value}-{index}{_image_suffix(mime_type)}")
+                downloaded.path.replace(stable_path)
+                sha256 = downloaded.sha256
+                size_bytes = downloaded.size_bytes
+            else:
+                continue
+            images.append(
+                {
+                    "storage_path": str(stable_path.relative_to(self.output_root)),
+                    "sha256": sha256,
+                    "size_bytes": size_bytes,
+                    "mime_type": mime_type,
+                }
+            )
+        if not images:
+            raise StepExecutionFailed(
+                "IMAGE_OUTPUT_INVALID",
+                "The image provider returned no usable image.",
+            )
+        return {
+            "step": step.key.value,
+            "provider": getattr(self.image_provider, "provider_label", "image"),
+            "model": result.model,
+            "data": {
+                "prompt": prompt,
+                "size": size,
+                "images": images,
+                "provider_task_id": result.provider_task_id,
+            },
+        }
+
+    async def _tts(self, project: VideoProject) -> dict[str, Any]:
+        assert self.tts_provider is not None
+        text = _voiceover_text(project)
+        if not text:
+            raise StepBlocked(
+                "TTS_TEXT_MISSING",
+                "No voiceover, narration, script or text is available for TTS.",
+            )
+        voice_id = _voice_id(project) or self.default_voice_id.strip()
+        if not voice_id:
+            raise StepBlocked(
+                "TTS_VOICE_REQUIRED",
+                "Set brief.voice_id or REM_TENCENT_MPS_VOICE_ID.",
+            )
+        response_format_value = str(project.brief.get("tts_format") or "mp3").lower()
+        if response_format_value not in {"mp3", "wav", "opus"}:
+            raise StepExecutionFailed(
+                "TTS_INPUT_INVALID",
+                "tts_format must be mp3, wav or opus.",
+            )
+        response_format = cast(
+            Literal["mp3", "wav", "opus"],
+            response_format_value,
+        )
+        try:
+            speed = float(project.brief.get("tts_speed") or 1.0)
+        except (TypeError, ValueError) as exc:
+            raise StepExecutionFailed(
+                "TTS_INPUT_INVALID",
+                "tts_speed must be a number.",
+            ) from exc
+        try:
+            result = await self.tts_provider.synthesize(
+                TtsRequest(
+                    model=self.tts_model,
+                    text=text,
+                    voice=voice_id,
+                    response_format=response_format,
+                    speed=speed,
+                )
+            )
+        except TtsProviderError as exc:
+            raise StepExecutionFailed(exc.code, str(exc)) from exc
+        audio_dir = self.output_root / str(project.id) / "audio"
+        audio_dir.mkdir(parents=True, exist_ok=True)
+        stable_path = audio_dir / f"tts_audio.{response_format}"
+        stable_path.write_bytes(result.audio)
+        return {
+            "step": StepKey.TTS_AUDIO.value,
+            "provider": getattr(self.tts_provider, "provider_label", "tts"),
+            "model": result.model,
+            "data": {
+                "text": text,
+                "voice_id": voice_id,
+                "storage_path": str(stable_path.relative_to(self.output_root)),
+                "sha256": hashlib.sha256(result.audio).hexdigest(),
+                "size_bytes": len(result.audio),
+                "mime_type": result.mime_type,
+                "duration_seconds": result.duration_seconds,
+            },
+        }
+
     async def _assemble(self, project: VideoProject) -> dict[str, Any]:
         clips = _clip_paths(project, self.output_root)
         if not clips:
@@ -218,6 +421,7 @@ class VideoProjectStepExecutor:
                     width=width,
                     height=height,
                     fps=fps,
+                    voiceover_path=_voiceover_path(project, self.output_root),
                 )
             )
         except MediaAssemblyError as exc:
@@ -233,6 +437,199 @@ class VideoProjectStepExecutor:
                 "has_audio": result.has_audio,
             },
         }
+
+
+_VOICE_KEYS = ("voiceover", "narration", "script", "text")
+
+
+def _voiceover_text(project: VideoProject) -> str:
+    for key in _VOICE_KEYS:
+        value = project.brief.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    for item in reversed(project.steps[: project.current_step_index]):
+        output = item.output
+        if not isinstance(output, dict):
+            continue
+        data = output.get("data")
+        if isinstance(data, dict):
+            candidate = _text_from_mapping(data)
+            if candidate:
+                return candidate
+        candidate = _text_from_mapping(output)
+        if candidate:
+            return candidate
+    return ""
+
+
+def _text_from_mapping(mapping: dict[str, Any]) -> str:
+    for key in _VOICE_KEYS:
+        value = mapping.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    items = mapping.get("items")
+    if isinstance(items, list):
+        joined = " ".join(item.strip() for item in items if isinstance(item, str) and item.strip())
+        if joined:
+            return joined
+    summary = mapping.get("summary")
+    if isinstance(summary, str) and summary.strip():
+        return summary.strip()
+    return ""
+
+
+def _voice_id(project: VideoProject) -> str:
+    for key in ("voice_id", "voice", "tts_voice_id"):
+        value = project.brief.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
+
+
+def _voiceover_path(project: VideoProject, output_root: Path) -> Path | None:
+    root = output_root.resolve()
+    for item in reversed(project.steps):
+        output = item.output
+        if not isinstance(output, dict):
+            continue
+        data = output.get("data")
+        if not isinstance(data, dict):
+            continue
+        storage_path = data.get("storage_path")
+        if not isinstance(storage_path, str) or "audio/" not in storage_path:
+            continue
+        candidate = (root / storage_path).resolve()
+        if candidate.is_file() and candidate.is_relative_to(root):
+            return candidate
+    return None
+
+
+_IMAGE_PROMPT_KEYS = ("image_prompt", "prompt", "visual_prompt", "description")
+
+
+def _image_prompt(project: VideoProject, step: VideoProjectStep) -> str:
+    for item in reversed(project.steps[: project.current_step_index]):
+        output = item.output
+        if not isinstance(output, dict):
+            continue
+        data = output.get("data")
+        if isinstance(data, dict):
+            candidate = _image_text_from_mapping(data)
+            if candidate:
+                return candidate
+        candidate = _image_text_from_mapping(output)
+        if candidate:
+            return candidate
+    for key in ("image_prompt", "prompt", "product_name", "title"):
+        value = project.brief.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
+
+
+def _image_text_from_mapping(mapping: dict[str, Any]) -> str:
+    for key in _IMAGE_PROMPT_KEYS:
+        value = mapping.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    items = mapping.get("items")
+    if isinstance(items, list):
+        joined = " ".join(item.strip() for item in items if isinstance(item, str) and item.strip())
+        if joined:
+            return joined
+    summary = mapping.get("summary")
+    if isinstance(summary, str) and summary.strip():
+        return summary.strip()
+    return ""
+
+
+def _image_size(project: VideoProject) -> str:
+    explicit = project.brief.get("image_size")
+    if isinstance(explicit, str) and explicit.strip():
+        return explicit.strip()
+    aspect_ratio = str(project.brief.get("aspect_ratio") or "1:1")
+    return {
+        "9:16": "1024x1792",
+        "16:9": "1792x1024",
+        "1:1": "1024x1024",
+        "3:4": "1024x1365",
+        "4:3": "1365x1024",
+        "2:3": "1024x1536",
+        "3:2": "1536x1024",
+    }.get(aspect_ratio, "1024x1024")
+
+
+def _reference_images(project: VideoProject) -> tuple[str, ...]:
+    values = project.brief.get("reference_images")
+    if isinstance(values, (list, tuple)):
+        return tuple(value.strip() for value in values if isinstance(value, str) and value.strip())
+    for key in ("reference_image_url", "product_image_url", "source_image_url"):
+        value = project.brief.get(key)
+        if isinstance(value, str) and value.strip():
+            return (value.strip(),)
+    return ()
+
+
+def _optional_int(value: object) -> int | None:
+    if value is None:
+        return None
+    try:
+        return int(str(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def _image_suffix(mime_type: str) -> str:
+    return {
+        "image/png": ".png",
+        "image/jpeg": ".jpg",
+        "image/webp": ".webp",
+    }.get(mime_type, ".png")
+
+
+def _sniff_image_mime(data: bytes) -> str:
+    if data.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if data.startswith(b"\xff\xd8"):
+        return "image/jpeg"
+    if data[:4] == b"RIFF" and data[8:12] == b"WEBP":
+        return "image/webp"
+    return "image/png"
+
+
+def _first_image_data_uri(
+    project: VideoProject,
+    output_root: Path,
+) -> str | None:
+    root = output_root.resolve()
+    for item in reversed(project.steps[: project.current_step_index]):
+        output = item.output
+        if not isinstance(output, dict):
+            continue
+        data = output.get("data")
+        if not isinstance(data, dict):
+            continue
+        images = data.get("images")
+        if not isinstance(images, list):
+            continue
+        for image in images:
+            if not isinstance(image, dict):
+                continue
+            storage_path = image.get("storage_path")
+            if not isinstance(storage_path, str):
+                continue
+            candidate = (root / storage_path).resolve()
+            if not candidate.is_file() or not candidate.is_relative_to(root):
+                continue
+            payload = candidate.read_bytes()
+            if len(payload) > 10 * 1024 * 1024:
+                continue
+            mime_type = image.get("mime_type")
+            if not isinstance(mime_type, str) or not mime_type.startswith("image/"):
+                mime_type = _sniff_image_mime(payload)
+            encoded = base64.b64encode(payload).decode("ascii")
+            return f"data:{mime_type};base64,{encoded}"
+    return None
 
 
 def _schema_for(step_key: StepKey) -> dict[str, Any]:

@@ -1,6 +1,9 @@
+import json
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
+
+from app.domain.providers.errors import ProviderCredentialInvalid
 
 
 class ProviderKind(StrEnum):
@@ -20,6 +23,8 @@ class ProviderKey(StrEnum):
     POYO = "poyo"
     SEEDANCE = "seedance"
     SILICONFLOW = "siliconflow"
+    TENCENT_MPS = "tencent_mps"
+    TENCENT_VOD_AIGC = "tencent_vod_aigc"
     ELEVENLABS = "elevenlabs"
 
 
@@ -168,6 +173,46 @@ PROVIDER_CATALOG: tuple[ProviderDefinition, ...] = (
         required_for_production=True,
     ),
     ProviderDefinition(
+        key=ProviderKey.TENCENT_MPS,
+        label="Tencent Cloud MPS TTS",
+        role="Tencent Cloud MPS TTS-L1 voice synthesis",
+        kinds=(ProviderKind.VOICE,),
+        env_name="TENCENT_MPS_SECRET",
+        default_base_url="https://mps.tencentcloudapi.com",
+        default_model="tts-l1-v3",
+        candidate_models=(
+            "tts-l1-v3",
+            "tts-l1-v4",
+            "tts-l1-v4_turbo",
+            "tts-l1-flash_v2_5",
+            "tts-l1-turbo_v2_5",
+            "tts-l1-multilingual_v2",
+        ),
+        required_for_production=True,
+    ),
+    ProviderDefinition(
+        key=ProviderKey.TENCENT_VOD_AIGC,
+        label="Tencent Cloud VOD AIGC",
+        role="Tencent Cloud VOD async image generation",
+        kinds=(ProviderKind.IMAGE,),
+        env_name="TENCENT_VOD_AIGC_SECRET",
+        default_base_url="https://vod.tencentcloudapi.com",
+        default_model="OG:image2_high",
+        candidate_models=(
+            "OG:image2_high",
+            "OG:image2_medium",
+            "OG:image2_low",
+            "GG:3.1",
+            "GG:3.0",
+            "GG:2.5",
+            "Kling:3.0",
+            "Kling:2.1",
+            "Vidu:q2",
+            "Hunyuan:3.0",
+        ),
+        required_for_production=True,
+    ),
+    ProviderDefinition(
         key=ProviderKey.ELEVENLABS,
         label="ElevenLabs",
         role="Legacy voice fallback",
@@ -214,3 +259,126 @@ class ResolvedCredential:
 def mask_secret(secret: str) -> str:
     suffix = secret[-4:] if len(secret) >= 4 else secret
     return f"****{suffix}"
+
+
+def parse_tencent_mps_secret(secret: str) -> tuple[str, str]:
+    """Parse the Tencent Cloud SecretId/SecretKey pair stored as one secret.
+
+    The settings UI has one encrypted secret field, so Tencent Cloud's two
+    credentials are stored together. Accepted forms are a JSON object, a
+    ``SecretId:SecretKey`` line, or two lines.
+    """
+
+    candidate = secret.strip()
+    if not candidate:
+        raise ProviderCredentialInvalid("The Tencent MPS secret is empty.")
+
+    secret_id: object = None
+    secret_key: object = None
+    if candidate.startswith("{"):
+        try:
+            payload = json.loads(candidate)
+        except (json.JSONDecodeError, ValueError) as exc:
+            raise ProviderCredentialInvalid("The Tencent MPS secret is not valid JSON.") from exc
+        if not isinstance(payload, dict):
+            raise ProviderCredentialInvalid("The Tencent MPS secret must be a JSON object.")
+        secret_id = payload.get("secret_id") or payload.get("SecretId")
+        secret_key = payload.get("secret_key") or payload.get("SecretKey")
+    elif "\n" in candidate:
+        parts = [line.strip() for line in candidate.splitlines() if line.strip()]
+        if len(parts) == 2:
+            secret_id, secret_key = parts
+    elif ":" in candidate:
+        secret_id, secret_key = candidate.split(":", 1)
+
+    if not isinstance(secret_id, str) or not secret_id.strip():
+        raise ProviderCredentialInvalid("The Tencent MPS SecretId is missing.")
+    if not isinstance(secret_key, str) or not secret_key.strip():
+        raise ProviderCredentialInvalid("The Tencent MPS SecretKey is missing.")
+    return secret_id.strip(), secret_key.strip()
+
+
+def parse_tencent_vod_aigc_secret(secret: str) -> tuple[int, str, str]:
+    """Parse the VOD AIGC SubAppId/SecretId/SecretKey stored as one secret."""
+
+    candidate = secret.strip()
+    if not candidate:
+        raise ProviderCredentialInvalid("The Tencent VOD AIGC secret is empty.")
+
+    sub_app_id: object = None
+    secret_id: object = None
+    secret_key: object = None
+    if candidate.startswith("{"):
+        try:
+            payload = json.loads(candidate)
+        except (json.JSONDecodeError, ValueError) as exc:
+            raise ProviderCredentialInvalid(
+                "The Tencent VOD AIGC secret is not valid JSON."
+            ) from exc
+        if not isinstance(payload, dict):
+            raise ProviderCredentialInvalid("The Tencent VOD AIGC secret must be a JSON object.")
+        sub_app_id = payload.get("sub_app_id") or payload.get("SubAppId") or payload.get("subappid")
+        secret_id = payload.get("secret_id") or payload.get("SecretId")
+        secret_key = payload.get("secret_key") or payload.get("SecretKey")
+    else:
+        lines = [line.strip() for line in candidate.splitlines() if line.strip()]
+        if len(lines) >= 3:
+            values: dict[str, str] = {}
+            for line in lines:
+                key, separator, value = line.partition(":")
+                if not separator:
+                    key, separator, value = line.partition("=")
+                if separator:
+                    values[key.strip().lower().replace("_", "")] = value.strip()
+            sub_app_id = values.get("subappid") or values.get("appid")
+            secret_id = values.get("secretid")
+            secret_key = values.get("secretkey")
+            if not (sub_app_id and secret_id and secret_key):
+                sub_app_id, secret_id, secret_key = lines[0], lines[1], lines[2]
+        elif ":" in candidate:
+            parts = candidate.split(":", 2)
+            if len(parts) == 3:
+                sub_app_id, secret_id, secret_key = parts
+        elif "=" in candidate:
+            values = {}
+            for part in candidate.split("&"):
+                key, separator, value = part.partition("=")
+                if separator:
+                    values[key.strip().lower().replace("_", "")] = value.strip()
+            sub_app_id = values.get("subappid") or values.get("appid")
+            secret_id = values.get("secretid")
+            secret_key = values.get("secretkey")
+
+    try:
+        normalized_sub_app_id = int(str(sub_app_id).strip())
+    except (TypeError, ValueError) as exc:
+        raise ProviderCredentialInvalid(
+            "The Tencent VOD AIGC SubAppId is missing or invalid."
+        ) from exc
+    if normalized_sub_app_id <= 0:
+        raise ProviderCredentialInvalid("The Tencent VOD AIGC SubAppId must be a positive integer.")
+    if not isinstance(secret_id, str) or not secret_id.strip():
+        raise ProviderCredentialInvalid("The Tencent VOD AIGC SecretId is missing.")
+    if not isinstance(secret_key, str) or not secret_key.strip():
+        raise ProviderCredentialInvalid("The Tencent VOD AIGC SecretKey is missing.")
+    return (
+        normalized_sub_app_id,
+        secret_id.strip(),
+        secret_key.strip(),
+    )
+
+
+def mask_provider_secret(provider_key: ProviderKey, secret: str) -> str:
+    if provider_key is ProviderKey.TENCENT_MPS:
+        try:
+            secret_id, _secret_key = parse_tencent_mps_secret(secret)
+        except ProviderCredentialInvalid:
+            return mask_secret(secret)
+        return mask_secret(secret_id)
+    if provider_key is ProviderKey.TENCENT_VOD_AIGC:
+        try:
+            _sub_app_id, secret_id, _secret_key = parse_tencent_vod_aigc_secret(secret)
+        except ProviderCredentialInvalid:
+            return mask_secret(secret)
+        return mask_secret(secret_id)
+    return mask_secret(secret)

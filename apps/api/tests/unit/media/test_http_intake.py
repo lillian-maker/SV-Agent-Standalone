@@ -34,6 +34,27 @@ async def test_rejects_http_errors(tmp_path: Path) -> None:
         await intake.download("https://cdn.test/missing.mp4", tmp_path)
 
 
+async def test_downloads_images_for_image_steps(tmp_path: Path) -> None:
+    payload = b"\x89PNG\r\n\x1a\nfake"
+    intake = HttpMediaIntake(
+        httpx.AsyncClient(
+            transport=httpx.MockTransport(
+                lambda _request: httpx.Response(
+                    200,
+                    headers={"content-type": "image/png"},
+                    content=payload,
+                )
+            )
+        )
+    )
+
+    media = await intake.download("https://cdn.test/image.png", tmp_path)
+
+    assert media.path.read_bytes() == payload
+    assert media.mime_type == "image/png"
+    assert media.path.suffix == ".png"
+
+
 async def test_rejects_non_video_content(tmp_path: Path) -> None:
     intake = HttpMediaIntake(
         httpx.AsyncClient(

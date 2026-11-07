@@ -1,7 +1,8 @@
 # Provider 配置与开放访问
 
-> 更新日期：2026-11-06  
-> 状态：provider 密钥界面配置已实现；无登录访问是当前部署事实；视频生成仍未实现
+> 更新日期：2026-11-07
+>
+> 状态：provider 密钥界面配置、视频生成与 S1-S6 编排已实现；腾讯云 VOD AIGC 图像与 MPS TTS 均已通过真实 smoke，首帧视频链路已跑通
 
 ## 1. 解决什么问题
 
@@ -21,9 +22,15 @@
 | `poyo` | 图片、视频、音乐 | `https://api.poyo.ai/v1` | `seedance-2` | `REM_POYO_API_KEY` |
 | `seedance` | 视频 | `https://ark.cn-beijing.volces.com/api/v3` | `seedance-2.0` | `REM_SEEDANCE_API_KEY` |
 | `siliconflow` | 配音 | `https://api.siliconflow.cn/v1` | `FunAudioLLM/CosyVoice2-0.5B` | `REM_SILICONFLOW_API_KEY` |
+| `tencent_mps` | 配音 | `https://mps.tencentcloudapi.com` | `tts-l1-v3` | `REM_TENCENT_MPS_SECRET` |
+| `tencent_vod_aigc` | 图像 | `https://vod.tencentcloudapi.com` | `OG:image2_high` | `REM_TENCENT_VOD_AIGC_SECRET` |
 | `elevenlabs` | 配音 | `https://api.elevenlabs.io/v1` | `eleven_multilingual_v2` | `REM_ELEVENLABS_API_KEY` |
 
 这张表来自 `video.lute-tlz-dddd.top`（Short Video Factory）的 `MODEL_ROUTE_GROUPS`，是 S1-S6 场景要复用的模型矩阵。
+
+`tencent_mps` 使用腾讯云 API 3.0 的 TC3-HMAC-SHA256 签名，不是 Bearer key。界面只有一个加密密钥字段，因此把 `SecretId` 和 `SecretKey` 以 `SecretId:SecretKey` 形式保存；也接受两行或 JSON。`REM_TENCENT_MPS_SECRET` 使用同样格式。默认音色为 `REM_TENCENT_MPS_VOICE_ID=5mZxJZhSmJTjL7GoYfYI`，也可用项目 brief 的 `voice_id` 覆盖。TTS-L1 实测 `tts-l1-v3` + 该音色可生成 2.688 秒 MP3；`DescribeVoices` 返回的 `s1_` 系统音色可能绑定其他底层引擎，不能保证与 TTS-L1 模型兼容。
+
+`tencent_vod_aigc` 同样使用 TC3 签名，但还需要点播应用 ID。密钥字段保存 `SubAppId:SecretId:SecretKey`，也接受三行或 JSON。模型写成 `ModelName:ModelVersion`，例如 `OG:image2_high`、`GG:3.1`、`Vidu:q2`。它在后台创建异步 `AigcImageTask`，轮询 `DescribeTaskDetail`，再把临时图片 URL 下载到受控目录。`OG:image2_high` 已真实生成 1024×1024 与 1440×2560 PNG，并作为 PixVerse 首帧生成 360×640、1.04 秒片段。
 
 ## 3. 存储与解析
 
@@ -43,10 +50,10 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
-| `GET` | `/api/v1/settings/providers` | 返回 9 个 provider、掩码、来源、`encryption_configured`、`write_protected` |
+| `GET` | `/api/v1/settings/providers` | 返回 11 个 provider、掩码、来源、`encryption_configured`、`write_protected` |
 | `PUT` | `/api/v1/settings/providers/{provider_key}` | 保存 base URL、模型、密钥、启用状态；省略 `api_key` 时保留旧密文 |
 | `DELETE` | `/api/v1/settings/providers/{provider_key}` | 删除数据库记录，环境变量回退仍然生效 |
-| `POST` | `/api/v1/settings/providers/{provider_key}/test` | 仅文本 provider 支持；调用 `/models` 验证凭据 |
+| `POST` | `/api/v1/settings/providers/{provider_key}/test` | 文本 provider 调用 `/models`；`tencent_mps` 调用 `DescribeVoices` 验证 SecretId/SecretKey；`tencent_vod_aigc` 不提供连接测试，由生图任务验证 |
 
 写入可选要求 `X-Settings-Token`，对应 `REM_SETTINGS_WRITE_TOKEN`。读取永远不需要令牌。
 
@@ -63,6 +70,6 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 
 ## 7. 与 S1-S6 的关系
 
-S1-S6 是 Short Video Factory 的六个创作场景：S1 商品直拍、S2 品牌宣传片、S3 网红二创、S4 实拍素材生成、S5 品牌VLOG、Fast 快速模式。当前仓库只有脚本生成、Storyboard preflight 和静帧 animatic，没有视频生成、TTS 或合成实现。
+S1-S6 是 Short Video Factory 的六个创作场景：S1 商品直拍、S2 品牌宣传片、S3 网红二创、S4 实拍素材生成、S5 品牌VLOG、Fast 快速模式。文本步骤、TokenHub 视频步骤、腾讯云 VOD AIGC 图像步骤、腾讯云 MPS TTS 步骤与 ffmpeg 合成已经接入 `VideoProjectStepExecutor`。`keyframe_images` 生成的图片会作为下游视频步骤的首帧。
 
-provider 配置是这条链路的前置基础设施，不等于视频生成能力。视频生成需要新的 `VideoGenerationProvider`、`ProviderRun` 账本、受控媒体存储、预算与权利门，以及真实付费 smoke；在这些实现和验证完成前，不得把 S1-S6 写成已支持。
+provider 配置是这条链路的前置基础设施，不等于内容、权利或发布验收。视频生成仍需 `ProviderRun` 费用回执与 credits 对账；TTS 仍需在设置页保存腾讯云 SecretId/SecretKey，并在项目 brief 中提供 `voice_id`；VOD AIGC 需要 `SubAppId:SecretId:SecretKey`。真实付费 smoke、人工盲评与 Media Integrity 通过前，不得把场景写成“可用”。

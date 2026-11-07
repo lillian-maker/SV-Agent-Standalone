@@ -1,5 +1,7 @@
+import base64
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -10,6 +12,7 @@ from app.application.video_project_executor import (
     StepExecutionFailed,
     VideoProjectStepExecutor,
 )
+from app.domain.video.contracts import VideoTaskState
 from app.domain.video.projects import (
     VideoProject,
     VideoProjectStatus,
@@ -17,9 +20,16 @@ from app.domain.video.projects import (
     VideoStepStatus,
 )
 from app.domain.video.scenes import GateKey, SceneKey, StepKey
+from app.ports.image_provider import (
+    ImageGenerationItem,
+    ImageGenerationRequest,
+    ImageGenerationResult,
+)
 from app.ports.media_assembly import MediaAssemblyRequest, MediaAssemblyResult
 from app.ports.media_intake import DownloadedMedia, MediaProbeResult
 from app.ports.text_provider import TextGenerationRequest, TextGenerationResult
+from app.ports.tts_provider import TtsRequest, TtsResult
+from app.ports.video_provider import VideoSubmission
 
 
 class FakeTextProvider:
@@ -33,15 +43,26 @@ class FakeTextProvider:
 
 
 class FakeIntake:
+    def __init__(
+        self,
+        *,
+        mime_type: str = "video/mp4",
+        suffix: str = ".mp4",
+        payload: bytes = b"clip",
+    ) -> None:
+        self.mime_type = mime_type
+        self.suffix = suffix
+        self.payload = payload
+
     async def download(self, _url: str, destination_dir: Path) -> DownloadedMedia:
         destination_dir.mkdir(parents=True, exist_ok=True)
-        path = destination_dir / "raw.mp4"
-        path.write_bytes(b"clip")
+        path = destination_dir / f"raw{self.suffix}"
+        path.write_bytes(self.payload)
         return DownloadedMedia(
             path=path,
             sha256="a" * 64,
-            size_bytes=4,
-            mime_type="video/mp4",
+            size_bytes=len(self.payload),
+            mime_type=self.mime_type,
         )
 
 
@@ -57,7 +78,11 @@ class FakeProbe:
 
 
 class FakeAssembler:
+    def __init__(self) -> None:
+        self.requests: list[MediaAssemblyRequest] = []
+
     async def compose(self, request: MediaAssemblyRequest) -> MediaAssemblyResult:
+        self.requests.append(request)
         request.output_path.parent.mkdir(parents=True, exist_ok=True)
         request.output_path.write_bytes(b"final")
         return MediaAssemblyResult(
@@ -72,15 +97,119 @@ class FakeAssembler:
         )
 
 
+class FakeTtsProvider:
+    def __init__(self, audio: bytes = b"tts-audio") -> None:
+        self.audio = audio
+        self.requests: list[TtsRequest] = []
+
+    async def synthesize(self, request: TtsRequest) -> TtsResult:
+        self.requests.append(request)
+        return TtsResult(
+            model=request.model,
+            audio=self.audio,
+            mime_type="audio/mpeg",
+            duration_seconds=1.5,
+        )
+
+
+class FakeJournal:
+    def __init__(self) -> None:
+        self.attempted: set[tuple[object, str]] = set()
+        self.submitted: dict[tuple[object, str], VideoSubmission] = {}
+
+    async def submit_attempted(self, project_id: object, step_key: str) -> bool:
+        return (project_id, step_key) in self.attempted
+
+    async def record_submit_attempted(self, project_id: object, step_key: str) -> None:
+        self.attempted.add((project_id, step_key))
+
+    async def submitted_task(self, project_id: object, step_key: str) -> VideoSubmission | None:
+        return self.submitted.get((project_id, step_key))
+
+    async def record_submitted(
+        self,
+        project_id: object,
+        step_key: str,
+        submission: VideoSubmission,
+    ) -> None:
+        self.submitted[(project_id, step_key)] = submission
+
+
+class FakeImageProvider:
+    provider_label = "fake-image"
+
+    def __init__(
+        self,
+        *,
+        b64_json: str | None = None,
+        url: str | None = None,
+    ) -> None:
+        self.requests: list[ImageGenerationRequest] = []
+        self.b64_json = (
+            b64_json
+            if b64_json is not None
+            else base64.b64encode(b"\x89PNG\r\n\x1a\nfake").decode("ascii")
+        )
+        self.url = url
+
+    async def generate(self, request: ImageGenerationRequest) -> ImageGenerationResult:
+        self.requests.append(request)
+        return ImageGenerationResult(
+            model=request.model,
+            images=[
+                ImageGenerationItem(
+                    b64_json=self.b64_json if self.url is None else None,
+                    url=self.url,
+                )
+            ],
+            provider_task_id="image-task-1",
+        )
+
+
+class CountingVideoProvider(FakeVideoProvider):
+    def __init__(self) -> None:
+        super().__init__()
+        self.submit_count = 0
+
+    async def submit(self, request: Any) -> VideoSubmission:
+        self.submit_count += 1
+        return await super().submit(request)
+
+
+class CapturingVideoProvider(FakeVideoProvider):
+    def __init__(self) -> None:
+        super().__init__()
+        self.requests: list[Any] = []
+
+    async def submit(self, request: Any) -> VideoSubmission:
+        self.requests.append(request)
+        return await super().submit(request)
+
+
 def _executor(
-    tmp_path: Path, text_content: str = '{"summary":"ok","items":[],"notes":""}'
+    tmp_path: Path,
+    text_content: str = '{"summary":"ok","items":[],"notes":""}',
+    *,
+    video_provider: Any | None = None,
+    image_provider: Any | None = None,
+    image_model: str = "OG:image2_high",
+    tts_provider: Any | None = None,
+    default_voice_id: str = "",
+    intake: Any | None = None,
+    journal: FakeJournal | None = None,
 ) -> VideoProjectStepExecutor:
     return VideoProjectStepExecutor(
         text_provider=FakeTextProvider(text_content),
-        video_provider=FakeVideoProvider(),
-        intake=FakeIntake(),
+        video_provider=video_provider or FakeVideoProvider(),
+        image_provider=image_provider,
+        image_model=image_model,
+        tts_provider=tts_provider,
+        tts_model="tts-l1-v3",
+        default_voice_id=default_voice_id,
+        intake=intake or FakeIntake(),
         probe=FakeProbe(),
         assembler=FakeAssembler(),
+        journal=journal or FakeJournal(),
         output_root=tmp_path,
         poll_interval_seconds=0.01,
         max_polls=3,
@@ -148,7 +277,59 @@ async def test_assemble_step_uses_completed_clips(tmp_path: Path) -> None:
     assert (tmp_path / output["data"]["storage_path"]).read_bytes() == b"final"
 
 
-async def test_image_and_tts_steps_are_blocked(tmp_path: Path) -> None:
+def _image_project(brief: dict[str, Any] | None = None) -> VideoProject:
+    now = datetime(2026, 11, 7, tzinfo=UTC)
+    return VideoProject(
+        id=uuid4(),
+        scene=SceneKey.S1_PRODUCT_DIRECT,
+        title="Image step",
+        brief=brief
+        or {
+            "prompt": "A white baby bottle on a clean kitchen counter",
+            "aspect_ratio": "9:16",
+        },
+        status=VideoProjectStatus.RUNNING,
+        steps=(
+            VideoProjectStep(
+                key=StepKey.KEYFRAME_IMAGES,
+                label="生成关键帧图像",
+                gate_after=GateKey.KEYFRAME,
+                status=VideoStepStatus.RUNNING,
+            ),
+        ),
+        current_step_index=0,
+        revision=2,
+        created_at=now,
+        updated_at=now,
+    )
+
+
+def _tts_project(brief: dict[str, Any] | None = None) -> VideoProject:
+    now = datetime(2026, 11, 7, tzinfo=UTC)
+    return VideoProject(
+        id=uuid4(),
+        scene=SceneKey.S1_PRODUCT_DIRECT,
+        title="TTS step",
+        brief=brief or {"voice_id": "voice-1", "voiceover": "Hello product"},
+        status=VideoProjectStatus.RUNNING,
+        steps=(
+            VideoProjectStep(
+                key=StepKey.TTS_AUDIO,
+                label="生成配音音频",
+                gate_after=None,
+                status=VideoStepStatus.RUNNING,
+            ),
+        ),
+        current_step_index=0,
+        revision=2,
+        created_at=now,
+        updated_at=now,
+    )
+
+
+async def test_image_steps_are_blocked_without_an_image_provider(
+    tmp_path: Path,
+) -> None:
     now = datetime(2026, 11, 7, tzinfo=UTC)
     image_project = VideoProject(
         id=uuid4(),
@@ -169,32 +350,189 @@ async def test_image_and_tts_steps_are_blocked(tmp_path: Path) -> None:
         created_at=now,
         updated_at=now,
     )
+
     with pytest.raises(StepBlocked) as image_error:
         await _executor(tmp_path).execute(image_project, image_project.steps[0])
+
     assert image_error.value.code == "IMAGE_PROVIDER_NOT_ENABLED"
 
-    tts_project = VideoProject(
-        id=uuid4(),
-        scene=SceneKey.S1_PRODUCT_DIRECT,
-        title="TTS step",
-        brief={},
+
+async def test_image_step_writes_a_base64_artifact(tmp_path: Path) -> None:
+    provider = FakeImageProvider()
+    project = _image_project()
+
+    output = await _executor(tmp_path, image_provider=provider).execute(project, project.steps[0])
+
+    image = output["data"]["images"][0]
+    assert image["storage_path"] == (f"{project.id}/images/keyframe_images-0.png")
+    assert (tmp_path / image["storage_path"]).read_bytes() == (b"\x89PNG\r\n\x1a\nfake")
+    assert provider.requests[0].model == "OG:image2_high"
+    assert provider.requests[0].size == "1024x1792"
+    assert provider.requests[0].idempotency_key == (f"project-{project.id}-keyframe_images"[:50])
+    assert output["data"]["provider_task_id"] == "image-task-1"
+
+
+async def test_image_step_downloads_a_url_artifact(tmp_path: Path) -> None:
+    provider = FakeImageProvider(url="https://example.test/image.png")
+    intake = FakeIntake(
+        mime_type="image/png",
+        suffix=".png",
+        payload=b"\x89PNG\r\n\x1a\nurl",
+    )
+    project = _image_project()
+
+    output = await _executor(
+        tmp_path,
+        image_provider=provider,
+        intake=intake,
+    ).execute(project, project.steps[0])
+
+    image = output["data"]["images"][0]
+    assert image["mime_type"] == "image/png"
+    assert (tmp_path / image["storage_path"]).read_bytes() == (b"\x89PNG\r\n\x1a\nurl")
+
+
+async def test_video_step_passes_the_keyframe_as_first_frame(
+    tmp_path: Path,
+) -> None:
+    now = datetime(2026, 11, 7, tzinfo=UTC)
+    project_id = uuid4()
+    image_path = tmp_path / str(project_id) / "images" / "keyframe_images-0.png"
+    image_path.parent.mkdir(parents=True)
+    image_path.write_bytes(b"\x89PNG\r\n\x1a\nkeyframe")
+    project = VideoProject(
+        id=project_id,
+        scene=SceneKey.FAST_MODE,
+        title="Video step",
+        brief={
+            "prompt": "A white baby bottle on a clean kitchen counter",
+            "duration_seconds": 1,
+            "resolution": "360p",
+            "aspect_ratio": "9:16",
+        },
         status=VideoProjectStatus.RUNNING,
         steps=(
             VideoProjectStep(
-                key=StepKey.TTS_AUDIO,
-                label="生成配音音频",
+                key=StepKey.FAST_DRAFT,
+                label="Draft",
+                gate_after=None,
+                status=VideoStepStatus.COMPLETED,
+                output={
+                    "data": {
+                        "images": [
+                            {
+                                "storage_path": (f"{project_id}/images/keyframe_images-0.png"),
+                                "mime_type": "image/png",
+                            }
+                        ]
+                    }
+                },
+            ),
+            VideoProjectStep(
+                key=StepKey.SEEDANCE_CLIPS,
+                label="Clips",
                 gate_after=None,
                 status=VideoStepStatus.RUNNING,
             ),
         ),
-        current_step_index=0,
-        revision=2,
+        current_step_index=1,
+        revision=3,
         created_at=now,
         updated_at=now,
     )
-    with pytest.raises(StepBlocked) as tts_error:
-        await _executor(tmp_path).execute(tts_project, tts_project.steps[0])
-    assert tts_error.value.code == "TTS_ENDPOINT_UNAVAILABLE"
+    provider = CapturingVideoProvider()
+
+    await _executor(tmp_path, video_provider=provider).execute(project, project.current_step)
+
+    assert provider.requests[0].first_frame_url.startswith("data:image/png;base64,")
+
+
+async def test_tts_step_requires_a_provider(tmp_path: Path) -> None:
+    project = _tts_project()
+
+    with pytest.raises(StepBlocked) as failure:
+        await _executor(tmp_path).execute(project, project.steps[0])
+
+    assert failure.value.code == "TTS_PROVIDER_NOT_CONFIGURED"
+
+
+async def test_tts_step_requires_a_voice_id(tmp_path: Path) -> None:
+    project = _tts_project({"voiceover": "Hello product"})
+
+    with pytest.raises(StepBlocked) as failure:
+        await _executor(tmp_path, tts_provider=FakeTtsProvider()).execute(project, project.steps[0])
+
+    assert failure.value.code == "TTS_VOICE_REQUIRED"
+
+
+async def test_tts_step_writes_an_audio_artifact(tmp_path: Path) -> None:
+    provider = FakeTtsProvider()
+    project = _tts_project()
+
+    output = await _executor(tmp_path, tts_provider=provider).execute(project, project.steps[0])
+
+    storage_path = output["data"]["storage_path"]
+    assert storage_path == f"{project.id}/audio/tts_audio.mp3"
+    assert (tmp_path / storage_path).read_bytes() == b"tts-audio"
+    assert output["data"]["sha256"] == (
+        "0e8dff602a060952e762c89219914ac3bf30e855d20d6b575fac2dbf444f1afc"
+    )
+    assert output["data"]["duration_seconds"] == 1.5
+    assert provider.requests[0].text == "Hello product"
+    assert provider.requests[0].voice == "voice-1"
+    assert provider.requests[0].model == "tts-l1-v3"
+
+
+async def test_assemble_step_mixes_the_tts_audio(tmp_path: Path) -> None:
+    now = datetime(2026, 11, 7, tzinfo=UTC)
+    project_id = uuid4()
+    audio_path = tmp_path / str(project_id) / "audio" / "tts_audio.mp3"
+    clip_path = tmp_path / str(project_id) / "clips" / "seedance_clips.mp4"
+    audio_path.parent.mkdir(parents=True)
+    clip_path.parent.mkdir(parents=True)
+    audio_path.write_bytes(b"tts-audio")
+    clip_path.write_bytes(b"clip")
+    project = VideoProject(
+        id=project_id,
+        scene=SceneKey.FAST_MODE,
+        title="Assemble",
+        brief={},
+        status=VideoProjectStatus.RUNNING,
+        steps=(
+            VideoProjectStep(
+                key=StepKey.FAST_DRAFT,
+                label="Draft",
+                gate_after=None,
+                status=VideoStepStatus.COMPLETED,
+                output={"data": {"storage_path": f"{project_id}/audio/tts_audio.mp3"}},
+            ),
+            VideoProjectStep(
+                key=StepKey.SEEDANCE_CLIPS,
+                label="Clips",
+                gate_after=None,
+                status=VideoStepStatus.COMPLETED,
+                output={"data": {"storage_path": f"{project_id}/clips/seedance_clips.mp4"}},
+            ),
+            VideoProjectStep(
+                key=StepKey.ASSEMBLE_FINAL,
+                label="Assemble",
+                gate_after=None,
+                status=VideoStepStatus.RUNNING,
+            ),
+        ),
+        current_step_index=2,
+        revision=3,
+        created_at=now,
+        updated_at=now,
+    )
+    executor = _executor(tmp_path)
+
+    await executor.execute(project, project.current_step)
+
+    assembler = executor.assembler
+    assert isinstance(assembler, FakeAssembler)
+    assert len(assembler.requests) == 1
+    assert assembler.requests[0].voiceover_path == audio_path.resolve()
 
 
 async def test_invalid_text_json_fails_the_step(tmp_path: Path) -> None:
@@ -206,3 +544,62 @@ async def test_invalid_text_json_fails_the_step(tmp_path: Path) -> None:
         await _executor(tmp_path, "not-json").execute(project, step)
 
     assert failure.value.code == "STEP_OUTPUT_INVALID"
+
+
+def _at_video_step() -> VideoProject:
+    project = _fast_project().start_current_step()
+    return project.complete_current_step({"data": {"prompt": "A bottle"}})
+
+
+async def test_video_step_records_submit_attempt_and_task(
+    tmp_path: Path,
+) -> None:
+    journal = FakeJournal()
+    project = _at_video_step()
+    step = project.current_step
+    assert step is not None
+
+    await _executor(tmp_path, journal=journal).execute(project, step)
+
+    assert (project.id, "seedance_clips") in journal.attempted
+    assert (project.id, "seedance_clips") in journal.submitted
+
+
+async def test_video_step_resumes_a_submitted_task_without_resubmitting(
+    tmp_path: Path,
+) -> None:
+    journal = FakeJournal()
+    project = _at_video_step()
+    step = project.current_step
+    assert step is not None
+    journal.submitted[(project.id, "seedance_clips")] = VideoSubmission(
+        provider="fake",
+        model="pixverse-video-c1",
+        task_id="existing-task",
+        state=VideoTaskState.QUEUED,
+    )
+    provider = CountingVideoProvider()
+
+    output = await _executor(tmp_path, video_provider=provider, journal=journal).execute(
+        project, step
+    )
+
+    assert provider.submit_count == 0
+    assert output["data"]["storage_path"] == (f"{project.id}/clips/seedance_clips.mp4")
+
+
+async def test_video_step_fails_closed_when_submit_was_attempted(
+    tmp_path: Path,
+) -> None:
+    journal = FakeJournal()
+    project = _at_video_step()
+    step = project.current_step
+    assert step is not None
+    journal.attempted.add((project.id, "seedance_clips"))
+    provider = CountingVideoProvider()
+
+    with pytest.raises(StepBlocked) as failure:
+        await _executor(tmp_path, video_provider=provider, journal=journal).execute(project, step)
+
+    assert failure.value.code == "VIDEO_SUBMIT_UNRECONCILED"
+    assert provider.submit_count == 0

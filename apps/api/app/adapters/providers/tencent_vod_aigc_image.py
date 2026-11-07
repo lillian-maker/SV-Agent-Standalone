@@ -1,0 +1,380 @@
+import asyncio
+import json
+import re
+from typing import Any
+from urllib.parse import urlparse
+
+import httpx
+
+from app.adapters.providers.tencent_cloud import (
+    TencentCloudCredentials,
+    tencent_cloud_headers,
+)
+from app.domain.providers.credentials import parse_tencent_vod_aigc_secret
+from app.domain.providers.errors import ProviderCredentialInvalid
+from app.ports.image_provider import (
+    ImageBudgetExceeded,
+    ImageGenerationItem,
+    ImageGenerationRequest,
+    ImageGenerationResult,
+    ImageInputUnsupported,
+    ImageOutputInvalid,
+    ImageProviderRateLimited,
+    ImageProviderUnavailable,
+)
+
+_SERVICE = "vod"
+_VERSION = "2018-07-17"
+_SUPPORTED_MODEL_NAMES = {"OG", "GG", "Hunyuan", "Vidu", "Kling", "Mingmou"}
+_SIZE_PATTERN = re.compile(r"\s*(\d+)\s*[xX]\s*(\d+)\s*")
+_ASPECT_CANDIDATES = (
+    (1, 1),
+    (9, 16),
+    (16, 9),
+    (3, 4),
+    (4, 3),
+    (2, 3),
+    (3, 2),
+    (21, 9),
+    (9, 21),
+    (4, 5),
+    (5, 4),
+    (1, 4),
+    (4, 1),
+    (1, 8),
+    (8, 1),
+)
+
+
+class TencentVodAigcImageProvider:
+    provider_label = "tencent_vod_aigc"
+
+    def __init__(
+        self,
+        *,
+        client: httpx.AsyncClient,
+        base_url: str,
+        secret: str,
+        poll_interval_seconds: float = 5.0,
+        max_polls: int = 120,
+        timeout_seconds: float = 180.0,
+    ) -> None:
+        self.client = client
+        self.base_url = base_url.rstrip("/")
+        self.secret = secret
+        self.poll_interval_seconds = poll_interval_seconds
+        self.max_polls = max_polls
+        self.timeout_seconds = timeout_seconds
+        parsed = urlparse(self.base_url)
+        self._host = parsed.netloc
+        self._canonical_uri = parsed.path or "/"
+        self._request_url = self.base_url + "/" if self._canonical_uri == "/" else self.base_url
+
+    async def generate(self, request: ImageGenerationRequest) -> ImageGenerationResult:
+        sub_app_id, secret_id, secret_key = self._credentials()
+        model_name, model_version = _parse_model(request.model)
+        payload: dict[str, Any] = {
+            "SubAppId": sub_app_id,
+            "ModelName": model_name,
+            "ModelVersion": model_version,
+            "Prompt": request.prompt,
+            "OutputConfig": _output_config(request),
+        }
+        if request.reference_images:
+            payload["FileInfos"] = _file_infos(request.reference_images)
+        if request.seed is not None:
+            payload["Seed"] = request.seed
+        if request.idempotency_key:
+            payload["SessionId"] = request.idempotency_key[:50]
+        created = await self._post(
+            "CreateAigcImageTask",
+            payload,
+            secret_id,
+            secret_key,
+        )
+        task_id = created.get("TaskId")
+        if not isinstance(task_id, str) or not task_id:
+            raise ImageOutputInvalid("Tencent VOD AIGC returned no task id.")
+        task = await self._wait_for_task(
+            task_id,
+            sub_app_id,
+            secret_id,
+            secret_key,
+        )
+        return _result(request.model, task_id, task)
+
+    async def _wait_for_task(
+        self,
+        task_id: str,
+        sub_app_id: int,
+        secret_id: str,
+        secret_key: str,
+    ) -> dict[str, Any]:
+        for attempt in range(self.max_polls):
+            detail = await self._post(
+                "DescribeTaskDetail",
+                {"SubAppId": sub_app_id, "TaskId": task_id},
+                secret_id,
+                secret_key,
+            )
+            status = detail.get("Status")
+            if status == "FINISH":
+                task = detail.get("AigcImageTask")
+                if not isinstance(task, dict):
+                    raise ImageOutputInvalid("Tencent VOD AIGC finished without an image task.")
+                _raise_task_error(task)
+                return task
+            if status == "ABORTED":
+                raise ImageProviderUnavailable("Tencent VOD AIGC task was aborted.")
+            if status not in {"WAITING", "PROCESSING"}:
+                raise ImageOutputInvalid(f"Tencent VOD AIGC returned status {status!r}.")
+            if attempt + 1 < self.max_polls:
+                await asyncio.sleep(self.poll_interval_seconds)
+        raise ImageProviderUnavailable("Tencent VOD AIGC task timed out.")
+
+    async def _post(
+        self,
+        action: str,
+        payload: dict[str, Any],
+        secret_id: str,
+        secret_key: str,
+    ) -> dict[str, Any]:
+        body = json.dumps(
+            payload,
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ).encode("utf-8")
+        headers = tencent_cloud_headers(
+            credentials=TencentCloudCredentials(
+                secret_id=secret_id,
+                secret_key=secret_key,
+            ),
+            service=_SERVICE,
+            host=self._host,
+            action=action,
+            payload=body,
+            version=_VERSION,
+            canonical_uri=self._canonical_uri,
+        )
+        try:
+            response = await self.client.post(
+                self._request_url,
+                content=body,
+                headers=headers,
+                timeout=httpx.Timeout(self.timeout_seconds, connect=10),
+            )
+        except httpx.TimeoutException as exc:
+            raise ImageProviderUnavailable("Tencent VOD AIGC request timed out.") from exc
+        except httpx.RequestError as exc:
+            raise ImageProviderUnavailable("Tencent VOD AIGC request failed.") from exc
+        if response.status_code >= 400:
+            _raise_for_status(response)
+        try:
+            envelope = response.json()
+        except (json.JSONDecodeError, ValueError) as exc:
+            raise ImageOutputInvalid("Tencent VOD AIGC returned non-JSON output.") from exc
+        if not isinstance(envelope, dict):
+            raise ImageOutputInvalid("Tencent VOD AIGC returned an unexpected payload.")
+        result = envelope.get("Response")
+        if not isinstance(result, dict):
+            raise ImageOutputInvalid("Tencent VOD AIGC returned no Response object.")
+        error = result.get("Error")
+        if isinstance(error, dict):
+            _raise_provider_error(
+                error.get("Code") if isinstance(error.get("Code"), str) else None,
+                error.get("Message") if isinstance(error.get("Message"), str) else None,
+            )
+        return result
+
+    def _credentials(self) -> tuple[int, str, str]:
+        try:
+            return parse_tencent_vod_aigc_secret(self.secret)
+        except ProviderCredentialInvalid as exc:
+            raise ImageProviderUnavailable(
+                "The Tencent VOD AIGC credential is invalid. "
+                "Store it as SubAppId:SecretId:SecretKey."
+            ) from exc
+
+
+def _parse_model(value: str) -> tuple[str, str]:
+    candidate = value.strip()
+    for separator in (":", "/", "|"):
+        if separator in candidate:
+            model_name, model_version = candidate.split(separator, 1)
+            if model_name.strip() in _SUPPORTED_MODEL_NAMES and model_version.strip():
+                return model_name.strip(), model_version.strip()
+    raise ImageInputUnsupported(
+        "Tencent VOD AIGC model must be ModelName:ModelVersion, for example OG:image2_high."
+    )
+
+
+def _output_config(request: ImageGenerationRequest) -> dict[str, Any]:
+    model_name, model_version = _parse_model(request.model)
+    resolution, aspect_ratio = _resolution_and_aspect(request.size)
+    config: dict[str, Any] = {
+        "StorageMode": "Temporary",
+        "OutputImageCount": request.n,
+        "OutputFormat": "png",
+        "InputComplianceCheck": "Enabled",
+        "OutputComplianceCheck": "Enabled",
+        "LogoAdd": "Disabled",
+    }
+    if model_name == "Hunyuan":
+        # Hunyuan 3.0 rejects Resolution/AspectRatio and uses ExtInfo instead.
+        return config
+    if model_name == "Kling":
+        resolution = resolution.lower()
+        if model_version in {"2.1", "3.0"} and resolution == "4k":
+            resolution = "2k"
+    elif model_name == "Vidu":
+        resolution = {"1K": "1080p", "2K": "2K", "4K": "4K"}[resolution]
+    config["Resolution"] = resolution
+    config["AspectRatio"] = aspect_ratio
+    return config
+
+
+def _resolution_and_aspect(size: str) -> tuple[str, str]:
+    match = _SIZE_PATTERN.fullmatch(size)
+    if match is None:
+        return "1K", "1:1"
+    width, height = int(match.group(1)), int(match.group(2))
+    if width <= 0 or height <= 0:
+        return "1K", "1:1"
+    ratio = width / height
+    aspect_width, aspect_height = min(
+        _ASPECT_CANDIDATES,
+        key=lambda candidate: abs(ratio - candidate[0] / candidate[1]),
+    )
+    long_edge = max(width, height)
+    if long_edge >= 3000:
+        resolution = "4K"
+    elif long_edge >= 1500:
+        resolution = "2K"
+    else:
+        resolution = "1K"
+    return resolution, f"{aspect_width}:{aspect_height}"
+
+
+def _file_infos(images: tuple[str, ...]) -> list[dict[str, str]]:
+    infos: list[dict[str, str]] = []
+    for image in images:
+        candidate = image.strip()
+        if not candidate:
+            continue
+        if candidate.startswith("data:"):
+            header, separator, data = candidate.partition(",")
+            if not separator or "base64" not in header:
+                raise ImageInputUnsupported(
+                    "Reference images must be HTTP URLs or base64 data URIs."
+                )
+            infos.append({"Type": "Base64", "Base64": data})
+        elif candidate.startswith(("http://", "https://")):
+            infos.append({"Type": "Url", "Url": candidate})
+        else:
+            infos.append({"Type": "Base64", "Base64": candidate})
+    return infos
+
+
+def _result(
+    model: str,
+    task_id: str,
+    task: dict[str, Any],
+) -> ImageGenerationResult:
+    output = task.get("Output")
+    if not isinstance(output, dict):
+        raise ImageOutputInvalid("Tencent VOD AIGC returned no image output.")
+    file_infos = output.get("FileInfos")
+    if not isinstance(file_infos, list):
+        raise ImageOutputInvalid("Tencent VOD AIGC returned no image files.")
+    images: list[ImageGenerationItem] = []
+    for info in file_infos:
+        if not isinstance(info, dict):
+            continue
+        file_url = info.get("FileUrl")
+        if isinstance(file_url, str) and file_url:
+            images.append(ImageGenerationItem(url=file_url))
+    if not images:
+        raise ImageOutputInvalid("Tencent VOD AIGC returned no usable image.")
+    return ImageGenerationResult(
+        model=model,
+        images=images,
+        provider_task_id=task_id,
+    )
+
+
+def _raise_task_error(task: dict[str, Any]) -> None:
+    error_code = task.get("ErrCode")
+    error_ext = task.get("ErrCodeExt")
+    if not error_ext and not (isinstance(error_code, int) and error_code != 0):
+        return
+    message = task.get("Message")
+    _raise_task_error_code(
+        error_ext if isinstance(error_ext, str) and error_ext else None,
+        message if isinstance(message, str) and message else None,
+    )
+
+
+def _raise_task_error_code(code: str | None, message: str | None) -> None:
+    normalized = (code or "").lower()
+    detail = message or code or "Tencent VOD AIGC task failed."
+    if "requestlimit" in normalized or "throttl" in normalized:
+        raise ImageProviderRateLimited(detail)
+    if "insufficient" in normalized or "resource" in normalized or "quota" in normalized:
+        raise ImageBudgetExceeded(detail)
+    if (
+        "invalidparameter" in normalized
+        or "contentmoderation" in normalized
+        or "violation" in normalized
+        or "mediaformat" in normalized
+    ):
+        raise ImageInputUnsupported(detail)
+    if "modelgeneratefailed" in normalized or "output" in normalized:
+        raise ImageOutputInvalid(detail)
+    raise ImageProviderUnavailable(detail)
+
+
+def _raise_for_status(response: httpx.Response) -> None:
+    message = _provider_message(response)
+    if response.status_code == 429:
+        raise ImageProviderRateLimited(message)
+    if response.status_code == 402:
+        raise ImageBudgetExceeded(message)
+    if response.status_code == 400:
+        raise ImageInputUnsupported(message)
+    if response.status_code in (401, 403):
+        raise ImageProviderUnavailable("Tencent VOD AIGC authentication failed.")
+    raise ImageProviderUnavailable(message)
+
+
+def _raise_provider_error(code: str | None, message: str | None) -> None:
+    normalized = (code or "").lower()
+    detail = message or code or "Tencent VOD AIGC rejected the request."
+    if "requestlimit" in normalized or "throttl" in normalized:
+        raise ImageProviderRateLimited(detail)
+    if "insufficient" in normalized or "resource" in normalized:
+        raise ImageBudgetExceeded(detail)
+    if "auth" in normalized or "unauthorized" in normalized or "forbidden" in normalized:
+        raise ImageProviderUnavailable("Tencent VOD AIGC authentication failed.")
+    if "invalidparameter" in normalized or "missingparameter" in normalized:
+        raise ImageInputUnsupported(detail)
+    raise ImageProviderUnavailable(detail)
+
+
+def _provider_message(response: httpx.Response) -> str:
+    try:
+        body = response.json()
+    except (json.JSONDecodeError, ValueError):
+        return f"Tencent VOD AIGC returned HTTP {response.status_code}."
+    if isinstance(body, dict):
+        envelope = body.get("Response")
+        if isinstance(envelope, dict):
+            error = envelope.get("Error")
+            if isinstance(error, dict):
+                message = error.get("Message")
+                if isinstance(message, str) and message:
+                    return message[:300]
+        for key in ("message", "Msg", "ErrMsg"):
+            value = body.get(key)
+            if isinstance(value, str) and value:
+                return value[:300]
+    return f"Tencent VOD AIGC returned HTTP {response.status_code}."

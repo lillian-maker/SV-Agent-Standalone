@@ -16,7 +16,9 @@ from app.domain.providers.credentials import (
     ProviderKind,
     ResolvedCredential,
     environment_key,
-    mask_secret,
+    mask_provider_secret,
+    parse_tencent_mps_secret,
+    parse_tencent_vod_aigc_secret,
     provider_definition,
 )
 from app.domain.providers.errors import (
@@ -92,8 +94,8 @@ class ProviderCredentialService:
                 raise CredentialEncryptionUnavailable(
                     "Set REM_CREDENTIAL_ENCRYPTION_KEY before storing provider keys."
                 )
+            key_last4 = _secret_last4(definition.key, secret)
             encrypted = self._cipher.encrypt(secret)
-            key_last4 = secret[-4:]
         elif existing is not None:
             encrypted = existing.encrypted_api_key
             key_last4 = existing.key_last4
@@ -232,7 +234,7 @@ class ProviderCredentialService:
             model=environment.model,
             candidate_models=definition.candidate_models,
             configured=True,
-            masked_key=mask_secret(environment.api_key),
+            masked_key=mask_provider_secret(definition.key, environment.api_key),
             source="environment",
             enabled=True,
             revision=None,
@@ -272,6 +274,16 @@ class ProviderCredentialService:
                 return configured.strip()
         configured = self._environment.get(f"REM_{definition.key.value.upper()}_MODEL", "")
         return configured.strip() or definition.default_model
+
+
+def _secret_last4(provider_key: ProviderKey, secret: str) -> str:
+    if provider_key is ProviderKey.TENCENT_MPS:
+        secret_id, _secret_key = parse_tencent_mps_secret(secret)
+        return secret_id[-4:]
+    if provider_key is ProviderKey.TENCENT_VOD_AIGC:
+        _sub_app_id, secret_id, _secret_key = parse_tencent_vod_aigc_secret(secret)
+        return secret_id[-4:]
+    return secret[-4:]
 
 
 def _validate_base_url(value: str) -> str:

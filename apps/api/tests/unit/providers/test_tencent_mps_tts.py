@@ -1,0 +1,241 @@
+import base64
+import json
+from typing import Any
+
+import httpx
+import pytest
+
+from app.adapters.providers.tencent_mps_tts import TencentMpsTtsProvider
+from app.ports.tts_provider import (
+    TtsInputUnsupported,
+    TtsOutputInvalid,
+    TtsProviderRateLimited,
+    TtsProviderUnavailable,
+    TtsRequest,
+)
+
+
+def _provider(handler: Any) -> TencentMpsTtsProvider:
+    return TencentMpsTtsProvider(
+        client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        base_url="https://mps.tencentcloudapi.com",
+        secret="AKIDtest-secret-id:test-secret-key",
+    )
+
+
+def _request(**overrides: Any) -> TtsRequest:
+    values: dict[str, Any] = {
+        "model": "tts-l1-v3",
+        "text": "A practical pouch for busy mornings.",
+        "voice": "voice-id-from-elevenlabs",
+        "response_format": "mp3",
+        "speed": 0.9,
+    }
+    values.update(overrides)
+    return TtsRequest(**values)
+
+
+async def test_tts_signs_text_to_speech_and_returns_audio_data() -> None:
+    captured: dict[str, Any] = {}
+    audio = b"ID3fake-audio"
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        captured["method"] = request.method
+        captured["path"] = request.url.path
+        captured["headers"] = dict(request.headers)
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(
+            200,
+            json={
+                "Response": {
+                    "ErrorCode": 0,
+                    "Msg": "success",
+                    "AudioData": base64.b64encode(audio).decode("ascii"),
+                    "ExtInfo": json.dumps({"duration": 1.25}),
+                    "RequestId": "request-id",
+                }
+            },
+        )
+
+    result = await _provider(handler).synthesize(_request())
+
+    assert captured["method"] == "POST"
+    assert captured["path"] == "/"
+    assert captured["headers"]["x-tc-action"] == "TextToSpeech"
+    assert captured["headers"]["x-tc-version"] == "2019-06-12"
+    assert captured["headers"]["authorization"].startswith(
+        "TC3-HMAC-SHA256 Credential=AKIDtest-secret-id/"
+    )
+    assert captured["body"]["Text"] == "A practical pouch for busy mornings."
+    assert captured["body"]["VoiceId"] == "voice-id-from-elevenlabs"
+    ext = json.loads(captured["body"]["ExtParam"])
+    assert ext["engine"] == "tts-l1"
+    assert ext["synExt"]["model"] == "tts-l1-v3"
+    assert ext["synExt"]["format"] == "mp3"
+    assert ext["synExt"]["speed"] == 0.9
+    assert result.audio == audio
+    assert result.mime_type == "audio/mpeg"
+    assert result.duration_seconds == 1.25
+
+
+async def test_tts_downloads_audio_url_when_audio_data_is_absent() -> None:
+    audio = b"downloaded-audio"
+    calls: list[str] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        calls.append(request.method)
+        if request.method == "GET":
+            return httpx.Response(
+                200,
+                headers={"content-type": "audio/wav"},
+                content=audio,
+            )
+        return httpx.Response(
+            200,
+            json={
+                "Response": {
+                    "ErrorCode": 0,
+                    "AudioUrl": "https://example.test/speech.wav",
+                }
+            },
+        )
+
+    result = await _provider(handler).synthesize(_request(response_format="wav"))
+
+    assert calls == ["POST", "GET"]
+    assert result.audio == audio
+    assert result.mime_type == "audio/wav"
+
+
+async def test_tts_rejects_speed_outside_the_mps_range() -> None:
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        raise AssertionError("The provider must not be called for invalid input.")
+
+    with pytest.raises(TtsInputUnsupported):
+        await _provider(handler).synthesize(_request(speed=1.5))
+
+
+@pytest.mark.parametrize(
+    ("status_code", "expected"),
+    [
+        (400, TtsInputUnsupported),
+        (403, TtsProviderUnavailable),
+        (429, TtsProviderRateLimited),
+        (500, TtsProviderUnavailable),
+    ],
+)
+async def test_tts_http_errors_are_mapped(status_code: int, expected: type[Exception]) -> None:
+    provider = _provider(
+        lambda _request: httpx.Response(
+            status_code,
+            json={"Response": {"Error": {"Code": "Failure", "Message": "nope"}}},
+        )
+    )
+
+    with pytest.raises(expected):
+        await provider.synthesize(_request())
+
+
+async def test_tts_provider_error_envelope_is_mapped() -> None:
+    provider = _provider(
+        lambda _request: httpx.Response(
+            200,
+            json={
+                "Response": {
+                    "Error": {
+                        "Code": "RequestLimitExceeded",
+                        "Message": "slow down",
+                    }
+                }
+            },
+        )
+    )
+
+    with pytest.raises(TtsProviderRateLimited):
+        await provider.synthesize(_request())
+
+
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        ("tts failed: rate limit exceeded(RPM)", TtsProviderRateLimited),
+        (
+            "method t2a-v2 not have model: eleven_multilingual_v2",
+            TtsInputUnsupported,
+        ),
+    ],
+)
+async def test_tts_error_code_messages_are_mapped(message: str, expected: type[Exception]) -> None:
+    provider = _provider(
+        lambda _request: httpx.Response(
+            200,
+            json={"Response": {"ErrorCode": -414, "Msg": message}},
+        )
+    )
+
+    with pytest.raises(expected):
+        await provider.synthesize(_request())
+
+
+async def test_tts_rejects_missing_audio() -> None:
+    provider = _provider(
+        lambda _request: httpx.Response(
+            200,
+            json={"Response": {"ErrorCode": 0, "Msg": "success"}},
+        )
+    )
+
+    with pytest.raises(TtsOutputInvalid):
+        await provider.synthesize(_request())
+
+
+async def test_tts_rejects_an_invalid_secret() -> None:
+    provider = TencentMpsTtsProvider(
+        client=httpx.AsyncClient(
+            transport=httpx.MockTransport(
+                lambda _request: httpx.Response(
+                    200,
+                    json={
+                        "Response": {
+                            "ErrorCode": 0,
+                            "AudioData": base64.b64encode(b"audio").decode("ascii"),
+                        }
+                    },
+                )
+            )
+        ),
+        base_url="https://mps.tencentcloudapi.com",
+        secret="not-a-secret-pair",
+    )
+
+    with pytest.raises(TtsProviderUnavailable):
+        await provider.synthesize(_request())
+
+
+async def test_describe_voices_uses_the_same_signer() -> None:
+    captured: dict[str, Any] = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        captured["action"] = request.headers["x-tc-action"]
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(
+            200,
+            json={
+                "Response": {
+                    "ErrorCode": 0,
+                    "Voices": [
+                        {
+                            "VoiceId": "s1_voice",
+                            "Name": "新闻女声",
+                            "Category": "system",
+                        }
+                    ],
+                }
+            },
+        )
+
+    voices = await _provider(handler).describe_voices(page_size=1)
+
+    assert captured["action"] == "DescribeVoices"
+    assert captured["body"] == {"VoiceType": "system", "PageSize": 1}
+    assert voices == [{"VoiceId": "s1_voice", "Name": "新闻女声", "Category": "system"}]

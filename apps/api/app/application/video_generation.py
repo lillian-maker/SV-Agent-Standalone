@@ -73,7 +73,17 @@ class VideoGenerationService:
         request: VideoGenerationRequest,
         destination_dir: Path,
     ) -> VideoGenerationResult:
-        submission = await self.provider.submit(request)
+        submission = await self.submit(request)
+        return await self.complete(submission, destination_dir)
+
+    async def submit(self, request: VideoGenerationRequest) -> VideoSubmission:
+        return await self.provider.submit(request)
+
+    async def complete(
+        self,
+        submission: VideoSubmission,
+        destination_dir: Path,
+    ) -> VideoGenerationResult:
         for attempt in range(self.max_polls):
             status = await self.provider.get_status(submission)
             if status.state is VideoTaskState.SUCCEEDED:

@@ -115,6 +115,8 @@ h2 { font-size: 28px; }
 .provider-state-on { border-color: #84a956; background: #eaf5dc; color: #385827; }
 .provider-masked { margin: 0; color: #69736c; font-size: 12px; }
 .provider-masked code { background: #e7eadf; padding: 4px 7px; }
+.provider-hint { margin: 0; color: #69736c; font-size: 12px; line-height: 1.6; }
+.provider-hint code { background: #e7eadf; padding: 2px 5px; }
 .provider-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
 .provider-actions .button { padding: 10px 16px; font-size: 13px; }
 .provider-danger { color: #90352c; border-color: #c98579; }

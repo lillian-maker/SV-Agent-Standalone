@@ -19,6 +19,7 @@ class TtsResult(BaseModel):
     model: str
     audio: bytes
     mime_type: str
+    duration_seconds: float | None = None
 
 
 class TtsProviderError(Exception):

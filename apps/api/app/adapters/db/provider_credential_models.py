@@ -7,7 +7,8 @@ from app.adapters.db.base import Base
 
 _PROVIDER_KEYS = (
     "'tokenhub', 'vod', 'deepseek', 'openai', 'anthropic', "
-    "'poyo', 'seedance', 'siliconflow', 'elevenlabs'"
+    "'poyo', 'seedance', 'siliconflow', 'tencent_mps', "
+    "'tencent_vod_aigc', 'elevenlabs'"
 )
 
 

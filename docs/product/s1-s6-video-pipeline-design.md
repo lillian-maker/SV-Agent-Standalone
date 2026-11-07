@@ -1,7 +1,8 @@
 # S1-S6 视频生成链路设计
 
-> 更新日期：2026-11-06  
-> 状态：**Phase 1 后端已实施**。TokenHub 文生视频、首帧/首尾帧、参考图/参考视频、Kling 动作控制请求映射、异步任务轮询、PostgreSQL head + append-only 事件、受控媒体接收、SHA-256 与 ffprobe 已落地。PixVerse C1、Kling V3、Kling V4、MiniMax H3 的文生与图生模式已通过真实 smoke；Kling V4 Omni 参考图模式已通过。动作控制的真实 smoke 需要已授权的公网动作视频。图像与 TTS 的 OpenAI-compatible adapter 已实现并通过 mock 测试，但当前 key/地域没有可用的图像服务与 TTS 路由，尚未通过真实 smoke。S1-S6 项目编排、步骤 Gate、React 工作区和真实 executor 已实现：文本步骤用 `vod/gpt-5.5`（备选 `tokenhub/deepseek-v4-flash`），视频步骤用场景的 TokenHub 路由，`assemble_final` 用 ffmpeg。Fast 模式已跑通真实成片：gpt-5.5 草稿 → PixVerse C1 片段 → ffmpeg 合成 → gpt-5.5 审计，输出 720×1280、3.03 秒 MP4。图像与 TTS 步骤仍 blocked；动作控制 smoke 仍缺授权动作视频。
+> 更新日期：2026-11-07
+>
+> 状态：**Phase 1 后端已实施**。TokenHub 文生视频、首帧/首尾帧、参考图/参考视频、Kling 动作控制请求映射、异步任务轮询、PostgreSQL head + append-only 事件、受控媒体接收、SHA-256 与 ffprobe 已落地。PixVerse C1、Kling V3、Kling V4、MiniMax H3 的文生与图生模式已通过真实 smoke；Kling V4 Omni 参考图模式已通过。动作控制的真实 smoke 需要已授权的公网动作视频。图像已改接腾讯云 VOD AIGC：`CreateAigcImageTask` + `DescribeTaskDetail`，`OG:image2_high` 已通过 1024×1024、1440×2560 真实 smoke，并跑通 `keyframe_images → seedance_clips` 首帧链路（PixVerse C1 360×640、1.04 秒）。TTS 已改接腾讯云 MPS `TextToSpeech`（TTS-L1，TC3-HMAC-SHA256），adapter、单测、TTS 步骤与合成音轨已实现；真实 smoke 已通过 `tts-l1-v3` + `5mZxJZhSmJTjL7GoYfYI`：工具生成 2.688 秒 MP3，executor 生成 3.168 秒 MP3，并与真实 PixVerse 片段合成 360×640、1.03 秒、有音轨 MP4。`tts-l1-multilingual_v2` 被底层 `t2a-v2` 拒绝，系统 `s1_` 音色与 TTS-L1 模型的兼容性仍需逐场景验证。S1-S6 项目编排、步骤 Gate、React 工作区和真实 executor 已实现：文本步骤用 `vod/gpt-5.5`（备选 `tokenhub/deepseek-v4-flash`），视频步骤用场景的 TokenHub 路由，`assemble_final` 用 ffmpeg。Fast 模式已跑通真实成片：gpt-5.5 草稿 → PixVerse C1 片段 → ffmpeg 合成 → gpt-5.5 审计，输出 720×1280、3.03 秒 MP4。动作控制 smoke 仍缺授权动作视频。
 
 ## 1. 目标
 
@@ -56,16 +57,16 @@ strategy → scripts ─[Gate 1 脚本]→ compliance → storyboards
 VideoProjectService
   → SceneRegistry (pure)
   → TextGenerationProvider     [DeepSeek / OpenAI / Anthropic / Kimi]
-  → ImageGenerationProvider    [poyo GPT Image / OpenAI image]
+  → ImageGenerationProvider    [Tencent Cloud VOD AIGC]
   → VideoGenerationProvider    [poyo Seedance / Seedance native]
-  → TtsProvider                [SiliconFlow CosyVoice / ElevenLabs]
+  → TtsProvider                [Tencent Cloud MPS TTS-L1]
   → MediaAssembler             [ffmpeg, local]
   → ProviderRun ledger         [PostgreSQL, append-only]
 ```
 
 `VideoGenerationProvider` 必须是独立 port，不能复用 `ScriptProvider`。契约与错误码沿用 `docs/research/sv-agent-video-model-selection.md` 的 `VIDEO_*` 稳定错误码。
 
-真实 provider 解析复用 `provider_credentials`：文本走 `text` 路由，图片走 `image`，视频走 `video`，配音走 `voice`。UI 已支持这 7 个 provider。
+真实 provider 解析复用 `provider_credentials`：文本走 `text` 路由，图片走 `image`，视频走 `video`，配音走 `voice`。UI 已支持 11 个 provider；S1-S6 的图像步骤使用 `tencent_vod_aigc`，TTS 步骤使用 `tencent_mps`。
 
 ## 5. 分阶段实施
 
@@ -95,10 +96,10 @@ Phase 1 证明编排、账本、存储与 UI，不证明任何真实模型能力
 
 ### Phase 3：真实视频、图片、配音
 
-- Seedance/poyo 视频 adapter：需要官方异步任务 API、轮询、结果 URL 转存、费用回执。
-- poyo/OpenAI 图片 adapter。
-- SiliconFlow CosyVoice / ElevenLabs adapter。
-- 每个 provider 独立 contract test 与受控 smoke。
+- TokenHub 视频 adapter 已实现并通过真实 smoke；Seedance/poyo 原生路由仍是备选。
+- 腾讯云 VOD AIGC 图片 adapter 已实现，`OG:image2_high` 已通过真实 smoke，并跑通首帧视频。
+- 腾讯云 MPS TTS adapter 已实现并通过 mock 测试；真实 smoke 待 `SecretId:SecretKey` 与 `voice_id`。
+- 每个 provider 独立 contract test 与受控 smoke；费用回执仍需 `ProviderRun` 对账。
 
 ### Phase 4：Gate 与审计
 
@@ -118,10 +119,10 @@ Phase 1 证明编排、账本、存储与 UI，不证明任何真实模型能力
 | --- | --- |
 | 动作控制 smoke | `kling-video-motion-control-v3.0` 的 adapter 已实现，但需要公网可访问且已授权的动作参考视频 |
 | 视频编辑 | `base_video` 与 Kling Omni 的视频改写尚未实现 |
-| 付费幂等 | 项目视频步骤尚未持久化 provider task id 或 `submit_attempted`；崩溃后重试可能重复扣费，生产前需接 `ProviderRun`/`VideoGeneration` 账本 |
+| 付费幂等 | 已加入 `video_submit_attempted` 和 `video_submitted` append-only 事件：重试会恢复已提交任务，只有 attempt 没有 task id 时 fail closed。仍缺 `ProviderRun` 费用回执与实际 credits 对账 |
 | 严格脚本合同 | 文本步骤目前使用通用 `{summary, items, notes}` 或视频 prompt schema，尚未复用 `ScriptDraft`/`StoryboardVersion` 的严格合同 |
-| 图像生成 | adapter 已实现；当前 key/地域对 `hy-image-v3.5-preview` 与 `seedream-image-v5.0-pro` 返回 400 service ID not found，需要在控制台启用对应在线推理服务 |
-| TTS | adapter 已实现；国内 TokenHub 的 `/v1/audio/speech` 返回 404，`/wand/minimax-tts/*` 没有可用 request type，需要国际站 key 或控制台确认的专用端点 |
+| 图像生成 | 已接腾讯云 VOD AIGC；`OG:image2_high` 已通过真实 smoke，`keyframe_images → seedance_clips` 首帧链路已跑通。仍需在设置页保存 `SubAppId:SecretId:SecretKey`，并按场景选择模型；费用回执未对账 |
+| TTS | 已通过真实 smoke：`tts-l1-v3` + `5mZxJZhSmJTjL7GoYfYI` 生成 2.688 秒 MP3。`tts-l1-multilingual_v2` 被底层 `t2a-v2` 拒绝；`DescribeVoices` 的 `s1_` 系统音色可能不兼容 TTS-L1 模型，RPM/并发配额需按账号确认 |
 | 合成 | `FfmpegMediaAssembler` 已实现片段归一化、拼接、配音/音乐混音、可选 SRT 烧录和 ffprobe；本机 ffmpeg 缺 libass 时字幕会明确报错，Docker 的 Debian ffmpeg 应带 libass。尚未接 S1-S6 编排和 UI |
 | 前端工作区 | 场景选择、步骤时间线、Gate、成片预览与下载 |
 | 权利与安全 | 真人、儿童、声音克隆、第三方素材的授权与保留策略 |

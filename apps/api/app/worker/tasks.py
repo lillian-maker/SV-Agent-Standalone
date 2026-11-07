@@ -35,6 +35,10 @@ from app.adapters.providers.fallback import FallbackScriptProvider
 from app.adapters.providers.fallback_text import FallbackTextProvider
 from app.adapters.providers.fallback_video import FallbackVideoProvider
 from app.adapters.providers.openai_compatible import OpenAICompatibleScriptProvider
+from app.adapters.providers.tencent_mps_tts import TencentMpsTtsProvider
+from app.adapters.providers.tencent_vod_aigc_image import (
+    TencentVodAigcImageProvider,
+)
 from app.adapters.providers.tokenhub_text import TokenHubTextProvider
 from app.adapters.providers.tokenhub_video import TokenHubVideoProvider
 from app.application.generations import GenerationWorker
@@ -46,6 +50,7 @@ from app.application.video_generation_persistence import (
 )
 from app.application.video_generation_runner import run_video_generation
 from app.application.video_project_executor import VideoProjectStepExecutor
+from app.application.video_project_journal import DbVideoProjectStepJournal
 from app.application.video_projects import VideoProjectWorker
 from app.domain.common.canonical import canonical_digest
 from app.domain.jobs.entities import TERMINAL_STATES, JobState, JobType
@@ -469,12 +474,10 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
             return None
         async with factory() as session:
             credential_service = build_provider_credential_service(session)
-            text_candidates = await credential_service.resolve_route(
-                model_route("text.generate")
-            )
-            video_credential = await credential_service.resolve(
-                ProviderKey.TOKENHUB
-            )
+            text_candidates = await credential_service.resolve_route(model_route("text.generate"))
+            video_credential = await credential_service.resolve(ProviderKey.TOKENHUB)
+            tts_credential = await credential_service.resolve(ProviderKey.TENCENT_MPS)
+            image_credential = await credential_service.resolve(ProviderKey.TENCENT_VOD_AIGC)
         if not text_candidates or video_credential is None:
             async with factory() as session, session.begin():
                 repository = VideoProjectRepository(session)
@@ -482,9 +485,7 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
                 if current is not None and current.current_step is not None:
                     failed = current.fail_current_step(
                         error_code="PROVIDER_MISCONFIGURED",
-                        error_message=(
-                            "No text or TokenHub video credential is configured."
-                        ),
+                        error_message=("No text or TokenHub video credential is configured."),
                     )
                     await repository.save(failed)
                     await repository.append_event(
@@ -518,12 +519,36 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
                     (video_adapter, route.fallback),
                 ]
             )
+            image_provider = None
+            image_model = "OG:image2_high"
+            if image_credential is not None:
+                image_provider = TencentVodAigcImageProvider(
+                    client=client,
+                    base_url=image_credential.base_url,
+                    secret=image_credential.api_key,
+                )
+                image_model = image_credential.model
+            tts_provider = None
+            tts_model = "tts-l1-v3"
+            if tts_credential is not None:
+                tts_provider = TencentMpsTtsProvider(
+                    client=client,
+                    base_url=tts_credential.base_url,
+                    secret=tts_credential.api_key,
+                )
+                tts_model = tts_credential.model
             executor = VideoProjectStepExecutor(
                 text_provider=text_provider,
                 video_provider=video_provider,
+                image_provider=image_provider,
+                image_model=image_model,
+                tts_provider=tts_provider,
+                tts_model=tts_model,
+                default_voice_id=settings.tencent_mps_voice_id,
                 intake=HttpMediaIntake(client),
                 probe=FfprobeMediaProbe(),
                 assembler=FfmpegMediaAssembler(),
+                journal=DbVideoProjectStepJournal(factory),
                 output_root=Path(settings.video_project_output_dir).resolve(),
                 poll_interval_seconds=settings.video_poll_interval_seconds,
                 max_polls=settings.video_max_polls,

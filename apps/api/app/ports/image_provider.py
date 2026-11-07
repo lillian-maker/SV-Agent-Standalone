@@ -12,6 +12,8 @@ class ImageGenerationRequest(BaseModel):
     n: int = Field(default=1, ge=1, le=4)
     response_format: Literal["b64_json", "url"] = "b64_json"
     seed: int | None = None
+    reference_images: tuple[str, ...] = ()
+    idempotency_key: str | None = None
 
 
 class ImageGenerationItem(BaseModel):
@@ -28,6 +30,7 @@ class ImageGenerationResult(BaseModel):
     model: str
     images: list[ImageGenerationItem]
     usage: dict[str, int] | None = None
+    provider_task_id: str | None = None
 
 
 class ImageProviderError(Exception):

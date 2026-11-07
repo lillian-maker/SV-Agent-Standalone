@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, Header
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db.session import get_db_session
+from app.adapters.providers.tencent_mps_tts import TencentMpsTtsProvider
 from app.api.problems import ApiProblem
 from app.api.schemas.provider_settings import (
     ProviderDeleteOutput,
@@ -24,6 +25,7 @@ from app.domain.providers.errors import (
     ProviderCredentialInvalid,
     ProviderTestUnsupported,
 )
+from app.ports.tts_provider import TtsProviderError
 from app.settings import settings
 
 router = APIRouter(tags=["settings"])
@@ -168,6 +170,34 @@ async def test_provider_setting(
         async with httpx.AsyncClient(
             timeout=settings.provider_test_timeout_seconds, trust_env=False
         ) as client:
+            if provider_key is ProviderKey.TENCENT_MPS:
+                credential = await service.resolve(provider_key)
+                if credential is None:
+                    raise ProviderCredentialInvalid(
+                        "This provider has no stored or environment key."
+                    )
+                provider = TencentMpsTtsProvider(
+                    client=client,
+                    base_url=credential.base_url,
+                    secret=credential.api_key,
+                    timeout_seconds=settings.provider_test_timeout_seconds,
+                )
+                try:
+                    voices = await provider.describe_voices(page_size=1)
+                except TtsProviderError as exc:
+                    return ProviderTestOutput(
+                        provider_key=provider_key.value,
+                        ok=False,
+                        detail=str(exc),
+                    )
+                return ProviderTestOutput(
+                    provider_key=provider_key.value,
+                    ok=True,
+                    detail=(
+                        "Tencent Cloud MPS accepted the credential; "
+                        f"{len(voices)} system voice(s) visible."
+                    ),
+                )
             result = await service.test(provider_key, client)
     except (
         CredentialEncryptionUnavailable,

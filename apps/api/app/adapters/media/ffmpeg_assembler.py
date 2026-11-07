@@ -120,17 +120,14 @@ class FfmpegMediaAssembler(MediaAssembler):
     ) -> None:
         args = ["-y", "-loglevel", "error", "-i", str(silent_path)]
         input_index = 1
-        audio_filters: list[str] = []
-        audio_inputs: list[str] = []
+        audio_specs: list[tuple[str, str]] = []
         if request.voiceover_path is not None:
             args.extend(["-i", str(request.voiceover_path.resolve())])
-            audio_inputs.append(f"[{input_index}:a]volume={request.voiceover_volume}[vo]")
-            audio_filters.append("[vo]")
+            audio_specs.append((f"[{input_index}:a]volume={request.voiceover_volume}", "[vo]"))
             input_index += 1
         if request.music_path is not None:
             args.extend(["-i", str(request.music_path.resolve())])
-            audio_inputs.append(f"[{input_index}:a]volume={request.music_volume}[music]")
-            audio_filters.append("[music]")
+            audio_specs.append((f"[{input_index}:a]volume={request.music_volume}", "[music]"))
             input_index += 1
 
         video_filter = ""
@@ -144,14 +141,19 @@ class FfmpegMediaAssembler(MediaAssembler):
             shutil.copyfile(request.subtitles_path, work_dir / subtitle_name)
             video_filter = f"subtitles=filename={subtitle_name}"
 
-        if audio_filters:
-            if len(audio_filters) == 1:
-                chain = audio_inputs[0] + ",apad[aout]"
+        if audio_specs:
+            if len(audio_specs) == 1:
+                filter_expression, _label = audio_specs[0]
+                chain = f"{filter_expression},apad[aout]"
             else:
+                labelled = [
+                    f"{filter_expression}{label}" for filter_expression, label in audio_specs
+                ]
+                labels = "".join(label for _expression, label in audio_specs)
                 chain = (
-                    ";".join(audio_inputs)
+                    ";".join(labelled)
                     + ";"
-                    + "".join(audio_filters)
+                    + labels
                     + "amix=inputs=2:duration=longest:dropout_transition=2,apad[aout]"
                 )
             args.extend(["-filter_complex", chain, "-map", "0:v", "-map", "[aout]"])

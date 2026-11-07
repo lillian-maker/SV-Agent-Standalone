@@ -488,7 +488,7 @@ rtk env TEST_DATABASE_URL=postgresql+asyncpg://reverse_engineer_mode:local-devel
 rtk npm --prefix apps/web test -- --run src/routes/__tests__/settings-providers.test.tsx
 ```
 
-The integration gate needs migration `0013_provider_credentials`. It proves masking, ciphertext storage, key preservation on update, environment fallback, optional write-token behavior and unauthenticated reads. It does not prove a live provider call, video generation, deployment or production acceptance.
+The integration gate needs migrations `0013_provider_credentials`, `0017_tencent_mps_provider` and `0018_tencent_vod_aigc_provider`. It proves masking, ciphertext storage, key preservation on update, environment fallback, optional write-token behavior and unauthenticated reads. It does not prove a live provider call, video generation, deployment or production acceptance.
 
 ## Video generation gates
 
@@ -534,10 +534,33 @@ The tool prints the local artifact path, SHA-256 and ffprobe fields. It never pr
 Image and TTS adapter gates:
 
 ```bash
-rtk uv run --project apps/api python -m pytest apps/api/tests/unit/providers/test_tokenhub_image.py apps/api/tests/unit/providers/test_openai_tts.py -q
+rtk uv run --project apps/api python -m pytest apps/api/tests/unit/providers/test_tencent_vod_aigc_image.py apps/api/tests/unit/providers/test_tokenhub_image.py apps/api/tests/unit/providers/test_tencent_mps_tts.py -q
 ```
 
-These are mock-transport tests. The live image endpoint is `/v1/images/generations`, but the selected image models currently return `400 service ID does not exist` on the configured key/region. The domestic TokenHub has no working `/v1/audio/speech` route. Do not report either adapter as live until a real smoke succeeds.
+These are mock-transport tests. VOD AIGC uses `CreateAigcImageTask` + `DescribeTaskDetail` at `vod.tencentcloudapi.com`; its `OG:image2_high` 1024×1024 and 1440×2560 real smokes have passed, and the generated image has driven a real PixVerse first-frame clip. The old TokenHub image route still returns `400 service ID does not exist` for `hy-image-v3.5-preview`, `seedream-image-v5.0-pro` and `hy-image-v3`; `vidu-image-q2` returns `402` until postpaid billing is enabled. TTS targets Tencent Cloud MPS `TextToSpeech` with TTS-L1 and TC3-HMAC-SHA256. The real smoke has passed with `tts-l1-v3` and `5mZxJZhSmJTjL7GoYfYI`, producing a 2.688-second MP3. `tts-l1-multilingual_v2` is rejected by the underlying `t2a-v2`, and `DescribeVoices` `s1_` system voices may belong to other engines; use a compatible voice ID and verify RPM/quota per account.
+
+One controlled paid VOD AIGC image smoke:
+
+```bash
+export REM_TENCENT_VOD_AIGC_SECRET='SubAppId:SecretId:SecretKey'
+rtk uv run --project apps/api python tools/video_smoke/image.py \
+  --model OG:image2_high \
+  --prompt "A white baby bottle on a clean kitchen counter" \
+  --size 1024x1792 --confirm-paid
+```
+
+Read-only voice discovery and one controlled paid TTS smoke:
+
+```bash
+export REM_TENCENT_MPS_SECRET='SecretId:SecretKey'
+rtk uv run --project apps/api python tools/video_smoke/tts.py --list-voices
+export REM_TENCENT_MPS_VOICE_ID='5mZxJZhSmJTjL7GoYfYI'
+rtk uv run --project apps/api python tools/video_smoke/tts.py \
+  --model tts-l1-v3 \
+  --text "A practical pouch for busy mornings." --confirm-paid
+```
+
+The executor `tts_audio` step has also passed with a 3.168-second MP3, and that audio was mixed with a real PixVerse clip into a 360×640, 1.03-second MP4 with an AAC track. The voiceover-only ffmpeg path is covered by `test_assembles_clips_with_voiceover_only`; the subtitle test still skips when libass is absent.
 
 Media assembly gate:
 
@@ -560,7 +583,7 @@ PostgreSQL contract tests require migration `0016_video_projects`:
 rtk env TEST_DATABASE_URL=postgresql+asyncpg://reverse_engineer_mode:local-development-only@localhost:55432/rem_test uv run --project apps/api python -m pytest apps/api/tests/integration/api/test_video_projects.py -q
 ```
 
-The current executor is deterministic and records orchestration state only. A green project test does not prove text, image, TTS, video or final assembly execution.
+The executor now calls the real text route, the scene's TokenHub video route, Tencent Cloud MPS TTS when configured, and ffmpeg assembly. A green unit project test still does not prove a live provider call, PostgreSQL transaction, Celery dispatch or browser flow.
 
 The S1-S6 project executor has a real Fast-mode smoke path:
 
@@ -571,4 +594,12 @@ assemble_final  -> ffmpeg
 audit           -> vod/gpt-5.5
 ```
 
-The API/worker path requires PostgreSQL and Celery; the direct executor script is a provider-level smoke and does not prove the queue, project transaction or browser flow. Image and TTS steps remain blocked and must be skipped until those services are enabled.
+The API/worker path requires PostgreSQL and Celery; the direct executor script is a provider-level smoke and does not prove the queue, project transaction or browser flow. Image steps run when a `tencent_vod_aigc` credential is present; the generated keyframe is passed to the video step as its first frame. TTS steps run only when a `tencent_mps` credential and a project `voice_id` are present; otherwise they fail closed with `TTS_PROVIDER_NOT_CONFIGURED` or `TTS_VOICE_REQUIRED` and must be skipped.
+
+Project video crash-safety tests:
+
+```bash
+rtk uv run --project apps/api python -m pytest apps/api/tests/unit/video/test_video_project_executor.py -q
+```
+
+They cover the append-only `video_submit_attempted` and `video_submitted` journal behavior: a retry resumes the stored task without resubmitting, and an attempt without a task id fails closed with `VIDEO_SUBMIT_UNRECONCILED`.

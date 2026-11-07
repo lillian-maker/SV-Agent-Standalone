@@ -80,7 +80,8 @@ function ProviderCard({
     },
   });
 
-  const supportsTest = setting.kinds.includes("text");
+  const supportsTest =
+    setting.kinds.includes("text") || setting.provider_key === "tencent_mps";
   const error = problemMessage(save.error ?? test.error ?? remove.error);
   const pending = save.isPending || test.isPending || remove.isPending;
 
@@ -133,16 +134,44 @@ function ProviderCard({
       </label>
 
       <label>
-        API Key
+        {setting.provider_key === "tencent_mps"
+          ? "SecretId:SecretKey"
+          : setting.provider_key === "tencent_vod_aigc"
+            ? "SubAppId:SecretId:SecretKey"
+            : "API Key"}
         <input
           type="password"
           value={apiKey}
           onChange={(event) => setApiKey(event.target.value)}
-          placeholder={setting.configured ? "留空则保留现有密钥" : "输入密钥"}
+          placeholder={
+            setting.provider_key === "tencent_mps"
+              ? "AKID...:SecretKey"
+              : setting.provider_key === "tencent_vod_aigc"
+                ? "1234567890:AKID...:SecretKey"
+                : setting.configured
+                  ? "留空则保留现有密钥"
+                  : "输入密钥"
+          }
           autoComplete="new-password"
           spellCheck={false}
         />
       </label>
+
+      {setting.provider_key === "tencent_mps" && (
+        <p className="provider-hint">
+          腾讯云 MPS 使用 SecretId 与 SecretKey，用冒号连接；不是 TokenHub 的{" "}
+          <code>sk-</code> key。音色 ID 在项目的 brief 中以{" "}
+          <code>voice_id</code> 填写。
+        </p>
+      )}
+
+      {setting.provider_key === "tencent_vod_aigc" && (
+        <p className="provider-hint">
+          VOD AIGC 使用点播应用 ID、SecretId 与 SecretKey，用冒号连接；也可以分三行填写。
+          图像模型写成 <code>OG:image2_high</code> 这种{" "}
+          <code>ModelName:ModelVersion</code> 形式。
+        </p>
+      )}
 
       <label className="provider-toggle">
         <input

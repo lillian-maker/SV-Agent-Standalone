@@ -56,6 +56,8 @@ async def test_list_returns_the_catalog_without_login(client: AsyncClient) -> No
         "poyo",
         "seedance",
         "siliconflow",
+        "tencent_mps",
+        "tencent_vod_aigc",
         "elevenlabs",
     }
     assert all(item["configured"] is False for item in body["providers"])

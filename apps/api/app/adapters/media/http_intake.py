@@ -15,6 +15,9 @@ _ALLOWED_MIME_TYPES = {
     "video/quicktime": ".mov",
     "video/webm": ".webm",
     "application/octet-stream": ".mp4",
+    "image/png": ".png",
+    "image/jpeg": ".jpg",
+    "image/webp": ".webp",
 }
 
 

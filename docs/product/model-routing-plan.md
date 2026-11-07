@@ -109,15 +109,17 @@
 
 | 用途 | 主模型 | 备选 |
 | --- | --- | --- |
-| 关键帧 / 缩略图 / 商品多视图 | `tokenhub/hy-image-v3.5-preview` | `tokenhub/seedream-image-v5.0-pro` |
+| 关键帧 / 缩略图 / 商品多视图 | `tencent_vod_aigc/OG:image2_high` | `tencent_vod_aigc/GG:3.1` |
+
+VOD AIGC 通过 `CreateAigcImageTask` 创建异步任务，`DescribeTaskDetail` 轮询，输出临时图片 URL；模型字符串使用 `ModelName:ModelVersion`。`OG:image2_high` 已通过真实 smoke。
 
 ### 4.4 配音
 
 | 用途 | 主模型 | 备选 |
 | --- | --- | --- |
-| 中文口播 | `tokenhub/minimax-speech-2.8-hd` | `tokenhub/minimax-speech-2.6-hd` |
+| 中文口播 | `tencent_mps/tts-l1-v3` | 暂未接 fallback |
 
-声音克隆、音乐和真人素材需要单独的权利门，不进入当前默认路由。
+早期选择的 `tokenhub/minimax-speech-2.8-hd` 与 `tokenhub/minimax-speech-2.6-hd` 在当前国内 TokenHub 没有可用的 `/v1/audio/speech` 路由。2026-11-07 改为腾讯云 MPS `TextToSpeech`（TTS-L1），需要 `SecretId:SecretKey` 与 `voice_id`。真实 smoke 已通过：`tts-l1-v3` + `5mZxJZhSmJTjL7GoYfYI` 生成 2.688 秒 MP3。`tts-l1-multilingual_v2` 被底层 `t2a-v2` 拒绝；`DescribeVoices` 返回的 `s1_` 系统音色可能绑定其他引擎，不能保证与 TTS-L1 模型兼容。声音克隆、音乐和真人素材需要单独的权利门，不进入当前默认路由。
 
 ### 4.5 真实 smoke 结果
 
@@ -133,6 +135,12 @@
 | `kling-video-v3` | 首帧 | 3s / 720p | 720×1280, h264, 3.04s, 1.93MB |
 | `minimax-video-h3` | 首帧 | 4s / 768P | 768×1344, h264, 4.46s, 574KB, 有音轨 |
 | `kling-video-v4` | 参考图 Omni | 3s / 720p / 9:16 | 720×1280, h264, 3.04s, 1.74MB, 有音轨 |
+| `tencent_vod_aigc/OG:image2_high` | 文生图 | 1024×1024 | PNG, 1024×1024, 1.1MB |
+| `tencent_vod_aigc/OG:image2_high` | 文生图 | 1024×1792 | PNG, 1440×2560, 3.95MB |
+| `tencent_vod_aigc/OG:image2_high` → `pixverse-video-c1` | 首帧生视频 | 1s / 360p / 9:16 | 360×640, h264, 1.04s, 无音轨 |
+| `tencent_mps/tts-l1-v3` | 同步 TTS | `5mZxJZhSmJTjL7GoYfYI` | MP3, 2.688s, 16KB |
+| `tencent_mps/tts-l1-v3` | executor TTS 步骤 | `5mZxJZhSmJTjL7GoYfYI` | MP3, 3.168s, 19KB |
+| `pixverse-video-c1` + TTS | ffmpeg 合成 | 1s / 360p / 9:16 | 360×640, h264+aac, 1.03s, 58KB |
 
 真实 smoke 发现并修复的 adapter bug：
 
@@ -160,18 +168,20 @@ final           720x1280, 3.03s, h264, no audio
 尚未做真实 smoke：
 
 - `kling-video-motion-control-v3.0`：需要公网可访问且已授权的动作参考视频。当前 adapter 已实现，但没有合适素材。
-- 图生图 / 缩略图：图像 adapter 未实现。
-- TTS：语音 adapter 未实现。
+- 图生图 / 缩略图：VOD AIGC 文生图与首帧链路已跑通；多参考图、缩略图场景和费用回执待补。
+- TTS：腾讯云 MPS adapter 已通过真实 smoke（`tts-l1-v3` + `5mZx...`，2.688 秒 MP3）；系统音色兼容性与 RPS/RPM 配额仍需按场景验证。
 - 视频编辑：`base_video` 未实现。
 
 每个真实产物都保存了本地文件、SHA-256 和 ffprobe 结果；一次 `succeeded` 仍不等于内容、权利或发布批准。
 
 图像与 TTS 端点状态（2026-11-07）：
 
-- `/v1/images/generations` 存在，响应按 OpenAI-compatible `data[].b64_json | data[].url` 解析。
-- `hy-image-v3.5-preview` 与 `seedream-image-v5.0-pro` 在当前 key/地域返回 400 `service ID does not exist`。`wand-vega-image-flash`、`kling-image-v3`、`vidu-image-q2` 返回 402 未开启后付费。需要在控制台“在线推理服务”里启用对应图像服务。
-- 国内 TokenHub 的 `/v1/audio/speech` 返回 404；`/v1/wand/minimax-tts/*` 对所有已尝试的 request type 返回 invalid segment 或 unknown request_type。TTS 需要国际站 key 或控制台确认的专用端点。
-- 图像与 TTS adapter 已实现并通过 mock 单元测试，但没有真实调用成功，不能报告为可用。
+- 图像改走腾讯云 VOD AIGC `https://vod.tencentcloudapi.com`：`CreateAigcImageTask` + `DescribeTaskDetail`（`Version=2018-07-17`，TC3-HMAC-SHA256），需要 `SubAppId`。`OG:image2_high` 已真实生成 1024×1024 与 1440×2560 PNG，并跑通首帧视频。
+- 旧 TokenHub `/v1/images/generations` 仍是 OpenAI-compatible，但 `hy-image-v3.5-preview`、`seedream-image-v5.0-pro`、`hy-image-v3` 返回 400 service ID not found；`vidu-image-q2` 返回 402 未开启后付费。保留为备选，不作为当前主路由。
+- TTS 改走腾讯云 MPS `https://mps.tencentcloudapi.com`：`TextToSpeech`（TTS-L1，`Version=2019-06-12`，TC3-HMAC-SHA256），`DescribeVoices` 用于获取系统音色 ID。`SecretId:SecretKey` 存在 `provider_credentials` 的 `tencent_mps` 行，项目 brief 使用 `voice_id`。
+- 2026-11-07 MPS 权限开通后，同一组 VOD AIGC SecretId/SecretKey 已能调用 `DescribeVoices`；`tts-l1-v3` + `5mZxJZhSmJTjL7GoYfYI` 已真实生成 2.688 秒 MP3。
+- `tts-l1-multilingual_v2` 被底层 `t2a-v2` 拒绝；`tts-l1-v4`、`tts-l1-turbo_v2_5` 对当前音色也返回模型不匹配；`DescribeVoices` 的 `s1_` 系统音色可能属于其他引擎。当前默认使用 `tts-l1-v3` 和文档示例音色。
+- VOD AIGC 图像 adapter 与 MPS TTS adapter 均已通过真实 smoke。
 
 
 ## 5. 最终模型清单
@@ -181,10 +191,12 @@ final           720x1280, 3.03s, h264, no audio
 | 文本 | 2 | `vod/gpt-5.5` | `tokenhub/deepseek-v4-flash` |
 | 视觉 | 2 | `vod/gpt-5.5` | `tokenhub/hy-vision-2.0-instruct` |
 | 视频 | 5 | 见 4.2 | 见 4.2 |
-| 图像 | 2 | `tokenhub/hy-image-v3.5-preview` | `tokenhub/seedream-image-v5.0-pro` |
+| 图像 | 2 | `tencent_vod_aigc/OG:image2_high` | `tencent_vod_aigc/GG:3.1` |
 | 配音 | 2 | `tokenhub/minimax-speech-2.8-hd` | `tokenhub/minimax-speech-2.6-hd` |
 
 合计 12 个不同模型。文本和视觉的主模型同为 `gpt-5.5`，所以实际不同 ID 是 12 个。
+
+> TTS 路由已从 `tokenhub/minimax-speech-*` 切换到腾讯云 MPS TTS-L1；上表保留最初 12 个 TokenHub/VOD 模型的已开通记录，不再代表当前 TTS 实际调用。
 
 ## 6. 运行时规则
 
@@ -206,7 +218,8 @@ final           720x1280, 3.03s, h264, no audio
 
 ## 8. 下一步
 
-1. 为 S1-S6 的每个 step 增加对应 `ModelRoute`。
-2. 视频任务接入 `VideoGenerationProvider`、`ProviderRun` 账本和 TokenHub 的 `/v1/wand/*` 异步任务。
-3. 付费开启后按 4.5 的 smoke 顺序验证视频、图像和 TTS。
-4. 在设置页增加路由覆盖，让运营可以改主/备模型而不改代码。
+1. 为 S1-S6 的每个文本 step 复用严格 `ScriptDraft` / `StoryboardVersion` 合同，而不是通用 `{summary, items, notes}`。
+2. 图像：把 `SubAppId:SecretId:SecretKey` 保存到 `tencent_vod_aigc`，按场景验证 `OG:image2_high` 与多参考图；补费用回执。
+3. TTS：保存腾讯云 MPS `SecretId:SecretKey`，用 `DescribeVoices` 选 `voice_id`，再跑一次 `tools/video_smoke/tts.py --confirm-paid`。
+4. 视频：补 `ProviderRun` 费用回执与 credits 对账，并跑动作控制真实 smoke。
+5. 在设置页增加路由覆盖，让运营可以改主/备模型而不改代码。
