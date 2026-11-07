@@ -39,6 +39,13 @@ class VideoProjectOutput(BaseModel):
     updated_at: datetime
 
 
+class VideoProjectReceiptOutput(BaseModel):
+    sequence: int
+    event_type: str
+    payload: dict[str, Any]
+    created_at: datetime
+
+
 class VideoProjectSkipInput(BaseModel):
     reason: str = Field(min_length=1, max_length=2000)
 

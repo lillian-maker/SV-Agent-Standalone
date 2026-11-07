@@ -33,6 +33,14 @@ class ImageGenerationResult(BaseModel):
     provider_task_id: str | None = None
 
 
+class ImageSubmission(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    provider: str
+    model: str
+    task_id: str
+
+
 class ImageProviderError(Exception):
     code = "IMAGE_PROVIDER_ERROR"
 
@@ -63,3 +71,13 @@ class ImageOutputInvalid(ImageProviderError):
 
 class ImageProvider(Protocol):
     async def generate(self, request: ImageGenerationRequest) -> ImageGenerationResult: ...
+
+
+class ImageTaskProvider(Protocol):
+    async def submit(self, request: ImageGenerationRequest) -> ImageSubmission: ...
+
+    async def complete(
+        self,
+        submission: ImageSubmission,
+        request: ImageGenerationRequest,
+    ) -> ImageGenerationResult: ...

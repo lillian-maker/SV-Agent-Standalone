@@ -21,6 +21,7 @@ from app.ports.image_provider import (
     ImageOutputInvalid,
     ImageProviderRateLimited,
     ImageProviderUnavailable,
+    ImageSubmission,
 )
 
 _SERVICE = "vod"
@@ -71,6 +72,10 @@ class TencentVodAigcImageProvider:
         self._request_url = self.base_url + "/" if self._canonical_uri == "/" else self.base_url
 
     async def generate(self, request: ImageGenerationRequest) -> ImageGenerationResult:
+        submission = await self.submit(request)
+        return await self.complete(submission, request)
+
+    async def submit(self, request: ImageGenerationRequest) -> ImageSubmission:
         sub_app_id, secret_id, secret_key = self._credentials()
         model_name, model_version = _parse_model(request.model)
         payload: dict[str, Any] = {
@@ -95,13 +100,25 @@ class TencentVodAigcImageProvider:
         task_id = created.get("TaskId")
         if not isinstance(task_id, str) or not task_id:
             raise ImageOutputInvalid("Tencent VOD AIGC returned no task id.")
+        return ImageSubmission(
+            provider=self.provider_label,
+            model=request.model,
+            task_id=task_id,
+        )
+
+    async def complete(
+        self,
+        submission: ImageSubmission,
+        _request: ImageGenerationRequest,
+    ) -> ImageGenerationResult:
+        sub_app_id, secret_id, secret_key = self._credentials()
         task = await self._wait_for_task(
-            task_id,
+            submission.task_id,
             sub_app_id,
             secret_id,
             secret_key,
         )
-        return _result(request.model, task_id, task)
+        return _result(submission.model, submission.task_id, task)
 
     async def _wait_for_task(
         self,

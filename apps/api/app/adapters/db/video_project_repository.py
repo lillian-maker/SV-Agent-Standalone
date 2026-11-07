@@ -16,6 +16,7 @@ from app.domain.video.projects import (
     VideoProjectStep,
 )
 from app.domain.video.scenes import SceneKey
+from app.ports.video_project_journal import PROVIDER_RECEIPT_EVENT_TYPES
 
 
 class VideoProjectRepository:
@@ -75,6 +76,23 @@ class VideoProjectRepository:
             )
         )
         await self._session.flush()
+
+    async def list_provider_events(
+        self,
+        project_id: UUID,
+        *,
+        limit: int = 200,
+    ) -> list[VideoProjectEventRecord]:
+        records = await self._session.scalars(
+            select(VideoProjectEventRecord)
+            .where(
+                VideoProjectEventRecord.project_id == project_id,
+                VideoProjectEventRecord.event_type.in_(PROVIDER_RECEIPT_EVENT_TYPES),
+            )
+            .order_by(VideoProjectEventRecord.sequence)
+            .limit(limit)
+        )
+        return list(records)
 
     async def list_recent(self, *, limit: int = 50) -> list[VideoProject]:
         records = await self._session.scalars(

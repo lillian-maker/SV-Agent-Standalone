@@ -2,7 +2,7 @@
 
 > 更新日期：2026-11-07
 >
-> 状态：**Phase 1 后端已实施**。TokenHub 文生视频、首帧/首尾帧、参考图/参考视频、Kling 动作控制请求映射、异步任务轮询、PostgreSQL head + append-only 事件、受控媒体接收、SHA-256 与 ffprobe 已落地。PixVerse C1、Kling V3、Kling V4、MiniMax H3 的文生与图生模式已通过真实 smoke；Kling V4 Omni 参考图模式已通过。动作控制的真实 smoke 需要已授权的公网动作视频。图像已改接腾讯云 VOD AIGC：`CreateAigcImageTask` + `DescribeTaskDetail`，`OG:image2_high` 已通过 1024×1024、1440×2560 真实 smoke，并跑通 `keyframe_images → seedance_clips` 首帧链路（PixVerse C1 360×640、1.04 秒）。TTS 已改接腾讯云 MPS `TextToSpeech`（TTS-L1，TC3-HMAC-SHA256），adapter、单测、TTS 步骤与合成音轨已实现；真实 smoke 已通过 `tts-l1-v3` + `5mZxJZhSmJTjL7GoYfYI`：工具生成 2.688 秒 MP3，executor 生成 3.168 秒 MP3，并与真实 PixVerse 片段合成 360×640、1.03 秒、有音轨 MP4。P1 已加时长绑定：`scripts` 输出短 `voiceover`，4 秒目标真实合成 2.856 秒；TTS 超长以 `TTS_AUDIO_TOO_LONG` fail closed；`assemble_final` 记录 `voiceover_duration_seconds`、`video_duration_seconds` 和 `audio_truncated`。`tts-l1-multilingual_v2` 被底层 `t2a-v2` 拒绝，系统 `s1_` 音色与 TTS-L1 模型的兼容性仍需逐场景验证。S1-S6 项目编排、步骤 Gate、React 工作区和真实 executor 已实现：文本步骤用 `vod/gpt-5.5`（备选 `tokenhub/deepseek-v4-flash`），视频步骤用场景的 TokenHub 路由，`assemble_final` 用 ffmpeg。Fast 模式已跑通真实成片：gpt-5.5 草稿 → PixVerse C1 片段 → ffmpeg 合成 → gpt-5.5 审计，输出 720×1280、3.03 秒 MP4。动作控制 smoke 仍缺授权动作视频。
+> 状态：**Phase 1 后端已实施**。TokenHub 文生视频、首帧/首尾帧、参考图/参考视频、Kling 动作控制请求映射、异步任务轮询、PostgreSQL head + append-only 事件、受控媒体接收、SHA-256 与 ffprobe 已落地。PixVerse C1、Kling V3、Kling V4、MiniMax H3 的文生与图生模式已通过真实 smoke；Kling V4 Omni 参考图模式已通过。动作控制的真实 smoke 需要已授权的公网动作视频。图像已改接腾讯云 VOD AIGC：`CreateAigcImageTask` + `DescribeTaskDetail`，`OG:image2_high` 已通过 1024×1024、1440×2560 真实 smoke，并跑通 `keyframe_images → seedance_clips` 首帧链路（PixVerse C1 360×640、1.04 秒）。TTS 已改接腾讯云 MPS `TextToSpeech`（TTS-L1，TC3-HMAC-SHA256），adapter、单测、TTS 步骤与合成音轨已实现；真实 smoke 已通过 `tts-l1-v3` + `5mZxJZhSmJTjL7GoYfYI`：工具生成 2.688 秒 MP3，executor 生成 3.168 秒 MP3，并与真实 PixVerse 片段合成 360×640、1.03 秒、有音轨 MP4。P1 已加时长绑定：`scripts` 输出短 `voiceover`，4 秒目标真实合成 2.856 秒；TTS 超长以 `TTS_AUDIO_TOO_LONG` fail closed；`assemble_final` 记录 `voiceover_duration_seconds`、`video_duration_seconds` 和 `audio_truncated`。已加入 provider 回执与图像/TTS 幂等事件，图像任务可恢复，TTS 可按文本 digest 复用音频。`tts-l1-multilingual_v2` 被底层 `t2a-v2` 拒绝，系统 `s1_` 音色与 TTS-L1 模型的兼容性仍需逐场景验证。S1-S6 项目编排、步骤 Gate、React 工作区和真实 executor 已实现：文本步骤用 `vod/gpt-5.5`（备选 `tokenhub/deepseek-v4-flash`），视频步骤用场景的 TokenHub 路由，`assemble_final` 用 ffmpeg。Fast 模式已跑通真实成片：gpt-5.5 草稿 → PixVerse C1 片段 → ffmpeg 合成 → gpt-5.5 审计，输出 720×1280、3.03 秒 MP4。动作控制 smoke 仍缺授权动作视频。
 
 ## 1. 目标
 
@@ -59,6 +59,16 @@ P1 把“脚本”和“配音”从自由文本改成受目标时长约束的�
 - `tts_audio` 读取 `scripts.voiceover`，合成后如果音频时长超过目标视频时长 + 1 秒，直接以 `TTS_AUDIO_TOO_LONG` 失败，不再静默截断。
 - `assemble_final` 记录 `voiceover_duration_seconds`、`video_duration_seconds` 和 `audio_truncated`，让“音频被截断”成为可查询的执行事实。
 - 真实验证：4 秒目标下 `scripts` 产出“忙碌早晨，也能轻松随行。”，MPS 合成 2.856 秒；合成后 `audio_truncated=false`。
+
+## 3.2 Provider 回执与幂等
+
+所有付费 provider 调用都写入 `video_project_events` 的 append-only 事件：
+
+- 图像：`image_submit_attempted` → `image_submitted` → `provider_completed`。重试时如果已有 `TaskId`，直接轮询原任务；只有 attempted、没有 task id 时以 `IMAGE_SUBMIT_UNRECONCILED` fail closed。
+- TTS：`tts_submit_attempted` → `tts_completed`。输入按文本、音色、模型、格式、语速做 digest；重试命中同一 digest 且音频 SHA 一致时复用已有音频；只有 attempted 时以 `TTS_SUBMIT_UNRECONCILED` fail closed。
+- 视频：沿用 `video_submit_attempted` / `video_submitted`，完成后再写 `provider_completed`。
+- `provider_completed` 是用量账本，记录 operation、provider、model、用量（张数/字符/秒）、存储路径、SHA、状态和错误码；恢复执行时 `resumed=true` 且图像用量为空，避免把同一任务重复计费。
+- `GET /api/v1/video-projects/{id}/receipts` 返回脱敏后的回执；provider task id 和 input digest 不通过 API 暴露。
 
 ## 4. 端口与 provider 路由
 

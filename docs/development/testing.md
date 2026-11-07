@@ -613,3 +613,14 @@ rtk uv run --project apps/api python -m pytest apps/api/tests/unit/video/test_vi
 ```
 
 They cover the append-only `video_submit_attempted` and `video_submitted` journal behavior: a retry resumes the stored task without resubmitting, and an attempt without a task id fails closed with `VIDEO_SUBMIT_UNRECONCILED`.
+
+Provider receipt and idempotency gates:
+
+```bash
+rtk uv run --project apps/api python -m pytest apps/api/tests/unit/video/test_video_project_executor.py -q
+rtk env TEST_DATABASE_URL=postgresql+asyncpg://reverse_engineer_mode:local-development-only@localhost:55440/rem_test uv run --project apps/api python -m pytest apps/api/tests/integration/api/test_video_projects.py apps/api/tests/integration/api/test_provider_settings.py -q
+```
+
+The unit tests cover image submit/resume and TTS receipt reuse/fail-closed paths. The PostgreSQL tests cover the append-only provider events, `GET /api/v1/video-projects/{id}/receipts`, and redaction of provider task ids. The integration gate needs migrations through `0018_tencent_vod_aigc_provider`.
+
+A real VOD image idempotency smoke executed the same image step twice: `submit_count=1`, `complete_count=2`, both using the same provider task id; the resumed receipt has `resumed=true` and empty image units.

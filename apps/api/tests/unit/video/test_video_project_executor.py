@@ -1,4 +1,5 @@
 import base64
+import hashlib
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,7 @@ from app.application.video_project_executor import (
     StepExecutionFailed,
     VideoProjectStepExecutor,
 )
+from app.domain.common.canonical import canonical_digest
 from app.domain.video.contracts import VideoTaskState
 from app.domain.video.projects import (
     VideoProject,
@@ -24,6 +26,7 @@ from app.ports.image_provider import (
     ImageGenerationItem,
     ImageGenerationRequest,
     ImageGenerationResult,
+    ImageSubmission,
 )
 from app.ports.media_assembly import MediaAssemblyRequest, MediaAssemblyResult
 from app.ports.media_intake import DownloadedMedia, MediaProbeResult
@@ -122,6 +125,11 @@ class FakeJournal:
     def __init__(self) -> None:
         self.attempted: set[tuple[object, str]] = set()
         self.submitted: dict[tuple[object, str], VideoSubmission] = {}
+        self.image_attempted: set[tuple[object, str]] = set()
+        self.image_submitted: dict[tuple[object, str], ImageSubmission] = {}
+        self.tts_attempts: set[tuple[object, str]] = set()
+        self.tts_receipts: dict[tuple[object, str, str], dict[str, Any]] = {}
+        self.provider_completed: list[dict[str, Any]] = []
 
     async def submit_attempted(self, project_id: object, step_key: str) -> bool:
         return (project_id, step_key) in self.attempted
@@ -139,6 +147,78 @@ class FakeJournal:
         submission: VideoSubmission,
     ) -> None:
         self.submitted[(project_id, step_key)] = submission
+
+    async def image_submit_attempted(self, project_id: object, step_key: str) -> bool:
+        return (project_id, step_key) in self.image_attempted
+
+    async def record_image_submit_attempted(
+        self,
+        project_id: object,
+        step_key: str,
+        *,
+        input_digest: str,
+        provider: str,
+        model: str,
+    ) -> None:
+        self.image_attempted.add((project_id, step_key))
+
+    async def image_submitted_task(
+        self, project_id: object, step_key: str
+    ) -> ImageSubmission | None:
+        return self.image_submitted.get((project_id, step_key))
+
+    async def record_image_submitted(
+        self,
+        project_id: object,
+        step_key: str,
+        submission: ImageSubmission,
+        *,
+        input_digest: str,
+        units: dict[str, Any],
+    ) -> None:
+        self.image_submitted[(project_id, step_key)] = submission
+
+    async def tts_attempted(self, project_id: object, step_key: str) -> bool:
+        return (project_id, step_key) in self.tts_attempts
+
+    async def record_tts_attempted(
+        self,
+        project_id: object,
+        step_key: str,
+        *,
+        input_digest: str,
+        provider: str,
+        model: str,
+    ) -> None:
+        self.tts_attempts.add((project_id, step_key))
+
+    async def tts_completed(
+        self,
+        project_id: object,
+        step_key: str,
+        input_digest: str,
+    ) -> dict[str, Any] | None:
+        return self.tts_receipts.get((project_id, step_key, input_digest))
+
+    async def record_tts_completed(
+        self,
+        project_id: object,
+        step_key: str,
+        input_digest: str,
+        payload: dict[str, Any],
+    ) -> None:
+        self.tts_receipts[(project_id, step_key, input_digest)] = {
+            "input_digest": input_digest,
+            **payload,
+        }
+
+    async def record_provider_completed(
+        self,
+        project_id: object,
+        step_key: str,
+        payload: dict[str, Any],
+    ) -> None:
+        self.provider_completed.append({"project_id": project_id, "step": step_key, **payload})
 
 
 class FakeImageProvider:
@@ -172,6 +252,40 @@ class FakeImageProvider:
         )
 
 
+class FakeImageTaskProvider:
+    provider_label = "fake-image-task"
+
+    def __init__(self) -> None:
+        self.submit_count = 0
+        self.complete_count = 0
+        self.requests: list[ImageGenerationRequest] = []
+
+    async def submit(self, request: ImageGenerationRequest) -> ImageSubmission:
+        self.submit_count += 1
+        self.requests.append(request)
+        return ImageSubmission(
+            provider=self.provider_label,
+            model=request.model,
+            task_id="image-task-1",
+        )
+
+    async def complete(
+        self,
+        submission: ImageSubmission,
+        _request: ImageGenerationRequest,
+    ) -> ImageGenerationResult:
+        self.complete_count += 1
+        return ImageGenerationResult(
+            model=submission.model,
+            images=[
+                ImageGenerationItem(
+                    b64_json=base64.b64encode(b"\x89PNG\r\n\x1a\ntask").decode("ascii")
+                )
+            ],
+            provider_task_id=submission.task_id,
+        )
+
+
 class CountingVideoProvider(FakeVideoProvider):
     def __init__(self) -> None:
         super().__init__()
@@ -198,6 +312,7 @@ def _executor(
     *,
     video_provider: Any | None = None,
     image_provider: Any | None = None,
+    image_task_provider: Any | None = None,
     image_model: str = "OG:image2_high",
     tts_provider: Any | None = None,
     default_voice_id: str = "",
@@ -208,6 +323,7 @@ def _executor(
         text_provider=FakeTextProvider(text_content),
         video_provider=video_provider or FakeVideoProvider(),
         image_provider=image_provider,
+        image_task_provider=image_task_provider,
         image_model=image_model,
         tts_provider=tts_provider,
         tts_model="tts-l1-v3",
@@ -412,7 +528,6 @@ async def test_image_step_writes_a_base64_artifact(tmp_path: Path) -> None:
     assert provider.requests[0].model == "OG:image2_high"
     assert provider.requests[0].size == "1024x1792"
     assert provider.requests[0].idempotency_key == (f"project-{project.id}-keyframe_images"[:50])
-    assert output["data"]["provider_task_id"] == "image-task-1"
 
 
 async def test_image_step_downloads_a_url_artifact(tmp_path: Path) -> None:
@@ -433,6 +548,71 @@ async def test_image_step_downloads_a_url_artifact(tmp_path: Path) -> None:
     image = output["data"]["images"][0]
     assert image["mime_type"] == "image/png"
     assert (tmp_path / image["storage_path"]).read_bytes() == (b"\x89PNG\r\n\x1a\nurl")
+
+
+async def test_image_task_resumes_without_resubmitting(
+    tmp_path: Path,
+) -> None:
+    journal = FakeJournal()
+    project = _image_project()
+    journal.image_submitted[(project.id, "keyframe_images")] = ImageSubmission(
+        provider="fake-image-task",
+        model="OG:image2_high",
+        task_id="existing-task",
+    )
+    provider = FakeImageTaskProvider()
+
+    output = await _executor(
+        tmp_path,
+        image_task_provider=provider,
+        journal=journal,
+    ).execute(project, project.steps[0])
+
+    assert provider.submit_count == 0
+    assert provider.complete_count == 1
+    assert output["data"]["images"]
+    assert journal.provider_completed[-1]["task_id"] == "existing-task"
+    assert journal.provider_completed[-1]["units"] == {}
+    assert journal.provider_completed[-1]["resumed"] is True
+
+
+async def test_image_task_fails_closed_when_submit_was_attempted(
+    tmp_path: Path,
+) -> None:
+    journal = FakeJournal()
+    project = _image_project()
+    journal.image_attempted.add((project.id, "keyframe_images"))
+    provider = FakeImageTaskProvider()
+
+    with pytest.raises(StepBlocked) as failure:
+        await _executor(
+            tmp_path,
+            image_task_provider=provider,
+            journal=journal,
+        ).execute(project, project.steps[0])
+
+    assert failure.value.code == "IMAGE_SUBMIT_UNRECONCILED"
+    assert provider.submit_count == 0
+
+
+async def test_image_task_records_a_usage_receipt(tmp_path: Path) -> None:
+    journal = FakeJournal()
+    project = _image_project()
+    provider = FakeImageTaskProvider()
+
+    output = await _executor(
+        tmp_path,
+        image_task_provider=provider,
+        journal=journal,
+    ).execute(project, project.steps[0])
+
+    assert "provider_task_id" not in output["data"]
+    receipt = journal.provider_completed[-1]
+    assert receipt["operation"] == "image"
+    assert receipt["task_id"] == "image-task-1"
+    assert receipt["units"] == {"images": 1}
+    assert receipt["resumed"] is False
+    assert receipt["status"] == "succeeded"
 
 
 async def test_thumbnail_image_prefers_the_thumbnail_prompt(
@@ -630,6 +810,70 @@ async def test_tts_step_rejects_audio_longer_than_the_target(
         await _executor(tmp_path, tts_provider=provider).execute(project, project.steps[0])
 
     assert failure.value.code == "TTS_AUDIO_TOO_LONG"
+
+
+def _tts_input_digest() -> str:
+    request = TtsRequest(
+        model="tts-l1-v3",
+        text="Hello product",
+        voice="voice-1",
+        response_format="mp3",
+        speed=1.0,
+    )
+    return canonical_digest(request.model_dump(mode="json"))
+
+
+async def test_tts_reuses_a_completed_receipt(tmp_path: Path) -> None:
+    journal = FakeJournal()
+    project = _tts_project()
+    audio_path = tmp_path / str(project.id) / "audio" / "tts_audio.mp3"
+    audio_path.parent.mkdir(parents=True)
+    audio_path.write_bytes(b"tts-audio")
+    digest = _tts_input_digest()
+    journal.tts_receipts[(project.id, "tts_audio", digest)] = {
+        "input_digest": digest,
+        "provider": "tencent_mps",
+        "model": "tts-l1-v3",
+        "text": "Hello product",
+        "voice_id": "voice-1",
+        "storage_path": f"{project.id}/audio/tts_audio.mp3",
+        "sha256": hashlib.sha256(b"tts-audio").hexdigest(),
+        "size_bytes": 9,
+        "mime_type": "audio/mpeg",
+        "duration_seconds": 1.5,
+        "target_duration_seconds": 5.0,
+        "units": {"characters": 13, "seconds": 1.5},
+    }
+    provider = FakeTtsProvider()
+
+    output = await _executor(
+        tmp_path,
+        tts_provider=provider,
+        journal=journal,
+    ).execute(project, project.steps[0])
+
+    assert provider.requests == []
+    assert output["data"]["storage_path"] == (f"{project.id}/audio/tts_audio.mp3")
+    assert output["data"]["sha256"] == hashlib.sha256(b"tts-audio").hexdigest()
+
+
+async def test_tts_fails_closed_when_attempted_without_receipt(
+    tmp_path: Path,
+) -> None:
+    journal = FakeJournal()
+    project = _tts_project()
+    journal.tts_attempts.add((project.id, "tts_audio"))
+    provider = FakeTtsProvider()
+
+    with pytest.raises(StepBlocked) as failure:
+        await _executor(
+            tmp_path,
+            tts_provider=provider,
+            journal=journal,
+        ).execute(project, project.steps[0])
+
+    assert failure.value.code == "TTS_SUBMIT_UNRECONCILED"
+    assert provider.requests == []
 
 
 async def test_assemble_step_mixes_the_tts_audio(tmp_path: Path) -> None:

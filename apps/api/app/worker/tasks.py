@@ -519,10 +519,10 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
                     (video_adapter, route.fallback),
                 ]
             )
-            image_provider = None
+            image_task_provider = None
             image_model = "OG:image2_high"
             if image_credential is not None:
-                image_provider = TencentVodAigcImageProvider(
+                image_task_provider = TencentVodAigcImageProvider(
                     client=client,
                     base_url=image_credential.base_url,
                     secret=image_credential.api_key,
@@ -540,7 +540,7 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
             executor = VideoProjectStepExecutor(
                 text_provider=text_provider,
                 video_provider=video_provider,
-                image_provider=image_provider,
+                image_task_provider=image_task_provider,
                 image_model=image_model,
                 tts_provider=tts_provider,
                 tts_model=tts_model,

@@ -7,11 +7,14 @@ from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db.session import get_db_session
+from app.adapters.db.video_project_models import VideoProjectEventRecord
+from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.api.problems import ApiProblem
 from app.api.schemas.video_projects import (
     VideoProjectDecisionInput,
     VideoProjectInput,
     VideoProjectOutput,
+    VideoProjectReceiptOutput,
     VideoProjectSkipInput,
     video_project_output,
 )
@@ -95,6 +98,22 @@ async def get_video_project(
     except VideoProjectNotFound as exc:
         raise _not_found(exc) from exc
     return video_project_output(project)
+
+
+@router.get(
+    "/api/v1/video-projects/{project_id}/receipts",
+    response_model=list[VideoProjectReceiptOutput],
+)
+async def list_project_receipts(
+    project_id: UUID,
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> list[VideoProjectReceiptOutput]:
+    try:
+        await VideoProjectService(session).get(project_id)
+    except VideoProjectNotFound as exc:
+        raise _not_found(exc) from exc
+    records = await VideoProjectRepository(session).list_provider_events(project_id)
+    return [_receipt_output(record) for record in records]
 
 
 @router.post(
@@ -213,6 +232,20 @@ async def download_project_artifact(
         path,
         media_type="video/mp4",
         filename=f"{project.id}{path.suffix or '.mp4'}",
+    )
+
+
+def _receipt_output(
+    record: VideoProjectEventRecord,
+) -> VideoProjectReceiptOutput:
+    payload = dict(record.payload)
+    payload.pop("task_id", None)
+    payload.pop("input_digest", None)
+    return VideoProjectReceiptOutput(
+        sequence=record.sequence,
+        event_type=record.event_type,
+        payload=payload,
+        created_at=record.created_at,
     )
 
 
