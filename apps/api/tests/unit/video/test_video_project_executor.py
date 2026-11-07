@@ -399,6 +399,7 @@ async def test_scripts_step_requests_a_timed_voiceover(tmp_path: Path) -> None:
     assert "voiceover" in request.json_schema["properties"]
     assert "shots" in request.json_schema["properties"]
     assert "at most 10 English words" in request.user_prompt
+    assert "10 Chinese characters" in request.user_prompt
     assert "speakable in 4.0 seconds" in request.user_prompt
     assert "structured shots" in request.user_prompt
 
@@ -680,6 +681,52 @@ async def test_keyframe_image_uses_the_first_shot_visual(
     assert provider.requests[0].prompt == "Bottle on a counter"
 
 
+async def test_explicit_image_prompt_overrides_shots(tmp_path: Path) -> None:
+    now = datetime(2026, 11, 7, tzinfo=UTC)
+    project = VideoProject(
+        id=uuid4(),
+        scene=SceneKey.S1_PRODUCT_DIRECT,
+        title="Safe image prompt",
+        brief={"image_prompt": "Safe product-only prompt"},
+        status=VideoProjectStatus.RUNNING,
+        steps=(
+            VideoProjectStep(
+                key=StepKey.SCRIPTS,
+                label="Scripts",
+                gate_after=None,
+                status=VideoStepStatus.COMPLETED,
+                output={
+                    "data": {
+                        "shots": [
+                            {
+                                "index": 1,
+                                "duration_seconds": 4,
+                                "visual": "Sensitive shot visual",
+                                "voiceover": "Hi",
+                            }
+                        ]
+                    }
+                },
+            ),
+            VideoProjectStep(
+                key=StepKey.KEYFRAME_IMAGES,
+                label="Keyframes",
+                gate_after=GateKey.KEYFRAME,
+                status=VideoStepStatus.RUNNING,
+            ),
+        ),
+        current_step_index=1,
+        revision=3,
+        created_at=now,
+        updated_at=now,
+    )
+    provider = FakeImageProvider()
+
+    await _executor(tmp_path, image_provider=provider).execute(project, project.steps[1])
+
+    assert provider.requests[0].prompt == "Safe product-only prompt"
+
+
 async def test_thumbnail_image_prefers_the_thumbnail_prompt(
     tmp_path: Path,
 ) -> None:
@@ -766,6 +813,48 @@ async def test_tts_prefers_the_script_over_storyboard_summary(
     await _executor(tmp_path, tts_provider=provider).execute(project, project.steps[2])
 
     assert provider.requests[0].text == "Script line"
+
+
+async def test_explicit_video_prompt_overrides_generated_prompt(
+    tmp_path: Path,
+) -> None:
+    now = datetime(2026, 11, 7, tzinfo=UTC)
+    project = VideoProject(
+        id=uuid4(),
+        scene=SceneKey.FAST_MODE,
+        title="Safe video prompt",
+        brief={
+            "video_prompt": "Safe product-only video prompt",
+            "duration_seconds": 1,
+            "resolution": "360p",
+            "aspect_ratio": "9:16",
+        },
+        status=VideoProjectStatus.RUNNING,
+        steps=(
+            VideoProjectStep(
+                key=StepKey.VIDEO_PROMPTS,
+                label="Video prompts",
+                gate_after=None,
+                status=VideoStepStatus.COMPLETED,
+                output={"data": {"prompt": "Generated video prompt"}},
+            ),
+            VideoProjectStep(
+                key=StepKey.SEEDANCE_CLIPS,
+                label="Clips",
+                gate_after=GateKey.CLIP,
+                status=VideoStepStatus.RUNNING,
+            ),
+        ),
+        current_step_index=1,
+        revision=3,
+        created_at=now,
+        updated_at=now,
+    )
+    provider = CapturingVideoProvider()
+
+    await _executor(tmp_path, video_provider=provider).execute(project, project.current_step)
+
+    assert provider.requests[0].prompt == "Safe product-only video prompt"
 
 
 async def test_video_step_passes_the_keyframe_as_first_frame(

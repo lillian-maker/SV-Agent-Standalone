@@ -58,7 +58,9 @@ P1 把“脚本”和“配音”从自由文本改成受目标时长约束的�
 - `scripts` 步骤的严格 JSON schema 增加 `voiceover` 和结构化 `shots`；每个 shot 包含 `index`、`duration_seconds`、`visual`、`voiceover`，提示词写明目标视频时长和最大英文词数。`summary`/`items` 只放视觉/分镜说明，图像/视频 prompt 优先使用 shot visual。
 - `tts_audio` 读取 `scripts.voiceover`，合成后如果音频时长超过目标视频时长 + 1 秒，直接以 `TTS_AUDIO_TOO_LONG` 失败，不再静默截断。
 - `assemble_final` 记录 `voiceover_duration_seconds`、`video_duration_seconds` 和 `audio_truncated`，让“音频被截断”成为可查询的执行事实。
-- 真实验证：4 秒目标下 `scripts` 产出“忙碌早晨，也能轻松随行。”，MPS 合成 2.856 秒；合成后 `audio_truncated=false`。
+- 真实验证：4 秒目标下 `scripts` 产出短句，MPS 合成 2.064 秒；合成后 `audio_truncated=false`。
+- 对敏感品类支持 `brief.image_prompt` / `brief.video_prompt` 显式覆盖；S1 商品图中的身体/人物语境容易被图像安全系统误判，产品-only prompt 已通过真实出图。
+- Docker 全栈验收：静态 ffmpeg 镜像、PostgreSQL 迁移到 `0018`、S1 12 步/4 Gate 完成，最终 720×1280、4.467 秒 h264+aac，web 可预览，receipts 有 2 张图、1 段视频、1 段配音。
 
 ## 3.2 Provider 回执与幂等
 
@@ -69,6 +71,8 @@ P1 把“脚本”和“配音”从自由文本改成受目标时长约束的�
 - 视频：沿用 `video_submit_attempted` / `video_submitted`，完成后再写 `provider_completed`。
 - `provider_completed` 是用量账本，记录 operation、provider、model、用量（张数/字符/秒）、存储路径、SHA、状态和错误码；恢复执行时 `resumed=true` 且图像用量为空，避免把同一任务重复计费。
 - 费用字段为 `estimated_cost=null`、`currency=null`、`cost_basis="unpriced"`；没有费率表或腾讯云账单 API 证据时不编造金额，实际对账留到后续接入。
+- VOD 图像 `DescribeTaskDetail` 对临时网络错误最多重试 3 次；`CreateAigcImageTask` 仍 fail closed，避免重复提交。
+- 有配音时，ffmpeg 先 probe 拼接后视频时长，再用 `-t` 明确截断；这避免了 `apad + -shortest + -c:v copy` 在静态 ffmpeg 上无限运行。
 - `GET /api/v1/video-projects/{id}/receipts` 返回脱敏后的回执；provider task id 和 input digest 不通过 API 暴露。
 
 ## 4. 端口与 provider 路由

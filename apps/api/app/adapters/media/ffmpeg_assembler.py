@@ -11,7 +11,7 @@ from app.ports.media_assembly import (
     MediaAssemblyRequest,
     MediaAssemblyResult,
 )
-from app.ports.media_intake import DownloadedMedia, MediaProbe
+from app.ports.media_intake import DownloadedMedia, MediaProbe, MediaProbeError
 
 
 class FfmpegMediaAssembler(MediaAssembler):
@@ -142,6 +142,21 @@ class FfmpegMediaAssembler(MediaAssembler):
             video_filter = f"subtitles=filename={subtitle_name}"
 
         if audio_specs:
+            try:
+                probe = await self.probe.probe(
+                    DownloadedMedia(
+                        path=silent_path,
+                        sha256="",
+                        size_bytes=0,
+                        mime_type="video/mp4",
+                    )
+                )
+            except MediaProbeError as exc:
+                raise MediaAssemblyError(
+                    "Could not determine the video duration for audio mixing."
+                ) from exc
+            if probe.duration_seconds is None:
+                raise MediaAssemblyError("The concatenated video has no readable duration.")
             if len(audio_specs) == 1:
                 filter_expression, _label = audio_specs[0]
                 chain = f"{filter_expression},apad[aout]"
@@ -157,7 +172,16 @@ class FfmpegMediaAssembler(MediaAssembler):
                     + "amix=inputs=2:duration=longest:dropout_transition=2,apad[aout]"
                 )
             args.extend(["-filter_complex", chain, "-map", "0:v", "-map", "[aout]"])
-            args.extend(["-c:a", "aac", "-b:a", "192k", "-shortest"])
+            args.extend(
+                [
+                    "-c:a",
+                    "aac",
+                    "-b:a",
+                    "192k",
+                    "-t",
+                    f"{probe.duration_seconds:.3f}",
+                ]
+            )
         else:
             args.extend(["-map", "0:v", "-an"])
 

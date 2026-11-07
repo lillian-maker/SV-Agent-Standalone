@@ -596,7 +596,9 @@ audit           -> vod/gpt-5.5
 
 The API/worker path requires PostgreSQL and Celery; the direct executor script is a provider-level smoke and does not prove the queue, project transaction or browser flow. Image steps run when a `tencent_vod_aigc` credential is present; the generated keyframe is passed to the video step as its first frame. TTS steps run only when a `tencent_mps` credential and a project `voice_id` are present; otherwise they fail closed with `TTS_PROVIDER_NOT_CONFIGURED` or `TTS_VOICE_REQUIRED` and must be skipped.
 
-A full S1 API loop has been run against disposable PostgreSQL/Redis with the host API and Celery worker: 12 steps, 4 gates, `video_submit_attempted`/`video_submitted` events, and a final 720×1280 h264+aac artifact. The Docker image build still needs a retry because the Debian package mirror returned intermittent 502 responses.
+A full S1 API loop has been run against disposable PostgreSQL/Redis with the host API and Celery worker: 12 steps, 4 gates, `video_submit_attempted`/`video_submitted` events, and a final 720×1280 h264+aac artifact.
+
+Docker full-stack acceptance has also passed. The API/worker image copies static ffmpeg 7.1 and ffprobe from `mwader/static-ffmpeg` (including libass) instead of installing Debian packages. The stack migrated to `0018_tencent_vod_aigc_provider`, ran the same S1 through API → Celery → PostgreSQL, returned a 720×1280, 4.467-second h264+aac artifact through the web container, and exposed four `provider_completed` receipts. Use `docker compose --env-file .env -f infra/docker-compose.yml up -d --build`; if host ports are occupied, add a temporary compose override rather than changing tracked defaults.
 
 P1 duration-binding tests:
 
@@ -626,3 +628,5 @@ The unit tests cover image submit/resume and TTS receipt reuse/fail-closed paths
 A real VOD image idempotency smoke executed the same image step twice: `submit_count=1`, `complete_count=2`, both using the same provider task id; the resumed receipt has `resumed=true` and empty image units.
 
 The `scripts` schema now requires structured shots; a real `vod/gpt-5.5` smoke returned two 2-second shots and a concatenated voiceover. The TTS voice catalog is covered by the provider-settings integration test, and the frontend tests cover the verified-voice datalist plus the provider usage/receipts panel.
+
+Sensitive product categories can set `brief.image_prompt` / `brief.video_prompt`; the S1 breast-pump run needed product-only, no-people prompts to pass VOD image safety. `DescribeTaskDetail` retries transient network errors up to three times, while the paid create remains fail closed. Audio mixing probes the concatenated video duration and passes `-t`, which prevents the static ffmpeg `apad + -shortest` hang.

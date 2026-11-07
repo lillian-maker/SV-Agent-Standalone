@@ -159,6 +159,36 @@ async def test_polling_waits_for_processing_to_finish() -> None:
     assert result.images[0].url == "https://example.test/image.png"
 
 
+async def test_polling_recovers_from_a_transient_network_error() -> None:
+    detail_calls = 0
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal detail_calls
+        if request.headers["x-tc-action"] == "CreateAigcImageTask":
+            return httpx.Response(200, json={"Response": {"TaskId": "task-1"}})
+        detail_calls += 1
+        if detail_calls == 1:
+            raise httpx.ConnectError("temporary failure", request=request)
+        return httpx.Response(
+            200,
+            json={
+                "Response": {
+                    "Status": "FINISH",
+                    "AigcImageTask": {
+                        "ErrCode": 0,
+                        "ErrCodeExt": "",
+                        "Output": {"FileInfos": [{"FileUrl": "https://example.test/image.png"}]},
+                    },
+                }
+            },
+        )
+
+    result = await _provider(handler).generate(_request())
+
+    assert detail_calls == 2
+    assert result.images[0].url == "https://example.test/image.png"
+
+
 async def test_task_error_is_mapped() -> None:
     async def handler(request: httpx.Request) -> httpx.Response:
         if request.headers["x-tc-action"] == "CreateAigcImageTask":

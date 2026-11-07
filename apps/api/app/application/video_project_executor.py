@@ -897,6 +897,9 @@ def _prior_step_data(project: VideoProject, step_key: StepKey) -> dict[str, Any]
 
 
 def _image_prompt(project: VideoProject, step: VideoProjectStep) -> str:
+    explicit = project.brief.get("image_prompt")
+    if isinstance(explicit, str) and explicit.strip():
+        return explicit.strip()
     preferred = {
         StepKey.KEYFRAME_IMAGES: (StepKey.SCRIPTS, StepKey.STORYBOARDS),
         StepKey.THUMBNAIL_IMAGES: (
@@ -1067,20 +1070,26 @@ def _text_prompt(project: VideoProject, step: VideoProjectStep) -> str:
     if step.key is StepKey.SCRIPTS:
         target = _target_video_duration(project)
         max_words = max(6, int(target * 2.5))
+        max_chars = max(10, int(target * 2.5))
         prompt += (
             "Return 1-3 structured shots. Each shot must include index, "
             "duration_seconds, visual and voiceover. The shot durations must "
             "fit within the target duration. The top-level voiceover field is "
             "the concatenation of the shot voiceovers and is the only text "
             f"that will be spoken; it must be speakable in {target:.1f} seconds "
-            f"and contain at most {max_words} English words, or an equivalent "
-            "short Chinese line. Do not put stage directions or shot "
-            "descriptions in voiceover; use visual, summary and items for those.\n"
+            f"and contain at most {max_words} English words or {max_chars} "
+            "Chinese characters, including punctuation. Prefer one short "
+            "clause; put the product name in visual instead of voiceover if "
+            "needed. Do not put stage directions or shot descriptions in "
+            "voiceover; use visual, summary and items for those.\n"
         )
     return prompt + "Produce this step's output as JSON."
 
 
 def _video_prompt(project: VideoProject) -> str:
+    explicit = project.brief.get("video_prompt")
+    if isinstance(explicit, str) and explicit.strip():
+        return explicit.strip()
     for item in reversed(project.steps[: project.current_step_index]):
         output = item.output
         if not isinstance(output, dict):

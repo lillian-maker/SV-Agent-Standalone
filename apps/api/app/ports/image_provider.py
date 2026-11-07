@@ -57,6 +57,10 @@ class ImageProviderUnavailable(ImageProviderError):
     code = "IMAGE_PROVIDER_UNAVAILABLE"
 
 
+class ImageProviderNetworkError(ImageProviderUnavailable):
+    code = "IMAGE_PROVIDER_NETWORK_ERROR"
+
+
 class ImageInputUnsupported(ImageProviderError):
     code = "IMAGE_INPUT_UNSUPPORTED"
 

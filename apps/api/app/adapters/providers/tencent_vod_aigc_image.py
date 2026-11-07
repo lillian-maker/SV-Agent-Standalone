@@ -19,6 +19,7 @@ from app.ports.image_provider import (
     ImageGenerationResult,
     ImageInputUnsupported,
     ImageOutputInvalid,
+    ImageProviderNetworkError,
     ImageProviderRateLimited,
     ImageProviderUnavailable,
     ImageSubmission,
@@ -127,13 +128,28 @@ class TencentVodAigcImageProvider:
         secret_id: str,
         secret_key: str,
     ) -> dict[str, Any]:
+        transient_errors = 0
         for attempt in range(self.max_polls):
-            detail = await self._post(
-                "DescribeTaskDetail",
-                {"SubAppId": sub_app_id, "TaskId": task_id},
-                secret_id,
-                secret_key,
-            )
+            try:
+                detail = await self._post(
+                    "DescribeTaskDetail",
+                    {"SubAppId": sub_app_id, "TaskId": task_id},
+                    secret_id,
+                    secret_key,
+                )
+            except ImageProviderNetworkError:
+                transient_errors += 1
+                if transient_errors >= 3:
+                    raise
+                if attempt + 1 < self.max_polls:
+                    await asyncio.sleep(
+                        min(
+                            self.poll_interval_seconds * (2**transient_errors),
+                            10,
+                        )
+                    )
+                continue
+            transient_errors = 0
             status = detail.get("Status")
             if status == "FINISH":
                 task = detail.get("AigcImageTask")
@@ -181,9 +197,9 @@ class TencentVodAigcImageProvider:
                 timeout=httpx.Timeout(self.timeout_seconds, connect=10),
             )
         except httpx.TimeoutException as exc:
-            raise ImageProviderUnavailable("Tencent VOD AIGC request timed out.") from exc
+            raise ImageProviderNetworkError("Tencent VOD AIGC request timed out.") from exc
         except httpx.RequestError as exc:
-            raise ImageProviderUnavailable("Tencent VOD AIGC request failed.") from exc
+            raise ImageProviderNetworkError("Tencent VOD AIGC request failed.") from exc
         if response.status_code >= 400:
             _raise_for_status(response)
         try:
