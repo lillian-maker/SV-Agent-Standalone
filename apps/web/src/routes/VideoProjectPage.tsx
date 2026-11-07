@@ -191,6 +191,19 @@ export function VideoProjectPage() {
       typeof (value as { storage_path?: unknown }).storage_path === "string"
     );
   });
+  const assemblyData = data.steps.find(
+    (step) => step.key === "assemble_final",
+  )?.output?.["data"] as Record<string, unknown> | undefined;
+  const quality = assemblyData?.["quality"] as
+    | Record<string, unknown>
+    | undefined;
+  const subtitleCount =
+    typeof assemblyData?.["subtitle_cue_count"] === "number"
+      ? assemblyData["subtitle_cue_count"]
+      : 0;
+  const hasSubtitles = assemblyData?.["has_subtitles"] === true;
+  const qualityNumber = (key: string): number | null =>
+    typeof quality?.[key] === "number" ? (quality[key] as number) : null;
   const actionError = problemMessage(
     run.error ?? skip.error ?? decide.error ?? uploadAsset.error,
   );
@@ -238,6 +251,38 @@ export function VideoProjectPage() {
             controls
             src={`/api/v1/video-projects/${data.id}/artifact`}
           />
+        </div>
+      )}
+
+      {assemblyData && (
+        <div className="project-quality">
+          <div>
+            <span>字幕</span>
+            <strong>{hasSubtitles ? `${subtitleCount} 条` : "无"}</strong>
+          </div>
+          <div>
+            <span>平均音量</span>
+            <strong>
+              {qualityNumber("mean_volume_db") !== null
+                ? `${qualityNumber("mean_volume_db")} dB`
+                : "—"}
+            </strong>
+          </div>
+          <div>
+            <span>峰值</span>
+            <strong>
+              {qualityNumber("max_volume_db") !== null
+                ? `${qualityNumber("max_volume_db")} dB`
+                : "—"}
+            </strong>
+          </div>
+          <div>
+            <span>静音 / 黑帧</span>
+            <strong>
+              {qualityNumber("silence_seconds") ?? "—"}s /{" "}
+              {qualityNumber("black_seconds") ?? "—"}s
+            </strong>
+          </div>
         </div>
       )}
 

@@ -37,6 +37,7 @@ from app.ports.media_intake import (
     MediaProbe,
     MediaProbeError,
 )
+from app.ports.media_quality import MediaQualityError, MediaQualityProbe
 from app.ports.text_provider import (
     TextGenerationRequest,
     TextProvider,
@@ -192,10 +193,42 @@ _VLOG_STRATEGY_SCHEMA = {
     "properties": {
         "concept": {"type": "string"},
         "locations": {"type": "array", "items": {"type": "string"}},
+        "product_views": {
+            "type": "array",
+            "items": {"type": "string"},
+            "minItems": 6,
+            "maxItems": 6,
+        },
         "shot_list": {"type": "array", "items": {"type": "string"}},
         "notes": {"type": "string"},
     },
-    "required": ["concept", "locations", "shot_list", "notes"],
+    "required": ["concept", "locations", "product_views", "shot_list", "notes"],
+    "additionalProperties": False,
+}
+_AUDIT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "verdict": {"type": "string", "enum": ["pass", "warn", "fail"]},
+        "summary": {"type": "string"},
+        "findings": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "category": {"type": "string"},
+                    "severity": {
+                        "type": "string",
+                        "enum": ["info", "warn", "fail"],
+                    },
+                    "detail": {"type": "string"},
+                },
+                "required": ["category", "severity", "detail"],
+                "additionalProperties": False,
+            },
+        },
+        "notes": {"type": "string"},
+    },
+    "required": ["verdict", "summary", "findings", "notes"],
     "additionalProperties": False,
 }
 _FAST_SCHEMA = {
@@ -238,6 +271,7 @@ class VideoProjectStepExecutor:
         journal: VideoProjectStepJournal,
         output_root: Path,
         frame_extractor: MediaFrameExtractor | None = None,
+        quality_probe: MediaQualityProbe | None = None,
         poll_interval_seconds: float = 5.0,
         max_polls: int = 120,
     ) -> None:
@@ -255,6 +289,7 @@ class VideoProjectStepExecutor:
         self.journal = journal
         self.output_root = output_root
         self.frame_extractor = frame_extractor
+        self.quality_probe = quality_probe
         self.poll_interval_seconds = poll_interval_seconds
         self.max_polls = max_polls
 
@@ -876,6 +911,12 @@ class VideoProjectStepExecutor:
         height = int(project.brief.get("height") or 1280)
         fps = int(project.brief.get("fps") or 30)
         output_path = self.output_root / str(project.id) / "final.mp4"
+        expected_duration = _expected_video_duration(project)
+        subtitle_path, subtitle_cue_count = _write_subtitles(
+            project,
+            self.output_root,
+            expected_duration,
+        )
         try:
             result = await self.assembler.compose(
                 MediaAssemblyRequest(
@@ -885,6 +926,7 @@ class VideoProjectStepExecutor:
                     height=height,
                     fps=fps,
                     voiceover_path=_voiceover_path(project, self.output_root),
+                    subtitles_path=subtitle_path,
                 )
             )
         except MediaAssemblyError as exc:
@@ -901,6 +943,21 @@ class VideoProjectStepExecutor:
             and result.duration_seconds is not None
             and voiceover_duration > result.duration_seconds + 0.1
         )
+        quality: dict[str, Any] = {"available": False}
+        if self.quality_probe is not None:
+            try:
+                measured = await self.quality_probe.measure(result.path)
+            except MediaQualityError as exc:
+                quality = {"available": False, "error_code": exc.code}
+            else:
+                quality = {
+                    "available": True,
+                    "mean_volume_db": measured.mean_volume_db,
+                    "max_volume_db": measured.max_volume_db,
+                    "silence_seconds": measured.silence_seconds,
+                    "black_seconds": measured.black_seconds,
+                    "has_audio": measured.has_audio,
+                }
         return {
             "step": StepKey.ASSEMBLE_FINAL.value,
             "data": {
@@ -913,6 +970,14 @@ class VideoProjectStepExecutor:
                 "voiceover_duration_seconds": voiceover_duration,
                 "video_duration_seconds": video_duration,
                 "audio_truncated": audio_truncated,
+                "has_subtitles": subtitle_path is not None,
+                "subtitle_path": (
+                    str(subtitle_path.relative_to(self.output_root))
+                    if subtitle_path is not None
+                    else None
+                ),
+                "subtitle_cue_count": subtitle_cue_count,
+                "quality": quality,
             },
         }
 
@@ -1098,6 +1163,114 @@ def _voiceover_path(project: VideoProject, output_root: Path) -> Path | None:
     return None
 
 
+def _expected_video_duration(project: VideoProject) -> float:
+    duration = _step_duration(project, StepKey.SEEDANCE_CLIPS)
+    if duration is None:
+        duration = _asset_duration(
+            project,
+            AssetKind.LIVE_FOOTAGE,
+        ) or _asset_duration(project, AssetKind.SOURCE_VIDEO)
+    if duration is None or duration <= 0:
+        duration = _target_video_duration(project)
+    return duration
+
+
+def _shot_subtitle_text(shot: dict[str, Any]) -> str:
+    for key in ("on_screen_text", "voiceover"):
+        value = shot.get(key)
+        if not isinstance(value, str):
+            continue
+        text = " ".join(value.split())
+        if text and any(character.isalnum() or character.isalpha() for character in text):
+            return text
+    return ""
+
+
+def _cta_lines(project: VideoProject) -> list[str]:
+    lines: list[str] = []
+    for key in ("brand_name", "cta_text", "product_url"):
+        value = project.brief.get(key)
+        if isinstance(value, str) and value.strip():
+            lines.append(" ".join(value.split()))
+    return lines
+
+
+def _strip_cta(text: str, cta_lines: list[str]) -> str:
+    for line in cta_lines:
+        text = text.replace(line, " ")
+    return " ".join(text.split())
+
+
+def _subtitle_cues(
+    project: VideoProject,
+    expected_duration: float,
+) -> list[tuple[float, float, str]]:
+    shots: list[dict[str, Any]] = []
+    for source in (StepKey.STORYBOARDS, StepKey.SCRIPTS, StepKey.REMIX_SCRIPT):
+        data = _prior_step_data(project, source)
+        if data is None:
+            continue
+        candidate = data.get("shots")
+        if isinstance(candidate, list):
+            shots = [shot for shot in candidate if isinstance(shot, dict)]
+            if shots:
+                break
+    cta_lines = _cta_lines(project)
+    cues: list[tuple[float, float, str]] = []
+    cursor = 0.0
+    for shot in shots:
+        try:
+            shot_duration = float(shot.get("duration_seconds") or 0)
+        except (TypeError, ValueError):
+            shot_duration = 0.0
+        if shot_duration <= 0:
+            shot_duration = max(1.0, expected_duration / max(len(shots), 1))
+        start = cursor
+        end = min(cursor + shot_duration, expected_duration)
+        text = _strip_cta(_shot_subtitle_text(shot), cta_lines)
+        if text and end > start:
+            cues.append((start, end, text))
+        cursor += shot_duration
+    if cta_lines:
+        cta_duration = min(1.5, max(0.8, expected_duration * 0.3))
+        cta_start = max(0.0, expected_duration - cta_duration)
+        if cues and cta_start < cues[-1][1]:
+            last_start, _last_end, last_text = cues[-1]
+            if cta_start > last_start:
+                cues[-1] = (last_start, cta_start, last_text)
+            else:
+                cues.pop()
+        if cta_start < expected_duration:
+            cues.append((cta_start, expected_duration, "\n".join(cta_lines)))
+    return cues
+
+
+def _srt_timestamp(seconds: float) -> str:
+    milliseconds = max(0, round(seconds * 1000))
+    hours, remainder = divmod(milliseconds, 3_600_000)
+    minutes, remainder = divmod(remainder, 60_000)
+    secs, millis = divmod(remainder, 1_000)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d},{millis:03d}"
+
+
+def _write_subtitles(
+    project: VideoProject,
+    output_root: Path,
+    expected_duration: float,
+) -> tuple[Path | None, int]:
+    cues = _subtitle_cues(project, expected_duration)
+    if not cues:
+        return None, 0
+    path = output_root / str(project.id) / "subtitles" / "assemble_final.srt"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    blocks = [
+        f"{index}\n{_srt_timestamp(start)} --> {_srt_timestamp(end)}\n{text}\n"
+        for index, (start, end, text) in enumerate(cues, start=1)
+    ]
+    path.write_text("\n".join(blocks), encoding="utf-8")
+    return path, len(cues)
+
+
 _IMAGE_PROMPT_KEYS = ("image_prompt", "prompt", "visual_prompt", "description")
 
 
@@ -1276,6 +1449,8 @@ def _schema_for(step_key: StepKey) -> dict[str, Any]:
         return _VLOG_STRATEGY_SCHEMA
     if step_key is StepKey.VIDEO_PROMPTS:
         return _VIDEO_PROMPT_SCHEMA
+    if step_key is StepKey.AUDIT:
+        return _AUDIT_SCHEMA
     return _GENERIC_SCHEMA
 
 
@@ -1336,8 +1511,8 @@ _STEP_GUIDANCE = {
         "references what is visible. Do not add generated shots."
     ),
     (SceneKey.S5_BRAND_VLOG, StepKey.VLOG_STRATEGY): (
-        "Define the VLOG concept, locations, shot list and product views. Keep "
-        "the story suitable for a consistent model identity."
+        "Define the VLOG concept, locations, shot list and exactly six distinct "
+        "product views. Keep the story suitable for a consistent model identity."
     ),
     (SceneKey.S5_BRAND_VLOG, StepKey.CHARACTER_IDENTITY): (
         "Define one consistent model identity across every shot: appearance, "
@@ -1403,7 +1578,9 @@ def _text_prompt(project: VideoProject, step: VideoProjectStep) -> str:
             "the shot count, index, duration_seconds and voiceover exactly. "
             "Add camera and on_screen_text to every shot, and make visual "
             "directions concrete for image and video generation. Do not add "
-            "product claims that are not in the brief or approved script.\n"
+            "product claims that are not in the brief or approved script. Do "
+            "not put product_url, cta_text or brand_name into on_screen_text; "
+            "the server appends the CTA and brand line.\n"
         )
     elif step.key is StepKey.VIDEO_ANALYSIS:
         prompt += (
@@ -1411,6 +1588,33 @@ def _text_prompt(project: VideoProject, step: VideoProjectStep) -> str:
             "video, in chronological order. Base the analysis on those frames "
             "and the asset metadata. If a detail is not visible, mark it as "
             "unknown instead of inventing it.\n"
+        )
+    elif step.key is StepKey.AUDIT:
+        assembly = _prior_step_data(project, StepKey.ASSEMBLE_FINAL)
+        if assembly is not None:
+            facts = {
+                key: assembly.get(key)
+                for key in (
+                    "duration_seconds",
+                    "voiceover_duration_seconds",
+                    "video_duration_seconds",
+                    "audio_truncated",
+                    "has_audio",
+                    "has_subtitles",
+                    "subtitle_cue_count",
+                    "quality",
+                )
+            }
+            prompt += (
+                "Assembly facts: "
+                + json.dumps(facts, ensure_ascii=False)
+                + "\n"
+            )
+        prompt += (
+            "Audit the final artifact using the recorded assembly facts: "
+            "duration, audio presence, subtitle presence, loudness, silence and "
+            "black-frame measurements. Do not claim a quality check that the "
+            "facts do not support. Return pass, warn or fail.\n"
         )
     return prompt + "Produce this step's output as JSON."
 

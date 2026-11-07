@@ -51,6 +51,8 @@ def test_create_allows_an_asset_input_to_arrive_after_creation() -> None:
         brief={
             "product_to_feature": "Bottle warmer",
             "influencer_name": "Creator",
+            "product_url": "https://example.com/bottle-warmer",
+            "cta_text": "Shop the warmer",
         },
     )
 

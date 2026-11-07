@@ -74,7 +74,7 @@ export function VideoProjectsPage() {
   const assetInputs =
     selectedScene?.inputs.filter((input) => input.kind === "asset") ?? [];
   const missingInputs = textInputs.filter(
-    (input) => !(values[input.key] ?? "").trim(),
+    (input) => input.required && !(values[input.key] ?? "").trim(),
   );
   const sceneByKey = new Map(
     (scenes.data ?? []).map((scene) => [scene.key, scene]),
@@ -147,6 +147,7 @@ export function VideoProjectsPage() {
         {textInputs.map((input) => (
           <label key={input.key}>
             {input.label}
+            {!input.required ? "（可选）" : ""}
             {input.kind === "list" ? (
               <textarea
                 value={values[input.key] ?? ""}
@@ -158,7 +159,7 @@ export function VideoProjectsPage() {
                 }
                 rows={2}
                 placeholder="每行一个，或用逗号分隔"
-                required
+                required={input.required}
               />
             ) : (
               <input
@@ -170,7 +171,7 @@ export function VideoProjectsPage() {
                   }))
                 }
                 placeholder={`填写${input.label}`}
-                required
+                required={input.required}
               />
             )}
           </label>

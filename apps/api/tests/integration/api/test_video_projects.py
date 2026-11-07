@@ -56,17 +56,49 @@ async def test_scene_catalog_exposes_required_inputs(client: AsyncClient) -> Non
     assert response.status_code == 200
     scenes = {scene["key"]: scene for scene in response.json()}
     assert scenes["brand_campaign"]["inputs"] == [
-        {"key": "brand_package", "label": "品牌资料", "kind": "text", "asset_kind": None},
-        {"key": "campaign_theme", "label": "活动主题", "kind": "text", "asset_kind": None},
-        {"key": "key_message", "label": "核心信息", "kind": "text", "asset_kind": None},
-        {"key": "target_audience", "label": "目标受众", "kind": "text", "asset_kind": None},
+        {
+            "key": "brand_package",
+            "label": "品牌资料",
+            "kind": "text",
+            "asset_kind": None,
+            "required": True,
+        },
+        {
+            "key": "campaign_theme",
+            "label": "活动主题",
+            "kind": "text",
+            "asset_kind": None,
+            "required": True,
+        },
+        {
+            "key": "key_message",
+            "label": "核心信息",
+            "kind": "text",
+            "asset_kind": None,
+            "required": True,
+        },
+        {
+            "key": "target_audience",
+            "label": "目标受众",
+            "kind": "text",
+            "asset_kind": None,
+            "required": True,
+        },
     ]
     assert scenes["influencer_remix"]["inputs"][0] == {
         "key": "source_video",
         "label": "源视频",
         "kind": "asset",
         "asset_kind": "source_video",
+        "required": True,
     }
+    assert [item["key"] for item in scenes["influencer_remix"]["inputs"]] == [
+        "source_video",
+        "product_to_feature",
+        "influencer_name",
+        "product_url",
+        "cta_text",
+    ]
 
 
 async def test_create_rejects_missing_scene_inputs(client: AsyncClient) -> None:
@@ -295,6 +327,8 @@ async def test_asset_upload_probes_persists_and_serves(
             "brief": {
                 "product_to_feature": "Bottle warmer",
                 "influencer_name": "Creator",
+                "product_url": "https://example.com/bottle-warmer",
+                "cta_text": "Shop the warmer",
             },
         },
     )

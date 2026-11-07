@@ -868,6 +868,7 @@ export interface SceneInput {
   label: string;
   kind: SceneInputKind;
   asset_kind: string | null;
+  required: boolean;
 }
 
 export interface SceneStepDefinition {

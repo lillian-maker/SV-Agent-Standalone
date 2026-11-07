@@ -2,7 +2,7 @@
 
 > 更新日期：2026-11-08
 >
-> 状态：**Phase 1 后端已实施**。P1.3 已加入场景输入目录、S2/S5 专属提示与 S5 专属 schema；P1.5 已加入 `video_project_assets`、受控上传/ffprobe、视觉抽帧分析和 S3/S4 素材驱动链路。TokenHub 文生视频、首帧/首尾帧、参考图/参考视频、Kling 动作控制请求映射、异步任务轮询、PostgreSQL head + append-only 事件、受控媒体接收、SHA-256 与 ffprobe 已落地。PixVerse C1、Kling V3、Kling V4、MiniMax H3 的文生与图生模式已通过真实 smoke；Kling V4 Omni 参考图模式已通过。动作控制的真实 smoke 需要已授权的公网动作视频。图像已改接腾讯云 VOD AIGC：`CreateAigcImageTask` + `DescribeTaskDetail`，`OG:image2_high` 已通过 1024×1024、1440×2560 真实 smoke，并跑通 `keyframe_images → seedance_clips` 首帧链路（PixVerse C1 360×640、1.04 秒）。TTS 已改接腾讯云 MPS `TextToSpeech`（TTS-L1，TC3-HMAC-SHA256），adapter、单测、TTS 步骤与合成音轨已实现；真实 smoke 已通过 `tts-l1-v3` + `5mZxJZhSmJTjL7GoYfYI`：工具生成 2.688 秒 MP3，executor 生成 3.168 秒 MP3，并与真实 PixVerse 片段合成 360×640、1.03 秒、有音轨 MP4。P1 已加时长绑定：`scripts` 输出短 `voiceover`，4 秒目标真实合成 2.856 秒；TTS 超长以 `TTS_AUDIO_TOO_LONG` fail closed；`assemble_final` 记录 `voiceover_duration_seconds`、`video_duration_seconds` 和 `audio_truncated`。已加入 provider 回执与图像/TTS 幂等事件，图像任务可恢复，TTS 可按文本 digest 复用音频。`tts-l1-multilingual_v2` 被底层 `t2a-v2` 拒绝，系统 `s1_` 音色与 TTS-L1 模型的兼容性仍需逐场景验证。S1-S6 项目编排、步骤 Gate、React 工作区和真实 executor 已实现：文本步骤用 `vod/gpt-5.5`（备选 `tokenhub/deepseek-v4-flash`），视频步骤用场景的 TokenHub 路由，`assemble_final` 用 ffmpeg。Fast 模式已跑通真实成片：gpt-5.5 草稿 → PixVerse C1 片段 → ffmpeg 合成 → gpt-5.5 审计，输出 720×1280、3.03 秒 MP4。动作控制 smoke 仍缺授权动作视频。
+> 状态：**Phase 1 后端已实施**。P1.3 已加入场景输入目录、S2/S5 专属提示与 S5 专属 schema；P1.5 已加入 `video_project_assets`、受控上传/ffprobe、视觉抽帧分析和 S3/S4 素材驱动链路；P1.6 已加入 S4 字幕/品牌包装、S3 商品链接 CTA、S5 六视图契约和媒体质量事实。TokenHub 文生视频、首帧/首尾帧、参考图/参考视频、Kling 动作控制请求映射、异步任务轮询、PostgreSQL head + append-only 事件、受控媒体接收、SHA-256 与 ffprobe 已落地。PixVerse C1、Kling V3、Kling V4、MiniMax H3 的文生与图生模式已通过真实 smoke；Kling V4 Omni 参考图模式已通过。动作控制的真实 smoke 需要已授权的公网动作视频。图像已改接腾讯云 VOD AIGC：`CreateAigcImageTask` + `DescribeTaskDetail`，`OG:image2_high` 已通过 1024×1024、1440×2560 真实 smoke，并跑通 `keyframe_images → seedance_clips` 首帧链路（PixVerse C1 360×640、1.04 秒）。TTS 已改接腾讯云 MPS `TextToSpeech`（TTS-L1，TC3-HMAC-SHA256），adapter、单测、TTS 步骤与合成音轨已实现；真实 smoke 已通过 `tts-l1-v3` + `5mZxJZhSmJTjL7GoYfYI`：工具生成 2.688 秒 MP3，executor 生成 3.168 秒 MP3，并与真实 PixVerse 片段合成 360×640、1.03 秒、有音轨 MP4。P1 已加时长绑定：`scripts` 输出短 `voiceover`，4 秒目标真实合成 2.856 秒；TTS 超长以 `TTS_AUDIO_TOO_LONG` fail closed；`assemble_final` 记录 `voiceover_duration_seconds`、`video_duration_seconds` 和 `audio_truncated`。已加入 provider 回执与图像/TTS 幂等事件，图像任务可恢复，TTS 可按文本 digest 复用音频。`tts-l1-multilingual_v2` 被底层 `t2a-v2` 拒绝，系统 `s1_` 音色与 TTS-L1 模型的兼容性仍需逐场景验证。S1-S6 项目编排、步骤 Gate、React 工作区和真实 executor 已实现：文本步骤用 `vod/gpt-5.5`（备选 `tokenhub/deepseek-v4-flash`），视频步骤用场景的 TokenHub 路由，`assemble_final` 用 ffmpeg。Fast 模式已跑通真实成片：gpt-5.5 草稿 → PixVerse C1 片段 → ffmpeg 合成 → gpt-5.5 审计，输出 720×1280、3.03 秒 MP4。动作控制 smoke 仍缺授权动作视频。
 
 ## 1. 目标
 
@@ -128,6 +128,28 @@ P1.5 把 S3/S4 的媒介输入落成受控事实：
 
 S3/S4 的 `video_analysis` 均实际抽取 2 帧送入视觉模型；S3/S4 的最终成片使用上传素材作为底片。所有回执都不含 provider task id 或 input digest。
 
+## 3.8 字幕、CTA 与媒体质量事实
+
+P1.6 补齐了场景承诺和质量可观测性：
+
+- `assemble_final` 从 storyboards 的 `on_screen_text`（缺失时回退 scripts voiceover）生成 SRT，并追加服务端拥有的品牌/CTA 行。
+- S3 新增必填 `product_url` 和 `cta_text`；S4 新增必填 `brand_name` 和可选 `cta_text`。CTA 和商品链接不进入模型自由文案，服务端先从镜头文字中剥离，再统一追加一次，避免重复。
+- S5 `vlog_strategy.product_views` 被严格约束为正好 6 项。
+- `assemble_final` 记录 `has_subtitles`、`subtitle_path`、`subtitle_cue_count`，以及 `quality`：平均音量、峰值、静音秒数、黑帧秒数、是否有音轨。质量测量失败时记录 `quality.available=false`，不伪造通过。
+- `audit` 改为严格 `{verdict, summary, findings, notes}`，提示词要求只依据已记录的媒体事实判断，不能声称未测量的质量。
+- 前端项目页显示字幕条数、平均音量、峰值、静音/黑帧。
+
+最终真实运行（2026-11-08，Docker 全栈）：
+
+| 场景 | 字幕 | 质量事实 | 结果 |
+| --- | --- | --- | --- |
+| S2 | 1 条 | 音量/静音/黑帧可用 | 4.033 秒，`audio_truncated=false` |
+| S5 | 3 条，六视图通过 | 音量/静音/黑帧可用 | 4.033 秒，`audio_truncated=false` |
+| S3 | 3 条，CTA/URL 各一次 | 音量/静音/黑帧可用 | 4.0 秒，`audio_truncated=false` |
+| S4 | 2 条，品牌+CTA | 音量/静音/黑帧可用 | 4.0 秒，`audio_truncated=false` |
+
+字幕烧录使用 Docker 内静态 ffmpeg 的 libass；质量测量使用 `volumedetect`、`silencedetect` 和 `blackdetect`。这些事实证明技术质量，不证明品牌、权利或发布批准。
+
 ## 4. 端口与 provider 路由
 
 ```text
@@ -204,6 +226,7 @@ Phase 1 证明编排、账本、存储与 UI，不证明任何真实模型能力
 | 合成 | `FfmpegMediaAssembler` 已实现片段归一化、拼接、配音/音乐混音、可选 SRT 烧录和 ffprobe，并已接入 S1-S6 编排与 UI；本机 ffmpeg 缺 libass 时字幕会明确报错，Docker 使用 `mwader/static-ffmpeg:7.1` 自带的 libass |
 | 场景输入与前端 | `GET /api/v1/video-scenes` 驱动前端必填字段；S2/S5 已跑真实闭环。仍需人工盲评确认文案与画面质量 |
 | S3/S4 素材 | `video_project_assets`、上传/ffprobe、抽帧视觉分析、S4 素材合成和 S3 源视频底片已跑真实闭环；S3 动作迁移仍需授权公网参考视频 |
+| 字幕/CTA/质量 | S4 字幕与品牌包装、S3 商品链接 CTA、S5 六视图和媒体质量事实已跑真实闭环；仍需用真实品牌素材做人工盲评 |
 | 权利与安全 | 真人、儿童、声音克隆、第三方素材的授权与保留策略 |
 | 预算 | 每次 smoke 的单次上限与日预算；当前只有 `video_smoke` 的手动确认 |
 

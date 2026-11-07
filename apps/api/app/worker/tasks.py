@@ -29,6 +29,7 @@ from app.adapters.db.repositories import (
 from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.adapters.media.ffmpeg_assembler import FfmpegMediaAssembler
 from app.adapters.media.ffmpeg_frames import FfmpegFrameExtractor
+from app.adapters.media.ffmpeg_quality import FfmpegQualityProbe
 from app.adapters.media.ffprobe import FfprobeMediaProbe
 from app.adapters.media.http_intake import HttpMediaIntake
 from app.adapters.providers.deterministic import DeterministicScriptProvider
@@ -550,6 +551,7 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
                 probe=FfprobeMediaProbe(),
                 assembler=FfmpegMediaAssembler(),
                 frame_extractor=FfmpegFrameExtractor(),
+                quality_probe=FfmpegQualityProbe(),
                 journal=DbVideoProjectStepJournal(factory),
                 output_root=Path(settings.video_project_output_dir).resolve(),
                 poll_interval_seconds=settings.video_poll_interval_seconds,

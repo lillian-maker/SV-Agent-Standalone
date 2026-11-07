@@ -53,6 +53,7 @@ class SceneInputSpec:
     label: str
     kind: SceneInputKind = SceneInputKind.TEXT
     asset_kind: str | None = None
+    required: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,14 +88,21 @@ def _input(
     label: str,
     kind: SceneInputKind = SceneInputKind.TEXT,
     asset_kind: str | None = None,
+    required: bool = True,
 ) -> SceneInputSpec:
-    return SceneInputSpec(key=key, label=label, kind=kind, asset_kind=asset_kind)
+    return SceneInputSpec(
+        key=key,
+        label=label,
+        kind=kind,
+        asset_kind=asset_kind,
+        required=required,
+    )
 
 
 def missing_brief_inputs(scene: SceneKey, brief: dict[str, object]) -> tuple[str, ...]:
     missing: list[str] = []
     for item in scene_definition(scene).inputs:
-        if item.kind is SceneInputKind.ASSET:
+        if item.kind is SceneInputKind.ASSET or not item.required:
             continue
         value = brief.get(item.key)
         if isinstance(value, str) and value.strip():
@@ -192,6 +200,8 @@ SCENE_CATALOG: tuple[SceneDefinition, ...] = (
             _input("source_video", "源视频", SceneInputKind.ASSET, "source_video"),
             _input("product_to_feature", "要植入的商品"),
             _input("influencer_name", "网红名称"),
+            _input("product_url", "商品链接"),
+            _input("cta_text", "行动引导文案"),
         ),
         steps=(
             SceneStep(
@@ -218,6 +228,8 @@ SCENE_CATALOG: tuple[SceneDefinition, ...] = (
         inputs=(
             _input("live_footage", "实拍素材", SceneInputKind.ASSET, "live_footage"),
             _input("brand_package", "品牌资料"),
+            _input("brand_name", "品牌名称"),
+            _input("cta_text", "行动引导文案", required=False),
         ),
         steps=(
             SceneStep(

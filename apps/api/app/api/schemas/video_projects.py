@@ -14,6 +14,7 @@ class SceneInputOutput(BaseModel):
     label: str
     kind: str
     asset_kind: str | None
+    required: bool = True
 
 
 class SceneStepOutput(BaseModel):
@@ -106,6 +107,7 @@ def video_scene_output(scene: SceneDefinition) -> VideoSceneOutput:
                 label=item.label,
                 kind=item.kind.value,
                 asset_kind=item.asset_kind,
+                required=item.required,
             )
             for item in scene.inputs
         ],

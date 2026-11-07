@@ -666,9 +666,21 @@ Real S2/S5/S3/S4 runs on the Docker full stack:
 
 | Scene | Result |
 | --- | --- |
-| S2 | 10 steps / 4 gates, 4.033s 720×1280 h264+aac, `audio_truncated=false`, 3 provider completions |
-| S5 | 10 steps / 4 gates, 4.033s 720×1280 h264+aac, `audio_truncated=false`, 3 provider completions |
-| S3 | 9 steps / 3 gates, motion-control clip step skipped, 4.0s 720×1280 h264+aac, `audio_truncated=false`, 1 provider completion |
-| S4 | 7 steps / 2 gates, 4.0s 720×1280 h264+aac, `audio_truncated=false`, 1 provider completion |
+| S2 | 10 steps / 4 gates, 4.033s 720×1280 h264+aac, `audio_truncated=false`, 1 subtitle cue, 3 provider completions |
+| S5 | 10 steps / 4 gates, 4.033s 720×1280 h264+aac, `audio_truncated=false`, 6 product views, 3 subtitle cues, 3 provider completions |
+| S3 | 9 steps / 3 gates, motion-control clip step skipped, 4.0s 720×1280 h264+aac, `audio_truncated=false`, CTA/URL once, 3 subtitle cues, 1 provider completion |
+| S4 | 7 steps / 2 gates, 4.0s 720×1280 h264+aac, `audio_truncated=false`, brand+CTA, 2 subtitle cues, 1 provider completion |
 
 S3/S4 sent two extracted keyframes to the text model. Every returned receipt omitted provider task ids and input digests. S3 is a source-video base remix, not a motion-transfer result; motion control still needs an authorized public reference video.
+
+P1.6 subtitle, CTA, six-view and quality gates:
+
+```bash
+rtk uv run --project apps/api python -m pytest apps/api/tests/unit/video/test_video_project_executor.py -q
+rtk uv run --project apps/api python -m pytest apps/api/tests/unit/media/test_ffmpeg_quality.py -q
+rtk npm --prefix apps/web test -- --run src/routes/__tests__/video-projects.test.tsx src/routes/__tests__/video-project.test.tsx
+```
+
+`assemble_final` writes `subtitles/assemble_final.srt` from storyboard on-screen text or script voiceover, strips any model-written CTA/URL, and appends the server-owned brand/CTA line once. The SRT is passed to `FfmpegMediaAssembler` and burned with libass. The step output records `has_subtitles`, `subtitle_path`, `subtitle_cue_count`, and `quality` facts from `volumedetect`, `silencedetect` and `blackdetect`. `audit` uses the strict `{verdict, summary, findings, notes}` schema and is told to rely only on recorded facts.
+
+S5 `vlog_strategy` requires exactly six `product_views`. S3 requires `product_url` and `cta_text`; S4 requires `brand_name` and accepts an optional `cta_text`. The real S3 run produced three distinct cues with the CTA and URL exactly once. The real S4 run produced a brand and CTA cue with no punctuation-only cue. A quality measurement failure records `quality.available=false`; it is not reported as a pass.

@@ -31,6 +31,7 @@ from app.ports.image_provider import (
 )
 from app.ports.media_assembly import MediaAssemblyRequest, MediaAssemblyResult
 from app.ports.media_intake import DownloadedMedia, MediaProbeResult
+from app.ports.media_quality import MediaQualityResult
 from app.ports.text_provider import TextGenerationRequest, TextGenerationResult
 from app.ports.tts_provider import TtsRequest, TtsResult
 from app.ports.video_provider import VideoSubmission
@@ -97,6 +98,17 @@ class FakeFrameExtractor:
         frame = output_dir / "frame-01.jpg"
         frame.write_bytes(b"\xff\xd8\xff\xe0fake-jpeg")
         return (frame,)
+
+
+class FakeQualityProbe:
+    async def measure(self, _path: Path) -> MediaQualityResult:
+        return MediaQualityResult(
+            mean_volume_db=-16.0,
+            max_volume_db=-1.0,
+            silence_seconds=0.2,
+            black_seconds=0.0,
+            has_audio=True,
+        )
 
 
 class FakeAssembler:
@@ -339,6 +351,7 @@ def _executor(
     journal: FakeJournal | None = None,
     frame_extractor: FakeFrameExtractor | None = None,
     assembler: Any | None = None,
+    quality_probe: Any | None = None,
 ) -> VideoProjectStepExecutor:
     return VideoProjectStepExecutor(
         text_provider=FakeTextProvider(text_content),
@@ -355,6 +368,7 @@ def _executor(
         journal=journal or FakeJournal(),
         output_root=tmp_path,
         frame_extractor=frame_extractor,
+        quality_probe=quality_probe,
         poll_interval_seconds=0.01,
         max_polls=3,
     )
@@ -1432,6 +1446,7 @@ async def test_s5_vlog_strategy_uses_the_scene_contract(tmp_path: Path) -> None:
     )
     provider = FakeTextProvider(
         '{"concept":"Morning routine","locations":["kitchen"],'
+        '"product_views":["front","back","side","top","in use","detail"],'
         '"shot_list":["pour coffee"],"notes":""}'
     )
     executor = _executor(tmp_path)
@@ -1446,10 +1461,76 @@ async def test_s5_vlog_strategy_uses_the_scene_contract(tmp_path: Path) -> None:
     assert set(request.json_schema["properties"]) == {
         "concept",
         "locations",
+        "product_views",
         "shot_list",
         "notes",
     }
+    assert request.json_schema["properties"]["product_views"]["minItems"] == 6
     assert "brand VLOG" in request.user_prompt
+
+
+async def test_audit_uses_media_quality_facts(tmp_path: Path) -> None:
+    now = datetime(2026, 11, 8, tzinfo=UTC)
+    project = VideoProject(
+        id=uuid4(),
+        scene=SceneKey.S4_LIVE_SHOOT,
+        title="Audit",
+        brief={},
+        status=VideoProjectStatus.RUNNING,
+        steps=(
+            VideoProjectStep(
+                key=StepKey.ASSEMBLE_FINAL,
+                label="Assemble",
+                gate_after=GateKey.FINAL,
+                status=VideoStepStatus.COMPLETED,
+                output={
+                    "data": {
+                        "duration_seconds": 4.0,
+                        "has_audio": True,
+                        "has_subtitles": True,
+                        "quality": {
+                            "available": True,
+                            "mean_volume_db": -16.0,
+                            "max_volume_db": -1.0,
+                            "silence_seconds": 0.2,
+                            "black_seconds": 0.0,
+                        },
+                    }
+                },
+            ),
+            VideoProjectStep(
+                key=StepKey.AUDIT,
+                label="Audit",
+                gate_after=None,
+                status=VideoStepStatus.RUNNING,
+            ),
+        ),
+        current_step_index=1,
+        revision=2,
+        created_at=now,
+        updated_at=now,
+    )
+    provider = FakeTextProvider(
+        '{"verdict":"pass","summary":"ok","findings":[],"notes":""}'
+    )
+    executor = _executor(tmp_path)
+    executor.text_provider = provider
+    step = project.current_step
+    assert step is not None
+
+    await executor.execute(project, step)
+
+    request = provider.requests[0]
+    assert request.json_schema is not None
+    assert request.json_schema["properties"]["verdict"]["enum"] == [
+        "pass",
+        "warn",
+        "fail",
+    ]
+    assert "mean_volume_db" in request.user_prompt
+    assert "duration_seconds" in request.user_prompt
+    assert "has_subtitles" in request.user_prompt
+    assert "audit the final artifact" in request.user_prompt.lower()
 
 
 async def test_s3_remix_script_uses_the_duration_contract(tmp_path: Path) -> None:
@@ -1603,6 +1684,114 @@ async def test_s4_assembly_requires_uploaded_live_footage(tmp_path: Path) -> Non
         await _executor(tmp_path).execute(project, step)
 
     assert failure.value.code == "SCENE_ASSET_REQUIRED"
+
+
+async def test_assembly_writes_subtitles_cta_and_quality_facts(
+    tmp_path: Path,
+) -> None:
+    now = datetime(2026, 11, 8, tzinfo=UTC)
+    project_id = uuid4()
+    source = tmp_path / str(project_id) / "source" / "upload.mp4"
+    source.parent.mkdir(parents=True)
+    source.write_bytes(b"source-video")
+    asset = VideoProjectAsset(
+        id=uuid4(),
+        project_id=project_id,
+        kind=AssetKind.LIVE_FOOTAGE,
+        storage_path=str(source.relative_to(tmp_path)),
+        sha256="c" * 64,
+        mime_type="video/mp4",
+        size_bytes=source.stat().st_size,
+        duration_seconds=3.0,
+        width=720,
+        height=1280,
+        video_codec="h264",
+        has_audio=True,
+        created_at=now,
+    )
+    project = VideoProject(
+        id=project_id,
+        scene=SceneKey.S4_LIVE_SHOOT,
+        title="Quality",
+        brief={
+            "brand_name": "Momcozy",
+            "cta_text": "Shop the M5",
+            "product_url": "https://example.com/m5",
+        },
+        status=VideoProjectStatus.RUNNING,
+        steps=(
+            VideoProjectStep(
+                key=StepKey.STORYBOARDS,
+                label="Storyboards",
+                gate_after=None,
+                status=VideoStepStatus.COMPLETED,
+                output={
+                    "data": {
+                        "shots": [
+                            {
+                                "index": 1,
+                                "duration_seconds": 1.5,
+                                "visual": "Kitchen",
+                                "voiceover": "A quiet morning.",
+                                "camera": "Static",
+                                "on_screen_text": (
+                                    "Quiet mornings Shop the M5 "
+                                    "https://example.com/m5"
+                                ),
+                            },
+                            {
+                                "index": 2,
+                                "duration_seconds": 1.5,
+                                "visual": "Counter",
+                                "voiceover": "",
+                                "camera": "Static",
+                                "on_screen_text": ".",
+                            },
+                        ],
+                        "notes": "",
+                    }
+                },
+            ),
+            VideoProjectStep(
+                key=StepKey.ASSEMBLE_FINAL,
+                label="Assemble",
+                gate_after=GateKey.FINAL,
+                status=VideoStepStatus.RUNNING,
+            ),
+        ),
+        current_step_index=1,
+        revision=2,
+        created_at=now,
+        updated_at=now,
+        assets=(asset,),
+    )
+    step = project.current_step
+    assert step is not None
+    assembler = FakeAssembler()
+
+    output = await _executor(
+        tmp_path,
+        assembler=assembler,
+        quality_probe=FakeQualityProbe(),
+    ).execute(project, step)
+
+    subtitle_path = assembler.requests[0].subtitles_path
+    assert subtitle_path is not None
+    subtitle_text = subtitle_path.read_text(encoding="utf-8")
+    assert "Quiet mornings" in subtitle_text
+    assert subtitle_text.count("Shop the M5") == 1
+    assert subtitle_text.count("https://example.com/m5") == 1
+    data = output["data"]
+    assert data["has_subtitles"] is True
+    assert data["subtitle_cue_count"] == 2
+    assert data["quality"] == {
+        "available": True,
+        "mean_volume_db": -16.0,
+        "max_volume_db": -1.0,
+        "silence_seconds": 0.2,
+        "black_seconds": 0.0,
+        "has_audio": True,
+    }
 
 
 async def test_s4_assembly_uses_uploaded_live_footage(
