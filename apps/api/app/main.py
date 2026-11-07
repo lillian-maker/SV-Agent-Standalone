@@ -3,6 +3,7 @@ from fastapi.exceptions import RequestValidationError
 
 from app.api.health import router as health_router
 from app.api.problems import ApiProblem, api_problem_handler, validation_problem_handler
+from app.api.routes.billing import router as billing_router
 from app.api.routes.jobs import router as jobs_router
 from app.api.routes.product_imports import router as product_imports_router
 from app.api.routes.products import router as products_router
@@ -22,6 +23,7 @@ def create_app() -> FastAPI:
     application.include_router(products_router)
     application.include_router(product_imports_router)
     application.include_router(provider_settings_router)
+    application.include_router(billing_router)
     application.include_router(jobs_router)
     application.include_router(scripts_router)
     application.include_router(sv_agent_router)

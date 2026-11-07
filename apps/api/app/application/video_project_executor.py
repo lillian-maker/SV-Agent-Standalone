@@ -98,6 +98,37 @@ _SCRIPT_SCHEMA = {
     "required": ["voiceover", "shots", "summary", "items", "notes"],
     "additionalProperties": False,
 }
+_STORYBOARD_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "shots": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "index": {"type": "integer"},
+                    "duration_seconds": {"type": "number"},
+                    "visual": {"type": "string"},
+                    "voiceover": {"type": "string"},
+                    "camera": {"type": "string"},
+                    "on_screen_text": {"type": "string"},
+                },
+                "required": [
+                    "index",
+                    "duration_seconds",
+                    "visual",
+                    "voiceover",
+                    "camera",
+                    "on_screen_text",
+                ],
+                "additionalProperties": False,
+            },
+        },
+        "notes": {"type": "string"},
+    },
+    "required": ["shots", "notes"],
+    "additionalProperties": False,
+}
 _FAST_SCHEMA = {
     "type": "object",
     "properties": {
@@ -901,7 +932,7 @@ def _image_prompt(project: VideoProject, step: VideoProjectStep) -> str:
     if isinstance(explicit, str) and explicit.strip():
         return explicit.strip()
     preferred = {
-        StepKey.KEYFRAME_IMAGES: (StepKey.SCRIPTS, StepKey.STORYBOARDS),
+        StepKey.KEYFRAME_IMAGES: (StepKey.STORYBOARDS, StepKey.SCRIPTS),
         StepKey.THUMBNAIL_IMAGES: (
             StepKey.THUMBNAIL_PROMPTS,
             StepKey.STORYBOARDS,
@@ -1050,6 +1081,8 @@ def _schema_for(step_key: StepKey) -> dict[str, Any]:
         return _FAST_SCHEMA
     if step_key is StepKey.SCRIPTS:
         return _SCRIPT_SCHEMA
+    if step_key is StepKey.STORYBOARDS:
+        return _STORYBOARD_SCHEMA
     if step_key is StepKey.VIDEO_PROMPTS:
         return _VIDEO_PROMPT_SCHEMA
     return _GENERIC_SCHEMA
@@ -1082,6 +1115,14 @@ def _text_prompt(project: VideoProject, step: VideoProjectStep) -> str:
             "clause; put the product name in visual instead of voiceover if "
             "needed. Do not put stage directions or shot descriptions in "
             "voiceover; use visual, summary and items for those.\n"
+        )
+    elif step.key is StepKey.STORYBOARDS:
+        prompt += (
+            "Refine the approved scripts shots into a storyboard. Preserve "
+            "the shot count, index, duration_seconds and voiceover exactly. "
+            "Add camera and on_screen_text to every shot, and make visual "
+            "directions concrete for image and video generation. Do not add "
+            "product claims that are not in the brief or approved script.\n"
         )
     return prompt + "Produce this step's output as JSON."
 

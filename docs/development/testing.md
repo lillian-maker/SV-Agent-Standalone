@@ -568,7 +568,7 @@ Media assembly gate:
 rtk uv run --project apps/api python -m pytest apps/api/tests/unit/media/test_ffmpeg_assembler.py -q
 ```
 
-The tests generate real clips with ffmpeg, compose them, and probe the result. The subtitle burn-in test is skipped when the local ffmpeg build lacks the `subtitles` filter (libass). The API/worker image installs Debian ffmpeg, which includes libass. A skipped subtitle test is not a pass for subtitle burn-in in that local build.
+The tests generate real clips with ffmpeg, compose them, and probe the result. The subtitle burn-in test is skipped when the local ffmpeg build lacks the `subtitles` filter (libass). The API/worker image copies static ffmpeg 7.1 and ffprobe from `mwader/static-ffmpeg`, which includes libass. A skipped subtitle test is not a pass for subtitle burn-in in that local build.
 
 S1-S6 project orchestration gates:
 
@@ -630,3 +630,22 @@ A real VOD image idempotency smoke executed the same image step twice: `submit_c
 The `scripts` schema now requires structured shots; a real `vod/gpt-5.5` smoke returned two 2-second shots and a concatenated voiceover. The TTS voice catalog is covered by the provider-settings integration test, and the frontend tests cover the verified-voice datalist plus the provider usage/receipts panel.
 
 Sensitive product categories can set `brief.image_prompt` / `brief.video_prompt`; the S1 breast-pump run needed product-only, no-people prompts to pass VOD image safety. `DescribeTaskDetail` retries transient network errors up to three times, while the paid create remains fail closed. Audio mixing probes the concatenated video duration and passes `-t`, which prevents the static ffmpeg `apad + -shortest` hang.
+
+Strict storyboard gates:
+
+```bash
+rtk uv run --project apps/api python -m pytest apps/api/tests/unit/video/test_video_project_executor.py -q
+rtk npm --prefix apps/web test -- --run src/routes/__tests__/video-projects.test.tsx src/routes/__tests__/video-project.test.tsx
+```
+
+The `storyboards` step must return `{shots:[{index,duration_seconds,visual,voiceover,camera,on_screen_text}],notes}`; the prompt preserves the upstream shot count, indices and durations instead of regenerating them. Keyframe images prefer storyboard shot visuals and fall back to script shots when no storyboard is present. An explicit `brief.image_prompt` / `brief.video_prompt` still overrides generated visuals. A real strict-storyboard S1 run completed 12 steps and 4 gates with the storyboard carrying `camera` and `on_screen_text`; TTS produced 2.856 seconds, and the final 720×1280 artifact is 4.467 seconds with h264+aac and `audio_truncated=false`. All 12 receipts were returned without provider task ids or input digests.
+
+Billing reconciliation gates:
+
+```bash
+rtk uv run --project apps/api python -m pytest apps/api/tests/unit/providers/test_tencent_billing.py -q
+rtk env TEST_DATABASE_URL=postgresql+asyncpg://reverse_engineer_mode:local-development-only@localhost:55432/rem_test uv run --project apps/api python -m pytest apps/api/tests/integration/api/test_billing.py -q
+rtk npm --prefix apps/web test -- --run src/routes/__tests__/billing.test.tsx
+```
+
+The adapter targets `billing.tencentcloudapi.com`, `DescribeBillSummaryByProduct`, version `2018-07-09`, with `PayType=consume`; it parses `SummaryOverview` into product totals and maps authorization failures to `BILLING_PERMISSION_REQUIRED`. The integration test proves the API returns product totals and does not leak the account UIN. The real call currently returns 403 because the `tencent_vod_aigc` key lacks `finance:DescribeBillSummaryByProduct` (`QcloudFinanceReadOnlyAccess`); this is an external permission gate, not a code failure. The web page at `/billing` shows monthly product totals and the required CAM permission. Billing totals are monthly product totals, not project-level attribution, and provider receipts remain usage-only with `estimated_cost=null` and `cost_basis="unpriced"`.

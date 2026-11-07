@@ -906,6 +906,37 @@ export interface TtsVoiceList {
   voices: TtsVoice[];
 }
 
+export interface BillingTotal {
+  real_total_cost: string | null;
+  cash_pay_amount: string | null;
+  incentive_pay_amount: string | null;
+  voucher_pay_amount: string | null;
+  transfer_pay_amount: string | null;
+  total_cost: string | null;
+}
+
+export interface BillingProductTotal {
+  business_code: string;
+  business_code_name: string;
+  real_total_cost: string | null;
+  cash_pay_amount: string | null;
+  incentive_pay_amount: string | null;
+  voucher_pay_amount: string | null;
+  transfer_pay_amount: string | null;
+  bill_month: string | null;
+  total_cost: string | null;
+}
+
+export interface BillingSummary {
+  month: string;
+  ready: number | null;
+  currency: string;
+  total: BillingTotal | null;
+  products: BillingProductTotal[];
+  source: string;
+  attention: string;
+}
+
 function settingsHeaders(token: string | undefined): Record<string, string> {
   return token ? { "X-Settings-Token": token } : {};
 }
@@ -950,6 +981,10 @@ export const api = {
   listTencentMpsVoices: () =>
     request<TtsVoiceList>(
       "/api/v1/settings/providers/tencent_mps/voices",
+    ),
+  getBillingSummary: (month: string) =>
+    request<BillingSummary>(
+      `/api/v1/billing/summary?month=${encodeURIComponent(month)}`,
     ),
   updateProviderSetting: (
     providerKey: string,

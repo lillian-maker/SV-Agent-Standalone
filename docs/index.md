@@ -20,6 +20,7 @@
 - [SV-Agent UI/UX Taste audit](product/sv-agent-ui-ux-taste-audit.md)：基于真实浏览器三档视口与 Taste App Screen 规则的现状审计、Framed Sheet 方向、优先级和分批验收标准。
 - [Provider settings and open access](product/provider-settings.md)：11 个 provider 的密钥界面配置、Fernet 加密、腾讯云 MPS/VOD AIGC 凭据格式、解析顺序、可选写入令牌与无登录部署边界。
 - [S1-S6 video pipeline design](product/s1-s6-video-pipeline-design.md)：六个创作场景的步骤、Gate、数据形状、provider 端口、VOD AIGC 图像与 MPS TTS 接入、分阶段实施与当前阻塞。
+- [Billing reconciliation](product/billing-reconciliation.md)：腾讯云月度产品账单 API、CAM 财务只读权限、`/billing` 页面，以及“账单不等于项目级归因”的边界。
 - [Magpie model routing plan](product/model-routing-plan.md)：`tokenhub` 与 `vod` 的实测结果、每个 LLM 调用点的主/备模型、JSON 模式和 fallback 规则。
 - [Magpie model catalog](product/magpie-model-catalog.md)：两个中转站 `/v1/models` 返回的完整模型清单，按文本、视觉、视频、图像、语音、向量和 3D 分类。
 - [Roadmap](product/roadmap.md)：已实现能力、当前 gap、批准门和推荐顺序。

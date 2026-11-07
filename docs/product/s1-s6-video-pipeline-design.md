@@ -1,6 +1,6 @@
 # S1-S6 视频生成链路设计
 
-> 更新日期：2026-11-07
+> 更新日期：2026-11-08
 >
 > 状态：**Phase 1 后端已实施**。TokenHub 文生视频、首帧/首尾帧、参考图/参考视频、Kling 动作控制请求映射、异步任务轮询、PostgreSQL head + append-only 事件、受控媒体接收、SHA-256 与 ffprobe 已落地。PixVerse C1、Kling V3、Kling V4、MiniMax H3 的文生与图生模式已通过真实 smoke；Kling V4 Omni 参考图模式已通过。动作控制的真实 smoke 需要已授权的公网动作视频。图像已改接腾讯云 VOD AIGC：`CreateAigcImageTask` + `DescribeTaskDetail`，`OG:image2_high` 已通过 1024×1024、1440×2560 真实 smoke，并跑通 `keyframe_images → seedance_clips` 首帧链路（PixVerse C1 360×640、1.04 秒）。TTS 已改接腾讯云 MPS `TextToSpeech`（TTS-L1，TC3-HMAC-SHA256），adapter、单测、TTS 步骤与合成音轨已实现；真实 smoke 已通过 `tts-l1-v3` + `5mZxJZhSmJTjL7GoYfYI`：工具生成 2.688 秒 MP3，executor 生成 3.168 秒 MP3，并与真实 PixVerse 片段合成 360×640、1.03 秒、有音轨 MP4。P1 已加时长绑定：`scripts` 输出短 `voiceover`，4 秒目标真实合成 2.856 秒；TTS 超长以 `TTS_AUDIO_TOO_LONG` fail closed；`assemble_final` 记录 `voiceover_duration_seconds`、`video_duration_seconds` 和 `audio_truncated`。已加入 provider 回执与图像/TTS 幂等事件，图像任务可恢复，TTS 可按文本 digest 复用音频。`tts-l1-multilingual_v2` 被底层 `t2a-v2` 拒绝，系统 `s1_` 音色与 TTS-L1 模型的兼容性仍需逐场景验证。S1-S6 项目编排、步骤 Gate、React 工作区和真实 executor 已实现：文本步骤用 `vod/gpt-5.5`（备选 `tokenhub/deepseek-v4-flash`），视频步骤用场景的 TokenHub 路由，`assemble_final` 用 ffmpeg。Fast 模式已跑通真实成片：gpt-5.5 草稿 → PixVerse C1 片段 → ffmpeg 合成 → gpt-5.5 审计，输出 720×1280、3.03 秒 MP4。动作控制 smoke 仍缺授权动作视频。
 
@@ -75,6 +75,24 @@ P1 把“脚本”和“配音”从自由文本改成受目标时长约束的�
 - 有配音时，ffmpeg 先 probe 拼接后视频时长，再用 `-t` 明确截断；这避免了 `apad + -shortest + -c:v copy` 在静态 ffmpeg 上无限运行。
 - `GET /api/v1/video-projects/{id}/receipts` 返回脱敏后的回执；provider task id 和 input digest 不通过 API 暴露。
 
+## 3.3 严格 storyboards
+
+P1.2 把 `storyboards` 从自由文本改成可被下游消费的结构化合同：
+
+- 严格 schema 为 `{shots:[{index,duration_seconds,visual,voiceover,camera,on_screen_text}],notes}`；缺任一字段即校验失败。
+- 提示词保留上游 `scripts` 的 shot 数量、index、duration 和 voiceover，只新增机位与屏幕文字，避免重新生成导致剧情/时长漂移。
+- 首帧图像优先读取 storyboard shot 的 `visual`；没有 storyboard 时回退到 scripts shot。显式 `brief.image_prompt` 仍优先级最高。
+- 真实 S1 验证：12 步/4 Gate 完成，storyboard 带 `camera` 与 `on_screen_text`；TTS 2.856 秒，最终 720×1280、4.467 秒 h264+aac，`audio_truncated=false`，12 条回执不含 provider task id 或 input digest。
+
+## 3.4 账单对账
+
+腾讯云月度产品账单已接入独立页面和 API，详见 [billing-reconciliation.md](billing-reconciliation.md)：
+
+- `GET /api/v1/billing/summary?month=YYYY-MM` 调用 `billing.tencentcloudapi.com` 的 `DescribeBillSummaryByProduct`。
+- 使用 `tencent_vod_aigc` 已保存的凭据，不新增 provider 行；需要 CAM 权限 `finance:DescribeBillSummaryByProduct` 或预设策略 `QcloudFinanceReadOnlyAccess`。
+- 当前真实查询返回 403 `BILLING_PERMISSION_REQUIRED`，接口只返回通用 CAM 指引，不暴露账号 UIN。
+- 账单是月度产品汇总，不是项目级归因；provider 回执仍是 usage-only，`estimated_cost=null`、`cost_basis="unpriced"`。
+
 ## 4. 端口与 provider 路由
 
 ```text
@@ -122,8 +140,8 @@ Phase 1 证明编排、账本、存储与 UI，不证明任何真实模型能力
 
 - TokenHub 视频 adapter 已实现并通过真实 smoke；Seedance/poyo 原生路由仍是备选。
 - 腾讯云 VOD AIGC 图片 adapter 已实现，`OG:image2_high` 已通过真实 smoke，并跑通首帧视频。
-- 腾讯云 MPS TTS adapter 已实现并通过 mock 测试；真实 smoke 待 `SecretId:SecretKey` 与 `voice_id`。
-- 每个 provider 独立 contract test 与受控 smoke；费用回执仍需 `ProviderRun` 对账。
+- 腾讯云 MPS TTS adapter 已实现并通过 mock 测试与真实 smoke：`tts-l1-v3` + `5mZxJZhSmJTjL7GoYfYI`。
+- 每个 provider 独立 contract test 与受控 smoke；provider 回执已进入 append-only 事件账本，腾讯云月度账单已接只读查询，但项目级费用归因仍未实现。
 
 ### Phase 4：Gate 与审计
 
@@ -143,11 +161,12 @@ Phase 1 证明编排、账本、存储与 UI，不证明任何真实模型能力
 | --- | --- |
 | 动作控制 smoke | `kling-video-motion-control-v3.0` 的 adapter 已实现，但需要公网可访问且已授权的动作参考视频 |
 | 视频编辑 | `base_video` 与 Kling Omni 的视频改写尚未实现 |
-| 付费幂等 | 已加入 `video_submit_attempted` 和 `video_submitted` append-only 事件：重试会恢复已提交任务，只有 attempt 没有 task id 时 fail closed。仍缺 `ProviderRun` 费用回执与实际 credits 对账 |
-| 严格脚本合同 | 文本步骤目前使用通用 `{summary, items, notes}` 或视频 prompt schema，尚未复用 `ScriptDraft`/`StoryboardVersion` 的严格合同 |
+| 付费幂等 | 已加入视频/图像/TTS 的 submit_attempted、submitted/completed 和 `provider_completed` 事件；重试会恢复已提交任务或复用音频 digest，未对账的 attempt 会 fail closed。仍缺项目级费用归因与 credits 对账 |
+| 严格脚本合同 | `scripts`、`storyboards` 已有严格 JSON schema 和结构化 shots；storyboards 保留上游 shot 数量、index、duration 和 voiceover。尚未复用领域层 `ScriptDraft`/`StoryboardVersion` 的全部字段 |
+| 账单对账 | 腾讯云账单 adapter/API/`/billing` 页面已完成；真实查询因 key 缺少 `finance:DescribeBillSummaryByProduct` 返回 403。需要在 CAM 授予 `QcloudFinanceReadOnlyAccess` 或等价自定义策略 |
 | 图像生成 | 已接腾讯云 VOD AIGC；`OG:image2_high` 已通过真实 smoke，`keyframe_images → seedance_clips` 首帧链路已跑通。仍需在设置页保存 `SubAppId:SecretId:SecretKey`，并按场景选择模型；费用回执未对账 |
 | TTS | 已通过真实 smoke：`tts-l1-v3` + `5mZxJZhSmJTjL7GoYfYI` 生成 2.688 秒 MP3。`tts-l1-multilingual_v2` 被底层 `t2a-v2` 拒绝；`DescribeVoices` 的 `s1_` 系统音色可能不兼容 TTS-L1 模型，RPM/并发配额需按账号确认 |
-| 合成 | `FfmpegMediaAssembler` 已实现片段归一化、拼接、配音/音乐混音、可选 SRT 烧录和 ffprobe；本机 ffmpeg 缺 libass 时字幕会明确报错，Docker 的 Debian ffmpeg 应带 libass。尚未接 S1-S6 编排和 UI |
+| 合成 | `FfmpegMediaAssembler` 已实现片段归一化、拼接、配音/音乐混音、可选 SRT 烧录和 ffprobe，并已接入 S1-S6 编排与 UI；本机 ffmpeg 缺 libass 时字幕会明确报错，Docker 使用 `mwader/static-ffmpeg:7.1` 自带的 libass |
 | 前端工作区 | 场景选择、步骤时间线、Gate、成片预览与下载 |
 | 权利与安全 | 真人、儿童、声音克隆、第三方素材的授权与保留策略 |
 | 预算 | 每次 smoke 的单次上限与日预算；当前只有 `video_smoke` 的手动确认 |

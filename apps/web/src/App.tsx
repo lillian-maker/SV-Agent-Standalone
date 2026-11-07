@@ -1,6 +1,7 @@
 import { lazy, Suspense } from "react";
 import { NavLink, Navigate, Route, Routes } from "react-router-dom";
 
+import { BillingPage } from "./routes/BillingPage";
 import { NewProductPage } from "./routes/NewProductPage";
 import { NewTaskPage } from "./routes/NewTaskPage";
 import { CompareVersionsPage } from "./routes/CompareVersionsPage";
@@ -34,6 +35,7 @@ export function AppRoutes() {
         <nav aria-label="主导航">
           <NavLink to="/sv-agent/tasks">SV-Agent</NavLink>
           <NavLink to="/video-projects">视频项目</NavLink>
+          <NavLink to="/billing">账单</NavLink>
           <NavLink to="/products">商品事实</NavLink>
           <NavLink to="/settings/providers">设置</NavLink>
           <span className="nav-muted">脚本版本</span>
@@ -46,6 +48,7 @@ export function AppRoutes() {
           <Route path="/sv-agent/tasks" element={<TaskInboxPage />} />
           <Route path="/video-projects" element={<VideoProjectsPage />} />
           <Route path="/video-projects/:projectId" element={<VideoProjectPage />} />
+          <Route path="/billing" element={<BillingPage />} />
           <Route path="/sv-agent/tasks/new" element={<NewTaskPage />} />
           <Route path="/sv-agent/tasks/:taskId/approval-replay" element={<ApprovalReplayPage />} />
           <Route path="/sv-agent/tasks/:taskId/evidence" element={<EvidenceArtifactsPage />} />

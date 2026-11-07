@@ -180,6 +180,20 @@ h2 { font-size: 28px; }
 .receipt-row span { color: #5f6d63; }
 .receipt-row em { font-style: normal; margin-left: 6px; color: #84661f; font-size: 11px; }
 @media (max-width: 700px) { .receipt-row { grid-template-columns: 1fr; } }
+
+/* Billing */
+.billing-form { margin: 24px 0; max-width: 520px; }
+.billing-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin: 20px 0; }
+.billing-summary > div { border: 1px solid #c5cbc3; background: #fbfbf7; padding: 14px 16px; display: grid; gap: 6px; }
+.billing-summary span { color: #69736c; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
+.billing-summary strong { font-size: 22px; }
+.billing-table-wrap { overflow-x: auto; border: 1px solid #c5cbc3; background: rgba(255,255,255,.5); }
+.billing-table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.billing-table th, .billing-table td { text-align: left; padding: 12px 14px; border-bottom: 1px solid #d4d8d2; }
+.billing-table th { color: #5f6d63; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
+.billing-table tr:last-child td { border-bottom: 0; }
+.billing-table code { background: #e7eadf; padding: 2px 5px; }
+.billing-permission code { background: #f3d9d4; padding: 2px 5px; }
 @media (max-width: 900px) { .project-layout { grid-template-columns: 1fr; } .project-sidebar { border-left: 0; padding-left: 0; border-top: 1px solid #c5cbc3; padding-top: 22px; } }
 
 .project-preview { border: 1px solid #c5cbc3; background: rgba(255,255,255,.5); padding: 18px; margin: 28px 0; display: grid; gap: 12px; }

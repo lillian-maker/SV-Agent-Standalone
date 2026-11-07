@@ -32,7 +32,7 @@ def _payload(**overrides: Any) -> dict[str, Any]:
         "scene_key": "product_direct",
         "prompt": "A white baby bottle on a clean kitchen counter.",
         "duration_seconds": 5,
-        "resolution": "720p",
+        "resolution": "768P",
         "aspect_ratio": "9:16",
         "audio": False,
     }

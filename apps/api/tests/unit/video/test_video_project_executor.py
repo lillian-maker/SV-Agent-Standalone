@@ -621,7 +621,7 @@ async def test_image_task_records_a_usage_receipt(tmp_path: Path) -> None:
     assert receipt["status"] == "succeeded"
 
 
-async def test_keyframe_image_uses_the_first_shot_visual(
+async def test_keyframe_image_uses_the_storyboard_shot_visual(
     tmp_path: Path,
 ) -> None:
     now = datetime(2026, 11, 7, tzinfo=UTC)
@@ -657,8 +657,17 @@ async def test_keyframe_image_uses_the_first_shot_visual(
                 status=VideoStepStatus.COMPLETED,
                 output={
                     "data": {
-                        "summary": "Generic storyboard summary",
-                        "items": ["Generic visual"],
+                        "shots": [
+                            {
+                                "index": 1,
+                                "duration_seconds": 4,
+                                "visual": "Storyboard visual",
+                                "voiceover": "Hi",
+                                "camera": "Slow push-in",
+                                "on_screen_text": "Hands-free",
+                            }
+                        ],
+                        "notes": "ok",
                     }
                 },
             ),
@@ -678,7 +687,117 @@ async def test_keyframe_image_uses_the_first_shot_visual(
 
     await _executor(tmp_path, image_provider=provider).execute(project, project.steps[2])
 
-    assert provider.requests[0].prompt == "Bottle on a counter"
+    assert provider.requests[0].prompt == "Storyboard visual"
+
+
+async def test_keyframe_image_falls_back_to_the_script_shot_visual(
+    tmp_path: Path,
+) -> None:
+    now = datetime(2026, 11, 7, tzinfo=UTC)
+    project = VideoProject(
+        id=uuid4(),
+        scene=SceneKey.S1_PRODUCT_DIRECT,
+        title="Script fallback",
+        brief={},
+        status=VideoProjectStatus.RUNNING,
+        steps=(
+            VideoProjectStep(
+                key=StepKey.SCRIPTS,
+                label="Scripts",
+                gate_after=None,
+                status=VideoStepStatus.COMPLETED,
+                output={
+                    "data": {
+                        "shots": [
+                            {
+                                "index": 1,
+                                "duration_seconds": 4,
+                                "visual": "Script visual",
+                                "voiceover": "Hi",
+                            }
+                        ]
+                    }
+                },
+            ),
+            VideoProjectStep(
+                key=StepKey.KEYFRAME_IMAGES,
+                label="Keyframes",
+                gate_after=GateKey.KEYFRAME,
+                status=VideoStepStatus.RUNNING,
+            ),
+        ),
+        current_step_index=1,
+        revision=3,
+        created_at=now,
+        updated_at=now,
+    )
+    provider = FakeImageProvider()
+
+    await _executor(tmp_path, image_provider=provider).execute(project, project.steps[1])
+
+    assert provider.requests[0].prompt == "Script visual"
+
+
+async def test_storyboards_step_requests_structured_shots(
+    tmp_path: Path,
+) -> None:
+    now = datetime(2026, 11, 7, tzinfo=UTC)
+    project = VideoProject(
+        id=uuid4(),
+        scene=SceneKey.S1_PRODUCT_DIRECT,
+        title="Storyboards",
+        brief={"duration_seconds": 4},
+        status=VideoProjectStatus.RUNNING,
+        steps=(
+            VideoProjectStep(
+                key=StepKey.SCRIPTS,
+                label="Scripts",
+                gate_after=None,
+                status=VideoStepStatus.COMPLETED,
+                output={
+                    "data": {
+                        "voiceover": "Hi",
+                        "shots": [
+                            {
+                                "index": 1,
+                                "duration_seconds": 4,
+                                "visual": "Script visual",
+                                "voiceover": "Hi",
+                            }
+                        ],
+                    }
+                },
+            ),
+            VideoProjectStep(
+                key=StepKey.STORYBOARDS,
+                label="Storyboards",
+                gate_after=None,
+                status=VideoStepStatus.RUNNING,
+            ),
+        ),
+        current_step_index=1,
+        revision=3,
+        created_at=now,
+        updated_at=now,
+    )
+    executor = _executor(
+        tmp_path,
+        '{"shots":[{"index":1,"duration_seconds":4,'
+        '"visual":"Storyboard visual","voiceover":"Hi",'
+        '"camera":"Slow push-in","on_screen_text":"Hands-free"}],'
+        '"notes":"ok"}',
+    )
+
+    await executor.execute(project, project.steps[1])
+
+    provider = executor.text_provider
+    assert isinstance(provider, FakeTextProvider)
+    request = provider.requests[0]
+    assert request.json_schema is not None
+    shot_properties = request.json_schema["properties"]["shots"]["items"]["properties"]
+    assert "camera" in shot_properties
+    assert "on_screen_text" in shot_properties
+    assert "Preserve the shot count" in request.user_prompt
 
 
 async def test_explicit_image_prompt_overrides_shots(tmp_path: Path) -> None:
