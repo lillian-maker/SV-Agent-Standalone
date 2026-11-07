@@ -100,6 +100,11 @@ export function VideoProjectPage() {
   const [reason, setReason] = useState("手动跳过当前步骤");
   const [rationale, setRationale] = useState("");
   const [assetFile, setAssetFile] = useState<File | null>(null);
+  const [reviewer, setReviewer] = useState("");
+  const [reviewDecision, setReviewDecision] = useState<
+    "pass" | "revise" | "reject"
+  >("revise");
+  const [reviewNotes, setReviewNotes] = useState("");
   const project = useQuery({
     queryKey: ["video-project", projectId],
     queryFn: () => api.getVideoProject(projectId),
@@ -112,6 +117,21 @@ export function VideoProjectPage() {
     queryFn: () => api.getVideoProjectReceipts(projectId),
     enabled: Boolean(projectId),
     refetchInterval: project.data?.status === "running" ? 3000 : false,
+  });
+  const hasArtifact = Boolean(
+    project.data?.steps.some((step) => {
+      const value = step.output?.["data"];
+      return (
+        value !== null &&
+        typeof value === "object" &&
+        typeof (value as { storage_path?: unknown }).storage_path === "string"
+      );
+    }),
+  );
+  const review = useQuery({
+    queryKey: ["video-project-review", projectId],
+    queryFn: () => api.getVideoProjectReview(projectId),
+    enabled: Boolean(projectId) && hasArtifact,
   });
 
   const update = (data: VideoProject) => {
@@ -142,6 +162,21 @@ export function VideoProjectPage() {
       void queryClient.invalidateQueries({
         queryKey: ["video-project", projectId],
       });
+    },
+  });
+  const submitReview = useMutation({
+    mutationFn: () =>
+      api.recordVideoProjectReview(projectId, {
+        reviewer: reviewer.trim(),
+        decision: reviewDecision,
+        ...(reviewNotes.trim() ? { notes: reviewNotes.trim() } : {}),
+      }),
+    onSuccess: (data) => {
+      queryClient.setQueryData(
+        ["video-project-review", projectId],
+        data,
+      );
+      setReviewNotes("");
     },
   });
 
@@ -183,14 +218,6 @@ export function VideoProjectPage() {
     !stepRunning &&
     !blockedByAsset;
   const isGate = data.status === "awaiting_approval";
-  const hasArtifact = data.steps.some((step) => {
-    const value = step.output?.["data"];
-    return (
-      value !== null &&
-      typeof value === "object" &&
-      typeof (value as { storage_path?: unknown }).storage_path === "string"
-    );
-  });
   const assemblyData = data.steps.find(
     (step) => step.key === "assemble_final",
   )?.output?.["data"] as Record<string, unknown> | undefined;
@@ -283,6 +310,104 @@ export function VideoProjectPage() {
               {qualityNumber("black_seconds") ?? "—"}s
             </strong>
           </div>
+        </div>
+      )}
+
+      {review.data && (
+        <div className="project-review">
+          <div className="review-heading">
+            <div>
+              <p className="eyebrow">REVIEW GATE</p>
+              <h2>质量评审</h2>
+            </div>
+            <span className={`review-verdict review-${review.data.verdict}`}>
+              {review.data.verdict === "pass"
+                ? "技术检查通过"
+                : review.data.verdict === "warn"
+                  ? "有警告"
+                  : "技术检查失败"}
+            </span>
+          </div>
+          <p>
+            人工结论：
+            <strong>
+              {review.data.human_review
+                ? review.data.human_review.decision
+                : "待评审"}
+            </strong>
+            {review.data.human_review
+              ? ` · ${review.data.human_review.reviewer}`
+              : ""}
+          </p>
+          <a
+            className="button button-secondary"
+            href={`/api/v1/video-projects/${data.id}/review/bundle`}
+          >
+            下载评审包
+          </a>
+          <details>
+            <summary>查看检查项</summary>
+            <ul className="review-checks">
+              {review.data.checks.map((check) => (
+                <li key={check.key} className={`review-check-${check.status}`}>
+                  <strong>{check.label}</strong>
+                  <span>{check.status}</span>
+                  <p>{check.detail}</p>
+                </li>
+              ))}
+            </ul>
+          </details>
+          <form
+            className="review-form"
+            onSubmit={(event) => {
+              event.preventDefault();
+              submitReview.mutate();
+            }}
+          >
+            <label>
+              评审人
+              <input
+                value={reviewer}
+                onChange={(event) => setReviewer(event.target.value)}
+                required
+              />
+            </label>
+            <label>
+              人工结论
+              <select
+                value={reviewDecision}
+                onChange={(event) =>
+                  setReviewDecision(
+                    event.target.value as "pass" | "revise" | "reject",
+                  )
+                }
+              >
+                <option value="pass">通过</option>
+                <option value="revise">需要修改</option>
+                <option value="reject">拒绝</option>
+              </select>
+            </label>
+            <label>
+              备注
+              <textarea
+                value={reviewNotes}
+                onChange={(event) => setReviewNotes(event.target.value)}
+                rows={2}
+              />
+            </label>
+            <button
+              className="button button-primary"
+              type="submit"
+              disabled={!reviewer.trim() || submitReview.isPending}
+            >
+              {submitReview.isPending ? "记录中…" : "记录人工结论"}
+            </button>
+            {problemMessage(submitReview.error) && (
+              <p className="provider-error">
+                {problemMessage(submitReview.error)}
+              </p>
+            )}
+          </form>
         </div>
       )}
 

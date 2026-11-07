@@ -142,6 +142,105 @@ describe("video project workspace", () => {
     ).toBeVisible();
   });
 
+  it("shows the review gate and records a human decision", async () => {
+    const completed = project({
+      status: "completed",
+      current_step_index: 1,
+      steps: [
+        step("assemble_final", "合成最终成片", {
+          status: "completed",
+          gate_after: "final",
+          output: {
+            data: {
+              storage_path: "project-1/final.mp4",
+              has_subtitles: true,
+              subtitle_cue_count: 2,
+              quality: { available: true },
+            },
+          },
+        }),
+      ],
+    });
+    const review = {
+      project_id: "project-1",
+      scene_key: "product_direct",
+      verdict: "pass",
+      checks: [
+        {
+          key: "artifact_present",
+          label: "成片存在",
+          status: "pass",
+          observed: true,
+          threshold: true,
+          detail: "The assembled artifact is stored.",
+        },
+      ],
+      facts: {
+        target_duration_seconds: 4,
+        duration_seconds: 4,
+        has_audio: true,
+        has_subtitles: true,
+        subtitle_cue_count: 2,
+        audio_truncated: false,
+        quality_available: true,
+        mean_volume_db: -20,
+        max_volume_db: -1,
+        silence_seconds: 0.5,
+        black_seconds: 0,
+        failed_steps: 0,
+        receipt_count: 2,
+        receipts_redacted: true,
+        artifact_present: true,
+        artifact_sha256_matches: true,
+      },
+      human_review: null,
+      artifact_present: true,
+      subtitle_present: true,
+      created_at: NOW,
+    };
+    server.use(
+      http.get("/api/v1/video-projects/project-1", () =>
+        HttpResponse.json(completed),
+      ),
+      http.get("/api/v1/video-projects/project-1/receipts", () =>
+        HttpResponse.json([]),
+      ),
+      http.get("/api/v1/video-projects/project-1/review", () =>
+        HttpResponse.json(review),
+      ),
+      http.post("/api/v1/video-projects/project-1/review", () =>
+        HttpResponse.json({
+          ...review,
+          human_review: {
+            reviewer: "Reviewer",
+            decision: "pass",
+            notes: "",
+            technical_verdict: "pass",
+          },
+        }),
+      ),
+    );
+
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/video-projects/project-1"]} />);
+
+    expect(await screen.findByText("技术检查通过")).toBeVisible();
+    expect(screen.getByRole("link", { name: "下载评审包" })).toHaveAttribute(
+      "href",
+      "/api/v1/video-projects/project-1/review/bundle",
+    );
+
+    await user.type(screen.getByLabelText("评审人"), "Reviewer");
+    await user.selectOptions(screen.getByLabelText("人工结论"), "pass");
+    await user.click(
+      screen.getByRole("button", { name: "记录人工结论" }),
+    );
+
+    expect(
+      await screen.findByText("pass", { selector: "strong" }),
+    ).toBeVisible();
+  });
+
   it("blocks S3 analysis until the source video is uploaded", async () => {
     let hasAsset = false;
     const remixProject = () =>

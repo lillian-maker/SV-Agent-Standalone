@@ -794,7 +794,7 @@ class VideoProjectStepExecutor:
             provider=provider_label,
             model=self.tts_model,
         )
-        target_duration = _target_video_duration(project)
+        target_duration = target_video_duration(project)
         try:
             result = await self.tts_provider.synthesize(tts_request)
         except TtsProviderError as exc:
@@ -1057,7 +1057,7 @@ def _asset_duration(project: VideoProject, kind: AssetKind) -> float | None:
     return asset.duration_seconds
 
 
-def _target_video_duration(project: VideoProject) -> float:
+def target_video_duration(project: VideoProject) -> float:
     try:
         duration = float(project.brief.get("duration_seconds") or 5.0)
     except (TypeError, ValueError):
@@ -1171,7 +1171,7 @@ def _expected_video_duration(project: VideoProject) -> float:
             AssetKind.LIVE_FOOTAGE,
         ) or _asset_duration(project, AssetKind.SOURCE_VIDEO)
     if duration is None or duration <= 0:
-        duration = _target_video_duration(project)
+        duration = target_video_duration(project)
     return duration
 
 
@@ -1557,7 +1557,7 @@ def _text_prompt(project: VideoProject, step: VideoProjectStep) -> str:
         f"Previous outputs: {json.dumps(previous, ensure_ascii=False)[:6000]}\n"
     )
     if step.key is StepKey.SCRIPTS or step.key is StepKey.REMIX_SCRIPT:
-        target = _target_video_duration(project)
+        target = target_video_duration(project)
         max_words = max(6, int(target * 2.5))
         max_chars = max(10, int(target * 2.5))
         prompt += (

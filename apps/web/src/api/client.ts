@@ -894,6 +894,53 @@ export interface VideoProjectReceipt {
   created_at: string;
 }
 
+export interface ReviewCheck {
+  key: string;
+  label: string;
+  status: "pass" | "warn" | "fail";
+  observed: unknown;
+  threshold: unknown;
+  detail: string;
+}
+
+export interface ReviewFacts {
+  target_duration_seconds: number;
+  duration_seconds: number | null;
+  has_audio: boolean | null;
+  has_subtitles: boolean;
+  subtitle_cue_count: number;
+  audio_truncated: boolean;
+  quality_available: boolean;
+  mean_volume_db: number | null;
+  max_volume_db: number | null;
+  silence_seconds: number | null;
+  black_seconds: number | null;
+  failed_steps: number;
+  receipt_count: number;
+  receipts_redacted: boolean;
+  artifact_present: boolean;
+  artifact_sha256_matches: boolean;
+}
+
+export interface HumanReview {
+  reviewer: string;
+  decision: "pass" | "revise" | "reject";
+  notes: string;
+  technical_verdict: "pass" | "warn" | "fail";
+}
+
+export interface VideoProjectReview {
+  project_id: string;
+  scene_key: string;
+  verdict: "pass" | "warn" | "fail";
+  checks: ReviewCheck[];
+  facts: ReviewFacts;
+  human_review: HumanReview | null;
+  artifact_present: boolean;
+  subtitle_present: boolean;
+  created_at: string;
+}
+
 export type ProviderKind = "text" | "image" | "video" | "voice" | "music";
 
 export interface ProviderSetting {
@@ -1015,6 +1062,20 @@ export const api = {
     request<VideoProjectReceipt[]>(
       `/api/v1/video-projects/${id}/receipts`,
     ),
+  getVideoProjectReview: (id: string) =>
+    request<VideoProjectReview>(`/api/v1/video-projects/${id}/review`),
+  recordVideoProjectReview: (
+    id: string,
+    input: {
+      reviewer: string;
+      decision: "pass" | "revise" | "reject";
+      notes?: string;
+    },
+  ) =>
+    request<VideoProjectReview>(`/api/v1/video-projects/${id}/review`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
   runVideoProjectStep: (id: string) =>
     request<VideoProject>(`/api/v1/video-projects/${id}/run-next`, {
       method: "POST",

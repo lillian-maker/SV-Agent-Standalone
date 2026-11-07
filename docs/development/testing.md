@@ -684,3 +684,15 @@ rtk npm --prefix apps/web test -- --run src/routes/__tests__/video-projects.test
 `assemble_final` writes `subtitles/assemble_final.srt` from storyboard on-screen text or script voiceover, strips any model-written CTA/URL, and appends the server-owned brand/CTA line once. The SRT is passed to `FfmpegMediaAssembler` and burned with libass. The step output records `has_subtitles`, `subtitle_path`, `subtitle_cue_count`, and `quality` facts from `volumedetect`, `silencedetect` and `blackdetect`. `audit` uses the strict `{verdict, summary, findings, notes}` schema and is told to rely only on recorded facts.
 
 S5 `vlog_strategy` requires exactly six `product_views`. S3 requires `product_url` and `cta_text`; S4 requires `brand_name` and accepts an optional `cta_text`. The real S3 run produced three distinct cues with the CTA and URL exactly once. The real S4 run produced a brand and CTA cue with no punctuation-only cue. A quality measurement failure records `quality.available=false`; it is not reported as a pass.
+
+Quality review gate:
+
+```bash
+rtk uv run --project apps/api python -m pytest apps/api/tests/unit/video/test_review.py -q
+rtk env TEST_DATABASE_URL=postgresql+asyncpg://reverse_engineer_mode:local-development-only@localhost:55432/rem_test uv run --project apps/api python -m pytest apps/api/tests/integration/api/test_video_project_reviews.py -q
+rtk npm --prefix apps/web test -- --run src/routes/__tests__/video-project.test.tsx
+```
+
+`GET /api/v1/video-projects/{id}/review` evaluates 13 technical checks from recorded assembly facts, artifact hash, failed steps and receipts. `POST` records an append-only human decision; `pass` is rejected with `409 REVIEW_GATE_BLOCKED` when the technical verdict is `fail`. `GET .../review/bundle` returns a ZIP with the final MP4, SRT, contact sheet, review JSON, redacted receipts and project snapshot. Review receipts remove `task_id` and `input_digest`.
+
+Real P1.6 projects were reviewed with the gate: S3 `pass`; S2/S5/S4 `warn` only on `silence_ratio`; no project had a fail. The four bundles were generated locally under ignored `outputs/p1.7/reviews/`, and their receipts contain no provider task ids. Human review remains pending; technical review is not publication, rights or commercial approval.

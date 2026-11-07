@@ -138,6 +138,23 @@ class VideoProjectRepository:
         )
         return list(records)
 
+    async def list_events(
+        self,
+        project_id: UUID,
+        *,
+        event_types: tuple[str, ...] | None = None,
+        limit: int = 200,
+    ) -> list[VideoProjectEventRecord]:
+        query = select(VideoProjectEventRecord).where(
+            VideoProjectEventRecord.project_id == project_id
+        )
+        if event_types is not None:
+            query = query.where(VideoProjectEventRecord.event_type.in_(event_types))
+        records = await self._session.scalars(
+            query.order_by(VideoProjectEventRecord.sequence.desc()).limit(limit)
+        )
+        return list(reversed(list(records)))
+
     async def list_recent(self, *, limit: int = 50) -> list[VideoProject]:
         records = list(
             await self._session.scalars(

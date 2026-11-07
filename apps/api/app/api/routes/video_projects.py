@@ -1,3 +1,4 @@
+import os
 from pathlib import Path
 from typing import Annotated
 from uuid import UUID
@@ -5,12 +6,19 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.background import BackgroundTask
 
 from app.adapters.db.session import get_db_session
 from app.adapters.db.video_project_models import VideoProjectEventRecord
 from app.adapters.db.video_project_repository import VideoProjectRepository
+from app.adapters.media.ffmpeg_contact_sheet import FfmpegContactSheet
 from app.adapters.media.ffprobe import FfprobeMediaProbe
 from app.api.problems import ApiProblem
+from app.api.schemas.video_project_reviews import (
+    VideoProjectReviewInput,
+    VideoProjectReviewOutput,
+    video_project_review_output,
+)
 from app.api.schemas.video_projects import (
     VideoProjectAssetOutput,
     VideoProjectDecisionInput,
@@ -30,6 +38,12 @@ from app.application.video_project_assets import (
     VideoProjectAssetTooLarge,
     VideoProjectAssetTypeUnsupported,
 )
+from app.application.video_project_reviews import (
+    ReviewBundleUnavailable,
+    ReviewGateBlocked,
+    VideoProjectReviewNotFound,
+    VideoProjectReviewService,
+)
 from app.application.video_projects import (
     VideoProjectCommand,
     VideoProjectNotFound,
@@ -43,7 +57,9 @@ from app.domain.video.projects import (
     VideoProject,
     VideoProjectRevisionConflict,
 )
+from app.domain.video.review import ReviewThresholds
 from app.domain.video.scenes import SCENE_CATALOG
+from app.ports.media_review import MediaContactSheetError
 from app.settings import settings
 from app.worker.tasks import run_video_project_step
 
@@ -214,6 +230,81 @@ async def download_project_asset(
 
 
 @router.get(
+    "/api/v1/video-projects/{project_id}/review",
+    response_model=VideoProjectReviewOutput,
+)
+async def get_project_review(
+    project_id: UUID,
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> VideoProjectReviewOutput:
+    try:
+        review = await _review_service(session).get(project_id)
+    except VideoProjectReviewNotFound as exc:
+        raise _not_found(exc) from exc
+    return video_project_review_output(review)
+
+
+@router.post(
+    "/api/v1/video-projects/{project_id}/review",
+    response_model=VideoProjectReviewOutput,
+)
+async def record_project_review(
+    project_id: UUID,
+    payload: VideoProjectReviewInput,
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> VideoProjectReviewOutput:
+    try:
+        async with session.begin():
+            review = await _review_service(session).record_human_review(
+                project_id,
+                reviewer=payload.reviewer,
+                decision=payload.decision,
+                notes=payload.notes,
+            )
+    except VideoProjectReviewNotFound as exc:
+        raise _not_found(exc) from exc
+    except ReviewGateBlocked as exc:
+        raise ApiProblem(
+            status=409,
+            code=exc.code,
+            title="Review gate blocked",
+            detail=str(exc),
+        ) from exc
+    return video_project_review_output(review)
+
+
+@router.get("/api/v1/video-projects/{project_id}/review/bundle")
+async def download_project_review_bundle(
+    project_id: UUID,
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> FileResponse:
+    try:
+        path = await _review_service(session).bundle(project_id)
+    except VideoProjectReviewNotFound as exc:
+        raise _not_found(exc) from exc
+    except ReviewBundleUnavailable as exc:
+        raise ApiProblem(
+            status=404,
+            code=exc.code,
+            title="Review bundle unavailable",
+            detail=str(exc),
+        ) from exc
+    except MediaContactSheetError as exc:
+        raise ApiProblem(
+            status=503,
+            code="REVIEW_BUNDLE_UNAVAILABLE",
+            title="Review bundle unavailable",
+            detail="The contact sheet could not be generated.",
+        ) from exc
+    return FileResponse(
+        path,
+        media_type="application/zip",
+        filename=f"review-{project_id}.zip",
+        background=BackgroundTask(os.unlink, path),
+    )
+
+
+@router.get(
     "/api/v1/video-projects/{project_id}/receipts",
     response_model=list[VideoProjectReceiptOutput],
 )
@@ -345,6 +436,22 @@ async def download_project_artifact(
         path,
         media_type="video/mp4",
         filename=f"{project.id}{path.suffix or '.mp4'}",
+    )
+
+
+def _review_service(session: AsyncSession) -> VideoProjectReviewService:
+    return VideoProjectReviewService(
+        session,
+        output_root=Path(settings.video_project_output_dir).resolve(),
+        thresholds=ReviewThresholds(
+            max_duration_deviation_seconds=settings.review_max_duration_deviation_seconds,
+            warn_silence_ratio=settings.review_warn_silence_ratio,
+            max_silence_ratio=settings.review_max_silence_ratio,
+            max_peak_db=settings.review_max_peak_db,
+            max_black_seconds=settings.review_max_black_seconds,
+            min_subtitle_cues=settings.review_min_subtitle_cues,
+        ),
+        contact_sheet=FfmpegContactSheet(),
     )
 
 

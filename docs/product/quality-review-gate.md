@@ -1,0 +1,110 @@
+# 质量评审门
+
+> 更新日期：2026-11-08  
+> 状态：技术评审、评审包和人工结论记录已实现；真实品牌素材的人工盲评仍待执行。
+
+## 1. 目标
+
+把“成片能不能进入下一阶段”从口头判断变成可执行的技术检查加人工决策：
+
+- 技术门检查成片、时长、音轨、字幕、响度、静音、黑帧、回执和失败步骤。
+- 评审包把成片、字幕、contact sheet、质量事实、回执和项目快照放在一个 ZIP 里，供人工盲评。
+- 人工结论只允许 `pass`、`revise`、`reject`。技术门有 fail 时，`pass` 会被拒绝。
+- 评审结论不改变项目的执行状态，也不代表发布、权利或商业批准。
+
+## 2. 技术检查
+
+| 检查 | 通过条件 |
+| --- | --- |
+| `artifact_present` | 成片存在于受控输出根 |
+| `artifact_sha256` | 文件 SHA-256 与 `assemble_final` 记录一致 |
+| `failed_steps` | 没有 failed 步骤 |
+| `duration` | 与目标时长偏差不超过 0.3 秒 |
+| `audio_present` | 有音轨 |
+| `audio_not_truncated` | `audio_truncated=false` |
+| `subtitles` | 至少 1 条字幕 cue |
+| `quality_available` | 响度/静音/黑帧测量可用 |
+| `peak_level` | 峰值不高于 0 dB |
+| `silence_ratio` | 超过 0.4 为 warn，超过 0.8 为 fail |
+| `black_frames` | 黑帧不超过 0 秒 |
+| `receipts_present` | 至少 1 条 provider 回执，缺失为 warn |
+| `receipts_redacted` | 回执不含 provider task id 或 input digest |
+
+阈值可通过 `REM_REVIEW_*` 配置：
+
+```text
+REM_REVIEW_MAX_DURATION_DEVIATION_SECONDS=0.3
+REM_REVIEW_WARN_SILENCE_RATIO=0.4
+REM_REVIEW_MAX_SILENCE_RATIO=0.8
+REM_REVIEW_MAX_PEAK_DB=0.0
+REM_REVIEW_MAX_BLACK_SECONDS=0.0
+REM_REVIEW_MIN_SUBTITLE_CUES=1
+```
+
+静音比例采用 warn/fail 两级，是因为 4 秒短片的正常配音会留下有意停顿；0.4 直接 fail 会误伤正常成片。
+
+## 3. API
+
+```text
+GET  /api/v1/video-projects/{id}/review
+POST /api/v1/video-projects/{id}/review
+GET  /api/v1/video-projects/{id}/review/bundle
+```
+
+`GET review` 返回 `verdict`、13 个 `checks`、`facts`、`human_review`。`human_review` 为空表示待评审。
+
+`POST review` 请求：
+
+```json
+{
+  "reviewer": "local-reviewer",
+  "decision": "pass",
+  "notes": "optional"
+}
+```
+
+技术门为 `fail` 时，`decision=pass` 返回 `409 REVIEW_GATE_BLOCKED`。`revise` 和 `reject` 始终可以记录。
+
+`GET review/bundle` 返回 ZIP：
+
+```text
+final.mp4
+captions.srt
+contact-sheet.jpg
+review.json
+receipts.json
+project.json
+```
+
+评审包中的回执已移除 `task_id` 和 `input_digest`。ZIP 是临时文件，响应完成后删除。
+
+## 4. 前端
+
+项目页在成片存在时显示质量评审面板：
+
+- 技术 verdict 和检查项
+- 当前人工结论
+- 下载评审包
+- 评审人、结论、备注表单
+
+## 5. 当前真实验证
+
+对 P1.6 的四个真实项目执行技术评审：
+
+| 场景 | 技术 verdict | 唯一 warning |
+| --- | --- | --- |
+| S2 | warn | `silence_ratio` |
+| S5 | warn | `silence_ratio` |
+| S3 | pass | 无 |
+| S4 | warn | `silence_ratio` |
+
+四个项目都没有 fail。S3 的静音比例最低；S4 的 4 秒实拍底片配 1.4 秒旁白，静音比例约 0.69，仍低于 0.8 fail 上限。
+
+四份评审包已生成到本地 ignored `outputs/p1.7/reviews/`。ZIP 中 `receipts.json` 不含 provider task id。人工结论仍为 `pending`，没有代替真人签字。
+
+## 6. 边界
+
+- 评审包是本机验收材料，不进入公开仓库或能力图谱。
+- 技术门通过不等于品牌、权利、商业、平台或发布批准。
+- 当前四个场景使用合成测试素材；真实品牌素材的人工盲评仍是 P1.7 的剩余门。
+- 评审结论 append-only 写入 `video_project_events`，不覆盖历史。

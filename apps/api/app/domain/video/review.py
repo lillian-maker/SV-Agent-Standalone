@@ -1,0 +1,229 @@
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewThresholds:
+    max_duration_deviation_seconds: float = 0.3
+    warn_silence_ratio: float = 0.4
+    max_silence_ratio: float = 0.8
+    max_peak_db: float = 0.0
+    max_black_seconds: float = 0.0
+    min_subtitle_cues: int = 1
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewFacts:
+    target_duration_seconds: float
+    duration_seconds: float | None
+    has_audio: bool | None
+    has_subtitles: bool
+    subtitle_cue_count: int
+    audio_truncated: bool
+    quality_available: bool
+    mean_volume_db: float | None
+    max_volume_db: float | None
+    silence_seconds: float | None
+    black_seconds: float | None
+    failed_steps: int
+    receipt_count: int
+    receipts_redacted: bool
+    artifact_present: bool
+    artifact_sha256_matches: bool
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewCheck:
+    key: str
+    label: str
+    status: str
+    observed: object
+    threshold: object
+    detail: str
+
+
+@dataclass(frozen=True, slots=True)
+class ReviewEvaluation:
+    verdict: str
+    checks: tuple[ReviewCheck, ...]
+
+
+def _check(
+    *,
+    key: str,
+    label: str,
+    passed: bool,
+    observed: object,
+    threshold: object,
+    detail: str,
+    warn: bool = False,
+) -> ReviewCheck:
+    return ReviewCheck(
+        key=key,
+        label=label,
+        status="pass" if passed else ("warn" if warn else "fail"),
+        observed=observed,
+        threshold=threshold,
+        detail=detail,
+    )
+
+
+def evaluate_review(
+    facts: ReviewFacts,
+    thresholds: ReviewThresholds,
+) -> ReviewEvaluation:
+    checks: list[ReviewCheck] = [
+        _check(
+            key="artifact_present",
+            label="成片存在",
+            passed=facts.artifact_present,
+            observed=facts.artifact_present,
+            threshold=True,
+            detail="The assembled artifact is stored in the controlled output root.",
+        ),
+        _check(
+            key="artifact_sha256",
+            label="成片 SHA-256",
+            passed=facts.artifact_sha256_matches,
+            observed=facts.artifact_sha256_matches,
+            threshold=True,
+            detail="The stored artifact hash matches the recorded assembly hash.",
+        ),
+        _check(
+            key="failed_steps",
+            label="失败步骤",
+            passed=facts.failed_steps == 0,
+            observed=facts.failed_steps,
+            threshold=0,
+            detail="No project step may be in a failed state.",
+        ),
+        _check(
+            key="duration",
+            label="目标时长",
+            passed=(
+                facts.duration_seconds is not None
+                and abs(facts.duration_seconds - facts.target_duration_seconds)
+                <= thresholds.max_duration_deviation_seconds
+            ),
+            observed=facts.duration_seconds,
+            threshold={
+                "target": facts.target_duration_seconds,
+                "max_deviation": thresholds.max_duration_deviation_seconds,
+            },
+            detail="The final duration must stay within the target tolerance.",
+        ),
+        _check(
+            key="audio_present",
+            label="音轨存在",
+            passed=facts.has_audio is True,
+            observed=facts.has_audio,
+            threshold=True,
+            detail="The final artifact must contain an audio stream.",
+        ),
+        _check(
+            key="audio_not_truncated",
+            label="配音未截断",
+            passed=not facts.audio_truncated,
+            observed=facts.audio_truncated,
+            threshold=False,
+            detail="The recorded voiceover must not exceed the final video duration.",
+        ),
+        _check(
+            key="subtitles",
+            label="字幕存在",
+            passed=(
+                facts.has_subtitles and facts.subtitle_cue_count >= thresholds.min_subtitle_cues
+            ),
+            observed={
+                "present": facts.has_subtitles,
+                "cues": facts.subtitle_cue_count,
+            },
+            threshold={"min_cues": thresholds.min_subtitle_cues},
+            detail="At least one readable subtitle cue must be present.",
+        ),
+        _check(
+            key="quality_available",
+            label="质量事实可用",
+            passed=facts.quality_available,
+            observed=facts.quality_available,
+            threshold=True,
+            detail="Loudness, silence and black-frame measurements must be available.",
+        ),
+        _check(
+            key="peak_level",
+            label="峰值电平",
+            passed=(
+                facts.max_volume_db is not None and facts.max_volume_db <= thresholds.max_peak_db
+            ),
+            observed=facts.max_volume_db,
+            threshold={"max_db": thresholds.max_peak_db},
+            detail="The measured peak must not exceed the configured ceiling.",
+        ),
+    ]
+    silence_ratio = (
+        facts.silence_seconds / facts.duration_seconds
+        if facts.silence_seconds is not None
+        and facts.duration_seconds is not None
+        and facts.duration_seconds > 0
+        else None
+    )
+    if silence_ratio is None or silence_ratio > thresholds.max_silence_ratio:
+        silence_status = "fail"
+    elif silence_ratio > thresholds.warn_silence_ratio:
+        silence_status = "warn"
+    else:
+        silence_status = "pass"
+    checks.append(
+        ReviewCheck(
+            key="silence_ratio",
+            label="静音比例",
+            status=silence_status,
+            observed=silence_ratio,
+            threshold={
+                "warn_ratio": thresholds.warn_silence_ratio,
+                "max_ratio": thresholds.max_silence_ratio,
+            },
+            detail=(
+                "Short clips can contain intentional pauses. Ratios above the "
+                "warning threshold require human review; above the maximum fail."
+            ),
+        )
+    )
+    checks.extend(
+        [
+            _check(
+                key="black_frames",
+                label="黑帧",
+                passed=(
+                    facts.black_seconds is not None
+                    and facts.black_seconds <= thresholds.max_black_seconds
+                ),
+                observed=facts.black_seconds,
+                threshold={"max_seconds": thresholds.max_black_seconds},
+                detail="The measured black-frame duration must stay within the limit.",
+            ),
+            _check(
+                key="receipts_present",
+                label="Provider 回执",
+                passed=facts.receipt_count > 0,
+                observed=facts.receipt_count,
+                threshold={"min": 1},
+                detail="At least one provider receipt should be present.",
+                warn=True,
+            ),
+            _check(
+                key="receipts_redacted",
+                label="回执脱敏",
+                passed=facts.receipts_redacted,
+                observed=facts.receipts_redacted,
+                threshold=True,
+                detail="Receipts must not expose provider task ids or input digests.",
+            ),
+        ]
+    )
+    if any(check.status == "fail" for check in checks):
+        verdict = "fail"
+    elif any(check.status == "warn" for check in checks):
+        verdict = "warn"
+    else:
+        verdict = "pass"
+    return ReviewEvaluation(verdict=verdict, checks=tuple(checks))
