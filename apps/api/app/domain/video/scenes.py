@@ -2,6 +2,7 @@ from dataclasses import dataclass
 from enum import StrEnum
 
 from app.domain.providers.credentials import ProviderKind
+from app.domain.video.assets import AssetKind
 
 
 class SceneKey(StrEnum):
@@ -40,12 +41,27 @@ class GateKey(StrEnum):
     FINAL = "final"
 
 
+class SceneInputKind(StrEnum):
+    TEXT = "text"
+    LIST = "list"
+    ASSET = "asset"
+
+
+@dataclass(frozen=True, slots=True)
+class SceneInputSpec:
+    key: str
+    label: str
+    kind: SceneInputKind = SceneInputKind.TEXT
+    asset_kind: str | None = None
+
+
 @dataclass(frozen=True, slots=True)
 class SceneStep:
     key: StepKey
     label: str
     provider_kind: ProviderKind | None
     gate_after: GateKey | None = None
+    asset_kind: AssetKind | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,12 +70,41 @@ class SceneDefinition:
     code: str
     label: str
     description: str
-    required_inputs: tuple[str, ...]
+    inputs: tuple[SceneInputSpec, ...]
     steps: tuple[SceneStep, ...]
+
+    @property
+    def required_inputs(self) -> tuple[str, ...]:
+        return tuple(item.key for item in self.inputs)
 
     @property
     def gates(self) -> tuple[GateKey, ...]:
         return tuple(step.gate_after for step in self.steps if step.gate_after is not None)
+
+
+def _input(
+    key: str,
+    label: str,
+    kind: SceneInputKind = SceneInputKind.TEXT,
+    asset_kind: str | None = None,
+) -> SceneInputSpec:
+    return SceneInputSpec(key=key, label=label, kind=kind, asset_kind=asset_kind)
+
+
+def missing_brief_inputs(scene: SceneKey, brief: dict[str, object]) -> tuple[str, ...]:
+    missing: list[str] = []
+    for item in scene_definition(scene).inputs:
+        if item.kind is SceneInputKind.ASSET:
+            continue
+        value = brief.get(item.key)
+        if isinstance(value, str) and value.strip():
+            continue
+        if isinstance(value, (list, tuple)) and any(
+            isinstance(entry, str) and entry.strip() for entry in value
+        ):
+            continue
+        missing.append(item.key)
+    return tuple(missing)
 
 
 _TEXT = ProviderKind.TEXT
@@ -78,6 +123,13 @@ _CLIPS = SceneStep(StepKey.SEEDANCE_CLIPS, "生成视频片段", _VIDEO, GateKey
 _TTS = SceneStep(StepKey.TTS_AUDIO, "生成配音音频", _VOICE)
 _THUMBNAILS = SceneStep(StepKey.THUMBNAIL_IMAGES, "生成封面缩略图", _IMAGE)
 _ASSEMBLE = SceneStep(StepKey.ASSEMBLE_FINAL, "合成最终成片", None, GateKey.FINAL)
+_ASSEMBLE_LIVE = SceneStep(
+    StepKey.ASSEMBLE_FINAL,
+    "合成最终成片",
+    None,
+    GateKey.FINAL,
+    AssetKind.LIVE_FOOTAGE,
+)
 _AUDIT = SceneStep(StepKey.AUDIT, "质量审计报告", _TEXT)
 
 SCENE_CATALOG: tuple[SceneDefinition, ...] = (
@@ -86,7 +138,12 @@ SCENE_CATALOG: tuple[SceneDefinition, ...] = (
         code="S1",
         label="商品直拍",
         description="输入商品信息，生成策略、脚本、分镜、片段、配音与最终成片。",
-        required_inputs=("product_name", "selling_points", "usage_scene", "tone"),
+        inputs=(
+            _input("product_name", "商品名称"),
+            _input("selling_points", "核心卖点", SceneInputKind.LIST),
+            _input("usage_scene", "使用场景"),
+            _input("tone", "语气"),
+        ),
         steps=(
             _STRATEGY,
             _SCRIPTS,
@@ -107,7 +164,12 @@ SCENE_CATALOG: tuple[SceneDefinition, ...] = (
         code="S2",
         label="品牌宣传片",
         description="品牌形象片，统一视觉调性与多平台信息。",
-        required_inputs=("brand_package", "campaign_theme", "key_message", "target_audience"),
+        inputs=(
+            _input("brand_package", "品牌资料"),
+            _input("campaign_theme", "活动主题"),
+            _input("key_message", "核心信息"),
+            _input("target_audience", "目标受众"),
+        ),
         steps=(
             _STRATEGY,
             _SCRIPTS,
@@ -126,9 +188,18 @@ SCENE_CATALOG: tuple[SceneDefinition, ...] = (
         code="S3",
         label="网红二创",
         description="分析已有视频，重写二创脚本，生成片段并嵌入商品链接。",
-        required_inputs=("source_video", "product_to_feature", "influencer_name"),
+        inputs=(
+            _input("source_video", "源视频", SceneInputKind.ASSET, "source_video"),
+            _input("product_to_feature", "要植入的商品"),
+            _input("influencer_name", "网红名称"),
+        ),
         steps=(
-            SceneStep(StepKey.VIDEO_ANALYSIS, "视频分析", _TEXT),
+            SceneStep(
+                StepKey.VIDEO_ANALYSIS,
+                "视频分析",
+                _TEXT,
+                asset_kind=AssetKind.SOURCE_VIDEO,
+            ),
             SceneStep(StepKey.CHARACTER_IDENTITY, "角色设定", _TEXT),
             SceneStep(StepKey.REMIX_SCRIPT, "二创脚本", _TEXT, GateKey.SCRIPT),
             _STORYBOARDS,
@@ -144,14 +215,22 @@ SCENE_CATALOG: tuple[SceneDefinition, ...] = (
         code="S4",
         label="实拍素材生成",
         description="上传实拍素材，自动补旁白、字幕与品牌包装。",
-        required_inputs=("live_footage", "brand_package"),
+        inputs=(
+            _input("live_footage", "实拍素材", SceneInputKind.ASSET, "live_footage"),
+            _input("brand_package", "品牌资料"),
+        ),
         steps=(
-            SceneStep(StepKey.VIDEO_ANALYSIS, "视频分析", _TEXT),
+            SceneStep(
+                StepKey.VIDEO_ANALYSIS,
+                "视频分析",
+                _TEXT,
+                asset_kind=AssetKind.LIVE_FOOTAGE,
+            ),
             _SCRIPTS,
             _COMPLIANCE,
             _STORYBOARDS,
             _TTS,
-            _ASSEMBLE,
+            _ASSEMBLE_LIVE,
             _AUDIT,
         ),
     ),
@@ -160,7 +239,12 @@ SCENE_CATALOG: tuple[SceneDefinition, ...] = (
         code="S5",
         label="品牌VLOG",
         description="六视图、模特角色、空间场景与故事描述生成逐镜 VLOG。",
-        required_inputs=("product_sku", "model_identity", "scene", "story_direction"),
+        inputs=(
+            _input("product_sku", "商品 SKU"),
+            _input("model_identity", "模特角色"),
+            _input("scene", "空间场景"),
+            _input("story_direction", "故事方向"),
+        ),
         steps=(
             SceneStep(StepKey.VLOG_STRATEGY, "VLOG 策略", _TEXT),
             _SCRIPTS,
@@ -179,7 +263,7 @@ SCENE_CATALOG: tuple[SceneDefinition, ...] = (
         code="FAST",
         label="快速模式",
         description="一句话描述，直接调用视频模型矩阵快速出片。",
-        required_inputs=("prompt",),
+        inputs=(_input("prompt", "一句话提示词"),),
         steps=(
             SceneStep(StepKey.FAST_DRAFT, "快速提示词", _TEXT),
             _CLIPS,
@@ -194,3 +278,10 @@ _BY_KEY = {scene.key: scene for scene in SCENE_CATALOG}
 
 def scene_definition(key: SceneKey) -> SceneDefinition:
     return _BY_KEY[key]
+
+
+def scene_step_definition(scene: SceneKey, step_key: StepKey) -> SceneStep:
+    for step in scene_definition(scene).steps:
+        if step.key is step_key:
+            return step
+    raise KeyError(f"{step_key.value} is not part of {scene.value}")

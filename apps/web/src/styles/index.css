@@ -131,6 +131,7 @@ h2 { font-size: 28px; }
 .scene-card { border: 1px solid #c5cbc3; background: rgba(255,255,255,.55); padding: 18px; display: grid; gap: 8px; }
 .scene-card span { color: #6a7d51; font-size: 11px; letter-spacing: .12em; font-weight: 700; }
 .scene-card h2 { margin: 0; font-size: 20px; }
+.scene-card p { margin: 0; color: #5f6d63; font-size: 13px; }
 .scene-card button { justify-self: start; border: 1px solid #adb5ad; background: transparent; padding: 8px 12px; font-weight: 600; }
 .scene-card-active { border-color: #5d7936; background: #f2f8e9; }
 .video-project-form { margin-top: 24px; }
@@ -161,6 +162,10 @@ h2 { font-size: 28px; }
 .step-card details summary { cursor: pointer; color: #5d7936; font-size: 12px; font-weight: 700; }
 .step-card pre { max-height: 260px; overflow: auto; background: #f5f6f2; padding: 12px; font-size: 11px; }
 .project-sidebar { border-left: 1px solid #c5cbc3; padding-left: 26px; display: grid; gap: 12px; align-content: start; }
+.project-assets { display: grid; gap: 8px; padding-bottom: 14px; border-bottom: 1px dashed #c5cbc3; }
+.project-assets input[type="file"] { font-size: 12px; }
+.asset-row { display: flex; justify-content: space-between; gap: 10px; font-size: 12px; color: #5f6d63; }
+.asset-row a { color: #4f6b2f; font-weight: 700; }
 .project-sidebar h2 { margin: 0; font-size: 20px; }
 .project-sidebar p { margin: 0; color: #5f6d63; font-size: 13px; }
 .project-sidebar label { display: grid; gap: 6px; font-size: 12px; font-weight: 700; }

@@ -4,7 +4,14 @@ from enum import StrEnum
 from typing import Any
 from uuid import UUID, uuid4
 
-from app.domain.video.scenes import GateKey, SceneKey, StepKey, scene_definition
+from app.domain.video.assets import VideoProjectAsset
+from app.domain.video.scenes import (
+    GateKey,
+    SceneKey,
+    StepKey,
+    missing_brief_inputs,
+    scene_definition,
+)
 
 
 class VideoProjectStatus(StrEnum):
@@ -29,6 +36,14 @@ class InvalidVideoProjectTransition(Exception):
 
 class VideoProjectRevisionConflict(Exception):
     code = "VIDEO_PROJECT_REVISION_CONFLICT"
+
+
+class SceneBriefInvalid(Exception):
+    code = "SCENE_INPUT_MISSING"
+
+    def __init__(self, missing: tuple[str, ...]) -> None:
+        super().__init__("Missing required scene inputs: " + ", ".join(missing))
+        self.missing = missing
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +102,7 @@ class VideoProject:
     revision: int
     created_at: datetime
     updated_at: datetime
+    assets: tuple[VideoProjectAsset, ...] = ()
 
     @classmethod
     def create(
@@ -98,6 +114,9 @@ class VideoProject:
         now: datetime | None = None,
     ) -> "VideoProject":
         definition = scene_definition(scene)
+        missing = missing_brief_inputs(scene, brief)
+        if missing:
+            raise SceneBriefInvalid(missing)
         timestamp = now or datetime.now(UTC)
         return cls(
             id=uuid4(),

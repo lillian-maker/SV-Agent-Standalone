@@ -1,0 +1,175 @@
+import hashlib
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Protocol
+from uuid import UUID, uuid4
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.adapters.db.video_project_repository import VideoProjectRepository
+from app.domain.video.assets import AssetKind, VideoProjectAsset
+from app.ports.media_intake import (
+    DownloadedMedia,
+    MediaProbe,
+    MediaProbeError,
+)
+
+_READ_CHUNK = 1024 * 1024
+_SUFFIX_MIME = {
+    ".mp4": "video/mp4",
+    ".mov": "video/quicktime",
+    ".webm": "video/webm",
+    ".m4v": "video/x-m4v",
+}
+_MIME_SUFFIX = {mime: suffix for suffix, mime in _SUFFIX_MIME.items()}
+
+
+class VideoProjectAssetError(Exception):
+    code = "VIDEO_PROJECT_ASSET_ERROR"
+
+
+class VideoProjectAssetNotFound(VideoProjectAssetError):
+    code = "VIDEO_PROJECT_ASSET_NOT_FOUND"
+
+
+class VideoProjectAssetInvalid(VideoProjectAssetError):
+    code = "MEDIA_ASSET_INVALID"
+
+
+class VideoProjectAssetTooLarge(VideoProjectAssetError):
+    code = "MEDIA_ASSET_TOO_LARGE"
+
+
+class VideoProjectAssetTypeUnsupported(VideoProjectAssetError):
+    code = "MEDIA_ASSET_TYPE_UNSUPPORTED"
+
+
+class UploadReader(Protocol):
+    async def read(self, size: int = -1) -> bytes: ...
+
+
+class VideoProjectAssetService:
+    def __init__(
+        self,
+        session: AsyncSession,
+        *,
+        probe: MediaProbe,
+        output_root: Path,
+        max_bytes: int,
+    ) -> None:
+        self._repository = VideoProjectRepository(session)
+        self._probe = probe
+        self._output_root = output_root.resolve()
+        self._max_bytes = max_bytes
+
+    async def add(
+        self,
+        project_id: UUID,
+        *,
+        kind: AssetKind,
+        upload: UploadReader,
+        filename: str | None,
+        content_type: str | None,
+    ) -> VideoProjectAsset:
+        project = await self._repository.get(project_id)
+        if project is None:
+            raise VideoProjectAssetNotFound("The video project does not exist.")
+        suffix, mime_type = _accepted_media_type(filename, content_type)
+        source_dir = self._output_root / str(project_id) / "source"
+        source_dir.mkdir(parents=True, exist_ok=True)
+        temporary = source_dir / f".upload-{uuid4().hex}"
+        hasher = hashlib.sha256()
+        size_bytes = 0
+        try:
+            with temporary.open("wb") as handle:
+                while True:
+                    chunk = await upload.read(_READ_CHUNK)
+                    if not chunk:
+                        break
+                    size_bytes += len(chunk)
+                    if size_bytes > self._max_bytes:
+                        raise VideoProjectAssetTooLarge(
+                            "The media asset exceeds the configured size limit."
+                        )
+                    hasher.update(chunk)
+                    handle.write(chunk)
+            if size_bytes == 0:
+                raise VideoProjectAssetInvalid("The uploaded media asset is empty.")
+            sha256 = hasher.hexdigest()
+            existing = await self._repository.find_asset_by_digest(
+                project_id,
+                kind,
+                sha256,
+            )
+            if existing is not None:
+                return existing
+            try:
+                probe = await self._probe.probe(
+                    DownloadedMedia(
+                        path=temporary,
+                        sha256=sha256,
+                        size_bytes=size_bytes,
+                        mime_type=mime_type,
+                    )
+                )
+            except MediaProbeError as exc:
+                raise VideoProjectAssetInvalid(
+                    "The uploaded file is not a readable video."
+                ) from exc
+            asset_id = uuid4()
+            final_path = source_dir / f"{asset_id}{suffix}"
+            temporary.replace(final_path)
+            asset = VideoProjectAsset(
+                id=asset_id,
+                project_id=project_id,
+                kind=kind,
+                storage_path=str(final_path.relative_to(self._output_root)),
+                sha256=sha256,
+                mime_type=mime_type,
+                size_bytes=size_bytes,
+                duration_seconds=probe.duration_seconds,
+                width=probe.width,
+                height=probe.height,
+                video_codec=probe.video_codec,
+                has_audio=probe.has_audio,
+                created_at=datetime.now(UTC),
+            )
+            await self._repository.add_asset(asset)
+            await self._repository.append_event(
+                project_id,
+                "video.project.asset_added",
+                {
+                    "kind": asset.kind.value,
+                    "sha256": asset.sha256,
+                    "duration_seconds": asset.duration_seconds,
+                    "width": asset.width,
+                    "height": asset.height,
+                    "has_audio": asset.has_audio,
+                },
+            )
+            return asset
+        finally:
+            if temporary.exists():
+                temporary.unlink()
+
+
+def _accepted_media_type(
+    filename: str | None,
+    content_type: str | None,
+) -> tuple[str, str]:
+    suffix = Path(filename or "").suffix.lower()
+    if suffix not in _SUFFIX_MIME:
+        suffix = _MIME_SUFFIX.get((content_type or "").lower(), "")
+    if not suffix:
+        raise VideoProjectAssetTypeUnsupported(
+            "Upload an MP4, MOV, WEBM or M4V video asset."
+        )
+    normalized_type = (content_type or "").lower()
+    if normalized_type and not (
+        normalized_type.startswith("video/")
+        or normalized_type == "application/octet-stream"
+    ):
+        raise VideoProjectAssetTypeUnsupported(
+            "The uploaded asset must be a video file."
+        )
+    return suffix, _SUFFIX_MIME[suffix]

@@ -44,6 +44,7 @@ function project(overrides: Partial<VideoProject> = {}): VideoProject {
     revision: 1,
     created_at: NOW,
     updated_at: NOW,
+    assets: [],
     ...overrides,
   };
 }
@@ -139,6 +140,62 @@ describe("video project workspace", () => {
     expect(
       await screen.findByRole("button", { name: "运行下一步" }),
     ).toBeVisible();
+  });
+
+  it("blocks S3 analysis until the source video is uploaded", async () => {
+    let hasAsset = false;
+    const remixProject = () =>
+      project({
+        scene_key: "influencer_remix",
+        status: "running",
+        current_step_index: 0,
+        steps: [step("video_analysis", "视频分析")],
+        assets: hasAsset
+          ? [
+              {
+                id: "asset-1",
+                kind: "source_video",
+                sha256: "a".repeat(64),
+                mime_type: "video/mp4",
+                size_bytes: 1024,
+                duration_seconds: 3.2,
+                width: 720,
+                height: 1280,
+                video_codec: "h264",
+                has_audio: true,
+                created_at: NOW,
+              },
+            ]
+          : [],
+      });
+    server.use(
+      http.get("/api/v1/video-projects/project-1", () =>
+        HttpResponse.json(remixProject()),
+      ),
+      http.get("/api/v1/video-projects/project-1/receipts", () =>
+        HttpResponse.json([]),
+      ),
+      http.post("/api/v1/video-projects/project-1/assets", () => {
+        hasAsset = true;
+        return HttpResponse.json(remixProject().assets[0], { status: 201 });
+      }),
+    );
+
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/video-projects/project-1"]} />);
+
+    expect(
+      await screen.findByText(/当前步骤需要先上传源视频/),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "运行下一步" })).toBeDisabled();
+
+    const file = new File(["video"], "source.mp4", { type: "video/mp4" });
+    await user.upload(screen.getByLabelText("上传源视频"), file);
+    await user.click(screen.getByRole("button", { name: "上传素材" }));
+
+    await waitFor(() =>
+      expect(screen.getByText(/720×1280/)).toBeVisible(),
+    );
   });
 
   it("shows provider usage receipts and totals", async () => {

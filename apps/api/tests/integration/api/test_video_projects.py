@@ -1,4 +1,5 @@
 from collections.abc import Iterator
+from pathlib import Path
 from uuid import UUID
 
 import pytest
@@ -6,9 +7,11 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.adapters.db.video_project_repository import VideoProjectRepository
+from app.adapters.media.ffprobe import FfprobeMediaProbe
 from app.api.routes import video_projects as video_project_routes
 from app.application.video_project_journal import DbVideoProjectStepJournal
 from app.ports.image_provider import ImageSubmission
+from app.ports.media_intake import DownloadedMedia, MediaProbeResult
 
 
 class NoopDispatcher:
@@ -34,11 +37,51 @@ async def _create_project(client: AsyncClient) -> dict[str, object]:
         json={
             "scene_key": "product_direct",
             "title": "Bottle warmer launch",
-            "brief": {"prompt": "A bottle warmer on a kitchen counter"},
+            "brief": {
+                "product_name": "Bottle warmer",
+                "selling_points": ["fast heating"],
+                "usage_scene": "night feed",
+                "tone": "warm",
+                "prompt": "A bottle warmer on a kitchen counter",
+            },
         },
     )
     assert response.status_code == 201
     return response.json()
+
+
+async def test_scene_catalog_exposes_required_inputs(client: AsyncClient) -> None:
+    response = await client.get("/api/v1/video-scenes")
+
+    assert response.status_code == 200
+    scenes = {scene["key"]: scene for scene in response.json()}
+    assert scenes["brand_campaign"]["inputs"] == [
+        {"key": "brand_package", "label": "品牌资料", "kind": "text", "asset_kind": None},
+        {"key": "campaign_theme", "label": "活动主题", "kind": "text", "asset_kind": None},
+        {"key": "key_message", "label": "核心信息", "kind": "text", "asset_kind": None},
+        {"key": "target_audience", "label": "目标受众", "kind": "text", "asset_kind": None},
+    ]
+    assert scenes["influencer_remix"]["inputs"][0] == {
+        "key": "source_video",
+        "label": "源视频",
+        "kind": "asset",
+        "asset_kind": "source_video",
+    }
+
+
+async def test_create_rejects_missing_scene_inputs(client: AsyncClient) -> None:
+    response = await client.post(
+        "/api/v1/video-projects",
+        json={
+            "scene_key": "brand_campaign",
+            "title": "Campaign",
+            "brief": {"brand_package": "Momcozy"},
+        },
+    )
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "SCENE_INPUT_MISSING"
+    assert "campaign_theme" in response.json()["detail"]
 
 
 async def test_create_list_and_get_project(client: AsyncClient) -> None:
@@ -217,3 +260,94 @@ async def test_provider_journal_round_trips(
     )
     events = await VideoProjectRepository(db_session).list_provider_events(project_id)
     assert any(event.event_type == "video.project.provider_completed" for event in events)
+
+
+async def test_asset_upload_probes_persists_and_serves(
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    monkeypatch.setattr(
+        video_project_routes.settings,
+        "video_project_output_dir",
+        str(tmp_path),
+    )
+
+    async def fake_probe(
+        self: FfprobeMediaProbe,
+        media: DownloadedMedia,
+    ) -> MediaProbeResult:
+        assert media.path.read_bytes() == b"source-video"
+        return MediaProbeResult(
+            duration_seconds=3.5,
+            width=720,
+            height=1280,
+            video_codec="h264",
+            has_audio=True,
+        )
+
+    monkeypatch.setattr(FfprobeMediaProbe, "probe", fake_probe)
+    created = await client.post(
+        "/api/v1/video-projects",
+        json={
+            "scene_key": "influencer_remix",
+            "title": "Remix",
+            "brief": {
+                "product_to_feature": "Bottle warmer",
+                "influencer_name": "Creator",
+            },
+        },
+    )
+    project_id = created.json()["id"]
+
+    uploaded = await client.post(
+        f"/api/v1/video-projects/{project_id}/assets",
+        data={"kind": "source_video"},
+        files={"file": ("source.mp4", b"source-video", "video/mp4")},
+    )
+
+    assert uploaded.status_code == 201
+    asset = uploaded.json()
+    assert asset["kind"] == "source_video"
+    assert asset["duration_seconds"] == 3.5
+    assert asset["width"] == 720
+    assert asset["sha256"]
+
+    fetched = await client.get(f"/api/v1/video-projects/{project_id}")
+    assert fetched.json()["assets"] == [asset]
+
+    duplicate = await client.post(
+        f"/api/v1/video-projects/{project_id}/assets",
+        data={"kind": "source_video"},
+        files={"file": ("source.mp4", b"source-video", "video/mp4")},
+    )
+    assert duplicate.status_code == 201
+    assert duplicate.json()["id"] == asset["id"]
+
+    downloaded = await client.get(
+        f"/api/v1/video-projects/{project_id}/assets/{asset['id']}/file"
+    )
+    assert downloaded.status_code == 200
+    assert downloaded.content == b"source-video"
+
+
+async def test_asset_upload_rejects_non_video_files(
+    client: AsyncClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        video_project_routes.settings,
+        "video_project_output_dir",
+        str(tmp_path),
+    )
+    created = await _create_project(client)
+
+    response = await client.post(
+        f"/api/v1/video-projects/{created['id']}/assets",
+        data={"kind": "source_video"},
+        files={"file": ("notes.txt", b"not a video", "text/plain")},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "MEDIA_ASSET_TYPE_UNSUPPORTED"

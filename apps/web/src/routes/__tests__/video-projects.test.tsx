@@ -1,13 +1,120 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
-import type { VideoProject, VideoProjectStep } from "../../api/client";
+import type {
+  VideoProject,
+  VideoProjectStep,
+  VideoScene,
+} from "../../api/client";
 import { TestApp } from "../../test/TestApp";
 import { server } from "../../test/server";
 
 const NOW = "2026-11-07T12:00:00Z";
+
+function scenes(): VideoScene[] {
+  return [
+    {
+      key: "product_direct",
+      code: "S1",
+      label: "商品直拍",
+      description: "商品直拍描述",
+      inputs: [
+        { key: "product_name", label: "商品名称", kind: "text", asset_kind: null },
+        { key: "selling_points", label: "核心卖点", kind: "list", asset_kind: null },
+        { key: "usage_scene", label: "使用场景", kind: "text", asset_kind: null },
+        { key: "tone", label: "语气", kind: "text", asset_kind: null },
+      ],
+      steps: [],
+    },
+    {
+      key: "brand_campaign",
+      code: "S2",
+      label: "品牌宣传片",
+      description: "品牌宣传片描述",
+      inputs: [
+        { key: "brand_package", label: "品牌资料", kind: "text", asset_kind: null },
+        { key: "campaign_theme", label: "活动主题", kind: "text", asset_kind: null },
+        { key: "key_message", label: "核心信息", kind: "text", asset_kind: null },
+        { key: "target_audience", label: "目标受众", kind: "text", asset_kind: null },
+      ],
+      steps: [],
+    },
+    {
+      key: "influencer_remix",
+      code: "S3",
+      label: "网红二创",
+      description: "网红二创描述",
+      inputs: [
+        {
+          key: "source_video",
+          label: "源视频",
+          kind: "asset",
+          asset_kind: "source_video",
+        },
+        {
+          key: "product_to_feature",
+          label: "要植入的商品",
+          kind: "text",
+          asset_kind: null,
+        },
+        {
+          key: "influencer_name",
+          label: "网红名称",
+          kind: "text",
+          asset_kind: null,
+        },
+      ],
+      steps: [],
+    },
+    {
+      key: "live_shoot_to_video",
+      code: "S4",
+      label: "实拍素材生成",
+      description: "实拍素材描述",
+      inputs: [
+        {
+          key: "live_footage",
+          label: "实拍素材",
+          kind: "asset",
+          asset_kind: "live_footage",
+        },
+        { key: "brand_package", label: "品牌资料", kind: "text", asset_kind: null },
+      ],
+      steps: [],
+    },
+    {
+      key: "brand_vlog",
+      code: "S5",
+      label: "品牌VLOG",
+      description: "品牌VLOG描述",
+      inputs: [
+        { key: "product_sku", label: "商品 SKU", kind: "text", asset_kind: null },
+        { key: "model_identity", label: "模特角色", kind: "text", asset_kind: null },
+        { key: "scene", label: "空间场景", kind: "text", asset_kind: null },
+        { key: "story_direction", label: "故事方向", kind: "text", asset_kind: null },
+      ],
+      steps: [],
+    },
+    {
+      key: "fast_mode",
+      code: "FAST",
+      label: "快速模式",
+      description: "快速模式描述",
+      inputs: [
+        { key: "prompt", label: "一句话提示词", kind: "text", asset_kind: null },
+      ],
+      steps: [],
+    },
+  ];
+}
+
+beforeEach(() => {
+  server.use(
+    http.get("/api/v1/video-scenes", () => HttpResponse.json(scenes())),
+  );
+});
 
 function step(
   key: string,
@@ -44,6 +151,7 @@ function project(overrides: Partial<VideoProject> = {}): VideoProject {
     revision: 1,
     created_at: NOW,
     updated_at: NOW,
+    assets: [],
     ...overrides,
   };
 }
@@ -69,7 +177,9 @@ describe("video projects workspace", () => {
       "品牌VLOG",
       "快速模式",
     ]) {
-      expect(screen.getByRole("heading", { name: label })).toBeVisible();
+      expect(
+        await screen.findByRole("heading", { name: label }),
+      ).toBeVisible();
     }
     expect(await screen.findByText("Bottle warmer launch")).toBeVisible();
     expect(screen.getByText("进行中")).toBeVisible();
@@ -120,6 +230,23 @@ describe("video projects workspace", () => {
     ).not.toBeNull();
   });
 
+  it("shows scene-specific inputs and defers asset upload to the workspace", async () => {
+    server.use(
+      http.get("/api/v1/video-projects", () => HttpResponse.json([])),
+    );
+
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/video-projects"]} />);
+
+    const remixButtons = await screen.findAllByRole("button", {
+      name: "选择此场景",
+    });
+    await user.click(remixButtons[1]);
+
+    expect(await screen.findByLabelText("要植入的商品")).toBeVisible();
+    expect(screen.getByText(/该场景需要源视频/)).toBeVisible();
+  });
+
   it("creates a project and opens its workspace", async () => {
     const created = project({
       id: "project-2",
@@ -138,6 +265,10 @@ describe("video projects workspace", () => {
     render(<TestApp initialEntries={["/video-projects"]} />);
 
     await user.type(screen.getByLabelText("项目标题"), "New project");
+    await user.type(screen.getByLabelText("商品名称"), "Bottle warmer");
+    await user.type(screen.getByLabelText("核心卖点"), "fast heating");
+    await user.type(screen.getByLabelText("使用场景"), "night feed");
+    await user.type(screen.getByLabelText("语气"), "warm");
     await user.click(screen.getByRole("button", { name: "创建项目" }));
 
     expect(

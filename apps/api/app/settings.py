@@ -24,6 +24,11 @@ class Settings(BaseSettings):
     provider_test_timeout_seconds: float = Field(default=10, ge=1, le=60)
     video_output_dir: str = "outputs/video-generations"
     video_project_output_dir: str = "outputs/video-projects"
+    video_project_asset_max_bytes: int = Field(
+        default=200 * 1024 * 1024,
+        ge=1024,
+        le=2 * 1024 * 1024 * 1024,
+    )
     video_poll_interval_seconds: float = Field(default=10, ge=1, le=120)
     video_max_polls: int = Field(default=60, ge=1, le=240)
     tencent_mps_voice_id: str = "5mZxJZhSmJTjL7GoYfYI"

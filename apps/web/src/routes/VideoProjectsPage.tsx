@@ -2,16 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 
-import { ApiProblem, api } from "../api/client";
-
-const SCENES = [
-  { key: "product_direct", code: "S1", label: "商品直拍" },
-  { key: "brand_campaign", code: "S2", label: "品牌宣传片" },
-  { key: "influencer_remix", code: "S3", label: "网红二创" },
-  { key: "live_shoot_to_video", code: "S4", label: "实拍素材生成" },
-  { key: "brand_vlog", code: "S5", label: "品牌VLOG" },
-  { key: "fast_mode", code: "FAST", label: "快速模式" },
-];
+import { ApiProblem, api, type SceneInput } from "../api/client";
 
 const STATUS_LABELS: Record<string, string> = {
   draft: "草稿",
@@ -27,12 +18,27 @@ function problemMessage(error: unknown): string | null {
   return null;
 }
 
+function inputValue(value: string | undefined, input: SceneInput): unknown {
+  const trimmed = (value ?? "").trim();
+  if (!trimmed) return undefined;
+  if (input.kind !== "list") return trimmed;
+  return trimmed
+    .split(/[\n,，]/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
 export function VideoProjectsPage() {
   const navigate = useNavigate();
   const [sceneKey, setSceneKey] = useState("product_direct");
   const [title, setTitle] = useState("");
   const [prompt, setPrompt] = useState("");
   const [voiceId, setVoiceId] = useState("");
+  const [values, setValues] = useState<Record<string, string>>({});
+  const scenes = useQuery({
+    queryKey: ["video-scenes"],
+    queryFn: api.listVideoScenes,
+  });
   const projects = useQuery({
     queryKey: ["video-projects"],
     queryFn: api.listVideoProjects,
@@ -49,12 +55,30 @@ export function VideoProjectsPage() {
         scene_key: sceneKey,
         title: title.trim(),
         brief: {
+          ...Object.fromEntries(
+            (selectedScene?.inputs ?? [])
+              .filter((input) => input.kind !== "asset")
+              .map((input) => [input.key, inputValue(values[input.key], input)])
+              .filter(([, value]) => value !== undefined),
+          ),
           ...(prompt.trim() ? { prompt: prompt.trim() } : {}),
           ...(voiceId.trim() ? { voice_id: voiceId.trim() } : {}),
         },
       }),
     onSuccess: (project) => navigate(`/video-projects/${project.id}`),
   });
+
+  const selectedScene = scenes.data?.find((scene) => scene.key === sceneKey);
+  const textInputs =
+    selectedScene?.inputs.filter((input) => input.kind !== "asset") ?? [];
+  const assetInputs =
+    selectedScene?.inputs.filter((input) => input.kind === "asset") ?? [];
+  const missingInputs = textInputs.filter(
+    (input) => !(values[input.key] ?? "").trim(),
+  );
+  const sceneByKey = new Map(
+    (scenes.data ?? []).map((scene) => [scene.key, scene]),
+  );
 
   return (
     <section className="page page-wide video-projects-page">
@@ -63,21 +87,37 @@ export function VideoProjectsPage() {
           <p className="eyebrow">SHORT VIDEO FACTORY</p>
           <h1>视频创作场景</h1>
           <p>
-            选择 S1-S6 场景，建立可审计的步骤链。文本、视频与合成已接入真实
-            provider；图像步骤待服务开通，TTS 使用腾讯云 MPS。
+            选择 S1-S6 场景，建立可审计的步骤链。文本、图像、视频、TTS 与合成均使用真实
+            provider；S3/S4 需要先创建项目，再上传源视频或实拍素材。
           </p>
         </div>
       </div>
 
+      {scenes.isPending && <div className="state-card">正在读取场景目录…</div>}
+      {scenes.isError && (
+        <div className="state-card state-error">
+          场景目录读取失败：{problemMessage(scenes.error)}
+        </div>
+      )}
+
       <div className="scene-grid">
-        {SCENES.map((scene) => (
+        {(scenes.data ?? []).map((scene) => (
           <article
             key={scene.key}
-            className={`scene-card ${sceneKey === scene.key ? "scene-card-active" : ""}`}
+            className={`scene-card ${
+              sceneKey === scene.key ? "scene-card-active" : ""
+            }`}
           >
             <span>{scene.code}</span>
             <h2>{scene.label}</h2>
-            <button type="button" onClick={() => setSceneKey(scene.key)}>
+            <p>{scene.description}</p>
+            <button
+              type="button"
+              onClick={() => {
+                setSceneKey(scene.key);
+                setValues({});
+              }}
+            >
               {sceneKey === scene.key ? "已选择" : "选择此场景"}
             </button>
           </article>
@@ -104,17 +144,53 @@ export function VideoProjectsPage() {
             required
           />
         </label>
+        {textInputs.map((input) => (
+          <label key={input.key}>
+            {input.label}
+            {input.kind === "list" ? (
+              <textarea
+                value={values[input.key] ?? ""}
+                onChange={(event) =>
+                  setValues((current) => ({
+                    ...current,
+                    [input.key]: event.target.value,
+                  }))
+                }
+                rows={2}
+                placeholder="每行一个，或用逗号分隔"
+                required
+              />
+            ) : (
+              <input
+                value={values[input.key] ?? ""}
+                onChange={(event) =>
+                  setValues((current) => ({
+                    ...current,
+                    [input.key]: event.target.value,
+                  }))
+                }
+                placeholder={`填写${input.label}`}
+                required
+              />
+            )}
+          </label>
+        ))}
+        {assetInputs.map((input) => (
+          <p className="provider-notice" key={input.key}>
+            该场景需要{input.label}。先创建项目，再到项目页上传素材后运行。
+          </p>
+        ))}
         <label>
-          创作 brief
+          补充说明（可选）
           <textarea
             value={prompt}
             onChange={(event) => setPrompt(event.target.value)}
-            rows={4}
-            placeholder="商品、卖点、使用场景、语气；S3/S4 可写素材要求"
+            rows={3}
+            placeholder="补充视觉方向、参考描述或额外限制"
           />
         </label>
         <label>
-          配音音色 ID（S1-S5 可选）
+          配音音色 ID（可选）
           <div className="voice-input-row">
             <input
               value={voiceId}
@@ -141,9 +217,7 @@ export function VideoProjectsPage() {
             ))}
           </datalist>
         </label>
-        {voices.data && (
-          <p className="provider-hint">{voices.data.warning}</p>
-        )}
+        {voices.data && <p className="provider-hint">{voices.data.warning}</p>}
         {voices.isError && (
           <p className="provider-error">
             音色读取失败：{problemMessage(voices.error)}
@@ -153,7 +227,12 @@ export function VideoProjectsPage() {
           <button
             className="button button-primary"
             type="submit"
-            disabled={!title.trim() || create.isPending}
+            disabled={
+              !title.trim() ||
+              missingInputs.length > 0 ||
+              !selectedScene ||
+              create.isPending
+            }
           >
             {create.isPending ? "创建中…" : "创建项目"}
           </button>
@@ -173,29 +252,33 @@ export function VideoProjectsPage() {
         <div className="empty-state">
           <span>00</span>
           <h2>还没有视频项目</h2>
-          <p>先选择场景并填写 brief，建立第一个 S1-S6 项目。</p>
+          <p>先选择场景并填写必填输入，建立第一个 S1-S6 项目。</p>
         </div>
       )}
       <div className="video-project-list">
-        {projects.data?.map((project) => (
-          <Link
-            key={project.id}
-            className="video-project-card"
-            to={`/video-projects/${project.id}`}
-          >
-            <div>
-              <span>{SCENES.find((scene) => scene.key === project.scene_key)?.code ?? "S?"}</span>
-              <strong>{project.title}</strong>
-            </div>
-            <p>{SCENES.find((scene) => scene.key === project.scene_key)?.label}</p>
-            <footer>
-              <span>{STATUS_LABELS[project.status] ?? project.status}</span>
-              <span>
-                {Math.min(project.current_step_index, project.steps.length)} / {project.steps.length}
-              </span>
-            </footer>
-          </Link>
-        ))}
+        {projects.data?.map((project) => {
+          const scene = sceneByKey.get(project.scene_key);
+          return (
+            <Link
+              key={project.id}
+              className="video-project-card"
+              to={`/video-projects/${project.id}`}
+            >
+              <div>
+                <span>{scene?.code ?? "S?"}</span>
+                <strong>{project.title}</strong>
+              </div>
+              <p>{scene?.label ?? project.scene_key}</p>
+              <footer>
+                <span>{STATUS_LABELS[project.status] ?? project.status}</span>
+                <span>
+                  {Math.min(project.current_step_index, project.steps.length)} /{" "}
+                  {project.steps.length}
+                </span>
+              </footer>
+            </Link>
+          );
+        })}
       </div>
     </section>
   );

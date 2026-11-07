@@ -2,21 +2,33 @@ from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, status
+from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db.session import get_db_session
 from app.adapters.db.video_project_models import VideoProjectEventRecord
 from app.adapters.db.video_project_repository import VideoProjectRepository
+from app.adapters.media.ffprobe import FfprobeMediaProbe
 from app.api.problems import ApiProblem
 from app.api.schemas.video_projects import (
+    VideoProjectAssetOutput,
     VideoProjectDecisionInput,
     VideoProjectInput,
     VideoProjectOutput,
     VideoProjectReceiptOutput,
     VideoProjectSkipInput,
+    VideoSceneOutput,
+    video_project_asset_output,
     video_project_output,
+    video_scene_output,
+)
+from app.application.video_project_assets import (
+    VideoProjectAssetInvalid,
+    VideoProjectAssetNotFound,
+    VideoProjectAssetService,
+    VideoProjectAssetTooLarge,
+    VideoProjectAssetTypeUnsupported,
 )
 from app.application.video_projects import (
     VideoProjectCommand,
@@ -24,11 +36,14 @@ from app.application.video_projects import (
     VideoProjectRunner,
     VideoProjectService,
 )
+from app.domain.video.assets import AssetKind
 from app.domain.video.projects import (
     InvalidVideoProjectTransition,
+    SceneBriefInvalid,
     VideoProject,
     VideoProjectRevisionConflict,
 )
+from app.domain.video.scenes import SCENE_CATALOG
 from app.settings import settings
 from app.worker.tasks import run_video_project_step
 
@@ -53,6 +68,14 @@ def _conflict(exc: Exception) -> ApiProblem:
     )
 
 
+@router.get(
+    "/api/v1/video-scenes",
+    response_model=list[VideoSceneOutput],
+)
+async def list_video_scenes() -> list[VideoSceneOutput]:
+    return [video_scene_output(scene) for scene in SCENE_CATALOG]
+
+
 @router.post(
     "/api/v1/video-projects",
     response_model=VideoProjectOutput,
@@ -62,14 +85,22 @@ async def create_video_project(
     payload: VideoProjectInput,
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> VideoProjectOutput:
-    async with session.begin():
-        project = await VideoProjectService(session).create(
-            VideoProjectCommand(
-                scene=payload.scene_key,
-                title=payload.title,
-                brief=payload.brief,
+    try:
+        async with session.begin():
+            project = await VideoProjectService(session).create(
+                VideoProjectCommand(
+                    scene=payload.scene_key,
+                    title=payload.title,
+                    brief=payload.brief,
+                )
             )
-        )
+    except SceneBriefInvalid as exc:
+        raise ApiProblem(
+            status=422,
+            code=exc.code,
+            title="Scene input missing",
+            detail=str(exc),
+        ) from exc
     return video_project_output(project)
 
 
@@ -98,6 +129,88 @@ async def get_video_project(
     except VideoProjectNotFound as exc:
         raise _not_found(exc) from exc
     return video_project_output(project)
+
+
+@router.post(
+    "/api/v1/video-projects/{project_id}/assets",
+    response_model=VideoProjectAssetOutput,
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_project_asset(
+    project_id: UUID,
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    kind: Annotated[AssetKind, Form()],
+    file: Annotated[UploadFile, File()],
+) -> VideoProjectAssetOutput:
+    output_root = Path(settings.video_project_output_dir).resolve()
+    try:
+        async with session.begin():
+            asset = await VideoProjectAssetService(
+                session,
+                probe=FfprobeMediaProbe(),
+                output_root=output_root,
+                max_bytes=settings.video_project_asset_max_bytes,
+            ).add(
+                project_id,
+                kind=kind,
+                upload=file,
+                filename=file.filename,
+                content_type=file.content_type,
+            )
+    except VideoProjectAssetNotFound as exc:
+        raise _not_found(exc) from exc
+    except VideoProjectAssetTooLarge as exc:
+        raise ApiProblem(
+            status=413,
+            code=exc.code,
+            title="Media asset too large",
+            detail=str(exc),
+        ) from exc
+    except VideoProjectAssetTypeUnsupported as exc:
+        raise ApiProblem(
+            status=422,
+            code=exc.code,
+            title="Media asset type unsupported",
+            detail=str(exc),
+        ) from exc
+    except VideoProjectAssetInvalid as exc:
+        raise ApiProblem(
+            status=422,
+            code=exc.code,
+            title="Media asset invalid",
+            detail=str(exc),
+        ) from exc
+    return video_project_asset_output(asset)
+
+
+@router.get("/api/v1/video-projects/{project_id}/assets/{asset_id}/file")
+async def download_project_asset(
+    project_id: UUID,
+    asset_id: UUID,
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> FileResponse:
+    asset = await VideoProjectRepository(session).get_asset(project_id, asset_id)
+    if asset is None:
+        raise ApiProblem(
+            status=404,
+            code="MEDIA_ASSET_NOT_FOUND",
+            title="Media asset not found",
+            detail="The requested media asset does not exist.",
+        )
+    output_root = Path(settings.video_project_output_dir).resolve()
+    path = (output_root / asset.storage_path).resolve()
+    if not path.is_relative_to(output_root) or not path.is_file():
+        raise ApiProblem(
+            status=404,
+            code="MEDIA_ASSET_NOT_FOUND",
+            title="Media asset not found",
+            detail="The stored media asset is unavailable.",
+        )
+    return FileResponse(
+        path,
+        media_type=asset.mime_type,
+        filename=f"{asset.id}{path.suffix}",
+    )
 
 
 @router.get(

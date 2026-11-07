@@ -41,6 +41,16 @@ const GATES: Record<string, string> = {
   final: "终审 Gate",
 };
 
+const ASSET_KINDS: Record<string, "source_video" | "live_footage"> = {
+  influencer_remix: "source_video",
+  live_shoot_to_video: "live_footage",
+};
+
+const ASSET_LABELS: Record<string, string> = {
+  source_video: "源视频",
+  live_footage: "实拍素材",
+};
+
 function problemMessage(error: unknown): string | null {
   if (error instanceof ApiProblem) return error.problem.detail;
   if (error instanceof Error) return error.message;
@@ -89,6 +99,7 @@ export function VideoProjectPage() {
   const queryClient = useQueryClient();
   const [reason, setReason] = useState("手动跳过当前步骤");
   const [rationale, setRationale] = useState("");
+  const [assetFile, setAssetFile] = useState<File | null>(null);
   const project = useQuery({
     queryKey: ["video-project", projectId],
     queryFn: () => api.getVideoProject(projectId),
@@ -122,6 +133,17 @@ export function VideoProjectPage() {
       }),
     onSuccess: update,
   });
+  const uploadAsset = useMutation({
+    mutationFn: ({ kind, file }: { kind: string; file: File }) =>
+      api.uploadVideoProjectAsset(projectId, kind, file),
+    onSuccess: () => {
+      setAssetFile(null);
+      void project.refetch();
+      void queryClient.invalidateQueries({
+        queryKey: ["video-project", projectId],
+      });
+    },
+  });
 
   if (project.isPending) {
     return <div className="state-card">正在读取项目…</div>;
@@ -145,8 +167,21 @@ export function VideoProjectPage() {
   const scene = SCENES[data.scene_key] ?? { code: "S?", label: data.scene_key };
   const current = data.steps[data.current_step_index];
   const stepRunning = current?.status === "running";
+  const requiredAssetKind = ASSET_KINDS[data.scene_key];
+  const hasRequiredAsset =
+    !requiredAssetKind ||
+    data.assets.some((asset) => asset.kind === requiredAssetKind);
+  const currentNeedsAsset =
+    Boolean(current) &&
+    (current.key === "video_analysis" ||
+      (data.scene_key === "live_shoot_to_video" &&
+        current.key === "assemble_final"));
+  const blockedByAsset =
+    currentNeedsAsset && Boolean(requiredAssetKind) && !hasRequiredAsset;
   const canRun =
-    (data.status === "draft" || data.status === "running") && !stepRunning;
+    (data.status === "draft" || data.status === "running") &&
+    !stepRunning &&
+    !blockedByAsset;
   const isGate = data.status === "awaiting_approval";
   const hasArtifact = data.steps.some((step) => {
     const value = step.output?.["data"];
@@ -157,7 +192,7 @@ export function VideoProjectPage() {
     );
   });
   const actionError = problemMessage(
-    run.error ?? skip.error ?? decide.error,
+    run.error ?? skip.error ?? decide.error ?? uploadAsset.error,
   );
 
   return (
@@ -242,8 +277,66 @@ export function VideoProjectPage() {
         </div>
 
         <aside className="project-sidebar">
+          {requiredAssetKind && (
+            <div className="project-assets">
+              <h2>{ASSET_LABELS[requiredAssetKind] ?? "素材"}</h2>
+              <p>
+                {hasRequiredAsset
+                  ? "素材已就绪，视频分析会抽帧读取。"
+                  : `该场景需要上传${ASSET_LABELS[requiredAssetKind] ?? "素材"}后才能运行分析或合成。`}
+              </p>
+              {data.assets
+                .filter((asset) => asset.kind === requiredAssetKind)
+                .map((asset) => (
+                  <div className="asset-row" key={asset.id}>
+                    <span>
+                      {asset.width ?? "?"}×{asset.height ?? "?"} ·{" "}
+                      {asset.duration_seconds?.toFixed(1) ?? "?"}s ·{" "}
+                      {(asset.size_bytes / 1024 / 1024).toFixed(1)}MB
+                    </span>
+                    <a
+                      href={`/api/v1/video-projects/${data.id}/assets/${asset.id}/file`}
+                      target="_blank"
+                      rel="noreferrer"
+                    >
+                      查看
+                    </a>
+                  </div>
+                ))}
+              <input
+                type="file"
+                aria-label={`上传${ASSET_LABELS[requiredAssetKind] ?? "素材"}`}
+                accept="video/mp4,video/quicktime,video/webm,video/x-m4v"
+                onChange={(event) =>
+                  setAssetFile(event.target.files?.[0] ?? null)
+                }
+              />
+              <button
+                className="button button-secondary"
+                type="button"
+                onClick={() => {
+                  if (assetFile) {
+                    uploadAsset.mutate({
+                      kind: requiredAssetKind,
+                      file: assetFile,
+                    });
+                  }
+                }}
+                disabled={!assetFile || uploadAsset.isPending}
+              >
+                {uploadAsset.isPending ? "上传中…" : "上传素材"}
+              </button>
+            </div>
+          )}
+
           <h2>下一步</h2>
-          {(canRun || stepRunning) && current && (
+          {blockedByAsset && (
+            <p className="provider-notice">
+              当前步骤需要先上传
+              {ASSET_LABELS[requiredAssetKind ?? ""] ?? "素材"}。
+            </p>
+          )}
+          {(canRun || stepRunning || blockedByAsset) && current && (
             <>
               <p>
                 当前：<strong>{current.label}</strong>
@@ -255,7 +348,7 @@ export function VideoProjectPage() {
                   className="button button-primary"
                   type="button"
                   onClick={() => run.mutate()}
-                  disabled={run.isPending}
+                  disabled={run.isPending || blockedByAsset}
                 >
                   {run.isPending ? "提交中…" : "运行下一步"}
                 </button>

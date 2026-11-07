@@ -101,7 +101,7 @@
 
 - S1 商品一致性：MiniMax H3 的 2K 和多模态参考最合适。
 - S2/S5 多镜头和原生音频：Kling V3；Kling V4 作为新旗舰备选。
-- S3 动作迁移：Motion Control V3；PixVerse C1 是明确标注的降级备选，不冒充动作迁移。
+- S3 动作迁移：Motion Control V3；PixVerse C1 是明确标注的降级备选，不冒充动作迁移。P1.5 在没有授权公网动作参考视频时，S3 真实运行会跳过 `seedance_clips`，改用上传源视频作为底片并叠加新配音；这条成片不是动作迁移结果。
 - S4 实拍包装/视频改写：Kling V4 的 Omni 能力；Kling V3 作为多镜头/音频备选。
 - Fast：PixVerse C1 的 1-15 秒和 9:16 最快；MiniMax H3 作为质量备选。
 

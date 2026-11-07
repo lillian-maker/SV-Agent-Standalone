@@ -4,8 +4,32 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from app.domain.video.assets import VideoProjectAsset
 from app.domain.video.projects import VideoProject
-from app.domain.video.scenes import SceneKey
+from app.domain.video.scenes import SceneDefinition, SceneKey
+
+
+class SceneInputOutput(BaseModel):
+    key: str
+    label: str
+    kind: str
+    asset_kind: str | None
+
+
+class SceneStepOutput(BaseModel):
+    key: str
+    label: str
+    gate_after: str | None
+    provider_kind: str | None
+
+
+class VideoSceneOutput(BaseModel):
+    key: str
+    code: str
+    label: str
+    description: str
+    inputs: list[SceneInputOutput]
+    steps: list[SceneStepOutput]
 
 
 class VideoProjectInput(BaseModel):
@@ -26,6 +50,20 @@ class VideoProjectStepOutput(BaseModel):
     finished_at: datetime | None
 
 
+class VideoProjectAssetOutput(BaseModel):
+    id: UUID
+    kind: str
+    sha256: str
+    mime_type: str
+    size_bytes: int
+    duration_seconds: float | None
+    width: int | None
+    height: int | None
+    video_codec: str | None
+    has_audio: bool | None
+    created_at: datetime
+
+
 class VideoProjectOutput(BaseModel):
     id: UUID
     scene_key: str
@@ -37,6 +75,7 @@ class VideoProjectOutput(BaseModel):
     revision: int
     created_at: datetime
     updated_at: datetime
+    assets: list[VideoProjectAssetOutput] = Field(default_factory=list)
 
 
 class VideoProjectReceiptOutput(BaseModel):
@@ -53,6 +92,35 @@ class VideoProjectSkipInput(BaseModel):
 class VideoProjectDecisionInput(BaseModel):
     decision: Literal["approved", "rejected"]
     rationale: str | None = Field(default=None, max_length=2000)
+
+
+def video_scene_output(scene: SceneDefinition) -> VideoSceneOutput:
+    return VideoSceneOutput(
+        key=scene.key.value,
+        code=scene.code,
+        label=scene.label,
+        description=scene.description,
+        inputs=[
+            SceneInputOutput(
+                key=item.key,
+                label=item.label,
+                kind=item.kind.value,
+                asset_kind=item.asset_kind,
+            )
+            for item in scene.inputs
+        ],
+        steps=[
+            SceneStepOutput(
+                key=step.key.value,
+                label=step.label,
+                gate_after=step.gate_after.value if step.gate_after else None,
+                provider_kind=(
+                    step.provider_kind.value if step.provider_kind is not None else None
+                ),
+            )
+            for step in scene.steps
+        ],
+    )
 
 
 def video_project_output(project: VideoProject) -> VideoProjectOutput:
@@ -80,4 +148,23 @@ def video_project_output(project: VideoProject) -> VideoProjectOutput:
         revision=project.revision,
         created_at=project.created_at,
         updated_at=project.updated_at,
+        assets=[video_project_asset_output(asset) for asset in project.assets],
+    )
+
+
+def video_project_asset_output(
+    asset: VideoProjectAsset,
+) -> VideoProjectAssetOutput:
+    return VideoProjectAssetOutput(
+        id=asset.id,
+        kind=asset.kind.value,
+        sha256=asset.sha256,
+        mime_type=asset.mime_type,
+        size_bytes=asset.size_bytes,
+        duration_seconds=asset.duration_seconds,
+        width=asset.width,
+        height=asset.height,
+        video_codec=asset.video_codec,
+        has_audio=asset.has_audio,
+        created_at=asset.created_at,
     )

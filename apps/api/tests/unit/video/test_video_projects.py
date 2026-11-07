@@ -5,6 +5,7 @@ import pytest
 from app.application.video_projects import DeterministicStepExecutor
 from app.domain.video.projects import (
     InvalidVideoProjectTransition,
+    SceneBriefInvalid,
     VideoProject,
     VideoProjectStatus,
     VideoStepStatus,
@@ -18,9 +19,42 @@ def _project() -> VideoProject:
     return VideoProject.create(
         scene=SceneKey.S1_PRODUCT_DIRECT,
         title="Bottle warmer launch",
-        brief={"product_name": "Bottle Warmer", "selling_points": ["fast"]},
+        brief={
+            "product_name": "Bottle Warmer",
+            "selling_points": ["fast"],
+            "usage_scene": "night feed",
+            "tone": "warm",
+        },
         now=NOW,
     )
+
+
+def test_create_rejects_missing_scene_inputs() -> None:
+    with pytest.raises(SceneBriefInvalid) as exc_info:
+        VideoProject.create(
+            scene=SceneKey.S2_BRAND_CAMPAIGN,
+            title="Campaign",
+            brief={"brand_package": "Momcozy"},
+        )
+
+    assert exc_info.value.missing == (
+        "campaign_theme",
+        "key_message",
+        "target_audience",
+    )
+
+
+def test_create_allows_an_asset_input_to_arrive_after_creation() -> None:
+    project = VideoProject.create(
+        scene=SceneKey.S3_INFLUENCER_REMIX,
+        title="Remix",
+        brief={
+            "product_to_feature": "Bottle warmer",
+            "influencer_name": "Creator",
+        },
+    )
+
+    assert project.scene is SceneKey.S3_INFLUENCER_REMIX
 
 
 def test_create_builds_the_scene_steps() -> None:

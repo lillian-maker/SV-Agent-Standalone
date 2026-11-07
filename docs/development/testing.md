@@ -623,7 +623,7 @@ rtk uv run --project apps/api python -m pytest apps/api/tests/unit/video/test_vi
 rtk env TEST_DATABASE_URL=postgresql+asyncpg://reverse_engineer_mode:local-development-only@localhost:55432/rem_test uv run --project apps/api python -m pytest apps/api/tests/integration/api/test_video_projects.py apps/api/tests/integration/api/test_provider_settings.py -q
 ```
 
-The unit tests cover image submit/resume and TTS receipt reuse/fail-closed paths. The PostgreSQL tests cover the append-only provider events, `GET /api/v1/video-projects/{id}/receipts`, and redaction of provider task ids. The integration gate needs migrations through `0018_tencent_vod_aigc_provider`.
+The unit tests cover image submit/resume and TTS receipt reuse/fail-closed paths. The PostgreSQL tests cover the append-only provider events, `GET /api/v1/video-projects/{id}/receipts`, and redaction of provider task ids. The integration gate needs migrations through `0019_video_project_assets`.
 
 A real VOD image idempotency smoke executed the same image step twice: `submit_count=1`, `complete_count=2`, both using the same provider task id; the resumed receipt has `resumed=true` and empty image units.
 
@@ -649,3 +649,26 @@ rtk npm --prefix apps/web test -- --run src/routes/__tests__/billing.test.tsx
 ```
 
 The adapter targets `billing.tencentcloudapi.com`, `DescribeBillSummaryByProduct`, version `2018-07-09`, with `PayType=consume`; it parses `SummaryOverview` into product totals and maps authorization failures to `BILLING_PERMISSION_REQUIRED`. The integration test proves the API returns product totals and does not leak the account UIN. The real call currently returns 403 because the `tencent_vod_aigc` key lacks `finance:DescribeBillSummaryByProduct` (`QcloudFinanceReadOnlyAccess`); this is an external permission gate, not a code failure. The web page at `/billing` shows monthly product totals and the required CAM permission. Billing totals are monthly product totals, not project-level attribution, and provider receipts remain usage-only with `estimated_cost=null` and `cost_basis="unpriced"`.
+
+Scene input and controlled-asset gates:
+
+```bash
+rtk uv run --project apps/api python -m pytest apps/api/tests/unit/video/test_scenes.py apps/api/tests/unit/video/test_video_projects.py apps/api/tests/unit/video/test_video_project_executor.py -q
+rtk env TEST_DATABASE_URL=postgresql+asyncpg://reverse_engineer_mode:local-development-only@localhost:55432/rem_test uv run --project apps/api python -m pytest apps/api/tests/integration/api/test_video_projects.py -q
+rtk npm --prefix apps/web test -- --run src/routes/__tests__/video-projects.test.tsx src/routes/__tests__/video-project.test.tsx
+```
+
+`GET /api/v1/video-scenes` is the source of truth for scene inputs and steps. Project creation rejects missing non-asset inputs with `SCENE_INPUT_MISSING`; asset inputs are checked when the step runs with `SCENE_ASSET_REQUIRED`. `POST /api/v1/video-projects/{id}/assets` streams a video into the controlled output root, rejects non-video or empty files, probes with ffprobe, persists `video_project_assets`, and deduplicates the same project/kind/SHA-256. The integration test uses a mocked probe; it proves storage, persistence, project output, download and idempotency, not a real ffprobe run.
+
+`video_analysis` extracts up to three keyframes with ffmpeg and sends them as OpenAI-compatible `image_url` content; the step output records `analysis_image_count`. S4 `assemble_final` uses the uploaded `live_footage` as its clip when no generated clips exist; S3 uses `source_video` only when motion control is deliberately skipped.
+
+Real S2/S5/S3/S4 runs on the Docker full stack:
+
+| Scene | Result |
+| --- | --- |
+| S2 | 10 steps / 4 gates, 4.033s 720×1280 h264+aac, `audio_truncated=false`, 3 provider completions |
+| S5 | 10 steps / 4 gates, 4.033s 720×1280 h264+aac, `audio_truncated=false`, 3 provider completions |
+| S3 | 9 steps / 3 gates, motion-control clip step skipped, 4.0s 720×1280 h264+aac, `audio_truncated=false`, 1 provider completion |
+| S4 | 7 steps / 2 gates, 4.0s 720×1280 h264+aac, `audio_truncated=false`, 1 provider completion |
+
+S3/S4 sent two extracted keyframes to the text model. Every returned receipt omitted provider task ids and input digests. S3 is a source-video base remix, not a motion-transfer result; motion control still needs an authorized public reference video.

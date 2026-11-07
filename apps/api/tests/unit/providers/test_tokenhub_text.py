@@ -57,6 +57,29 @@ async def test_text_provider_sends_strict_json_and_parses_content() -> None:
     assert result.usage == {"total_tokens": 42}
 
 
+async def test_text_provider_sends_multimodal_content_for_keyframes() -> None:
+    captured: dict[str, Any] = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": '{"summary":"ok"}'}}]},
+        )
+
+    request = _request().model_copy(
+        update={"image_data_uris": ("data:image/jpeg;base64,abc",)}
+    )
+    await _provider(handler).generate(request)
+
+    user_content = captured["body"]["messages"][1]["content"]
+    assert user_content[0] == {"type": "text", "text": "Write a strategy."}
+    assert user_content[1] == {
+        "type": "image_url",
+        "image_url": {"url": "data:image/jpeg;base64,abc"},
+    }
+
+
 async def test_text_provider_strips_a_markdown_fence() -> None:
     provider = _provider(
         lambda _request: httpx.Response(

@@ -14,6 +14,7 @@ from app.application.video_project_executor import (
     VideoProjectStepExecutor,
 )
 from app.domain.common.canonical import canonical_digest
+from app.domain.video.assets import AssetKind, VideoProjectAsset
 from app.domain.video.contracts import VideoTaskState
 from app.domain.video.projects import (
     VideoProject,
@@ -78,6 +79,24 @@ class FakeProbe:
             video_codec="h264",
             has_audio=False,
         )
+
+
+class FakeFrameExtractor:
+    def __init__(self) -> None:
+        self.calls: list[tuple[Path, int]] = []
+
+    async def extract(
+        self,
+        source: Path,
+        *,
+        count: int,
+        output_dir: Path,
+    ) -> tuple[Path, ...]:
+        self.calls.append((source, count))
+        output_dir.mkdir(parents=True, exist_ok=True)
+        frame = output_dir / "frame-01.jpg"
+        frame.write_bytes(b"\xff\xd8\xff\xe0fake-jpeg")
+        return (frame,)
 
 
 class FakeAssembler:
@@ -318,6 +337,8 @@ def _executor(
     default_voice_id: str = "",
     intake: Any | None = None,
     journal: FakeJournal | None = None,
+    frame_extractor: FakeFrameExtractor | None = None,
+    assembler: Any | None = None,
 ) -> VideoProjectStepExecutor:
     return VideoProjectStepExecutor(
         text_provider=FakeTextProvider(text_content),
@@ -330,9 +351,10 @@ def _executor(
         default_voice_id=default_voice_id,
         intake=intake or FakeIntake(),
         probe=FakeProbe(),
-        assembler=FakeAssembler(),
+        assembler=assembler or FakeAssembler(),
         journal=journal or FakeJournal(),
         output_root=tmp_path,
+        frame_extractor=frame_extractor,
         poll_interval_seconds=0.01,
         max_polls=3,
     )
@@ -1329,3 +1351,276 @@ async def test_video_step_fails_closed_when_submit_was_attempted(
 
     assert failure.value.code == "VIDEO_SUBMIT_UNRECONCILED"
     assert provider.submit_count == 0
+
+
+def _asset_project(
+    tmp_path: Path,
+    *,
+    scene: SceneKey,
+    step_key: StepKey,
+    asset_kind: AssetKind,
+    duration_seconds: float | None = 3.0,
+    include_asset: bool = True,
+) -> VideoProject:
+    now = datetime(2026, 11, 8, tzinfo=UTC)
+    project_id = uuid4()
+    source = tmp_path / str(project_id) / "source" / "upload.mp4"
+    source.parent.mkdir(parents=True)
+    source.write_bytes(b"source-video")
+    asset = VideoProjectAsset(
+        id=uuid4(),
+        project_id=project_id,
+        kind=asset_kind,
+        storage_path=str(source.relative_to(tmp_path)),
+        sha256="c" * 64,
+        mime_type="video/mp4",
+        size_bytes=source.stat().st_size,
+        duration_seconds=duration_seconds,
+        width=720,
+        height=1280,
+        video_codec="h264",
+        has_audio=True,
+        created_at=now,
+    )
+    return VideoProject(
+        id=project_id,
+        scene=scene,
+        title="Asset project",
+        brief={"duration_seconds": 10},
+        status=VideoProjectStatus.RUNNING,
+        steps=(
+            VideoProjectStep(
+                key=step_key,
+                label=step_key.value,
+                gate_after=None,
+                status=VideoStepStatus.RUNNING,
+            ),
+        ),
+        current_step_index=0,
+        revision=2,
+        created_at=now,
+        updated_at=now,
+        assets=(asset,) if include_asset else (),
+    )
+
+
+async def test_s5_vlog_strategy_uses_the_scene_contract(tmp_path: Path) -> None:
+    now = datetime(2026, 11, 8, tzinfo=UTC)
+    project = VideoProject(
+        id=uuid4(),
+        scene=SceneKey.S5_BRAND_VLOG,
+        title="VLOG",
+        brief={
+            "product_sku": "Momcozy M5",
+            "model_identity": "warm mother",
+            "scene": "morning kitchen",
+            "story_direction": "day in the life",
+        },
+        status=VideoProjectStatus.RUNNING,
+        steps=(
+            VideoProjectStep(
+                key=StepKey.VLOG_STRATEGY,
+                label="VLOG strategy",
+                gate_after=None,
+                status=VideoStepStatus.RUNNING,
+            ),
+        ),
+        current_step_index=0,
+        revision=2,
+        created_at=now,
+        updated_at=now,
+    )
+    provider = FakeTextProvider(
+        '{"concept":"Morning routine","locations":["kitchen"],'
+        '"shot_list":["pour coffee"],"notes":""}'
+    )
+    executor = _executor(tmp_path)
+    executor.text_provider = provider
+    step = project.current_step
+    assert step is not None
+
+    await executor.execute(project, step)
+
+    request = provider.requests[0]
+    assert request.json_schema is not None
+    assert set(request.json_schema["properties"]) == {
+        "concept",
+        "locations",
+        "shot_list",
+        "notes",
+    }
+    assert "brand VLOG" in request.user_prompt
+
+
+async def test_s3_remix_script_uses_the_duration_contract(tmp_path: Path) -> None:
+    now = datetime(2026, 11, 8, tzinfo=UTC)
+    project = VideoProject(
+        id=uuid4(),
+        scene=SceneKey.S3_INFLUENCER_REMIX,
+        title="Remix",
+        brief={
+            "product_to_feature": "Bottle warmer",
+            "influencer_name": "Creator",
+            "duration_seconds": 4,
+        },
+        status=VideoProjectStatus.RUNNING,
+        steps=(
+            VideoProjectStep(
+                key=StepKey.REMIX_SCRIPT,
+                label="Remix script",
+                gate_after=GateKey.SCRIPT,
+                status=VideoStepStatus.RUNNING,
+            ),
+        ),
+        current_step_index=0,
+        revision=2,
+        created_at=now,
+        updated_at=now,
+    )
+    provider = FakeTextProvider(
+        '{"voiceover":"One short line.","shots":['
+        '{"index":1,"duration_seconds":4,"visual":"Kitchen",'
+        '"voiceover":"One short line."}],'
+        '"summary":"ok","items":[],"notes":""}'
+    )
+    executor = _executor(tmp_path)
+    executor.text_provider = provider
+    step = project.current_step
+    assert step is not None
+
+    await executor.execute(project, step)
+
+    prompt = provider.requests[0].user_prompt
+    assert "speakable in 4.0 seconds" in prompt
+    assert "at most" in prompt
+
+
+async def test_s2_scripts_use_brand_campaign_guidance(tmp_path: Path) -> None:
+    now = datetime(2026, 11, 8, tzinfo=UTC)
+    project = VideoProject(
+        id=uuid4(),
+        scene=SceneKey.S2_BRAND_CAMPAIGN,
+        title="Campaign",
+        brief={
+            "brand_package": "Momcozy",
+            "campaign_theme": "quiet mornings",
+            "key_message": "more time for you",
+            "target_audience": "new parents",
+            "duration_seconds": 4,
+        },
+        status=VideoProjectStatus.RUNNING,
+        steps=(
+            VideoProjectStep(
+                key=StepKey.SCRIPTS,
+                label="Scripts",
+                gate_after=GateKey.SCRIPT,
+                status=VideoStepStatus.RUNNING,
+            ),
+        ),
+        current_step_index=0,
+        revision=2,
+        created_at=now,
+        updated_at=now,
+    )
+    provider = FakeTextProvider(
+        '{"voiceover":"More time for you.","shots":['
+        '{"index":1,"duration_seconds":4,"visual":"Quiet kitchen",'
+        '"voiceover":"More time for you."}],'
+        '"summary":"brand film","items":[],"notes":""}'
+    )
+    executor = _executor(tmp_path)
+    executor.text_provider = provider
+    step = project.current_step
+    assert step is not None
+
+    await executor.execute(project, step)
+
+    request = provider.requests[0]
+    assert "brand campaign" in request.user_prompt
+    assert "key message" in request.user_prompt
+    assert "voiceover" in request.json_schema["properties"]
+
+
+async def test_s3_video_analysis_requires_an_uploaded_source_video(
+    tmp_path: Path,
+) -> None:
+    project = _asset_project(
+        tmp_path,
+        scene=SceneKey.S3_INFLUENCER_REMIX,
+        step_key=StepKey.VIDEO_ANALYSIS,
+        asset_kind=AssetKind.SOURCE_VIDEO,
+        include_asset=False,
+    )
+    step = project.current_step
+    assert step is not None
+
+    with pytest.raises(StepBlocked) as failure:
+        await _executor(tmp_path).execute(project, step)
+
+    assert failure.value.code == "SCENE_ASSET_REQUIRED"
+
+
+async def test_s3_video_analysis_sends_keyframes_to_the_text_provider(
+    tmp_path: Path,
+) -> None:
+    project = _asset_project(
+        tmp_path,
+        scene=SceneKey.S3_INFLUENCER_REMIX,
+        step_key=StepKey.VIDEO_ANALYSIS,
+        asset_kind=AssetKind.SOURCE_VIDEO,
+    )
+    step = project.current_step
+    assert step is not None
+    response = (
+        '{"summary":"A creator shows a bottle.","shots":[],"key_visuals":["bottle"],'
+        '"notes":""}'
+    )
+    provider = FakeTextProvider(response)
+    extractor = FakeFrameExtractor()
+    executor = _executor(tmp_path, response, frame_extractor=extractor)
+    executor.text_provider = provider
+
+    output = await executor.execute(project, step)
+
+    assert len(extractor.calls) == 1
+    assert len(provider.requests[0].image_data_uris) == 1
+    assert provider.requests[0].image_data_uris[0].startswith("data:image/jpeg;base64,")
+    assert output["analysis_image_count"] == 1
+
+
+async def test_s4_assembly_requires_uploaded_live_footage(tmp_path: Path) -> None:
+    project = _asset_project(
+        tmp_path,
+        scene=SceneKey.S4_LIVE_SHOOT,
+        step_key=StepKey.ASSEMBLE_FINAL,
+        asset_kind=AssetKind.LIVE_FOOTAGE,
+        include_asset=False,
+    )
+    step = project.current_step
+    assert step is not None
+
+    with pytest.raises(StepBlocked) as failure:
+        await _executor(tmp_path).execute(project, step)
+
+    assert failure.value.code == "SCENE_ASSET_REQUIRED"
+
+
+async def test_s4_assembly_uses_uploaded_live_footage(
+    tmp_path: Path,
+) -> None:
+    project = _asset_project(
+        tmp_path,
+        scene=SceneKey.S4_LIVE_SHOOT,
+        step_key=StepKey.ASSEMBLE_FINAL,
+        asset_kind=AssetKind.LIVE_FOOTAGE,
+        duration_seconds=3.0,
+    )
+    step = project.current_step
+    assert step is not None
+    assembler = FakeAssembler()
+
+    output = await _executor(tmp_path, assembler=assembler).execute(project, step)
+
+    source = tmp_path / project.assets[0].storage_path
+    assert assembler.requests[0].clips == (source,)
+    assert output["data"]["video_duration_seconds"] == 3.0

@@ -6,9 +6,11 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db.video_project_models import (
+    VideoProjectAssetRecord,
     VideoProjectEventRecord,
     VideoProjectRecord,
 )
+from app.domain.video.assets import AssetKind, VideoProjectAsset
 from app.domain.video.projects import (
     VideoProject,
     VideoProjectRevisionConflict,
@@ -29,13 +31,55 @@ class VideoProjectRepository:
 
     async def get(self, project_id: UUID) -> VideoProject | None:
         record = await self._session.get(VideoProjectRecord, project_id)
-        return _entity(record) if record is not None else None
+        if record is None:
+            return None
+        assets = await self.list_assets(project_id)
+        return _entity(record, assets)
 
     async def get_for_update(self, project_id: UUID) -> VideoProject | None:
         record = await self._session.scalar(
             select(VideoProjectRecord).where(VideoProjectRecord.id == project_id).with_for_update()
         )
-        return _entity(record) if record is not None else None
+        if record is None:
+            return None
+        assets = await self.list_assets(project_id)
+        return _entity(record, assets)
+
+    async def add_asset(self, asset: VideoProjectAsset) -> None:
+        self._session.add(_asset_record(asset))
+        await self._session.flush()
+
+    async def list_assets(self, project_id: UUID) -> tuple[VideoProjectAsset, ...]:
+        records = await self._session.scalars(
+            select(VideoProjectAssetRecord)
+            .where(VideoProjectAssetRecord.project_id == project_id)
+            .order_by(VideoProjectAssetRecord.created_at, VideoProjectAssetRecord.id)
+        )
+        return tuple(_asset_entity(record) for record in records)
+
+    async def get_asset(self, project_id: UUID, asset_id: UUID) -> VideoProjectAsset | None:
+        record = await self._session.scalar(
+            select(VideoProjectAssetRecord).where(
+                VideoProjectAssetRecord.project_id == project_id,
+                VideoProjectAssetRecord.id == asset_id,
+            )
+        )
+        return _asset_entity(record) if record is not None else None
+
+    async def find_asset_by_digest(
+        self,
+        project_id: UUID,
+        kind: AssetKind,
+        sha256: str,
+    ) -> VideoProjectAsset | None:
+        record = await self._session.scalar(
+            select(VideoProjectAssetRecord).where(
+                VideoProjectAssetRecord.project_id == project_id,
+                VideoProjectAssetRecord.kind == kind.value,
+                VideoProjectAssetRecord.sha256 == sha256,
+            )
+        )
+        return _asset_entity(record) if record is not None else None
 
     async def save(self, project: VideoProject) -> None:
         result = await self._session.execute(
@@ -95,10 +139,31 @@ class VideoProjectRepository:
         return list(records)
 
     async def list_recent(self, *, limit: int = 50) -> list[VideoProject]:
-        records = await self._session.scalars(
-            select(VideoProjectRecord).order_by(VideoProjectRecord.created_at.desc()).limit(limit)
+        records = list(
+            await self._session.scalars(
+                select(VideoProjectRecord)
+                .order_by(VideoProjectRecord.created_at.desc())
+                .limit(limit)
+            )
         )
-        return [_entity(record) for record in records]
+        if not records:
+            return []
+        ids = [record.id for record in records]
+        asset_records = await self._session.scalars(
+            select(VideoProjectAssetRecord)
+            .where(VideoProjectAssetRecord.project_id.in_(ids))
+            .order_by(
+                VideoProjectAssetRecord.created_at,
+                VideoProjectAssetRecord.id,
+            )
+        )
+        by_project: dict[UUID, list[VideoProjectAsset]] = {project_id: [] for project_id in ids}
+        for asset in asset_records:
+            by_project[asset.project_id].append(_asset_entity(asset))
+        return [
+            _entity(record, tuple(by_project.get(record.id, ())))
+            for record in records
+        ]
 
 
 def _record(project: VideoProject) -> VideoProjectRecord:
@@ -116,7 +181,10 @@ def _record(project: VideoProject) -> VideoProjectRecord:
     )
 
 
-def _entity(record: VideoProjectRecord) -> VideoProject:
+def _entity(
+    record: VideoProjectRecord,
+    assets: tuple[VideoProjectAsset, ...] = (),
+) -> VideoProject:
     return VideoProject(
         id=record.id,
         scene=SceneKey(record.scene_key),
@@ -128,4 +196,41 @@ def _entity(record: VideoProjectRecord) -> VideoProject:
         revision=record.revision,
         created_at=record.created_at,
         updated_at=record.updated_at,
+        assets=assets,
+    )
+
+
+def _asset_record(asset: VideoProjectAsset) -> VideoProjectAssetRecord:
+    return VideoProjectAssetRecord(
+        id=asset.id,
+        project_id=asset.project_id,
+        kind=asset.kind.value,
+        storage_path=asset.storage_path,
+        sha256=asset.sha256,
+        mime_type=asset.mime_type,
+        size_bytes=asset.size_bytes,
+        duration_seconds=asset.duration_seconds,
+        width=asset.width,
+        height=asset.height,
+        video_codec=asset.video_codec,
+        has_audio=asset.has_audio,
+        created_at=asset.created_at,
+    )
+
+
+def _asset_entity(record: VideoProjectAssetRecord) -> VideoProjectAsset:
+    return VideoProjectAsset(
+        id=record.id,
+        project_id=record.project_id,
+        kind=AssetKind(record.kind),
+        storage_path=record.storage_path,
+        sha256=record.sha256,
+        mime_type=record.mime_type,
+        size_bytes=record.size_bytes,
+        duration_seconds=record.duration_seconds,
+        width=record.width,
+        height=record.height,
+        video_codec=record.video_codec,
+        has_audio=record.has_audio,
+        created_at=record.created_at,
     )

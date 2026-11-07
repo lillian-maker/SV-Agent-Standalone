@@ -12,9 +12,15 @@ from app.application.video_generation import (
     VideoGenerationTimeout,
 )
 from app.domain.common.canonical import canonical_digest
+from app.domain.video.assets import AssetKind, VideoProjectAsset
 from app.domain.video.contracts import video_model, video_route
 from app.domain.video.projects import VideoProject, VideoProjectStep
-from app.domain.video.scenes import StepKey
+from app.domain.video.scenes import (
+    SceneKey,
+    StepKey,
+    scene_definition,
+    scene_step_definition,
+)
 from app.ports.image_provider import (
     ImageGenerationRequest,
     ImageGenerationResult,
@@ -24,6 +30,7 @@ from app.ports.image_provider import (
     ImageTaskProvider,
 )
 from app.ports.media_assembly import MediaAssembler, MediaAssemblyError, MediaAssemblyRequest
+from app.ports.media_frames import MediaFrameError, MediaFrameExtractor
 from app.ports.media_intake import (
     MediaIntake,
     MediaIntakeError,
@@ -129,6 +136,68 @@ _STORYBOARD_SCHEMA = {
     "required": ["shots", "notes"],
     "additionalProperties": False,
 }
+_VIDEO_ANALYSIS_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "summary": {"type": "string"},
+        "shots": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "index": {"type": "integer"},
+                    "start_seconds": {"type": "number"},
+                    "end_seconds": {"type": "number"},
+                    "description": {"type": "string"},
+                    "on_screen_text": {"type": "string"},
+                },
+                "required": [
+                    "index",
+                    "start_seconds",
+                    "end_seconds",
+                    "description",
+                    "on_screen_text",
+                ],
+                "additionalProperties": False,
+            },
+        },
+        "key_visuals": {"type": "array", "items": {"type": "string"}},
+        "notes": {"type": "string"},
+    },
+    "required": ["summary", "shots", "key_visuals", "notes"],
+    "additionalProperties": False,
+}
+_CHARACTER_IDENTITY_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "character_name": {"type": "string"},
+        "appearance": {"type": "string"},
+        "wardrobe": {"type": "string"},
+        "voice": {"type": "string"},
+        "constraints": {"type": "array", "items": {"type": "string"}},
+        "notes": {"type": "string"},
+    },
+    "required": [
+        "character_name",
+        "appearance",
+        "wardrobe",
+        "voice",
+        "constraints",
+        "notes",
+    ],
+    "additionalProperties": False,
+}
+_VLOG_STRATEGY_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "concept": {"type": "string"},
+        "locations": {"type": "array", "items": {"type": "string"}},
+        "shot_list": {"type": "array", "items": {"type": "string"}},
+        "notes": {"type": "string"},
+    },
+    "required": ["concept", "locations", "shot_list", "notes"],
+    "additionalProperties": False,
+}
 _FAST_SCHEMA = {
     "type": "object",
     "properties": {
@@ -168,6 +237,7 @@ class VideoProjectStepExecutor:
         assembler: MediaAssembler,
         journal: VideoProjectStepJournal,
         output_root: Path,
+        frame_extractor: MediaFrameExtractor | None = None,
         poll_interval_seconds: float = 5.0,
         max_polls: int = 120,
     ) -> None:
@@ -184,6 +254,7 @@ class VideoProjectStepExecutor:
         self.assembler = assembler
         self.journal = journal
         self.output_root = output_root
+        self.frame_extractor = frame_extractor
         self.poll_interval_seconds = poll_interval_seconds
         self.max_polls = max_polls
 
@@ -203,12 +274,19 @@ class VideoProjectStepExecutor:
                 )
             return await self._tts(project)
         if step.key is StepKey.ASSEMBLE_FINAL:
+            await self._require_step_asset(project, step)
             return await self._assemble(project)
         if step.key is StepKey.SEEDANCE_CLIPS:
             return await self._video(project, step)
         return await self._text(project, step)
 
     async def _text(self, project: VideoProject, step: VideoProjectStep) -> dict[str, Any]:
+        asset = await self._require_step_asset(project, step)
+        image_data_uris = (
+            await self._analysis_image_data_uris(project, step, asset)
+            if asset is not None and step.key is StepKey.VIDEO_ANALYSIS
+            else ()
+        )
         try:
             result = await self.text_provider.generate(
                 TextGenerationRequest(
@@ -220,6 +298,7 @@ class VideoProjectStepExecutor:
                     user_prompt=_text_prompt(project, step),
                     json_schema=_schema_for(step.key),
                     max_tokens=2500,
+                    image_data_uris=image_data_uris,
                 )
             )
         except TextProviderError as exc:
@@ -236,7 +315,65 @@ class VideoProjectStepExecutor:
                 "STEP_OUTPUT_INVALID",
                 f"{step.key.value} returned a non-object JSON value.",
             )
-        return {"step": step.key.value, "model": result.model, "data": parsed}
+        return {
+            "step": step.key.value,
+            "model": result.model,
+            "analysis_image_count": len(image_data_uris),
+            "data": parsed,
+        }
+
+    async def _require_step_asset(
+        self,
+        project: VideoProject,
+        step: VideoProjectStep,
+    ) -> VideoProjectAsset | None:
+        required = scene_step_definition(project.scene, step.key).asset_kind
+        if required is None:
+            return None
+        asset = _asset_for(project, required)
+        if asset is None:
+            raise StepBlocked(
+                "SCENE_ASSET_REQUIRED",
+                f"Upload a {required.value} asset before running {step.key.value}.",
+            )
+        return asset
+
+    async def _analysis_image_data_uris(
+        self,
+        project: VideoProject,
+        step: VideoProjectStep,
+        asset: VideoProjectAsset,
+    ) -> tuple[str, ...]:
+        if self.frame_extractor is None:
+            return ()
+        source = _asset_path(asset, self.output_root)
+        if source is None:
+            raise StepBlocked(
+                "MEDIA_ASSET_UNAVAILABLE",
+                "The stored media asset is unavailable.",
+            )
+        frames_dir = self.output_root / str(project.id) / "analysis" / step.key.value
+        if frames_dir.exists():
+            shutil.rmtree(frames_dir)
+        try:
+            frames = await self.frame_extractor.extract(
+                source,
+                count=3,
+                output_dir=frames_dir,
+            )
+        except MediaFrameError as exc:
+            raise StepExecutionFailed(
+                "VIDEO_ANALYSIS_UNAVAILABLE",
+                str(exc),
+            ) from exc
+        data_uris: list[str] = []
+        for frame in frames[:3]:
+            payload = frame.read_bytes()
+            if not payload or len(payload) > 2 * 1024 * 1024:
+                continue
+            encoded = base64.b64encode(payload).decode("ascii")
+            data_uris.append(f"data:image/jpeg;base64,{encoded}")
+        return tuple(data_uris)
 
     async def _video(self, project: VideoProject, step: VideoProjectStep) -> dict[str, Any]:
         route = video_route(project.scene)
@@ -722,10 +859,19 @@ class VideoProjectStepExecutor:
     async def _assemble(self, project: VideoProject) -> dict[str, Any]:
         clips = _clip_paths(project, self.output_root)
         if not clips:
-            raise StepBlocked(
-                "NO_CLIPS_AVAILABLE",
-                "No completed video clips are available to assemble.",
+            footage = _asset_for(project, AssetKind.LIVE_FOOTAGE) or _asset_for(
+                project,
+                AssetKind.SOURCE_VIDEO,
             )
+            footage_path = (
+                _asset_path(footage, self.output_root) if footage is not None else None
+            )
+            if footage_path is None:
+                raise StepBlocked(
+                    "NO_CLIPS_AVAILABLE",
+                    "No completed video clips or uploaded footage are available to assemble.",
+                )
+            clips = [footage_path]
         width = int(project.brief.get("width") or 720)
         height = int(project.brief.get("height") or 1280)
         fps = int(project.brief.get("fps") or 30)
@@ -745,6 +891,11 @@ class VideoProjectStepExecutor:
             raise StepExecutionFailed(exc.code, str(exc)) from exc
         voiceover_duration = _step_duration(project, StepKey.TTS_AUDIO)
         video_duration = _step_duration(project, StepKey.SEEDANCE_CLIPS)
+        if video_duration is None:
+            video_duration = _asset_duration(
+                project,
+                AssetKind.LIVE_FOOTAGE,
+            ) or _asset_duration(project, AssetKind.SOURCE_VIDEO)
         audio_truncated = (
             voiceover_duration is not None
             and result.duration_seconds is not None
@@ -813,11 +964,45 @@ def _unpriced_cost() -> dict[str, Any]:
     }
 
 
+def _asset_for(
+    project: VideoProject,
+    kind: AssetKind,
+) -> VideoProjectAsset | None:
+    for asset in reversed(project.assets):
+        if asset.kind is kind:
+            return asset
+    return None
+
+
+def _asset_path(
+    asset: VideoProjectAsset,
+    output_root: Path,
+) -> Path | None:
+    root = output_root.resolve()
+    candidate = (root / asset.storage_path).resolve()
+    if candidate.is_file() and candidate.is_relative_to(root):
+        return candidate
+    return None
+
+
+def _asset_duration(project: VideoProject, kind: AssetKind) -> float | None:
+    asset = _asset_for(project, kind)
+    if asset is None:
+        return None
+    return asset.duration_seconds
+
+
 def _target_video_duration(project: VideoProject) -> float:
     try:
         duration = float(project.brief.get("duration_seconds") or 5.0)
     except (TypeError, ValueError):
         duration = 5.0
+    footage_duration = _asset_duration(
+        project,
+        AssetKind.LIVE_FOOTAGE,
+    ) or _asset_duration(project, AssetKind.SOURCE_VIDEO)
+    if footage_duration is not None and footage_duration > 0:
+        duration = min(duration, footage_duration)
     return max(1.0, min(duration, 60.0))
 
 
@@ -1079,13 +1264,104 @@ def _first_image_data_uri(
 def _schema_for(step_key: StepKey) -> dict[str, Any]:
     if step_key is StepKey.FAST_DRAFT:
         return _FAST_SCHEMA
-    if step_key is StepKey.SCRIPTS:
+    if step_key is StepKey.SCRIPTS or step_key is StepKey.REMIX_SCRIPT:
         return _SCRIPT_SCHEMA
     if step_key is StepKey.STORYBOARDS:
         return _STORYBOARD_SCHEMA
+    if step_key is StepKey.VIDEO_ANALYSIS:
+        return _VIDEO_ANALYSIS_SCHEMA
+    if step_key is StepKey.CHARACTER_IDENTITY:
+        return _CHARACTER_IDENTITY_SCHEMA
+    if step_key is StepKey.VLOG_STRATEGY:
+        return _VLOG_STRATEGY_SCHEMA
     if step_key is StepKey.VIDEO_PROMPTS:
         return _VIDEO_PROMPT_SCHEMA
     return _GENERIC_SCHEMA
+
+
+_SCENE_GUIDANCE = {
+    SceneKey.S2_BRAND_CAMPAIGN: (
+        "This is a brand campaign. Lead with the brand world, emotional tone, "
+        "target audience and one key message. Do not turn it into a product "
+        "specification sheet or a direct-response sales script."
+    ),
+    SceneKey.S3_INFLUENCER_REMIX: (
+        "This is an influencer remix. Treat the uploaded source video as the "
+        "reference for hook, pacing and shot rhythm. Rewrite in the creator's "
+        "voice, integrate the product naturally, and do not copy protected "
+        "dialogue, music or a real person's identity."
+    ),
+    SceneKey.S4_LIVE_SHOOT: (
+        "This is live-footage packaging. The uploaded footage is the only "
+        "visual source. Write voiceover and on-screen text that fit its real "
+        "duration and visible shots. Do not invent shots, people or claims "
+        "that are not in the footage."
+    ),
+    SceneKey.S5_BRAND_VLOG: (
+        "This is a brand VLOG. Build a first-person day-in-the-life story "
+        "with a consistent model identity, real locations and the product's "
+        "six views. Keep the voice conversational, not an advertisement."
+    ),
+}
+_STEP_GUIDANCE = {
+    (SceneKey.S2_BRAND_CAMPAIGN, StepKey.STRATEGY): (
+        "Define the campaign idea, audience tension, channel fit and the one "
+        "message every shot must reinforce."
+    ),
+    (SceneKey.S2_BRAND_CAMPAIGN, StepKey.SCRIPTS): (
+        "Use a brand-film arc. One key message, emotional proof and a clear "
+        "end frame. Keep voiceover within the target duration."
+    ),
+    (SceneKey.S3_INFLUENCER_REMIX, StepKey.VIDEO_ANALYSIS): (
+        "Describe the source video's hook, shot boundaries, pacing, on-screen "
+        "text and product relevance. The attached keyframes are representative; "
+        "do not infer shots or dialogue that are not supported."
+    ),
+    (SceneKey.S3_INFLUENCER_REMIX, StepKey.CHARACTER_IDENTITY): (
+        "Describe a reusable creator persona for this remix. Do not impersonate "
+        "or clone a real person; keep identity, wardrobe and voice constraints "
+        "explicit."
+    ),
+    (SceneKey.S3_INFLUENCER_REMIX, StepKey.REMIX_SCRIPT): (
+        "Keep the source video's hook and rhythm, rewrite the spoken line, and "
+        "place the product in the first three seconds. No copied dialogue."
+    ),
+    (SceneKey.S4_LIVE_SHOOT, StepKey.VIDEO_ANALYSIS): (
+        "Describe the uploaded footage's actual shot boundaries, visible "
+        "actions, on-screen text and usable moments. The attached keyframes are "
+        "representative; do not invent missing coverage."
+    ),
+    (SceneKey.S4_LIVE_SHOOT, StepKey.SCRIPTS): (
+        "Write voiceover that fits the uploaded footage duration and only "
+        "references what is visible. Do not add generated shots."
+    ),
+    (SceneKey.S5_BRAND_VLOG, StepKey.VLOG_STRATEGY): (
+        "Define the VLOG concept, locations, shot list and product views. Keep "
+        "the story suitable for a consistent model identity."
+    ),
+    (SceneKey.S5_BRAND_VLOG, StepKey.CHARACTER_IDENTITY): (
+        "Define one consistent model identity across every shot: appearance, "
+        "wardrobe, voice and constraints. Do not change identity mid-story."
+    ),
+    (SceneKey.S5_BRAND_VLOG, StepKey.SCRIPTS): (
+        "Write a first-person VLOG voiceover that follows the VLOG strategy and "
+        "fits the target duration. Keep product claims tied to the brief."
+    ),
+}
+
+
+def _asset_context(project: VideoProject) -> list[dict[str, Any]]:
+    return [
+        {
+            "kind": asset.kind.value,
+            "duration_seconds": asset.duration_seconds,
+            "width": asset.width,
+            "height": asset.height,
+            "has_audio": asset.has_audio,
+            "video_codec": asset.video_codec,
+        }
+        for asset in project.assets
+    ]
 
 
 def _text_prompt(project: VideoProject, step: VideoProjectStep) -> str:
@@ -1094,13 +1370,18 @@ def _text_prompt(project: VideoProject, step: VideoProjectStep) -> str:
         for item in project.steps[: project.current_step_index]
         if item.output is not None
     ]
+    guidance = _SCENE_GUIDANCE.get(project.scene, "")
+    step_guidance = _STEP_GUIDANCE.get((project.scene, step.key), "")
     prompt = (
-        f"Scene: {project.scene.value}\n"
+        f"Scene: {project.scene.value} ({scene_definition(project.scene).label})\n"
+        f"Scene guidance: {guidance}\n"
         f"Step: {step.label} ({step.key.value})\n"
+        f"Step guidance: {step_guidance}\n"
         f"Brief: {json.dumps(project.brief, ensure_ascii=False)[:4000]}\n"
+        f"Uploaded assets: {json.dumps(_asset_context(project), ensure_ascii=False)}\n"
         f"Previous outputs: {json.dumps(previous, ensure_ascii=False)[:6000]}\n"
     )
-    if step.key is StepKey.SCRIPTS:
+    if step.key is StepKey.SCRIPTS or step.key is StepKey.REMIX_SCRIPT:
         target = _target_video_duration(project)
         max_words = max(6, int(target * 2.5))
         max_chars = max(10, int(target * 2.5))
@@ -1123,6 +1404,13 @@ def _text_prompt(project: VideoProject, step: VideoProjectStep) -> str:
             "Add camera and on_screen_text to every shot, and make visual "
             "directions concrete for image and video generation. Do not add "
             "product claims that are not in the brief or approved script.\n"
+        )
+    elif step.key is StepKey.VIDEO_ANALYSIS:
+        prompt += (
+            "The attached images are representative keyframes from the uploaded "
+            "video, in chronological order. Base the analysis on those frames "
+            "and the asset metadata. If a detail is not visible, mark it as "
+            "unknown instead of inventing it.\n"
         )
     return prompt + "Produce this step's output as JSON."
 

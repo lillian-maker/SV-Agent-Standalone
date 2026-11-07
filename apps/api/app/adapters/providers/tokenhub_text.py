@@ -33,11 +33,23 @@ class TokenHubTextProvider:
             system_prompt += " Return only JSON matching this schema: " + json.dumps(
                 request.json_schema, ensure_ascii=False, separators=(",", ":")
             )
+        user_content: str | list[dict[str, Any]] = request.user_prompt
+        if request.image_data_uris:
+            user_content = [
+                {"type": "text", "text": request.user_prompt},
+                *[
+                    {
+                        "type": "image_url",
+                        "image_url": {"url": data_uri},
+                    }
+                    for data_uri in request.image_data_uris
+                ],
+            ]
         payload: dict[str, Any] = {
             "model": request.model,
             "messages": [
                 {"role": "system", "content": system_prompt},
-                {"role": "user", "content": request.user_prompt},
+                {"role": "user", "content": user_content},
             ],
             "max_tokens": request.max_tokens,
         }

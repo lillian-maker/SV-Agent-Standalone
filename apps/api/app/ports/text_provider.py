@@ -12,6 +12,7 @@ class TextGenerationRequest(BaseModel):
     json_schema: dict[str, Any] | None = None
     max_tokens: int = Field(default=2000, ge=1, le=8000)
     temperature: float | None = 0.2
+    image_data_uris: tuple[str, ...] = Field(default_factory=tuple, max_length=4)
 
 
 class TextGenerationResult(BaseModel):

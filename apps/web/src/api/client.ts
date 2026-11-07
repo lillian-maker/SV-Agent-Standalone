@@ -772,9 +772,13 @@ export function safeJobPathFromLocation(location: string | null): string | null 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
+    const isFormData = init?.body instanceof FormData;
     response = await fetch(`${API_BASE}${path}`, {
       ...init,
-      headers: { "Content-Type": "application/json", ...init?.headers },
+      headers: {
+        ...(isFormData ? {} : { "Content-Type": "application/json" }),
+        ...init?.headers,
+      },
     });
   } catch {
     throw new ApiTransportError();
@@ -829,6 +833,20 @@ export interface VideoProjectStep {
   finished_at: string | null;
 }
 
+export interface VideoProjectAsset {
+  id: string;
+  kind: "source_video" | "live_footage";
+  sha256: string;
+  mime_type: string;
+  size_bytes: number;
+  duration_seconds: number | null;
+  width: number | null;
+  height: number | null;
+  video_codec: string | null;
+  has_audio: boolean | null;
+  created_at: string;
+}
+
 export interface VideoProject {
   id: string;
   scene_key: string;
@@ -840,6 +858,32 @@ export interface VideoProject {
   revision: number;
   created_at: string;
   updated_at: string;
+  assets: VideoProjectAsset[];
+}
+
+export type SceneInputKind = "text" | "list" | "asset";
+
+export interface SceneInput {
+  key: string;
+  label: string;
+  kind: SceneInputKind;
+  asset_kind: string | null;
+}
+
+export interface SceneStepDefinition {
+  key: string;
+  label: string;
+  gate_after: string | null;
+  provider_kind: string | null;
+}
+
+export interface VideoScene {
+  key: string;
+  code: string;
+  label: string;
+  description: string;
+  inputs: SceneInput[];
+  steps: SceneStepDefinition[];
 }
 
 export interface VideoProjectReceipt {
@@ -942,8 +986,19 @@ function settingsHeaders(token: string | undefined): Record<string, string> {
 }
 
 export const api = {
+  listVideoScenes: () =>
+    request<VideoScene[]>("/api/v1/video-scenes"),
   listVideoProjects: () =>
     request<VideoProject[]>("/api/v1/video-projects"),
+  uploadVideoProjectAsset: (id: string, kind: string, file: File) => {
+    const form = new FormData();
+    form.append("kind", kind);
+    form.append("file", file);
+    return request<VideoProjectAsset>(
+      `/api/v1/video-projects/${id}/assets`,
+      { method: "POST", body: form },
+    );
+  },
   createVideoProject: (input: {
     scene_key: string;
     title: string;
