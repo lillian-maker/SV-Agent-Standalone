@@ -20,6 +20,7 @@ from app.domain.video.review import (
     ReviewThresholds,
     evaluate_review,
 )
+from app.domain.video.scenes import SceneKey
 from app.ports.media_review import MediaContactSheet
 
 _HUMAN_REVIEW_EVENT = "video.project.human_reviewed"
@@ -83,9 +84,7 @@ class VideoProjectReviewService:
             event_types=(_HUMAN_REVIEW_EVENT,),
             limit=1,
         )
-        human_review = (
-            dict(review_events[-1].payload) if review_events else None
-        )
+        human_review = dict(review_events[-1].payload) if review_events else None
         data = _assemble_data(project)
         artifact = _resolve(
             data.get("storage_path"),
@@ -99,10 +98,7 @@ class VideoProjectReviewService:
         artifact_sha256_matches = False
         if artifact is not None:
             recorded = data.get("sha256")
-            artifact_sha256_matches = (
-                isinstance(recorded, str)
-                and _sha256(artifact) == recorded
-            )
+            artifact_sha256_matches = isinstance(recorded, str) and _sha256(artifact) == recorded
         quality = data.get("quality")
         quality = quality if isinstance(quality, dict) else {}
         duration = _number(data.get("duration_seconds"))
@@ -118,9 +114,7 @@ class VideoProjectReviewService:
             max_volume_db=_number(quality.get("max_volume_db")),
             silence_seconds=_number(quality.get("silence_seconds")),
             black_seconds=_number(quality.get("black_seconds")),
-            failed_steps=sum(
-                1 for step in project.steps if step.status.value == "failed"
-            ),
+            failed_steps=sum(1 for step in project.steps if step.status.value == "failed"),
             receipt_count=len(receipt_payloads),
             receipts_redacted=all(
                 "task_id" not in payload and "input_digest" not in payload
@@ -129,7 +123,11 @@ class VideoProjectReviewService:
             artifact_present=artifact_present,
             artifact_sha256_matches=artifact_sha256_matches,
         )
-        evaluation = evaluate_review(facts, self._thresholds)
+        evaluation = evaluate_review(
+            facts,
+            self._thresholds,
+            allow_silent=project.scene is SceneKey.FAST_MODE,
+        )
         return VideoProjectReview(
             project_id=project.id,
             scene_key=project.scene.value,

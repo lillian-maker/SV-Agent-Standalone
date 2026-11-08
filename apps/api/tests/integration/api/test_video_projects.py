@@ -98,7 +98,15 @@ async def test_scene_catalog_exposes_required_inputs(client: AsyncClient) -> Non
         "influencer_name",
         "product_url",
         "cta_text",
+        "motion_video_url",
     ]
+    assert scenes["influencer_remix"]["inputs"][-1] == {
+        "key": "motion_video_url",
+        "label": "动作参考视频 URL",
+        "kind": "text",
+        "asset_kind": None,
+        "required": False,
+    }
 
 
 async def test_create_rejects_missing_scene_inputs(client: AsyncClient) -> None:
@@ -443,9 +451,7 @@ async def test_asset_upload_probes_persists_and_serves(
     assert duplicate.status_code == 201
     assert duplicate.json()["id"] == asset["id"]
 
-    downloaded = await client.get(
-        f"/api/v1/video-projects/{project_id}/assets/{asset['id']}/file"
-    )
+    downloaded = await client.get(f"/api/v1/video-projects/{project_id}/assets/{asset['id']}/file")
     assert downloaded.status_code == 200
     assert downloaded.content == b"source-video"
 

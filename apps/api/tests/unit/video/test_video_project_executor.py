@@ -1,5 +1,6 @@
 import base64
 import hashlib
+from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -1658,9 +1659,7 @@ async def test_audit_uses_media_quality_facts(tmp_path: Path) -> None:
         created_at=now,
         updated_at=now,
     )
-    provider = FakeTextProvider(
-        '{"verdict":"pass","summary":"ok","findings":[],"notes":""}'
-    )
+    provider = FakeTextProvider('{"verdict":"pass","summary":"ok","findings":[],"notes":""}')
     executor = _executor(tmp_path)
     executor.text_provider = provider
     step = project.current_step
@@ -1801,8 +1800,7 @@ async def test_s3_video_analysis_sends_keyframes_to_the_text_provider(
     step = project.current_step
     assert step is not None
     response = (
-        '{"summary":"A creator shows a bottle.","shots":[],"key_visuals":["bottle"],'
-        '"notes":""}'
+        '{"summary":"A creator shows a bottle.","shots":[],"key_visuals":["bottle"],"notes":""}'
     )
     provider = FakeTextProvider(response)
     extractor = FakeFrameExtractor()
@@ -1883,8 +1881,7 @@ async def test_assembly_writes_subtitles_cta_and_quality_facts(
                                 "voiceover": "A quiet morning.",
                                 "camera": "Static",
                                 "on_screen_text": (
-                                    "Quiet mornings Shop the M5 "
-                                    "https://example.com/m5"
+                                    "Quiet mornings Shop the M5 https://example.com/m5"
                                 ),
                             },
                             {
@@ -1961,3 +1958,108 @@ async def test_s4_assembly_uses_uploaded_live_footage(
     source = tmp_path / project.assets[0].storage_path
     assert assembler.requests[0].clips == (source,)
     assert output["data"]["video_duration_seconds"] == 3.0
+
+
+async def test_s3_motion_control_passes_url_and_source_frame(
+    tmp_path: Path,
+) -> None:
+    project = _asset_project(
+        tmp_path,
+        scene=SceneKey.S3_INFLUENCER_REMIX,
+        step_key=StepKey.SEEDANCE_CLIPS,
+        asset_kind=AssetKind.SOURCE_VIDEO,
+        duration_seconds=10.0,
+    )
+    project = replace(
+        project,
+        brief={
+            **project.brief,
+            "motion_video_url": "https://cos.example.test/motion.mp4",
+            "resolution": "720p",
+            "aspect_ratio": "9:16",
+        },
+    )
+    step = project.current_step
+    assert step is not None
+    provider = CapturingVideoProvider()
+    extractor = FakeFrameExtractor()
+
+    await _executor(
+        tmp_path,
+        video_provider=provider,
+        frame_extractor=extractor,
+    ).execute(project, step)
+
+    request = provider.requests[0]
+    assert request.motion_video_url == "https://cos.example.test/motion.mp4"
+    assert request.first_frame_url is not None
+    assert request.first_frame_url.startswith("data:image/jpeg;base64,")
+    assert extractor.calls[0][1] == 1
+
+
+async def test_s3_motion_control_requires_motion_url(tmp_path: Path) -> None:
+    project = _asset_project(
+        tmp_path,
+        scene=SceneKey.S3_INFLUENCER_REMIX,
+        step_key=StepKey.SEEDANCE_CLIPS,
+        asset_kind=AssetKind.SOURCE_VIDEO,
+        duration_seconds=10.0,
+    )
+    step = project.current_step
+    assert step is not None
+
+    with pytest.raises(StepBlocked) as failure:
+        await _executor(tmp_path).execute(project, step)
+
+    assert failure.value.code == "MOTION_INPUT_REQUIRED"
+
+
+async def test_s3_motion_control_requires_first_frame(tmp_path: Path) -> None:
+    project = _asset_project(
+        tmp_path,
+        scene=SceneKey.S3_INFLUENCER_REMIX,
+        step_key=StepKey.SEEDANCE_CLIPS,
+        asset_kind=AssetKind.SOURCE_VIDEO,
+        duration_seconds=10.0,
+        include_asset=False,
+    )
+    project = replace(
+        project,
+        brief={
+            **project.brief,
+            "motion_video_url": "https://cos.example.test/motion.mp4",
+            "resolution": "720p",
+            "aspect_ratio": "9:16",
+        },
+    )
+    step = project.current_step
+    assert step is not None
+
+    with pytest.raises(StepBlocked) as failure:
+        await _executor(tmp_path).execute(project, step)
+
+    assert failure.value.code == "MOTION_FIRST_FRAME_REQUIRED"
+
+
+async def test_s3_motion_control_rejects_non_http_url(tmp_path: Path) -> None:
+    project = _asset_project(
+        tmp_path,
+        scene=SceneKey.S3_INFLUENCER_REMIX,
+        step_key=StepKey.SEEDANCE_CLIPS,
+        asset_kind=AssetKind.SOURCE_VIDEO,
+        duration_seconds=10.0,
+    )
+    project = replace(
+        project,
+        brief={
+            **project.brief,
+            "motion_video_url": "ftp://cos.example.test/motion.mp4",
+        },
+    )
+    step = project.current_step
+    assert step is not None
+
+    with pytest.raises(StepBlocked) as failure:
+        await _executor(tmp_path).execute(project, step)
+
+    assert failure.value.code == "MOTION_URL_INVALID"

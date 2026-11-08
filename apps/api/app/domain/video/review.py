@@ -70,7 +70,10 @@ def _check(
 def evaluate_review(
     facts: ReviewFacts,
     thresholds: ReviewThresholds,
+    *,
+    allow_silent: bool = False,
 ) -> ReviewEvaluation:
+    silent_fast_mode = allow_silent and facts.has_audio is not True
     checks: list[ReviewCheck] = [
         _check(
             key="artifact_present",
@@ -159,35 +162,57 @@ def evaluate_review(
             detail="The measured peak must not exceed the configured ceiling.",
         ),
     ]
-    silence_ratio = (
-        facts.silence_seconds / facts.duration_seconds
-        if facts.silence_seconds is not None
-        and facts.duration_seconds is not None
-        and facts.duration_seconds > 0
-        else None
-    )
-    if silence_ratio is None or silence_ratio > thresholds.max_silence_ratio:
-        silence_status = "fail"
-    elif silence_ratio > thresholds.warn_silence_ratio:
-        silence_status = "warn"
-    else:
-        silence_status = "pass"
-    checks.append(
-        ReviewCheck(
-            key="silence_ratio",
-            label="静音比例",
-            status=silence_status,
-            observed=silence_ratio,
-            threshold={
-                "warn_ratio": thresholds.warn_silence_ratio,
-                "max_ratio": thresholds.max_silence_ratio,
-            },
-            detail=(
-                "Short clips can contain intentional pauses. Ratios above the "
-                "warning threshold require human review; above the maximum fail."
+    if allow_silent:
+        checks = [check for check in checks if check.key != "subtitles"]
+    if silent_fast_mode:
+        checks = [check for check in checks if check.key not in {"audio_present", "peak_level"}]
+        checks.insert(
+            4,
+            _check(
+                key="fast_mode_silent",
+                label="快速模式静音",
+                passed=True,
+                observed={
+                    "has_audio": facts.has_audio,
+                    "has_subtitles": facts.has_subtitles,
+                },
+                threshold={"allowed": True},
+                detail=(
+                    "Fast mode is allowed to be silent; audio, subtitle, peak "
+                    "and silence checks are not applicable."
+                ),
             ),
         )
-    )
+    if not silent_fast_mode:
+        silence_ratio = (
+            facts.silence_seconds / facts.duration_seconds
+            if facts.silence_seconds is not None
+            and facts.duration_seconds is not None
+            and facts.duration_seconds > 0
+            else None
+        )
+        if silence_ratio is None or silence_ratio > thresholds.max_silence_ratio:
+            silence_status = "fail"
+        elif silence_ratio > thresholds.warn_silence_ratio:
+            silence_status = "warn"
+        else:
+            silence_status = "pass"
+        checks.append(
+            ReviewCheck(
+                key="silence_ratio",
+                label="静音比例",
+                status=silence_status,
+                observed=silence_ratio,
+                threshold={
+                    "warn_ratio": thresholds.warn_silence_ratio,
+                    "max_ratio": thresholds.max_silence_ratio,
+                },
+                detail=(
+                    "Short clips can contain intentional pauses. Ratios above the "
+                    "warning threshold require human review; above the maximum fail."
+                ),
+            )
+        )
     checks.extend(
         [
             _check(

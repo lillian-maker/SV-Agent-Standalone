@@ -82,14 +82,10 @@ def test_review_warns_on_moderate_silence_and_fails_on_extreme_silence() -> None
     )
 
     assert warned.verdict == "warn"
-    warned_check = next(
-        check for check in warned.checks if check.key == "silence_ratio"
-    )
+    warned_check = next(check for check in warned.checks if check.key == "silence_ratio")
     assert warned_check.status == "warn"
     assert failed.verdict == "fail"
-    failed_check = next(
-        check for check in failed.checks if check.key == "silence_ratio"
-    )
+    failed_check = next(check for check in failed.checks if check.key == "silence_ratio")
     assert failed_check.status == "fail"
 
 
@@ -113,3 +109,67 @@ def test_review_fails_when_artifact_hash_does_not_match() -> None:
     assert result.verdict == "fail"
     check = next(item for item in result.checks if item.key == "artifact_sha256")
     assert check.status == "fail"
+
+
+def test_review_allows_silent_fast_mode() -> None:
+    result = evaluate_review(
+        _facts(
+            has_audio=False,
+            has_subtitles=False,
+            subtitle_cue_count=0,
+            mean_volume_db=None,
+            max_volume_db=None,
+            silence_seconds=None,
+        ),
+        ReviewThresholds(),
+        allow_silent=True,
+    )
+
+    assert result.verdict == "pass"
+    keys = {check.key for check in result.checks}
+    assert "fast_mode_silent" in keys
+    assert (
+        not {
+            "audio_present",
+            "subtitles",
+            "peak_level",
+            "silence_ratio",
+        }
+        & keys
+    )
+    assert (
+        next(check for check in result.checks if check.key == "fast_mode_silent").status == "pass"
+    )
+
+
+def test_silent_fast_mode_still_fails_on_black_frames() -> None:
+    result = evaluate_review(
+        _facts(
+            has_audio=False,
+            has_subtitles=False,
+            subtitle_cue_count=0,
+            mean_volume_db=None,
+            max_volume_db=None,
+            silence_seconds=None,
+            black_seconds=1.0,
+        ),
+        ReviewThresholds(),
+        allow_silent=True,
+    )
+
+    assert result.verdict == "fail"
+    failed = {check.key for check in result.checks if check.status == "fail"}
+    assert failed == {"black_frames"}
+
+
+def test_allow_silent_still_checks_peak_when_audio_is_present() -> None:
+    result = evaluate_review(
+        _facts(has_audio=True, max_volume_db=1.0),
+        ReviewThresholds(),
+        allow_silent=True,
+    )
+
+    assert result.verdict == "fail"
+    failed = {check.key for check in result.checks if check.status == "fail"}
+    assert "peak_level" in failed
+    assert "fast_mode_silent" not in {check.key for check in result.checks}

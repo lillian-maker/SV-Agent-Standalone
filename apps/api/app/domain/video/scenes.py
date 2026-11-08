@@ -202,6 +202,7 @@ SCENE_CATALOG: tuple[SceneDefinition, ...] = (
             _input("influencer_name", "网红名称"),
             _input("product_url", "商品链接"),
             _input("cta_text", "行动引导文案"),
+            _input("motion_video_url", "动作参考视频 URL", required=False),
         ),
         steps=(
             SceneStep(

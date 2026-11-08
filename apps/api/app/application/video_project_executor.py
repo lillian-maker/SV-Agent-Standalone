@@ -5,6 +5,7 @@ import json
 import shutil
 from pathlib import Path
 from typing import Any, Literal, cast
+from urllib.parse import urlparse
 
 from app.application.video_generation import (
     VideoGenerationFailed,
@@ -435,14 +436,59 @@ class VideoProjectStepExecutor:
             data_uris.append(f"data:image/jpeg;base64,{encoded}")
         return tuple(data_uris)
 
+    async def _source_video_first_frame_data_uri(
+        self,
+        project: VideoProject,
+    ) -> str | None:
+        if self.frame_extractor is None:
+            return None
+        asset = _asset_for(project, AssetKind.SOURCE_VIDEO)
+        if asset is None:
+            return None
+        source = _asset_path(asset, self.output_root)
+        if source is None:
+            return None
+        frames_dir = self.output_root / str(project.id) / "motion" / "first-frame"
+        if frames_dir.exists():
+            shutil.rmtree(frames_dir)
+        try:
+            frames = await self.frame_extractor.extract(
+                source,
+                count=1,
+                output_dir=frames_dir,
+            )
+        except MediaFrameError as exc:
+            raise StepExecutionFailed(
+                "MOTION_FIRST_FRAME_UNAVAILABLE",
+                str(exc),
+            ) from exc
+        if not frames:
+            return None
+        payload = frames[0].read_bytes()
+        if not payload or len(payload) > 10 * 1024 * 1024:
+            return None
+        mime_type = _sniff_image_mime(payload)
+        encoded = base64.b64encode(payload).decode("ascii")
+        return f"data:{mime_type};base64,{encoded}"
+
     async def _video(self, project: VideoProject, step: VideoProjectStep) -> dict[str, Any]:
         route = video_route(project.scene)
         spec = video_model(route.primary)
+        motion_video_url = _motion_video_url(project) if spec.motion_control else None
+        first_frame_url = _first_image_data_uri(project, self.output_root)
         if spec.motion_control:
-            raise StepBlocked(
-                "MOTION_INPUT_REQUIRED",
-                "Motion control requires an authorized motion reference video.",
-            )
+            if motion_video_url is None:
+                raise StepBlocked(
+                    "MOTION_INPUT_REQUIRED",
+                    "Set brief.motion_video_url to a public http(s) motion reference video.",
+                )
+            if first_frame_url is None:
+                first_frame_url = await self._source_video_first_frame_data_uri(project)
+            if first_frame_url is None:
+                raise StepBlocked(
+                    "MOTION_FIRST_FRAME_REQUIRED",
+                    "Upload a source_video asset or provide a keyframe image for motion control.",
+                )
         duration, resolution, aspect_ratio = _video_defaults(project, spec.model_id)
         prompt = _video_prompt(project)
         request = VideoGenerationRequest(
@@ -451,7 +497,8 @@ class VideoProjectStepExecutor:
             duration_seconds=duration,
             resolution=resolution,
             aspect_ratio=aspect_ratio,
-            first_frame_url=_first_image_data_uri(project, self.output_root),
+            first_frame_url=first_frame_url,
+            motion_video_url=motion_video_url,
             idempotency_key=f"project-{project.id}-{StepKey.SEEDANCE_CLIPS.value}",
         )
         clips_dir = self.output_root / str(project.id) / "clips"
@@ -934,9 +981,7 @@ class VideoProjectStepExecutor:
                 project,
                 AssetKind.SOURCE_VIDEO,
             )
-            footage_path = (
-                _asset_path(footage, self.output_root) if footage is not None else None
-            )
+            footage_path = _asset_path(footage, self.output_root) if footage is not None else None
             if footage_path is None:
                 raise StepBlocked(
                     "NO_CLIPS_AVAILABLE",
@@ -1645,11 +1690,7 @@ def _text_prompt(project: VideoProject, step: VideoProjectStep) -> str:
                     "quality",
                 )
             }
-            prompt += (
-                "Assembly facts: "
-                + json.dumps(facts, ensure_ascii=False)
-                + "\n"
-            )
+            prompt += "Assembly facts: " + json.dumps(facts, ensure_ascii=False) + "\n"
         prompt += (
             "Audit the final artifact using the recorded assembly facts: "
             "duration, audio presence, subtitle presence, loudness, silence and "
@@ -1657,6 +1698,30 @@ def _text_prompt(project: VideoProject, step: VideoProjectStep) -> str:
             "facts do not support. Return pass, warn or fail.\n"
         )
     return prompt + "Produce this step's output as JSON."
+
+
+def _motion_video_url(project: VideoProject) -> str | None:
+    value = project.brief.get("motion_video_url")
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise StepBlocked(
+            "MOTION_URL_INVALID",
+            "brief.motion_video_url must be a public http(s) URL.",
+        )
+    url = value.strip()
+    parsed = urlparse(url)
+    if (
+        parsed.scheme not in {"http", "https"}
+        or not parsed.netloc
+        or parsed.username is not None
+        or parsed.password is not None
+    ):
+        raise StepBlocked(
+            "MOTION_URL_INVALID",
+            "brief.motion_video_url must be a public http(s) URL.",
+        )
+    return url
 
 
 def _video_prompt(project: VideoProject) -> str:
