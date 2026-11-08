@@ -35,6 +35,22 @@ class Settings(BaseSettings):
     review_max_peak_db: float = Field(default=0.0, ge=-60.0, le=0.0)
     review_max_black_seconds: float = Field(default=0.0, ge=0.0, le=60.0)
     review_min_subtitle_cues: int = Field(default=1, ge=0, le=100)
+    video_project_budget_max_images: int = Field(default=4, ge=0, le=1000)
+    video_project_budget_max_video_seconds: float = Field(
+        default=30.0,
+        ge=0.0,
+        le=3600.0,
+    )
+    video_project_budget_max_tts_characters: int = Field(
+        default=2000,
+        ge=0,
+        le=1_000_000,
+    )
+    video_project_budget_max_paid_submits: int = Field(
+        default=6,
+        ge=0,
+        le=1000,
+    )
     video_poll_interval_seconds: float = Field(default=10, ge=1, le=120)
     video_max_polls: int = Field(default=60, ge=1, le=240)
     tencent_mps_voice_id: str = "5mZxJZhSmJTjL7GoYfYI"

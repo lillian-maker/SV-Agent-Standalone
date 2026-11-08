@@ -133,9 +133,17 @@ export function VideoProjectPage() {
     queryFn: () => api.getVideoProjectReview(projectId),
     enabled: Boolean(projectId) && hasArtifact,
   });
+  const budget = useQuery({
+    queryKey: ["video-project-budget", projectId],
+    queryFn: () => api.getVideoProjectBudget(projectId),
+    enabled: Boolean(projectId),
+  });
 
   const update = (data: VideoProject) => {
     queryClient.setQueryData(["video-project", projectId], data);
+    void queryClient.invalidateQueries({
+      queryKey: ["video-project-budget", projectId],
+    });
   };
   const run = useMutation({
     mutationFn: () => api.runVideoProjectStep(projectId),
@@ -279,6 +287,52 @@ export function VideoProjectPage() {
             src={`/api/v1/video-projects/${data.id}/artifact`}
           />
         </div>
+      )}
+
+      {budget.data && (
+        <div className="project-budget">
+          <div>
+            <span>图像</span>
+            <strong>
+              {budget.data.usage.images ?? 0} /{" "}
+              {budget.data.limits.images > 0
+                ? budget.data.limits.images
+                : "不限"}
+            </strong>
+          </div>
+          <div>
+            <span>视频秒数</span>
+            <strong>
+              {(budget.data.usage.video_seconds ?? 0).toFixed(1)}s /{" "}
+              {budget.data.limits.video_seconds > 0
+                ? `${budget.data.limits.video_seconds.toFixed(0)}s`
+                : "不限"}
+            </strong>
+          </div>
+          <div>
+            <span>TTS 字符</span>
+            <strong>
+              {budget.data.usage.tts_characters ?? 0} /{" "}
+              {budget.data.limits.tts_characters > 0
+                ? budget.data.limits.tts_characters
+                : "不限"}
+            </strong>
+          </div>
+          <div>
+            <span>付费提交</span>
+            <strong>
+              {budget.data.usage.paid_submits ?? 0} /{" "}
+              {budget.data.limits.paid_submits > 0
+                ? budget.data.limits.paid_submits
+                : "不限"}
+            </strong>
+          </div>
+        </div>
+      )}
+      {budget.data?.exhausted && (
+        <p className="provider-notice">
+          项目付费用量已达配置上限。已有任务仍可恢复，新的付费调用会在提交前被拒绝。
+        </p>
       )}
 
       {assemblyData && (

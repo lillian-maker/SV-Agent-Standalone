@@ -1,6 +1,7 @@
 from typing import Any, Protocol
 from uuid import UUID
 
+from app.domain.video.budget import ProjectUsage
 from app.ports.image_provider import ImageSubmission
 from app.ports.video_provider import VideoSubmission
 
@@ -16,6 +17,8 @@ PROVIDER_RECEIPT_EVENT_TYPES = (
 
 
 class VideoProjectStepJournal(Protocol):
+    async def usage(self, project_id: UUID) -> ProjectUsage: ...
+
     async def submit_attempted(self, project_id: UUID, step_key: str) -> bool: ...
 
     async def record_submit_attempted(self, project_id: UUID, step_key: str) -> None: ...

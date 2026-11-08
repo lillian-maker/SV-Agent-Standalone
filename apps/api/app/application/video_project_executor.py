@@ -13,6 +13,7 @@ from app.application.video_generation import (
 )
 from app.domain.common.canonical import canonical_digest
 from app.domain.video.assets import AssetKind, VideoProjectAsset
+from app.domain.video.budget import BudgetExceeded, BudgetLimits, assert_budget
 from app.domain.video.contracts import video_model, video_route
 from app.domain.video.projects import VideoProject, VideoProjectStep
 from app.domain.video.scenes import (
@@ -272,6 +273,7 @@ class VideoProjectStepExecutor:
         output_root: Path,
         frame_extractor: MediaFrameExtractor | None = None,
         quality_probe: MediaQualityProbe | None = None,
+        budget_limits: BudgetLimits | None = None,
         poll_interval_seconds: float = 5.0,
         max_polls: int = 120,
     ) -> None:
@@ -290,6 +292,7 @@ class VideoProjectStepExecutor:
         self.output_root = output_root
         self.frame_extractor = frame_extractor
         self.quality_probe = quality_probe
+        self.budget_limits = budget_limits or BudgetLimits()
         self.poll_interval_seconds = poll_interval_seconds
         self.max_polls = max_polls
 
@@ -356,6 +359,28 @@ class VideoProjectStepExecutor:
             "analysis_image_count": len(image_data_uris),
             "data": parsed,
         }
+
+    async def _check_budget(
+        self,
+        project: VideoProject,
+        *,
+        images: int = 0,
+        video_seconds: float = 0.0,
+        tts_characters: int = 0,
+        submit: bool = True,
+    ) -> None:
+        usage = await self.journal.usage(project.id)
+        try:
+            assert_budget(
+                self.budget_limits,
+                usage,
+                images=images,
+                video_seconds=video_seconds,
+                tts_characters=tts_characters,
+                submit=submit,
+            )
+        except BudgetExceeded as exc:
+            raise StepBlocked(exc.code, str(exc)) from exc
 
     async def _require_step_asset(
         self,
@@ -445,6 +470,10 @@ class VideoProjectStepExecutor:
                     "A previous submit may have reached the provider. "
                     "Reconcile the provider task before retrying.",
                 )
+            await self._check_budget(
+                project,
+                video_seconds=float(duration),
+            )
             await self.journal.record_submit_attempted(project.id, step.key.value)
             try:
                 submission = await service.submit(request)
@@ -543,6 +572,11 @@ class VideoProjectStepExecutor:
             )
         else:
             assert self.image_provider is not None
+            await self._check_budget(
+                project,
+                images=count,
+                submit=False,
+            )
             try:
                 result = await self.image_provider.generate(request)
             except ImageProviderError as exc:
@@ -604,6 +638,7 @@ class VideoProjectStepExecutor:
                     "A previous image submit may have reached the provider. "
                     "Reconcile the provider task before retrying.",
                 )
+            await self._check_budget(project, images=request.n)
             provider_label = getattr(
                 self.image_task_provider,
                 "provider_label",
@@ -787,6 +822,7 @@ class VideoProjectStepExecutor:
                 "TTS_SUBMIT_UNRECONCILED",
                 "A previous TTS attempt may have been charged. Reconcile it before retrying.",
             )
+        await self._check_budget(project, tts_characters=len(text))
         await self.journal.record_tts_attempted(
             project.id,
             StepKey.TTS_AUDIO.value,

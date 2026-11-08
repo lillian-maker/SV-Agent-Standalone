@@ -15,6 +15,7 @@ from app.application.video_project_executor import (
 )
 from app.domain.common.canonical import canonical_digest
 from app.domain.video.assets import AssetKind, VideoProjectAsset
+from app.domain.video.budget import BudgetLimits, ProjectUsage
 from app.domain.video.contracts import VideoTaskState
 from app.domain.video.projects import (
     VideoProject,
@@ -161,12 +162,17 @@ class FakeJournal:
         self.tts_attempts: set[tuple[object, str]] = set()
         self.tts_receipts: dict[tuple[object, str, str], dict[str, Any]] = {}
         self.provider_completed: list[dict[str, Any]] = []
+        self.usage_value = ProjectUsage()
+
+    async def usage(self, project_id: object) -> ProjectUsage:
+        return self.usage_value
 
     async def submit_attempted(self, project_id: object, step_key: str) -> bool:
         return (project_id, step_key) in self.attempted
 
     async def record_submit_attempted(self, project_id: object, step_key: str) -> None:
         self.attempted.add((project_id, step_key))
+        self.usage_value = self.usage_value.with_projection()
 
     async def submitted_task(self, project_id: object, step_key: str) -> VideoSubmission | None:
         return self.submitted.get((project_id, step_key))
@@ -192,6 +198,7 @@ class FakeJournal:
         model: str,
     ) -> None:
         self.image_attempted.add((project_id, step_key))
+        self.usage_value = self.usage_value.with_projection()
 
     async def image_submitted_task(
         self, project_id: object, step_key: str
@@ -222,6 +229,7 @@ class FakeJournal:
         model: str,
     ) -> None:
         self.tts_attempts.add((project_id, step_key))
+        self.usage_value = self.usage_value.with_projection()
 
     async def tts_completed(
         self,
@@ -250,6 +258,24 @@ class FakeJournal:
         payload: dict[str, Any],
     ) -> None:
         self.provider_completed.append({"project_id": project_id, "step": step_key, **payload})
+        operation = payload.get("operation")
+        units = payload.get("units")
+        units = units if isinstance(units, dict) else {}
+        if operation == "image":
+            self.usage_value = self.usage_value.with_projection(
+                images=int(units.get("images") or 0),
+                submit=False,
+            )
+        elif operation == "video":
+            self.usage_value = self.usage_value.with_projection(
+                video_seconds=float(units.get("seconds") or 0),
+                submit=False,
+            )
+        elif operation == "tts":
+            self.usage_value = self.usage_value.with_projection(
+                tts_characters=int(units.get("characters") or 0),
+                submit=False,
+            )
 
 
 class FakeImageProvider:
@@ -352,6 +378,7 @@ def _executor(
     frame_extractor: FakeFrameExtractor | None = None,
     assembler: Any | None = None,
     quality_probe: Any | None = None,
+    budget_limits: BudgetLimits | None = None,
 ) -> VideoProjectStepExecutor:
     return VideoProjectStepExecutor(
         text_provider=FakeTextProvider(text_content),
@@ -369,6 +396,7 @@ def _executor(
         output_root=tmp_path,
         frame_extractor=frame_extractor,
         quality_probe=quality_probe,
+        budget_limits=budget_limits,
         poll_interval_seconds=0.01,
         max_polls=3,
     )
@@ -1348,6 +1376,126 @@ async def test_video_step_resumes_a_submitted_task_without_resubmitting(
 
     assert provider.submit_count == 0
     assert output["data"]["storage_path"] == (f"{project.id}/clips/seedance_clips.mp4")
+
+
+async def test_image_budget_blocks_before_the_paid_submit(tmp_path: Path) -> None:
+    journal = FakeJournal()
+    journal.usage_value = ProjectUsage(images=1)
+    provider = FakeImageTaskProvider()
+    project = _image_project(
+        {
+            "prompt": "A bottle on a counter",
+            "image_count": 1,
+        }
+    )
+    step = project.current_step
+    assert step is not None
+
+    with pytest.raises(StepBlocked) as failure:
+        await _executor(
+            tmp_path,
+            image_task_provider=provider,
+            journal=journal,
+            budget_limits=BudgetLimits(max_images=1),
+        ).execute(project, step)
+
+    assert failure.value.code == "BUDGET_IMAGE_LIMIT"
+    assert provider.submit_count == 0
+
+
+async def test_video_budget_blocks_before_the_paid_submit(tmp_path: Path) -> None:
+    journal = FakeJournal()
+    journal.usage_value = ProjectUsage(video_seconds=30.0)
+    provider = CountingVideoProvider()
+    project = _at_video_step()
+    step = project.current_step
+    assert step is not None
+
+    with pytest.raises(StepBlocked) as failure:
+        await _executor(
+            tmp_path,
+            video_provider=provider,
+            journal=journal,
+            budget_limits=BudgetLimits(max_video_seconds=30.0),
+        ).execute(project, step)
+
+    assert failure.value.code == "BUDGET_VIDEO_SECONDS_LIMIT"
+    assert provider.submit_count == 0
+
+
+async def test_tts_budget_blocks_before_the_paid_submit(tmp_path: Path) -> None:
+    journal = FakeJournal()
+    journal.usage_value = ProjectUsage(tts_characters=2000)
+    provider = FakeTtsProvider()
+    project = _tts_project()
+    step = project.current_step
+    assert step is not None
+
+    with pytest.raises(StepBlocked) as failure:
+        await _executor(
+            tmp_path,
+            tts_provider=provider,
+            journal=journal,
+            budget_limits=BudgetLimits(max_tts_characters=2000),
+        ).execute(project, step)
+
+    assert failure.value.code == "BUDGET_TTS_CHARACTERS_LIMIT"
+    assert provider.requests == []
+
+
+async def test_paid_submit_budget_blocks_before_the_paid_submit(
+    tmp_path: Path,
+) -> None:
+    journal = FakeJournal()
+    journal.usage_value = ProjectUsage(paid_submits=1)
+    provider = FakeImageTaskProvider()
+    project = _image_project(
+        {
+            "prompt": "A bottle on a counter",
+            "image_count": 1,
+        }
+    )
+    step = project.current_step
+    assert step is not None
+
+    with pytest.raises(StepBlocked) as failure:
+        await _executor(
+            tmp_path,
+            image_task_provider=provider,
+            journal=journal,
+            budget_limits=BudgetLimits(max_paid_submits=1),
+        ).execute(project, step)
+
+    assert failure.value.code == "BUDGET_PAID_SUBMIT_LIMIT"
+    assert provider.submit_count == 0
+
+
+async def test_resumed_image_task_is_not_blocked_by_budget(tmp_path: Path) -> None:
+    journal = FakeJournal()
+    journal.usage_value = ProjectUsage(images=1, paid_submits=1)
+    project = _image_project(
+        {
+            "prompt": "A bottle on a counter",
+            "image_count": 1,
+        }
+    )
+    step = project.current_step
+    assert step is not None
+    journal.image_submitted[(project.id, "keyframe_images")] = ImageSubmission(
+        provider="fake-image-task",
+        model="OG:image2_high",
+        task_id="existing-image-task",
+    )
+    provider = FakeImageTaskProvider()
+
+    await _executor(
+        tmp_path,
+        image_task_provider=provider,
+        journal=journal,
+        budget_limits=BudgetLimits(max_images=1, max_paid_submits=1),
+    ).execute(project, step)
+
+    assert provider.submit_count == 0
 
 
 async def test_video_step_fails_closed_when_submit_was_attempted(

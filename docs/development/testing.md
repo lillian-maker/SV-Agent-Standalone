@@ -724,3 +724,13 @@ rtk npm --prefix apps/web test -- --run src/routes/__tests__/video-project.test.
 `GET /api/v1/video-projects/{id}/review` evaluates 13 technical checks from recorded assembly facts, artifact hash, failed steps and receipts. `POST` records an append-only human decision; `pass` is rejected with `409 REVIEW_GATE_BLOCKED` when the technical verdict is `fail`. `GET .../review/bundle` returns a ZIP with the final MP4, SRT, contact sheet, review JSON, redacted receipts and project snapshot. Review receipts remove `task_id` and `input_digest`.
 
 P1.7b ran S2/S5/S3/S4 twice each with local Private Gate assets. S2 used approved product reference images and both runs returned `pass`; S5 used an approved product reference image and both runs returned `warn` only on `silence_ratio`; S3 used an internal revision-needed source video and both runs returned `warn` only on `silence_ratio`; S4 used internal revision-needed live footage and both runs returned `warn` only on `silence_ratio`. No run failed. S3/S4 sent three keyframes to `video_analysis`, produced 10.033-second 720×1280 h264+aac artifacts with `audio_truncated=false`. The eight bundles are under ignored `outputs/p1.7b/reviews/` with an index at `outputs/p1.7b/review-index.md`; their receipts contain no provider task ids. operator recorded a human `pass` for all eight runs on 2026-11-08; the technical warnings remain in the review facts. Technical review and human pass are not publication, rights or commercial approval.
+
+Paid-call guardrail gates:
+
+```bash
+rtk uv run --project apps/api python -m pytest apps/api/tests/unit/video/test_budget.py apps/api/tests/unit/video/test_video_project_executor.py -q
+rtk env TEST_DATABASE_URL=postgresql+asyncpg://reverse_engineer_mode:local-development-only@localhost:55432/rem_test uv run --project apps/api python -m pytest apps/api/tests/integration/api/test_video_projects.py -q
+rtk npm --prefix apps/web test -- --run src/routes/__tests__/video-project.test.tsx
+```
+
+`usage_from_events` sums `provider_completed` units and `*_submit_attempted` counts from PostgreSQL. Image, video and TTS steps call the budget guard after the unreconciled-attempt check and before recording a new paid submit. A cap hit raises `BUDGET_IMAGE_LIMIT`, `BUDGET_VIDEO_SECONDS_LIMIT`, `BUDGET_TTS_CHARACTERS_LIMIT` or `BUDGET_PAID_SUBMIT_LIMIT` without calling the provider. Resumed image/video tasks bypass the new-submit guard. `GET /api/v1/video-projects/{id}/budget` returns usage, limits, remaining and exhausted; the project page shows the four counters. A zero limit disables that cap. Costs remain unpriced; the guard limits usage units, not currency.

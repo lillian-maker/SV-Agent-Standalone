@@ -59,6 +59,7 @@ from app.domain.jobs.entities import TERMINAL_STATES, JobState, JobType
 from app.domain.products.entities import ProductFact, ProductSnapshot
 from app.domain.providers.credentials import ProviderKey
 from app.domain.providers.model_routes import model_route
+from app.domain.video.budget import BudgetLimits
 from app.domain.video.contracts import video_route
 from app.domain.video.generation import TERMINAL_STATUSES
 from app.ports.product_connector import ProductConnector
@@ -552,6 +553,12 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
                 assembler=FfmpegMediaAssembler(),
                 frame_extractor=FfmpegFrameExtractor(),
                 quality_probe=FfmpegQualityProbe(),
+                budget_limits=BudgetLimits(
+                    max_images=settings.video_project_budget_max_images,
+                    max_video_seconds=settings.video_project_budget_max_video_seconds,
+                    max_tts_characters=settings.video_project_budget_max_tts_characters,
+                    max_paid_submits=settings.video_project_budget_max_paid_submits,
+                ),
                 journal=DbVideoProjectStepJournal(factory),
                 output_root=Path(settings.video_project_output_dir).resolve(),
                 poll_interval_seconds=settings.video_poll_interval_seconds,

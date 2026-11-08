@@ -194,6 +194,91 @@ async def test_approving_outside_a_gate_conflicts(client: AsyncClient) -> None:
     assert response.json()["code"] == "INVALID_VIDEO_PROJECT_TRANSITION"
 
 
+async def test_project_budget_sums_provider_events(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        video_project_routes.settings,
+        "video_project_budget_max_images",
+        2,
+    )
+    monkeypatch.setattr(
+        video_project_routes.settings,
+        "video_project_budget_max_video_seconds",
+        10.0,
+    )
+    monkeypatch.setattr(
+        video_project_routes.settings,
+        "video_project_budget_max_tts_characters",
+        20,
+    )
+    monkeypatch.setattr(
+        video_project_routes.settings,
+        "video_project_budget_max_paid_submits",
+        3,
+    )
+    created = await _create_project(client)
+    project_id = UUID(str(created["id"]))
+    repository = VideoProjectRepository(db_session)
+    await repository.append_event(
+        project_id,
+        "video.project.image_submit_attempted",
+        {"step": "keyframe_images"},
+    )
+    await repository.append_event(
+        project_id,
+        "video.project.provider_completed",
+        {"operation": "image", "units": {"images": 1}},
+    )
+    await repository.append_event(
+        project_id,
+        "video.project.video_submit_attempted",
+        {"step": "seedance_clips"},
+    )
+    await repository.append_event(
+        project_id,
+        "video.project.provider_completed",
+        {"operation": "video", "units": {"seconds": 3}},
+    )
+    await repository.append_event(
+        project_id,
+        "video.project.tts_submit_attempted",
+        {"step": "tts_audio"},
+    )
+    await repository.append_event(
+        project_id,
+        "video.project.provider_completed",
+        {"operation": "tts", "units": {"characters": 10}},
+    )
+    await db_session.flush()
+
+    response = await client.get(f"/api/v1/video-projects/{project_id}/budget")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["usage"] == {
+        "images": 1,
+        "video_seconds": 3.0,
+        "tts_characters": 10,
+        "paid_submits": 3,
+    }
+    assert body["limits"] == {
+        "images": 2,
+        "video_seconds": 10.0,
+        "tts_characters": 20,
+        "paid_submits": 3,
+    }
+    assert body["remaining"] == {
+        "images": 1.0,
+        "video_seconds": 7.0,
+        "tts_characters": 10.0,
+        "paid_submits": 0.0,
+    }
+    assert body["exhausted"] is True
+
+
 async def test_receipts_redact_provider_task_ids(
     client: AsyncClient,
     db_session: AsyncSession,

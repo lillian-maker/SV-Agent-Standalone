@@ -51,6 +51,13 @@ class VideoProjectStepOutput(BaseModel):
     finished_at: datetime | None
 
 
+class VideoProjectBudgetOutput(BaseModel):
+    usage: dict[str, float]
+    limits: dict[str, float]
+    remaining: dict[str, float | None]
+    exhausted: bool
+
+
 class VideoProjectAssetOutput(BaseModel):
     id: UUID
     kind: str

@@ -162,6 +162,18 @@ P1.7 把技术质量事实和人工决策分开：
 
 详见 [quality-review-gate.md](quality-review-gate.md)。
 
+## 3.10 付费调用护栏
+
+P1.4 在真实 provider 调用前限制项目级用量：
+
+- 默认每项目 4 张图、30 秒视频、2000 TTS 字符、6 次付费提交；0 表示关闭该上限。
+- 用量从 append-only `video_project_events` 汇总，恢复执行不重复计数。
+- 图像、视频和 TTS 在记录新的 submit attempt 之前检查预算；命中返回 `BUDGET_*` 稳定错误码，不调用 provider。
+- `GET /api/v1/video-projects/{id}/budget` 返回 usage、limits、remaining 和 exhausted；项目页显示四项计数。
+- 只限制用量单位，不编造金额；费用仍以腾讯云月度账单为准。
+
+详见 [paid-call-guardrails.md](paid-call-guardrails.md)。
+
 ## 4. 端口与 provider 路由
 
 ```text

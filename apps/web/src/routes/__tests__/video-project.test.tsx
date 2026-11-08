@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import type { VideoProject, VideoProjectStep } from "../../api/client";
 import { TestApp } from "../../test/TestApp";
@@ -49,7 +49,52 @@ function project(overrides: Partial<VideoProject> = {}): VideoProject {
   };
 }
 
+beforeEach(() => {
+  server.use(
+    http.get("/api/v1/video-projects/project-1/budget", () =>
+      HttpResponse.json({
+        usage: {
+          images: 1,
+          video_seconds: 4,
+          tts_characters: 20,
+          paid_submits: 2,
+        },
+        limits: {
+          images: 4,
+          video_seconds: 30,
+          tts_characters: 2000,
+          paid_submits: 6,
+        },
+        remaining: {
+          images: 3,
+          video_seconds: 26,
+          tts_characters: 1980,
+          paid_submits: 4,
+        },
+        exhausted: false,
+      }),
+    ),
+  );
+});
+
 describe("video project workspace", () => {
+  it("shows project paid-call usage and limits", async () => {
+    server.use(
+      http.get("/api/v1/video-projects/project-1", () =>
+        HttpResponse.json(project()),
+      ),
+      http.get("/api/v1/video-projects/project-1/receipts", () =>
+        HttpResponse.json([]),
+      ),
+    );
+
+    render(<TestApp initialEntries={["/video-projects/project-1"]} />);
+
+    expect(await screen.findByText("付费提交")).toBeVisible();
+    expect(screen.getByText("2 / 6")).toBeVisible();
+    expect(screen.getByText("1 / 4")).toBeVisible();
+  });
+
   it("runs the next step and renders its output", async () => {
     let runCalls = 0;
     const afterRun = project({

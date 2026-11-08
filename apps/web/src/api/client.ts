@@ -894,6 +894,13 @@ export interface VideoProjectReceipt {
   created_at: string;
 }
 
+export interface VideoProjectBudget {
+  usage: Record<string, number>;
+  limits: Record<string, number>;
+  remaining: Record<string, number | null>;
+  exhausted: boolean;
+}
+
 export interface ReviewCheck {
   key: string;
   label: string;
@@ -1062,6 +1069,8 @@ export const api = {
     request<VideoProjectReceipt[]>(
       `/api/v1/video-projects/${id}/receipts`,
     ),
+  getVideoProjectBudget: (id: string) =>
+    request<VideoProjectBudget>(`/api/v1/video-projects/${id}/budget`),
   getVideoProjectReview: (id: string) =>
     request<VideoProjectReview>(`/api/v1/video-projects/${id}/review`),
   recordVideoProjectReview: (

@@ -6,8 +6,10 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.adapters.db.video_project_models import VideoProjectEventRecord
 from app.adapters.db.video_project_repository import VideoProjectRepository
+from app.domain.video.budget import ProjectUsage, usage_from_events
 from app.domain.video.contracts import VideoTaskState
 from app.ports.image_provider import ImageSubmission
+from app.ports.video_project_journal import PROVIDER_RECEIPT_EVENT_TYPES
 from app.ports.video_provider import VideoSubmission
 
 _ATTEMPTED = "video.project.video_submit_attempted"
@@ -22,6 +24,24 @@ _PROVIDER_COMPLETED = "video.project.provider_completed"
 class DbVideoProjectStepJournal:
     def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
         self._session_factory = session_factory
+
+    async def usage(self, project_id: UUID) -> ProjectUsage:
+        async with self._session_factory() as session:
+            rows = await session.execute(
+                select(
+                    VideoProjectEventRecord.event_type,
+                    VideoProjectEventRecord.payload,
+                ).where(
+                    VideoProjectEventRecord.project_id == project_id,
+                    VideoProjectEventRecord.event_type.in_(
+                        PROVIDER_RECEIPT_EVENT_TYPES
+                    ),
+                )
+            )
+        return usage_from_events(
+            (event_type, payload)
+            for event_type, payload in rows
+        )
 
     async def submit_attempted(self, project_id: UUID, step_key: str) -> bool:
         async with self._session_factory() as session:

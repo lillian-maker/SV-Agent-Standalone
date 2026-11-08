@@ -21,6 +21,7 @@ from app.api.schemas.video_project_reviews import (
 )
 from app.api.schemas.video_projects import (
     VideoProjectAssetOutput,
+    VideoProjectBudgetOutput,
     VideoProjectDecisionInput,
     VideoProjectInput,
     VideoProjectOutput,
@@ -51,6 +52,11 @@ from app.application.video_projects import (
     VideoProjectService,
 )
 from app.domain.video.assets import AssetKind
+from app.domain.video.budget import (
+    BudgetLimits,
+    budget_snapshot,
+    usage_from_events,
+)
 from app.domain.video.projects import (
     InvalidVideoProjectTransition,
     SceneBriefInvalid,
@@ -226,6 +232,46 @@ async def download_project_asset(
         path,
         media_type=asset.mime_type,
         filename=f"{asset.id}{path.suffix}",
+    )
+
+
+@router.get(
+    "/api/v1/video-projects/{project_id}/budget",
+    response_model=VideoProjectBudgetOutput,
+)
+async def get_project_budget(
+    project_id: UUID,
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> VideoProjectBudgetOutput:
+    try:
+        await VideoProjectService(session).get(project_id)
+    except VideoProjectNotFound as exc:
+        raise _not_found(exc) from exc
+    records = await VideoProjectRepository(session).list_provider_events(
+        project_id,
+        limit=1000,
+    )
+    usage = usage_from_events(
+        (record.event_type, record.payload) for record in records
+    )
+    snapshot = budget_snapshot(
+        BudgetLimits(
+            max_images=settings.video_project_budget_max_images,
+            max_video_seconds=settings.video_project_budget_max_video_seconds,
+            max_tts_characters=settings.video_project_budget_max_tts_characters,
+            max_paid_submits=settings.video_project_budget_max_paid_submits,
+        ),
+        usage,
+    )
+    remaining = snapshot["remaining"]
+    exhausted = any(
+        value is not None and value <= 0 for value in remaining.values()
+    )
+    return VideoProjectBudgetOutput(
+        usage=snapshot["usage"],
+        limits=snapshot["limits"],
+        remaining=remaining,
+        exhausted=exhausted,
     )
 
 
