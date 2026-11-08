@@ -734,3 +734,16 @@ rtk npm --prefix apps/web test -- --run src/routes/__tests__/video-project.test.
 ```
 
 `usage_from_events` sums `provider_completed` units and `*_submit_attempted` counts from PostgreSQL. Image, video and TTS steps call the budget guard after the unreconciled-attempt check and before recording a new paid submit. A cap hit raises `BUDGET_IMAGE_LIMIT`, `BUDGET_VIDEO_SECONDS_LIMIT`, `BUDGET_TTS_CHARACTERS_LIMIT` or `BUDGET_PAID_SUBMIT_LIMIT` without calling the provider. Resumed image/video tasks bypass the new-submit guard. `GET /api/v1/video-projects/{id}/budget` returns usage, limits, remaining and exhausted; the project page shows the four counters. A zero limit disables that cap. Costs remain unpriced; the guard limits usage units, not currency.
+
+Production deployment gates:
+
+```bash
+rtk env REM_POSTGRES_PASSWORD=test-only REM_CREDENTIAL_ENCRYPTION_KEY=test-only \
+  docker compose -p sv-agent-prod -f infra/docker-compose.prod.yml config
+rtk uv run --project apps/api python tools/production_smoke.py \
+  --base-url https://video.luteos.com
+```
+
+`docker-compose.prod.yml` keeps PostgreSQL, Redis and API off host ports and binds web only to `127.0.0.1:${REM_WEB_BIND_PORT:-8080}`. The host reverse proxy must terminate TLS and enforce VPN, IP allowlist or basic auth; the application has no login. `production_smoke.py` is read-only and checks health, the six scenes, masked provider keys, the billing gate and project-list reads. With `--project-id`, it also checks budget, review and receipt redaction.
+
+A local production-like stack was run under the separate Compose project `sv-agent-prod` and removed afterward. Six services were healthy, migrations reached `0019_video_project_assets`, web served the React shell on `127.0.0.1:8080`, API had no host port, the read-only smoke passed 5/5, and a file written to the outputs volume survived an API/worker restart. This proves the compose topology locally, not `video.luteos.com` deployment, DNS/TLS, the access boundary or a paid production run.

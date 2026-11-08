@@ -1,0 +1,170 @@
+x-api-environment: &api-environment
+  REM_DATABASE_URL: postgresql+asyncpg://reverse_engineer_mode:${REM_POSTGRES_PASSWORD:?set REM_POSTGRES_PASSWORD}@postgres:5432/reverse_engineer_mode
+  REM_REDIS_URL: redis://redis:6379/0
+  REM_CREDENTIAL_ENCRYPTION_KEY: ${REM_CREDENTIAL_ENCRYPTION_KEY:?set REM_CREDENTIAL_ENCRYPTION_KEY}
+  REM_SETTINGS_WRITE_TOKEN: ${REM_SETTINGS_WRITE_TOKEN:-}
+  REM_SCRIPT_PROVIDER: ${REM_SCRIPT_PROVIDER:-deterministic}
+  REM_PROVIDER_BASE_URL: ${REM_PROVIDER_BASE_URL:-https://api.openai.com/v1}
+  REM_PROVIDER_MODEL: ${REM_PROVIDER_MODEL:-gpt-5-mini}
+  REM_PROVIDER_API_KEY: ${REM_PROVIDER_API_KEY:-}
+  REM_SCRIPT_PROVIDER_KEY: ${REM_SCRIPT_PROVIDER_KEY:-openai}
+  REM_TOKENHUB_API_KEY: ${REM_TOKENHUB_API_KEY:-}
+  REM_VOD_API_KEY: ${REM_VOD_API_KEY:-}
+  REM_DEEPSEEK_API_KEY: ${REM_DEEPSEEK_API_KEY:-}
+  REM_ANTHROPIC_API_KEY: ${REM_ANTHROPIC_API_KEY:-}
+  REM_POYO_API_KEY: ${REM_POYO_API_KEY:-}
+  REM_SEEDANCE_API_KEY: ${REM_SEEDANCE_API_KEY:-}
+  REM_SILICONFLOW_API_KEY: ${REM_SILICONFLOW_API_KEY:-}
+  REM_ELEVENLABS_API_KEY: ${REM_ELEVENLABS_API_KEY:-}
+  REM_TENCENT_MPS_SECRET: ${REM_TENCENT_MPS_SECRET:-}
+  REM_TENCENT_MPS_VOICE_ID: ${REM_TENCENT_MPS_VOICE_ID:-5mZxJZhSmJTjL7GoYfYI}
+  REM_TENCENT_VOD_AIGC_SECRET: ${REM_TENCENT_VOD_AIGC_SECRET:-}
+  REM_VIDEO_OUTPUT_DIR: ${REM_VIDEO_OUTPUT_DIR:-outputs/video-generations}
+  REM_VIDEO_PROJECT_OUTPUT_DIR: ${REM_VIDEO_PROJECT_OUTPUT_DIR:-outputs/video-projects}
+  REM_VIDEO_POLL_INTERVAL_SECONDS: ${REM_VIDEO_POLL_INTERVAL_SECONDS:-10}
+  REM_VIDEO_MAX_POLLS: ${REM_VIDEO_MAX_POLLS:-60}
+  REM_VIDEO_PROJECT_BUDGET_MAX_IMAGES: ${REM_VIDEO_PROJECT_BUDGET_MAX_IMAGES:-4}
+  REM_VIDEO_PROJECT_BUDGET_MAX_VIDEO_SECONDS: ${REM_VIDEO_PROJECT_BUDGET_MAX_VIDEO_SECONDS:-30}
+  REM_VIDEO_PROJECT_BUDGET_MAX_TTS_CHARACTERS: ${REM_VIDEO_PROJECT_BUDGET_MAX_TTS_CHARACTERS:-2000}
+  REM_VIDEO_PROJECT_BUDGET_MAX_PAID_SUBMITS: ${REM_VIDEO_PROJECT_BUDGET_MAX_PAID_SUBMITS:-6}
+  REM_REVIEW_MAX_DURATION_DEVIATION_SECONDS: ${REM_REVIEW_MAX_DURATION_DEVIATION_SECONDS:-0.3}
+  REM_REVIEW_WARN_SILENCE_RATIO: ${REM_REVIEW_WARN_SILENCE_RATIO:-0.4}
+  REM_REVIEW_MAX_SILENCE_RATIO: ${REM_REVIEW_MAX_SILENCE_RATIO:-0.8}
+  REM_REVIEW_MAX_PEAK_DB: ${REM_REVIEW_MAX_PEAK_DB:-0.0}
+  REM_REVIEW_MAX_BLACK_SECONDS: ${REM_REVIEW_MAX_BLACK_SECONDS:-0.0}
+  REM_REVIEW_MIN_SUBTITLE_CUES: ${REM_REVIEW_MIN_SUBTITLE_CUES:-1}
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: reverse_engineer_mode
+      POSTGRES_USER: reverse_engineer_mode
+      POSTGRES_PASSWORD: ${REM_POSTGRES_PASSWORD:?set REM_POSTGRES_PASSWORD}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U reverse_engineer_mode -d reverse_engineer_mode"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    logging: *default-logging
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    logging: *default-logging
+
+  migrate:
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    image: sv-agent-api:prod
+    command: ["alembic", "-c", "apps/api/alembic.ini", "upgrade", "head"]
+    environment: *api-environment
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  api:
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    image: sv-agent-api:prod
+    restart: unless-stopped
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    environment: *api-environment
+    volumes:
+      - outputs-data:/workspace/outputs
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=2)"]
+      interval: 10s
+      timeout: 3s
+      retries: 20
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    logging: *default-logging
+
+  worker:
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    image: sv-agent-api:prod
+    restart: unless-stopped
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    command: ["celery", "-A", "app.worker.celery_app:celery_app", "worker", "--loglevel=INFO", "--concurrency=2"]
+    environment: *api-environment
+    volumes:
+      - outputs-data:/workspace/outputs
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A app.worker.celery_app:celery_app inspect ping --timeout 5 >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 8s
+      retries: 10
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    logging: *default-logging
+
+  reconciler:
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    image: sv-agent-api:prod
+    restart: unless-stopped
+    init: true
+    security_opt:
+      - no-new-privileges:true
+    command: ["python", "-m", "app.worker.reconciler"]
+    environment: *api-environment
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    logging: *default-logging
+
+  web:
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+    image: sv-agent-web:prod
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "127.0.0.1:${REM_WEB_BIND_PORT:-8080}:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1/ || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    depends_on:
+      api:
+        condition: service_healthy
+    logging: *default-logging
+
+volumes:
+  postgres-data:
+  outputs-data:
