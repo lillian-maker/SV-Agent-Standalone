@@ -1,7 +1,7 @@
 # 质量评审门
 
 > 更新日期：2026-11-08  
-> 状态：技术评审、评审包和人工结论记录已实现；8 次真实素材运行已完成，人工盲评仍待执行。
+> 状态：技术评审、评审包和人工结论记录已实现；8 次真实素材运行已完成，operator 已全部记录 pass。
 
 ## 1. 目标
 
@@ -100,12 +100,12 @@ P1.7b 使用本地 Private Gate 素材完成 8 次真实运行，S2/S5/S3/S4 各
 
 8 次运行都没有 fail，`audio_truncated=false`，字幕存在。S3/S4 的 `video_analysis` 各抽取 3 帧；最终成片 10.033 秒、720×1280 h264+aac。S2/S5 使用 approved 商品图作为 VOD AIGC 参考图。
 
-8 份评审包已生成到本地 ignored `outputs/p1.7b/reviews/`，评审索引为 `outputs/p1.7b/review-index.md`。ZIP 中 `receipts.json` 不含 provider task id。人工结论仍为 `pending`，没有代替真人签字。
+8 份评审包已生成到本地 ignored `outputs/p1.7b/reviews/`，评审索引为 `outputs/p1.7b/review-index.md`。ZIP 中 `receipts.json` 不含 provider task id。operator 已对 8 次运行全部记录人工 `pass`；技术 warn 仍保留在评审事实中，没有被人工结论覆盖。
 
 ## 6. 边界
 
 - 评审包是本机验收材料，不进入公开仓库或能力图谱。
 - 技术门通过不等于品牌、权利、商业、平台或发布批准。
 - S3/S4 使用的是 `revision-needed` 内部选片素材，不是发布许可；S2/S5 的参考图虽为 `approved`，仍保留人工评审。
-- 人工盲评仍是 P1.7 的剩余门，不能由技术 verdict 替代。
+- 人工结论由 operator 记录为 `pass`，技术 verdict 仍保留，不能由人工结论覆盖。
 - 评审结论 append-only 写入 `video_project_events`，不覆盖历史。
