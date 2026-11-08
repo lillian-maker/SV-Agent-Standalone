@@ -158,7 +158,7 @@ P1.7 把技术质量事实和人工决策分开：
 - `POST` 记录 append-only 人工结论 `pass`/`revise`/`reject`；技术 verdict 为 `fail` 时 `pass` 返回 `409 REVIEW_GATE_BLOCKED`。
 - `GET .../review/bundle` 返回 final.mp4、captions.srt、contact sheet、review.json、脱敏回执和项目快照。
 - 静音比例采用 0.4 warn、0.8 fail 两级，避免 4 秒短片的正常停顿被误判。
-- 真实 P1.6 项目的结果：S3 pass；S2/S5/S4 仅静音比例 warn，无 fail。人工盲评仍为 pending。
+- P1.7b 用本地 Private Gate 素材跑了 8 次：S2 两次 pass；S5/S3/S4 各两次仅静音比例 warn，无 fail。S3/S4 使用 revision-needed 内部选片视频，最终 10.033 秒、720×1280 h264+aac。人工盲评仍为 pending。
 
 详见 [quality-review-gate.md](quality-review-gate.md)。
 

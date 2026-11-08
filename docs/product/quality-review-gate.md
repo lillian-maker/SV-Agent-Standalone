@@ -1,7 +1,7 @@
 # 质量评审门
 
 > 更新日期：2026-11-08  
-> 状态：技术评审、评审包和人工结论记录已实现；真实品牌素材的人工盲评仍待执行。
+> 状态：技术评审、评审包和人工结论记录已实现；8 次真实素材运行已完成，人工盲评仍待执行。
 
 ## 1. 目标
 
@@ -89,22 +89,23 @@ project.json
 
 ## 5. 当前真实验证
 
-对 P1.6 的四个真实项目执行技术评审：
+P1.7b 使用本地 Private Gate 素材完成 8 次真实运行，S2/S5/S3/S4 各两次：
 
-| 场景 | 技术 verdict | 唯一 warning |
-| --- | --- | --- |
-| S2 | warn | `silence_ratio` |
-| S5 | warn | `silence_ratio` |
-| S3 | pass | 无 |
-| S4 | warn | `silence_ratio` |
+| 场景 | 素材 | 两次技术 verdict | 唯一 warning |
+| --- | --- | --- | --- |
+| S2 | approved 商品参考图 | pass / pass | 无 |
+| S5 | approved 商品参考图 | warn / warn | `silence_ratio` |
+| S3 | revision-needed 源视频，内部选片 | warn / warn | `silence_ratio` |
+| S4 | revision-needed 实拍素材，内部选片 | warn / warn | `silence_ratio` |
 
-四个项目都没有 fail。S3 的静音比例最低；S4 的 4 秒实拍底片配 1.4 秒旁白，静音比例约 0.69，仍低于 0.8 fail 上限。
+8 次运行都没有 fail，`audio_truncated=false`，字幕存在。S3/S4 的 `video_analysis` 各抽取 3 帧；最终成片 10.033 秒、720×1280 h264+aac。S2/S5 使用 approved 商品图作为 VOD AIGC 参考图。
 
-四份评审包已生成到本地 ignored `outputs/p1.7/reviews/`。ZIP 中 `receipts.json` 不含 provider task id。人工结论仍为 `pending`，没有代替真人签字。
+8 份评审包已生成到本地 ignored `outputs/p1.7b/reviews/`，评审索引为 `outputs/p1.7b/review-index.md`。ZIP 中 `receipts.json` 不含 provider task id。人工结论仍为 `pending`，没有代替真人签字。
 
 ## 6. 边界
 
 - 评审包是本机验收材料，不进入公开仓库或能力图谱。
 - 技术门通过不等于品牌、权利、商业、平台或发布批准。
-- 当前四个场景使用合成测试素材；真实品牌素材的人工盲评仍是 P1.7 的剩余门。
+- S3/S4 使用的是 `revision-needed` 内部选片素材，不是发布许可；S2/S5 的参考图虽为 `approved`，仍保留人工评审。
+- 人工盲评仍是 P1.7 的剩余门，不能由技术 verdict 替代。
 - 评审结论 append-only 写入 `video_project_events`，不覆盖历史。

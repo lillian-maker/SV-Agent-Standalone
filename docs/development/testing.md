@@ -537,7 +537,13 @@ Image and TTS adapter gates:
 rtk uv run --project apps/api python -m pytest apps/api/tests/unit/providers/test_tencent_vod_aigc_image.py apps/api/tests/unit/providers/test_tokenhub_image.py apps/api/tests/unit/providers/test_tencent_mps_tts.py -q
 ```
 
-These are mock-transport tests. VOD AIGC uses `CreateAigcImageTask` + `DescribeTaskDetail` at `vod.tencentcloudapi.com`; its `OG:image2_high` 1024×1024 and 1440×2560 real smokes have passed, and the generated image has driven a real PixVerse first-frame clip. The old TokenHub image route still returns `400 service ID does not exist` for `hy-image-v3.5-preview`, `seedream-image-v5.0-pro` and `hy-image-v3`; `vidu-image-q2` returns `402` until postpaid billing is enabled. TTS targets Tencent Cloud MPS `TextToSpeech` with TTS-L1 and TC3-HMAC-SHA256. The real smoke has passed with `tts-l1-v3` and `5mZxJZhSmJTjL7GoYfYI`, producing a 2.688-second MP3. `tts-l1-multilingual_v2` is rejected by the underlying `t2a-v2`, and `DescribeVoices` `s1_` system voices may belong to other engines; use a compatible voice ID and verify RPM/quota per account.
+These are mock-transport tests. VOD AIGC uses `CreateAigcImageTask` + `DescribeTaskDetail` at `vod.tencentcloudapi.com`; its `OG:image2_high` 1024×1024 and 1440×2560 real smokes have passed, and the generated image has driven a real PixVerse first-frame clip. As of 2026-11-08 the TokenHub image route still returned `400 service ID does not exist` for `hy-image-v3.5-preview`, `seedream-image-v5.0-pro` and `hy-image-v3`; `vidu-image-q2` returned `402` until postpaid billing is enabled. The smoke entries for both TokenHub routes exist, but neither has passed a real call. TTS targets Tencent Cloud MPS `TextToSpeech` with TTS-L1 and TC3-HMAC-SHA256. The real smoke has passed with `tts-l1-v3` and `5mZxJZhSmJTjL7GoYfYI`, producing a 2.688-second MP3. `tts-l1-multilingual_v2` is rejected by the underlying `t2a-v2`, and `DescribeVoices` `s1_` system voices may belong to other engines; use a compatible voice ID and verify RPM/quota per account.
+
+Smoke argument resolution is covered without a provider call:
+
+```bash
+rtk uv run --project apps/api python -m pytest apps/api/tests/unit/tools/test_video_smoke_config.py -q
+```
 
 One controlled paid VOD AIGC image smoke:
 
@@ -545,6 +551,17 @@ One controlled paid VOD AIGC image smoke:
 export REM_TENCENT_VOD_AIGC_SECRET='SubAppId:SecretId:SecretKey'
 rtk uv run --project apps/api python tools/video_smoke/image.py \
   --model OG:image2_high \
+  --prompt "A white baby bottle on a clean kitchen counter" \
+  --size 1024x1792 --confirm-paid
+```
+
+One controlled paid TokenHub image smoke:
+
+```bash
+export TOKENHUB_API_KEY=...
+rtk uv run --project apps/api python tools/video_smoke/image.py \
+  --provider tokenhub \
+  --model hy-image-v3.5-preview \
   --prompt "A white baby bottle on a clean kitchen counter" \
   --size 1024x1792 --confirm-paid
 ```
@@ -557,6 +574,17 @@ rtk uv run --project apps/api python tools/video_smoke/tts.py --list-voices
 export REM_TENCENT_MPS_VOICE_ID='5mZxJZhSmJTjL7GoYfYI'
 rtk uv run --project apps/api python tools/video_smoke/tts.py \
   --model tts-l1-v3 \
+  --text "A practical pouch for busy mornings." --confirm-paid
+```
+
+One controlled paid TokenHub TTS smoke. Pass the exact model and voice granted in the TokenHub console; the domestic endpoint may be unavailable, in which case use an international-site key:
+
+```bash
+export TOKENHUB_API_KEY=...
+export TOKENHUB_TTS_VOICE_ID=...
+rtk uv run --project apps/api python tools/video_smoke/tts.py \
+  --provider tokenhub \
+  --model <tokenhub-tts-model> \
   --text "A practical pouch for busy mornings." --confirm-paid
 ```
 
@@ -695,4 +723,4 @@ rtk npm --prefix apps/web test -- --run src/routes/__tests__/video-project.test.
 
 `GET /api/v1/video-projects/{id}/review` evaluates 13 technical checks from recorded assembly facts, artifact hash, failed steps and receipts. `POST` records an append-only human decision; `pass` is rejected with `409 REVIEW_GATE_BLOCKED` when the technical verdict is `fail`. `GET .../review/bundle` returns a ZIP with the final MP4, SRT, contact sheet, review JSON, redacted receipts and project snapshot. Review receipts remove `task_id` and `input_digest`.
 
-Real P1.6 projects were reviewed with the gate: S3 `pass`; S2/S5/S4 `warn` only on `silence_ratio`; no project had a fail. The four bundles were generated locally under ignored `outputs/p1.7/reviews/`, and their receipts contain no provider task ids. Human review remains pending; technical review is not publication, rights or commercial approval.
+P1.7b ran S2/S5/S3/S4 twice each with local Private Gate assets. S2 used approved product reference images and both runs returned `pass`; S5 used an approved product reference image and both runs returned `warn` only on `silence_ratio`; S3 used an internal revision-needed source video and both runs returned `warn` only on `silence_ratio`; S4 used internal revision-needed live footage and both runs returned `warn` only on `silence_ratio`. No run failed. S3/S4 sent three keyframes to `video_analysis`, produced 10.033-second 720×1280 h264+aac artifacts with `audio_truncated=false`. The eight bundles are under ignored `outputs/p1.7b/reviews/` with an index at `outputs/p1.7b/review-index.md`; their receipts contain no provider task ids. Human review remains pending; technical review is not publication, rights or commercial approval.
