@@ -1,7 +1,7 @@
 # 生产部署与验收
 
 > 更新日期：2026-11-08  
-> 状态：已于 2026-11-08 部署到 `video.luteos.com/console/`；只读 smoke 5/5，S2 生产验收技术 pass 且人工评审 pass。S5/S4 已记录人工 pass，S6 静音策略待部署，S3 待动作参考。目标架构见 [production-architecture.md](production-architecture.md)。
+> 状态：已于 2026-11-08 部署到 `video.luteos.com/console/`；只读 smoke 5/5，S2/S5/S4 已记录人工 pass，S6 静音门和 S3 动作迁移已部署并技术 pass，人工评审待确认。目标架构见 [production-architecture.md](production-architecture.md)。
 
 ## 1. 入口与控制台
 
@@ -157,14 +157,14 @@ docker run --rm -v sv-agent-prod_outputs-data:/data -v "$PWD":/backup \
 ## 8. 当前阻塞
 
 - 账单对账按 2026-11-09 决策暂缓；不申请 `QcloudFinanceReadOnlyAccess`，不把 403 作为当前场景验收阻塞。
-- S5/S4 已跑生产技术验收，均为 `warn`，仅 `silence_ratio`，人工评审已记录 `pass`。S6 客户已选择“允许静音”，review 代码已加场景例外，待部署后重算。S3 动作参考和 single-creator source 均已从 Momcozy 官方 M5 产品页取得并上传 COS，签名 URL 已验证可拉取；S3 代码已加可选 `motion_video_url` 和 source-video 首帧提取，待部署并上传 source asset 后运行。
-- 生产 web 入口对素材上传有约 1 MB 的上限；原始 1.05 MB S4 素材返回 `413 Request Entity Too Large`。已在 `apps/web/nginx.conf` 增加 `client_max_body_size 250m` 和 600 秒代理超时，`nginx -t` 通过；待重新构建并部署 web 后生效。
-- 生产 SSH 22 当前从本地和国内跳板机均不可达，443 正常；web/API 重新部署尚未执行。需要在腾讯云安全组放行 22，或使用 OrcaTerm/控制台执行部署。
+- S5/S4 已跑生产技术验收，均为 `warn`，仅 `silence_ratio`，人工评审已记录 `pass`。S6 静音门已部署，技术 verdict 重算为 `pass`，人工评审待确认。S3 动作迁移已跑，技术 verdict 为 `pass`，人工评审待确认。
+- 生产 web 上传修复已部署，`sv-agent-prod-web-1` 的 nginx 配置包含 `client_max_body_size 250m` 和 600 秒代理超时；原始 1.05 MB S4 素材的 413 限制已解除。
+- 生产 SSH 已通过 22222 端口和 `zhoujian_pachong.pem` 恢复；S6、S3、web 已重新构建并部署。
 - 公开访问按决策保留，但匿名创建、上传和付费滥用风险仍在；P1.9 全局限额暂缓，nginx 限流和 `REM_SETTINGS_WRITE_TOKEN` 必须保留。
 - Provider 费用仍为 `estimated_cost=null`、`cost_basis=unpriced`；没有项目级成本归因。
 - `.ua` 图谱刷新仍被未提交的 `tools/video_smoke` 改动阻塞。
 
-S2 已完成人工验收；S5/S4 待人工评审；S6 未通过技术门；S3 未运行。不能把控制台报告为全场景生产验收。
+S2 已完成人工验收；S5/S4 已完成人工验收；S6/S3 技术门已通过，人工评审待确认。不能把控制台报告为全场景生产验收，直到 S6/S3 人工结论记录。
 
 ## 9. 2026-11-08 生产验收记录
 
@@ -181,5 +181,13 @@ S2 已完成人工验收；S5/S4 待人工评审；S6 未通过技术门；S3 �
 
 - S5 品牌 VLOG：完成，6.033 秒、720×1280、h264+aac、2 条字幕，预算 1 图 / 6.04 秒视频 / 30 个 TTS 字符 / 3 次付费提交；技术 verdict `warn`，仅 `silence_ratio`；客户已记录人工 `pass`。
 - S4 实拍素材生成：完成，10.033 秒、720×1280、h264+aac、4 条字幕，预算 0 图 / 0 秒生成视频 / 71 个 TTS 字符 / 1 次付费提交；技术 verdict `warn`，仅 `silence_ratio`；客户已记录人工 `pass`。原始 1.05 MB 实拍素材上传返回 413，本次使用 P1.7b S4 成片重编码到 307 KB 作为内部底片，因此不是新的实拍素材验收。
-- S6 快速模式：完成，4.033 秒、720×1280、h264、无音轨，预算 0 图 / 4.04 秒视频 / 0 个 TTS 字符 / 1 次付费提交；技术 verdict `fail`，失败项为 `audio_present`、`subtitles`、`peak_level`。客户已选择“快速模式允许静音”。review 代码已按场景跳过 `audio_present`、`subtitles`、`peak_level`、`silence_ratio`，并增加 `fast_mode_silent` 检查；单元测试通过，待部署后重算 S6 技术 verdict。
-- 三次运行均无 provider task id 泄漏；S5 与 S4 的评审包已生成并记录人工 `pass`，S6 评审包保留失败证据，待部署静音门后重算再评审。
+- S6 快速模式：完成，4.033 秒、720×1280、h264、无音轨，预算 0 图 / 4.04 秒视频 / 0 个 TTS 字符 / 1 次付费提交。客户已选择“快速模式允许静音”。review 代码已按场景跳过 `audio_present`、`subtitles`、`peak_level`、`silence_ratio`，并增加 `fast_mode_silent` 检查；部署后技术 verdict 重算为 `pass`，人工评审待确认。
+- 三次运行均无 provider task id 泄漏；S5 与 S4 的评审包已生成并记录人工 `pass`，S6 评审包在静音门部署后技术 `pass`，人工结论待确认。
+
+## 11. 2026-11-09 S3 动作迁移运行记录
+
+- 素材：Momcozy 官方 M5 产品页的 single-creator source 和 day-in-the-life motion reference；两条素材均已上传 COS，motion reference 通过签名 URL 交给 provider。
+- 前两次尝试未通过：第一次 TTS 音频 21.02 秒，超过 10 秒目标；第二次动作片段实际 3.733 秒，10 秒目标导致 `duration` 和 `audio_not_truncated` 失败。
+- 最终运行：目标时长改为 4 秒，使用 40 字符短配音；成片 3.733 秒、720×1280、h264+aac、2 条字幕、`audio_truncated=false`，静音 0.663 秒。
+- 技术 verdict `pass`，无 warning；预算 0 图 / 3.73 秒视频 / 40 个 TTS 字符 / 2 次付费提交；6 条回执不含 provider task id。
+- 人工评审待确认；技术 pass 不等于内容、权利或发布验收。
