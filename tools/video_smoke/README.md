@@ -39,6 +39,27 @@ rtk uv run --project apps/api python tools/video_smoke/image.py \
 The tool creates one paid async image task, polls it, downloads the temporary output and prints a
 local artifact receipt. It never prints the provider output URL or the secret.
 
+## TokenHub image
+
+The TokenHub route calls the OpenAI-compatible `/images/generations` endpoint. Set
+`TOKENHUB_API_KEY` and pass `--provider tokenhub` with an explicit model id:
+
+```bash
+export TOKENHUB_API_KEY=...
+rtk uv run --project apps/api python tools/video_smoke/image.py \
+  --provider tokenhub \
+  --model hy-image-v3.5-preview \
+  --prompt "A white baby bottle on a clean kitchen counter" \
+  --size 1024x1792 \
+  --confirm-paid
+```
+
+`TOKENHUB_BASE_URL` or `--base-url` overrides the default
+`https://tokenhub.tencentmaas.com/v1`. As of 2026-11-08 the route still returned
+`400 service ID does not exist` for `hy-image-v3.5-preview`, `seedream-image-v5.0-pro` and
+`hy-image-v3`. Run this smoke after the online inference service is enabled; a mock-passing adapter
+is not provider acceptance.
+
 ## Tencent Cloud MPS TTS
 
 The TTS tool uses the Tencent Cloud MPS `TextToSpeech` API, not the OpenAI-compatible
@@ -64,3 +85,22 @@ rtk uv run --project apps/api python tools/video_smoke/tts.py \
 
 Synthesis spends money and refuses to run without `--confirm-paid`. The receipt contains only the
 local artifact path, SHA-256, size, MIME type and duration.
+
+## TokenHub TTS
+
+The TokenHub route calls the OpenAI-compatible `/audio/speech` endpoint. Pass the exact model and
+voice granted in the TokenHub console. `--voice-id` falls back to `TOKENHUB_TTS_VOICE_ID`:
+
+```bash
+export TOKENHUB_API_KEY=...
+export TOKENHUB_TTS_VOICE_ID=...
+rtk uv run --project apps/api python tools/video_smoke/tts.py \
+  --provider tokenhub \
+  --model <tokenhub-tts-model> \
+  --text "A practical pouch for busy mornings." \
+  --confirm-paid
+```
+
+This route is not verified. If the domestic `/v1/audio/speech` endpoint is unavailable, use an
+international-site key or stay on the verified Tencent Cloud MPS route. `--list-voices` is
+Tencent MPS only.
