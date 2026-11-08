@@ -163,3 +163,14 @@ docker run --rm -v sv-agent-prod_outputs-data:/data -v "$PWD":/backup \
 - 公开访问已获接受，但匿名创建、上传和付费滥用风险持续存在；nginx 限流和监控必须保留。
 
 在这些条件满足前，本地 Docker 和生产形态验证不能报告为 `video.luteos.com/console` 生产验收。
+
+## 9. 2026-11-08 生产验收记录
+
+- `https://video.luteos.com/` 旧站返回 200，`/console/` 返回 200，旧站未被替换。
+- `sv-agent-prod` 的 API、worker、reconciler、Redis、web 五个服务运行；数据库使用腾讯云 PG 的独立 `sv_agent` 库，迁移到 `0019_video_project_assets`。
+- 4 个 provider 凭据从本地加密库复制，沿用同一加密密钥，接口只返回掩码。
+- 只读 production smoke 5/5：健康、六个场景、provider 脱敏、账单 403 CAM 指引、项目列表。
+- 真实 S2 付费验收一次：6.033 秒、720×1280、h264+aac、3 条字幕、`audio_truncated=false`、质量事实可用；9 条回执不含 provider task id。
+- 预算读数：1 张图、6.04 秒视频、65 个 TTS 字符、3 次付费提交，未耗尽。
+- 人工评审仍为 `pending`，技术 pass 不等于人工验收。
+- 公开访问按决策执行；`/console/api/` 限流和 `REM_SETTINGS_WRITE_TOKEN` 已保留。匿名创建、上传和付费滥用风险仍存在。

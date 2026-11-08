@@ -58,7 +58,11 @@ def run(
         plaintext = any("api_key" in provider for provider in providers)
         masked_ok = all(
             provider.get("masked_key") is None
-            or len(str(provider.get("masked_key"))) <= 4
+            or (
+                isinstance(provider.get("masked_key"), str)
+                and provider["masked_key"].startswith("****")
+                and len(provider["masked_key"]) <= 8
+            )
             for provider in providers
         )
         results.append(
