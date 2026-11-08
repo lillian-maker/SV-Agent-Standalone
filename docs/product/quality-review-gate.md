@@ -1,7 +1,7 @@
 # 质量评审门
 
 > 更新日期：2026-11-08  
-> 状态：技术评审、评审包和人工结论记录已实现；8 次真实素材运行已完成，operator 已全部记录 pass。
+> 状态：技术评审、评审包和人工结论记录已实现；8 次真实素材运行已完成，operator 已全部记录 pass。2026-11-09 增加快速模式静音例外：无音轨的 S6 不再被音轨、字幕和峰值检查误判。
 
 ## 1. 目标
 
@@ -20,7 +20,8 @@
 | `artifact_sha256` | 文件 SHA-256 与 `assemble_final` 记录一致 |
 | `failed_steps` | 没有 failed 步骤 |
 | `duration` | 与目标时长偏差不超过 0.3 秒 |
-| `audio_present` | 有音轨 |
+| `audio_present` | 有音轨；快速模式无音轨时由 `fast_mode_silent` 替代 |
+| `fast_mode_silent` | 快速模式且无音轨；允许静音，替代音轨、字幕、峰值和静音比例检查 |
 | `audio_not_truncated` | `audio_truncated=false` |
 | `subtitles` | 至少 1 条字幕 cue |
 | `quality_available` | 响度/静音/黑帧测量可用 |
@@ -29,6 +30,8 @@
 | `black_frames` | 黑帧不超过 0 秒 |
 | `receipts_present` | 至少 1 条 provider 回执，缺失为 warn |
 | `receipts_redacted` | 回执不含 provider task id 或 input digest |
+
+快速模式没有 TTS 和字幕步骤，因此始终不要求字幕。无音轨时，`audio_present`、`peak_level` 和 `silence_ratio` 也不适用，检查列表改为 `fast_mode_silent`；有音轨时仍检查音轨和峰值。普通场景仍是 13 个检查，静音快速模式是 10 个。
 
 阈值可通过 `REM_REVIEW_*` 配置：
 
@@ -51,7 +54,7 @@ POST /api/v1/video-projects/{id}/review
 GET  /api/v1/video-projects/{id}/review/bundle
 ```
 
-`GET review` 返回 `verdict`、13 个 `checks`、`facts`、`human_review`。`human_review` 为空表示待评审。
+`GET review` 返回 `verdict`、`checks`、`facts`、`human_review`。普通场景 13 个检查，静音快速模式 10 个检查。`human_review` 为空表示待评审。
 
 `POST review` 请求：
 
@@ -101,6 +104,8 @@ P1.7b 使用本地 Private Gate 素材完成 8 次真实运行，S2/S5/S3/S4 各
 8 次运行都没有 fail，`audio_truncated=false`，字幕存在。S3/S4 的 `video_analysis` 各抽取 3 帧；最终成片 10.033 秒、720×1280 h264+aac。S2/S5 使用 approved 商品图作为 VOD AIGC 参考图。
 
 8 份评审包已生成到本地 ignored `outputs/p1.7b/reviews/`，评审索引为 `outputs/p1.7b/review-index.md`。ZIP 中 `receipts.json` 不含 provider task id。operator 已对 8 次运行全部记录人工 `pass`；技术 warn 仍保留在评审事实中，没有被人工结论覆盖。
+
+2026-11-08/09 生产运行：S5 和 S4 技术 verdict 均为 `warn`，仅 `silence_ratio`，客户已记录人工 `pass`；S6 无音轨，技术 verdict 原为 `fail`，客户选择“允许静音”，review 代码已按场景跳过音轨、字幕、峰值和静音比例检查，待部署后重算。
 
 ## 6. 边界
 

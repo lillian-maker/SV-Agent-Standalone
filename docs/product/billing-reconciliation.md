@@ -1,7 +1,8 @@
 # 腾讯云账单对账
 
-> 更新日期：2026-11-08  
-> 状态：账单 API adapter、查询接口和前端页面已实现；当前 key 缺少财务只读权限，真实查询返回 403。
+> 更新日期：2026-11-09
+>
+> 状态：账单 API adapter、查询接口和前端页面已实现；费用对账按 2026-11-09 决策暂缓，当前不申请 CAM 财务权限，不阻塞场景验收。
 
 ## 1. 目标
 
@@ -107,6 +108,6 @@ GET /api/v1/billing/summary?month=YYYY-MM
 
 - 已完成：adapter、API、路由集成测试、前端页面、mock 测试。
 - 真实调用：`billing.tencentcloudapi.com` 返回 403，因为 key 没有 `finance:DescribeBillSummaryByProduct`。
-- 待开通：给 `tencent_vod_aigc` 使用的子账号授予 `QcloudFinanceReadOnlyAccess` 或自定义策略。
+- 2026-11-09 决策：费用对账暂缓；不申请 `QcloudFinanceReadOnlyAccess`，不把 403 作为当前场景验收的阻塞。
 - 费用估算：`provider_completed` 仍为 `estimated_cost=null`、`cost_basis=unpriced`。没有官方费率表前不编造金额。
 - 项目级归因：后续需要给 VOD/MPS/TokenHub 资源打标签，或引入经过批准的成本分摊规则。

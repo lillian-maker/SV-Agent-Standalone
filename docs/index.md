@@ -28,6 +28,7 @@
 - [Roadmap](product/roadmap.md)：已实现能力、当前 gap、批准门和推荐顺序。
 - [Development and testing](development/testing.md)：本地、CI、证据链和图谱验证方式。
 - [Production deployment](operations/production-deployment.md)：生产 compose、访问边界、只读 smoke、付费验收和回滚 runbook。
+- [Production architecture](operations/production-architecture.md)：服务器、PostgreSQL、COS、发布、备份与分阶段迁移的目标架构。
 - Scoped Agent guides：进入高风险目录前读取 [SV-Agent domain](../apps/api/app/domain/sv_agent/AGENTS.md)、[migrations](../migrations/AGENTS.md)、[Momcozy asset tools](../tools/momcozy_assets/AGENTS.md) 或 [SV-Agent Web feature](../apps/web/src/features/sv-agent/AGENTS.md)；它们只增加局部规则，根 `AGENTS.md` 仍是全局 authority。
 
 ## Domain language and decisions
