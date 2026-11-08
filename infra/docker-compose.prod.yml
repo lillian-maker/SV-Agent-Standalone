@@ -1,5 +1,5 @@
 x-api-environment: &api-environment
-  REM_DATABASE_URL: postgresql+asyncpg://reverse_engineer_mode:${REM_POSTGRES_PASSWORD:?set REM_POSTGRES_PASSWORD}@postgres:5432/reverse_engineer_mode
+  REM_DATABASE_URL: ${REM_DATABASE_URL:-postgresql+asyncpg://reverse_engineer_mode:${REM_POSTGRES_PASSWORD:-local-development-only}@postgres:5432/reverse_engineer_mode}
   REM_REDIS_URL: redis://redis:6379/0
   REM_CREDENTIAL_ENCRYPTION_KEY: ${REM_CREDENTIAL_ENCRYPTION_KEY:?set REM_CREDENTIAL_ENCRYPTION_KEY}
   REM_SETTINGS_WRITE_TOKEN: ${REM_SETTINGS_WRITE_TOKEN:-}
@@ -43,11 +43,12 @@ x-logging: &default-logging
 services:
   postgres:
     image: postgres:17-alpine
+    profiles: ["local-db"]
     restart: unless-stopped
     environment:
       POSTGRES_DB: reverse_engineer_mode
       POSTGRES_USER: reverse_engineer_mode
-      POSTGRES_PASSWORD: ${REM_POSTGRES_PASSWORD:?set REM_POSTGRES_PASSWORD}
+      POSTGRES_PASSWORD: ${REM_POSTGRES_PASSWORD:-local-development-only}
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U reverse_engineer_mode -d reverse_engineer_mode"]
       interval: 5s
@@ -77,6 +78,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+        required: false
 
   api:
     build:
@@ -149,6 +151,9 @@ services:
     build:
       context: ..
       dockerfile: apps/web/Dockerfile
+      args:
+        VITE_BASE_PATH: ${VITE_BASE_PATH:-/}
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
     image: sv-agent-web:prod
     restart: unless-stopped
     security_opt:

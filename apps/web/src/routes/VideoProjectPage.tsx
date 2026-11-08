@@ -5,6 +5,7 @@ import { Link, useParams } from "react-router-dom";
 import {
   ApiProblem,
   api,
+  apiUrl,
   type VideoProject,
   type VideoProjectReceipt,
 } from "../api/client";
@@ -284,7 +285,7 @@ export function VideoProjectPage() {
           </div>
           <video
             controls
-            src={`/api/v1/video-projects/${data.id}/artifact`}
+            src={apiUrl(`/api/v1/video-projects/${data.id}/artifact`)}
           />
         </div>
       )}
@@ -395,7 +396,7 @@ export function VideoProjectPage() {
           </p>
           <a
             className="button button-secondary"
-            href={`/api/v1/video-projects/${data.id}/review/bundle`}
+            href={apiUrl(`/api/v1/video-projects/${data.id}/review/bundle`)}
           >
             下载评审包
           </a>
@@ -519,7 +520,7 @@ export function VideoProjectPage() {
                       {(asset.size_bytes / 1024 / 1024).toFixed(1)}MB
                     </span>
                     <a
-                      href={`/api/v1/video-projects/${data.id}/assets/${asset.id}/file`}
+                      href={apiUrl(`/api/v1/video-projects/${data.id}/assets/${asset.id}/file`)}
                       target="_blank"
                       rel="noreferrer"
                     >

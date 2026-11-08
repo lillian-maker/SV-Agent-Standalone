@@ -757,6 +757,10 @@ export interface CreativeComparisonProjection {
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
 
+export function apiUrl(path: string): string {
+  return `${API_BASE}${path}`;
+}
+
 export function safeJobPathFromLocation(location: string | null): string | null {
   if (!location) return null;
   try {

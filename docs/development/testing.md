@@ -744,6 +744,21 @@ rtk uv run --project apps/api python tools/production_smoke.py \
   --base-url https://video.luteos.com
 ```
 
-`docker-compose.prod.yml` keeps PostgreSQL, Redis and API off host ports and binds web only to `127.0.0.1:${REM_WEB_BIND_PORT:-8080}`. The host reverse proxy must terminate TLS and enforce VPN, IP allowlist or basic auth; the application has no login. `production_smoke.py` is read-only and checks health, the six scenes, masked provider keys, the billing gate and project-list reads. With `--project-id`, it also checks budget, review and receipt redaction.
+Console base path gate:
+
+```bash
+rtk env VITE_BASE_PATH=/console/ VITE_API_BASE_URL=/console/api \
+  npm --prefix apps/web run build
+rtk grep -o '/console/assets/[^" ]*' apps/web/dist/index.html
+rtk env REM_DATABASE_URL=postgresql+asyncpg://user:pass@host:5432/sv_agent \
+  REM_CREDENTIAL_ENCRYPTION_KEY=test-only VITE_BASE_PATH=/console/ \
+  VITE_API_BASE_URL=/console/api \
+  docker compose -p sv-agent-prod -f infra/docker-compose.prod.yml \
+  -f infra/docker-compose.prod.edge.yml config
+```
+
+The build must reference `/console/assets/`, and the compose config must attach web to `lighthouse_ai_video_net` via `infra/docker-compose.prod.edge.yml`. The app is served at `https://video.luteos.com/console/`, while the old Short Video Factory remains at `/`.
+
+`docker-compose.prod.yml` keeps PostgreSQL, Redis and API off host ports and binds web only to `127.0.0.1:${REM_WEB_BIND_PORT:-8080}`. The local Postgres service is behind the `local-db` profile; production uses `REM_DATABASE_URL` for the managed `sv_agent` database. The host reverse proxy must terminate TLS and enforce the chosen access boundary; the current decision is public access with nginx rate limiting and `REM_SETTINGS_WRITE_TOKEN`. `production_smoke.py` is read-only and checks health, the six scenes, masked provider keys, the billing gate and project-list reads. With `--project-id`, it also checks budget, review and receipt redaction.
 
 A local production-like stack was run under the separate Compose project `sv-agent-prod` and removed afterward. Six services were healthy, migrations reached `0019_video_project_assets`, web served the React shell on `127.0.0.1:8080`, API had no host port, the read-only smoke passed 5/5, and a file written to the outputs volume survived an API/worker restart. This proves the compose topology locally, not `video.luteos.com` deployment, DNS/TLS, the access boundary or a paid production run.

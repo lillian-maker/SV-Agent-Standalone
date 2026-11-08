@@ -2,7 +2,7 @@ import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
-import { ApiProblem, api } from "../api/client";
+import { ApiProblem, api, apiUrl } from "../api/client";
 import {
   factRebindOperation,
   latestFactRebindOperation,
@@ -78,7 +78,7 @@ export function ScriptPage() {
   if (script.isPending) return <section className="page"><div className="state-card">正在读取脚本版本…</div></section>;
   if (script.isError || !version) return <section className="page"><div className="state-card state-error">脚本尚无可查看版本。</div></section>;
 
-  const exportBase = `/api/v1/scripts/${id}/versions/${version.id}/export`;
+  const exportBase = apiUrl(`/api/v1/scripts/${id}/versions/${version.id}/export`);
   const deriveError = derive.error as ApiProblem | Error | null;
   const factsReady = readyFacts.length === selectedFacts.length;
   return (
