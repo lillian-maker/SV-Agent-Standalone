@@ -2,7 +2,7 @@
 
 > 更新日期：2026-11-08
 >
-> 状态：**Phase 1 后端已实施**。P1.3 已加入场景输入目录、S2/S5 专属提示与 S5 专属 schema；P1.5 已加入 `video_project_assets`、受控上传/ffprobe、视觉抽帧分析和 S3/S4 素材驱动链路；P1.6 已加入 S4 字幕/品牌包装、S3 商品链接 CTA、S5 六视图契约和媒体质量事实。TokenHub 文生视频、首帧/首尾帧、参考图/参考视频、Kling 动作控制请求映射、异步任务轮询、PostgreSQL head + append-only 事件、受控媒体接收、SHA-256 与 ffprobe 已落地。PixVerse C1、Kling V3、Kling V4、MiniMax H3 的文生与图生模式已通过真实 smoke；Kling V4 Omni 参考图模式已通过。动作控制的真实 smoke 需要已授权的公网动作视频。图像已改接腾讯云 VOD AIGC：`CreateAigcImageTask` + `DescribeTaskDetail`，`OG:image2_high` 已通过 1024×1024、1440×2560 真实 smoke，并跑通 `keyframe_images → seedance_clips` 首帧链路（PixVerse C1 360×640、1.04 秒）。TTS 已改接腾讯云 MPS `TextToSpeech`（TTS-L1，TC3-HMAC-SHA256），adapter、单测、TTS 步骤与合成音轨已实现；真实 smoke 已通过 `tts-l1-v3` + `5mZxJZhSmJTjL7GoYfYI`：工具生成 2.688 秒 MP3，executor 生成 3.168 秒 MP3，并与真实 PixVerse 片段合成 360×640、1.03 秒、有音轨 MP4。P1 已加时长绑定：`scripts` 输出短 `voiceover`，4 秒目标真实合成 2.856 秒；TTS 超长以 `TTS_AUDIO_TOO_LONG` fail closed；`assemble_final` 记录 `voiceover_duration_seconds`、`video_duration_seconds` 和 `audio_truncated`。已加入 provider 回执与图像/TTS 幂等事件，图像任务可恢复，TTS 可按文本 digest 复用音频。`tts-l1-multilingual_v2` 被底层 `t2a-v2` 拒绝，系统 `s1_` 音色与 TTS-L1 模型的兼容性仍需逐场景验证。S1-S6 项目编排、步骤 Gate、React 工作区和真实 executor 已实现：文本步骤用 `vod/gpt-5.5`（备选 `tokenhub/deepseek-v4-flash`），视频步骤用场景的 TokenHub 路由，`assemble_final` 用 ffmpeg。Fast 模式已跑通真实成片：gpt-5.5 草稿 → PixVerse C1 片段 → ffmpeg 合成 → gpt-5.5 审计，输出 720×1280、3.03 秒 MP4。S3 已加入可选 `motion_video_url` 和 source-video 首帧提取；2026-11-09 用官方 source 和 motion reference 在生产跑通，技术 verdict `pass`，人工评审待确认。
+> 状态：**Phase 1 后端已实施**。P1.3 已加入场景输入目录、S2/S5 专属提示与 S5 专属 schema；P1.5 已加入 `video_project_assets`、受控上传/ffprobe、视觉抽帧分析和 S3/S4 素材驱动链路；P1.6 已加入 S4 字幕/品牌包装、S3 商品链接 CTA、S5 六视图契约和媒体质量事实。TokenHub 文生视频、首帧/首尾帧、参考图/参考视频、Kling 动作控制请求映射、异步任务轮询、PostgreSQL head + append-only 事件、受控媒体接收、SHA-256 与 ffprobe 已落地。PixVerse C1、Kling V3、Kling V4、MiniMax H3 的文生与图生模式已通过真实 smoke；Kling V4 Omni 参考图模式已通过。动作控制的真实 smoke 需要已授权的公网动作视频。图像已改接腾讯云 VOD AIGC：`CreateAigcImageTask` + `DescribeTaskDetail`，`OG:image2_high` 已通过 1024×1024、1440×2560 真实 smoke，并跑通 `keyframe_images → seedance_clips` 首帧链路（PixVerse C1 360×640、1.04 秒）。TTS 已改接腾讯云 MPS `TextToSpeech`（TTS-L1，TC3-HMAC-SHA256），adapter、单测、TTS 步骤与合成音轨已实现；真实 smoke 已通过 `tts-l1-v3` + `5mZxJZhSmJTjL7GoYfYI`：工具生成 2.688 秒 MP3，executor 生成 3.168 秒 MP3，并与真实 PixVerse 片段合成 360×640、1.03 秒、有音轨 MP4。P1 已加时长绑定：`scripts` 输出短 `voiceover`，4 秒目标真实合成 2.856 秒；TTS 超长以 `TTS_AUDIO_TOO_LONG` fail closed；`assemble_final` 记录 `voiceover_duration_seconds`、`video_duration_seconds` 和 `audio_truncated`。已加入 provider 回执与图像/TTS 幂等事件，图像任务可恢复，TTS 可按文本 digest 复用音频。`tts-l1-multilingual_v2` 被底层 `t2a-v2` 拒绝，系统 `s1_` 音色与 TTS-L1 模型的兼容性仍需逐场景验证。S1-S6 项目编排、步骤 Gate、React 工作区和真实 executor 已实现：文本步骤用 `vod/gpt-5.5`（备选 `tokenhub/deepseek-v4-flash`），视频步骤用场景的 TokenHub 路由，`assemble_final` 用 ffmpeg。Fast 模式已跑通真实成片：gpt-5.5 草稿 → PixVerse C1 片段 → ffmpeg 合成 → gpt-5.5 审计，输出 720×1280、3.03 秒 MP4。S3 已加入可选 `motion_video_url` 和 source-video 首帧提取；2026-11-09 用官方 source 和 motion reference 在生产跑通，技术 verdict `pass`，客户已记录人工 pass。
 
 ## 1. 目标
 
@@ -128,7 +128,7 @@ P1.5 把 S3/S4 的媒介输入落成受控事实：
 
 S3/S4 的 `video_analysis` 均实际抽取 2 帧送入视觉模型；S3/S4 的最终成片使用上传素材作为底片。所有回执都不含 provider task id 或 input digest。
 
-2026-11-09 生产 S3 动作迁移跑通：使用 Momcozy 官方 M5 产品页的 single-creator source 和 day-in-the-life motion reference，Kling Motion Control V3 实际返回 3.733 秒；把目标时长改为 4 秒并用 40 字符短配音后，最终成片 3.733 秒、720×1280、h264+aac、2 条字幕、`audio_truncated=false`，技术 verdict `pass`，2 次付费提交，人工评审待确认。
+2026-11-09 生产 S3 动作迁移跑通：使用 Momcozy 官方 M5 产品页的 single-creator source 和 day-in-the-life motion reference，Kling Motion Control V3 实际返回 3.733 秒；把目标时长改为 4 秒并用 40 字符短配音后，最终成片 3.733 秒、720×1280、h264+aac、2 条字幕、`audio_truncated=false`，技术 verdict `pass`，2 次付费提交，客户已记录人工 pass。
 
 ## 3.8 字幕、CTA 与媒体质量事实
 
@@ -242,7 +242,7 @@ Phase 1 证明编排、账本、存储与 UI，不证明任何真实模型能力
 
 | 阻塞 | 需要什么 |
 | --- | --- |
-| 动作控制 smoke | `kling-video-motion-control-v3.0`、可选 `motion_video_url` 和 source-video 首帧提取已实现；2026-11-09 生产 S3 技术 verdict `pass`，人工评审待确认 |
+| 动作控制 smoke | `kling-video-motion-control-v3.0`、可选 `motion_video_url` 和 source-video 首帧提取已实现；2026-11-09 生产 S3 技术 verdict `pass`，客户已记录人工 pass |
 | 视频编辑 | `base_video` 与 Kling Omni 的视频改写尚未实现 |
 | 付费幂等 | 已加入视频/图像/TTS 的 submit_attempted、submitted/completed 和 `provider_completed` 事件；重试会恢复已提交任务或复用音频 digest，未对账的 attempt 会 fail closed。仍缺项目级费用归因与 credits 对账 |
 | 严格脚本合同 | `scripts`、`storyboards` 已有严格 JSON schema 和结构化 shots；storyboards 保留上游 shot 数量、index、duration 和 voiceover。尚未复用领域层 `ScriptDraft`/`StoryboardVersion` 的全部字段 |
@@ -251,7 +251,7 @@ Phase 1 证明编排、账本、存储与 UI，不证明任何真实模型能力
 | TTS | 已通过真实 smoke：`tts-l1-v3` + `5mZxJZhSmJTjL7GoYfYI` 生成 2.688 秒 MP3。`tts-l1-multilingual_v2` 被底层 `t2a-v2` 拒绝；`DescribeVoices` 的 `s1_` 系统音色可能不兼容 TTS-L1 模型，RPM/并发配额需按账号确认 |
 | 合成 | `FfmpegMediaAssembler` 已实现片段归一化、拼接、配音/音乐混音、可选 SRT 烧录和 ffprobe，并已接入 S1-S6 编排与 UI；本机 ffmpeg 缺 libass 时字幕会明确报错，Docker 使用 `mwader/static-ffmpeg:7.1` 自带的 libass |
 | 场景输入与前端 | `GET /api/v1/video-scenes` 驱动前端必填字段；S2/S5 已跑真实闭环。仍需人工盲评确认文案与画面质量 |
-| S3/S4 素材 | `video_project_assets`、上传/ffprobe、抽帧视觉分析、S4 素材合成和 S3 源视频底片已跑真实闭环；S3 动作迁移已用官方 source 和 motion reference 跑通，人工评审待确认 |
+| S3/S4 素材 | `video_project_assets`、上传/ffprobe、抽帧视觉分析、S4 素材合成和 S3 源视频底片已跑真实闭环；S3 动作迁移已用官方 source 和 motion reference 跑通，客户已记录人工 pass |
 | 字幕/CTA/质量 | S4 字幕与品牌包装、S3 商品链接 CTA、S5 六视图和媒体质量事实已跑真实闭环；仍需用真实品牌素材做人工盲评 |
 | 权利与安全 | 真人、儿童、声音克隆、第三方素材的授权与保留策略 |
 | 预算 | 每次 smoke 的单次上限与日预算；当前只有 `video_smoke` 的手动确认 |
