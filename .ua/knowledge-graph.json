@@ -33534,37 +33534,6 @@
       "languageNotes": "使用实线白底卡片承载服务端权威任务，以虚线边框和半透明浅灰底区分浏览器本地草稿，并在 720px 断点下将双栏卡片折叠为单列。"
     },
     {
-      "id": "document:docs/operations/production-deployment.md",
-      "type": "document",
-      "name": "production-deployment.md",
-      "filePath": "docs/operations/production-deployment.md",
-      "summary": "生产部署与验收 runbook：定义 video.luteos.com 主站收口到 SV-Agent 工作台（/、/s1~/s6、/fast 重定向至 /console/，旧站保留在 /legacy/）及 nginx 路由、公开访问边界与前置条件、docker compose 生产部署、只读 smoke 与付费验收、数据库和输出卷备份回滚，并记录 2026-11-08/09 S1-S6 六类场景的预算、技术 verdict 与人工验收结果。",
-      "tags": [
-        "部署手册",
-        "生产验收",
-        "运行手册",
-        "访问边界",
-        "回滚"
-      ],
-      "complexity": "moderate"
-    },
-    {
-      "id": "file:infra/nginx-console-location.conf",
-      "type": "file",
-      "name": "nginx-console-location.conf",
-      "filePath": "infra/nginx-console-location.conf",
-      "summary": "宿主 nginx 的入口与 console 路由片段：将 / 重定向到 /console/video-projects、/s1~/s6 与 /fast 重定向到对应 /console/ 场景页，把 /legacy/ 反向代理到旧版前端并禁用缓存，将 /console/api/ 与 /console/ 反向代理到 sv-agent-web 且对 API 应用限流、250m 上传上限与 600s 超时。",
-      "tags": [
-        "nginx",
-        "反向代理",
-        "路由配置",
-        "限流",
-        "入口重定向"
-      ],
-      "complexity": "simple",
-      "languageNotes": "作为 include 片段必须置于宿主 server block 的通用 /api/ 与 / 之前，依赖 lighthouse_ai_video_net 上的 sv-agent-web 与 ai_video_frontend 别名及 proxy_params.conf。"
-    },
-    {
       "id": "file:apps/api/app/adapters/storage/object_store.py",
       "type": "file",
       "name": "object_store.py",
@@ -36494,6 +36463,37 @@
       ],
       "complexity": "complex",
       "languageNotes": "单文件全局 CSS 而非 CSS Modules，所有页面共享 :root 变量与 class 约定；大量规则压缩为单行，@media 断点内联在对应页面区块旁。"
+    },
+    {
+      "id": "document:docs/operations/production-deployment.md",
+      "type": "document",
+      "name": "production-deployment.md",
+      "filePath": "docs/operations/production-deployment.md",
+      "summary": "生产部署与验收 runbook：定义 video.luteos.com 同域名双工作区（根路径与 /s1~/s5、/fast、/toolbox 保持粉红色 Root Innovation 平台并由 Nginx 下发免 X-API-Key 弹窗 Cookie，/console/ 提供 SV-Agent 审计工作台）及 nginx 路由、公开访问边界与前置条件、docker compose 生产部署、只读 smoke 与付费验收、数据库和输出卷备份回滚，并记录 2026-11-08/09 S1-S6 六类场景的预算、技术 verdict 与人工验收结果。",
+      "tags": [
+        "部署手册",
+        "生产验收",
+        "运行手册",
+        "访问边界",
+        "回滚"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:infra/nginx-console-location.conf",
+      "type": "file",
+      "name": "nginx-console-location.conf",
+      "filePath": "infra/nginx-console-location.conf",
+      "summary": "宿主 nginx 的 console 路由片段：将 /console 重定向到 /console/，并将 /console/api/ 与 /console/ 反向代理到 sv-agent-web，对 API 应用限流、250m 上传上限与 600s 超时，同时保留宿主根路径与 /api/ 位置不变。",
+      "tags": [
+        "nginx",
+        "反向代理",
+        "路由配置",
+        "限流",
+        "入口重定向"
+      ],
+      "complexity": "simple",
+      "languageNotes": "作为 include 片段必须置于宿主 server block 的通用 /api/ 与 / 之前，依赖 lighthouse_ai_video_net 上的 sv-agent-web 别名及 proxy_params.conf。"
     }
   ],
   "edges": [
@@ -56409,13 +56409,6 @@
       "weight": 0.5
     },
     {
-      "source": "document:docs/operations/production-deployment.md",
-      "target": "file:infra/nginx-console-location.conf",
-      "type": "documents",
-      "direction": "forward",
-      "weight": 0.5
-    },
-    {
       "source": "file:apps/api/app/adapters/storage/object_store.py",
       "target": "function:apps/api/app/adapters/storage/object_store.py:_clean_relative_path",
       "type": "contains",
@@ -65138,142 +65131,6 @@
       "recoveredFromImportMap": true
     },
     {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/ApprovalReplayPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/BillingPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/CompareVersionsPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/EvidenceArtifactsPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/GenerateScriptPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/JobPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/MissionControlPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/NewProductPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/NewTaskPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/ProductDetailPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/ProductsPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/ScriptPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/SettingsPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/StoryboardPreflightPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/StoryboardReviewPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/TaskInboxPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/VideoProjectsPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
       "source": "file:apps/web/src/features/generations/useJobPolling.test.ts",
       "target": "file:apps/web/src/features/generations/useJobPolling.ts",
       "type": "imports",
@@ -66037,14 +65894,6 @@
       "weight": 0.8
     },
     {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/VideoProjectPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
       "source": "file:apps/web/src/main.tsx",
       "target": "file:apps/web/src/styles/index.css",
       "type": "imports",
@@ -66079,6 +65928,157 @@
     {
       "source": "file:apps/web/src/routes/__tests__/video-project.test.tsx",
       "target": "file:apps/web/src/test/server.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "document:docs/operations/production-deployment.md",
+      "target": "file:infra/nginx-console-location.conf",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/ApprovalReplayPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/BillingPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/CompareVersionsPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/EvidenceArtifactsPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/GenerateScriptPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/JobPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/MissionControlPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/NewProductPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/NewTaskPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/ProductDetailPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/ProductsPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/ScriptPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/SettingsPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/StoryboardPreflightPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/StoryboardReviewPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/TaskInboxPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/VideoProjectPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/VideoProjectsPage.tsx",
       "type": "imports",
       "direction": "forward",
       "weight": 0.7,
@@ -66121,8 +66121,8 @@
       "GitHub Actions"
     ],
     "description": "SV-Agent 是一个证据优先的病毒式视频复刻 Agent，将爆款视频 brief 转化为可复核的证据链、方案、脚本、分镜与决策，并基于 FactFrame 运行时让产品事实、不可变版本与执行状态保持可追溯。 注意：该项目源文件超过 100 个，建议将分析范围限定到子目录以获得更快的分析结果。",
-    "analyzedAt": "2026-11-09T07:46:30.919Z",
-    "gitCommitHash": "1aaacf1017f52169fa8e7159f1ea6a8c340ed08d"
+    "analyzedAt": "2026-11-09T08:11:44.492Z",
+    "gitCommitHash": "ba4b0db084aee07de3fe23ce263a8685ff298521"
   },
   "layers": [
     {

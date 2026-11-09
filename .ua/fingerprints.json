@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "gitCommitHash": "1aaacf1017f52169fa8e7159f1ea6a8c340ed08d",
-  "generatedAt": "2026-11-09T07:46:31.082Z",
+  "gitCommitHash": "ba4b0db084aee07de3fe23ce263a8685ff298521",
+  "generatedAt": "2026-11-09T08:11:44.556Z",
   "files": {
     ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md": {
       "filePath": ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md",
@@ -35156,13 +35156,13 @@
     },
     "apps/web/src/App.tsx": {
       "filePath": "apps/web/src/App.tsx",
-      "contentHash": "c2f99d2e2cb772c4570ab55c304062c64197560922125ce1bcd82a65582f5b24",
+      "contentHash": "4cbab689f39d0513b74d9671c598a0b7c7940a17b1d663d478dca5d4956cfe65",
       "functions": [
         {
           "name": "AppRoutes",
           "params": [],
           "exported": true,
-          "lineCount": 51
+          "lineCount": 52
         }
       ],
       "classes": [],
@@ -35295,7 +35295,7 @@
       "exports": [
         "AppRoutes"
       ],
-      "totalLines": 78,
+      "totalLines": 79,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/api/client.ts": {
@@ -46312,12 +46312,12 @@
     },
     "docs/operations/production-deployment.md": {
       "filePath": "docs/operations/production-deployment.md",
-      "contentHash": "70374a1a32aea2644608f652ddcc3802f929d675132a9b85c7cf2574ce2b29fa",
+      "contentHash": "f4320baba8ed4572e07ce4bcfb402108b41cd882ca008909dbde6156ca58da4d",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 213,
+      "totalLines": 200,
       "hasStructuralAnalysis": false
     },
     "docs/product/paid-call-guardrails.md": {
@@ -46352,12 +46352,12 @@
     },
     "infra/nginx-console-location.conf": {
       "filePath": "infra/nginx-console-location.conf",
-      "contentHash": "744e9248e7608f8cf8f7a19b53b168f8325357a54afd5ece14740818cb692456",
+      "contentHash": "12ee62e60be602c3107f7fd75da5b09b5403798786b0c56eb8595b7de79a7dca",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 47,
+      "totalLines": 26,
       "hasStructuralAnalysis": false
     },
     "infra/reverse-proxy.example.conf": {
