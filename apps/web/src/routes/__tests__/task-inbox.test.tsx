@@ -35,6 +35,25 @@ function seedLegacyDraft(draftId: string, subject: string) {
   );
 }
 
+function inboxItem(overrides: Record<string, unknown>) {
+  return {
+    task_id: "24000000-0000-0000-0000-000000000001",
+    task_revision: 1,
+    goal_track: "product_replication",
+    subject: "Decision waiting story",
+    decision_question: "Which story should be tested next?",
+    active_run_id: "25000000-0000-0000-0000-000000000001",
+    active_run_revision: 2,
+    run_state: "awaiting_approval",
+    pending_decision_count: 1,
+    pending_gate_kinds: ["replication_contract"],
+    lane: "needs_decision",
+    ordering_reason: "human_decision_required",
+    priority_at: "2026-10-21T12:00:00Z",
+    ...overrides,
+  };
+}
+
 
 describe("SV-Agent Task and Decision Inbox", () => {
   it("shows persisted Tasks with their authority and ordering reason", async () => {
@@ -79,10 +98,10 @@ describe("SV-Agent Task and Decision Inbox", () => {
     expect(within(persisted).getByText("等待你的决定")).toBeVisible();
     expect(within(persisted).getByText(/排序原因：当前有人类决定待处理/)).toBeVisible();
     expect(
-      within(persisted).getByRole("link", { name: "打开 Mission Control" }),
+      within(persisted).getByRole("link", { name: "前往决定" }),
     ).toHaveAttribute(
       "href",
-      "/sv-agent/tasks/24000000-0000-0000-0000-000000000001",
+      "/sv-agent/tasks/24000000-0000-0000-0000-000000000001/approval-replay",
     );
     expect(screen.queryByRole("button", { name: /render|publish|ship|渲染|发布|交付/i })).toBeNull();
   });
@@ -274,6 +293,135 @@ describe("SV-Agent Task and Decision Inbox", () => {
     expect(strongs[0].textContent).toBe("0");
     expect(strongs[1].textContent).toBe("0");
     expect(strongs[2].textContent).toBe("0");
+  });
+
+  it("filters the task list from a summary card and restores it on a second click", async () => {
+    server.use(
+      http.get("/api/v1/sv-agent/tasks", () =>
+        HttpResponse.json({
+          ...emptyInbox,
+          items: [
+            inboxItem({}),
+            inboxItem({
+              task_id: "24000000-0000-0000-0000-000000000002",
+              subject: "Blocked evidence story",
+              lane: "blocked",
+              ordering_reason: "business_blocker_present",
+              run_state: "blocked",
+              pending_decision_count: 0,
+            }),
+            inboxItem({
+              task_id: "24000000-0000-0000-0000-000000000003",
+              subject: "Input waiting story",
+              lane: "needs_input",
+              ordering_reason: "user_input_required",
+              run_state: null,
+              pending_decision_count: 0,
+            }),
+            inboxItem({
+              task_id: "24000000-0000-0000-0000-000000000004",
+              subject: "Running agent story",
+              lane: "agent_running",
+              ordering_reason: "agent_work_in_progress",
+              run_state: "running",
+              pending_decision_count: 0,
+            }),
+          ],
+        }),
+      ),
+    );
+
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/sv-agent/tasks"]} />);
+
+    const persisted = screen.getByRole("region", { name: "已保存的 Task" });
+    const summary = screen.getByRole("region", { name: "任务状态汇总" });
+    expect(await within(persisted).findByText("Decision waiting story")).toBeVisible();
+    expect(within(persisted).getByText("Blocked evidence story")).toBeVisible();
+    expect(within(persisted).getByText("Input waiting story")).toBeVisible();
+    expect(within(persisted).getByText("Running agent story")).toBeVisible();
+
+    await user.click(within(summary).getByRole("button", { name: /待决定/ }));
+
+    expect(within(persisted).getByText("Decision waiting story")).toBeVisible();
+    expect(within(persisted).queryByText("Blocked evidence story")).toBeNull();
+    expect(within(persisted).queryByText("Input waiting story")).toBeNull();
+    expect(within(persisted).queryByText("Running agent story")).toBeNull();
+    expect(screen.getByRole("button", { name: "清除筛选" })).toBeVisible();
+    // Counts stay computed from the full list while a filter is active.
+    expect(
+      within(summary).getAllByRole("strong").map((strong) => strong.textContent),
+    ).toEqual(["1", "2", "1"]);
+
+    await user.click(within(summary).getByRole("button", { name: /待决定/ }));
+
+    expect(within(persisted).getByText("Blocked evidence story")).toBeVisible();
+    expect(within(persisted).getByText("Running agent story")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "清除筛选" })).toBeNull();
+
+    await user.click(within(summary).getByRole("button", { name: /待补充/ }));
+
+    expect(within(persisted).queryByText("Decision waiting story")).toBeNull();
+    expect(within(persisted).getByText("Blocked evidence story")).toBeVisible();
+    expect(within(persisted).getByText("Input waiting story")).toBeVisible();
+    expect(within(persisted).queryByText("Running agent story")).toBeNull();
+
+    await user.click(screen.getByRole("button", { name: "清除筛选" }));
+
+    expect(within(persisted).getByText("Decision waiting story")).toBeVisible();
+    expect(within(persisted).getByText("Running agent story")).toBeVisible();
+  });
+
+  it("keeps Mission Control for lanes that do not need a decision", async () => {
+    server.use(
+      http.get("/api/v1/sv-agent/tasks", () =>
+        HttpResponse.json({
+          ...emptyInbox,
+          items: [
+            inboxItem({
+              task_id: "24000000-0000-0000-0000-0000000000aa",
+              subject: "Running agent story",
+              lane: "agent_running",
+              ordering_reason: "agent_work_in_progress",
+              run_state: "running",
+              pending_decision_count: 0,
+            }),
+          ],
+        }),
+      ),
+    );
+
+    render(<TestApp initialEntries={["/sv-agent/tasks"]} />);
+
+    const persisted = screen.getByRole("region", { name: "已保存的 Task" });
+    expect(
+      await within(persisted).findByRole("link", { name: "打开 Mission Control" }),
+    ).toHaveAttribute(
+      "href",
+      "/sv-agent/tasks/24000000-0000-0000-0000-0000000000aa",
+    );
+    expect(within(persisted).queryByRole("link", { name: "前往决定" })).toBeNull();
+  });
+
+  it("disables the summary filter cards while the task query is in error state", async () => {
+    server.use(
+      http.get("/api/v1/sv-agent/tasks", () =>
+        HttpResponse.json(
+          { type: "about:blank", title: "Service Unavailable", status: 503, detail: "后端暂时不可用" },
+          { status: 503 },
+        ),
+      ),
+    );
+
+    render(<TestApp initialEntries={["/sv-agent/tasks"]} />);
+
+    expect(await screen.findByRole("alert")).toBeVisible();
+    const summary = screen.getByRole("region", { name: "任务状态汇总" });
+    const cards = within(summary).getAllByRole("button");
+    expect(cards).toHaveLength(3);
+    for (const card of cards) {
+      expect(card).toBeDisabled();
+    }
   });
 
   it("keeps the authoritative Inbox usable when browser storage is unavailable", () => {

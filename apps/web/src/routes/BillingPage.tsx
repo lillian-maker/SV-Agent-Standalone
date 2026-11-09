@@ -17,6 +17,16 @@ function valueOrDash(value: string | null | undefined): string {
   return value && value !== "-" ? value : "—";
 }
 
+function formatCnyAmount(value: string | null | undefined, currency: string): string {
+  const amount = Number(value);
+  if (value == null || value === "-" || !Number.isFinite(amount)) return "—";
+  try {
+    return new Intl.NumberFormat("zh-CN", { style: "currency", currency }).format(amount);
+  } catch {
+    return `${value} ${currency}`;
+  }
+}
+
 export function BillingPage() {
   const [month, setMonth] = useState(currentMonth);
   const [submittedMonth, setSubmittedMonth] = useState("");
@@ -34,7 +44,6 @@ export function BillingPage() {
     <section className="page page-wide billing-page">
       <div className="page-heading">
         <div>
-          <p className="eyebrow">TENCENT CLOUD BILLING</p>
           <h1>账单对账</h1>
           <p>
             查询腾讯云月度产品账单，与项目 Provider 用量回执分开对账。账单是产品/月维度，
@@ -115,18 +124,30 @@ export function BillingPage() {
             <div>
               <span>折后总费用</span>
               <strong>
-                {valueOrDash(billing.data.total?.real_total_cost)}{" "}
-                {billing.data.currency}
+                {formatCnyAmount(
+                  billing.data.total?.real_total_cost,
+                  billing.data.currency,
+                )}
               </strong>
             </div>
             <div>
               <span>现金支出</span>
               <strong>
-                {valueOrDash(billing.data.total?.cash_pay_amount)}{" "}
-                {billing.data.currency}
+                {formatCnyAmount(
+                  billing.data.total?.cash_pay_amount,
+                  billing.data.currency,
+                )}
               </strong>
             </div>
           </div>
+
+          <p className="provider-hint">月度账单为产品级合计，估算不可用，对账暂缓；不提供项目级金额归因。</p>
+
+          {billing.data.ready !== 1 && (
+            <div className="state-card" role="status">
+              账单仍在初始化，稍后请重新查询。
+            </div>
+          )}
 
           <p className="provider-hint">{billing.data.attention}</p>
 

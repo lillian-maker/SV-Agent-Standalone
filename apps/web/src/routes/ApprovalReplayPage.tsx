@@ -4,6 +4,7 @@ import { Link, useParams } from "react-router-dom";
 import {
   api,
   type ApprovalDecision,
+  type ApprovalGateKind,
   type ApprovalReplayProjection,
   type EvidenceArtifactType,
   type ReplayTimelineKind,
@@ -46,6 +47,72 @@ const nonEffectLabels: Record<string, string> = {
   does_not_render_or_publish: "不会生成、渲染或发布视频。",
 };
 
+const gateKindLabels: Record<ApprovalGateKind, string> = {
+  fact: "事实绑定门禁",
+  replication_contract: "复刻合同门禁",
+  storyboard: "Storyboard 门禁",
+  reference_rights: "参考素材权利门禁",
+  child_safety: "儿童安全门禁",
+  media_integrity: "媒体完整性门禁",
+  source_use: "来源使用范围门禁",
+  originality: "原创性门禁",
+  legal: "法务门禁",
+  commercial: "商业门禁",
+  platform: "平台门禁",
+  deployment: "部署门禁",
+  production: "生产发布门禁",
+};
+
+const statementKeyLabels: Record<string, string> = {
+  code: "代码",
+  condition: "条件",
+  effect: "效果",
+  field: "字段",
+  limitation: "限制",
+  message: "说明",
+  proof_level: "证明级别",
+  source_kind: "来源类型",
+  state: "状态",
+  status: "状态",
+  summary: "摘要",
+};
+
+const statementValueLabels: Record<string, string> = {
+  allow_next_read_only_stage: "允许进入下一个只读阶段",
+  artifact_digest: "产物摘要",
+  bounded: "已限定边界",
+  close_storyboard_review: "关闭 Storyboard 复核",
+  commercial_approval: "商业批准",
+  local_review_only: "仅限本地复核",
+  publish: "发布",
+  reviewed: "已复核",
+  superseded_scope: "已被取代的范围",
+  task_revision: "Task 修订版本",
+};
+
+const statementPattern = /^([a-z_]+): (.+)$/;
+const machineTokenPattern = /^[a-z0-9_.:-]+$/;
+
+function StatementText({ statement }: { statement: string }) {
+  const match = statementPattern.exec(statement);
+  if (!match) {
+    return <>{statement}</>;
+  }
+  const keyLabel = statementKeyLabels[match[1]];
+  if (!keyLabel) {
+    return <>{statement}</>;
+  }
+  const value = match[2];
+  const valueLabel = statementValueLabels[value];
+  if (valueLabel) {
+    return <>{keyLabel}：{valueLabel}</>;
+  }
+  if (machineTokenPattern.test(value)) {
+    return <>{keyLabel}：<code>{value}</code></>;
+  }
+  return <>{keyLabel}：{value}</>;
+}
+
 function formatTime(value: string) {
   return new Intl.DateTimeFormat("zh-CN", {
     dateStyle: "medium",
@@ -66,7 +133,7 @@ function ListBlock({
     <div className="approval-list-block">
       <h4>{title}</h4>
       {items.length > 0 ? (
-        <ul>{items.map((item, index) => <li key={`${item}:${index}`}>{item}</li>)}</ul>
+        <ul>{items.map((item, index) => <li key={`${item}:${index}`}><StatementText statement={item} /></li>)}</ul>
       ) : (
         <p>{empty}</p>
       )}
@@ -79,7 +146,15 @@ function ApprovalCard({
 }: {
   approval: ApprovalReplayProjection["approvals"][number];
 }) {
-  const artifactLabel = artifactLabels[approval.target_artifact_type];
+  const artifactLabel =
+    artifactLabels[approval.target_artifact_type] ?? approval.target_artifact_type;
+  const rawStatements = [
+    ...approval.predicted_effects,
+    ...approval.explicit_non_effects,
+    ...approval.evidence,
+    ...approval.limitations,
+    ...approval.stale_conditions,
+  ];
   const stateLabel = approval.decision_state === "pending"
     ? "等待人工决定"
     : approval.decision
@@ -93,7 +168,7 @@ function ApprovalCard({
     >
       <header>
         <div>
-          <p className="eyebrow">{approval.gate_kind}</p>
+          <small>{gateKindLabels[approval.gate_kind] ?? "其他门禁"}</small>
           <h3>{artifactLabel} · v{approval.target_version}</h3>
         </div>
         <div className="approval-card-state">
@@ -130,7 +205,18 @@ function ApprovalCard({
           <div><dt>请求版本</dt><dd>v{approval.request_version}</dd></div>
           <div><dt>Task revision</dt><dd>{approval.audit.task_revision}</dd></div>
           <div><dt>Run revision</dt><dd>{approval.audit.run_revision}</dd></div>
+          <div><dt>门禁类型</dt><dd><code>{approval.gate_kind}</code></dd></div>
         </dl>
+        {rawStatements.length > 0 && (
+          <dl>
+            {rawStatements.map((statement, index) => (
+              <div key={`${statement}:${index}`}>
+                <dt>原始声明 {index + 1}</dt>
+                <dd><code>{statement}</code></dd>
+              </div>
+            ))}
+          </dl>
+        )}
       </details>
     </article>
   );
@@ -165,7 +251,6 @@ export function ApprovalReplayPage() {
               <Link className="back-link" to={`/sv-agent/tasks/${encodeURIComponent(taskId)}`}>
                 ← 返回 Mission Control
               </Link>
-              <p className="eyebrow">SV-AGENT · APPROVAL &amp; REPLAY</p>
               <h1>{data ? `${data.task.subject}的批准与回放` : "批准与回放"}</h1>
               <p>先判断批准请求是否仍然有效，再按同一事件截止点回看发生过什么。</p>
             </div>
@@ -202,7 +287,6 @@ export function ApprovalReplayPage() {
             <Link className="back-link" to={`/sv-agent/tasks/${encodeURIComponent(taskId)}`}>
               ← 返回 Mission Control
             </Link>
-            <p className="eyebrow">SV-AGENT · APPROVAL &amp; REPLAY</p>
             <h1>{data.task.subject}的批准与回放</h1>
             <p>先判断批准请求是否仍然有效，再按同一事件截止点回看发生过什么。</p>
           </div>
@@ -216,7 +300,6 @@ export function ApprovalReplayPage() {
 
         <section className="approval-summary" aria-labelledby="approval-summary-heading">
           <div>
-            <p className="eyebrow">先看结论</p>
             <h2 id="approval-summary-heading">现在需要关注什么</h2>
           </div>
           <div className="approval-summary-metrics">
@@ -232,7 +315,6 @@ export function ApprovalReplayPage() {
             <section className="approval-requests" aria-label="批准请求">
               <div className="approval-section-heading">
                 <div>
-                  <p className="eyebrow">VERSION-BOUND REQUESTS</p>
                   <h2>批准请求</h2>
                 </div>
                 <span>决定词汇：{data.decision_vocabulary.map((item) => decisionLabels[item]).join(" / ")}</span>
@@ -258,7 +340,6 @@ export function ApprovalReplayPage() {
             <section className="approval-timeline" aria-label="事实回放">
               <div className="approval-section-heading">
                 <div>
-                  <p className="eyebrow">FACTUAL REPLAY</p>
                   <h2>事实回放</h2>
                 </div>
                 <span>截至事件序号 {data.timeline.snapshot_through_sequence}</span>
@@ -297,16 +378,14 @@ export function ApprovalReplayPage() {
 
           <aside className="approval-side" aria-label="回放边界">
             <section>
-              <p className="eyebrow">READ-ONLY BOUNDARY</p>
               <h2>这一页不会做什么</h2>
               <ul>
                 {data.explicit_non_effects.map((item) => (
-                  <li key={item}>{nonEffectLabels[item] ?? "不会执行未声明的写入或外部动作。"}</li>
+                  <li key={item}>{nonEffectLabels[item] ?? <>不会执行未声明的写入或外部动作。<code>{item}</code></>}</li>
                 ))}
               </ul>
             </section>
             <section>
-              <p className="eyebrow">NEXT VIEW</p>
               <h2>继续核对依据</h2>
               <p>如果要判断一项请求是否合理，先回到证据与产物页核对版本和证据边界。</p>
               <Link

@@ -147,7 +147,8 @@ describe("SV-Agent Mission Control", () => {
     expect(screen.getByRole("heading", { name: "当前 RunPlan" })).toBeVisible();
     expect(screen.getByText("planning.viral.experience-pov")).toBeVisible();
     expect(screen.getByRole("heading", { name: "当前产物" })).toBeVisible();
-    expect(screen.getByText("replication_contract · v1")).toBeVisible();
+    expect(screen.getByText("复刻合同 · v1")).toBeVisible();
+    expect(screen.queryByText("replication_contract · v1")).toBeNull();
     expect(screen.getByRole("link", { name: "查看证据与产物" })).toHaveAttribute(
       "href",
       `/sv-agent/tasks/${taskId}/evidence`,
@@ -216,13 +217,15 @@ describe("SV-Agent Mission Control", () => {
     await user.click(screen.getByRole("button", { name: "预览 AgentCommand" }));
 
     const preview = screen.getByRole("region", { name: "AgentCommand 预览" });
-    expect(within(preview).getByText("request_evidence")).toBeVisible();
+    expect(within(preview).getByText("请求证据")).toBeVisible();
+    const rawIntent = within(preview).getByText("request_evidence");
+    expect(rawIntent.tagName).toBe("CODE");
     expect(within(preview).getByText("Task revision 3")).toBeVisible();
     expect(within(preview).getByText("只会形成命令预览，不会提交或执行。"))
       .toBeVisible();
     expect(
       within(preview).getByText(
-        "这不是 HumanApproval 的 request_evidence 决定，也不会关闭 ApprovalRequest。",
+        "这不是 HumanApproval 的「请求补充证据」决定，也不会关闭 ApprovalRequest。",
       ),
     ).toBeVisible();
     expect(within(preview).getByText("请先补齐参考使用范围证据")).toBeVisible();
@@ -232,18 +235,48 @@ describe("SV-Agent Mission Control", () => {
     await user.click(screen.getByRole("button", { name: "预览 AgentCommand" }));
     expect(
       within(preview).getByText(
-        "这不是 HumanApproval 的 stop 决定，也不会关闭 ApprovalRequest。",
+        "这不是 HumanApproval 的「停止」决定，也不会关闭 ApprovalRequest。",
       ),
     ).toBeVisible();
 
     expect(screen.getByRole("option", { name: "恢复原命令" })).toBeDisabled();
     expect(
       screen.getByText(
-        "当前投影没有可恢复的 command receipt；resume_recovery 不可用。",
+        "当前投影没有可恢复的 command receipt；「恢复原命令」不可用。",
       ),
     ).toBeVisible();
     expect(methods).toEqual(["GET"]);
     expect(window.sessionStorage.length).toBe(0);
+  });
+
+  it("localizes visible machine enums and keeps unknown values raw", async () => {
+    server.use(
+      http.get("/api/v1/sv-agent/tasks/:taskId", () =>
+        HttpResponse.json({
+          ...completeWorkspace,
+          tool_runs: [{ ...completeWorkspace.tool_runs[0], status: "degraded" }],
+          explanation: {
+            summary: "Run is awaiting approval.",
+            citations: [],
+          },
+        }),
+      ),
+    );
+
+    render(<TestApp initialEntries={[`/sv-agent/tasks/${taskId}`]} />);
+
+    await screen.findByRole("heading", { name: "换尿布反应挑战" });
+    expect(screen.getByText("TikTok · US")).toBeVisible();
+    expect(screen.getByText("复刻合同 · v1")).toBeVisible();
+    expect(screen.getByText("证据级别：事实 · 证明级别：本地")).toBeVisible();
+    expect(screen.getByText("仅规划")).toBeVisible();
+    expect(
+      screen.getByText("当前 Run 状态为等待人工决定；唯一验证的当前产物为 复刻合同 v1。"),
+    ).toBeVisible();
+    expect(screen.queryByText("replication_contract · v1")).toBeNull();
+    expect(screen.queryByText("planning_only")).toBeNull();
+    expect(screen.queryByText("Run is awaiting approval.")).toBeNull();
+    expect(screen.getByText("degraded")).toBeVisible();
   });
 
   it("keeps an ambiguous Plan and Artifact frontier unknown instead of selecting a latest row", async () => {

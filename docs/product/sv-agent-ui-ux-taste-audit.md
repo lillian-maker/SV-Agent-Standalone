@@ -392,6 +392,15 @@ SV-Agent shell
 - Inbox 草稿闭环：状态模块新增 removeBrowserTaskDraft 与 clearUnreadableBrowserDrafts（fail-soft 返回 boolean）；v1 草稿可确认后清除；损坏草稿 banner 可一键清理两库。
 - eslint 新态：0 error / 2 warning（ScriptTimeline.tsx 导出锚点常量触发 react-refresh/only-export-components，属既有模式容忍级）。
 
+### 2026-11-09 第三波（Batch C 打磨，均已测试锁定）
+
+- 枚举中文化：Mission/Approval 的 gate_kind、effect、limitation 走中文词典（未知值回退 muted mono 原文，审计 details 保留原始值）；视频工作区评审结论/检查状态/回执单位全中文。
+- Inbox 效率：摘要卡可点击过滤（计数仍按全量）、needs_decision 行 CTA 直达"前往决定"、行链接触控 44px。
+- 视频工作区：跳过步骤必须自填原因、compliance 步骤二次确认、原因显示在步骤卡；场景切换进 URL（/s1-s6 可分享可后退）+ 未知场景提示；参考图 2MiB/4 张前端防护 + 缩略图 + 单张移除。
+- 次级页：账单"对账暂缓"注明 + CNY 格式化；生成页时长选项按合同派生、无合同改中性空态；推广事实时间戳客户端校验 + 固定范围只读 chip；密钥保存区分"未改动"与"尾号"，写保护禁用有说明；商品列表搜索 + 状态过滤 + Intl 价格；脚本版本带创建时间、fact chip 显示截断 claim + tooltip。
+- 视觉语言收敛：eyebrow 全局清零（71→0，生产页；残留 12 处为 dev-only 原型 kicker）；10px 字号家族全部升至 11/12px；storyboard 68px 标题收敛到 28px；静态阴影清零（sticky 栏按规则豁免并注释）；装饰性零填充清零；导航触控 44px；em-dash 日期改"至"。
+- taste lint 从基线 10 FAIL / 83 WARN 收敛到 0 FAIL / 20 WARN；WARN 明细与理由：hex/时钟 padStart 2 处（正当用途）、focus ring 2 处（无障碍必需）、sticky 栏阴影 1 处（规则豁免）、dev-only 原型阴影 3 处与 kicker 12 处（非生产页）、em-dash 1 处（原型日期）。
+
 ### 状态系统复查（2026-11-09）
 
 - 旧审计 Batch A P0"手机端导航消失"关闭。

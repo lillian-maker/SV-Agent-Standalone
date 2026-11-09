@@ -26,7 +26,7 @@
 
 .approval-hero .back-link { margin-bottom: 28px; }
 .approval-hero h1 { max-width: 900px; font-size: clamp(20px, 2.2vw, 24px); }
-.approval-hero p:not(.eyebrow) { max-width: 780px; color: #626e66; font-size: 16px; }
+.approval-hero p { max-width: 780px; color: #626e66; font-size: 16px; }
 
 .approval-authority {
   display: grid;

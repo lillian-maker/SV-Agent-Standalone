@@ -400,7 +400,7 @@ describe("video project workspace", () => {
     );
 
     expect(
-      await screen.findByText("pass", { selector: "strong" }),
+      await screen.findByText("通过", { selector: "strong" }),
     ).toBeVisible();
   });
 
@@ -557,6 +557,7 @@ describe("video project workspace", () => {
               model: "OG:image2_high",
               units: { images: 1 },
               status: "succeeded",
+              resumed: true,
             },
             created_at: NOW,
           },
@@ -569,6 +570,7 @@ describe("video project workspace", () => {
               model: "tts-l1-v3",
               units: { characters: 12, seconds: 2.8 },
               status: "succeeded",
+              cost_basis: "unpriced",
             },
             created_at: NOW,
           },
@@ -582,9 +584,16 @@ describe("video project workspace", () => {
     expect(
       await screen.findByText("tencent_vod_aigc · OG:image2_high"),
     ).toBeVisible();
-    expect(await screen.findByText("characters 12 · seconds 2.8")).toBeVisible();
+    expect(
+      await screen.findByText(
+        (_, element) => element?.textContent === "字符 12 · 秒 2.8",
+      ),
+    ).toBeVisible();
     expect(screen.getByText("配音字符")).toBeVisible();
     expect(screen.getByText("配音时长")).toBeVisible();
+    expect(screen.getAllByText("成功")).toHaveLength(2);
+    expect(screen.getByText("已恢复")).toBeVisible();
+    expect(screen.getByText("未计价")).toBeVisible();
   });
 
   it("auto-advances consecutive non-gate steps until reaching a gate", async () => {
@@ -773,6 +782,223 @@ describe("video project workspace", () => {
 
     expect(await screen.findByText("成片预览")).toBeVisible();
     expect(await screen.findByText("质量评审")).toBeVisible();
+  });
+
+  it("renders Chinese labels for review checks and the human decision", async () => {
+    const assembled = project({
+      status: "completed",
+      current_step_index: 1,
+      steps: [
+        step("assemble_final", "合成最终成片", {
+          status: "completed",
+          gate_after: "final",
+          output: { data: { storage_path: "project-1/final.mp4" } },
+        }),
+      ],
+    });
+    server.use(
+      http.get("/api/v1/video-projects/project-1", () =>
+        HttpResponse.json(assembled),
+      ),
+      http.get("/api/v1/video-projects/project-1/receipts", () =>
+        HttpResponse.json([]),
+      ),
+      http.get("/api/v1/video-projects/project-1/review", () =>
+        HttpResponse.json({
+          project_id: "project-1",
+          scene_key: "product_direct",
+          verdict: "warn",
+          checks: [
+            {
+              key: "artifact_present",
+              label: "成片存在",
+              status: "pass",
+              observed: true,
+              threshold: true,
+              detail: "The assembled artifact is stored.",
+            },
+            {
+              key: "subtitle_present",
+              label: "字幕存在",
+              status: "warn",
+              observed: true,
+              threshold: true,
+              detail: "The subtitle track is thin.",
+            },
+            {
+              key: "audio_present",
+              label: "音频存在",
+              status: "fail",
+              observed: false,
+              threshold: true,
+              detail: "The audio track is missing.",
+            },
+          ],
+          facts: {},
+          human_review: {
+            reviewer: "QA",
+            decision: "revise",
+            notes: "",
+            technical_verdict: "warn",
+          },
+          artifact_present: true,
+          subtitle_present: true,
+          created_at: NOW,
+        }),
+      ),
+    );
+
+    render(<TestApp initialEntries={["/video-projects/project-1"]} />);
+
+    expect(await screen.findByText("有警告")).toBeVisible();
+    expect(
+      screen.getByText("需修改", { selector: "strong" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("通过", { selector: "li span" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("警告", { selector: "li span" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("失败", { selector: "li span" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText("pass", { selector: "span" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("warn", { selector: "span" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("fail", { selector: "span" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByText("revise", { selector: "strong" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("requires a skip reason and sends it with the skip request", async () => {
+    const skips: Array<{ reason: unknown }> = [];
+    const confirm = vi.fn();
+    vi.stubGlobal("confirm", confirm);
+    server.use(
+      http.get("/api/v1/video-projects/project-1", () =>
+        HttpResponse.json(project()),
+      ),
+      http.get("/api/v1/video-projects/project-1/receipts", () =>
+        HttpResponse.json([]),
+      ),
+      http.post("/api/v1/video-projects/project-1/skip", async ({ request }) => {
+        skips.push((await request.json()) as { reason: unknown });
+        return HttpResponse.json(
+          project({
+            current_step_index: 1,
+            steps: [
+              step("strategy", "生成内容策略", {
+                status: "skipped",
+                output: { skipped: true, reason: "不需要该步骤" },
+              }),
+              step("scripts", "撰写视频脚本", { gate_after: "script" }),
+              step("compliance", "合规检查"),
+            ],
+          }),
+        );
+      }),
+    );
+
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/video-projects/project-1"]} />);
+
+    const skipButton = await screen.findByRole("button", {
+      name: "跳过当前步骤",
+    });
+    expect(skipButton).toBeDisabled();
+
+    await user.type(screen.getByLabelText("跳过原因"), "不需要该步骤");
+    expect(skipButton).toBeEnabled();
+
+    await user.click(skipButton);
+
+    await waitFor(() => expect(skips).toHaveLength(1));
+    expect(skips[0]).toEqual({ reason: "不需要该步骤" });
+    expect(confirm).not.toHaveBeenCalled();
+    expect(
+      await screen.findByRole("button", { name: "跳过当前步骤" }),
+    ).toBeDisabled();
+  });
+
+  it("asks for confirmation before skipping a compliance step", async () => {
+    const skips: unknown[] = [];
+    server.use(
+      http.get("/api/v1/video-projects/project-1", () =>
+        HttpResponse.json(
+          project({ steps: [step("compliance", "合规检查")] }),
+        ),
+      ),
+      http.get("/api/v1/video-projects/project-1/receipts", () =>
+        HttpResponse.json([]),
+      ),
+      http.post("/api/v1/video-projects/project-1/skip", () => {
+        skips.push({});
+        return HttpResponse.json(
+          project({
+            steps: [
+              step("compliance", "合规检查", {
+                status: "skipped",
+                output: { skipped: true, reason: "人工确认无需合规检查" },
+              }),
+            ],
+          }),
+        );
+      }),
+    );
+    const confirm = vi.fn().mockReturnValue(false);
+    vi.stubGlobal("confirm", confirm);
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/video-projects/project-1"]} />);
+
+    await user.type(
+      await screen.findByLabelText("跳过原因"),
+      "人工确认无需合规检查",
+    );
+    await user.click(screen.getByRole("button", { name: "跳过当前步骤" }));
+
+    expect(confirm).toHaveBeenCalledWith(
+      "合规步骤用于权利与儿童安全检查，跳过将削弱证据链。确定跳过吗？",
+    );
+    expect(skips).toHaveLength(0);
+
+    confirm.mockReturnValue(true);
+    await user.click(screen.getByRole("button", { name: "跳过当前步骤" }));
+
+    await waitFor(() => expect(skips).toHaveLength(1));
+  });
+
+  it("shows the recorded skip reason on the skipped step card", async () => {
+    server.use(
+      http.get("/api/v1/video-projects/project-1", () =>
+        HttpResponse.json(
+          project({
+            current_step_index: 1,
+            steps: [
+              step("strategy", "生成内容策略", {
+                status: "skipped",
+                output: { skipped: true, reason: "素材不足，先跳过" },
+              }),
+              step("scripts", "撰写视频脚本", { gate_after: "script" }),
+              step("compliance", "合规检查"),
+            ],
+          }),
+        ),
+      ),
+      http.get("/api/v1/video-projects/project-1/receipts", () =>
+        HttpResponse.json([]),
+      ),
+    );
+
+    render(<TestApp initialEntries={["/video-projects/project-1"]} />);
+
+    expect(await screen.findByText("跳过原因：素材不足，先跳过")).toBeVisible();
   });
 
   it("marks paid steps and counts paid calls in the action bar", async () => {

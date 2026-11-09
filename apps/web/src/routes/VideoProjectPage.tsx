@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import {
@@ -53,9 +53,59 @@ const ASSET_LABELS: Record<string, string> = {
   live_footage: "实拍素材",
 };
 
+const HUMAN_VERDICTS: Record<string, string> = {
+  pass: "通过",
+  revise: "需修改",
+  reject: "驳回",
+};
+
+const CHECK_STATUS: Record<string, string> = {
+  pass: "通过",
+  warn: "警告",
+  fail: "失败",
+};
+
+const RECEIPT_OPERATIONS: Record<string, string> = {
+  image: "图像",
+  video: "视频",
+  tts: "配音",
+};
+
+const RECEIPT_UNITS: Record<string, string> = {
+  images: "张",
+  seconds: "秒",
+  characters: "字符",
+};
+
+const RECEIPT_STATUS: Record<string, string> = {
+  succeeded: "成功",
+  failed: "失败",
+};
+
+const RECEIPT_COST_BASIS: Record<string, string> = {
+  unpriced: "未计价",
+};
+
+const COMPLIANCE_STEP_KEY = "compliance";
+
 const PAID_PROVIDER_KINDS = new Set(["image", "video", "voice", "music"]);
 
 const FINAL_ASSEMBLY_STEP_KEY = "assemble_final";
+
+const ENUM_FALLBACK_STYLE = {
+  color: "#7b847e",
+  fontFamily: "monospace",
+} as const;
+
+function enumLabel(map: Record<string, string>, value: string): ReactNode {
+  return map[value] ?? <code style={ENUM_FALLBACK_STYLE}>{value}</code>;
+}
+
+function stepSkipReason(step: VideoProjectStep): string | null {
+  const reason = step.output?.["reason"];
+  if (typeof reason !== "string" || reason.trim().length === 0) return null;
+  return reason;
+}
 
 function stepHasStorageArtifact(step: VideoProjectStep): boolean {
   const value = step.output?.["data"];
@@ -127,7 +177,7 @@ function receiptTotals(receipts: VideoProjectReceipt[]) {
 export function VideoProjectPage() {
   const { projectId = "" } = useParams();
   const queryClient = useQueryClient();
-  const [reason, setReason] = useState("手动跳过当前步骤");
+  const [reason, setReason] = useState("");
   const [rationale, setRationale] = useState("");
   const [assetFile, setAssetFile] = useState<File | null>(null);
   const [autoAdvance, setAutoAdvance] = useState(false);
@@ -196,7 +246,10 @@ export function VideoProjectPage() {
   });
   const skip = useMutation({
     mutationFn: () => api.skipVideoProjectStep(projectId, reason.trim()),
-    onSuccess: update,
+    onSuccess: (data) => {
+      update(data);
+      setReason("");
+    },
   });
   const decide = useMutation({
     mutationFn: (decision: "approved" | "rejected") =>
@@ -364,11 +417,10 @@ export function VideoProjectPage() {
     <section className="page page-wide video-project-page">
       <div className="page-heading">
         <div>
-          <p className="eyebrow">
-            {scene.code} · {scene.label}
-          </p>
           <h1>{data.title}</h1>
-          <p>项目状态：{PROJECT_STATUS[data.status] ?? data.status}</p>
+          <p>
+            场景 {scene.code} · {scene.label} · 项目状态：{PROJECT_STATUS[data.status] ?? data.status}
+          </p>
         </div>
         <Link className="button button-secondary" to="/video-projects">
           返回场景
@@ -395,7 +447,6 @@ export function VideoProjectPage() {
 
       <section className="project-action-bar" aria-label="当前下一步行动">
         <div className="project-action-summary">
-          <p className="eyebrow">NEXT SAFE ACTION</p>
           <strong>
             {isGate
               ? `等待人工审批：${current?.label ?? "当前 Gate"}`
@@ -443,7 +494,6 @@ export function VideoProjectPage() {
       {hasArtifact && (
         <div className="project-preview">
           <div>
-            <p className="eyebrow">FINAL CUT</p>
             <h2>成片预览</h2>
           </div>
           <video
@@ -540,7 +590,6 @@ export function VideoProjectPage() {
           )}
           <div className="review-heading">
             <div>
-              <p className="eyebrow">REVIEW GATE</p>
               <h2>质量评审</h2>
             </div>
             <span className={`review-verdict review-${review.data.verdict}`}>
@@ -555,7 +604,7 @@ export function VideoProjectPage() {
             人工结论：
             <strong>
               {review.data.human_review
-                ? review.data.human_review.decision
+                ? enumLabel(HUMAN_VERDICTS, review.data.human_review.decision)
                 : "待评审"}
             </strong>
             {review.data.human_review
@@ -574,7 +623,7 @@ export function VideoProjectPage() {
               {review.data.checks.map((check) => (
                 <li key={check.key} className={`review-check-${check.status}`}>
                   <strong>{check.label}</strong>
-                  <span>{check.status}</span>
+                  <span>{enumLabel(CHECK_STATUS, check.status)}</span>
                   <p>{check.detail}</p>
                 </li>
               ))}
@@ -649,7 +698,7 @@ export function VideoProjectPage() {
               }`}
             >
               <header>
-                <span>{String(index + 1).padStart(2, "0")}</span>
+                <span>{index + 1}</span>
                 <div>
                   <h2>{step.label}</h2>
                   <small>{step.key}</small>
@@ -657,6 +706,9 @@ export function VideoProjectPage() {
                 <em>{STEP_STATUS[step.status] ?? step.status}</em>
                 {stepIsPaid(step) && <em>付费</em>}
               </header>
+              {step.status === "skipped" && stepSkipReason(step) && (
+                <small>跳过原因：{stepSkipReason(step)}</small>
+              )}
               {step.gate_after && (
                 <p className="step-gate">{GATES[step.gate_after] ?? step.gate_after}</p>
               )}
@@ -780,13 +832,24 @@ export function VideoProjectPage() {
                 跳过原因
                 <input
                   value={reason}
+                  placeholder="必填，说明为什么跳过该步骤"
                   onChange={(event) => setReason(event.target.value)}
                 />
               </label>
               <button
                 className="button button-secondary"
                 type="button"
-                onClick={() => skip.mutate()}
+                onClick={() => {
+                  if (
+                    current.key === COMPLIANCE_STEP_KEY &&
+                    !window.confirm(
+                      "合规步骤用于权利与儿童安全检查，跳过将削弱证据链。确定跳过吗？",
+                    )
+                  ) {
+                    return;
+                  }
+                  skip.mutate();
+                }}
                 disabled={!reason.trim() || skip.isPending || stepRunning}
               >
                 {skip.isPending ? "跳过中…" : "跳过当前步骤"}
@@ -856,7 +919,6 @@ export function VideoProjectPage() {
       <div className="project-receipts">
         <div className="page-heading">
           <div>
-            <p className="eyebrow">PROVIDER LEDGER</p>
             <h2>Provider 用量</h2>
             <p>
               只统计 provider_completed；恢复执行不重复计量。费用金额等待账单 API。
@@ -917,28 +979,23 @@ export function VideoProjectPage() {
               return (
                 <div className="receipt-row" key={receipt.sequence}>
                   <div>
-                    <strong>
-                      {operation === "image"
-                        ? "图像"
-                        : operation === "video"
-                          ? "视频"
-                          : operation === "tts"
-                            ? "配音"
-                            : operation}
-                    </strong>
+                    <strong>{enumLabel(RECEIPT_OPERATIONS, operation)}</strong>
                     <span>
                       {provider} · {model}
                     </span>
                   </div>
                   <div>
                     {Object.entries(units).length > 0
-                      ? Object.entries(units)
-                          .map(([key, value]) => `${key} ${value}`)
-                          .join(" · ")
+                      ? Object.entries(units).map(([key, value], index) => (
+                          <span key={key}>
+                            {index > 0 ? " · " : ""}
+                            {enumLabel(RECEIPT_UNITS, key)} {value}
+                          </span>
+                        ))
                       : "恢复执行，不重复计量"}
                   </div>
                   <div>
-                    <span>{status}</span>
+                    <span>{enumLabel(RECEIPT_STATUS, status)}</span>
                     {estimatedCost !== null ? (
                       <em>
                         {estimatedCost}{" "}
@@ -947,9 +1004,9 @@ export function VideoProjectPage() {
                           : ""}
                       </em>
                     ) : (
-                      costBasis && <em>{costBasis}</em>
+                      costBasis && <em>{enumLabel(RECEIPT_COST_BASIS, costBasis)}</em>
                     )}
-                    {receipt.payload.resumed === true && <em>resumed</em>}
+                    {receipt.payload.resumed === true && <em>已恢复</em>}
                   </div>
                 </div>
               );

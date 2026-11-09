@@ -125,7 +125,6 @@ export function NewProductPage() {
 
   return (
     <section className="page form-page">
-      <p className="eyebrow">NEW PRODUCT SOURCE</p>
       <h1>建立商品事实源</h1>
       <p className="lede">信息会保存为不可变快照；后续修改将创建新版本。</p>
       <div className="segmented" role="tablist" aria-label="商品来源">

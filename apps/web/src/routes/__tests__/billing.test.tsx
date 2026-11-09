@@ -62,8 +62,40 @@ describe("billing reconciliation", () => {
 
     expect(await screen.findByText("云点播")).toBeVisible();
     expect(screen.getByText("媒体处理")).toBeVisible();
-    expect(screen.getByText(/12.34/)).toBeVisible();
+    expect(screen.getByText(/12\.34/)).toBeVisible();
     expect(screen.getByText("已就绪")).toBeVisible();
+    expect(
+      screen.getByText("月度账单为产品级合计，估算不可用，对账暂缓；不提供项目级金额归因。"),
+    ).toBeVisible();
+  });
+
+  it("formats amounts, notes reconciliation is paused, and guides the ready=0 state", async () => {
+    server.use(
+      http.get("/api/v1/billing/summary", () =>
+        HttpResponse.json({
+          month: "2026-11",
+          ready: 0,
+          currency: "CNY",
+          total: null,
+          products: [],
+          source: "tencent_billing",
+          attention: "Monthly product totals.",
+        }),
+      ),
+    );
+
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/billing"]} />);
+
+    await user.click(await screen.findByRole("button", { name: "查询账单" }));
+
+    expect(screen.getByText("准备中")).toBeVisible();
+    expect(screen.getByText("账单仍在初始化，稍后请重新查询。")).toBeVisible();
+    expect(
+      screen.getByText("月度账单为产品级合计，估算不可用，对账暂缓；不提供项目级金额归因。"),
+    ).toBeVisible();
+    expect(screen.getAllByText("—")).toHaveLength(2);
+    expect(screen.queryByText(/CNY/)).not.toBeInTheDocument();
   });
 
   it("shows the required CAM permission when billing is forbidden", async () => {

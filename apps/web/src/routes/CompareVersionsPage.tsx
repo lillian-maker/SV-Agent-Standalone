@@ -51,7 +51,7 @@ function CandidateCard({ label, candidate }: { label: "Control" | "Variant"; can
   return (
     <article className="comparison-candidate">
       <div className="comparison-card-heading">
-        <div><span>{label === "Control" ? "01" : "02"}</span><h2>{label}</h2></div>
+        <div><span>{label === "Control" ? "基准" : "对比"}</span><h2>{label}</h2></div>
         <span className={`comparison-health comparison-health-${candidate.storyboard_readiness}`}>
           Storyboard preflight · {candidate.storyboard_readiness.toUpperCase()}
         </span>
@@ -118,7 +118,7 @@ function LegacyVersionComparison({ id, left, right }: { id: string; left: string
       .map((fact) => [fact.id, { claim: fact.claim, status: fact.status }] as const),
   ), [script.data]);
   return <section className="page page-wide">
-    <p className="eyebrow">FIELD-LEVEL DIFF</p><h1>版本差异</h1>
+    <h1>版本差异</h1>
     {!referencesValid && <div className="state-card state-error" role="alert">缺少 Left 或 Right version reference，无法比较。</div>}
     {referencesValid && comparison.isPending && <div className="state-card">正在比较版本…</div>}
     {comparison.error && <ComparisonError error={comparison.error} retry={() => { void comparison.refetch(); }} />}
@@ -151,7 +151,7 @@ function CreativeComparison({ id, control, variant }: { id: string; control: str
   return (
     <section className="page page-wide creative-comparison-page">
       <div className="comparison-hero">
-        <div><p className="eyebrow">FACTFRAME · READ-ONLY DECISION WORKBENCH</p><h1>创意对比实验台</h1>
+        <div><h1>创意对比实验台</h1>
           <p className="lede">在同一 Product Truth 合同下审阅两个不可变 Script Version；不排名、不生成、不发布。</p></div>
         {comparison.data && <div className="comparison-statuses" aria-label="对比状态">
           <strong className={`comparison-state comparison-state-${comparison.data.readiness.state}`}>{comparison.data.readiness.state.replace("_", " ").toUpperCase()}</strong>

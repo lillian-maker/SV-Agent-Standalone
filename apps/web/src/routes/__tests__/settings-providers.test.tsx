@@ -183,4 +183,45 @@ describe("provider settings", () => {
 
     expect(deletes).toHaveLength(0);
   });
+
+  it("distinguishes an unchanged key from a newly saved key and explains write protection", async () => {
+    server.use(
+      http.get("/api/v1/settings/providers", () => HttpResponse.json(fixture({ write_protected: true }))),
+      http.put("/api/v1/settings/providers/deepseek", () =>
+        HttpResponse.json(
+          provider({
+            configured: true,
+            masked_key: "****abcd",
+            source: "database",
+            enabled: true,
+            revision: 1,
+          }),
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/settings/providers"]} />);
+
+    await screen.findByText("DeepSeek");
+
+    expect(screen.getAllByText("已在服务端写保护；输入写入令牌后可操作。")).toHaveLength(2);
+    const saveButtons = screen.getAllByRole("button", { name: "保存" });
+    expect(saveButtons[0]).toBeDisabled();
+    const testButtons = screen.getAllByRole("button", { name: "测试连接" });
+    expect(testButtons[0]).toBeDisabled();
+
+    await user.type(
+      screen.getByLabelText(/^设置写入令牌/),
+      "write-token",
+    );
+    await user.click(saveButtons[0]);
+
+    expect(await screen.findByText("已保存，密钥未改动。")).toBeVisible();
+
+    await user.type(screen.getAllByLabelText("API Key")[0], "sk-new-1234");
+    await user.click(saveButtons[0]);
+
+    expect(await screen.findByText("已保存新密钥（尾号 ****abcd）。")).toBeVisible();
+    expect(screen.queryByDisplayValue("sk-new-1234")).toBeNull();
+  });
 });

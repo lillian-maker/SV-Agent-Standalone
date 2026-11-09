@@ -213,7 +213,6 @@ function EvidencePlane({
     <article className={`evidence-plane evidence-plane-${plane.state}`}>
       <header>
         <div>
-          <p className="eyebrow">独立证据面</p>
           <h3>{planeLabels[plane.kind]}</h3>
         </div>
         <span>{stateLabels[plane.state]}</span>
@@ -288,7 +287,6 @@ export function EvidenceArtifactsPage() {
             <Link className="back-link" to={`/sv-agent/tasks/${encodeURIComponent(taskId)}`}>
               ← 返回 Mission Control
             </Link>
-            <p className="eyebrow">SV-AGENT · EVIDENCE &amp; ARTIFACTS</p>
             <h1>{data ? `${data.task.subject}的证据与产物` : "证据与产物"}</h1>
             <p>先看证据能支持什么，再看产物如何相互依赖。缺失数据会保留原义，不会被写成零。</p>
           </div>
@@ -329,7 +327,6 @@ export function EvidenceArtifactsPage() {
           <>
         <section className="evidence-summary" aria-labelledby="evidence-summary-heading">
           <div>
-            <p className="eyebrow">先看结论</p>
             <h2 id="evidence-summary-heading">这页现在能告诉你什么</h2>
           </div>
           <div className="evidence-summary-metrics">
@@ -347,7 +344,6 @@ export function EvidenceArtifactsPage() {
             <section className="evidence-graph" aria-label="产物依赖图谱">
               <div className="evidence-section-heading">
                 <div>
-                  <p className="eyebrow">CANONICAL ARTIFACT GRAPH</p>
                   <h2>产物依赖图谱</h2>
                 </div>
                 <span>{data ? `${data.graph.edges.length} 条依赖关系` : "0 条依赖关系"}</span>
@@ -356,7 +352,7 @@ export function EvidenceArtifactsPage() {
                 <div className="evidence-node-list">
                   {orderedNodes.map((node, index) => (
                     <article className={`evidence-node ${node.is_conclusion ? "evidence-node-conclusion" : ""}`} key={node.ref}>
-                      <div className="evidence-node-index">{String(index + 1).padStart(2, "0")}</div>
+                      <div className="evidence-node-index">{index + 1}</div>
                       <div className="evidence-node-body">
                         <header>
                           <div>
@@ -407,7 +403,6 @@ export function EvidenceArtifactsPage() {
             <section className="evidence-planes" aria-label="四类证据">
               <div className="evidence-section-heading">
                 <div>
-                  <p className="eyebrow">FOUR EVIDENCE PLANES</p>
                   <h2>四类证据分开看</h2>
                 </div>
                 <span>不合并成总分</span>
@@ -422,7 +417,6 @@ export function EvidenceArtifactsPage() {
 
           <aside className="evidence-side" aria-label="证据边界">
             <section className="evidence-comparison">
-              <p className="eyebrow">CONTROL / VARIANT</p>
               <h2>版本对比</h2>
               {canCompare && data.comparison.state === "available" ? (
                 <>
@@ -447,7 +441,6 @@ export function EvidenceArtifactsPage() {
             </section>
 
             <section className="evidence-read-only">
-              <p className="eyebrow">READ-ONLY BOUNDARY</p>
               <h2>本页不会做什么</h2>
               <ul>
                 {data.explicit_non_effects.map((nonEffect) => (

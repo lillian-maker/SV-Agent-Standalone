@@ -32,6 +32,52 @@ describe("generation jobs", () => {
     expect(screen.getAllByText(/^镜头 \d+ ·/)).toHaveLength(8);
   });
 
+  it("derives duration options from loaded contracts and shows a neutral state when the combination has no contract", async () => {
+    server.use(
+      http.get("/api/v1/creative-patterns", () =>
+        HttpResponse.json([{
+          key: "problem_solution",
+          version: "1.2",
+          name: "Problem / Solution",
+          supported_durations: [15],
+          supported_languages: ["en"],
+          contracts: [{
+            contract_version: "p1.3b",
+            key: "problem_solution",
+            version: "1.2",
+            name: "Problem / Solution",
+            hook_type: "pain",
+            duration_seconds: 15,
+            language: "en",
+            phases: ["hook", "solution", "cta"].map((key) => ({ key, purpose: key, shot_role: "problem", fact_role: "required_selected" })),
+            shots: [["hook", "problem", 2], ["solution", "demo", 4], ["solution", "result", 5], ["cta", "cta", 4]].map(([phase_key, role, budget_weight]) => ({ phase_key, role, budget_weight, fact_role: "required_selected" })),
+            speaking_rate: { unit: "words_per_second", max: 2.5 },
+            field_policy: { fact_bound: ["voiceover"], server_owned: ["visual"] },
+            cta_policy: { mode: "server_generic_no_offer" },
+            audience_policy: { mode: "record_only", allowed_slots: [] },
+            acceptance_checks: ["phase_order"],
+          }],
+        }]),
+      ),
+    );
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/products/product-1/generate"]} />);
+
+    await screen.findByRole("region", { name: "冻结 Pattern 合同" });
+    const durationSelect = screen.getByLabelText("目标时长");
+    expect(durationSelect).toHaveValue("15");
+    const durationOptions = durationSelect.querySelectorAll("option");
+    expect(Array.from(durationOptions).map((option) => option.value)).toEqual(["15"]);
+
+    await user.selectOptions(screen.getByLabelText("语言"), "zh-CN");
+
+    const emptyState = screen.getByRole("status");
+    expect(emptyState).toHaveTextContent("当前 Pattern 在此时长/语言组合下没有可用合同");
+    expect(emptyState).not.toHaveClass("state-error");
+    expect(emptyState).not.toHaveClass("inline-error");
+    expect(screen.getByRole("button", { name: "创建生成任务" })).toBeDisabled();
+  });
+
   it("shows inactive Promotion Facts as unavailable instead of sending them as fact selections", async () => {
     server.use(
       http.get("/api/v1/products/product-1", () =>

@@ -3,8 +3,46 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import type { FactStatus, Product } from "../../api/client";
 import { TestApp } from "../../test/TestApp";
 import { server } from "../../test/server";
+
+function listProduct(
+  id: string,
+  title: string,
+  description: string | null,
+  price: { amount: string | null; currency: string | null },
+  factStatuses: FactStatus[],
+): Product {
+  return {
+    product_id: id,
+    snapshot: {
+      id: `${id}-snapshot`,
+      source_id: id,
+      title,
+      description,
+      category_path: [],
+      images: [],
+      price_amount: price.amount,
+      price_currency: price.currency,
+      canonical_digest: "b".repeat(64),
+      created_at: "2026-08-10T12:00:00Z",
+    },
+    facts: factStatuses.map((status, index) => ({
+      id: `${id}-fact-${index}`,
+      snapshot_id: `${id}-snapshot`,
+      claim_type: "feature",
+      claim: `${title} fact ${index}`,
+      value: {},
+      evidence_kind: "user_assertion",
+      evidence_locator: "manual-form",
+      evidence_excerpt: `${title} fact ${index}`,
+      confidence: "1",
+      status,
+      updated_at: "2026-08-10T12:00:00Z",
+    })),
+  };
+}
 
 describe("product facts workspace", () => {
   afterEach(() => {
@@ -317,5 +355,100 @@ describe("product facts workspace", () => {
       "href",
       "/products/product-1",
     );
+  });
+});
+
+describe("products list browsing", () => {
+  const listFixture = () => [
+    listProduct("product-a", "Pulse Mix", "Resealable drink mix pouch", { amount: "19.90", currency: "USD" }, ["confirmed"]),
+    listProduct("product-b", "Warm Bottle", "Keeps milk at serving temperature", { amount: null, currency: null }, ["proposed"]),
+    listProduct("product-c", "Night Light", null, { amount: "128", currency: "CNY" }, ["proposed", "locked"]),
+  ];
+
+  function useListFixture() {
+    server.use(http.get("/api/v1/products", () => HttpResponse.json(listFixture())));
+  }
+
+  it("narrows the rendered cards as you type in the search box", async () => {
+    useListFixture();
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/products"]} />);
+
+    expect(await screen.findByRole("heading", { name: "Pulse Mix" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Warm Bottle" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Night Light" })).toBeVisible();
+
+    await user.type(screen.getByLabelText("搜索商品"), "pulse");
+
+    expect(screen.getByRole("heading", { name: "Pulse Mix" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Warm Bottle" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Night Light" })).not.toBeInTheDocument();
+    expect(screen.getByText("1 / 3 个商品")).toBeVisible();
+  });
+
+  it("matches the search against descriptions case-insensitively", async () => {
+    useListFixture();
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/products"]} />);
+
+    await user.type(await screen.findByLabelText("搜索商品"), "MILK");
+
+    expect(screen.getByRole("heading", { name: "Warm Bottle" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Pulse Mix" })).not.toBeInTheDocument();
+  });
+
+  it("filters the list by fact status", async () => {
+    useListFixture();
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/products"]} />);
+
+    await user.click(await screen.findByRole("button", { name: "有已确认事实" }));
+    expect(screen.getByRole("heading", { name: "Pulse Mix" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Night Light" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Warm Bottle" })).not.toBeInTheDocument();
+    expect(screen.getByText("2 / 3 个商品")).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "全部待确认" }));
+    expect(screen.getByRole("heading", { name: "Warm Bottle" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Pulse Mix" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Night Light" })).not.toBeInTheDocument();
+    expect(screen.getByText("1 / 3 个商品")).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "全部" }));
+    expect(screen.getByRole("heading", { name: "Pulse Mix" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Warm Bottle" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Night Light" })).toBeVisible();
+    expect(screen.queryByText(/\/ 3 个商品/)).not.toBeInTheDocument();
+  });
+
+  it("shows a neutral empty state when the filter matches nothing", async () => {
+    useListFixture();
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/products"]} />);
+
+    await user.type(await screen.findByLabelText("搜索商品"), "不存在的东西");
+
+    expect(await screen.findByRole("heading", { name: "没有匹配的商品" })).toBeVisible();
+    expect(screen.getByText("0 / 3 个商品")).toBeVisible();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("renders prices with locale currency formatting", async () => {
+    useListFixture();
+    render(<TestApp initialEntries={["/products"]} />);
+
+    expect((await screen.findAllByText("US$19.90")).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("¥128.00").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("未设置价格").length).toBeGreaterThan(0);
+  });
+
+  it("renders plain fact counts instead of zero-padded card indexes", async () => {
+    useListFixture();
+    render(<TestApp initialEntries={["/products"]} />);
+
+    expect(await screen.findByRole("heading", { name: "Pulse Mix" })).toBeVisible();
+    expect(screen.getAllByText("1 条事实").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("2 条事实").length).toBeGreaterThan(0);
+    expect(screen.queryByText(/^0\d/)).not.toBeInTheDocument();
   });
 });

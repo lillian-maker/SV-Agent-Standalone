@@ -230,7 +230,7 @@ describe("SV-Agent Evidence and Artifacts", () => {
     expect(within(nodeArticles[0]).getByText("复刻结论 · v1")).toBeVisible();
     expect(within(nodeArticles[1]).getByText("事实绑定图 · v1")).toBeVisible();
     expect(within(nodeArticles[2]).getByText("参考素材包 · v1")).toBeVisible();
-    expect(within(graph).getByText("01")).toBeVisible();
+    expect(within(graph).getByText("1")).toBeVisible();
 
     const finding = nodeArticles[0];
     expect(within(finding!).getByText("人工观察")).not.toBeVisible();

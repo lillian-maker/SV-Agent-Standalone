@@ -23,6 +23,8 @@ type GenerationInput = {
   promotion_fact_id: string | null;
 };
 
+const DEFAULT_DURATION_OPTIONS = [15, 30, 45];
+
 function generationRoute(productId: string) {
   return `/api/v1/products/${productId}/script-generations`;
 }
@@ -69,11 +71,25 @@ export function GenerateScriptPage() {
     () => selectedFactIds.map((id) => readyFacts.find((fact) => fact.id === id)).filter(Boolean),
     [readyFacts, selectedFactIds],
   );
+  const selectedPattern = useMemo(
+    () => patternsQuery.data?.find((item) => item.key === pattern),
+    [pattern, patternsQuery.data],
+  );
+  const durationOptions = useMemo(() => {
+    if (patternsQuery.isPending || !patternsQuery.data) return DEFAULT_DURATION_OPTIONS;
+    const durations = Array.from(
+      new Set(
+        (selectedPattern?.contracts ?? [])
+          .map((contract) => contract.duration_seconds)
+          .filter((duration) => Number.isFinite(duration)),
+      ),
+    ).sort((a, b) => a - b);
+    return durations.length > 0 ? durations : DEFAULT_DURATION_OPTIONS;
+  }, [patternsQuery.data, patternsQuery.isPending, selectedPattern]);
   const patternDefinition = useMemo(
-    () => patternsQuery.data
-      ?.find((item) => item.key === pattern)
+    () => selectedPattern
       ?.contracts.find((item) => item.duration_seconds === duration && item.language === language),
-    [duration, language, pattern, patternsQuery.data],
+    [duration, language, selectedPattern],
   );
   const patternBudgetWeight = patternDefinition?.shots.reduce(
     (total, shot) => total + shot.budget_weight,
@@ -158,18 +174,17 @@ export function GenerateScriptPage() {
   if (productQuery.isPending || patternsQuery.isPending) return <section className="page"><div className="state-card">正在准备生成合同…</div></section>;
   return (
     <section className="page form-page">
-      <p className="eyebrow">GENERATION CONTRACT</p>
       <h1>配置事实脚本</h1>
       <p className="lede">选择顺序就是事实优先级；排除项会写入本次生成的可追溯 deny-set。</p>
       <form className="editor-form" onSubmit={submit}>
         <div className="field-row generation-fields">
-          <label>目标时长<select value={duration} onChange={(event) => setDuration(Number(event.target.value))}><option value={15}>15 秒</option><option value={30}>30 秒</option><option value={45}>45 秒</option></select></label>
+          <label>目标时长<select value={duration} onChange={(event) => setDuration(Number(event.target.value))}>{durationOptions.map((option) => <option key={option} value={option}>{option} 秒</option>)}</select></label>
           <label>语言<select value={language} onChange={(event) => setLanguage(event.target.value)}><option value="en">English</option><option value="zh-CN">简体中文</option></select></label>
           <label>创意结构<select value={pattern} onChange={(event) => setPattern(event.target.value)}>{patternsQuery.data?.map((item) => <option key={item.key} value={item.key}>{item.name}</option>)}</select></label>
         </div>
         <label>受众创意槽<select value={audience} onChange={(event) => setAudience(event.target.value as GenerationInput["audience"])}><option value="general">通用日常</option><option value="study_routine">学习日常</option><option value="work_routine">工作日常</option><option value="home_routine">居家日常</option><option value="on_the_go">出行日常</option></select></label>
         {patternDefinition ? <section className="pattern-contract-preview" aria-label="冻结 Pattern 合同">
-          <div className="pattern-contract-heading"><div><p className="eyebrow">FROZEN PATTERN · {patternDefinition.version}</p><h2>冻结 Pattern 合同</h2></div><span>{patternDefinition.hook_type}</span></div>
+          <div className="pattern-contract-heading"><div><h2>冻结 Pattern 合同</h2></div><span>{patternDefinition.hook_type} · 版本 {patternDefinition.version}</span></div>
           <p>阶段、镜头角色、事实绑定和时长预算均已固定，创建后会随 generation 一同保存。</p>
           <div className="pattern-contract-plan">
             {patternDefinition.phases.map((phase, index) => {
@@ -181,12 +196,12 @@ export function GenerateScriptPage() {
             })}
           </div>
           <div className="pattern-contract-boundaries"><span>受众仅影响服务端场景、道具与拍摄槽</span><span>{patternDefinition.cta_policy.mode === "server_promotion_final_cta" ? "可选优惠只进入最终 CTA" : "CTA 不含优惠"}</span><span>口播上限 {patternDefinition.speaking_rate.max} {patternDefinition.speaking_rate.unit === "words_per_second" ? "词/秒" : "汉字/秒"}</span></div>
-        </section> : <div className="inline-error">当前 Pattern 没有可用的冻结合同，无法创建生成任务。</div>}
+        </section> : <div className="state-card" role="status">当前 Pattern 在此时长/语言组合下没有可用合同；该组合不存在冻结合同，无法创建生成任务。请调整时长或语言。</div>}
         {patternDefinition?.cta_policy.mode === "server_promotion_final_cta" && <label>Promotion Fact（仅最终 CTA）<select value={promotionFactId ?? ""} onChange={(event) => setPromotionFactId(event.target.value || null)}><option value="">不使用优惠</option>{promotionFacts.map(({ fact, active }) => <option key={fact.id} value={fact.id} disabled={!active}>{fact.claim}{active ? "" : "（当前不可用）"}</option>)}</select><small>仅限已确认或锁定、仍在有效期内的 TikTok Shop US 优惠；当前不可用的优惠不可选择，且不会进入口播或商品声明。</small></label>}
         <div className="fact-selection">
           <div className="fact-selection-heading">
-            <div><p className="eyebrow">FACT SELECTION · {readyFacts.length}</p><h2>本次生成事实</h2></div>
-            <span>纳入 {selectedFactIds.length} · 排除 {excludedFactIds.length}</span>
+            <div><h2>本次生成事实</h2></div>
+            <span>可用 {readyFacts.length} 条 · 纳入 {selectedFactIds.length} · 排除 {excludedFactIds.length}</span>
           </div>
           <p className="selection-help">仅纳入的事实会交给 Provider；排除会阻止该事实出现在所有可见脚本文案中。</p>
           <div className="fact-preview">

@@ -306,7 +306,6 @@ export function NewTaskPage() {
       <Link className="back-link" to="/sv-agent/tasks">← 返回 Task 收件箱</Link>
       <div className="new-task-heading">
         <div>
-          <p className="eyebrow">SV-AGENT · BROWSER-LOCAL BRIEF</p>
           <h1>新建复刻任务草稿</h1>
           <p className="lede">
             保存只写入当前浏览器标签页，不会创建服务器 Task、Run 或 Job，也不会触发 provider、审批或发布。
@@ -433,7 +432,6 @@ export function NewTaskPage() {
         </div>
 
         <aside className="new-task-preview" aria-label="草稿处理范围">
-          <p className="eyebrow">LIVE PLAN PREVIEW</p>
           <h2>SV-Agent 将如何处理</h2>
           <p>当前只记录 brief，后续才能接入参考、拆解机制并请求人工决定。</p>
           <div className="new-task-record">

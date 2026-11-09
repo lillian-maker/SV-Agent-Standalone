@@ -32,7 +32,7 @@ export function ValidationPanel({ acceptable, findings }: { acceptable: boolean;
   return (
     <section className={`validation-panel ${acceptable ? "validation-ok" : "validation-blocked"}`}>
       <div className="validation-title">
-        <div><p className="eyebrow">VALIDATION GATE</p><h2>{acceptable ? "校验通过" : "校验未通过"}</h2></div>
+        <div><h2>{acceptable ? "校验通过" : "校验未通过"}</h2></div>
         <strong>{blocking.length} BLOCKING{nonBlocking.length > 0 ? ` · ${nonBlocking.length} NON-BLOCKING` : ""}</strong>
       </div>
       {blocking.map((finding) => <FindingRow key={`${finding.path}-${finding.rule_id}`} finding={finding} />)}

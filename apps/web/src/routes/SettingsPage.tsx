@@ -57,9 +57,14 @@ function ProviderCard({
         },
         writeToken || undefined,
       ),
-    onSuccess: async () => {
+    onSuccess: async (result) => {
+      const enteredKey = apiKey.trim();
       setApiKey("");
-      setNotice("已保存。");
+      setNotice(
+        enteredKey
+          ? `已保存新密钥（尾号 ${result.masked_key ?? "···"}）。`
+          : "已保存，密钥未改动。",
+      );
       await queryClient.invalidateQueries({ queryKey: ["provider-settings"] });
     },
   });
@@ -94,9 +99,8 @@ function ProviderCard({
     <article className="provider-card">
       <header>
         <div>
-          <p className="eyebrow">{setting.kinds.map((kind) => KIND_LABELS[kind]).join(" · ")}</p>
           <h2>{setting.label}</h2>
-          <p>{setting.role}</p>
+          <p>{setting.kinds.map((kind) => KIND_LABELS[kind]).join(" · ")} · {setting.role}</p>
         </div>
         <span className={setting.configured ? "provider-state provider-state-on" : "provider-state"}>
           {setting.configured
@@ -187,6 +191,10 @@ function ProviderCard({
         启用此 provider
       </label>
 
+      {!canWrite && (
+        <p className="provider-hint">已在服务端写保护；输入写入令牌后可操作。</p>
+      )}
+
       <div className="provider-actions">
         <button
           className="button button-primary"
@@ -245,7 +253,6 @@ export function SettingsPage() {
     <section className="page page-wide settings-page">
       <div className="page-heading">
         <div>
-          <p className="eyebrow">MODEL PROVIDERS</p>
           <h1>API Key 设置</h1>
           <p>密钥只保存在服务端 PostgreSQL，界面仅显示末四位。保存后可立即用于脚本与视频工作流。</p>
         </div>

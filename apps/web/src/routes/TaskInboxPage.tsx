@@ -18,6 +18,14 @@ import {
 } from "../features/sv-agent/state/browserNewTaskDrafts";
 import "../features/sv-agent/styles/task-inbox.css";
 
+type SummaryFilter = "decision" | "attention" | "running";
+
+const summaryLaneGroups: Record<SummaryFilter, readonly TaskInboxLane[]> = {
+  decision: ["needs_decision"],
+  attention: ["blocked", "technical_attention", "needs_input"],
+  running: ["agent_running"],
+};
+
 const laneLabels: Record<TaskInboxLane, string> = {
   needs_decision: "等待你的决定",
   needs_input: "等待补充信息",
@@ -58,6 +66,7 @@ export function TaskInboxPage() {
     queryKey: ["sv-agent", "task-inbox"],
     queryFn: api.listSvAgentTasks,
   });
+  const [activeFilter, setActiveFilter] = useState<SummaryFilter | null>(null);
   // draftTick forces a re-render so the sessionStorage reads below pick up
   // the result of a local clear mutation.
   const [, setDraftTick] = useState(0);
@@ -78,6 +87,10 @@ export function TaskInboxPage() {
     clearUnreadableBrowserNewTaskDrafts(getSessionStorage());
     setDraftTick((tick) => tick + 1);
   }
+  function toggleFilter(filter: SummaryFilter) {
+    setActiveFilter((current) => (current === filter ? null : filter));
+  }
+
   const items = inbox.data?.items ?? [];
   const hasCounts = inbox.data !== undefined;
   const formatCount = (count: number) => (hasCounts ? String(count) : "—");
@@ -86,12 +99,14 @@ export function TaskInboxPage() {
     (item) => item.lane === "blocked" || item.lane === "technical_attention" || item.lane === "needs_input",
   ).length;
   const runningCount = items.filter((item) => item.lane === "agent_running").length;
+  const visibleItems = activeFilter
+    ? items.filter((item) => summaryLaneGroups[activeFilter].includes(item.lane))
+    : items;
 
   return (
     <section className="page page-wide task-inbox-page">
       <div className="page-heading">
         <div className="task-inbox-intro">
-          <p className="eyebrow">SV-Agent · 只读工作台</p>
           <h1>Task 与决定收件箱</h1>
           <p>先看哪里需要你决定、哪里正在推进、哪里被证据或运行边界挡住。</p>
         </div>
@@ -99,18 +114,44 @@ export function TaskInboxPage() {
       </div>
 
       <div className="task-inbox-summary" role="region" aria-label="任务状态汇总">
-        <div>
-          <strong>{formatCount(decisionCount)}</strong>
-          <span>待决定</span>
+        <div className="task-inbox-summary-cards">
+          <button
+            type="button"
+            aria-pressed={activeFilter === "decision"}
+            disabled={!hasCounts}
+            onClick={() => toggleFilter("decision")}
+          >
+            <strong>{formatCount(decisionCount)}</strong>
+            <span>待决定</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={activeFilter === "attention"}
+            disabled={!hasCounts}
+            onClick={() => toggleFilter("attention")}
+          >
+            <strong>{formatCount(blockedCount)}</strong>
+            <span>待补充 / 阻断</span>
+          </button>
+          <button
+            type="button"
+            aria-pressed={activeFilter === "running"}
+            disabled={!hasCounts}
+            onClick={() => toggleFilter("running")}
+          >
+            <strong>{formatCount(runningCount)}</strong>
+            <span>运行中</span>
+          </button>
         </div>
-        <div>
-          <strong>{formatCount(blockedCount)}</strong>
-          <span>待补充 / 阻断</span>
-        </div>
-        <div>
-          <strong>{formatCount(runningCount)}</strong>
-          <span>运行中</span>
-        </div>
+        {activeFilter && (
+          <button
+            type="button"
+            className="button button-secondary task-inbox-summary-clear"
+            onClick={() => setActiveFilter(null)}
+          >
+            清除筛选
+          </button>
+        )}
       </div>
 
       {(location.state as { localDraftSaved?: boolean } | null)?.localDraftSaved && (
@@ -164,7 +205,7 @@ export function TaskInboxPage() {
           </div>
         )}
         <div className="task-inbox-list">
-          {inbox.data?.items.map((item) => (
+          {visibleItems.map((item) => (
             <article className="task-inbox-card" key={item.task_id}>
               <div>
                 <div className="task-inbox-card-meta">
@@ -182,8 +223,14 @@ export function TaskInboxPage() {
                   <p>{item.pending_decision_count} 个当前决定待处理</p>
                 )}
                 <time dateTime={item.priority_at}>{formatTime(item.priority_at)}</time>
-                <Link to={`/sv-agent/tasks/${encodeURIComponent(item.task_id)}`}>
-                  打开 Mission Control
+                <Link
+                  to={
+                    item.lane === "needs_decision"
+                      ? `/sv-agent/tasks/${encodeURIComponent(item.task_id)}/approval-replay`
+                      : `/sv-agent/tasks/${encodeURIComponent(item.task_id)}`
+                  }
+                >
+                  {item.lane === "needs_decision" ? "前往决定" : "打开 Mission Control"}
                 </Link>
               </div>
             </article>

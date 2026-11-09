@@ -9,7 +9,7 @@
 .mission-control-frame { display: grid; gap: 30px; }
 .mission-control-hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 32px; align-items: end; border-bottom: 1px solid var(--mission-line); padding-bottom: 22px; }
 .mission-control-hero h1 { max-width: 900px; font-size: clamp(24px, 3vw, 34px); }
-.mission-control-hero p:not(.eyebrow) { max-width: 760px; color: #59645d; font-size: 15px; }
+.mission-control-hero p { max-width: 760px; color: #59645d; font-size: 15px; }
 .mission-control-hero .back-link { margin-bottom: 28px; }
 .mission-control-authority { display: grid; min-width: 230px; gap: 7px; border: 1px solid var(--mission-line); background: rgba(255,255,255,.55); padding: 18px; }
 .mission-control-authority strong { color: #314a28; }
@@ -19,7 +19,7 @@
 .mission-control-main > section, .mission-control-side > section { border: 1px solid var(--mission-line); background: rgba(255,255,255,.58); padding: 24px; }
 .mission-agent-explanation { border-left: 4px solid #88b33f !important; }
 .mission-agent-explanation h2 { font-size: 25px; }
-.mission-agent-explanation > p:not(.eyebrow) { color: #556158; font-size: 16px; }
+.mission-agent-explanation > p { color: #556158; font-size: 16px; }
 .mission-citations { display: flex; flex-wrap: wrap; gap: 7px; }
 .mission-citations code, .mission-artifact code { max-width: 100%; overflow-wrap: anywhere; background: #edf0e9; padding: 6px 8px; color: #526443; font-size: 11px; }
 .mission-audit-details { margin-top: 10px; }
@@ -28,7 +28,6 @@
 .mission-missing, .mission-empty { border: 1px dashed #adb6aa; background: #f4f5f0; padding: 16px; color: #68736b !important; font-size: 13px !important; }
 .mission-section-heading { display: flex; justify-content: space-between; gap: 24px; align-items: end; margin-bottom: 18px; }
 .mission-section-heading h2 { font-size: 24px; }
-.mission-section-heading p { margin: 0 0 3px; }
 .mission-section-heading > span { color: #68736b; font-size: 12px; }
 .mission-path ol { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
 .mission-stage { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; align-items: center; border-top: 1px solid #d8ddd6; padding: 13px 0; }
@@ -82,7 +81,7 @@
 .mission-blocker small { overflow-wrap: anywhere; color: #756963; }
 .mission-clear { color: #55743d; }
 .mission-next-action { display: grid; gap: 7px; border: 1px solid #c4ceba; margin-top: 12px; padding: 14px; }
-.mission-next-action small { color: #59703c; letter-spacing: .08em; }
+.mission-next-action small { color: #59703c; }
 .mission-next-action p { margin: 0; color: #657068; }
 .mission-next-action span { color: #8b4a31; font-size: 12px; font-weight: 700; }
 .mission-next-action .mission-audit-details { display: grid; gap: 6px; }

@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { ApiProblem, api, type SceneInput } from "../api/client";
@@ -20,12 +20,30 @@ const SCENE_ALIASES: Record<string, string> = {
   fast_mode: "fast_mode",
 };
 
+const SCENE_ROUTES: Record<string, string> = {
+  product_direct: "/s1",
+  brand_campaign: "/s2",
+  influencer_remix: "/s3",
+  live_shoot_to_video: "/s4",
+  brand_vlog: "/s5",
+  fast_mode: "/s6",
+};
+
 const REFERENCE_IMAGE_SCENES = new Set([
   "product_direct",
   "brand_campaign",
   "brand_vlog",
   "fast_mode",
 ]);
+
+const MAX_REFERENCE_IMAGE_COUNT = 4;
+const MAX_REFERENCE_IMAGE_BYTES = 2 * 1024 * 1024;
+
+interface ReferenceImage {
+  name: string;
+  dataUri: string;
+  previewUrl: string;
+}
 
 function readFileAsDataUri(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -86,25 +104,28 @@ export function VideoProjectsPage({
 } = {}) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const requestedScene = resolveSceneKey(
-    initialSceneKey ?? searchParams.get("scene"),
-  );
-  const [selectedOverride, setSelectedOverride] = useState<{
-    fromRoute: string;
-    sceneKey: string;
-  } | null>(null);
-  const sceneKey =
-    selectedOverride?.fromRoute === requestedScene
-      ? selectedOverride.sceneKey
-      : requestedScene;
+  const rawSceneParam = initialSceneKey ?? searchParams.get("scene");
+  const sceneKey = resolveSceneKey(rawSceneParam);
+  const showUnknownSceneNotice =
+    rawSceneParam != null &&
+    rawSceneParam.trim() !== "" &&
+    SCENE_ALIASES[rawSceneParam.trim().toLowerCase()] === undefined;
+  const [appliedSceneKey, setAppliedSceneKey] = useState(sceneKey);
   const [title, setTitle] = useState("");
   const [prompt, setPrompt] = useState("");
   const [voiceId, setVoiceId] = useState("");
   const [values, setValues] = useState<Record<string, string>>({});
-  const [referenceImages, setReferenceImages] = useState<
-    Array<{ name: string; dataUri: string }>
-  >([]);
+  const [referenceImages, setReferenceImages] = useState<ReferenceImage[]>([]);
+  const [referenceImageError, setReferenceImageError] = useState<string | null>(
+    null,
+  );
   const [motionFile, setMotionFile] = useState<File | null>(null);
+  if (appliedSceneKey !== sceneKey) {
+    // Scene routes keep this page mounted; reset per-scene inputs only when the
+    // resolved scene actually changes, so same-scene clicks and reloads keep values.
+    setAppliedSceneKey(sceneKey);
+    setValues({});
+  }
   const scenes = useQuery({
     queryKey: ["video-scenes"],
     queryFn: api.listVideoScenes,
@@ -156,6 +177,60 @@ export function VideoProjectsPage({
     onSuccess: (project) => navigate(`/video-projects/${project.id}`),
   });
 
+  const referenceImagesRef = useRef(referenceImages);
+  useEffect(() => {
+    referenceImagesRef.current = referenceImages;
+  }, [referenceImages]);
+  useEffect(
+    () => () => {
+      referenceImagesRef.current.forEach((item) =>
+        URL.revokeObjectURL(item.previewUrl),
+      );
+    },
+    [],
+  );
+
+  function replaceReferenceImages(next: ReferenceImage[]) {
+    setReferenceImages((current) => {
+      current.forEach((item) => URL.revokeObjectURL(item.previewUrl));
+      return next;
+    });
+  }
+
+  function removeReferenceImage(previewUrl: string) {
+    URL.revokeObjectURL(previewUrl);
+    setReferenceImages((current) =>
+      current.filter((item) => item.previewUrl !== previewUrl),
+    );
+  }
+
+  function selectReferenceImages(selectedFiles: File[]) {
+    if (selectedFiles.length === 0) return;
+    if (selectedFiles.length > MAX_REFERENCE_IMAGE_COUNT) {
+      setReferenceImageError(
+        `一次最多 ${MAX_REFERENCE_IMAGE_COUNT} 张参考图（前端舒适度限制，非服务端要求），本次未添加。`,
+      );
+      return;
+    }
+    const oversized = selectedFiles.find(
+      (file) => file.size > MAX_REFERENCE_IMAGE_BYTES,
+    );
+    if (oversized) {
+      setReferenceImageError(
+        `「${oversized.name}」超过 2 MiB（前端舒适度限制，非服务端要求），本次未添加。`,
+      );
+      return;
+    }
+    setReferenceImageError(null);
+    void Promise.all(
+      selectedFiles.map(async (file) => ({
+        name: file.name,
+        dataUri: await readFileAsDataUri(file),
+        previewUrl: URL.createObjectURL(file),
+      })),
+    ).then(replaceReferenceImages);
+  }
+
   const selectedScene = scenes.data?.find((scene) => scene.key === sceneKey);
   const textInputs =
     selectedScene?.inputs.filter((input) => input.kind !== "asset") ?? [];
@@ -172,7 +247,6 @@ export function VideoProjectsPage({
     <section className="page page-wide video-projects-page">
       <div className="page-heading">
         <div>
-          <p className="eyebrow">SHORT VIDEO FACTORY</p>
           <h1>视频创作场景</h1>
           <p>
             选择 S1-S6 场景，建立可审计的步骤链。文本、图像、视频、TTS 与合成均使用真实
@@ -186,6 +260,12 @@ export function VideoProjectsPage({
         <div className="state-card state-error">
           场景目录读取失败：{problemMessage(scenes.error)}
         </div>
+      )}
+
+      {showUnknownSceneNotice && (
+        <p className="provider-notice" role="status">
+          未知场景，已显示默认场景
+        </p>
       )}
 
       <div className="scene-grid">
@@ -203,11 +283,7 @@ export function VideoProjectsPage({
               type="button"
               onClick={() => {
                 if (scene.key === sceneKey) return;
-                setSelectedOverride({
-                  fromRoute: requestedScene,
-                  sceneKey: scene.key,
-                });
-                setValues({});
+                navigate(SCENE_ROUTES[scene.key] ?? "/video-projects");
               }}
             >
               {sceneKey === scene.key ? "已选择" : "选择此场景"}
@@ -224,7 +300,6 @@ export function VideoProjectsPage({
         }}
       >
         <div>
-          <p className="eyebrow">NEW PROJECT</p>
           <h2>建立创作项目</h2>
         </div>
         <label>
@@ -318,33 +393,43 @@ export function VideoProjectsPage({
         ))}
         {REFERENCE_IMAGE_SCENES.has(sceneKey) && (
           <label>
-            商品参考图（可选，最多 4 张）
+            商品参考图（可选，最多 {MAX_REFERENCE_IMAGE_COUNT} 张，每张不超过 2 MiB）
             <input
               type="file"
               aria-label="上传商品参考图"
               accept="image/png,image/jpeg,image/webp"
               multiple
               onChange={(event) => {
-                const selectedFiles = Array.from(
-                  event.target.files ?? [],
-                ).slice(0, 4);
-                void Promise.all(
-                  selectedFiles.map(async (file) => ({
-                    name: file.name,
-                    dataUri: await readFileAsDataUri(file),
-                  })),
-                ).then((loaded) => setReferenceImages(loaded));
+                selectReferenceImages(Array.from(event.target.files ?? []));
+                event.target.value = "";
               }}
             />
+            {referenceImageError && (
+              <small className="provider-error">{referenceImageError}</small>
+            )}
             {referenceImages.length > 0 && (
               <div className="reference-image-chips">
-                {referenceImages.map((item, idx) => (
-                  <span key={`${item.name}-${idx}`}>{item.name}</span>
+                {referenceImages.map((item) => (
+                  <span key={item.previewUrl} className="reference-image-chip">
+                    <img
+                      className="reference-image-thumb"
+                      src={item.previewUrl}
+                      alt={item.name}
+                    />
+                    <span>{item.name}</span>
+                    <button
+                      type="button"
+                      aria-label={`移除参考图 ${item.name}`}
+                      onClick={() => removeReferenceImage(item.previewUrl)}
+                    >
+                      ×
+                    </button>
+                  </span>
                 ))}
                 <button
                   type="button"
                   className="button button-secondary"
-                  onClick={() => setReferenceImages([])}
+                  onClick={() => replaceReferenceImages([])}
                 >
                   清空参考图
                 </button>

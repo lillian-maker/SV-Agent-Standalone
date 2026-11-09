@@ -52,8 +52,66 @@ const intentEffects: Record<AgentCommandIntent, string> = {
 
 const humanApprovalBoundary: Partial<Record<AgentCommandIntent, string>> = {
   request_evidence:
-    "这不是 HumanApproval 的 request_evidence 决定，也不会关闭 ApprovalRequest。",
-  stop: "这不是 HumanApproval 的 stop 决定，也不会关闭 ApprovalRequest。",
+    "这不是 HumanApproval 的「请求补充证据」决定，也不会关闭 ApprovalRequest。",
+  stop: "这不是 HumanApproval 的「停止」决定，也不会关闭 ApprovalRequest。",
+};
+
+const executionModeLabels: Record<string, string> = {
+  planning_only: "仅规划",
+};
+
+const toolRunStatusLabels: Record<string, string> = {
+  pending: "待处理",
+  running: "进行中",
+  completed: "已完成",
+  failed: "失败",
+  unavailable: "不可用",
+  unknown: "未知",
+};
+
+const artifactTypeLabels: Record<string, string> = {
+  reference_bundle: "参考素材包",
+  decomposition_map: "内容拆解图",
+  pattern_hypothesis: "爆款机制假设",
+  replication_plan: "复刻计划",
+  fact_map: "事实绑定图",
+  replication_contract: "复刻合同",
+  adaptation_package: "品牌适配包",
+  media_integrity_record: "媒体完整性记录",
+  replication_finding: "复刻结论",
+};
+
+const artifactStatusLabels: Record<string, string> = {
+  draft: "草稿",
+  validated: "已验证",
+  awaiting_approval: "等待人工决定",
+  blocked: "已阻断",
+  approved: "已批准",
+  stale: "已失效",
+  superseded: "已被取代",
+  final_with_limits: "有限制定稿",
+};
+
+const evidenceLevelLabels: Record<string, string> = {
+  fact: "事实",
+  inference: "推断",
+  unknown: "未知",
+};
+
+const proofLevelLabels: Record<string, string> = {
+  local: "本地",
+  ci: "CI",
+  private: "私有",
+  deployment: "部署",
+  live: "线上",
+  production: "生产",
+};
+
+const platformLabels: Record<string, string> = {
+  tiktok: "TikTok",
+  instagram: "Instagram",
+  youtube: "YouTube",
+  other: "其他",
 };
 
 const nextActionCopy: Record<string, { label: string; reason: string }> = {
@@ -187,7 +245,6 @@ export function MissionControlPage() {
           <header className="mission-control-hero">
             <div>
               <Link className="back-link" to="/sv-agent/tasks">← 返回 Task 收件箱</Link>
-              <p className="eyebrow">SV-AGENT · MISSION CONTROL</p>
               <h1>{data ? data.task.subject : "Mission Control"}</h1>
               {data && <p>{data.task.decision_question}</p>}
             </div>
@@ -241,7 +298,7 @@ export function MissionControlPage() {
     : !data.run
       ? "Task 已保存，但还没有权威 Run。"
       : data.current_artifact
-        ? `当前 Run 状态为${runStateLabels[data.run.state] ?? data.run.state}；唯一验证的当前产物为 ${data.current_artifact.artifact_type} v${data.current_artifact.version}。`
+        ? `当前 Run 状态为${runStateLabels[data.run.state] ?? data.run.state}；唯一验证的当前产物为 ${artifactTypeLabels[data.current_artifact.artifact_type] ?? data.current_artifact.artifact_type} v${data.current_artifact.version}。`
         : `当前 Run 状态为${runStateLabels[data.run.state] ?? data.run.state}；${artifactMissingMessage}`;
   const recoveryAvailable =
     data.next_safe_action.interaction_intent === "resume_recovery";
@@ -266,7 +323,6 @@ export function MissionControlPage() {
         <header className="mission-control-hero">
           <div>
             <Link className="back-link" to="/sv-agent/tasks">← 返回 Task 收件箱</Link>
-            <p className="eyebrow">SV-AGENT · MISSION CONTROL</p>
             <h1>{data.task.subject}</h1>
             <p>{data.task.decision_question}</p>
           </div>
@@ -281,7 +337,6 @@ export function MissionControlPage() {
         <div className="mission-control-grid">
           <main className="mission-control-main">
             <section className="mission-agent-explanation" aria-labelledby="agent-explanation-heading">
-              <p className="eyebrow">AGENT EXPLANATION</p>
               <h2 id="agent-explanation-heading">SV-Agent 当前判断</h2>
               <p>{explanationSummary}</p>
               {data.explanation.citations.length > 0 ? (
@@ -301,7 +356,6 @@ export function MissionControlPage() {
             <section className="mission-path" aria-label="七步复刻路径">
               <div className="mission-section-heading">
                 <div>
-                  <p className="eyebrow">7-STAGE PATH</p>
                   <h2>本次复刻怎么推进</h2>
                 </div>
                 <span>已证实完成 {completedStageCount} · 未知 {unknownStageCount}</span>
@@ -322,7 +376,6 @@ export function MissionControlPage() {
             <section className="mission-plan" aria-labelledby="current-plan-heading">
               <div className="mission-section-heading">
                 <div>
-                  <p className="eyebrow">CURRENT PLAN</p>
                   <h2 id="current-plan-heading">当前 RunPlan</h2>
                 </div>
                 {data.plan && <span>v{data.plan.version} · {data.plan.workflow_version}</span>}
@@ -334,7 +387,7 @@ export function MissionControlPage() {
                     {data.plan.steps.map((step) => (
                       <article key={step.step_id}>
                         <span>{step.order}</span>
-                        <div><strong>{step.capability_name}</strong><small>{step.execution_mode}</small></div>
+                        <div><strong>{step.capability_name}</strong><small>{executionModeLabels[step.execution_mode] ?? step.execution_mode}</small></div>
                       </article>
                     ))}
                   </div>
@@ -350,7 +403,6 @@ export function MissionControlPage() {
             <section className="mission-activity" aria-labelledby="agent-activity-heading">
               <div className="mission-section-heading">
                 <div>
-                  <p className="eyebrow">AGENT ACTIVITY</p>
                   <h2 id="agent-activity-heading">ToolRuns</h2>
                 </div>
                 <span>只显示当前权威记录</span>
@@ -362,7 +414,7 @@ export function MissionControlPage() {
               )}
               {data.tool_runs.length > 0 ? data.tool_runs.map((toolRun) => (
                 <article key={toolRun.ref}>
-                  <div><strong>{toolRun.tool_name}</strong><span>{toolRun.status}</span></div>
+                  <div><strong>{toolRun.tool_name}</strong><span>{toolRunStatusLabels[toolRun.status] ?? toolRun.status}</span></div>
                   <p>{toolRun.intent_summary}</p>
                   <small>{formatTime(toolRun.finished_at ?? toolRun.started_at)}</small>
                   {toolRun.stable_error_code && <code>{toolRun.stable_error_code}</code>}
@@ -373,7 +425,6 @@ export function MissionControlPage() {
             <section className="mission-command" aria-labelledby="command-preview-heading">
               <div className="mission-section-heading">
                 <div>
-                  <p className="eyebrow">CONVERSATIONAL COMMAND PREVIEW</p>
                   <h2 id="command-preview-heading">先看 AgentCommand，再决定是否继续</h2>
                 </div>
                 <span>浏览器预览 · 不提交</span>
@@ -393,7 +444,7 @@ export function MissionControlPage() {
                 </select>
                 {!recoveryAvailable && (
                   <p className="mission-command-note">
-                    当前投影没有可恢复的 command receipt；resume_recovery 不可用。
+                    当前投影没有可恢复的 command receipt；「恢复原命令」不可用。
                   </p>
                 )}
                 <label htmlFor="command-instruction">给 SV-Agent 的说明</label>
@@ -402,8 +453,9 @@ export function MissionControlPage() {
               </form>
               {preview && (
                 <div className="mission-command-preview" role="region" aria-label="AgentCommand 预览">
-                  <strong>{preview.intent}</strong>
+                  <strong>{intentLabels[preview.intent] ?? preview.intent}</strong>
                   <span>Task revision {data.task.task_revision}</span>
+                  <span>命令意图 <code>{preview.intent}</code></span>
                   {data.run && <span>Run revision {data.run.run_revision}</span>}
                   <p>{preview.instruction}</p>
                   <p>
@@ -419,7 +471,7 @@ export function MissionControlPage() {
                   )}
                   {preview.intent === "resume_recovery" && !recoveryAvailable && (
                     <p className="mission-command-unavailable">
-                      当前投影没有可恢复的 command receipt；resume_recovery 不可用。
+                      当前投影没有可恢复的 command receipt；「恢复原命令」不可用。
                     </p>
                   )}
                 </div>
@@ -429,11 +481,10 @@ export function MissionControlPage() {
 
           <aside className="mission-control-side" aria-label="本次复刻包">
             <section>
-              <p className="eyebrow">CURRENT BUNDLE</p>
               <h2>本次复刻包</h2>
               <dl>
                 <div><dt>目标</dt><dd>{data.task.goal_track === "product_replication" ? "产品复刻" : "品牌声量"}</dd></div>
-                <div><dt>平台</dt><dd>{data.task.platform} · {data.task.market}</dd></div>
+                <div><dt>平台</dt><dd>{platformLabels[data.task.platform] ?? data.task.platform} · {data.task.market}</dd></div>
                 <div><dt>主机制</dt><dd>{data.run?.primary_mechanism ?? "尚未选择"}</dd></div>
                 <div>
                   <dt>当前阶段</dt>
@@ -462,9 +513,9 @@ export function MissionControlPage() {
               <h2 id="current-artifact-heading">当前产物</h2>
               {data.current_artifact ? (
                 <article className="mission-artifact">
-                  <small>{data.current_artifact.status}</small>
-                  <strong>{data.current_artifact.artifact_type} · v{data.current_artifact.version}</strong>
-                  <span>{data.current_artifact.evidence_level} evidence · {data.current_artifact.proof_level} proof</span>
+                  <small>{artifactStatusLabels[data.current_artifact.status] ?? data.current_artifact.status}</small>
+                  <strong>{artifactTypeLabels[data.current_artifact.artifact_type] ?? data.current_artifact.artifact_type} · v{data.current_artifact.version}</strong>
+                  <span>{`证据级别：${evidenceLevelLabels[data.current_artifact.evidence_level] ?? data.current_artifact.evidence_level} · 证明级别：${proofLevelLabels[data.current_artifact.proof_level] ?? data.current_artifact.proof_level}`}</span>
                   <details className="mission-audit-details">
                     <summary>查看产物审计信息</summary>
                     <code>{data.current_artifact.ref}</code>
@@ -486,7 +537,7 @@ export function MissionControlPage() {
                 </article>
               )) : <p className="mission-clear">当前没有已记录 blocker。</p>}
               <article className="mission-next-action">
-                <small>NEXT SAFE ACTION</small>
+                <small>下一步安全动作</small>
                 <strong>{localizedNextAction.label}</strong>
                 <p>{localizedNextAction.reason}</p>
                 <Link to={nextActionLink.to}>{nextActionLink.label}</Link>

@@ -79,9 +79,9 @@ export function JobPage() {
       : LABELS[data.state];
   return (
     <section className="page job-page">
-      <p className="eyebrow">DURABLE JOB · {data.id.slice(0, 8)}</p>
       <div className={`job-orbit ${terminal ? "terminal" : ""}`}><span /><span /><strong>{data.attempt_count}</strong></div>
       <h1 role="status">{statusLabel}</h1>
+      <p className="lede">任务 ID {data.id.slice(0, 8)}</p>
       {deliveryDead ? (
         <div className="state-card state-error">
           <strong>需要运维恢复</strong>

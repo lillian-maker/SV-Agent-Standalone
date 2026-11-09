@@ -418,4 +418,56 @@ describe("script versions", () => {
     expect(container.querySelector('[id="shot-0-supported_fact_ids"]')).not.toBeNull();
     expect(screen.getByText("该路径暂无页面锚点")).toBeVisible();
   });
+
+  it("labels each version option with its creation time", async () => {
+    const script = rebindableScript();
+    const format = (value: string) => new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
+    server.use(
+      http.get("/api/v1/scripts/script-1", () => HttpResponse.json({
+        ...script,
+        versions: [
+          { ...script.versions[0], created_at: "2026-08-10T12:00:00Z" },
+          { ...script.versions[0], id: "version-2", parent_version_id: "version-1", revision_kind: "fact_rebind", actor_kind: "local_operator", reason_code: "fact_rebind", operation_input_digest: "b".repeat(64), created_at: "2026-08-12T09:30:00Z" },
+        ],
+      })),
+    );
+    render(<TestApp initialEntries={["/scripts/script-1"]} />);
+
+    const select = (await screen.findByRole("combobox", { name: "脚本版本" })) as HTMLSelectElement;
+    expect(Array.from(select.options).map((option) => option.textContent)).toEqual([
+      `Version 1 · ${format("2026-08-10T12:00:00Z")}`,
+      `Version 2 · ${format("2026-08-12T09:30:00Z")} · 事实重绑`,
+    ]);
+  });
+
+  it("resolves a timeline fact chip to claim text with the full claim in a tooltip", async () => {
+    const { container } = render(<TestApp initialEntries={["/scripts/script-1"]} />);
+
+    expect(await screen.findByRole("heading", { name: "结构化脚本" })).toBeVisible();
+    const chips = within(container.querySelector('[id="shot-0-supported_fact_ids"]') as HTMLElement);
+    const chip = chips.getByText("Resealable drink mix…");
+    expect(chip).toBeVisible();
+    expect(chip).toHaveAttribute("title", "Resealable drink mix pouch (fact-1)");
+    expect(chips.queryByText("fact:fact-1")).not.toBeInTheDocument();
+  });
+
+  it("marks a fact chip whose id is absent from the fact contract as unloaded", async () => {
+    const script = rebindableScript();
+    const [shot] = script.versions[0].draft.shots;
+    server.use(
+      http.get("/api/v1/scripts/script-1", () => HttpResponse.json({
+        ...script,
+        versions: [{
+          ...script.versions[0],
+          draft: { ...script.versions[0].draft, shots: [{ ...shot, supported_fact_ids: ["fact-9"] }] },
+        }],
+      })),
+    );
+    const { container } = render(<TestApp initialEntries={["/scripts/script-1"]} />);
+
+    expect(await screen.findByRole("heading", { name: "结构化脚本" })).toBeVisible();
+    const chips = within(container.querySelector('[id="shot-0-supported_fact_ids"]') as HTMLElement);
+    expect(chips.getByText(/fact:fact-9/)).toBeVisible();
+    expect(chips.getByText("未加载")).toBeVisible();
+  });
 });

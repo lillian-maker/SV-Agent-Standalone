@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import {
   apiUrl,
@@ -142,6 +142,13 @@ beforeEach(() => {
   server.use(
     http.get("/api/v1/video-scenes", () => HttpResponse.json(scenes())),
   );
+});
+
+let objectUrlSequence = 0;
+
+beforeAll(() => {
+  URL.createObjectURL = vi.fn(() => `blob:mock-${(objectUrlSequence += 1)}`);
+  URL.revokeObjectURL = vi.fn();
 });
 
 function step(
@@ -423,6 +430,84 @@ describe("video projects workspace", () => {
     await user.click(otherSceneButtons[0]);
 
     expect(await screen.findByLabelText("品牌资料")).toBeVisible();
+  });
+
+  it("navigates to the scene route when a different scene card is clicked", async () => {
+    server.use(
+      http.get("/api/v1/video-projects", () => HttpResponse.json([])),
+    );
+
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/video-projects"]} />);
+
+    expect(document.querySelector("a.brand")?.className).toContain("active");
+
+    const selectButtons = await screen.findAllByRole("button", {
+      name: "选择此场景",
+    });
+    await user.click(selectButtons[1]);
+
+    expect(await screen.findByLabelText("要植入的商品")).toBeVisible();
+    expect(document.querySelector("a.brand")?.className).not.toContain(
+      "active",
+    );
+  });
+
+  it("shows a notice and the default scene when the scene param is unknown", async () => {
+    server.use(
+      http.get("/api/v1/video-projects", () => HttpResponse.json([])),
+    );
+
+    render(<TestApp initialEntries={["/video-projects?scene=bogus"]} />);
+
+    expect(await screen.findByText("未知场景，已显示默认场景")).toBeVisible();
+    expect(await screen.findByLabelText("商品名称")).toBeVisible();
+  });
+
+  it("rejects reference images over 2 MiB with an inline error", async () => {
+    server.use(
+      http.get("/api/v1/video-projects", () => HttpResponse.json([])),
+    );
+
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/s1"]} />);
+
+    const oversized = new File(
+      [new Uint8Array(2 * 1024 * 1024 + 1)],
+      "huge.png",
+      { type: "image/png" },
+    );
+    await user.upload(await screen.findByLabelText("上传商品参考图"), oversized);
+
+    const inlineError = await screen.findByText(/本次未添加/);
+    expect(inlineError).toHaveTextContent("超过 2 MiB");
+    expect(screen.queryByText("huge.png")).toBeNull();
+  });
+
+  it("removes a single reference image without dropping the others", async () => {
+    server.use(
+      http.get("/api/v1/video-projects", () => HttpResponse.json([])),
+    );
+
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/s1"]} />);
+
+    const first = new File(["first"], "first.png", { type: "image/png" });
+    const second = new File(["second"], "second.png", { type: "image/png" });
+    await user.upload(await screen.findByLabelText("上传商品参考图"), [
+      first,
+      second,
+    ]);
+
+    expect(await screen.findByText("first.png")).toBeVisible();
+    expect(screen.getByText("second.png")).toBeVisible();
+
+    await user.click(
+      screen.getByRole("button", { name: "移除参考图 first.png" }),
+    );
+
+    expect(screen.queryByText("first.png")).toBeNull();
+    expect(screen.getByText("second.png")).toBeVisible();
   });
 
   it("marks fast_mode completed projects as lacking human review", async () => {

@@ -60,6 +60,37 @@ Wave 1+2 status (ALL DONE, independently verified):
 - taste lint：0 FAIL / 88 WARN（WARN 为 eyebrow 71、shadow 8、numbering 8、em-dash 1，Batch C 范畴）。
 - 浏览器复验（本地真实 API，4199 端口，已关）：Mission 错误 0 FAIL/2 WARN、Evidence 错误 0 FAIL/3 WARN、New Task 0 FAIL/5 WARN（移动 sticky 提交条可见）、视频项目 populated 0 FAIL/8 WARN。
 - 文档：taste 审计附录补第二波清单，Batch A"块级错误 + Retry + last-good"项勾选。
+
+## Batch C ledger (2026-11-09 wave 3)
+
+- C2 done verified (12/12)：Inbox 摘要卡可过滤 + lane 感知 CTA + 44px 触控。
+- C3 done verified (19/19)：工作区枚举中文化 + 跳过需自填原因 + compliance 确认 + 原因上卡。
+- C4 done verified (13/13)：场景切 URL、未知场景提示、参考图 2MiB/4 张防护 + 缩略图单删。
+- C5 done verified (21/21)：账单暂缓注明 + CNY 格式、时长选项按合同派生、时间戳客户端校验 + 范围 chip、密钥保存区分尾号 + 写保护提示。
+- C9 done verified (19/19)：ProductsPage 搜索 + 状态过滤 + Intl 价格 + 去零填充。
+- C10 done verified (19/19)：版本 created-at、fact chip claim 截断 + tooltip（script.test 类型收窄已修）。
+- C11 done (main session)：storyboard h1 68→28px、10px 家族升 12/11px、静态阴影移除 2 处、导航 44px、零填充装饰清理 4 处（evidence 测试断言同步）。
+- C1 pending：Mission/Approval 枚举中文化；已知 mission-control 一条测试因文案变更挂，C1 落地后同步更新断言。
+- Wave 2 after C1: eyebrow 71 处收敛（横切全部页面文件）。
+- C1 done verified：枚举词典 + StatementText 解析器 + 回退；测试断言同步中文化（我集成）。
+- C12 done verified：SV-Agent 五页 eyebrow 26 删 1 折，门禁小标签降格为 plain small。
+- C13 done verified：其余页面 eyebrow 全清，全局 .eyebrow 类删除，grep 0 命中。
+- Main 收尾：NEXT SAFE ACTION 字面量改"下一步安全动作"（C12 故意未动，我补上）。
+
+## Batch C final gates (2026-11-09, all real runs)
+
+- vitest 全量：16 files / 173 tests 全过。
+- typecheck 干净；eslint（本轮 C12/C13 未引入 error）；build 待提交前复跑。
+- taste lint：0 FAIL / 20 WARN（基线 10/83；WARN 全部有书面理由，已写入审计附录）。
+- eyebrow grep：0 命中（生产页）。
+- 浏览器复验（4199，已关）：Inbox 空态 0 FAIL/3 WARN、视频项目 populated 0 FAIL/8 WARN；Inbox 桌面截图确认 eyebrow 已消失。
+
+## Batch C leftovers (deferred)
+
+- C6 dev-only 原型：DecisionWorkbenchPrototypePage 的 kicker/阴影/英文 copy，非生产页，不建议花预算。
+- C7 键盘走查：详情/单选/重试/行链接的键盘路径未被自动化覆盖，人工走查项。
+- C8 Framed Sheet tokens + radius 统一：系统化视觉迁移，非单页修补。
+- 跨场景参考图残留：C4 发现的潜在问题（切换场景后图片仍挂在新场景 brief），待下次进该文件时处理。
 - E10 (new, from E7 gap): state modules 增 removeBrowserTaskDraft/clearUnreadableBrowserDrafts API（存储合同变更，带迁移说明与 targeted tests），接通 v1 清除与 banner 清除按钮。
 - E9 typecheck 红属其自身未跟踪测试文件迭代中，完成后复跑全量。
 

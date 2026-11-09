@@ -49,7 +49,7 @@
     padding: 12px var(--new-task-page-gutter, 20px) max(12px, env(safe-area-inset-bottom));
     border-top: 1px solid var(--new-task-line);
     background: #f6f6f2;
-    box-shadow: 0 -8px 24px rgba(12, 22, 17, .08);
+    box-shadow: 0 -8px 24px rgba(12, 22, 17, .08); /* taste-skill-ignore: sticky overlay bar, the one allowed shadow */
   }
 }
 @media (max-width: 720px) {

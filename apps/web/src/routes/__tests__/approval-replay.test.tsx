@@ -145,14 +145,28 @@ describe("SV-Agent Approval and Replay", () => {
     const approvals = screen.getByRole("region", { name: "批准请求" });
     expect(within(approvals).getByText("复刻合同 · v2")).toBeVisible();
     expect(within(approvals).getByText("品牌适配包 · v1")).toBeVisible();
+    expect(within(approvals).getAllByText("复刻合同门禁")).toHaveLength(2);
     expect(within(approvals).getByText("等待人工决定")).toBeVisible();
     expect(within(approvals).getByText("已失效，仅保留历史事实")).toBeVisible();
     expect(within(approvals).getByText("请求补充证据")).toBeVisible();
-    expect(within(approvals).getByText("effect: allow_next_read_only_stage")).toBeVisible();
-    expect(within(approvals).getByText("effect: publish")).toBeVisible();
-    expect(within(approvals).getByText("status: bounded")).toBeVisible();
-    expect(within(approvals).getByText("code: local_review_only")).toBeVisible();
-    expect(within(approvals).getByText("field: artifact_digest")).toBeVisible();
+    expect(within(approvals).getByText("效果：允许进入下一个只读阶段")).toBeVisible();
+    expect(within(approvals).getByText("效果：发布")).toBeVisible();
+    expect(within(approvals).getByText("状态：已限定边界")).toBeVisible();
+    expect(within(approvals).getByText("代码：仅限本地复核")).toBeVisible();
+    expect(within(approvals).getByText("字段：产物摘要")).toBeVisible();
+
+    const rawGateKinds = within(approvals).getAllByText("replication_contract", {
+      selector: "code",
+    });
+    expect(rawGateKinds).toHaveLength(2);
+    rawGateKinds.forEach((element) => expect(element).not.toBeVisible());
+    const rawStatement = within(approvals).getByText(
+      "effect: allow_next_read_only_stage",
+    );
+    expect(rawStatement).not.toBeVisible();
+    await user.click(screen.getAllByText("查看版本绑定")[0]);
+    expect(rawStatement).toBeVisible();
+    expect(rawGateKinds[0]).toBeVisible();
 
     expect(screen.queryByRole("button", { name: /批准|拒绝|请求补充证据|停止/ })).toBeNull();
     expect(screen.getByText("本页不会提交任何人工决定。" )).toBeVisible();
@@ -220,6 +234,49 @@ describe("SV-Agent Approval and Replay", () => {
       await screen.findByRole("heading", { name: "换尿布反应挑战的批准与回放" }),
     ).toBeVisible();
     expect(methods).toEqual(["GET", "GET"]);
+  });
+
+  it("falls back to neutral labels with raw tokens when an enum is unknown", async () => {
+    server.use(
+      http.get("/api/v1/sv-agent/tasks/:taskId/replay", () =>
+        HttpResponse.json({
+          ...workspace,
+          approvals: [
+            {
+              ...workspace.approvals[0],
+              gate_kind: "quantum_review",
+              predicted_effects: ["effect: teleport_to_production"],
+              explicit_non_effects: [],
+              evidence: [],
+              limitations: ["需要人工复核权利范围"],
+              stale_conditions: [],
+            },
+          ],
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={[`/sv-agent/tasks/${taskId}/approval-replay`]} />);
+
+    await screen.findByRole("heading", { name: "换尿布反应挑战的批准与回放" });
+    const approvals = screen.getByRole("region", { name: "批准请求" });
+    expect(within(approvals).getByText("其他门禁")).toBeVisible();
+    const rawEffect = within(approvals).getByText("teleport_to_production");
+    expect(rawEffect.tagName).toBe("CODE");
+    expect(rawEffect).toBeVisible();
+    expect(within(approvals).getByText("效果：")).toBeVisible();
+    expect(
+      within(approvals).getAllByText("需要人工复核权利范围"),
+    ).toHaveLength(2);
+    const rawGateKind = within(approvals).getByText("quantum_review");
+    expect(rawGateKind).not.toBeVisible();
+    const rawStatement = within(approvals).getByText(
+      "effect: teleport_to_production",
+    );
+    expect(rawStatement).not.toBeVisible();
+    await user.click(screen.getByText("查看版本绑定"));
+    expect(rawGateKind).toBeVisible();
+    expect(rawStatement).toBeVisible();
   });
 
   it("keeps task identity and the last-good read time when a refetch fails", async () => {

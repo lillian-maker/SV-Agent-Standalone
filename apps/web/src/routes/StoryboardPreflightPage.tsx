@@ -14,7 +14,7 @@ function FactContract({
 }) {
   return (
     <section className="storyboard-fact-card">
-      <p className="eyebrow">{label}</p>
+      <h2>{label}</h2>
       {facts.length === 0 ? <p className="empty-contract">无</p> : <ol>{facts.map((fact) => (
         <li key={fact.id}><strong>{fact.claim}</strong><small>{fact.status} · {fact.evidence_excerpt}</small></li>
       ))}</ol>}
@@ -46,7 +46,7 @@ export function StoryboardPreflightPage() {
     <section className="page page-wide storyboard-page">
       <Link className="back-link" to={"/scripts/" + id + "?version=" + versionId}>← 返回脚本</Link>
       <div className="page-heading">
-        <div><p className="eyebrow">READ-ONLY STORYBOARD PREFLIGHT</p><h1>事实约束分镜预检</h1><p>重新校验冻结事实合同后，才展示可供后续流程使用的分镜。这里不调用视频模型、不创建任务，也不能进入渲染。</p></div>
+        <div><h1>事实约束分镜预检</h1><p>重新校验冻结事实合同后，才展示可供后续流程使用的分镜。这里不调用视频模型、不创建任务，也不能进入渲染。</p></div>
         <strong className={ready ? "preflight-status preflight-ready" : "preflight-status preflight-blocked"}>{ready ? "可供后续批准" : "当前版本不可进入渲染"}</strong>
       </div>
       <div className="storyboard-contract">
@@ -55,11 +55,11 @@ export function StoryboardPreflightPage() {
       </div>
       <ValidationPanel acceptable={ready} findings={data.validation_report.findings} />
       <section className="storyboard-timeline">
-        <div><p className="eyebrow">SHOT CONTRACT</p><h2>{ready ? "只读分镜时间线" : "已阻断的分镜草案"}</h2></div>
+        <div><h2>{ready ? "只读分镜时间线" : "已阻断的分镜草案"}</h2></div>
         <ScriptTimeline shots={data.shots} />
       </section>
       <section className="storyboard-next-step">
-        <div><p className="eyebrow">P2.0 REVIEW GATE</p><h2>持久化审核版分镜</h2><p>冻结当前分镜与事实合同，再进入零成本 animatic 审核。此操作不会调用模型、创建任务、报价或渲染。</p></div>
+        <div><h2>持久化审核版分镜</h2><p>冻结当前分镜与事实合同，再进入零成本 animatic 审核。此操作不会调用模型、创建任务、报价或渲染。</p></div>
         {ready ? <button className="button button-primary" type="button" onClick={() => createStoryboard.mutate()} disabled={createStoryboard.isPending}>创建审核版分镜</button> : <p className="inline-error">阻断项未清除，不能创建审核版分镜。</p>}
         {createError && <p className="inline-error" role="alert">{createError.message}</p>}
       </section>
