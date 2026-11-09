@@ -99,8 +99,25 @@ const nextActionCopy: Record<string, { label: string; reason: string }> = {
   },
 };
 
-const blockerCopy: Record<string, string> = {
-  RUN_NOT_STARTED: "Task 已保存，但还没有权威 Run。",
+const nextActionApprovalKinds = new Set(["open_approval"]);
+const nextActionEvidenceKinds = new Set([
+  "refresh_evidence",
+  "preview_request_evidence",
+  "review_results",
+]);
+
+function nextActionLinkTarget(kind: string, taskId: string) {
+  const encodedTaskId = encodeURIComponent(taskId);
+  if (nextActionApprovalKinds.has(kind)) {
+    return { to: `/sv-agent/tasks/${encodedTaskId}/approval-replay`, label: "前往批准与回放" };
+  }
+  if (nextActionEvidenceKinds.has(kind)) {
+    return { to: `/sv-agent/tasks/${encodedTaskId}/evidence`, label: "前往证据与产物" };
+  }
+  return { to: "/sv-agent/tasks", label: "前往 Task 收件箱" };
+}
+
+const blockerCopy: Record<string, string> = {  RUN_NOT_STARTED: "Task 已保存，但还没有权威 Run。",
   PLAN_FRONTIER_UNAVAILABLE:
     "当前 Run revision 缺少精确绑定的 RunPlan，不能把其他版本当作当前计划。",
   PLAN_FRONTIER_AMBIGUOUS:
@@ -157,22 +174,47 @@ export function MissionControlPage() {
   if (workspace.isPending) {
     return <div className="page state-card">正在读取 Mission Control…</div>;
   }
-  if (workspace.isError || !workspace.data) {
+
+  const data = workspace.data ?? null;
+  const lastSuccessAt = workspace.dataUpdatedAt > 0
+    ? formatTime(new Date(workspace.dataUpdatedAt).toISOString())
+    : null;
+
+  if (workspace.isError || !data) {
     return (
-      <section className="page">
-        <Link className="back-link" to="/sv-agent/tasks">← 返回 Task 收件箱</Link>
-        <div className="state-card state-error" role="alert">
-          <h1>无法打开 Mission Control</h1>
-          <p>权威状态读取失败。没有 Task、Run 或审批被修改。</p>
-          <button className="button button-secondary" onClick={() => workspace.refetch()} type="button">
-            重新读取
-          </button>
+      <section className="mission-control-page">
+        <div className="mission-control-frame">
+          <header className="mission-control-hero">
+            <div>
+              <Link className="back-link" to="/sv-agent/tasks">← 返回 Task 收件箱</Link>
+              <p className="eyebrow">SV-AGENT · MISSION CONTROL</p>
+              <h1>{data ? data.task.subject : "Mission Control"}</h1>
+              {data && <p>{data.task.decision_question}</p>}
+            </div>
+            <div className="mission-control-authority">
+              <strong>PostgreSQL 权威状态</strong>
+              {data && <span>Task revision {data.task.task_revision}</span>}
+              {data && (
+                <span>{data.run ? `Run · ${runStateLabels[data.run.state] ?? data.run.state}` : "尚未创建 Run"}</span>
+              )}
+              {lastSuccessAt && <span>数据截至：{lastSuccessAt}</span>}
+            </div>
+          </header>
+          <div className="state-card state-error recovery-card" role="alert">
+            <p>权威状态读取失败。没有 Task、Run 或审批被修改。</p>
+            <button
+              className="button button-secondary"
+              type="button"
+              onClick={() => void workspace.refetch()}
+            >
+              重试读取
+            </button>
+            {lastSuccessAt && <p>上次成功读取：{lastSuccessAt}</p>}
+          </div>
         </div>
       </section>
     );
   }
-
-  const data = workspace.data;
   const completedStageCount = data.stages.filter(
     (stage) => stage.status === "completed",
   ).length;
@@ -207,6 +249,7 @@ export function MissionControlPage() {
     label: data.next_safe_action.label,
     reason: data.next_safe_action.reason,
   };
+  const nextActionLink = nextActionLinkTarget(data.next_safe_action.kind, data.task.task_id);
   const currentStage = data.stages.find(
     (stage) => stage.key === data.current_stage,
   );
@@ -231,6 +274,7 @@ export function MissionControlPage() {
             <strong>PostgreSQL 权威状态</strong>
             <span>Task revision {data.task.task_revision}</span>
             <span>{data.run ? `Run · ${runStateLabels[data.run.state] ?? data.run.state}` : "尚未创建 Run"}</span>
+            {lastSuccessAt && <span>数据截至：{lastSuccessAt}</span>}
           </div>
         </header>
 
@@ -445,6 +489,7 @@ export function MissionControlPage() {
                 <small>NEXT SAFE ACTION</small>
                 <strong>{localizedNextAction.label}</strong>
                 <p>{localizedNextAction.reason}</p>
+                <Link to={nextActionLink.to}>{nextActionLink.label}</Link>
                 <span>当前仅展示，不可执行</span>
                 <details className="mission-audit-details">
                   <summary>查看下一步审计信息</summary>

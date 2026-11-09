@@ -3,8 +3,38 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 
 import { api } from "../api/client";
-import { recordJobObservation } from "../features/operationRecovery";
+import { readOperationRecords, recordJobObservation } from "../features/operationRecovery";
+import type { OperationRecord } from "../features/operationRecovery";
 import { useDocumentHidden, useJobPolling } from "../features/generations/useJobPolling";
+
+function bodyUrl(record: OperationRecord | undefined): string | null {
+  const body = record?.request.body;
+  if (body && typeof body === "object" && !Array.isArray(body)) {
+    const value = (body as Record<string, unknown>).url;
+    if (typeof value === "string") return value;
+  }
+  return null;
+}
+
+function generationProductId(record: OperationRecord | undefined): string | null {
+  const route = record?.request.route;
+  if (typeof route !== "string") return null;
+  const match = route.match(/\/api\/v1\/products\/([^/]+)\/script-generations/);
+  return match ? match[1] : null;
+}
+
+function failureReturn(jobType: "product_import" | "script_generation", jobId: string): { to: string; label: string } {
+  const jobPath = `/jobs/${jobId}`;
+  const operation = readOperationRecords().find((record) => record.job_path === jobPath && record.kind === jobType);
+  if (jobType === "product_import") {
+    const url = bodyUrl(operation);
+    const to = url ? `/products/new?url=${encodeURIComponent(url)}` : "/products/new";
+    return { to, label: "返回修改 URL 后重新导入" };
+  }
+  const productId = generationProductId(operation);
+  if (productId) return { to: `/products/${productId}`, label: "返回商品详情" };
+  return { to: "/products", label: "返回商品列表" };
+}
 
 const LABELS: Record<string, string> = {
   queued: "正在生成",
@@ -59,6 +89,10 @@ export function JobPage() {
         </div>
       ) : !terminal && <p className="lede">任务状态来自 PostgreSQL。关闭页面后再次打开，也能从这里恢复。</p>}
       {data.error_detail && <div className="state-card state-error">{data.error_detail}</div>}
+      {data.state === "failed" && (() => {
+        const back = failureReturn(data.job_type, id);
+        return <Link className="button button-secondary" to={back.to}>{back.label}</Link>;
+      })()}
       {events.data && <ol className="job-timeline" aria-label="任务实际阶段">
         {events.data.map((event) => (
           <li key={event.id}>

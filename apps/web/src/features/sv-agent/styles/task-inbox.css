@@ -30,6 +30,10 @@
 .task-inbox-draft p { margin: 0; color: #69736c; }
 .task-inbox-draft small { color: #806726; font-weight: 700; }
 .task-inbox-draft a { justify-self: start; border-bottom: 1px solid currentColor; font-weight: 700; }
+.task-inbox-draft-legacy { color: #8a6d3b; font-size: 12px; font-weight: 700; }
+.task-inbox-draft-clear { justify-self: start; }
+.task-inbox-invalid { display: grid; gap: 10px; justify-items: start; }
+.task-inbox-invalid p { margin: 0; }
 .task-inbox-last-updated { margin: 0; font-size: 12px; color: #778078; }
 .task-inbox-page :is(a, button):focus-visible { outline: 3px solid #88b33f; outline-offset: 3px; }
 @media (max-width: 720px) {

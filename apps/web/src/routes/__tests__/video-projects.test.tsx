@@ -396,4 +396,65 @@ describe("video projects workspace", () => {
     expect(images).toHaveLength(1);
     expect(images[0]?.startsWith("data:image/png;base64,")).toBe(true);
   });
+
+  it("keeps typed form values when the selected scene card is clicked again", async () => {
+    server.use(
+      http.get("/api/v1/video-projects", () => HttpResponse.json([])),
+    );
+
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/video-projects"]} />);
+
+    await user.type(await screen.findByLabelText("商品名称"), "Bottle warmer");
+    await user.type(screen.getByLabelText("核心卖点"), "fast heating");
+    await user.type(screen.getByLabelText("使用场景"), "night feed");
+    await user.type(screen.getByLabelText("语气"), "warm");
+
+    await user.click(screen.getByRole("button", { name: "已选择" }));
+
+    expect(screen.getByLabelText("商品名称")).toHaveValue("Bottle warmer");
+    expect(screen.getByLabelText("核心卖点")).toHaveValue("fast heating");
+    expect(screen.getByLabelText("使用场景")).toHaveValue("night feed");
+    expect(screen.getByLabelText("语气")).toHaveValue("warm");
+
+    const otherSceneButtons = screen.getAllByRole("button", {
+      name: "选择此场景",
+    });
+    await user.click(otherSceneButtons[0]);
+
+    expect(await screen.findByLabelText("品牌资料")).toBeVisible();
+  });
+
+  it("marks fast_mode completed projects as lacking human review", async () => {
+    server.use(
+      http.get("/api/v1/video-projects", () =>
+        HttpResponse.json([
+          project({
+            id: "project-fast",
+            scene_key: "fast_mode",
+            title: "Fast clip",
+            status: "completed",
+            current_step_index: 1,
+          }),
+          project({
+            id: "project-normal",
+            title: "Reviewed clip",
+            status: "completed",
+            current_step_index: 3,
+          }),
+        ]),
+      ),
+    );
+
+    render(<TestApp initialEntries={["/video-projects"]} />);
+
+    const fastCard = (await screen.findByText("Fast clip")).closest("a");
+    const normalCard = (await screen.findByText("Reviewed clip")).closest("a");
+
+    expect(fastCard).not.toBeNull();
+    expect(normalCard).not.toBeNull();
+    expect(fastCard).toHaveTextContent("已完成 · 未经人工评审");
+    expect(normalCard).toHaveTextContent("已完成");
+    expect(normalCard).not.toHaveTextContent("未经人工评审");
+  });
 });

@@ -46,6 +46,13 @@ const nonEffectLabels: Record<string, string> = {
   does_not_render_or_publish: "不会生成、渲染或发布视频。",
 };
 
+function formatTime(value: string) {
+  return new Intl.DateTimeFormat("zh-CN", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(value));
+}
+
 function ListBlock({
   title,
   items,
@@ -143,24 +150,49 @@ export function ApprovalReplayPage() {
   if (workspace.isPending) {
     return <div className="page state-card">正在读取批准与回放…</div>;
   }
-  if (workspace.isError || !workspace.data) {
+
+  const data = workspace.data ?? null;
+  const lastSuccessAt = workspace.dataUpdatedAt > 0
+    ? formatTime(new Date(workspace.dataUpdatedAt).toISOString())
+    : null;
+
+  if (workspace.isError || !data) {
     return (
-      <section className="page">
-        <Link className="back-link" to={`/sv-agent/tasks/${encodeURIComponent(taskId)}`}>
-          ← 返回 Mission Control
-        </Link>
-        <div className="state-card state-error" role="alert">
-          <h1>无法读取批准与回放</h1>
-          <p>没有批准、Task、Run 或产物被修改。</p>
-          <button className="button button-secondary" onClick={() => workspace.refetch()} type="button">
-            重新读取
-          </button>
+      <section className="approval-page">
+        <div className="approval-frame">
+          <header className="approval-hero">
+            <div>
+              <Link className="back-link" to={`/sv-agent/tasks/${encodeURIComponent(taskId)}`}>
+                ← 返回 Mission Control
+              </Link>
+              <p className="eyebrow">SV-AGENT · APPROVAL &amp; REPLAY</p>
+              <h1>{data ? `${data.task.subject}的批准与回放` : "批准与回放"}</h1>
+              <p>先判断批准请求是否仍然有效，再按同一事件截止点回看发生过什么。</p>
+            </div>
+            <div className="approval-authority">
+              <strong>PostgreSQL 权威投影</strong>
+              {data && <span>Task revision {data.task.task_revision}</span>}
+              {data && (
+                <span>{data.run ? `Run revision ${data.run.run_revision}` : "尚未创建 Run"}</span>
+              )}
+              {lastSuccessAt && <span>数据截至：{lastSuccessAt}</span>}
+            </div>
+          </header>
+          <div className="state-card state-error recovery-card" role="alert">
+            <p>没有批准、Task、Run 或产物被修改。</p>
+            <button
+              className="button button-secondary"
+              type="button"
+              onClick={() => void workspace.refetch()}
+            >
+              重试读取
+            </button>
+            {lastSuccessAt && <p>上次成功读取：{lastSuccessAt}</p>}
+          </div>
         </div>
       </section>
     );
   }
-
-  const data = workspace.data;
 
   return (
     <section className="approval-page">
@@ -178,6 +210,7 @@ export function ApprovalReplayPage() {
             <strong>PostgreSQL 权威投影</strong>
             <span>Task revision {data.task.task_revision}</span>
             <span>{data.run ? `Run revision ${data.run.run_revision}` : "尚未创建 Run"}</span>
+            {lastSuccessAt && <span>数据截至：{lastSuccessAt}</span>}
           </div>
         </header>
 

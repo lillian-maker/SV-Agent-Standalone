@@ -1,8 +1,11 @@
-import { render, screen, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
+import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 
+import { AppRoutes } from "../../App";
 import { TestApp } from "../../test/TestApp";
 import { server } from "../../test/server";
 
@@ -30,6 +33,25 @@ const workspace = {
     state: "available",
     public_code: "ARTIFACT_GRAPH_AVAILABLE",
     nodes: [
+      {
+        ref: "artifact:fact_map:29000000-0000-0000-0000-000000000023:v1",
+        artifact_type: "fact_map",
+        version: 1,
+        status: "draft",
+        evidence_level: "unknown",
+        proof_level: "local",
+        created_at: "2026-10-21T12:55:00Z",
+        is_conclusion: false,
+        sources: [],
+        subject: {
+          state: "unresolved",
+          market: null,
+          locale: null,
+          limitations: ["草稿尚未通过校验。"],
+        },
+        window: null,
+        limitations: [],
+      },
       {
         ref: "artifact:reference_bundle:29000000-0000-0000-0000-000000000021:v1",
         artifact_type: "reference_bundle",
@@ -171,23 +193,46 @@ describe("SV-Agent Evidence and Artifacts", () => {
       await screen.findByRole("heading", { name: "换尿布反应挑战的证据与产物" }),
     ).toBeVisible();
     expect(screen.getByText("PostgreSQL 权威投影")).toBeVisible();
+    expect(screen.getByText(/数据截至：/)).toBeVisible();
     const graph = screen.getByRole("region", { name: "产物依赖图谱" });
+    expect(within(graph).getByText("事实绑定图 · v1")).toBeVisible();
     expect(within(graph).getByText("参考素材包 · v1")).toBeVisible();
     expect(within(graph).getByText("复刻结论 · v1")).toBeVisible();
     expect(within(graph).getByText("1 条依赖关系")).toBeVisible();
 
     const planes = screen.getByRole("region", { name: "四类证据" });
-    expect(within(planes).getByRole("heading", { name: "Product Truth" })).toBeVisible();
-    expect(within(planes).getByRole("heading", { name: "Performance" })).toBeVisible();
-    expect(within(planes).getByRole("heading", { name: "Experiment" })).toBeVisible();
-    expect(within(planes).getByRole("heading", { name: "Asset" })).toBeVisible();
+    const planeHeadings = within(planes).getAllByRole("heading", { level: 3 });
+    expect(planeHeadings.map((heading) => heading.textContent)).toEqual([
+      "Experiment",
+      "Asset",
+      "Performance",
+      "Product Truth",
+    ]);
     expect(within(planes).getByText("本任务不适用")).toBeVisible();
     expect(within(planes).getAllByText("当前不可用")).toHaveLength(2);
     expect(within(planes).getByText("暂时隔离")).toBeVisible();
     expect(screen.queryByText("0", { exact: true })).toBeNull();
 
-    const finding = within(graph).getByText("复刻结论 · v1").closest("article");
-    expect(finding).not.toBeNull();
+    const summary = screen.getByRole("region", { name: "这页现在能告诉你什么" });
+    const artifactMetric = within(summary).getByText("个已校验版本化产物").closest("article");
+    expect(artifactMetric).not.toBeNull();
+    expect(within(artifactMetric!).getByText("2")).toBeVisible();
+    const limitedMetric = within(summary).getByText("类证据仍有限制").closest("article");
+    expect(limitedMetric).not.toBeNull();
+    expect(within(limitedMetric!).getByText("3")).toBeVisible();
+    expect(within(summary).queryByText("4")).toBeNull();
+    expect(
+      screen.getByText("“不可用”“不适用”和“已隔离”是三种不同状态。它们都不是零，也不是失败分数。"),
+    ).toBeVisible();
+
+    const nodeArticles = within(graph).getAllByRole("article");
+    expect(nodeArticles).toHaveLength(3);
+    expect(within(nodeArticles[0]).getByText("复刻结论 · v1")).toBeVisible();
+    expect(within(nodeArticles[1]).getByText("事实绑定图 · v1")).toBeVisible();
+    expect(within(nodeArticles[2]).getByText("参考素材包 · v1")).toBeVisible();
+    expect(within(graph).getByText("01")).toBeVisible();
+
+    const finding = nodeArticles[0];
     expect(within(finding!).getByText("人工观察")).not.toBeVisible();
     await user.click(within(finding!).getByText("查看复刻结论证据细节"));
     expect(within(finding!).getByText("人工观察")).toBeVisible();
@@ -195,7 +240,7 @@ describe("SV-Agent Evidence and Artifacts", () => {
     expect(within(finding!).getByText("2026-10-01 至 2026-10-08")).toBeVisible();
     expect(within(finding!).getByText("不是因果结论。")).toBeVisible();
     expect(within(finding!).getAllByText("本地证明")).toHaveLength(2);
-    const auditRef = within(finding!).getByText(workspace.graph.nodes[1].ref);
+    const auditRef = within(finding!).getByText(workspace.graph.nodes[2].ref);
     expect(auditRef).not.toBeVisible();
     await user.click(within(finding!).getByText("查看审计引用"));
     expect(auditRef).toBeVisible();
@@ -272,12 +317,70 @@ describe("SV-Agent Evidence and Artifacts", () => {
     render(<TestApp initialEntries={[`/sv-agent/tasks/${taskId}/evidence`]} />);
 
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText("无法读取证据与产物")).toBeVisible();
-    expect(within(alert).getByText("没有 Task、Run、Artifact 或审批被修改。")).toBeVisible();
-    await user.click(within(alert).getByRole("button", { name: "重新读取" }));
+    expect(screen.getByRole("heading", { name: "证据与产物" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "← 返回 Mission Control" })).toBeVisible();
+    expect(
+      within(alert).getByText("无法读取证据与产物。没有 Task、Run、Artifact 或审批被修改。"),
+    ).toBeVisible();
+    expect(within(alert).queryByText(/^上次成功读取：/)).toBeNull();
+    expect(screen.queryByText("个已校验版本化产物")).toBeNull();
+    await user.click(within(alert).getByRole("button", { name: "重试" }));
     expect(
       await screen.findByRole("heading", { name: "换尿布反应挑战的证据与产物" }),
     ).toBeVisible();
     expect(methods).toEqual(["GET", "GET"]);
+  });
+
+  it("keeps task identity and last-good data when a refresh fails", async () => {
+    let attempts = 0;
+    server.use(
+      http.get("/api/v1/sv-agent/tasks/:taskId/artifacts", () => {
+        attempts += 1;
+        return attempts === 1
+          ? HttpResponse.json(workspace)
+          : HttpResponse.json(
+              {
+                type: "about:blank",
+                title: "Task database unavailable",
+                status: 503,
+                detail: "The authoritative Task store is unavailable.",
+                code: "DATABASE_UNAVAILABLE",
+                request_id: "request-2",
+              },
+              { status: 503 },
+            );
+      }),
+    );
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false, gcTime: 0 }, mutations: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <MemoryRouter initialEntries={[`/sv-agent/tasks/${taskId}/evidence`]}>
+          <AppRoutes />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(
+      await screen.findByRole("heading", { name: "换尿布反应挑战的证据与产物" }),
+    ).toBeVisible();
+
+    await act(async () => {
+      await queryClient.refetchQueries();
+    });
+
+    const alert = await screen.findByRole("alert");
+    expect(
+      within(alert).getByText("无法读取证据与产物。没有 Task、Run、Artifact 或审批被修改。"),
+    ).toBeVisible();
+    expect(within(alert).getByText(/^上次成功读取：/)).toBeVisible();
+    expect(screen.getByRole("heading", { name: "换尿布反应挑战的证据与产物" })).toBeVisible();
+    expect(screen.getByText("PostgreSQL 权威投影")).toBeVisible();
+    expect(screen.getByText(/数据截至：/)).toBeVisible();
+    expect(screen.getByText("个已校验版本化产物")).toBeVisible();
+    expect(screen.getByText("事实绑定图 · v1")).toBeVisible();
+    expect(attempts).toBe(2);
   });
 });

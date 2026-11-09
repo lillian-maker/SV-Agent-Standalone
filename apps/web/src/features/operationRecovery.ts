@@ -51,7 +51,12 @@ function storage(): Storage | null {
 }
 
 function readRecords(): OperationRecord[] {
-  const value = storage()?.getItem(STORAGE_KEY);
+  let value: string | null | undefined;
+  try {
+    value = storage()?.getItem(STORAGE_KEY);
+  } catch {
+    return [];
+  }
   if (!value) return [];
   try {
     const records = JSON.parse(value) as unknown;
@@ -73,8 +78,30 @@ function isOperationRecord(value: unknown): value is OperationRecord {
     && (record.state === "submitting" || record.state === "unknown" || record.state === "recovering" || record.state === "accepted");
 }
 
+// Records at the tail are the newest. Evict the oldest accepted records
+// first; drop an unknown or recovering record only when nothing else can go.
+function evictOverflow(records: OperationRecord[]): OperationRecord[] {
+  const overflow = records.length - MAX_RECORDS;
+  if (overflow <= 0) return records;
+  let remaining = overflow;
+  const kept = records.filter((record) => {
+    if (remaining > 0 && record.state === "accepted") {
+      remaining -= 1;
+      return false;
+    }
+    return true;
+  });
+  if (remaining > 0) kept.splice(0, remaining);
+  return kept;
+}
+
 function writeRecords(records: OperationRecord[]) {
-  storage()?.setItem(STORAGE_KEY, JSON.stringify(records.slice(-MAX_RECORDS)));
+  try {
+    storage()?.setItem(STORAGE_KEY, JSON.stringify(evictOverflow(records)));
+  } catch {
+    // Recovery is fail-soft: losing the local ledger must never mask the real
+    // operation outcome in the caller's submit handler.
+  }
 }
 
 function newKey() {
@@ -117,10 +144,26 @@ export function beginOperation(kind: RecoverableOperationKind, request: Operatio
   return record;
 }
 
-export function findUnknownOperation(kind: RecoverableOperationKind, route: string): OperationRecord | null {
+// Read-only view of the stored operation ledger. Callers must not mutate the
+// returned records; unknown entries may still be needed for replay offers.
+export function readOperationRecords(): readonly OperationRecord[] {
+  return readRecords();
+}
+
+// digest is optional for legacy callers; when provided, a replay offer only
+// matches the record whose stored request digest equals it, so an offer cannot
+// attach to a different payload than the one that failed.
+export function findUnknownOperation(
+  kind: RecoverableOperationKind,
+  route: string,
+  digest?: string,
+): OperationRecord | null {
   return readRecords()
     .reverse()
-    .find((record) => record.kind === kind && record.request.route === route && record.state === "unknown") ?? null;
+    .find((record) => record.kind === kind
+      && record.request.route === route
+      && record.state === "unknown"
+      && (digest === undefined || record.request_digest === digest)) ?? null;
 }
 
 // A 4xx rejection carries the server's stated reason, so only genuinely

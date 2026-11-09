@@ -130,6 +130,24 @@ function formatWindow(window: EvidenceWindowSummary | null) {
   return `${window.start} 至 ${window.end}`;
 }
 
+function formatTime(value: string) {
+  return new Intl.DateTimeFormat("zh-CN", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(value));
+}
+
+const validatedArtifactStatuses: ReadonlySet<
+  EvidenceArtifactsProjection["graph"]["nodes"][number]["status"]
+> = new Set(["validated", "approved", "final_with_limits"]);
+
+const planeImpactRank: Record<EvidenceAvailabilityState, number> = {
+  quarantined: 0,
+  unavailable: 1,
+  available: 2,
+  out_of_scope: 3,
+};
+
 function ArtifactDetails({
   node,
 }: {
@@ -237,32 +255,27 @@ export function EvidenceArtifactsPage() {
   if (workspace.isPending) {
     return <div className="page state-card">正在读取证据与产物…</div>;
   }
-  if (workspace.isError || !workspace.data) {
-    return (
-      <section className="page">
-        <Link className="back-link" to={`/sv-agent/tasks/${encodeURIComponent(taskId)}`}>
-          ← 返回 Mission Control
-        </Link>
-        <div className="state-card state-error" role="alert">
-          <h1>无法读取证据与产物</h1>
-          <p>没有 Task、Run、Artifact 或审批被修改。</p>
-          <button className="button button-secondary" onClick={() => workspace.refetch()} type="button">
-            重新读取
-          </button>
-        </div>
-      </section>
-    );
-  }
 
   const data = workspace.data;
-  const conclusionCount = data.graph.nodes.filter((node) => node.is_conclusion).length;
-  const unavailablePlaneCount = data.evidence_planes.filter(
-    (plane) => plane.state !== "available",
-  ).length;
-  const nodesByRef = new Map(data.graph.nodes.map((node) => [node.ref, node]));
-  const graphLimitations = graphCopy[data.graph.public_code] ?? data.graph.limitations;
+  const conclusionCount = data?.graph.nodes.filter((node) => node.is_conclusion).length ?? 0;
+  const validatedNodeCount =
+    data?.graph.nodes.filter((node) => validatedArtifactStatuses.has(node.status)).length ?? 0;
+  const limitedPlaneCount =
+    data?.evidence_planes.filter(
+      (plane) => plane.state === "unavailable" || plane.state === "quarantined",
+    ).length ?? 0;
+  const nodesByRef = new Map(data?.graph.nodes.map((node) => [node.ref, node]) ?? []);
+  const orderedPlanes = [...(data?.evidence_planes ?? [])].sort((a, b) => {
+    const byImpact = planeImpactRank[a.state] - planeImpactRank[b.state];
+    return byImpact !== 0 ? byImpact : planeLabels[a.kind].localeCompare(planeLabels[b.kind], "zh-Hans-CN");
+  });
+  const orderedNodes = [...(data?.graph.nodes ?? [])].sort((a, b) => {
+    if (a.is_conclusion !== b.is_conclusion) return a.is_conclusion ? -1 : 1;
+    return 0;
+  });
+  const graphLimitations = data ? (graphCopy[data.graph.public_code] ?? data.graph.limitations) : [];
   const canCompare =
-    data.comparison.state === "available"
+    data?.comparison.state === "available"
     && Boolean(data.comparison.script_ref)
     && Boolean(data.comparison.control_version_ref)
     && Boolean(data.comparison.variant_version_ref);
@@ -276,28 +289,53 @@ export function EvidenceArtifactsPage() {
               ← 返回 Mission Control
             </Link>
             <p className="eyebrow">SV-AGENT · EVIDENCE &amp; ARTIFACTS</p>
-            <h1>{data.task.subject}的证据与产物</h1>
+            <h1>{data ? `${data.task.subject}的证据与产物` : "证据与产物"}</h1>
             <p>先看证据能支持什么，再看产物如何相互依赖。缺失数据会保留原义，不会被写成零。</p>
           </div>
-          <div className="evidence-authority">
-            <strong>PostgreSQL 权威投影</strong>
-            <span>Task revision {data.task.task_revision}</span>
-            <span>{data.run ? `Run revision ${data.run.run_revision}` : "尚未创建 Run"}</span>
-            <Link to={`/sv-agent/tasks/${encodeURIComponent(taskId)}/approval-replay`}>
-              查看批准与回放
-            </Link>
-          </div>
+          {data && (
+            <div className="evidence-authority">
+              <strong>PostgreSQL 权威投影</strong>
+              <span>Task revision {data.task.task_revision}</span>
+              <span>{data.run ? `Run revision ${data.run.run_revision}` : "尚未创建 Run"}</span>
+              {workspace.dataUpdatedAt > 0 && (
+                <span>数据截至：{formatTime(new Date(workspace.dataUpdatedAt).toISOString())}</span>
+              )}
+              <Link to={`/sv-agent/tasks/${encodeURIComponent(taskId)}/approval-replay`}>
+                查看批准与回放
+              </Link>
+            </div>
+          )}
         </header>
 
+        {(workspace.isError || !data) && (
+          <div className="state-card state-error recovery-card" role="alert">
+            <p>无法读取证据与产物。没有 Task、Run、Artifact 或审批被修改。</p>
+            <button
+              className="button button-secondary"
+              onClick={() => void workspace.refetch()}
+              type="button"
+            >
+              重试
+            </button>
+            {workspace.dataUpdatedAt > 0 && (
+              <p className="evidence-last-updated">
+                上次成功读取：{formatTime(new Date(workspace.dataUpdatedAt).toISOString())}
+              </p>
+            )}
+          </div>
+        )}
+
+        {data && (
+          <>
         <section className="evidence-summary" aria-labelledby="evidence-summary-heading">
           <div>
             <p className="eyebrow">先看结论</p>
             <h2 id="evidence-summary-heading">这页现在能告诉你什么</h2>
           </div>
           <div className="evidence-summary-metrics">
-            <article><strong>{data.graph.nodes.length}</strong><span>个已校验版本化产物</span></article>
+            <article><strong>{validatedNodeCount}</strong><span>个已校验版本化产物</span></article>
             <article><strong>{conclusionCount}</strong><span>个 Replication Finding</span></article>
-            <article><strong>{unavailablePlaneCount}</strong><span>类证据仍有限制</span></article>
+            <article><strong>{limitedPlaneCount}</strong><span>类证据仍有限制</span></article>
           </div>
           <p>
             图谱展示当前 Task / Run 中可验证的依赖关系。它不会自动证明素材权利、因果效果、商业批准或生产可用。
@@ -312,11 +350,11 @@ export function EvidenceArtifactsPage() {
                   <p className="eyebrow">CANONICAL ARTIFACT GRAPH</p>
                   <h2>产物依赖图谱</h2>
                 </div>
-                <span>{data.graph.edges.length} 条依赖关系</span>
+                <span>{data ? `${data.graph.edges.length} 条依赖关系` : "0 条依赖关系"}</span>
               </div>
-              {data.graph.nodes.length > 0 ? (
+              {data && data.graph.nodes.length > 0 ? (
                 <div className="evidence-node-list">
-                  {data.graph.nodes.map((node, index) => (
+                  {orderedNodes.map((node, index) => (
                     <article className={`evidence-node ${node.is_conclusion ? "evidence-node-conclusion" : ""}`} key={node.ref}>
                       <div className="evidence-node-index">{String(index + 1).padStart(2, "0")}</div>
                       <div className="evidence-node-body">
@@ -340,7 +378,7 @@ export function EvidenceArtifactsPage() {
                   {graphLimitations.map((limitation) => <p key={limitation}>{limitation}</p>)}
                 </div>
               )}
-              {data.graph.edges.length > 0 && (
+              {data && data.graph.edges.length > 0 && (
                 <details className="evidence-edge-list">
                   <summary>查看依赖关系</summary>
                   <ol>
@@ -359,7 +397,7 @@ export function EvidenceArtifactsPage() {
                   </ol>
                 </details>
               )}
-              {graphLimitations.length > 0 && data.graph.nodes.length > 0 && (
+              {data && graphLimitations.length > 0 && data.graph.nodes.length > 0 && (
                 <ul className="evidence-limitations">
                   {graphLimitations.map((limitation) => <li key={limitation}>{limitation}</li>)}
                 </ul>
@@ -375,7 +413,7 @@ export function EvidenceArtifactsPage() {
                 <span>不合并成总分</span>
               </div>
               <div className="evidence-plane-grid">
-                {data.evidence_planes.map((plane) => (
+                {orderedPlanes.map((plane) => (
                   <EvidencePlane key={plane.kind} plane={plane} />
                 ))}
               </div>
@@ -424,6 +462,8 @@ export function EvidenceArtifactsPage() {
             </section>
           </aside>
         </div>
+          </>
+        )}
       </div>
     </section>
   );

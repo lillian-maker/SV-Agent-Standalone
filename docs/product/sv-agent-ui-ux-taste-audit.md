@@ -291,7 +291,7 @@ SV-Agent shell
 - [ ] 将全站 app title 收敛到 20–24px；删除 SV-Agent 页面 eyebrow。
 - [ ] 让 Shell 以 SV-Agent 为主身份，并固定显示 Task/Run scope。
 - [x] 增加 390px menu sheet 或 bottom navigation，不能再隐藏导航后不提供替代。（2026-11-09 复查确认：≤720px 导航改为整行可换行/滚动，深层页面始终可达主导航；未采用 menu sheet，但"隐藏且无替代"的缺陷已关闭。）
-- [ ] 重构 block-level loading / empty / error / stale；所有网络错误有 Retry 和 last-good timestamp。
+- [x] 重构 block-level loading / empty / error / stale；所有网络错误有 Retry 和 last-good timestamp。（2026-11-09 第二波落地：Task Inbox、Mission Control、Evidence、Approval & Replay 四页错误均块内化，保留页面框架与 Task 身份，带重试与"上次成功读取"；authority 行统一"数据截至"freshness。）
 - [ ] 将所有可读文字提升到至少 11px；普通 meta 统一 12px。
 
 ### Batch B：P1 页面问题优先
@@ -365,7 +365,9 @@ SV-Agent shell
 | inspect Task Inbox 空态（真实 API） | 未测 | 0 FAIL / 4 WARN | `inbox-v2/` |
 | inspect New Task 表单 | 1 FAIL / 5 WARN | 0 FAIL / 6 WARN | `new-task-v2/` |
 | inspect 视频项目工作区（真实 completed 项目） | 未测 | 0 FAIL / 8 WARN | `video-project-v3/` |
-| vitest | 69 过 / 2 失败（红契约） | 红契约转绿，套件余量见会话台账 | `task-inbox.test.tsx` 5/5、`mission-control.test.tsx` 9/9、`video-project.test.tsx` 11/11、settings+product-detail 6/6 |
+| vitest | 69 过 / 2 失败（红契约） | 16 文件 / 147 测试全过（第二波后） | 全量套件 EXIT=0 |
+| inspect Mission/Evidence 错误态（第二波） | 1 FAIL / 3 WARN（旧审计） | 0 FAIL / 2 WARN、0 FAIL / 3 WARN | `mission-v3/`、`evidence-v3/` |
+| inspect New Task / 视频项目（第二波） | 0 FAIL | 0 FAIL / 5 WARN、0 FAIL / 8 WARN（移动 sticky 提交条可见） | `new-task-v3/`、`video-project-v4/` |
 
 ### 剩余 10 个 placeholder-data FAIL 的书面理由（已豁免）
 
@@ -378,6 +380,17 @@ SV-Agent shell
 - 步骤 key（video_analysis 等）原文 3.6:1：原始枚举本地化已列入 P2 批次，随对比度一并处理。
 - 视频无 poster：poster 需 assemble 产物派生，后端未提供，列工程项。
 - 96% 文本小于 13px、首屏 2/12 块、图表无 hue、移动端 12px 边距：信息密集工作区的真实密度；字号、首屏优先级与 accent 规则由 Batch B/C 批次处理，不以单页 hack 解决。
+
+### 2026-11-09 第二波（Batch B 主体，均已测试锁定并浏览器复验）
+
+- Mission Control、Evidence、Approval & Replay 错误块内化：保留页面框架与 Task 身份，块内重试 + "上次成功读取"；authority 行统一"数据截至"freshness。Mission next-action 按 kind 深链（approval→批准与回放、evidence 类→证据页、其余→收件箱）。
+- Evidence 语义修正：受限计数只计 unavailable+quarantined（out_of_scope 不再计入）；产物计数只计 validated/approved/final_with_limits；结论节点置顶；planes 按 quarantined > unavailable > available > out_of_scope 排序。
+- New Task：预览面板改实时"将记录/不会执行/尚缺 N 项"，校验与摘要有同一必填谓词源；移动端预览移到提交前，sticky 提交条不遮挡末字段，全文档单按钮。
+- 视频工作区：预览/评审面板仅在 assemble_final 完成后出现；付费步骤徽标与"含 N 次付费调用"；预算面板运行期间 3 秒轮询；步骤卡渲染耗时与开始时间；快速模式评审面板注明无人工 Gate；场景卡选中态不再清空表单；快速模式列表卡标注"已完成 · 未经人工评审"。
+- 商品与脚本：Job 失败按类型给返回路径（导入→预填 URL 回 /products/new，生成→回商品详情）；版本比较 fact ID 解析为 claim + 状态徽标；ScriptPage 版本回退横幅与绑定替换提示；ValidationPanel 非阻断发现进折叠区、死锚点不再生成链接。
+- 恢复层硬化：存储读写 fail-soft；淘汰先丢 accepted；findUnknownOperation 支持 digest 校验（可选参数，调用方跟进中）；JobPage 改从 operationRecovery 导入 closed-parse 读取器，不再复制存储 key。
+- Inbox 草稿闭环：状态模块新增 removeBrowserTaskDraft 与 clearUnreadableBrowserDrafts（fail-soft 返回 boolean）；v1 草稿可确认后清除；损坏草稿 banner 可一键清理两库。
+- eslint 新态：0 error / 2 warning（ScriptTimeline.tsx 导出锚点常量触发 react-refresh/only-export-components，属既有模式容忍级）。
 
 ### 状态系统复查（2026-11-09）
 

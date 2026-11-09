@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 
 import {
@@ -7,6 +7,7 @@ import {
   api,
   type ComparisonCandidate,
   type ComparisonEvidence,
+  type FactStatus,
   type SemanticDifference,
 } from "../api/client";
 
@@ -15,6 +16,35 @@ function displayValue(value: unknown, present: boolean) {
   if (value === null) return "null";
   if (value === undefined) return "Unknown";
   return typeof value === "object" ? JSON.stringify(value) : String(value);
+}
+
+const FACT_STATUS_LABEL: Record<FactStatus, string> = {
+  proposed: "待确认事实",
+  confirmed: "已确认",
+  rejected: "已否决",
+  locked: "已锁定",
+};
+
+type FactLookup = Map<string, { claim: string | null; status: FactStatus | null }>;
+
+// Diff paths whose values are fact ids rather than display text.
+const FACT_REFERENCE_PATH = /^shots\[\d+]\.(?:supported_fact_ids(?:\[\d+])?|promotion\.fact_id)$/;
+
+function FactReferenceValue({ factId, lookup }: { factId: string; lookup: FactLookup }) {
+  const fact = lookup.get(factId);
+  if (!fact || fact.claim === null) return <><code>{factId}</code> <small>未加载</small></>;
+  const claim = fact.claim.length > 60 ? `${fact.claim.slice(0, 60)}…` : fact.claim;
+  return <>
+    <span title={fact.claim}>{claim}</span>
+    {fact.status && <> <span className={`status status-${fact.status}`}>{FACT_STATUS_LABEL[fact.status]}</span></>}
+  </>;
+}
+
+function DiffValue({ value, present, path, lookup }: { value: unknown; present: boolean; path: string; lookup: FactLookup }) {
+  if (present && typeof value === "string" && (lookup.has(value) || FACT_REFERENCE_PATH.test(path))) {
+    return <FactReferenceValue factId={value} lookup={lookup} />;
+  }
+  return <>{displayValue(value, present)}</>;
 }
 
 function CandidateCard({ label, candidate }: { label: "Control" | "Variant"; candidate: ComparisonCandidate }) {
@@ -48,10 +78,10 @@ function EvidenceCard({ label, evidence }: { label: string; evidence: Comparison
   );
 }
 
-function DifferenceValues({ item }: { item: SemanticDifference }) {
+function DifferenceValues({ item, lookup }: { item: SemanticDifference; lookup: FactLookup }) {
   return <>
-    <span className="sr-only">Control</span><del>{displayValue(item.control, item.control_present)}</del>
-    <span className="sr-only">Variant</span><ins>{displayValue(item.variant, item.variant_present)}</ins>
+    <span className="sr-only">Control</span><del><DiffValue value={item.control} present={item.control_present} path={item.path} lookup={lookup} /></del>
+    <span className="sr-only">Variant</span><ins><DiffValue value={item.variant} present={item.variant_present} path={item.path} lookup={lookup} /></ins>
   </>;
 }
 
@@ -78,6 +108,15 @@ function LegacyVersionComparison({ id, left, right }: { id: string; left: string
     queryFn: () => api.compareVersions(id, left, right),
     enabled: referencesValid,
   });
+  const script = useQuery({
+    queryKey: ["script", id],
+    queryFn: () => api.getScript(id),
+    enabled: referencesValid,
+  });
+  const factLookup = useMemo<FactLookup>(() => new Map(
+    [...(script.data?.fact_contract.selected ?? []), ...(script.data?.fact_contract.excluded ?? [])]
+      .map((fact) => [fact.id, { claim: fact.claim, status: fact.status }] as const),
+  ), [script.data]);
   return <section className="page page-wide">
     <p className="eyebrow">FIELD-LEVEL DIFF</p><h1>版本差异</h1>
     {!referencesValid && <div className="state-card state-error" role="alert">缺少 Left 或 Right version reference，无法比较。</div>}
@@ -87,8 +126,8 @@ function LegacyVersionComparison({ id, left, right }: { id: string; left: string
       <h2>{kind.toUpperCase()} · {comparison.data[kind].length}</h2>
       {comparison.data[kind].map((item) => <article className={`diff-item diff-${kind}`} key={item.path}>
         <code>{item.path}</code>
-        {"left" in item && <><del>{displayValue(item.left, true)}</del><ins>{displayValue(item.right, true)}</ins></>}
-        {"value" in item && <p>{displayValue(item.value, true)}</p>}
+        {"left" in item && <><del><DiffValue value={item.left} present path={item.path} lookup={factLookup} /></del><ins><DiffValue value={item.right} present path={item.path} lookup={factLookup} /></ins></>}
+        {"value" in item && <p><DiffValue value={item.value} present path={item.path} lookup={factLookup} /></p>}
       </article>)}
     </section>)}</div>}
   </section>;
@@ -102,6 +141,13 @@ function CreativeComparison({ id, control, variant }: { id: string; control: str
     queryFn: () => api.getCreativeComparison(id, control, variant),
     enabled: referencesValid,
   });
+  const factLookup = useMemo<FactLookup>(() => {
+    const gate = comparison.data?.product_truth_gate;
+    return new Map(
+      [...(gate?.selected_facts ?? []), ...(gate?.excluded_facts ?? [])]
+        .map((fact) => [fact.id, { claim: fact.claim, status: fact.status }] as const),
+    );
+  }, [comparison.data]);
   return (
     <section className="page page-wide creative-comparison-page">
       <div className="comparison-hero">
@@ -146,7 +192,7 @@ function CreativeComparison({ id, control, variant }: { id: string; control: str
           <div className="section-heading"><h2 id="difference-ledger-title">Difference Ledger</h2><span>{comparison.data.differences.length} changes · complete view</span></div>
           {comparison.data.differences.length === 0 && <div className="empty-state compact">两个版本的可比较字段没有差异；single-variable 仍未验证。</div>}
           {comparison.data.differences.map((item) => <article className="comparison-difference" key={`${item.section}-${item.path}-${item.change}`}>
-            <div><code>{item.path}</code><span>{item.kind.replaceAll("_", " ")}</span></div><DifferenceValues item={item} />
+            <div><code>{item.path}</code><span>{item.kind.replaceAll("_", " ")}</span></div><DifferenceValues item={item} lookup={factLookup} />
           </article>)}
         </section>
         <section className="comparison-evidence" aria-labelledby="evidence-drawer-title">

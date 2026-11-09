@@ -21,7 +21,7 @@
 .mission-agent-explanation h2 { font-size: 25px; }
 .mission-agent-explanation > p:not(.eyebrow) { color: #556158; font-size: 16px; }
 .mission-citations { display: flex; flex-wrap: wrap; gap: 7px; }
-.mission-citations code, .mission-artifact code { max-width: 100%; overflow-wrap: anywhere; background: #edf0e9; padding: 6px 8px; color: #526443; font-size: 10px; }
+.mission-citations code, .mission-artifact code { max-width: 100%; overflow-wrap: anywhere; background: #edf0e9; padding: 6px 8px; color: #526443; font-size: 11px; }
 .mission-audit-details { margin-top: 10px; }
 .mission-audit-details summary { cursor: pointer; color: #5f6f62; font-size: 12px; font-weight: 700; }
 .mission-audit-details[open] summary { margin-bottom: 8px; }
@@ -70,7 +70,7 @@
 .mission-control-side h2 { margin-bottom: 15px; font-size: 21px; }
 .mission-control-side dl { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 0; }
 .mission-control-side dl div { min-width: 0; display: grid; gap: 4px; background: #f3f4ef; padding: 11px; }
-.mission-control-side dt { color: #758078; font-size: 11px; }
+.mission-control-side dt { color: #758078; font-size: 12px; }
 .mission-control-side dd { margin: 0; overflow-wrap: anywhere; font-weight: 700; }
 .mission-evidence-link { margin-top: 14px; }
 .mission-artifact { display: grid; gap: 7px; border: 1px solid #bfcab6; background: #f7faef; padding: 15px; }

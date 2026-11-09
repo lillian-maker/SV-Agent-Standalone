@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -137,6 +137,7 @@ describe("SV-Agent Approval and Replay", () => {
       await screen.findByRole("heading", { name: "换尿布反应挑战的批准与回放" }),
     ).toBeVisible();
     expect(screen.getByText("PostgreSQL 权威投影")).toBeVisible();
+    expect(screen.getByText(/^数据截至：/)).toBeVisible();
     expect(screen.getByText("1 个待决定")).toBeVisible();
     expect(screen.getByText("1 个已记录决定")).toBeVisible();
     expect(screen.getByText("1 个已失效范围")).toBeVisible();
@@ -175,5 +176,89 @@ describe("SV-Agent Approval and Replay", () => {
     expect(screen.queryByText(taskId)).toBeNull();
     expect(methods).toEqual(["GET"]);
     expect(window.sessionStorage.length).toBe(0);
+  });
+
+  it("shows a block-level read error inside the page frame and retries the same GET", async () => {
+    let requests = 0;
+    const methods: string[] = [];
+    server.use(
+      http.get("/api/v1/sv-agent/tasks/:taskId/replay", ({ request }) => {
+        requests += 1;
+        methods.push(request.method);
+        if (requests === 1) {
+          return HttpResponse.json(
+            {
+              type: "about:blank",
+              title: "Service Unavailable",
+              status: 503,
+              detail: "The authoritative store is unavailable.",
+              code: "DATABASE_UNAVAILABLE",
+              request_id: "safe-request-id",
+            },
+            { status: 503 },
+          );
+        }
+        return HttpResponse.json(workspace);
+      }),
+    );
+    const user = userEvent.setup();
+
+    render(<TestApp initialEntries={[`/sv-agent/tasks/${taskId}/approval-replay`]} />);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveClass("state-card", "state-error", "recovery-card");
+    expect(within(alert).getByText("没有批准、Task、Run 或产物被修改。")).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "← 返回 Mission Control" }),
+    ).toBeVisible();
+    expect(screen.getByText("PostgreSQL 权威投影")).toBeVisible();
+    expect(within(alert).queryByText(/上次成功读取：/)).toBeNull();
+    expect(screen.queryByText(taskId)).toBeNull();
+    await user.click(within(alert).getByRole("button", { name: "重试读取" }));
+
+    expect(
+      await screen.findByRole("heading", { name: "换尿布反应挑战的批准与回放" }),
+    ).toBeVisible();
+    expect(methods).toEqual(["GET", "GET"]);
+  });
+
+  it("keeps task identity and the last-good read time when a refetch fails", async () => {
+    let requests = 0;
+    server.use(
+      http.get("/api/v1/sv-agent/tasks/:taskId/replay", () => {
+        requests += 1;
+        if (requests > 1) {
+          return HttpResponse.json(
+            {
+              type: "about:blank",
+              title: "Service Unavailable",
+              status: 503,
+              detail: "The authoritative store is unavailable.",
+              code: "DATABASE_UNAVAILABLE",
+              request_id: "safe-request-id",
+            },
+            { status: 503 },
+          );
+        }
+        return HttpResponse.json(workspace);
+      }),
+    );
+
+    render(<TestApp initialEntries={[`/sv-agent/tasks/${taskId}/approval-replay`]} />);
+    expect(
+      await screen.findByRole("heading", { name: "换尿布反应挑战的批准与回放" }),
+    ).toBeVisible();
+
+    fireEvent(window, new Event("visibilitychange"));
+
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("没有批准、Task、Run 或产物被修改。")).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "换尿布反应挑战的批准与回放" }),
+    ).toBeVisible();
+    expect(screen.getByText("PostgreSQL 权威投影")).toBeVisible();
+    expect(screen.getByText("Task revision 3")).toBeVisible();
+    expect(within(alert).getByText(/上次成功读取：/)).toBeVisible();
+    expect(screen.getAllByText(/^数据截至：/).length).toBeGreaterThan(0);
   });
 });

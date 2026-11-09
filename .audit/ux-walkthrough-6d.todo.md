@@ -30,6 +30,39 @@
 - inspect 三路由 0 FAIL：Task Inbox 空态 4 WARN、New Task 6 WARN、视频项目 populated 8 WARN（WARN 书面理由已写入 taste 审计附录）。
 - U7 实现偏差：useBlocker 在 BrowserRouter 下不可用（非 data router），改为 capture 阶段点击拦截 + beforeunload；12/12 测试过。
 
+## Batch B ledger (2026-11-09 wave 2)
+
+Wave 1 (parallel, non-overlapping files):
+- E1 EvidenceArtifactsPage：错误块内化 + freshness + 计数口径（受限只计 unavailable+quarantined、产物按 status）+ 结论置顶 + planes 按决策影响排序 + 10px→12px。
+- E2 MissionControlPage + ApprovalReplayPage：错误块内化 + freshness + Mission next-action 按 kind 深链 + 两页 10px→12px。
+- E3 NewTaskPage：预览改实时"将记录/不会执行/尚缺 N 项"，手机端预览移到 submit 前 + 移动 sticky submit（不遮挡末字段，单按钮）。
+- E4 VideoProjectPage：预览/评审面板仅 assemble_final 完成后出现；付费步骤徽标 + 连续运行付费计数；预算面板 running 期间轮询；步骤卡 elapsed；快速模式评审面板注明无人工 Gate。
+- E5 JobPage + NewProductPage：失败态返回链接；导入失败"返回修改 URL"（?url= 预填回 NewProductPage）。
+
+Wave 2 (after wave 1 gates):
+- E6 script cluster：CompareVersions fact ID→claim+status；ScriptPage 版本回退横幅 + 绑定替换标记；ValidationPanel 非阻断发现 + 死锚点。
+- E7 TaskInbox：v1 草稿处置入口 + 损坏草稿 banner 清除动作。
+- E8 VideoProjectsPage：场景卡选中态不再清空表单；快速模式列表卡"已完成 · 未经人工评审"。
+- E9 operationRecovery 硬化：writeRecords try/catch、淘汰先 accepted、restore 校验 digest；新 features/__tests__/operationRecovery.test.ts。
+
+Excluded (needs backend design approval): 失败步骤重试端点、非终态驳回路径。
+
+Wave 1+2 status (ALL DONE, independently verified):
+- E1 done verified (4/4)。E2 done (17/17)。E3 done (14/14)。E4 done (15/15)。E5 done (22/22)。
+- E6 done verified (16/16)。E7 done (6/6)。E8 done (9/9)。E9 done (40/40)。E10 done (22/22 + sv-agent 44/44)。
+- Integration cleanup done: JobPage 改从 operationRecovery 导入 readOperationRecords（closed-parse），重复 key/reader 删除，40/40 绿。
+- taste lint 回潮 7 FAIL（E9 测试夹具 example.com 无豁免）→ 已补 taste-skill-ignore，回 0 FAIL / 88 WARN。
+
+## Batch B final gates (2026-11-09, all real runs)
+
+- vitest 全量：16 files / 147 tests 全过。
+- typecheck 干净；eslint 0 error / 2 warning（ScriptTimeline react-refresh 导出警告）；build 成功（439.64 kB JS）。
+- taste lint：0 FAIL / 88 WARN（WARN 为 eyebrow 71、shadow 8、numbering 8、em-dash 1，Batch C 范畴）。
+- 浏览器复验（本地真实 API，4199 端口，已关）：Mission 错误 0 FAIL/2 WARN、Evidence 错误 0 FAIL/3 WARN、New Task 0 FAIL/5 WARN（移动 sticky 提交条可见）、视频项目 populated 0 FAIL/8 WARN。
+- 文档：taste 审计附录补第二波清单，Batch A"块级错误 + Retry + last-good"项勾选。
+- E10 (new, from E7 gap): state modules 增 removeBrowserTaskDraft/clearUnreadableBrowserDrafts API（存储合同变更，带迁移说明与 targeted tests），接通 v1 清除与 banner 清除按钮。
+- E9 typecheck 红属其自身未跟踪测试文件迭代中，完成后复跑全量。
+
 ## Deferred with reason
 
 - .ua 知识图谱再生成：本轮为原地编辑 + 一个新增测试文件（product-detail.test.tsx），无路径/模块/依赖变更；understand 全量重分析成本高，延到下次结构性变更一并跑。无悬挂边风险。

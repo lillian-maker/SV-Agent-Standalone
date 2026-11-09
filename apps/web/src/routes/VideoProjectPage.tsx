@@ -8,6 +8,7 @@ import {
   apiUrl,
   type VideoProject,
   type VideoProjectReceipt,
+  type VideoProjectStep,
 } from "../api/client";
 
 const SCENES: Record<string, { code: string; label: string }> = {
@@ -51,6 +52,34 @@ const ASSET_LABELS: Record<string, string> = {
   source_video: "源视频",
   live_footage: "实拍素材",
 };
+
+const PAID_PROVIDER_KINDS = new Set(["image", "video", "voice", "music"]);
+
+const FINAL_ASSEMBLY_STEP_KEY = "assemble_final";
+
+function stepHasStorageArtifact(step: VideoProjectStep): boolean {
+  const value = step.output?.["data"];
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    typeof (value as { storage_path?: unknown }).storage_path === "string"
+  );
+}
+
+function formatStepElapsed(startedAt: string, nowMs: number): string | null {
+  const startedMs = Date.parse(startedAt);
+  if (Number.isNaN(startedMs)) return null;
+  const totalSeconds = Math.max(0, Math.floor((nowMs - startedMs) / 1000));
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  return `${String(minutes).padStart(2, "0")}:${String(seconds).padStart(2, "0")}`;
+}
+
+function formatStartedAt(startedAt: string): string {
+  const parsed = new Date(startedAt);
+  if (Number.isNaN(parsed.getTime())) return startedAt;
+  return parsed.toLocaleString();
+}
 
 function problemMessage(error: unknown): string | null {
   if (error instanceof ApiProblem) return error.problem.detail;
@@ -120,15 +149,21 @@ export function VideoProjectPage() {
     enabled: Boolean(projectId),
     refetchInterval: project.data?.status === "running" ? 3000 : false,
   });
+  const scenes = useQuery({
+    queryKey: ["video-scenes"],
+    queryFn: api.listVideoScenes,
+    staleTime: 5 * 60 * 1000,
+  });
+  const anyStepRunning = Boolean(
+    project.data?.steps.some((step) => step.status === "running"),
+  );
   const hasArtifact = Boolean(
-    project.data?.steps.some((step) => {
-      const value = step.output?.["data"];
-      return (
-        value !== null &&
-        typeof value === "object" &&
-        typeof (value as { storage_path?: unknown }).storage_path === "string"
-      );
-    }),
+    project.data?.steps.some(
+      (step) =>
+        step.key === FINAL_ASSEMBLY_STEP_KEY &&
+        step.status === "completed" &&
+        stepHasStorageArtifact(step),
+    ),
   );
   const review = useQuery({
     queryKey: ["video-project-review", projectId],
@@ -139,7 +174,14 @@ export function VideoProjectPage() {
     queryKey: ["video-project-budget", projectId],
     queryFn: () => api.getVideoProjectBudget(projectId),
     enabled: Boolean(projectId),
+    refetchInterval: anyStepRunning ? 3000 : false,
   });
+  const [clockNowMs, setClockNowMs] = useState(() => Date.now());
+  useEffect(() => {
+    if (!anyStepRunning) return;
+    const timer = window.setInterval(() => setClockNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [anyStepRunning]);
 
   const update = (data: VideoProject) => {
     queryClient.setQueryData(["video-project", projectId], data);
@@ -262,6 +304,27 @@ export function VideoProjectPage() {
     receipt.event_type.endsWith("provider_completed"),
   );
   const scene = SCENES[data.scene_key] ?? { code: "S?", label: data.scene_key };
+  const providerKindByStepKey = new Map(
+    (scenes.data ?? [])
+      .find((entry) => entry.key === data.scene_key)
+      ?.steps.map((entry) => [entry.key, entry.provider_kind] as const) ?? [],
+  );
+  const stepIsPaid = (step: VideoProjectStep): boolean => {
+    const kind = providerKindByStepKey.get(step.key);
+    return kind !== null && kind !== undefined && PAID_PROVIDER_KINDS.has(kind);
+  };
+  const paidCallsInSpan = (() => {
+    if (data.status !== "draft" && data.status !== "running") return 0;
+    let count = 0;
+    for (let index = data.current_step_index; index < data.steps.length; index += 1) {
+      const step = data.steps[index];
+      if (!step) break;
+      if (step.status !== "pending") break;
+      if (stepIsPaid(step)) count += 1;
+      if (step.gate_after) break;
+    }
+    return count;
+  })();
   const current = data.steps[data.current_step_index];
   const stepRunning = current?.status === "running";
   const requiredAssetKind = ASSET_KINDS[data.scene_key];
@@ -350,6 +413,9 @@ export function VideoProjectPage() {
             {autoAdvance && canRun
               ? "已开启连续推进，将在遇到下一个人工 Gate 或完成时自动暂停。"
               : "非 Gate 步骤可一键连续运行至下一个人工 Gate。"}
+            {paidCallsInSpan > 0 && !stepRunning && !isGate
+              ? ` 含 ${paidCallsInSpan} 次付费调用。`
+              : ""}
           </span>
         </div>
         <div className="project-action-buttons">
@@ -467,6 +533,11 @@ export function VideoProjectPage() {
 
       {review.data && (
         <div className="project-review">
+          {data.scene_key === "fast_mode" && (
+            <p className="provider-notice">
+              快速模式不含人工 Gate，成片未经过人工评审。
+            </p>
+          )}
           <div className="review-heading">
             <div>
               <p className="eyebrow">REVIEW GATE</p>
@@ -584,9 +655,16 @@ export function VideoProjectPage() {
                   <small>{step.key}</small>
                 </div>
                 <em>{STEP_STATUS[step.status] ?? step.status}</em>
+                {stepIsPaid(step) && <em>付费</em>}
               </header>
               {step.gate_after && (
                 <p className="step-gate">{GATES[step.gate_after] ?? step.gate_after}</p>
+              )}
+              {step.status === "running" && step.started_at && (
+                <p className="provider-notice">
+                  已执行 {formatStepElapsed(step.started_at, clockNowMs) ?? "--:--"} · 开始于{" "}
+                  {formatStartedAt(step.started_at)}
+                </p>
               )}
               {step.output && (
                 <details>

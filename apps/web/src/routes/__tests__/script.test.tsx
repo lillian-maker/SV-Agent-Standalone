@@ -308,4 +308,114 @@ describe("script versions", () => {
       vi.unstubAllEnvs();
     }
   });
+
+  it("resolves swapped fact ids to claim text and status in the comparison ledger", async () => {
+    const fixture = creativeComparisonFixture();
+    fixture.differences = [
+      { section: "script", path: "shots[0].supported_fact_ids[0]", change: "changed", kind: "fact_binding_change", control_present: true, variant_present: true, control: "fact-1", variant: "fact-2" },
+      { section: "script", path: "shots[0].promotion.fact_id", change: "changed", kind: "fact_binding_change", control_present: true, variant_present: true, control: "fact-9", variant: "fact-8" },
+    ];
+    server.use(
+      http.get("/api/v1/scripts/script-1/creative-comparison", () => HttpResponse.json(fixture)),
+    );
+    render(<TestApp initialEntries={["/scripts/script-1/compare?left=version-1&right=version-2"]} />);
+
+    expect(await screen.findByText("Resealable drink mix pouch")).toBeVisible();
+    expect(screen.getByText("Single-serve packet")).toBeVisible();
+    expect(screen.getByText("已锁定")).toBeVisible();
+    expect(screen.getByText("已确认")).toBeVisible();
+    expect(screen.queryByText("fact-1")).not.toBeInTheDocument();
+    expect(screen.getByText("fact-9")).toBeVisible();
+    expect(screen.getAllByText("未加载")).toHaveLength(2);
+  });
+
+  it("notifies when the requested version does not exist and falls back to the latest", async () => {
+    server.use(
+      http.get("/api/v1/scripts/script-1", () => HttpResponse.json(rebindableScript())),
+    );
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/scripts/script-1?version=version-9"]} />);
+
+    expect(await screen.findByRole("heading", { name: "结构化脚本" })).toBeVisible();
+    const notice = screen.getByRole("status");
+    expect(notice).toHaveTextContent("该版本不存在，已显示最新版");
+    expect(screen.getByRole("combobox", { name: "脚本版本" })).toHaveValue("version-1");
+    await user.click(screen.getByRole("button", { name: "知道了" }));
+    expect(screen.queryByText("该版本不存在，已显示最新版")).not.toBeInTheDocument();
+  });
+
+  it("marks bindings that were auto-substituted for an unavailable fact", async () => {
+    const script = rebindableScript();
+    const [shot] = script.versions[0].draft.shots;
+    server.use(
+      http.get("/api/v1/scripts/script-1", () => HttpResponse.json({
+        ...script,
+        versions: [{
+          ...script.versions[0],
+          draft: {
+            ...script.versions[0].draft,
+            shots: [
+              { ...shot, supported_fact_ids: ["fact-9"] },
+              { ...shot, start_seconds: 15, end_seconds: 30, supported_fact_ids: ["fact-2"] },
+            ],
+          },
+        }],
+      })),
+    );
+    render(<TestApp initialEntries={["/scripts/script-1"]} />);
+
+    expect(await screen.findByLabelText("分镜 1 绑定事实")).toHaveValue("fact-1");
+    expect(screen.getByLabelText("分镜 2 绑定事实")).toHaveValue("fact-2");
+    expect(screen.getAllByText(/已自动替换/)).toHaveLength(1);
+  });
+
+  it("keeps non-blocking findings in a collapsed details section with a count", async () => {
+    const script = rebindableScript();
+    server.use(
+      http.get("/api/v1/scripts/script-1", () => HttpResponse.json({
+        ...script,
+        versions: [{
+          ...script.versions[0],
+          validation_report: {
+            acceptable: true,
+            findings: [{ rule_id: "SPEAKING_RATE", path: "shots[0].voiceover", message: "pace is close to the limit", severity: "warning", evidence: null }],
+            blocking: [],
+          },
+        }],
+      })),
+    );
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/scripts/script-1"]} />);
+
+    expect(await screen.findByRole("heading", { name: "校验通过" })).toBeVisible();
+    expect(screen.getByText("0 BLOCKING · 1 NON-BLOCKING")).toBeVisible();
+    const summary = screen.getByText("非阻断提醒 · 1 条（不影响校验结论）");
+    expect(summary).toBeVisible();
+    const warning = screen.getByText("pace is close to the limit");
+    expect(warning).not.toBeVisible();
+    await user.click(summary);
+    expect(warning).toBeVisible();
+  });
+
+  it("only renders 定位 links for paths with a real timeline anchor", async () => {
+    const script = rebindableScript();
+    const findings = [
+      { rule_id: "FACT_UNCONFIRMED", path: "shots[0].product_claims[0]", message: "fact must be confirmed or locked", severity: "blocking", evidence: "fact-2" },
+      { rule_id: "FACT_BINDING", path: "shots[0].supported_fact_ids", message: "fact binding needs review", severity: "blocking", evidence: null },
+    ];
+    server.use(
+      http.get("/api/v1/scripts/script-1", () => HttpResponse.json({
+        ...script,
+        versions: [{ ...script.versions[0], validation_report: { acceptable: false, findings, blocking: findings } }],
+      })),
+    );
+    const { container } = render(<TestApp initialEntries={["/scripts/script-1"]} />);
+
+    expect(await screen.findByRole("heading", { name: "校验未通过" })).toBeVisible();
+    const locateLinks = screen.getAllByText("定位 →");
+    expect(locateLinks).toHaveLength(1);
+    expect(locateLinks[0].closest("a")).toHaveAttribute("href", "#shot-0-supported_fact_ids");
+    expect(container.querySelector('[id="shot-0-supported_fact_ids"]')).not.toBeNull();
+    expect(screen.getByText("该路径暂无页面锚点")).toBeVisible();
+  });
 });

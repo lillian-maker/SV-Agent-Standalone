@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { FormEvent, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { ApiResponseParseError, api } from "../api/client";
 import {
@@ -20,16 +20,28 @@ function importUrl(record: OperationRecord) {
   return typeof body.url === "string" ? body.url : null;
 }
 
+function prefilledUrl(value: string | null): string {
+  if (!value) return "";
+  try {
+    const parsed = new URL(value);
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? value : "";
+  } catch {
+    return "";
+  }
+}
+
 export function NewProductPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const [mode, setMode] = useState<"manual" | "url">("manual");
+  const [searchParams] = useSearchParams();
+  const [prefill] = useState(() => prefilledUrl(searchParams.get("url")));
+  const [mode, setMode] = useState<"manual" | "url">(prefill ? "url" : "manual");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [category, setCategory] = useState("");
   const [price, setPrice] = useState("");
   const [currency, setCurrency] = useState("USD");
-  const [url, setUrl] = useState("");
+  const [url, setUrl] = useState(prefill);
   const [recoverableImport, setRecoverableImport] = useState(() =>
     findUnknownOperation("product_import", IMPORT_ROUTE),
   );

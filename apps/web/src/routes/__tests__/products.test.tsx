@@ -239,4 +239,83 @@ describe("product facts workspace", () => {
     expect(requests).toHaveLength(2);
     expect(requests[1]).toEqual(requests[0]);
   });
+
+  it("links a failed import job back to the URL form with the submitted URL", async () => {
+    server.use(
+      http.get("/api/v1/jobs/import-job-1", () =>
+        HttpResponse.json({
+          id: "import-job-1",
+          job_type: "product_import",
+          state: "failed",
+          attempt_count: 1,
+          error_code: "IMPORT_FETCH_FAILED",
+          error_detail: "公开来源读取失败。",
+          result_id: "source-1",
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/products/new"]} />);
+
+    await user.click(screen.getByRole("button", { name: "公开 URL 导入" }));
+    await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
+    await user.click(screen.getByRole("button", { name: "开始安全导入" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("任务失败");
+    expect(await screen.findByRole("link", { name: "返回修改 URL 后重新导入" })).toHaveAttribute(
+      "href",
+      "/products/new?url=https%3A%2F%2Fexample.com%2Fproduct",
+    );
+  });
+
+  it("prefills the URL field from a valid url query parameter", () => {
+    // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
+    render(<TestApp initialEntries={["/products/new?url=https%3A%2F%2Fexample.com%2Fp"]} />);
+
+    expect(screen.getByLabelText(/^公开商品 URL/)).toHaveValue("https://example.com/p"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
+  });
+
+  it("ignores a non-HTTP url query parameter", () => {
+    render(<TestApp initialEntries={["/products/new?url=javascript:alert(1)"]} />);
+
+    expect(screen.queryByLabelText(/^公开商品 URL/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("商品名称")).toBeInTheDocument();
+  });
+
+  it("links a failed generation job back to its product", async () => {
+    server.use(
+      http.get("/api/v1/products/product-1", () =>
+        HttpResponse.json({
+          product_id: "product-1",
+          snapshot: { id: "snapshot-1", source_id: "product-1", title: "Pulse Mix", description: null, category_path: [], images: [], price_amount: null, price_currency: null, canonical_digest: "a".repeat(64), created_at: "2026-08-12T12:00:00Z" },
+          facts: [
+            { id: "fact-a", snapshot_id: "snapshot-1", claim_type: "feature", claim: "First fact", value: {}, evidence_kind: "user_assertion", evidence_locator: "manual-form", evidence_excerpt: "First", confidence: "1", status: "confirmed", updated_at: "2026-08-12T12:00:00Z" },
+          ],
+        }),
+      ),
+      http.get("/api/v1/jobs/job-1", () =>
+        HttpResponse.json({
+          id: "job-1",
+          job_type: "script_generation",
+          state: "failed",
+          attempt_count: 1,
+          error_code: "GENERATION_FAILED",
+          error_detail: "生成服务暂不可用。",
+          result_id: null,
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/products/product-1/generate"]} />);
+
+    await screen.findByRole("heading", { name: "配置事实脚本" });
+    await user.click(screen.getAllByRole("button", { name: "纳入" })[0]);
+    await user.click(screen.getByRole("button", { name: "创建生成任务" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("任务失败");
+    expect(await screen.findByRole("link", { name: "返回商品详情" })).toHaveAttribute(
+      "href",
+      "/products/product-1",
+    );
+  });
 });

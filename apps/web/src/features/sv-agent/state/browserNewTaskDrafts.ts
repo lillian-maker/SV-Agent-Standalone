@@ -176,6 +176,28 @@ function parseDraft(value: unknown): BrowserNewTaskDraft | null {
   };
 }
 
+// Only the first MAX_DRAFTS raw entries are inspected, matching the original
+// reader contract: valid entries past the cap stay ignored.
+function parseEnvelope(
+  value: unknown,
+): { validDrafts: BrowserNewTaskDraft[]; totalCount: number } | null {
+  if (
+    !isRecord(value) ||
+    value.schema_version !== "sv-new-task-drafts/v2" ||
+    !Array.isArray(value.drafts)
+  ) {
+    return null;
+  }
+  const sliced = value.drafts.slice(0, MAX_DRAFTS);
+  const parsed = sliced.map(parseDraft);
+  return {
+    validDrafts: parsed.filter(
+      (draft): draft is BrowserNewTaskDraft => draft !== null,
+    ),
+    totalCount: value.drafts.length,
+  };
+}
+
 export function readBrowserNewTaskDrafts(
   storage: Storage | null,
 ): BrowserNewTaskDraftRead {
@@ -186,19 +208,13 @@ export function readBrowserNewTaskDrafts(
     if (new TextEncoder().encode(serialized).byteLength > MAX_ENVELOPE_BYTES) {
       return { drafts: [], invalidDraftIgnored: true };
     }
-    const value: unknown = JSON.parse(serialized);
-    if (
-      !isRecord(value) ||
-      value.schema_version !== "sv-new-task-drafts/v2" ||
-      !Array.isArray(value.drafts)
-    ) {
-      return { drafts: [], invalidDraftIgnored: true };
-    }
-    const parsed = value.drafts.slice(0, MAX_DRAFTS).map(parseDraft);
+    const envelope = parseEnvelope(JSON.parse(serialized));
+    if (!envelope) return { drafts: [], invalidDraftIgnored: true };
     return {
-      drafts: parsed.filter((draft): draft is BrowserNewTaskDraft => draft !== null),
+      drafts: envelope.validDrafts,
       invalidDraftIgnored:
-        value.drafts.length > MAX_DRAFTS || parsed.some((draft) => draft === null),
+        envelope.totalCount > MAX_DRAFTS ||
+        envelope.validDrafts.length < Math.min(envelope.totalCount, MAX_DRAFTS),
     };
   } catch {
     return { drafts: [], invalidDraftIgnored: true };
@@ -212,6 +228,47 @@ export function readBrowserNewTaskDraftsFrom(
     return readBrowserNewTaskDrafts(getStorage());
   } catch {
     return { drafts: [], invalidDraftIgnored: true };
+  }
+}
+
+export function clearUnreadableBrowserDrafts(storage: Storage | null): boolean {
+  if (!storage) return false;
+  try {
+    const serialized = storage.getItem(NEW_TASK_DRAFT_STORAGE_KEY);
+    if (!serialized) return false;
+    let envelope: ReturnType<typeof parseEnvelope>;
+    try {
+      envelope = parseEnvelope(JSON.parse(serialized));
+    } catch {
+      storage.removeItem(NEW_TASK_DRAFT_STORAGE_KEY);
+      return true;
+    }
+    if (!envelope) {
+      storage.removeItem(NEW_TASK_DRAFT_STORAGE_KEY);
+      return true;
+    }
+    const withinBudget =
+      new TextEncoder().encode(serialized).byteLength <= MAX_ENVELOPE_BYTES;
+    if (
+      withinBudget &&
+      envelope.totalCount <= MAX_DRAFTS &&
+      envelope.validDrafts.length === envelope.totalCount
+    ) {
+      return false;
+    }
+    const cleaned = {
+      schema_version: "sv-new-task-drafts/v2",
+      drafts: envelope.validDrafts,
+    };
+    const cleanedSerialized = JSON.stringify(cleaned);
+    if (new TextEncoder().encode(cleanedSerialized).byteLength > MAX_ENVELOPE_BYTES) {
+      storage.removeItem(NEW_TASK_DRAFT_STORAGE_KEY);
+      return true;
+    }
+    storage.setItem(NEW_TASK_DRAFT_STORAGE_KEY, cleanedSerialized);
+    return true;
+  } catch {
+    return false;
   }
 }
 

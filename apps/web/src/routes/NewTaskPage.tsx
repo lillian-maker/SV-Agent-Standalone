@@ -32,6 +32,18 @@ function isPublicHttpReference(value: string) {
   }
 }
 
+const goalTrackLabels: Record<DraftGoalTrack, string> = {
+  product_replication: "产品复刻",
+  brand_voice_social_resonance: "品牌声量 / Social Resonance",
+};
+
+const platformLabels: Record<DraftPlatform, string> = {
+  tiktok: "TikTok",
+  instagram: "Instagram",
+  youtube: "YouTube",
+  other: "其他",
+};
+
 export function NewTaskPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -94,6 +106,47 @@ export function NewTaskPage() {
   );
   const [error, setError] = useState<string | null>(null);
   const [invalidField, setInvalidField] = useState<string | null>(null);
+
+  const missingRequiredFields = [
+    { id: "task-subject", label: "主题", missing: !subject.trim() },
+    {
+      id: "task-question",
+      label: "决策问题",
+      missing: !decisionQuestion.trim(),
+    },
+    {
+      id: "task-reference",
+      label: "公开参考链接",
+      missing: !isPublicHttpReference(referenceUrl),
+    },
+    {
+      id: "task-market",
+      label: "市场代码",
+      missing: !/^[A-Z]{2}$/.test(market.trim().toUpperCase()),
+    },
+    { id: "task-language", label: "语言", missing: !language.trim() },
+    { id: "window-start", label: "观察开始日期", missing: !windowStart },
+    {
+      id: "window-end",
+      label: "观察结束日期",
+      missing: !windowEnd || windowEnd < windowStart,
+    },
+    { id: "task-timezone", label: "时区", missing: !timezone.trim() },
+    {
+      id: "task-stop-condition",
+      label: "停止条件",
+      missing: !stopCondition.trim(),
+    },
+    ...(claimScope === "product_claims"
+      ? [
+          {
+            id: "product-snapshot-id",
+            label: "Product Snapshot ID",
+            missing: !productSnapshotId.trim(),
+          },
+        ]
+      : []),
+  ].filter((field) => field.missing);
 
   function readFormContent() {
     return {
@@ -182,32 +235,15 @@ export function NewTaskPage() {
     if (next === "no_product_claims") setProductSnapshotId("");
   }
 
+  function firstMissingRequiredField() {
+    return missingRequiredFields[0]?.id ?? null;
+  }
+
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
     setInvalidField(null);
-    const firstInvalidField =
-      !subject.trim()
-        ? "task-subject"
-        : !decisionQuestion.trim()
-          ? "task-question"
-          : !isPublicHttpReference(referenceUrl)
-            ? "task-reference"
-            : !/^[A-Z]{2}$/.test(market.trim().toUpperCase())
-              ? "task-market"
-              : !language.trim()
-                ? "task-language"
-                : !windowStart
-                  ? "window-start"
-                  : !windowEnd || windowEnd < windowStart
-                    ? "window-end"
-                    : !timezone.trim()
-                      ? "task-timezone"
-                      : !stopCondition.trim()
-                        ? "task-stop-condition"
-                        : claimScope === "product_claims" && !productSnapshotId.trim()
-                          ? "product-snapshot-id"
-                          : null;
+    const firstInvalidField = firstMissingRequiredField();
     if (firstInvalidField) {
       setInvalidField(firstInvalidField);
       setError("请检查公开链接、市场代码、观察窗口和标记字段后再保存。");
@@ -394,17 +430,38 @@ export function NewTaskPage() {
             </div>
           </fieldset>
 
-          {error && <div className="inline-error" id="new-task-error" role="alert">{error}</div>}
-          <button className="button button-primary" type="submit">保存到本浏览器</button>
         </div>
 
         <aside className="new-task-preview" aria-label="草稿处理范围">
           <p className="eyebrow">LIVE PLAN PREVIEW</p>
           <h2>SV-Agent 将如何处理</h2>
           <p>当前只记录 brief，后续才能接入参考、拆解机制并请求人工决定。</p>
-          <ol><li>记录参考来源与使用边界</li><li>检查 Task brief 是否完整</li><li>等待未来服务器写入门</li></ol>
+          <div className="new-task-record">
+            <strong>将记录</strong>
+            <ul>
+              <li>目标轨道：{goalTrackLabels[goalTrack]}</li>
+              <li>主题：{subject.trim() || "未填写"}</li>
+              <li>决策问题：{decisionQuestion.trim() || "未填写"}</li>
+              <li>公开参考链接：{referenceUrl.trim() || "未填写"}</li>
+              <li>投放语境：{platformLabels[platform]} · {market.trim().toUpperCase() || "市场未填"} · {language.trim() || "语言未填"}</li>
+              <li>观察窗口：{windowStart || "未填"} ~ {windowEnd || "未填"}（{timezone.trim() || "时区未填"}）</li>
+            </ul>
+          </div>
           <div className="new-task-no-effects"><strong>本次不会执行</strong><span>PostgreSQL 写入</span><span>Run / Job / provider</span><span>Approval / Render / Publish</span></div>
+          <div className="new-task-missing">
+            <strong>尚缺字段</strong>
+            {missingRequiredFields.length > 0 ? (
+              <span>还缺 {missingRequiredFields.length} 项：{missingRequiredFields.map((field) => field.label).join("、")}</span>
+            ) : (
+              <span className="new-task-complete">必填已齐</span>
+            )}
+          </div>
         </aside>
+
+        <div className="new-task-actions">
+          {error && <div className="inline-error" id="new-task-error" role="alert">{error}</div>}
+          <button className="button button-primary" type="submit">保存到本浏览器</button>
+        </div>
       </form>
     </section>
   );

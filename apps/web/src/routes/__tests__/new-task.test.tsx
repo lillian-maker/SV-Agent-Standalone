@@ -420,4 +420,58 @@ describe("SV-Agent New Task brief", () => {
     window.dispatchEvent(event);
     expect(event.defaultPrevented).toBe(true);
   });
+
+  it("updates the 尚缺字段 list as required fields are filled", async () => {
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/sv-agent/tasks/new"]} />);
+
+    const preview = screen.getByRole("complementary", { name: "草稿处理范围" });
+    expect(
+      within(preview).getByText(
+        "还缺 5 项：主题、决策问题、公开参考链接、观察开始日期、观察结束日期",
+      ),
+    ).toBeVisible();
+
+    await user.type(screen.getByLabelText("观察开始日期"), "2026-10-01");
+    await user.type(screen.getByLabelText("观察结束日期"), "2026-10-08");
+    expect(
+      within(preview).getByText("还缺 3 项：主题、决策问题、公开参考链接"),
+    ).toBeVisible();
+
+    await user.type(screen.getByLabelText("主题"), "亲子共鸣机制研究");
+    expect(
+      within(preview).getByText("还缺 2 项：决策问题、公开参考链接"),
+    ).toBeVisible();
+
+    await user.type(
+      screen.getByLabelText("决策问题"),
+      "哪种分享机制值得进入下一轮？",
+    );
+    expect(
+      within(preview).getByText("还缺 1 项：公开参考链接"),
+    ).toBeVisible();
+
+    await user.type(
+      screen.getByLabelText("公开参考链接"),
+      "https://www.tiktok.com/@reference/video/222",
+    );
+    expect(within(preview).queryByText(/还缺/)).toBeNull();
+    expect(within(preview).getByText("必填已齐")).toBeVisible();
+
+    await user.click(screen.getByRole("radio", { name: "包含产品声明" }));
+    expect(
+      within(preview).getByText("还缺 1 项：Product Snapshot ID"),
+    ).toBeVisible();
+    await user.type(screen.getByLabelText("Product Snapshot ID"), "snapshot-m5-v3");
+    expect(within(preview).getByText("必填已齐")).toBeVisible();
+  });
+
+  it("renders exactly one submit button across the page", () => {
+    render(<TestApp initialEntries={["/sv-agent/tasks/new"]} />);
+
+    expect(
+      screen.getAllByRole("button", { name: "保存到本浏览器" }),
+    ).toHaveLength(1);
+    expect(document.querySelectorAll('button[type="submit"]')).toHaveLength(1);
+  });
 });

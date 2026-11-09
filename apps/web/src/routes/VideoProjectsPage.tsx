@@ -55,6 +55,14 @@ const STATUS_LABELS: Record<string, string> = {
   failed: "已失败",
 };
 
+function projectStatusLabel(sceneKey: string, status: string): string {
+  const label = STATUS_LABELS[status] ?? status;
+  if (sceneKey === "fast_mode" && status === "completed") {
+    return `${label} · 未经人工评审`;
+  }
+  return label;
+}
+
 function problemMessage(error: unknown): string | null {
   if (error instanceof ApiProblem) return error.problem.detail;
   if (error instanceof Error) return error.message;
@@ -194,6 +202,7 @@ export function VideoProjectsPage({
             <button
               type="button"
               onClick={() => {
+                if (scene.key === sceneKey) return;
                 setSelectedOverride({
                   fromRoute: requestedScene,
                   sceneKey: scene.key,
@@ -438,7 +447,9 @@ export function VideoProjectsPage({
               </div>
               <p>{scene?.label ?? project.scene_key}</p>
               <footer>
-                <span>{STATUS_LABELS[project.status] ?? project.status}</span>
+                <span>
+                  {projectStatusLabel(project.scene_key, project.status)}
+                </span>
                 <span>
                   {Math.min(project.current_step_index, project.steps.length)} /{" "}
                   {project.steps.length}

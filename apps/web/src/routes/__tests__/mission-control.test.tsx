@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
@@ -160,6 +160,11 @@ describe("SV-Agent Mission Control", () => {
       screen.queryByText("Human decision required for replication_contract."),
     ).toBeNull();
     expect(screen.getByText("查看待处理决定")).toBeVisible();
+    expect(screen.getByText(/^数据截至：/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "前往批准与回放" })).toHaveAttribute(
+      "href",
+      `/sv-agent/tasks/${taskId}/approval-replay`,
+    );
     expect(screen.getByText("检查机制与合同边界")).toBeVisible();
     expect(
       screen.getByText("当前复刻合同已形成，但仍需独立人工决定后才能继续。"),
@@ -345,6 +350,10 @@ describe("SV-Agent Mission Control", () => {
       .toBeVisible();
     expect(screen.getByText("尚未开始 Run，因此没有当前 Artifact。"))
       .toBeVisible();
+    expect(screen.getByRole("link", { name: "前往 Task 收件箱" })).toHaveAttribute(
+      "href",
+      "/sv-agent/tasks",
+    );
     expect(screen.getByText("已证实完成 0 · 未知 0")).toBeVisible();
   });
 
@@ -378,6 +387,44 @@ describe("SV-Agent Mission Control", () => {
     expect(screen.getByText(expected)).toBeVisible();
   });
 
+  it.each([
+    {
+      kind: "open_approval",
+      linkName: "前往批准与回放",
+      href: `/sv-agent/tasks/${taskId}/approval-replay`,
+    },
+    {
+      kind: "refresh_evidence",
+      linkName: "前往证据与产物",
+      href: `/sv-agent/tasks/${taskId}/evidence`,
+    },
+    {
+      kind: "review_results",
+      linkName: "前往证据与产物",
+      href: `/sv-agent/tasks/${taskId}/evidence`,
+    },
+    {
+      kind: "observe_run",
+      linkName: "前往 Task 收件箱",
+      href: "/sv-agent/tasks",
+    },
+  ])("links the $kind next safe action to the surface where it happens", async ({ kind, linkName, href }) => {
+    server.use(
+      http.get("/api/v1/sv-agent/tasks/:taskId", () =>
+        HttpResponse.json({
+          ...completeWorkspace,
+          next_safe_action: { ...completeWorkspace.next_safe_action, kind },
+        }),
+      ),
+    );
+
+    render(<TestApp initialEntries={[`/sv-agent/tasks/${taskId}`]} />);
+
+    await screen.findByRole("heading", { name: "换尿布反应挑战" });
+    expect(screen.getByRole("link", { name: linkName })).toHaveAttribute("href", href);
+    expect(screen.getByText("当前仅展示，不可执行")).toBeVisible();
+  });
+
   it("discloses when ToolRuns are truncated", async () => {
     server.use(
       http.get("/api/v1/sv-agent/tasks/:taskId", () =>
@@ -393,7 +440,7 @@ describe("SV-Agent Mission Control", () => {
     ).toBeVisible();
   });
 
-  it("shows a read error and retries the same GET without mutating state", async () => {
+  it("shows a block-level read error inside the page frame and retries the same GET", async () => {
     let requests = 0;
     const methods: string[] = [];
     server.use(
@@ -421,13 +468,58 @@ describe("SV-Agent Mission Control", () => {
     render(<TestApp initialEntries={[`/sv-agent/tasks/${taskId}`]} />);
 
     const alert = await screen.findByRole("alert");
+    expect(alert).toHaveClass("state-card", "state-error", "recovery-card");
     expect(within(alert).getByText("权威状态读取失败。没有 Task、Run 或审批被修改。"))
       .toBeVisible();
-    await user.click(within(alert).getByRole("button", { name: "重新读取" }));
+    expect(
+      screen.getByRole("link", { name: "← 返回 Task 收件箱" }),
+    ).toBeVisible();
+    expect(screen.getByText("PostgreSQL 权威状态")).toBeVisible();
+    expect(within(alert).queryByText(/上次成功读取：/)).toBeNull();
+    await user.click(within(alert).getByRole("button", { name: "重试读取" }));
 
     expect(await screen.findByRole("heading", { name: "换尿布反应挑战" }))
       .toBeVisible();
     expect(methods).toEqual(["GET", "GET"]);
+  });
+
+  it("keeps task identity and the last-good read time when a refetch fails", async () => {
+    let requests = 0;
+    server.use(
+      http.get("/api/v1/sv-agent/tasks/:taskId", () => {
+        requests += 1;
+        if (requests > 1) {
+          return HttpResponse.json(
+            {
+              type: "about:blank",
+              title: "Task database unavailable",
+              status: 503,
+              detail: "The authoritative Task store is unavailable.",
+              code: "DATABASE_UNAVAILABLE",
+              request_id: "safe-request-id",
+            },
+            { status: 503 },
+          );
+        }
+        return HttpResponse.json(completeWorkspace);
+      }),
+    );
+
+    render(<TestApp initialEntries={[`/sv-agent/tasks/${taskId}`]} />);
+    expect(
+      await screen.findByRole("heading", { name: "换尿布反应挑战" }),
+    ).toBeVisible();
+
+    fireEvent(window, new Event("visibilitychange"));
+
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("权威状态读取失败。没有 Task、Run 或审批被修改。"))
+      .toBeVisible();
+    expect(screen.getByRole("heading", { name: "换尿布反应挑战" })).toBeVisible();
+    expect(screen.getByText("PostgreSQL 权威状态")).toBeVisible();
+    expect(screen.getByText("Task revision 3")).toBeVisible();
+    expect(within(alert).getByText(/上次成功读取：/)).toBeVisible();
+    expect(screen.getAllByText(/^数据截至：/).length).toBeGreaterThan(0);
   });
 
   it("keeps an unknown Tool error safe and Chinese while retaining its stable code", async () => {

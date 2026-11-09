@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 
 import type {
@@ -6,8 +7,15 @@ import type {
   TaskInboxOrderingReason,
 } from "../api/client";
 import { api } from "../api/client";
-import { readBrowserTaskDraftsFrom } from "../features/sv-agent/state/browserTaskDrafts";
-import { readBrowserNewTaskDraftsFrom } from "../features/sv-agent/state/browserNewTaskDrafts";
+import {
+  clearUnreadableBrowserDrafts as clearUnreadableBrowserTaskDrafts,
+  readBrowserTaskDraftsFrom,
+  removeBrowserTaskDraft,
+} from "../features/sv-agent/state/browserTaskDrafts";
+import {
+  clearUnreadableBrowserDrafts as clearUnreadableBrowserNewTaskDrafts,
+  readBrowserNewTaskDraftsFrom,
+} from "../features/sv-agent/state/browserNewTaskDrafts";
 import "../features/sv-agent/styles/task-inbox.css";
 
 const laneLabels: Record<TaskInboxLane, string> = {
@@ -40,20 +48,36 @@ function formatTime(value: string) {
   }).format(new Date(value));
 }
 
+function getSessionStorage(): Storage | null {
+  return typeof window === "undefined" ? null : window.sessionStorage;
+}
+
 export function TaskInboxPage() {
   const location = useLocation();
   const inbox = useQuery({
     queryKey: ["sv-agent", "task-inbox"],
     queryFn: api.listSvAgentTasks,
   });
-  const localDrafts = readBrowserTaskDraftsFrom(() =>
-    typeof window === "undefined" ? null : window.sessionStorage,
-  );
-  const newTaskDrafts = readBrowserNewTaskDraftsFrom(() =>
-    typeof window === "undefined" ? null : window.sessionStorage,
-  );
+  // draftTick forces a re-render so the sessionStorage reads below pick up
+  // the result of a local clear mutation.
+  const [, setDraftTick] = useState(0);
+  const localDrafts = readBrowserTaskDraftsFrom(getSessionStorage);
+  const newTaskDrafts = readBrowserNewTaskDraftsFrom(getSessionStorage);
   const localDraftInvalid =
     localDrafts.invalidDraftIgnored || newTaskDrafts.invalidDraftIgnored;
+
+  function clearLegacyDraft(draftId: string) {
+    if (!window.confirm("将删除这条旧版本地草稿，服务器 Task 不受影响。确定删除吗？")) return;
+    removeBrowserTaskDraft(getSessionStorage(), draftId);
+    setDraftTick((tick) => tick + 1);
+  }
+
+  function clearUnreadableDrafts() {
+    if (!window.confirm("将清除无法读取的本地草稿数据，服务器 Task 不受影响。确定清除吗？")) return;
+    clearUnreadableBrowserTaskDrafts(getSessionStorage());
+    clearUnreadableBrowserNewTaskDrafts(getSessionStorage());
+    setDraftTick((tick) => tick + 1);
+  }
   const items = inbox.data?.items ?? [];
   const hasCounts = inbox.data !== undefined;
   const formatCount = (count: number) => (hasCounts ? String(count) : "—");
@@ -176,8 +200,15 @@ export function TaskInboxPage() {
           <span>非权威 · 本机</span>
         </div>
         {localDraftInvalid && (
-          <div className="state-card" role="status">
-            已忽略无法安全读取的本地草稿；服务器 Task 不受影响。
+          <div className="state-card task-inbox-invalid" role="status">
+            <p>已忽略无法安全读取的本地草稿；服务器 Task 不受影响。</p>
+            <button
+              className="button button-secondary"
+              type="button"
+              onClick={clearUnreadableDrafts}
+            >
+              清除无法读取的本地数据
+            </button>
           </div>
         )}
         {localDrafts.drafts.length === 0 && newTaskDrafts.drafts.length === 0 ? (
@@ -203,7 +234,15 @@ export function TaskInboxPage() {
                 <small>尚未写入 PostgreSQL</small>
                 <h3>{draft.subject}</h3>
                 <p>{draft.decision_question}</p>
+                <span className="task-inbox-draft-legacy">旧版草稿，无法继续编辑</span>
                 <time dateTime={draft.updated_at}>{formatTime(draft.updated_at)}</time>
+                <button
+                  className="button button-secondary task-inbox-draft-clear"
+                  type="button"
+                  onClick={() => clearLegacyDraft(draft.draft_id)}
+                >
+                  清除草稿
+                </button>
               </article>
             ))}
           </div>

@@ -74,6 +74,38 @@ beforeEach(() => {
         exhausted: false,
       }),
     ),
+    http.get("/api/v1/video-scenes", () =>
+      HttpResponse.json([
+        {
+          key: "product_direct",
+          code: "S1",
+          label: "商品直拍",
+          description: "",
+          inputs: [],
+          steps: [
+            { key: "strategy", label: "生成内容策略", gate_after: null, provider_kind: "text" },
+            { key: "scripts", label: "撰写视频脚本", gate_after: "script", provider_kind: "text" },
+            { key: "compliance", label: "合规检查", gate_after: null, provider_kind: "text" },
+            { key: "keyframe_images", label: "生成关键帧图像", gate_after: "keyframe", provider_kind: "image" },
+            { key: "seedance_clips", label: "生成视频片段", gate_after: "clip", provider_kind: "video" },
+            { key: "tts_audio", label: "生成配音音频", gate_after: null, provider_kind: "voice" },
+            { key: "assemble_final", label: "合成最终成片", gate_after: "final", provider_kind: null },
+          ],
+        },
+        {
+          key: "fast_mode",
+          code: "FAST",
+          label: "快速模式",
+          description: "",
+          inputs: [],
+          steps: [
+            { key: "fast_draft", label: "快速提示词", gate_after: null, provider_kind: "text" },
+            { key: "seedance_clips", label: "生成视频片段", gate_after: null, provider_kind: "video" },
+            { key: "assemble_final", label: "合成最终成片", gate_after: null, provider_kind: null },
+          ],
+        },
+      ]),
+    ),
   );
 });
 
@@ -667,5 +699,145 @@ describe("video project workspace", () => {
 
     await waitFor(() => expect(uploaded).toBe(true));
     await waitFor(() => expect(runCalls).toBe(1));
+  });
+
+  it("hides the preview and review panels when only keyframe and TTS artifacts exist", async () => {
+    const midPipeline = project({
+      status: "running",
+      current_step_index: 3,
+      steps: [
+        step("keyframe_images", "生成关键帧图像", {
+          status: "completed",
+          gate_after: "keyframe",
+          output: { data: { storage_path: "project-1/keyframes/01.png" } },
+        }),
+        step("seedance_clips", "生成视频片段", { gate_after: "clip" }),
+        step("tts_audio", "生成配音音频", {
+          status: "completed",
+          output: { data: { storage_path: "project-1/tts.mp3" } },
+        }),
+        step("assemble_final", "合成最终成片", { gate_after: "final" }),
+      ],
+    });
+    server.use(
+      http.get("/api/v1/video-projects/project-1", () =>
+        HttpResponse.json(midPipeline),
+      ),
+      http.get("/api/v1/video-projects/project-1/receipts", () =>
+        HttpResponse.json([]),
+      ),
+    );
+
+    render(<TestApp initialEntries={["/video-projects/project-1"]} />);
+
+    expect(await screen.findByText("付费提交")).toBeVisible();
+    expect(screen.queryByText("成片预览")).not.toBeInTheDocument();
+    expect(screen.queryByText("质量评审")).not.toBeInTheDocument();
+  });
+
+  it("shows the preview and review panels after the final assembly completes", async () => {
+    const assembled = project({
+      status: "completed",
+      current_step_index: 1,
+      steps: [
+        step("assemble_final", "合成最终成片", {
+          status: "completed",
+          gate_after: "final",
+          output: { data: { storage_path: "project-1/final.mp4" } },
+        }),
+      ],
+    });
+    server.use(
+      http.get("/api/v1/video-projects/project-1", () =>
+        HttpResponse.json(assembled),
+      ),
+      http.get("/api/v1/video-projects/project-1/receipts", () =>
+        HttpResponse.json([]),
+      ),
+      http.get("/api/v1/video-projects/project-1/review", () =>
+        HttpResponse.json({
+          project_id: "project-1",
+          scene_key: "product_direct",
+          verdict: "pass",
+          checks: [],
+          facts: {},
+          human_review: null,
+          artifact_present: true,
+          subtitle_present: true,
+          created_at: NOW,
+        }),
+      ),
+    );
+
+    render(<TestApp initialEntries={["/video-projects/project-1"]} />);
+
+    expect(await screen.findByText("成片预览")).toBeVisible();
+    expect(await screen.findByText("质量评审")).toBeVisible();
+  });
+
+  it("marks paid steps and counts paid calls in the action bar", async () => {
+    const paidPipeline = project({
+      status: "running",
+      current_step_index: 0,
+      steps: [
+        step("tts_audio", "生成配音音频"),
+        step("keyframe_images", "生成关键帧图像", { gate_after: "keyframe" }),
+        step("scripts", "撰写视频脚本", { gate_after: "script" }),
+      ],
+    });
+    server.use(
+      http.get("/api/v1/video-projects/project-1", () =>
+        HttpResponse.json(paidPipeline),
+      ),
+      http.get("/api/v1/video-projects/project-1/receipts", () =>
+        HttpResponse.json([]),
+      ),
+    );
+
+    render(<TestApp initialEntries={["/video-projects/project-1"]} />);
+
+    expect(await screen.findByText(/含 2 次付费调用/)).toBeVisible();
+    expect(screen.getAllByText("付费")).toHaveLength(2);
+  });
+
+  it("notes on the review panel that fast mode has no human gate", async () => {
+    const fastProject = project({
+      scene_key: "fast_mode",
+      status: "completed",
+      current_step_index: 1,
+      steps: [
+        step("assemble_final", "合成最终成片", {
+          status: "completed",
+          output: { data: { storage_path: "project-1/final.mp4" } },
+        }),
+      ],
+    });
+    server.use(
+      http.get("/api/v1/video-projects/project-1", () =>
+        HttpResponse.json(fastProject),
+      ),
+      http.get("/api/v1/video-projects/project-1/receipts", () =>
+        HttpResponse.json([]),
+      ),
+      http.get("/api/v1/video-projects/project-1/review", () =>
+        HttpResponse.json({
+          project_id: "project-1",
+          scene_key: "fast_mode",
+          verdict: "pass",
+          checks: [],
+          facts: {},
+          human_review: null,
+          artifact_present: true,
+          subtitle_present: true,
+          created_at: NOW,
+        }),
+      ),
+    );
+
+    render(<TestApp initialEntries={["/video-projects/project-1"]} />);
+
+    expect(
+      await screen.findByText("快速模式不含人工 Gate，成片未经过人工评审。"),
+    ).toBeVisible();
   });
 });
