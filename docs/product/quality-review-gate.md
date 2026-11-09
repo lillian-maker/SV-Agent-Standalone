@@ -105,7 +105,7 @@ P1.7b 使用本地 Private Gate 素材完成 8 次真实运行，S2/S5/S3/S4 各
 
 8 份评审包已生成到本地 ignored `outputs/p1.7b/reviews/`，评审索引为 `outputs/p1.7b/review-index.md`。ZIP 中 `receipts.json` 不含 provider task id。operator 已对 8 次运行全部记录人工 `pass`；技术 warn 仍保留在评审事实中，没有被人工结论覆盖。
 
-2026-11-08/09 生产运行：S5 和 S4 技术 verdict 均为 `warn`，仅 `silence_ratio`，客户已记录人工 `pass`；S6 无音轨，客户选择“允许静音”，静音门部署后技术 verdict 重算为 `pass`，客户已记录人工 `pass`；S3 动作迁移技术 verdict 为 `pass`，客户已记录人工 `pass`，接受 3.733 秒成片。
+2026-11-08/09 生产运行：S1 产品直出技术 verdict 为 `pass`，客户已记录人工 `pass`；S5 和 S4 技术 verdict 均为 `warn`，仅 `silence_ratio`，客户已记录人工 `pass`；S6 无音轨，客户选择“允许静音”，静音门部署后技术 verdict 重算为 `pass`，客户已记录人工 `pass`；S3 动作迁移技术 verdict 为 `pass`，客户已记录人工 `pass`，接受 3.733 秒成片。
 
 ## 6. 边界
 
