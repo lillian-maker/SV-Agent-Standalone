@@ -93,6 +93,14 @@ Wave 1+2 status (ALL DONE, independently verified):
 - 边界：本地 infra-api 容器（Up 28h+）跑旧代码，retry-failed/revise 探针 404/422；需重建容器才能做活容器浏览器复验。合同已由真实 DB 集成测试覆盖。探针项目 "D1-probe"（draft）留在本地库。
 - 未提交，等委托方指令。
 
+## D-0 / D-2 (2026-11-10)
+
+- D-0 done verified：tools/seed_sv_agent_dev_fixture.py，41 记录，固定 UUID 幂等，仅 localhost；运行中 API 验证 inbox/mission/evidence/replay populated 投影。曾一次性 TRUNCATE 修复自身 seed 顺序 bug（已披露，脚本内不含此操作）。
+- D-2 done verified：Mission 16/16 测试；布局：next-action 首块 + blocker 紧随 + Evidence Spine + plan/activity 折叠 + 嵌套 main 修正。
+- Populated 验收（fixture 驱动三视口）：Mission 0 FAIL/4 WARN、Evidence 0 FAIL/7 WARN、Approval 0 FAIL/7 WARN。修两处 grid 溢出（frame 单 auto 列限宽 + summary ≤980 单列）。
+- 全量门禁：vitest 16/179、typecheck、build、taste lint 0 FAIL/20 WARN 全绿。
+- 未提交，等委托方指令。
+
 ## Batch C leftovers (deferred)
 
 - C6 dev-only 原型：DecisionWorkbenchPrototypePage 的 kicker/阴影/英文 copy，非生产页，不建议花预算。

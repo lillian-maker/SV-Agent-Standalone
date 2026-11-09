@@ -145,6 +145,8 @@ describe("SV-Agent Mission Control", () => {
     expect(within(path).getByText("已证实完成 1 · 未知 3")).toBeVisible();
     expect(within(path).getByText("绑定事实并冻结复刻合同")).toBeVisible();
     expect(screen.getByRole("heading", { name: "当前 RunPlan" })).toBeVisible();
+    expect(screen.getByText("planning.viral.experience-pov")).not.toBeVisible();
+    await user.click(screen.getByRole("heading", { name: "当前 RunPlan" }));
     expect(screen.getByText("planning.viral.experience-pov")).toBeVisible();
     expect(screen.getByRole("heading", { name: "当前产物" })).toBeVisible();
     expect(screen.getByText("复刻合同 · v1")).toBeVisible();
@@ -166,6 +168,8 @@ describe("SV-Agent Mission Control", () => {
       "href",
       `/sv-agent/tasks/${taskId}/approval-replay`,
     );
+    expect(screen.getByText("检查机制与合同边界")).not.toBeVisible();
+    await user.click(screen.getByRole("heading", { name: "ToolRuns" }));
     expect(screen.getByText("检查机制与合同边界")).toBeVisible();
     expect(
       screen.getByText("当前复刻合同已形成，但仍需独立人工决定后才能继续。"),
@@ -263,9 +267,12 @@ describe("SV-Agent Mission Control", () => {
       ),
     );
 
+    const user = userEvent.setup();
     render(<TestApp initialEntries={[`/sv-agent/tasks/${taskId}`]} />);
 
     await screen.findByRole("heading", { name: "换尿布反应挑战" });
+    await user.click(screen.getByRole("heading", { name: "当前 RunPlan" }));
+    await user.click(screen.getByRole("heading", { name: "ToolRuns" }));
     expect(screen.getByText("TikTok · US")).toBeVisible();
     expect(screen.getByText("复刻合同 · v1")).toBeVisible();
     expect(screen.getByText("证据级别：事实 · 证明级别：本地")).toBeVisible();
@@ -583,5 +590,35 @@ describe("SV-Agent Mission Control", () => {
     expect(
       screen.queryByText("Provider returned an internal transport detail."),
     ).toBeNull();
+  });
+
+  it("opens with the next safe action, then blockers, then the spine, with plan and activity collapsed", async () => {
+    server.use(
+      http.get("/api/v1/sv-agent/tasks/:taskId", () =>
+        HttpResponse.json(completeWorkspace),
+      ),
+    );
+
+    render(<TestApp initialEntries={[`/sv-agent/tasks/${taskId}`]} />);
+    await screen.findByRole("heading", { name: "换尿布反应挑战" });
+
+    const nextAction = screen.getByRole("region", { name: "下一步安全动作" });
+    const mainColumn = nextAction.parentElement;
+    expect(mainColumn).toHaveClass("mission-control-main");
+    expect(mainColumn!.firstElementChild).toBe(nextAction);
+    expect(
+      within(nextAction).getByRole("link", { name: "前往批准与回放" }),
+    ).toBeVisible();
+    expect(within(nextAction).getByText("does_not_decide_approval"))
+      .toBeVisible();
+
+    const blockers = screen.getByRole("region", { name: "阻塞" });
+    const spine = screen.getByRole("region", { name: "七步复刻路径" });
+    expect(nextAction.nextElementSibling).toBe(blockers);
+    expect(blockers.nextElementSibling).toBe(spine);
+    expect(within(spine).getAllByRole("listitem")).toHaveLength(7);
+
+    expect(screen.getByText("planning.viral.experience-pov")).not.toBeVisible();
+    expect(screen.getByText("检查机制与合同边界")).not.toBeVisible();
   });
 });

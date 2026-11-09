@@ -11,6 +11,7 @@
 .evidence-main,
 .evidence-side {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
 }
 
@@ -128,10 +129,12 @@
 @media (max-width: 980px) {
   .evidence-layout { grid-template-columns: 1fr; }
   .evidence-side { position: static; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .evidence-summary { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 720px) {
   .evidence-page { width: min(100% - 24px, 1380px); }
+  .evidence-graph { padding: 20px 16px; }
   .evidence-hero,
   .evidence-summary,
   .evidence-side,

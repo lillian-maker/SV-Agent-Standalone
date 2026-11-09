@@ -335,22 +335,53 @@ export function MissionControlPage() {
         </header>
 
         <div className="mission-control-grid">
-          <main className="mission-control-main">
-            <section className="mission-agent-explanation" aria-labelledby="agent-explanation-heading">
-              <h2 id="agent-explanation-heading">SV-Agent 当前判断</h2>
-              <p>{explanationSummary}</p>
-              {data.explanation.citations.length > 0 ? (
-                <details className="mission-audit-details">
-                  <summary>查看引用审计信息</summary>
-                  <div className="mission-citations" aria-label="解释引用">
-                    {data.explanation.citations.map((citation) => (
-                      <code key={`${citation.kind}:${citation.ref}`}>{citation.ref}</code>
+          <div className="mission-control-main">
+            <section className="mission-next" aria-label="下一步安全动作">
+              <article className="mission-next-action">
+                <small>下一步安全动作</small>
+                <strong>{localizedNextAction.label}</strong>
+                <p>{localizedNextAction.reason}</p>
+                <Link
+                  className="button button-secondary mission-next-action-link"
+                  to={nextActionLink.to}
+                >
+                  {nextActionLink.label}
+                </Link>
+                <span>当前仅展示，不可执行</span>
+                {data.next_safe_action.explicit_non_effects.length > 0 && (
+                  <p className="mission-non-effects">
+                    <strong>明确 non-effect：</strong>
+                    {data.next_safe_action.explicit_non_effects.map((effect) => (
+                      <code key={effect}>{effect}</code>
                     ))}
-                  </div>
+                  </p>
+                )}
+                <details className="mission-audit-details">
+                  <summary>查看下一步审计信息</summary>
+                  <code>{data.next_safe_action.reason_code}</code>
+                  {data.next_safe_action.basis_refs.map((ref) => (
+                    <small key={ref}>{ref}</small>
+                  ))}
                 </details>
-              ) : (
-                <p className="mission-missing">暂无 Artifact 或 Evidence 引用，因此不生成额外结论。</p>
-              )}
+              </article>
+            </section>
+
+            <section className="mission-blockers" aria-labelledby="blockers-heading">
+              <div className="mission-section-heading">
+                <div>
+                  <h2 id="blockers-heading">阻塞</h2>
+                </div>
+              </div>
+              {data.blockers.length > 0 ? data.blockers.map((blocker) => (
+                <article className="mission-blocker" key={`${blocker.code}:${blocker.source_ref}`}>
+                  <code>{blocker.code}</code>
+                  <p>{localizedBlockerMessage(blocker.code)}</p>
+                  <details className="mission-audit-details">
+                    <summary>查看阻塞来源</summary>
+                    <small>{blocker.source_ref}</small>
+                  </details>
+                </article>
+              )) : <p className="mission-clear">当前没有已记录 blocker。</p>}
             </section>
 
             <section className="mission-path" aria-label="七步复刻路径">
@@ -374,52 +405,73 @@ export function MissionControlPage() {
             </section>
 
             <section className="mission-plan" aria-labelledby="current-plan-heading">
-              <div className="mission-section-heading">
-                <div>
-                  <h2 id="current-plan-heading">当前 RunPlan</h2>
-                </div>
-                {data.plan && <span>v{data.plan.version} · {data.plan.workflow_version}</span>}
-              </div>
               {data.plan ? (
-                <>
-                  <p>{data.plan.workflow_name}</p>
-                  <div className="mission-plan-steps">
-                    {data.plan.steps.map((step) => (
-                      <article key={step.step_id}>
-                        <span>{step.order}</span>
-                        <div><strong>{step.capability_name}</strong><small>{executionModeLabels[step.execution_mode] ?? step.execution_mode}</small></div>
-                      </article>
-                    ))}
+                <details className="mission-disclosure">
+                  <summary>
+                    <h2 id="current-plan-heading">当前 RunPlan</h2>
+                    <span>v{data.plan.version} · {data.plan.workflow_version}</span>
+                  </summary>
+                  <div className="mission-disclosure-body">
+                    <p className="mission-plan-workflow">{data.plan.workflow_name}</p>
+                    <div className="mission-plan-steps">
+                      {data.plan.steps.map((step) => (
+                        <article key={step.step_id}>
+                          <span>{step.order}</span>
+                          <div><strong>{step.capability_name}</strong><small>{executionModeLabels[step.execution_mode] ?? step.execution_mode}</small></div>
+                        </article>
+                      ))}
+                    </div>
+                    <ul className="mission-limitations">
+                      {data.plan.limitations.map((limitation) => <li key={limitation}>{limitation}</li>)}
+                    </ul>
                   </div>
-                  <ul className="mission-limitations">
-                    {data.plan.limitations.map((limitation) => <li key={limitation}>{limitation}</li>)}
-                  </ul>
-                </>
+                </details>
               ) : (
-                <div className="mission-empty">{planMissingMessage}</div>
+                <>
+                  <div className="mission-section-heading">
+                    <div>
+                      <h2 id="current-plan-heading">当前 RunPlan</h2>
+                    </div>
+                  </div>
+                  <div className="mission-empty">{planMissingMessage}</div>
+                </>
               )}
             </section>
 
             <section className="mission-activity" aria-labelledby="agent-activity-heading">
-              <div className="mission-section-heading">
-                <div>
-                  <h2 id="agent-activity-heading">ToolRuns</h2>
-                </div>
-                <span>只显示当前权威记录</span>
-              </div>
               {data.tool_runs_truncated && (
                 <p className="mission-truncated" role="status">
                   这里只显示最近 20 条 ToolRun；更早记录未在本页展开。
                 </p>
               )}
-              {data.tool_runs.length > 0 ? data.tool_runs.map((toolRun) => (
-                <article key={toolRun.ref}>
-                  <div><strong>{toolRun.tool_name}</strong><span>{toolRunStatusLabels[toolRun.status] ?? toolRun.status}</span></div>
-                  <p>{toolRun.intent_summary}</p>
-                  <small>{formatTime(toolRun.finished_at ?? toolRun.started_at)}</small>
-                  {toolRun.stable_error_code && <code>{toolRun.stable_error_code}</code>}
-                </article>
-              )) : <div className="mission-empty">当前 Run 没有 ToolRun 记录。</div>}
+              {data.tool_runs.length > 0 ? (
+                <details className="mission-disclosure">
+                  <summary>
+                    <h2 id="agent-activity-heading">ToolRuns</h2>
+                    <span>只显示当前权威记录</span>
+                  </summary>
+                  <div className="mission-disclosure-body">
+                    {data.tool_runs.map((toolRun) => (
+                      <article key={toolRun.ref}>
+                        <div><strong>{toolRun.tool_name}</strong><span>{toolRunStatusLabels[toolRun.status] ?? toolRun.status}</span></div>
+                        <p>{toolRun.intent_summary}</p>
+                        <small>{formatTime(toolRun.finished_at ?? toolRun.started_at)}</small>
+                        {toolRun.stable_error_code && <code>{toolRun.stable_error_code}</code>}
+                      </article>
+                    ))}
+                  </div>
+                </details>
+              ) : (
+                <>
+                  <div className="mission-section-heading">
+                    <div>
+                      <h2 id="agent-activity-heading">ToolRuns</h2>
+                    </div>
+                    <span>只显示当前权威记录</span>
+                  </div>
+                  <div className="mission-empty">当前 Run 没有 ToolRun 记录。</div>
+                </>
+              )}
             </section>
 
             <section className="mission-command" aria-labelledby="command-preview-heading">
@@ -477,9 +529,41 @@ export function MissionControlPage() {
                 </div>
               )}
             </section>
-          </main>
+          </div>
 
-          <aside className="mission-control-side" aria-label="本次复刻包">
+          <aside className="mission-control-side">
+            <section className="mission-agent-explanation" aria-labelledby="agent-explanation-heading">
+              <h2 id="agent-explanation-heading">SV-Agent 当前判断</h2>
+              <p>{explanationSummary}</p>
+              {data.explanation.citations.length > 0 ? (
+                <details className="mission-audit-details">
+                  <summary>查看引用审计信息</summary>
+                  <div className="mission-citations" aria-label="解释引用">
+                    {data.explanation.citations.map((citation) => (
+                      <code key={`${citation.kind}:${citation.ref}`}>{citation.ref}</code>
+                    ))}
+                  </div>
+                </details>
+              ) : (
+                <p className="mission-missing">暂无 Artifact 或 Evidence 引用，因此不生成额外结论。</p>
+              )}
+            </section>
+
+            <section aria-labelledby="current-artifact-heading">
+              <h2 id="current-artifact-heading">当前产物</h2>
+              {data.current_artifact ? (
+                <article className="mission-artifact">
+                  <small>{artifactStatusLabels[data.current_artifact.status] ?? data.current_artifact.status}</small>
+                  <strong>{artifactTypeLabels[data.current_artifact.artifact_type] ?? data.current_artifact.artifact_type} · v{data.current_artifact.version}</strong>
+                  <span>{`证据级别：${evidenceLevelLabels[data.current_artifact.evidence_level] ?? data.current_artifact.evidence_level} · 证明级别：${proofLevelLabels[data.current_artifact.proof_level] ?? data.current_artifact.proof_level}`}</span>
+                  <details className="mission-audit-details">
+                    <summary>查看产物审计信息</summary>
+                    <code>{data.current_artifact.ref}</code>
+                  </details>
+                </article>
+              ) : <div className="mission-empty">{artifactMissingMessage}</div>}
+            </section>
+
             <section>
               <h2>本次复刻包</h2>
               <dl>
@@ -507,49 +591,6 @@ export function MissionControlPage() {
               >
                 查看批准与回放
               </Link>
-            </section>
-
-            <section aria-labelledby="current-artifact-heading">
-              <h2 id="current-artifact-heading">当前产物</h2>
-              {data.current_artifact ? (
-                <article className="mission-artifact">
-                  <small>{artifactStatusLabels[data.current_artifact.status] ?? data.current_artifact.status}</small>
-                  <strong>{artifactTypeLabels[data.current_artifact.artifact_type] ?? data.current_artifact.artifact_type} · v{data.current_artifact.version}</strong>
-                  <span>{`证据级别：${evidenceLevelLabels[data.current_artifact.evidence_level] ?? data.current_artifact.evidence_level} · 证明级别：${proofLevelLabels[data.current_artifact.proof_level] ?? data.current_artifact.proof_level}`}</span>
-                  <details className="mission-audit-details">
-                    <summary>查看产物审计信息</summary>
-                    <code>{data.current_artifact.ref}</code>
-                  </details>
-                </article>
-              ) : <div className="mission-empty">{artifactMissingMessage}</div>}
-            </section>
-
-            <section aria-labelledby="blockers-heading">
-              <h2 id="blockers-heading">阻塞与下一步</h2>
-              {data.blockers.length > 0 ? data.blockers.map((blocker) => (
-                <article className="mission-blocker" key={`${blocker.code}:${blocker.source_ref}`}>
-                  <code>{blocker.code}</code>
-                  <p>{localizedBlockerMessage(blocker.code)}</p>
-                  <details className="mission-audit-details">
-                    <summary>查看阻塞来源</summary>
-                    <small>{blocker.source_ref}</small>
-                  </details>
-                </article>
-              )) : <p className="mission-clear">当前没有已记录 blocker。</p>}
-              <article className="mission-next-action">
-                <small>下一步安全动作</small>
-                <strong>{localizedNextAction.label}</strong>
-                <p>{localizedNextAction.reason}</p>
-                <Link to={nextActionLink.to}>{nextActionLink.label}</Link>
-                <span>当前仅展示，不可执行</span>
-                <details className="mission-audit-details">
-                  <summary>查看下一步审计信息</summary>
-                  <code>{data.next_safe_action.reason_code}</code>
-                  {data.next_safe_action.basis_refs.map((ref) => (
-                    <small key={ref}>{ref}</small>
-                  ))}
-                </details>
-              </article>
             </section>
 
             <section className="mission-guard">

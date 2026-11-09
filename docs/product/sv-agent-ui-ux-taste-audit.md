@@ -401,6 +401,13 @@ SV-Agent shell
 - 视觉语言收敛：eyebrow 全局清零（71→0，生产页；残留 12 处为 dev-only 原型 kicker）；10px 字号家族全部升至 11/12px；storyboard 68px 标题收敛到 28px；静态阴影清零（sticky 栏按规则豁免并注释）；装饰性零填充清零；导航触控 44px；em-dash 日期改"至"。
 - taste lint 从基线 10 FAIL / 83 WARN 收敛到 0 FAIL / 20 WARN；WARN 明细与理由：hex/时钟 padStart 2 处（正当用途）、focus ring 2 处（无障碍必需）、sticky 栏阴影 1 处（规则豁免）、dev-only 原型阴影 3 处与 kicker 12 处（非生产页）、em-dash 1 处（原型日期）。
 
+### 2026-11-10 D-0/D-2：fixture 解锁 populated 验收 + Mission 布局收官
+
+- 开发 fixture：`tools/seed_sv_agent_dev_fixture.py`（仅 localhost/127.0.0.1/postgres 主机白名单、拒绝 `_test` 库名、固定 UUID 幂等 verify-or-create，遵循 sv 账本 append-only 触发器）。种子 41 条记录，含 needs_decision 任务（awaiting_approval + pending ApprovalRequest + 7 节点证据图 + 三不可用证据面）。任务投影规则在 seed 期被如实校验：needs_decision 要求 awaiting_approval，次 blocker 会把 next action 翻成 recovery，quarantined/unavailable 不是 artifact 状态而是 plane 状态。
+- Mission Control 布局收官：主列第一块改为"下一步安全动作"卡（deep link + non-effect chips），blocker 紧随，七阶段收敛为 Evidence Spine，plan/activity 默认折叠，侧栏只留 agent 解释与产物元数据；页面内嵌套 main landmark 修正为 div。
+- populated 视觉验收（fixture 驱动，1440/768/390 三视口）：Mission 0 FAIL/4 WARN，Evidence 0 FAIL/7 WARN，Approval 0 FAIL/7 WARN。修复两处只在 populated 态暴露的 grid 溢出：单 auto 列 frame 未限宽致 768px 横向滚动 +14px（evidence/approval frame 加 `minmax(0, 1fr)`），evidence/approval summary 两列 minmax(220px/460px) 在 768px 撑破容器（≤980px 改单列）。
+- 三页 WARN 均为既有家族（暖灰底、1px border 分层、低彩度标签、mono 密度），有书面理由。
+
 ### 状态系统复查（2026-11-09）
 
 - 旧审计 Batch A P0"手机端导航消失"关闭。

@@ -12,6 +12,7 @@
 .approval-side,
 .approval-card-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
 }
 
@@ -109,10 +110,13 @@
 @media (max-width: 980px) {
   .approval-layout { grid-template-columns: 1fr; }
   .approval-side { position: static; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .approval-summary { grid-template-columns: 1fr; }
 }
 
 @media (max-width: 720px) {
   .approval-page { width: min(100% - 24px, 1380px); }
+  .approval-summary h2 { font-size: 18px; }
+  .approval-summary-metrics strong { font-size: 18px; }
   .approval-hero,
   .approval-summary,
   .approval-side,
