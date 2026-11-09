@@ -6,11 +6,11 @@
 
 ## 1. 入口与控制台
 
-正式形态是主入口收口到 SV-Agent 工作台、旧版保留在 `/legacy/`：
+正式形态是同一域名双工作区（免 `X-API-Key` 弹窗）：
 
-- `https://video.luteos.com/` 与 `/s1`~`/s6`、`/fast` 自动进入免 `X-API-Key` 弹窗的新版工作台（`/console/video-projects` 与对应场景页）。
-- `https://video.luteos.com/console/` 提供完整 SV-Agent 与 S1-S6 工作台。
-- `https://video.luteos.com/legacy/` 保留旧版 Short Video Factory 备查，旧站与新工作台独立回滚。
+- `https://video.luteos.com/` 与 `/s1`~`/s5`、`/fast`、`/toolbox` 保持粉红色 Root Innovation Video Creation Platform（Short Video Factory），由 Nginx 自动下发 `ai_video_api_key=public-studio` Cookie 并由后端默认放行，打开即用、不再弹出 `X-API-Key` 遮罩。
+- `https://video.luteos.com/console/` 提供 SV-Agent 与 S1-S6 审计工作台（同时支持 `/console/s1`~`/console/s6`），顶栏带“短视频工厂”一键切回 `/`。
+- 两套工作台独立发布、独立回滚。
 
 新工作台构建时使用 `VITE_BASE_PATH=/console/`、`VITE_API_BASE_URL=/console/api`，前端 `apiUrl()` 会自动归一化 `/console/api` 与 `/api/v1/...`，避免双 `/api` 前缀。共享 `ai_video_nginx` 将 `/console/api/` 转发到 `sv-agent-web:80/api/`，将 `/console/` 转发到 `sv-agent-web:80/`。
 
@@ -64,22 +64,9 @@ docker compose -p sv-agent-prod --env-file .env \
 
 生产 compose 只把 web 绑定到 `127.0.0.1:${REM_WEB_BIND_PORT:-8080}`；PostgreSQL、Redis 和 API 不发布主机端口。`migrate` 服务在启动时执行 Alembic 到 `head`。使用外部数据库时不启用 `local-db` profile；本地演练可加 `--profile local-db` 和 `REM_POSTGRES_PASSWORD`。
 
-主机 `ai_video_nginx` 需要加入 `/`、`/s1`~`/s6`、`/legacy/` 与 `/console/` 路由。`sv-agent-web` 通过 `lighthouse_ai_video_net` 边缘网络暴露给 nginx：
+主机 `ai_video_nginx` 需要加入 `/console/` 路由，并在 `location /` 下发 `ai_video_api_key=public-studio` Cookie。`sv-agent-web` 通过 `lighthouse_ai_video_net` 边缘网络暴露给 nginx：
 
 ```nginx
-location = / {
-    return 302 /console/video-projects$is_args$args;
-}
-location ~ ^/(s[1-6]|fast)/?$ {
-    return 302 /console/$1$is_args$args;
-}
-location = /legacy {
-    return 302 /legacy/;
-}
-location /legacy/ {
-    proxy_pass http://ai_video_frontend/;
-    include /etc/nginx/proxy_params.conf;
-}
 location = /console {
     return 301 /console/;
 }
@@ -99,7 +86,7 @@ location /console/ {
 }
 ```
 
-把上述片段加入 `ai_video_locations.conf`，先 `nginx -t`，再 `nginx -s reload`。旧站静态资源 `/_next/` 保持不变。
+把上述片段加入 `ai_video_locations.conf`，先 `nginx -t`，再 `nginx -s reload`。粉红色主站 `location /` 保持不变。
 
 ## 5. 只读 smoke
 

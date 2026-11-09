@@ -38,6 +38,7 @@ export function AppRoutes() {
           <NavLink to="/products">商品事实</NavLink>
           <NavLink to="/billing">账单</NavLink>
           <NavLink to="/settings/providers">设置</NavLink>
+          <a href="/">短视频工厂</a>
         </nav>
       </header>
       <main>
