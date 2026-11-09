@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "gitCommitHash": "2627a24479b268197074701d9fb5257cb655b3df",
-  "generatedAt": "2026-11-09T05:19:30.514Z",
+  "gitCommitHash": "96814b3a362e61dc494541cfaf5ce42e3d65ccf1",
+  "generatedAt": "2026-11-09T07:10:36.214Z",
   "files": {
     ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md": {
       "filePath": ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md",
@@ -615,12 +615,12 @@
     },
     ".env.example": {
       "filePath": ".env.example",
-      "contentHash": "94f497a2ed89455b9cb6be46704fbef31876e96eb621eda3b505c89a45325799",
+      "contentHash": "9d57d398d072afad5561e84d33fa716efca47b32dedbfe50486bef8ae000f785",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 60,
+      "totalLines": 67,
       "hasStructuralAnalysis": false
     },
     ".github/workflows/ci.yml": {
@@ -6444,8 +6444,17 @@
     },
     "apps/api/app/api/routes/video_projects.py": {
       "filePath": "apps/api/app/api/routes/video_projects.py",
-      "contentHash": "2aa13295541288664e22f736d436c14cc2376efea3f528731f7178fa2c5b5e03",
+      "contentHash": "da8d16ba1ee7a8bdd0cfd598bdc2241e3ee6c79848a757618a4df92eca4b60a8",
       "functions": [
+        {
+          "name": "_object_store",
+          "params": [
+            "output_root"
+          ],
+          "returnType": "DualWriteObjectStore",
+          "exported": true,
+          "lineCount": 15
+        },
         {
           "name": "_not_found",
           "params": [
@@ -6470,6 +6479,32 @@
           "returnType": "list[VideoSceneOutput]",
           "exported": true,
           "lineCount": 2
+        },
+        {
+          "name": "list_motion_reference_presets",
+          "params": [],
+          "returnType": "list[MotionReferencePresetOutput]",
+          "exported": true,
+          "lineCount": 13
+        },
+        {
+          "name": "upload_motion_reference",
+          "params": [
+            "request",
+            "file"
+          ],
+          "returnType": "MotionReferenceUploadOutput",
+          "exported": true,
+          "lineCount": 80
+        },
+        {
+          "name": "download_motion_reference",
+          "params": [
+            "filename"
+          ],
+          "returnType": "FileResponse",
+          "exported": true,
+          "lineCount": 21
         },
         {
           "name": "create_video_project",
@@ -6511,7 +6546,7 @@
           ],
           "returnType": "VideoProjectAssetOutput",
           "exported": true,
-          "lineCount": 45
+          "lineCount": 47
         },
         {
           "name": "download_project_asset",
@@ -6532,7 +6567,7 @@
           ],
           "returnType": "VideoProjectBudgetOutput",
           "exported": true,
-          "lineCount": 34
+          "lineCount": 30
         },
         {
           "name": "get_project_review",
@@ -6624,7 +6659,7 @@
           ],
           "returnType": "VideoProjectReviewService",
           "exported": true,
-          "lineCount": 14
+          "lineCount": 16
         },
         {
           "name": "_receipt_output",
@@ -6648,6 +6683,12 @@
       "classes": [],
       "imports": [
         {
+          "source": "hashlib",
+          "specifiers": [
+            "hashlib"
+          ]
+        },
+        {
           "source": "os",
           "specifiers": [
             "os"
@@ -6668,7 +6709,8 @@
         {
           "source": "uuid",
           "specifiers": [
-            "UUID"
+            "UUID",
+            "uuid4"
           ]
         },
         {
@@ -6679,6 +6721,7 @@
             "File",
             "Form",
             "Query",
+            "Request",
             "UploadFile",
             "status"
           ]
@@ -6732,6 +6775,13 @@
           ]
         },
         {
+          "source": "app.adapters.storage.object_store",
+          "specifiers": [
+            "DualWriteObjectStore",
+            "build_object_store"
+          ]
+        },
+        {
           "source": "app.api.problems",
           "specifiers": [
             "ApiProblem"
@@ -6748,6 +6798,8 @@
         {
           "source": "app.api.schemas.video_projects",
           "specifiers": [
+            "MotionReferencePresetOutput",
+            "MotionReferenceUploadOutput",
             "VideoProjectAssetOutput",
             "VideoProjectBudgetOutput",
             "VideoProjectDecisionInput",
@@ -6825,6 +6877,13 @@
           ]
         },
         {
+          "source": "app.ports.media_intake",
+          "specifiers": [
+            "DownloadedMedia",
+            "MediaProbeError"
+          ]
+        },
+        {
           "source": "app.ports.media_review",
           "specifiers": [
             "MediaContactSheetError"
@@ -6844,9 +6903,13 @@
         }
       ],
       "exports": [
+        "_object_store",
         "_not_found",
         "_conflict",
         "list_video_scenes",
+        "list_motion_reference_presets",
+        "upload_motion_reference",
+        "download_motion_reference",
         "create_video_project",
         "list_video_projects",
         "get_video_project",
@@ -6865,7 +6928,7 @@
         "_receipt_output",
         "_artifact_storage_path"
       ],
-      "totalLines": 534,
+      "totalLines": 705,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/api/schemas/__init__.py": {
@@ -8321,7 +8384,7 @@
     },
     "apps/api/app/api/schemas/video_projects.py": {
       "filePath": "apps/api/app/api/schemas/video_projects.py",
-      "contentHash": "cfb01709bd1be4fa19c53232038e63385ec2dd5f1d86a5d2168539033bb7ee21",
+      "contentHash": "027185687b3628facd1026de82faae6e3c6f3ef49c6e39341d39655fd17222da",
       "functions": [
         {
           "name": "video_scene_output",
@@ -8499,6 +8562,35 @@
           ],
           "exported": true,
           "lineCount": 3
+        },
+        {
+          "name": "MotionReferencePresetOutput",
+          "methods": [],
+          "properties": [
+            "key",
+            "label",
+            "description",
+            "duration_seconds",
+            "motion_video_url"
+          ],
+          "exported": true,
+          "lineCount": 6
+        },
+        {
+          "name": "MotionReferenceUploadOutput",
+          "methods": [],
+          "properties": [
+            "filename",
+            "sha256",
+            "size_bytes",
+            "duration_seconds",
+            "width",
+            "height",
+            "motion_video_url",
+            "storage_backend"
+          ],
+          "exported": true,
+          "lineCount": 9
         }
       ],
       "imports": [
@@ -8560,11 +8652,13 @@
         "VideoProjectReceiptOutput",
         "VideoProjectSkipInput",
         "VideoProjectDecisionInput",
+        "MotionReferencePresetOutput",
+        "MotionReferenceUploadOutput",
         "video_scene_output",
         "video_project_output",
         "video_project_asset_output"
       ],
-      "totalLines": 180,
+      "totalLines": 199,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/application/__init__.py": {
@@ -14764,7 +14858,7 @@
     },
     "apps/api/app/application/video_project_executor.py": {
       "filePath": "apps/api/app/application/video_project_executor.py",
-      "contentHash": "36caf09a814dff9247a5e551b002d2f099565bfb0527ee4fb5eedd6d092fc1a9",
+      "contentHash": "5ea0bbc1a61d2490649f81892180486f4cf23583199e44ffaddcbf24191901ac",
       "functions": [
         {
           "name": "_tts_output_from_receipt",
@@ -15122,6 +15216,8 @@
           "name": "VideoProjectStepExecutor",
           "methods": [
             "__init__",
+            "_sync_to_object_store",
+            "_resolve_asset_path",
             "execute",
             "_text",
             "_check_budget",
@@ -15137,7 +15233,7 @@
           ],
           "properties": [],
           "exported": true,
-          "lineCount": 806
+          "lineCount": 866
         }
       ],
       "imports": [
@@ -15286,6 +15382,13 @@
           ]
         },
         {
+          "source": "app.ports.object_store",
+          "specifiers": [
+            "ObjectStore",
+            "ObjectStoreError"
+          ]
+        },
+        {
           "source": "app.ports.text_provider",
           "specifiers": [
             "TextGenerationRequest",
@@ -15356,7 +15459,7 @@
         "_video_defaults",
         "_clip_paths"
       ],
-      "totalLines": 1789,
+      "totalLines": 1850,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/application/video_project_journal.py": {
@@ -22131,7 +22234,7 @@
     },
     "apps/api/app/settings.py": {
       "filePath": "apps/api/app/settings.py",
-      "contentHash": "7c17773193fa6baffcdeff8d40c75454aed05a2ed9330864ae949f012f18e794",
+      "contentHash": "3279c8c74c0fd5d5b227514d9670ab424767656d84cba52d50f99fb0ca148d5f",
       "functions": [
         {
           "name": "provider_api_key_is_configured",
@@ -22176,13 +22279,18 @@
             "video_poll_interval_seconds",
             "video_max_polls",
             "tencent_mps_voice_id",
+            "cos_bucket",
+            "cos_region",
+            "cos_secret_id",
+            "cos_secret_key",
+            "cos_prefix",
             "outbox_max_delivery_attempts",
             "outbox_max_delivery_age_seconds",
             "outbox_retry_base_seconds",
             "outbox_retry_max_seconds"
           ],
           "exported": true,
-          "lineCount": 54
+          "lineCount": 59
         }
       ],
       "imports": [
@@ -22211,7 +22319,7 @@
         "Settings",
         "provider_api_key_is_configured"
       ],
-      "totalLines": 68,
+      "totalLines": 73,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/worker/__init__.py": {
@@ -22353,7 +22461,7 @@
     },
     "apps/api/app/worker/tasks.py": {
       "filePath": "apps/api/app/worker/tasks.py",
-      "contentHash": "d39405ecb3ddafb480a6404671241e42e637c2dd1121d7e4fc5a9a7b9c29083e",
+      "contentHash": "50db624588ba6a6dec1b697db30892fea23ad3a5690269b5fc3f8d7713f3a768",
       "functions": [
         {
           "name": "_script_provider_chain",
@@ -22450,7 +22558,7 @@
           ],
           "returnType": "str | None",
           "exported": true,
-          "lineCount": 101
+          "lineCount": 119
         },
         {
           "name": "run_video_project_step",
@@ -22666,6 +22774,12 @@
           ]
         },
         {
+          "source": "app.adapters.storage.object_store",
+          "specifiers": [
+            "build_object_store"
+          ]
+        },
+        {
           "source": "app.application.generations",
           "specifiers": [
             "GenerationWorker"
@@ -22798,7 +22912,7 @@
         "_run_video_project_step",
         "run_video_project_step"
       ],
-      "totalLines": 584,
+      "totalLines": 603,
       "hasStructuralAnalysis": true
     },
     "apps/api/pyproject.toml": {
@@ -24909,7 +25023,7 @@
     },
     "apps/api/tests/integration/api/test_video_projects.py": {
       "filePath": "apps/api/tests/integration/api/test_video_projects.py",
-      "contentHash": "75080cfe9153e117f29632f82e16ccad4696160327edf904e660f09f0be88de8",
+      "contentHash": "7e7e1693eafd34d9ae7c37b621aad17c5ebb84ae0923940f264bd8abda6c9a86",
       "functions": [
         {
           "name": "noop_dispatch",
@@ -25046,6 +25160,17 @@
           "returnType": "None",
           "exported": true,
           "lineCount": 20
+        },
+        {
+          "name": "test_motion_reference_presets_and_upload_round_trip",
+          "params": [
+            "client",
+            "tmp_path",
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 45
         }
       ],
       "classes": [
@@ -25151,9 +25276,10 @@
         "test_receipts_redact_provider_task_ids",
         "test_provider_journal_round_trips",
         "test_asset_upload_probes_persists_and_serves",
-        "test_asset_upload_rejects_non_video_files"
+        "test_asset_upload_rejects_non_video_files",
+        "test_motion_reference_presets_and_upload_round_trip"
       ],
-      "totalLines": 479,
+      "totalLines": 526,
       "hasStructuralAnalysis": true
     },
     "apps/api/tests/integration/conftest.py": {
@@ -35174,7 +35300,7 @@
     },
     "apps/web/src/api/client.ts": {
       "filePath": "apps/web/src/api/client.ts",
-      "contentHash": "ebf441767617d177c978ea141bc0eac01c0defd62449d45f8a1b8c5b37aae0db",
+      "contentHash": "ab6c69eb764ac0916f566a725f964d379e5bb338e1075aaffc00425c61342133",
       "functions": [
         {
           "name": "apiUrl",
@@ -35253,7 +35379,7 @@
         "safeJobPathFromLocation",
         "api"
       ],
-      "totalLines": 1261,
+      "totalLines": 1292,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/features/generations/useJobPolling.test.ts": {
@@ -37208,8 +37334,17 @@
     },
     "apps/web/src/routes/VideoProjectsPage.tsx": {
       "filePath": "apps/web/src/routes/VideoProjectsPage.tsx",
-      "contentHash": "279c455142ecbef986c230b4f926c4bd8ea1ab9f2607015145f887d4dab74359",
+      "contentHash": "89d256820e289e0e9519832c4958da805cc47610255b0b09aa6cd6441b1db060",
       "functions": [
+        {
+          "name": "readFileAsDataUri",
+          "params": [
+            "file"
+          ],
+          "returnType": "Promise<string>",
+          "exported": false,
+          "lineCount": 14
+        },
         {
           "name": "resolveSceneKey",
           "params": [
@@ -37244,7 +37379,7 @@
             "{\n  initialSceneKey,\n}"
           ],
           "exported": true,
-          "lineCount": 274
+          "lineCount": 380
         }
       ],
       "classes": [],
@@ -37282,7 +37417,7 @@
       "exports": [
         "VideoProjectsPage"
       ],
-      "totalLines": 326,
+      "totalLines": 454,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/__tests__/approval-replay.test.tsx": {
@@ -37927,14 +38062,14 @@
     },
     "apps/web/src/routes/__tests__/video-projects.test.tsx": {
       "filePath": "apps/web/src/routes/__tests__/video-projects.test.tsx",
-      "contentHash": "b6b52e42e3802619c9b87e91c8d215b1aace93af90437d5beb46a25086764686",
+      "contentHash": "41caab7210b3396b6b718307943594f5cad23aafb70f62cb8b8847b536178e8a",
       "functions": [
         {
           "name": "scenes",
           "params": [],
           "returnType": "VideoScene[]",
           "exported": false,
-          "lineCount": 116
+          "lineCount": 123
         },
         {
           "name": "step",
@@ -38011,17 +38146,17 @@
         }
       ],
       "exports": [],
-      "totalLines": 330,
+      "totalLines": 400,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/styles/index.css": {
       "filePath": "apps/web/src/styles/index.css",
-      "contentHash": "61bd1acebaab30b624f69b55cf492c7898efa3482910799dd4ecb896ef250be9",
+      "contentHash": "f8e55806e58d02555167e58d2e0d58971fb366a997464041fcfde584cea10840",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 234,
+      "totalLines": 238,
       "hasStructuralAnalysis": false
     },
     "apps/web/src/test/TestApp.tsx": {
@@ -44422,7 +44557,7 @@
     },
     "apps/api/app/application/video_project_assets.py": {
       "filePath": "apps/api/app/application/video_project_assets.py",
-      "contentHash": "f5a3533a6cf2669099dc3b3a2f29d33e4ce0203a4b8d3e92c45f39bad08d9693",
+      "contentHash": "518f0b840c4ddbd604a3709a4abb6f6842a4b001cd7e81020fc334594887fe80",
       "functions": [
         {
           "name": "_accepted_media_type",
@@ -44432,7 +44567,7 @@
           ],
           "returnType": "tuple[str, str]",
           "exported": true,
-          "lineCount": 20
+          "lineCount": 15
         }
       ],
       "classes": [
@@ -44488,7 +44623,7 @@
           ],
           "properties": [],
           "exported": true,
-          "lineCount": 103
+          "lineCount": 115
         }
       ],
       "imports": [
@@ -44550,6 +44685,13 @@
             "MediaProbe",
             "MediaProbeError"
           ]
+        },
+        {
+          "source": "app.ports.object_store",
+          "specifiers": [
+            "ObjectStore",
+            "ObjectStoreError"
+          ]
         }
       ],
       "exports": [
@@ -44562,7 +44704,7 @@
         "VideoProjectAssetService",
         "_accepted_media_type"
       ],
-      "totalLines": 176,
+      "totalLines": 184,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/domain/video/assets.py": {
@@ -45137,7 +45279,7 @@
     },
     "apps/api/app/application/video_project_reviews.py": {
       "filePath": "apps/api/app/application/video_project_reviews.py",
-      "contentHash": "22b7054a3aa1b3b7d35e38bba45b6c93b9dab68d0a32f10d0cc9db3cdcfb7785",
+      "contentHash": "f712929c755d89ff8f90296cf1fff912fca4f8afef6aa87f335aaf151c740ccc",
       "functions": [
         {
           "name": "_review_payload",
@@ -45248,13 +45390,14 @@
           "name": "VideoProjectReviewService",
           "methods": [
             "__init__",
+            "_resolve_path",
             "get",
             "record_human_review",
             "bundle"
           ],
           "properties": [],
           "exported": true,
-          "lineCount": 163
+          "lineCount": 167
         }
       ],
       "imports": [
@@ -45364,6 +45507,12 @@
           "specifiers": [
             "MediaContactSheet"
           ]
+        },
+        {
+          "source": "app.ports.object_store",
+          "specifiers": [
+            "ObjectStore"
+          ]
         }
       ],
       "exports": [
@@ -45380,7 +45529,7 @@
         "_integer",
         "_boolean"
       ],
-      "totalLines": 291,
+      "totalLines": 296,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/domain/video/review.py": {
@@ -46152,12 +46301,12 @@
     },
     "docs/operations/production-architecture.md": {
       "filePath": "docs/operations/production-architecture.md",
-      "contentHash": "8a60c43c02829f58d31d0e741da8d91e1fe6392335d1a4e4a1ba1461905db1d2",
+      "contentHash": "14f68a7f0ceee1ffd107625991fe41d89280e1807850b133e4afe0a8eebf3672",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 339,
+      "totalLines": 338,
       "hasStructuralAnalysis": false
     },
     "docs/operations/production-deployment.md": {
@@ -46192,12 +46341,12 @@
     },
     "infra/docker-compose.prod.yml": {
       "filePath": "infra/docker-compose.prod.yml",
-      "contentHash": "5c111f6fc3a1f1f9eaaebc2440aecbd7fe7534439cbe97ede6baf0518fc11397",
+      "contentHash": "d259969936d4dc80c379a2c19b553ff0740b48df763dc5fc948f0e7dfe43bfbe",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 180,
+      "totalLines": 185,
       "hasStructuralAnalysis": false
     },
     "infra/nginx-console-location.conf": {
@@ -46648,6 +46797,322 @@
         "require_voice"
       ],
       "totalLines": 131,
+      "hasStructuralAnalysis": true
+    },
+    "apps/api/app/adapters/storage/__init__.py": {
+      "filePath": "apps/api/app/adapters/storage/__init__.py",
+      "contentHash": "42e11617b81a6b9891b84e772e3750e5deb6a43459c02f13372d5a1616b67c3b",
+      "functions": [],
+      "classes": [],
+      "imports": [],
+      "exports": [],
+      "totalLines": 2,
+      "hasStructuralAnalysis": true
+    },
+    "apps/api/app/adapters/storage/object_store.py": {
+      "filePath": "apps/api/app/adapters/storage/object_store.py",
+      "contentHash": "d8434ba5a35055c753eed82aed6e312a66a927136460fc634692763ca84f24d2",
+      "functions": [
+        {
+          "name": "_clean_relative_path",
+          "params": [
+            "relative_path",
+            "root"
+          ],
+          "returnType": "Path",
+          "exported": true,
+          "lineCount": 9
+        },
+        {
+          "name": "_file_sha256_and_size",
+          "params": [
+            "path"
+          ],
+          "returnType": "tuple[str, int]",
+          "exported": true,
+          "lineCount": 8
+        },
+        {
+          "name": "build_object_store",
+          "params": [
+            "output_root",
+            "bucket",
+            "region",
+            "secret_id",
+            "secret_key",
+            "prefix"
+          ],
+          "returnType": "DualWriteObjectStore",
+          "exported": true,
+          "lineCount": 19
+        }
+      ],
+      "classes": [
+        {
+          "name": "LocalObjectStore",
+          "methods": [
+            "__init__",
+            "root",
+            "put_file",
+            "put_bytes",
+            "materialize",
+            "presign_get"
+          ],
+          "properties": [],
+          "exported": true,
+          "lineCount": 64
+        },
+        {
+          "name": "CosHttpObjectStore",
+          "methods": [
+            "__init__",
+            "host",
+            "object_key",
+            "_sign",
+            "put_bytes",
+            "put_file",
+            "get_bytes",
+            "presign_get"
+          ],
+          "properties": [],
+          "exported": true,
+          "lineCount": 180
+        },
+        {
+          "name": "DualWriteObjectStore",
+          "methods": [
+            "__init__",
+            "remote_enabled",
+            "put_file",
+            "put_bytes",
+            "materialize",
+            "presign_get",
+            "presign_raw_key"
+          ],
+          "properties": [],
+          "exported": true,
+          "lineCount": 92
+        }
+      ],
+      "imports": [
+        {
+          "source": "hashlib",
+          "specifiers": [
+            "hashlib"
+          ]
+        },
+        {
+          "source": "hmac",
+          "specifiers": [
+            "hmac"
+          ]
+        },
+        {
+          "source": "shutil",
+          "specifiers": [
+            "shutil"
+          ]
+        },
+        {
+          "source": "time",
+          "specifiers": [
+            "time"
+          ]
+        },
+        {
+          "source": "pathlib",
+          "specifiers": [
+            "Path"
+          ]
+        },
+        {
+          "source": "urllib.parse",
+          "specifiers": [
+            "quote",
+            "urlencode"
+          ]
+        },
+        {
+          "source": "uuid",
+          "specifiers": [
+            "uuid4"
+          ]
+        },
+        {
+          "source": "httpx",
+          "specifiers": [
+            "httpx"
+          ]
+        },
+        {
+          "source": "app.ports.object_store",
+          "specifiers": [
+            "ObjectStore",
+            "ObjectStoreError",
+            "StoredObject"
+          ]
+        }
+      ],
+      "exports": [
+        "_clean_relative_path",
+        "_file_sha256_and_size",
+        "LocalObjectStore",
+        "CosHttpObjectStore",
+        "DualWriteObjectStore",
+        "build_object_store"
+      ],
+      "totalLines": 396,
+      "hasStructuralAnalysis": true
+    },
+    "apps/api/app/ports/object_store.py": {
+      "filePath": "apps/api/app/ports/object_store.py",
+      "contentHash": "5e088ae78cd63a3d21852dd6f7a125c5d8aa1de9beacd49e87b9e6abc06b8b29",
+      "functions": [],
+      "classes": [
+        {
+          "name": "StoredObject",
+          "methods": [],
+          "properties": [
+            "key",
+            "sha256",
+            "size_bytes",
+            "content_type"
+          ],
+          "exported": true,
+          "lineCount": 5
+        },
+        {
+          "name": "ObjectStoreError",
+          "methods": [
+            "__init__"
+          ],
+          "properties": [],
+          "exported": true,
+          "lineCount": 4
+        },
+        {
+          "name": "ObjectStore",
+          "methods": [
+            "put_file",
+            "put_bytes",
+            "materialize",
+            "presign_get"
+          ],
+          "properties": [],
+          "exported": true,
+          "lineCount": 25
+        }
+      ],
+      "imports": [
+        {
+          "source": "dataclasses",
+          "specifiers": [
+            "dataclass"
+          ]
+        },
+        {
+          "source": "pathlib",
+          "specifiers": [
+            "Path"
+          ]
+        },
+        {
+          "source": "typing",
+          "specifiers": [
+            "Protocol"
+          ]
+        }
+      ],
+      "exports": [
+        "StoredObject",
+        "ObjectStoreError",
+        "ObjectStore"
+      ],
+      "totalLines": 45,
+      "hasStructuralAnalysis": true
+    },
+    "apps/api/tests/unit/video/test_object_store.py": {
+      "filePath": "apps/api/tests/unit/video/test_object_store.py",
+      "contentHash": "a5a61c8697bb41faad47a9f62b232d20d5269720b3386a2f9216bf06a3a2d99c",
+      "functions": [
+        {
+          "name": "test_local_object_store_writes_and_materializes",
+          "params": [
+            "tmp_path"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 13
+        },
+        {
+          "name": "test_cos_http_object_store_signs_uploads_and_downloads",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 46
+        },
+        {
+          "name": "test_dual_write_store_restores_missing_local_file_from_cos",
+          "params": [
+            "tmp_path"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 42
+        },
+        {
+          "name": "test_local_object_store_rejects_path_traversal",
+          "params": [
+            "tmp_path"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 8
+        }
+      ],
+      "classes": [],
+      "imports": [
+        {
+          "source": "pathlib",
+          "specifiers": [
+            "Path"
+          ]
+        },
+        {
+          "source": "urllib.parse",
+          "specifiers": [
+            "parse_qs",
+            "urlparse"
+          ]
+        },
+        {
+          "source": "httpx",
+          "specifiers": [
+            "httpx"
+          ]
+        },
+        {
+          "source": "pytest",
+          "specifiers": [
+            "pytest"
+          ]
+        },
+        {
+          "source": "app.adapters.storage.object_store",
+          "specifiers": [
+            "CosHttpObjectStore",
+            "DualWriteObjectStore",
+            "LocalObjectStore"
+          ]
+        }
+      ],
+      "exports": [
+        "test_local_object_store_writes_and_materializes",
+        "test_cos_http_object_store_signs_uploads_and_downloads",
+        "test_dual_write_store_restores_missing_local_file_from_cos",
+        "test_local_object_store_rejects_path_traversal"
+      ],
+      "totalLines": 129,
       "hasStructuralAnalysis": true
     }
   }
