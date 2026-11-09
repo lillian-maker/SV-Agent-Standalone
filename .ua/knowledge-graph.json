@@ -32178,59 +32178,6 @@
       "complexity": "moderate"
     },
     {
-      "id": "file:apps/web/src/routes/VideoProjectPage.tsx",
-      "type": "file",
-      "name": "VideoProjectPage.tsx",
-      "filePath": "apps/web/src/routes/VideoProjectPage.tsx",
-      "summary": "视频项目工作台页面：轮询项目、评审、预算与 Provider 回执，渲染步骤链、成片预览、质量指标、素材上传、Gate 审批与人工评审表单，并支持运行/跳过步骤与用量汇总。",
-      "tags": [
-        "前端页面",
-        "视频项目",
-        "质量评审",
-        "provider回执",
-        "tested"
-      ],
-      "complexity": "complex",
-      "languageNotes": "使用 TanStack Query 按项目 status 动态设置 refetchInterval；S3/S4 场景依据 ASSET_KINDS 强制先上传源视频才允许运行分析步骤。"
-    },
-    {
-      "id": "function:apps/web/src/routes/VideoProjectPage.tsx:receiptTotals",
-      "type": "function",
-      "name": "receiptTotals",
-      "filePath": "apps/web/src/routes/VideoProjectPage.tsx",
-      "lineRange": [
-        74,
-        96
-      ],
-      "summary": "汇总 provider_completed 回执，按 operation 累加图像数量、视频秒数、TTS 字符数与秒数，恢复执行等不含单位的回执不重复计量。",
-      "tags": [
-        "用量聚合",
-        "回执",
-        "计费",
-        "工具函数"
-      ],
-      "complexity": "simple"
-    },
-    {
-      "id": "function:apps/web/src/routes/VideoProjectPage.tsx:VideoProjectPage",
-      "type": "function",
-      "name": "VideoProjectPage",
-      "filePath": "apps/web/src/routes/VideoProjectPage.tsx",
-      "lineRange": [
-        98,
-        755
-      ],
-      "summary": "视频项目工作台主组件：并发轮询项目、回执、评审与预算，推导当前步骤可执行状态、素材阻断与 Gate 状态，渲染步骤时间线、成片预览、质量指标、评审表单和 Provider 台账，并处理运行、跳过、审批、上传与人工评审 mutation。",
-      "tags": [
-        "页面组件",
-        "视频项目",
-        "轮询",
-        "mutation",
-        "质量评审"
-      ],
-      "complexity": "complex"
-    },
-    {
       "id": "file:apps/web/src/routes/__tests__/video-project.test.tsx",
       "type": "file",
       "name": "video-project.test.tsx",
@@ -36465,22 +36412,6 @@
       "complexity": "simple"
     },
     {
-      "id": "file:apps/web/src/styles/index.css",
-      "type": "file",
-      "name": "index.css",
-      "filePath": "apps/web/src/styles/index.css",
-      "summary": "应用唯一的全局样式表：定义 :root 主题变量、顶栏与页面骨架、按钮/表单/状态卡片等基础组件，并按页面区块组织商品事实与版本工作台、脚本与分镜、故事板校验与创意对比、Provider 设置、S1-S6 视频项目步骤/预算/质量/评审/回执、动作参考上传控制与参考图标签组、计费表与成片预览等样式，内含 900/720/700px 响应式断点。",
-      "tags": [
-        "全局样式",
-        "设计系统",
-        "响应式",
-        "css",
-        "界面"
-      ],
-      "complexity": "complex",
-      "languageNotes": "单文件全局 CSS 而非 CSS Modules，所有页面共享 :root 变量与 class 约定；大量规则压缩为单行，@media 断点内联在对应页面区块旁。"
-    },
-    {
       "id": "document:docs/operations/production-architecture.md",
       "type": "document",
       "name": "production-architecture.md",
@@ -36494,6 +36425,75 @@
         "基础设施"
       ],
       "complexity": "complex"
+    },
+    {
+      "id": "file:apps/web/src/routes/VideoProjectPage.tsx",
+      "type": "file",
+      "name": "VideoProjectPage.tsx",
+      "filePath": "apps/web/src/routes/VideoProjectPage.tsx",
+      "summary": "视频项目工作台页面：轮询项目、评审、预算与 Provider 回执，提供下一步行动栏与连续自动推进至 Gate、成片预览、质量指标、素材上传（支持上传并直接运行）、Gate 审批与人工评审表单，以及运行/跳过步骤与用量汇总。",
+      "tags": [
+        "前端页面",
+        "视频项目",
+        "自动推进",
+        "质量评审",
+        "provider回执"
+      ],
+      "complexity": "complex",
+      "languageNotes": "使用 TanStack Query 按项目 status 动态设置 refetchInterval；通过 useEffect 实现连续推进至下一个人工 Gate 或完成状态；S3/S4 场景依据 ASSET_KINDS 强制先上传源视频或实拍素材才允许执行对应步骤。"
+    },
+    {
+      "id": "function:apps/web/src/routes/VideoProjectPage.tsx:receiptTotals",
+      "type": "function",
+      "name": "receiptTotals",
+      "filePath": "apps/web/src/routes/VideoProjectPage.tsx",
+      "lineRange": [
+        74,
+        96
+      ],
+      "summary": "汇总 provider_completed 回执，按 operation 累加图像数量、视频秒数、TTS 字符数与秒数，恢复执行等不含单位的回执不重复计量。",
+      "tags": [
+        "用量聚合",
+        "回执",
+        "计费",
+        "工具函数"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/web/src/routes/VideoProjectPage.tsx:VideoProjectPage",
+      "type": "function",
+      "name": "VideoProjectPage",
+      "filePath": "apps/web/src/routes/VideoProjectPage.tsx",
+      "lineRange": [
+        98,
+        870
+      ],
+      "summary": "视频项目工作台主组件：并发轮询项目、回执、评审与预算，推导当前步骤可执行状态、素材阻断与 Gate 状态，管理连续自动推进至 Gate 的状态机，渲染下一步行动栏、步骤时间线、成片预览、质量指标、评审表单和 Provider 台账，并处理运行、跳过、审批、上传（含上传并运行）与人工评审 mutation。",
+      "tags": [
+        "页面组件",
+        "视频项目",
+        "自动推进",
+        "轮询",
+        "质量评审"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:apps/web/src/styles/index.css",
+      "type": "file",
+      "name": "index.css",
+      "filePath": "apps/web/src/styles/index.css",
+      "summary": "应用唯一的全局样式表：定义 :root 主题变量、顶栏与页面骨架、按钮/表单/状态卡片等基础组件，并按页面区块组织商品事实与版本工作台、脚本与分镜、故事板校验与创意对比、Provider 设置、S1-S6 视频项目进度条/下一步操作栏/步骤/预算/质量/评审/回执、动作参考上传控制与参考图标签组、计费表与成片预览等样式，内含 900/720/700px 响应式断点。",
+      "tags": [
+        "全局样式",
+        "设计系统",
+        "响应式",
+        "css",
+        "界面"
+      ],
+      "complexity": "complex",
+      "languageNotes": "单文件全局 CSS 而非 CSS Modules，所有页面共享 :root 变量与 class 约定；大量规则压缩为单行，@media 断点内联在对应页面区块旁。"
     }
   ],
   "edges": [
@@ -55443,41 +55443,6 @@
       "weight": 0.8
     },
     {
-      "source": "file:apps/web/src/routes/VideoProjectPage.tsx",
-      "target": "function:apps/web/src/routes/VideoProjectPage.tsx:receiptTotals",
-      "type": "contains",
-      "direction": "forward",
-      "weight": 1
-    },
-    {
-      "source": "file:apps/web/src/routes/VideoProjectPage.tsx",
-      "target": "function:apps/web/src/routes/VideoProjectPage.tsx:VideoProjectPage",
-      "type": "contains",
-      "direction": "forward",
-      "weight": 1
-    },
-    {
-      "source": "file:apps/web/src/routes/VideoProjectPage.tsx",
-      "target": "function:apps/web/src/routes/VideoProjectPage.tsx:VideoProjectPage",
-      "type": "exports",
-      "direction": "forward",
-      "weight": 0.8
-    },
-    {
-      "source": "function:apps/web/src/routes/VideoProjectPage.tsx:VideoProjectPage",
-      "target": "function:apps/web/src/routes/VideoProjectPage.tsx:receiptTotals",
-      "type": "calls",
-      "direction": "forward",
-      "weight": 0.8
-    },
-    {
-      "source": "file:apps/web/src/routes/VideoProjectPage.tsx",
-      "target": "file:apps/web/src/routes/__tests__/video-project.test.tsx",
-      "type": "tested_by",
-      "direction": "forward",
-      "weight": 0.5
-    },
-    {
       "source": "file:apps/web/src/routes/__tests__/video-project.test.tsx",
       "target": "function:apps/web/src/routes/__tests__/video-project.test.tsx:step",
       "type": "contains",
@@ -65302,14 +65267,6 @@
     },
     {
       "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/VideoProjectPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
       "target": "file:apps/web/src/routes/VideoProjectsPage.tsx",
       "type": "imports",
       "direction": "forward",
@@ -65351,14 +65308,6 @@
     {
       "source": "file:apps/web/src/main.tsx",
       "target": "file:apps/web/src/App.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/main.tsx",
-      "target": "file:apps/web/src/styles/index.css",
       "type": "imports",
       "direction": "forward",
       "weight": 0.7,
@@ -65645,14 +65594,6 @@
       "recoveredFromImportMap": true
     },
     {
-      "source": "file:apps/web/src/routes/VideoProjectPage.tsx",
-      "target": "file:apps/web/src/api/client.ts",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
       "source": "file:apps/web/src/routes/VideoProjectsPage.tsx",
       "target": "file:apps/web/src/api/client.ts",
       "type": "imports",
@@ -65830,30 +65771,6 @@
     },
     {
       "source": "file:apps/web/src/routes/__tests__/task-inbox.test.tsx",
-      "target": "file:apps/web/src/test/server.ts",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/routes/__tests__/video-project.test.tsx",
-      "target": "file:apps/web/src/api/client.ts",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/routes/__tests__/video-project.test.tsx",
-      "target": "file:apps/web/src/test/TestApp.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/routes/__tests__/video-project.test.tsx",
       "target": "file:apps/web/src/test/server.ts",
       "type": "imports",
       "direction": "forward",
@@ -66083,6 +66000,89 @@
       "direction": "forward",
       "weight": 0.7,
       "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/routes/VideoProjectPage.tsx",
+      "target": "function:apps/web/src/routes/VideoProjectPage.tsx:receiptTotals",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/web/src/routes/VideoProjectPage.tsx",
+      "target": "function:apps/web/src/routes/VideoProjectPage.tsx:VideoProjectPage",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/web/src/routes/VideoProjectPage.tsx",
+      "target": "function:apps/web/src/routes/VideoProjectPage.tsx:VideoProjectPage",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:apps/web/src/routes/VideoProjectPage.tsx:VideoProjectPage",
+      "target": "function:apps/web/src/routes/VideoProjectPage.tsx:receiptTotals",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:apps/web/src/routes/VideoProjectPage.tsx:VideoProjectPage",
+      "target": "function:apps/web/src/api/client.ts:apiUrl",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/VideoProjectPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/main.tsx",
+      "target": "file:apps/web/src/styles/index.css",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/routes/VideoProjectPage.tsx",
+      "target": "file:apps/web/src/api/client.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/routes/__tests__/video-project.test.tsx",
+      "target": "file:apps/web/src/api/client.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/routes/__tests__/video-project.test.tsx",
+      "target": "file:apps/web/src/test/TestApp.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/routes/__tests__/video-project.test.tsx",
+      "target": "file:apps/web/src/test/server.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
     }
   ],
   "version": "1.0.0",
@@ -66121,8 +66121,8 @@
       "GitHub Actions"
     ],
     "description": "SV-Agent 是一个证据优先的病毒式视频复刻 Agent，将爆款视频 brief 转化为可复核的证据链、方案、脚本、分镜与决策，并基于 FactFrame 运行时让产品事实、不可变版本与执行状态保持可追溯。 注意：该项目源文件超过 100 个，建议将分析范围限定到子目录以获得更快的分析结果。",
-    "analyzedAt": "2026-11-09T07:10:35.545Z",
-    "gitCommitHash": "96814b3a362e61dc494541cfaf5ce42e3d65ccf1"
+    "analyzedAt": "2026-11-09T07:46:30.919Z",
+    "gitCommitHash": "1aaacf1017f52169fa8e7159f1ea6a8c340ed08d"
   },
   "layers": [
     {

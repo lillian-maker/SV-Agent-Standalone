@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "gitCommitHash": "96814b3a362e61dc494541cfaf5ce42e3d65ccf1",
-  "generatedAt": "2026-11-09T07:10:36.214Z",
+  "gitCommitHash": "1aaacf1017f52169fa8e7159f1ea6a8c340ed08d",
+  "generatedAt": "2026-11-09T07:46:31.082Z",
   "files": {
     ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md": {
       "filePath": ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md",
@@ -37248,7 +37248,7 @@
     },
     "apps/web/src/routes/VideoProjectPage.tsx": {
       "filePath": "apps/web/src/routes/VideoProjectPage.tsx",
-      "contentHash": "d97a45cb82399f12bab7b34fd75e6219e738eb8e81f91943f9c703169c8b9b64",
+      "contentHash": "b6dd253159b173cb81aff47adb6ec9489fe4539ef83a8bd255ab07ea79f3649c",
       "functions": [
         {
           "name": "problemMessage",
@@ -37289,7 +37289,7 @@
           "name": "VideoProjectPage",
           "params": [],
           "exported": true,
-          "lineCount": 658
+          "lineCount": 773
         }
       ],
       "classes": [],
@@ -37305,6 +37305,7 @@
         {
           "source": "react",
           "specifiers": [
+            "useEffect",
             "useState"
           ]
         },
@@ -37329,7 +37330,7 @@
       "exports": [
         "VideoProjectPage"
       ],
-      "totalLines": 756,
+      "totalLines": 871,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/VideoProjectsPage.tsx": {
@@ -37981,7 +37982,7 @@
     },
     "apps/web/src/routes/__tests__/video-project.test.tsx": {
       "filePath": "apps/web/src/routes/__tests__/video-project.test.tsx",
-      "contentHash": "a1869f940b831a11809ab4636a9a054856252e8f63c2b2a077702b2df4692ba9",
+      "contentHash": "37df8a46ae0aee8757abaea481f8326e0d0f96a686bd89689231133c2d60c88c",
       "functions": [
         {
           "name": "step",
@@ -38057,7 +38058,7 @@
         }
       ],
       "exports": [],
-      "totalLines": 395,
+      "totalLines": 509,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/__tests__/video-projects.test.tsx": {
@@ -38151,12 +38152,12 @@
     },
     "apps/web/src/styles/index.css": {
       "filePath": "apps/web/src/styles/index.css",
-      "contentHash": "f8e55806e58d02555167e58d2e0d58971fb366a997464041fcfde584cea10840",
+      "contentHash": "46a3804a91763995990578d4139af9f97b0a89a7aecf62e6e0b644fe467b2696",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 238,
+      "totalLines": 244,
       "hasStructuralAnalysis": false
     },
     "apps/web/src/test/TestApp.tsx": {
