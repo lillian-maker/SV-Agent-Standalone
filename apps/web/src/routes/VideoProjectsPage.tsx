@@ -1,8 +1,29 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { ApiProblem, api, type SceneInput } from "../api/client";
+
+const SCENE_ALIASES: Record<string, string> = {
+  s1: "product_direct",
+  product_direct: "product_direct",
+  s2: "brand_campaign",
+  brand_campaign: "brand_campaign",
+  s3: "influencer_remix",
+  influencer_remix: "influencer_remix",
+  s4: "live_shoot_to_video",
+  live_shoot_to_video: "live_shoot_to_video",
+  s5: "brand_vlog",
+  brand_vlog: "brand_vlog",
+  s6: "fast_mode",
+  fast: "fast_mode",
+  fast_mode: "fast_mode",
+};
+
+function resolveSceneKey(raw: string | null | undefined): string {
+  if (!raw) return "product_direct";
+  return SCENE_ALIASES[raw.trim().toLowerCase()] ?? "product_direct";
+}
 
 const STATUS_LABELS: Record<string, string> = {
   draft: "草稿",
@@ -28,9 +49,24 @@ function inputValue(value: string | undefined, input: SceneInput): unknown {
     .filter(Boolean);
 }
 
-export function VideoProjectsPage() {
+export function VideoProjectsPage({
+  initialSceneKey,
+}: {
+  initialSceneKey?: string;
+} = {}) {
   const navigate = useNavigate();
-  const [sceneKey, setSceneKey] = useState("product_direct");
+  const [searchParams] = useSearchParams();
+  const requestedScene = resolveSceneKey(
+    initialSceneKey ?? searchParams.get("scene"),
+  );
+  const [selectedOverride, setSelectedOverride] = useState<{
+    fromRoute: string;
+    sceneKey: string;
+  } | null>(null);
+  const sceneKey =
+    selectedOverride?.fromRoute === requestedScene
+      ? selectedOverride.sceneKey
+      : requestedScene;
   const [title, setTitle] = useState("");
   const [prompt, setPrompt] = useState("");
   const [voiceId, setVoiceId] = useState("");
@@ -114,7 +150,10 @@ export function VideoProjectsPage() {
             <button
               type="button"
               onClick={() => {
-                setSceneKey(scene.key);
+                setSelectedOverride({
+                  fromRoute: requestedScene,
+                  sceneKey: scene.key,
+                });
                 setValues({});
               }}
             >

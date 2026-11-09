@@ -54,16 +54,37 @@ export function TaskInboxPage() {
   );
   const localDraftInvalid =
     localDrafts.invalidDraftIgnored || newTaskDrafts.invalidDraftIgnored;
+  const items = inbox.data?.items ?? [];
+  const decisionCount = items.filter((item) => item.lane === "needs_decision").length;
+  const blockedCount = items.filter(
+    (item) => item.lane === "blocked" || item.lane === "technical_attention" || item.lane === "needs_input",
+  ).length;
+  const runningCount = items.filter((item) => item.lane === "agent_running").length;
 
   return (
     <section className="page page-wide task-inbox-page">
       <div className="page-heading">
         <div className="task-inbox-intro">
-          <p className="eyebrow">SV-AGENT · READ-ONLY NATIVE SHELL</p>
+          <p className="eyebrow">SV-Agent · 只读工作台</p>
           <h1>Task 与决定收件箱</h1>
           <p>先看哪里需要你决定、哪里正在推进、哪里被证据或运行边界挡住。</p>
         </div>
         <Link className="button button-primary" to="/sv-agent/tasks/new">新建本地草稿</Link>
+      </div>
+
+      <div className="task-inbox-summary" aria-label="任务状态汇总">
+        <div>
+          <strong>{decisionCount}</strong>
+          <span>待决定</span>
+        </div>
+        <div>
+          <strong>{blockedCount}</strong>
+          <span>待补充 / 阻断</span>
+        </div>
+        <div>
+          <strong>{runningCount}</strong>
+          <span>运行中</span>
+        </div>
       </div>
 
       {(location.state as { localDraftSaved?: boolean } | null)?.localDraftSaved && (
@@ -89,8 +110,15 @@ export function TaskInboxPage() {
 
         {inbox.isPending && <div className="state-card">正在读取 Task…</div>}
         {inbox.isError && (
-          <div className="state-card state-error" role="alert">
-            Task 读取失败。数据库中的记录没有被修改，请稍后重试。
+          <div className="state-card state-error recovery-card" role="alert">
+            <p>Task 读取失败。数据库中的记录没有被修改，请稍后重试。</p>
+            <button
+              className="button button-secondary"
+              type="button"
+              onClick={() => void inbox.refetch()}
+            >
+              重试读取
+            </button>
           </div>
         )}
         {inbox.data?.items.length === 0 && (

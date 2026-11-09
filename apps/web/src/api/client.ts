@@ -757,8 +757,13 @@ export interface CreativeComparisonProjection {
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
 
-export function apiUrl(path: string): string {
-  return `${API_BASE}${path}`;
+export function apiUrl(path: string, base: string = API_BASE): string {
+  const normalizedBase = base.trim().replace(/\/+$/, "");
+  if (!normalizedBase) return path;
+  if (normalizedBase.endsWith("/api") && path.startsWith("/api/")) {
+    return `${normalizedBase}${path.slice(4)}`;
+  }
+  return `${normalizedBase}${path}`;
 }
 
 export function safeJobPathFromLocation(location: string | null): string | null {
@@ -766,7 +771,7 @@ export function safeJobPathFromLocation(location: string | null): string | null 
   try {
     const resolved = new URL(location, globalThis.location?.origin ?? "http://localhost");
     if (resolved.origin !== (globalThis.location?.origin ?? resolved.origin) || resolved.search || resolved.hash) return null;
-    const match = resolved.pathname.match(/^\/api\/v1\/jobs\/([A-Za-z0-9-]+)$/);
+    const match = resolved.pathname.match(/^(?:\/console)?\/api\/v1\/jobs\/([A-Za-z0-9-]+)$/);
     return match ? `/jobs/${match[1]}` : null;
   } catch {
     return null;
@@ -777,7 +782,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
     const isFormData = init?.body instanceof FormData;
-    response = await fetch(`${API_BASE}${path}`, {
+    response = await fetch(apiUrl(path), {
       ...init,
       headers: {
         ...(isFormData ? {} : { "Content-Type": "application/json" }),

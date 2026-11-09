@@ -7,9 +7,9 @@
   padding: 42px 0 90px;
 }
 .mission-control-frame { display: grid; gap: 30px; }
-.mission-control-hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 44px; align-items: end; border-bottom: 1px solid var(--mission-line); padding-bottom: 30px; }
-.mission-control-hero h1 { max-width: 900px; font-size: clamp(38px, 5vw, 66px); }
-.mission-control-hero p:not(.eyebrow) { max-width: 760px; color: #657068; font-size: 17px; }
+.mission-control-hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 32px; align-items: end; border-bottom: 1px solid var(--mission-line); padding-bottom: 22px; }
+.mission-control-hero h1 { max-width: 900px; font-size: clamp(24px, 3vw, 34px); }
+.mission-control-hero p:not(.eyebrow) { max-width: 760px; color: #59645d; font-size: 15px; }
 .mission-control-hero .back-link { margin-bottom: 28px; }
 .mission-control-authority { display: grid; min-width: 230px; gap: 7px; border: 1px solid var(--mission-line); background: rgba(255,255,255,.55); padding: 18px; }
 .mission-control-authority strong { color: #314a28; }

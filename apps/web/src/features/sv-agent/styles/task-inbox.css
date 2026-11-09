@@ -1,18 +1,22 @@
 .task-inbox-page { --inbox-line: #c7cec5; }
 .task-inbox-intro { max-width: 720px; }
-.task-inbox-authority { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 28px; }
-.task-inbox-authority span { border: 1px solid var(--inbox-line); padding: 7px 10px; color: #5f6b63; font-size: 12px; }
+.task-inbox-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-top: 20px; }
+.task-inbox-summary > div { border: 1px solid var(--inbox-line); border-radius: 8px; background: #ffffff; padding: 14px 16px; display: grid; gap: 4px; }
+.task-inbox-summary strong { font-size: 24px; color: #1d2a24; }
+.task-inbox-summary span { font-size: 12px; color: #59645d; font-weight: 600; }
+.task-inbox-authority { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.task-inbox-authority span { border: 1px solid var(--inbox-line); border-radius: 6px; padding: 7px 10px; color: #5f6b63; font-size: 12px; background: #ffffff; }
 .task-inbox-authority strong { color: #314a28; }
-.task-inbox-section { margin-top: 54px; }
-.task-inbox-section-heading { display: flex; justify-content: space-between; gap: 24px; align-items: end; padding-bottom: 16px; border-bottom: 1px solid var(--inbox-line); }
-.task-inbox-section-heading h2 { font-size: 26px; }
+.task-inbox-section { margin-top: 32px; }
+.task-inbox-section-heading { display: flex; justify-content: space-between; gap: 24px; align-items: end; padding-bottom: 14px; border-bottom: 1px solid var(--inbox-line); }
+.task-inbox-section-heading h2 { font-size: 22px; }
 .task-inbox-section-heading p { max-width: 620px; margin: 6px 0 0; color: #68736b; }
 .task-inbox-section-heading span { color: #526b36; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .task-inbox-list { display: grid; gap: 12px; margin-top: 18px; }
-.task-inbox-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, .55fr); gap: 28px; border: 1px solid var(--inbox-line); background: rgba(255,255,255,.58); padding: 24px; }
-.task-inbox-card h3 { margin-top: 14px; font-size: 24px; }
-.task-inbox-card p { margin: 9px 0 0; color: #657068; }
-.task-inbox-card-meta { display: flex; flex-wrap: wrap; gap: 8px; color: #667168; font-size: 11px; letter-spacing: .05em; text-transform: uppercase; }
+.task-inbox-card { display: grid; grid-template-columns: minmax(0, 1fr) minmax(220px, .55fr); gap: 24px; border: 1px solid var(--inbox-line); border-radius: 8px; background: #ffffff; padding: 20px; }
+.task-inbox-card h3 { margin-top: 10px; font-size: 20px; }
+.task-inbox-card p { margin: 8px 0 0; color: #59645d; }
+.task-inbox-card-meta { display: flex; flex-wrap: wrap; gap: 8px; color: #59645d; font-size: 12px; }
 .task-inbox-order { display: grid; align-content: start; gap: 10px; border-left: 1px solid #d8ddd6; padding-left: 24px; }
 .task-inbox-order strong { justify-self: start; border: 1px solid #78955a; background: #eef6e5; padding: 6px 9px; color: #3d5c2e; font-size: 12px; }
 .task-inbox-order p { margin: 0; font-size: 13px; }

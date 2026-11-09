@@ -3,10 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { beforeEach, describe, expect, it } from "vitest";
 
-import type {
-  VideoProject,
-  VideoProjectStep,
-  VideoScene,
+import {
+  apiUrl,
+  type VideoProject,
+  type VideoProjectStep,
+  type VideoScene,
 } from "../../api/client";
 import { TestApp } from "../../test/TestApp";
 import { server } from "../../test/server";
@@ -297,5 +298,32 @@ describe("video projects workspace", () => {
     expect(
       screen.getByRole("heading", { name: "生成内容策略" }),
     ).toBeVisible();
+  });
+
+  it("normalizes /console/api base URLs without duplicating /api", () => {
+    expect(apiUrl("/api/v1/video-scenes", "/console/api")).toBe(
+      "/console/api/v1/video-scenes",
+    );
+    expect(apiUrl("/api/v1/video-scenes", "/console/api/")).toBe(
+      "/console/api/v1/video-scenes",
+    );
+    expect(apiUrl("/api/v1/video-scenes", "")).toBe("/api/v1/video-scenes");
+  });
+
+  it("opens S1-S6 shortcut routes such as /s1?mode=expert without an API key gate", async () => {
+    server.use(
+      http.get("/api/v1/video-projects", () => HttpResponse.json([])),
+    );
+
+    const first = render(<TestApp initialEntries={["/s1?mode=expert"]} />);
+    expect(
+      await screen.findByRole("heading", { name: "视频创作场景" }),
+    ).toBeVisible();
+    expect(await screen.findByLabelText("商品名称")).toBeVisible();
+    expect(screen.queryByText(/API Key required/i)).toBeNull();
+    first.unmount();
+
+    render(<TestApp initialEntries={["/s5?mode=expert"]} />);
+    expect(await screen.findByLabelText("商品 SKU")).toBeVisible();
   });
 });

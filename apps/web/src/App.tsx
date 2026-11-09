@@ -28,23 +28,28 @@ export function AppRoutes() {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <NavLink to="/products" className="brand" aria-label="FactFrame 首页">
+        <NavLink to="/video-projects" className="brand" aria-label="FactFrame 首页">
           <span className="brand-mark">FF</span>
-          <span>FactFrame</span>
+          <span>FactFrame · SV-Agent</span>
         </NavLink>
         <nav aria-label="主导航">
+          <NavLink to="/video-projects">视频工作台</NavLink>
           <NavLink to="/sv-agent/tasks">SV-Agent</NavLink>
-          <NavLink to="/video-projects">视频项目</NavLink>
-          <NavLink to="/billing">账单</NavLink>
           <NavLink to="/products">商品事实</NavLink>
+          <NavLink to="/billing">账单</NavLink>
           <NavLink to="/settings/providers">设置</NavLink>
-          <a href="/">短视频工厂</a>
-          <span className="nav-muted">脚本版本</span>
         </nav>
       </header>
       <main>
         <Routes>
-          <Route path="/" element={<Navigate to="/products" replace />} />
+          <Route path="/" element={<Navigate to="/video-projects" replace />} />
+          <Route path="/s1" element={<VideoProjectsPage initialSceneKey="product_direct" />} />
+          <Route path="/s2" element={<VideoProjectsPage initialSceneKey="brand_campaign" />} />
+          <Route path="/s3" element={<VideoProjectsPage initialSceneKey="influencer_remix" />} />
+          <Route path="/s4" element={<VideoProjectsPage initialSceneKey="live_shoot_to_video" />} />
+          <Route path="/s5" element={<VideoProjectsPage initialSceneKey="brand_vlog" />} />
+          <Route path="/s6" element={<VideoProjectsPage initialSceneKey="fast_mode" />} />
+          <Route path="/fast" element={<VideoProjectsPage initialSceneKey="fast_mode" />} />
           <Route path="/products" element={<ProductsPage />} />
           <Route path="/sv-agent/tasks" element={<TaskInboxPage />} />
           <Route path="/video-projects" element={<VideoProjectsPage />} />
