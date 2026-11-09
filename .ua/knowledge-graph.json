@@ -34751,22 +34751,6 @@
       "languageNotes": "后端变量统一使用 REM_ 前缀（对应 SettingsConfigDict env_prefix=\"REM_\"），前端通过 VITE_ 变量注入构建时基路径；UI 保存的凭证优先于环境变量回退。"
     },
     {
-      "id": "document:docs/architecture/system-overview.md",
-      "type": "document",
-      "name": "system-overview.md",
-      "filePath": "docs/architecture/system-overview.md",
-      "summary": "系统架构总览：描述 FactFrame 的证据链、FastAPI/React/PostgreSQL/Redis/Celery 运行时、SV-Agent 子域及其只读投影与读写边界、校验与 URL 安全管线、provider 凭证，以及 TokenHub 视频生成与 S1-S6 视频项目编排（含 P1.4 预算、P1.6 字幕与媒体质量事实、P1.7 评审门），并在末尾严格区分已实现能力与仍需审批的未来门禁。",
-      "tags": [
-        "架构",
-        "运行时",
-        "证据链",
-        "视频管线",
-        "sv-agent"
-      ],
-      "complexity": "complex",
-      "languageNotes": "长文按 Purpose、Runtime components、Capability planes、Job semantics、Validation pipeline 等分层陈述，并用 “Implemented locally” 与 “future design gates” 明确区分现状与待审批设计。"
-    },
-    {
       "id": "document:docs/product/billing-reconciliation.md",
       "type": "document",
       "name": "billing-reconciliation.md",
@@ -34797,38 +34781,6 @@
       ],
       "complexity": "moderate",
       "languageNotes": "上限通过 REM_VIDEO_PROJECT_BUDGET_* 环境变量配置，0 表示关闭；用量只从 append-only video_project_events 汇总，恢复执行不重复计数。"
-    },
-    {
-      "id": "document:docs/product/quality-review-gate.md",
-      "type": "document",
-      "name": "quality-review-gate.md",
-      "filePath": "docs/product/quality-review-gate.md",
-      "summary": "P1.7 质量评审门设计文档：定义 13 项成片技术检查（静音快速模式 10 项）与可配置阈值、GET/POST review 及 ZIP 评审包 API、前端评审面板、8 次真实素材运行结果，以及技术评审不等于发布或权利批准的边界。",
-      "tags": [
-        "文档",
-        "质量评审",
-        "验收门禁",
-        "video-pipeline",
-        "证据边界"
-      ],
-      "complexity": "moderate",
-      "languageNotes": "阈值通过 REM_REVIEW_* 环境变量暴露；人工结论只允许 pass/revise/reject，技术 fail 时 pass 返回 409 REVIEW_GATE_BLOCKED，review 事件 append-only 且不推进项目执行状态。"
-    },
-    {
-      "id": "document:docs/product/s1-s6-video-pipeline-design.md",
-      "type": "document",
-      "name": "s1-s6-video-pipeline-design.md",
-      "filePath": "docs/product/s1-s6-video-pipeline-design.md",
-      "summary": "S1-S6 视频生成链路设计：定义把 Short Video Factory 六个创作场景接入 SV-Agent 的 12 步 4 Gate 编排、PostgreSQL 实体、时长绑定与严格 scripts/storyboards 合同、provider 回执幂等、受控素材与视觉分析、字幕/CTA/媒体质量事实、质量评审门、付费护栏、端口路由与分阶段实施。",
-      "tags": [
-        "video-pipeline",
-        "编排",
-        "provider-routing",
-        "design-spec",
-        "storyboards"
-      ],
-      "complexity": "moderate",
-      "languageNotes": "用 ASCII 流程图表达 S1 的 12 步 4 Gate 编排，错误码沿用 VIDEO_* / TTS_* / BUDGET_* 稳定命名，并逐场景标注真实 smoke 与未验证边界。"
     },
     {
       "id": "service:infra/docker-compose.prod.edge.yml",
@@ -35364,21 +35316,6 @@
       "complexity": "complex"
     },
     {
-      "id": "document:docs/operations/production-deployment.md",
-      "type": "document",
-      "name": "production-deployment.md",
-      "filePath": "docs/operations/production-deployment.md",
-      "summary": "生产部署与验收 runbook：video.luteos.com 双工作区入口、公开访问边界、前置条件与环境变量、docker compose 部署、只读 smoke、付费验收、备份回滚与当前阻塞，并记录 2026-11-08/09 S5/S4/S6 与 S3 的人工验收结果。",
-      "tags": [
-        "部署手册",
-        "生产验收",
-        "运行手册",
-        "访问边界",
-        "回滚"
-      ],
-      "complexity": "moderate"
-    },
-    {
       "id": "file:infra/nginx-console-location.conf",
       "type": "file",
       "name": "nginx-console-location.conf",
@@ -35693,6 +35630,69 @@
       ],
       "complexity": "moderate",
       "languageNotes": "按 provider 与媒体类型分节，明确标注已验证（腾讯云 VOD/MPS）与未验证（TokenHub image/TTS）的路由差异。"
+    },
+    {
+      "id": "document:docs/architecture/system-overview.md",
+      "type": "document",
+      "name": "system-overview.md",
+      "filePath": "docs/architecture/system-overview.md",
+      "summary": "系统架构总览：说明 FactFrame 的证据链（ProductSource → 不可变 ProductSnapshot → ProductFact → ScriptGeneration/Version）以及 FastAPI/React/PostgreSQL/Redis/Celery/Outbox 运行时、能力平面、Job 语义、校验与 URL 安全管线、provider 凭证边界。文档还记录 TokenHub 视频生成、S1-S6 视频项目编排（含 P1.4 预算、P1.6 字幕与媒体质量事实、P1.7 评审门）、计费摘要，以及 SV-Agent SV-101 至 SV-301 的只读投影与本地实现状态，并在末尾严格区分已实现能力与仍需审批的未来门禁。",
+      "tags": [
+        "架构总览",
+        "运行时",
+        "证据链",
+        "视频管线",
+        "sv-agent"
+      ],
+      "complexity": "complex",
+      "languageNotes": "长文按 Purpose、Runtime components、Capability planes、Evidence and immutability、Job semantics、Validation pipeline、URL safety、Provider boundary 等分层陈述，并用 “current implementation facts” 与 “future design gates” 明确区分现状与待审批设计。"
+    },
+    {
+      "id": "document:docs/product/quality-review-gate.md",
+      "type": "document",
+      "name": "quality-review-gate.md",
+      "filePath": "docs/product/quality-review-gate.md",
+      "summary": "P1.7 质量评审门设计文档：定义成片技术检查（普通场景 13 项、静音快速模式 10 项）与 `REM_REVIEW_*` 可配置阈值、GET/POST review 及 ZIP 评审包 API、前端评审面板，并记录 8 次本地 Private Gate 真实素材运行与 2026-11-08/09 S1/S3/S4/S5/S6 生产验收，明确技术评审不等于发布或权利批准。",
+      "tags": [
+        "文档",
+        "质量评审",
+        "验收门禁",
+        "video-pipeline",
+        "证据边界"
+      ],
+      "complexity": "moderate",
+      "languageNotes": "阈值通过 `REM_REVIEW_*` 环境变量暴露；技术门 fail 时 `decision=pass` 返回 `409 REVIEW_GATE_BLOCKED`；评审结论 append-only 写入 `video_project_events`，且不推进项目执行状态。"
+    },
+    {
+      "id": "document:docs/product/s1-s6-video-pipeline-design.md",
+      "type": "document",
+      "name": "s1-s6-video-pipeline-design.md",
+      "filePath": "docs/product/s1-s6-video-pipeline-design.md",
+      "summary": "S1-S6 视频生成链路设计：定义将 Short Video Factory 六个创作场景接入 SV-Agent 的 12 步 4 Gate 编排、VideoProject/VideoStepRun/VideoAsset/VideoApproval 数据形状与时长绑定、严格 scripts/storyboards 合同、provider 回执幂等与付费护栏、受控素材与视觉分析、字幕 CTA 及媒体质量事实、质量评审门、端口路由与分阶段实施，并记录 2026-11-09 生产 S1/S3 跑通和剩余阻塞。",
+      "tags": [
+        "video-pipeline",
+        "编排",
+        "provider-routing",
+        "design-spec",
+        "storyboards"
+      ],
+      "complexity": "moderate",
+      "languageNotes": "用 ASCII 流程图表达 S1 的 12 步 4 Gate 编排，错误码沿用 `VIDEO_*` / `TTS_*` / `BUDGET_*` 稳定命名，并通过“定义完成”与“非目标”章节区分 fake provider、真实能力与发布批准。"
+    },
+    {
+      "id": "document:docs/operations/production-deployment.md",
+      "type": "document",
+      "name": "production-deployment.md",
+      "filePath": "docs/operations/production-deployment.md",
+      "summary": "生产部署与验收 runbook：video.luteos.com 的双工作区入口与 nginx 路由、公开访问风险边界、前置条件与环境变量、docker compose 生产部署、只读 smoke 与付费验收、数据库和输出卷备份回滚，并记录 2026-11-08/09 S2、S5、S4、S6、S3、S1 六类场景的预算、技术 verdict 与人工验收结果。",
+      "tags": [
+        "部署手册",
+        "生产验收",
+        "运行手册",
+        "访问边界",
+        "回滚"
+      ],
+      "complexity": "moderate"
     }
   ],
   "edges": [
@@ -56726,62 +56726,6 @@
       "weight": 0.6
     },
     {
-      "source": "document:docs/architecture/system-overview.md",
-      "target": "file:apps/api/app/api/routes/video_projects.py",
-      "type": "documents",
-      "direction": "forward",
-      "weight": 0.5
-    },
-    {
-      "source": "document:docs/architecture/system-overview.md",
-      "target": "file:apps/web/src/routes/VideoProjectPage.tsx",
-      "type": "documents",
-      "direction": "forward",
-      "weight": 0.5
-    },
-    {
-      "source": "document:docs/architecture/system-overview.md",
-      "target": "file:apps/web/src/routes/ScriptPage.tsx",
-      "type": "documents",
-      "direction": "forward",
-      "weight": 0.5
-    },
-    {
-      "source": "document:docs/product/s1-s6-video-pipeline-design.md",
-      "target": "document:docs/product/billing-reconciliation.md",
-      "type": "documents",
-      "direction": "forward",
-      "weight": 0.5
-    },
-    {
-      "source": "document:docs/product/s1-s6-video-pipeline-design.md",
-      "target": "document:docs/product/paid-call-guardrails.md",
-      "type": "documents",
-      "direction": "forward",
-      "weight": 0.5
-    },
-    {
-      "source": "document:docs/product/s1-s6-video-pipeline-design.md",
-      "target": "document:docs/product/quality-review-gate.md",
-      "type": "documents",
-      "direction": "forward",
-      "weight": 0.5
-    },
-    {
-      "source": "document:docs/product/s1-s6-video-pipeline-design.md",
-      "target": "file:apps/api/app/domain/video/scenes.py",
-      "type": "documents",
-      "direction": "forward",
-      "weight": 0.5
-    },
-    {
-      "source": "document:docs/product/s1-s6-video-pipeline-design.md",
-      "target": "document:docs/research/sv-agent-video-model-selection.md",
-      "type": "documents",
-      "direction": "forward",
-      "weight": 0.5
-    },
-    {
       "source": "service:infra/docker-compose.prod.edge.yml",
       "target": "service:infra/docker-compose.prod.edge.yml:web",
       "type": "contains",
@@ -57196,20 +57140,6 @@
     },
     {
       "source": "document:docs/index.md",
-      "target": "document:docs/operations/production-deployment.md",
-      "type": "documents",
-      "direction": "forward",
-      "weight": 0.5
-    },
-    {
-      "source": "document:docs/index.md",
-      "target": "document:docs/operations/production-architecture.md",
-      "type": "documents",
-      "direction": "forward",
-      "weight": 0.5
-    },
-    {
-      "source": "document:docs/operations/production-deployment.md",
       "target": "document:docs/operations/production-architecture.md",
       "type": "documents",
       "direction": "forward",
@@ -57436,13 +57366,15 @@
       "source": "config:.env.example",
       "target": "service:infra/docker-compose.yml",
       "type": "configures",
-      "weight": 0.6
+      "weight": 0.6,
+      "direction": "forward"
     },
     {
       "source": "config:.env.example",
       "target": "service:infra/docker-compose.prod.yml",
       "type": "configures",
-      "weight": 0.6
+      "weight": 0.6,
+      "direction": "forward"
     },
     {
       "source": "file:apps/api/app/adapters/connectors/schema_org.py",
@@ -64563,6 +64495,139 @@
       "direction": "forward",
       "weight": 0.7,
       "recoveredFromImportMap": true
+    },
+    {
+      "source": "document:docs/architecture/system-overview.md",
+      "target": "document:CONTEXT-MAP.md",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:docs/architecture/system-overview.md",
+      "target": "document:docs/product/capability-model.md",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:docs/architecture/system-overview.md",
+      "target": "document:docs/research/leap/public-report-evidence.md",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:docs/architecture/system-overview.md",
+      "target": "document:docs/adr/0008-video-generation-runtime.md",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:docs/architecture/system-overview.md",
+      "target": "file:apps/api/app/main.py",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:docs/architecture/system-overview.md",
+      "target": "file:apps/web/src/App.tsx",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:docs/product/quality-review-gate.md",
+      "target": "file:apps/api/app/application/video_project_reviews.py",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:docs/product/quality-review-gate.md",
+      "target": "file:apps/api/app/domain/video/review.py",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:docs/product/s1-s6-video-pipeline-design.md",
+      "target": "file:apps/api/app/domain/video/scenes.py",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:docs/product/s1-s6-video-pipeline-design.md",
+      "target": "file:apps/api/app/application/video_project_executor.py",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:docs/product/s1-s6-video-pipeline-design.md",
+      "target": "file:apps/api/app/application/video_project_reviews.py",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:docs/product/s1-s6-video-pipeline-design.md",
+      "target": "document:docs/product/quality-review-gate.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:docs/product/s1-s6-video-pipeline-design.md",
+      "target": "document:docs/product/billing-reconciliation.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:docs/product/s1-s6-video-pipeline-design.md",
+      "target": "document:docs/product/paid-call-guardrails.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:docs/product/s1-s6-video-pipeline-design.md",
+      "target": "document:docs/research/sv-agent-video-model-selection.md",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:docs/operations/production-deployment.md",
+      "target": "document:docs/operations/production-architecture.md",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:docs/operations/production-deployment.md",
+      "target": "file:tools/production_smoke.py",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:docs/operations/production-deployment.md",
+      "target": "service:infra/docker-compose.prod.yml",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "document:docs/operations/production-deployment.md",
+      "target": "service:infra/docker-compose.prod.edge.yml",
+      "type": "documents",
+      "direction": "forward",
+      "weight": 0.5
     }
   ],
   "version": "1.0.0",
@@ -64601,8 +64666,8 @@
       "GitHub Actions"
     ],
     "description": "SV-Agent 是一个证据优先的病毒式视频复刻 Agent，将爆款视频 brief 转化为可复核的证据链、方案、脚本、分镜与决策，并基于 FactFrame 运行时让产品事实、不可变版本与执行状态保持可追溯。 注意：该项目源文件超过 100 个，建议将分析范围限定到子目录以获得更快的分析结果。",
-    "analyzedAt": "2026-11-08T20:32:28.449Z",
-    "gitCommitHash": "2e4d9628c4198c7893bf41f3e70aaf8a249e9a21"
+    "analyzedAt": "2026-11-09T01:34:01.140Z",
+    "gitCommitHash": "11fbe74ec465acd0f900defa5a1fb63c3b9a0064"
   },
   "layers": [
     {

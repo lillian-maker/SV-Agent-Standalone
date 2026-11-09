@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "gitCommitHash": "2e4d9628c4198c7893bf41f3e70aaf8a249e9a21",
-  "generatedAt": "2026-11-08T20:32:29.816Z",
+  "gitCommitHash": "11fbe74ec465acd0f900defa5a1fb63c3b9a0064",
+  "generatedAt": "2026-11-09T01:34:01.205Z",
   "files": {
     ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md": {
       "filePath": ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md",
@@ -38401,7 +38401,7 @@
     },
     "docs/architecture/system-overview.md": {
       "filePath": "docs/architecture/system-overview.md",
-      "contentHash": "51e88471fdc9b5bc36cb063b181223fab089f7919fd167cb038b920eb63af358",
+      "contentHash": "38f7a0924b97f1b086ae5cd3313b941c6d9a52d05bf02bc5f8adeeb487dcfdae",
       "functions": [],
       "classes": [],
       "imports": [],
@@ -38721,12 +38721,12 @@
     },
     "docs/product/s1-s6-video-pipeline-design.md": {
       "filePath": "docs/product/s1-s6-video-pipeline-design.md",
-      "contentHash": "9a12b66b76a053c5b4534654049388b5e6123d51b728258db18fdf3229ac0770",
+      "contentHash": "4ddf912d02d45d2b0aa1b577af0073e938ee4a165b149b749115d08a1522c99a",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 275,
+      "totalLines": 277,
       "hasStructuralAnalysis": false
     },
     "docs/product/sv-agent-implementation-tickets.md": {
@@ -45817,7 +45817,7 @@
     },
     "docs/product/quality-review-gate.md": {
       "filePath": "docs/product/quality-review-gate.md",
-      "contentHash": "7522ef48591b99b53aa315307cea2fb5465f93087f830993ff6588779a10a359",
+      "contentHash": "8ee6ca9a8d7a3c445478c70881d54a0c50a0bd9a0b51ad3c733ed9d5fcdd4abf",
       "functions": [],
       "classes": [],
       "imports": [],
@@ -46148,12 +46148,12 @@
     },
     "docs/operations/production-deployment.md": {
       "filePath": "docs/operations/production-deployment.md",
-      "contentHash": "ab83a4701c8a6e24a3fc93c0dcc3f2db52317ced68ca7641635bbb589c1a48d5",
+      "contentHash": "b35b67dd5ca5c0e10bb84a016de12408d9fa2ef8ccd73d098cb4cf2096e0a506",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 195,
+      "totalLines": 200,
       "hasStructuralAnalysis": false
     },
     "docs/product/paid-call-guardrails.md": {
