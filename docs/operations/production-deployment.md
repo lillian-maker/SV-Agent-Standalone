@@ -212,4 +212,4 @@ S1-S6 六个场景均已完成技术门和人工验收；技术 warn、人工结
 - 脚本 COS 签名已覆盖 query 参数（RFC3986 编码、仅 `-_.~` 安全字符、参数行参与 FormatString 并列入 `q-url-param-list`）；list 失败显式报错（fail loud）。
 - 已实跑并验证：两库 `pg_restore --list` 通过（sv_agent 227 TOC、ai_video 107 TOC）。
 - `/opt/sv-agent/ops/reconcile_pink_uploads.py`（root cron 每日 04:45 dry-run，`--apply` 手动回传）对账本地 `uploads/` 与 COS `pink-uploads/`；已 `--apply` 补齐 3 个历史缺失文件，当前 `RECONCILE_CLEAN`。
-- 阻塞：子账号无桶级 lifecycle 管理权限，`pink-uploads/` 90 天转 STANDARD_IA 规则未生效（GET/PUT `?lifecycle` 返回 403 AccessDenied）。需要主账号授权 `cos:GetLifecycleConfiguration`/`cos:PutLifecycleConfiguration` 或在控制台手工添加规则 `<ID>pink-uploads-ia-90d</ID>`，前缀 `sv-agent/prod/uploads/pink-uploads/`，90 天转 STANDARD_IA。
+- 生命周期规则已生效（2026-11-09 客户在主账号补授权后）：`pink-uploads-ia-90d` — 前缀 `sv-agent/prod/uploads/pink-uploads/`，90 天转 STANDARD_IA；与既有 4 条规则合并后回读验证通过。注意桶级 lifecycle 读写需要 `Content-MD5` 头，备份脚本的 `cos_request` 已支持 `extra_headers` 并保留该能力。

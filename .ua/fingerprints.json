@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
   "gitCommitHash": "ba4b0db084aee07de3fe23ce263a8685ff298521",
-  "generatedAt": "2026-11-09T10:49:53.458Z",
+  "generatedAt": "2026-11-09T11:05:05.024Z",
   "files": {
     ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md": {
       "filePath": ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md",
@@ -46312,7 +46312,7 @@
     },
     "docs/operations/production-deployment.md": {
       "filePath": "docs/operations/production-deployment.md",
-      "contentHash": "ecc0d125eafb58023e19e67ccb4d3d1196c0143f562e81e6515f4798b2259dab",
+      "contentHash": "6b964d7fd08efb1bfb6470c6fa31f16a3e68f4dcd9fb39be2f4a9a2bc4818a03",
       "functions": [],
       "classes": [],
       "imports": [],
