@@ -83,6 +83,13 @@ function scenes(): VideoScene[] {
           asset_kind: null,
           required: true,
         },
+        {
+          key: "motion_video_url",
+          label: "动作参考视频 URL",
+          kind: "text",
+          asset_kind: null,
+          required: false,
+        },
       ],
       steps: [],
     },
@@ -325,5 +332,68 @@ describe("video projects workspace", () => {
 
     render(<TestApp initialEntries={["/s5?mode=expert"]} />);
     expect(await screen.findByLabelText("商品 SKU")).toBeVisible();
+  });
+
+  it("uploads product reference images and applies S3 motion reference presets", async () => {
+    const capturedBriefs: Array<{ reference_images?: string[] }> = [];
+    const created = project({
+      id: "project-3",
+      title: "M5 reference launch",
+      current_step_index: 0,
+    });
+    server.use(
+      http.get("/api/v1/video-projects", () => HttpResponse.json([])),
+      http.get("/api/v1/video-projects/motion-references/presets", () =>
+        HttpResponse.json([
+          {
+            key: "m5_day_in_life_10s",
+            label: "Momcozy M5 官方日常动作参考（10s 竖屏）",
+            description: "官方日常片段",
+            duration_seconds: 10.0,
+            motion_video_url: "https://cos.example.com/m5-motion.mp4",
+          },
+        ]),
+      ),
+      http.post("/api/v1/video-projects", async ({ request }) => {
+        const body = (await request.json()) as {
+          brief: { reference_images?: string[] };
+        };
+        capturedBriefs.push(body.brief);
+        return HttpResponse.json(created);
+      }),
+      http.get("/api/v1/video-projects/project-3", () =>
+        HttpResponse.json(created),
+      ),
+    );
+
+    const user = userEvent.setup();
+    const first = render(<TestApp initialEntries={["/s3"]} />);
+    const presetButton = await screen.findByRole("button", {
+      name: /选用：Momcozy M5 官方日常动作参考/,
+    });
+    await user.click(presetButton);
+    expect(screen.getByLabelText(/动作参考视频 URL/)).toHaveValue(
+      "https://cos.example.com/m5-motion.mp4",
+    );
+    first.unmount();
+
+    render(<TestApp initialEntries={["/s1"]} />);
+    await user.type(await screen.findByLabelText("项目标题"), "M5 reference launch");
+    await user.type(screen.getByLabelText("商品名称"), "Momcozy M5");
+    await user.type(screen.getByLabelText("核心卖点"), "quiet, hands-free");
+    await user.type(screen.getByLabelText("使用场景"), "morning kitchen");
+    await user.type(screen.getByLabelText("语气"), "warm");
+    const imageFile = new File(["fake-png"], "m5.png", { type: "image/png" });
+    await user.upload(screen.getByLabelText("上传商品参考图"), imageFile);
+    expect(await screen.findByText("m5.png")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "创建项目" }));
+
+    expect(
+      await screen.findByRole("heading", { name: "M5 reference launch" }),
+    ).toBeVisible();
+    expect(capturedBriefs).toHaveLength(1);
+    const images = capturedBriefs[0]?.reference_images ?? [];
+    expect(images).toHaveLength(1);
+    expect(images[0]?.startsWith("data:image/png;base64,")).toBe(true);
   });
 });

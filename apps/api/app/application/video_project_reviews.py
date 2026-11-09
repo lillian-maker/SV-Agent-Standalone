@@ -22,6 +22,7 @@ from app.domain.video.review import (
 )
 from app.domain.video.scenes import SceneKey
 from app.ports.media_review import MediaContactSheet
+from app.ports.object_store import ObjectStore
 
 _HUMAN_REVIEW_EVENT = "video.project.human_reviewed"
 
@@ -60,11 +61,21 @@ class VideoProjectReviewService:
         output_root: Path,
         thresholds: ReviewThresholds,
         contact_sheet: MediaContactSheet,
+        object_store: ObjectStore | None = None,
     ) -> None:
         self._repository = VideoProjectRepository(session)
         self._output_root = output_root.resolve()
         self._thresholds = thresholds
         self._contact_sheet = contact_sheet
+        self._object_store = object_store
+
+    async def _resolve_path(self, storage_path: object) -> Path | None:
+        local = _resolve(storage_path, self._output_root)
+        if local is not None:
+            return local
+        if self._object_store is not None and isinstance(storage_path, str) and storage_path:
+            return await self._object_store.materialize(storage_path)
+        return None
 
     async def get(self, project_id: UUID) -> VideoProjectReview:
         project = await self._repository.get(project_id)
@@ -86,14 +97,8 @@ class VideoProjectReviewService:
         )
         human_review = dict(review_events[-1].payload) if review_events else None
         data = _assemble_data(project)
-        artifact = _resolve(
-            data.get("storage_path"),
-            self._output_root,
-        )
-        subtitle = _resolve(
-            data.get("subtitle_path"),
-            self._output_root,
-        )
+        artifact = await self._resolve_path(data.get("storage_path"))
+        subtitle = await self._resolve_path(data.get("subtitle_path"))
         artifact_present = artifact is not None
         artifact_sha256_matches = False
         if artifact is not None:
@@ -172,10 +177,10 @@ class VideoProjectReviewService:
         if project is None:
             raise VideoProjectReviewNotFound("The video project does not exist.")
         data = _assemble_data(project)
-        artifact = _resolve(data.get("storage_path"), self._output_root)
+        artifact = await self._resolve_path(data.get("storage_path"))
         if artifact is None:
             raise ReviewBundleUnavailable("The assembled artifact is unavailable.")
-        subtitle = _resolve(data.get("subtitle_path"), self._output_root)
+        subtitle = await self._resolve_path(data.get("subtitle_path"))
         with tempfile.TemporaryDirectory(prefix=".review-") as work_dir:
             contact = await self._contact_sheet.create(
                 artifact,

@@ -40,6 +40,7 @@ from app.ports.media_intake import (
     MediaProbeError,
 )
 from app.ports.media_quality import MediaQualityError, MediaQualityProbe
+from app.ports.object_store import ObjectStore, ObjectStoreError
 from app.ports.text_provider import (
     TextGenerationRequest,
     TextProvider,
@@ -275,6 +276,7 @@ class VideoProjectStepExecutor:
         frame_extractor: MediaFrameExtractor | None = None,
         quality_probe: MediaQualityProbe | None = None,
         budget_limits: BudgetLimits | None = None,
+        object_store: ObjectStore | None = None,
         poll_interval_seconds: float = 5.0,
         max_polls: int = 120,
     ) -> None:
@@ -294,8 +296,38 @@ class VideoProjectStepExecutor:
         self.frame_extractor = frame_extractor
         self.quality_probe = quality_probe
         self.budget_limits = budget_limits or BudgetLimits()
+        self.object_store = object_store
         self.poll_interval_seconds = poll_interval_seconds
         self.max_polls = max_polls
+
+    async def _sync_to_object_store(
+        self,
+        relative_path: str,
+        local_path: Path,
+        *,
+        content_type: str,
+    ) -> None:
+        if self.object_store is None:
+            return
+        try:
+            await self.object_store.put_file(
+                relative_path,
+                local_path,
+                content_type=content_type,
+            )
+        except ObjectStoreError:
+            pass
+
+    async def _resolve_asset_path(
+        self,
+        asset: VideoProjectAsset,
+    ) -> Path | None:
+        local = _asset_path(asset, self.output_root)
+        if local is not None:
+            return local
+        if self.object_store is not None:
+            return await self.object_store.materialize(asset.storage_path)
+        return None
 
     async def execute(self, project: VideoProject, step: VideoProjectStep) -> dict[str, Any]:
         if step.key in _IMAGE_STEPS:
@@ -407,7 +439,7 @@ class VideoProjectStepExecutor:
     ) -> tuple[str, ...]:
         if self.frame_extractor is None:
             return ()
-        source = _asset_path(asset, self.output_root)
+        source = await self._resolve_asset_path(asset)
         if source is None:
             raise StepBlocked(
                 "MEDIA_ASSET_UNAVAILABLE",
@@ -445,7 +477,7 @@ class VideoProjectStepExecutor:
         asset = _asset_for(project, AssetKind.SOURCE_VIDEO)
         if asset is None:
             return None
-        source = _asset_path(asset, self.output_root)
+        source = await self._resolve_asset_path(asset)
         if source is None:
             return None
         frames_dir = self.output_root / str(project.id) / "motion" / "first-frame"
@@ -543,6 +575,12 @@ class VideoProjectStepExecutor:
             raise StepExecutionFailed(exc.code, str(exc)) from exc
         stable_path = clips_dir / f"{StepKey.SEEDANCE_CLIPS.value}.mp4"
         shutil.copyfile(result.artifact.path, stable_path)
+        clip_storage_path = str(stable_path.relative_to(self.output_root))
+        await self._sync_to_object_store(
+            clip_storage_path,
+            stable_path,
+            content_type="video/mp4",
+        )
         await self.journal.record_provider_completed(
             project.id,
             step.key.value,
@@ -552,7 +590,7 @@ class VideoProjectStepExecutor:
                 "model": result.submission.model,
                 "task_id": result.submission.task_id,
                 "units": {"seconds": result.artifact.duration_seconds},
-                "storage_path": str(stable_path.relative_to(self.output_root)),
+                "storage_path": clip_storage_path,
                 "sha256": result.artifact.sha256,
                 "status": "succeeded",
                 **_unpriced_cost(),
@@ -564,7 +602,7 @@ class VideoProjectStepExecutor:
             "model": result.submission.model,
             "data": {
                 "prompt": prompt,
-                "storage_path": str(stable_path.relative_to(self.output_root)),
+                "storage_path": clip_storage_path,
                 "sha256": result.artifact.sha256,
                 "duration_seconds": result.artifact.duration_seconds,
                 "width": result.artifact.width,
@@ -787,9 +825,15 @@ class VideoProjectStepExecutor:
                 size_bytes = downloaded.size_bytes
             else:
                 continue
+            image_storage_path = str(stable_path.relative_to(self.output_root))
+            await self._sync_to_object_store(
+                image_storage_path,
+                stable_path,
+                content_type=mime_type,
+            )
             images.append(
                 {
-                    "storage_path": str(stable_path.relative_to(self.output_root)),
+                    "storage_path": image_storage_path,
                     "sha256": sha256,
                     "size_bytes": size_bytes,
                     "mime_type": mime_type,
@@ -927,10 +971,16 @@ class VideoProjectStepExecutor:
         audio_dir.mkdir(parents=True, exist_ok=True)
         stable_path = audio_dir / f"tts_audio.{response_format}"
         stable_path.write_bytes(result.audio)
+        audio_storage_path = str(stable_path.relative_to(self.output_root))
+        await self._sync_to_object_store(
+            audio_storage_path,
+            stable_path,
+            content_type=result.mime_type,
+        )
         data = {
             "text": text,
             "voice_id": voice_id,
-            "storage_path": str(stable_path.relative_to(self.output_root)),
+            "storage_path": audio_storage_path,
             "sha256": hashlib.sha256(result.audio).hexdigest(),
             "size_bytes": len(result.audio),
             "mime_type": result.mime_type,
@@ -981,7 +1031,7 @@ class VideoProjectStepExecutor:
                 project,
                 AssetKind.SOURCE_VIDEO,
             )
-            footage_path = _asset_path(footage, self.output_root) if footage is not None else None
+            footage_path = await self._resolve_asset_path(footage) if footage is not None else None
             if footage_path is None:
                 raise StepBlocked(
                     "NO_CLIPS_AVAILABLE",
@@ -1039,10 +1089,25 @@ class VideoProjectStepExecutor:
                     "black_seconds": measured.black_seconds,
                     "has_audio": measured.has_audio,
                 }
+        final_storage_path = str(result.path.relative_to(self.output_root))
+        await self._sync_to_object_store(
+            final_storage_path,
+            result.path,
+            content_type="video/mp4",
+        )
+        subtitle_storage_path = (
+            str(subtitle_path.relative_to(self.output_root)) if subtitle_path is not None else None
+        )
+        if subtitle_path is not None and subtitle_storage_path is not None:
+            await self._sync_to_object_store(
+                subtitle_storage_path,
+                subtitle_path,
+                content_type="application/x-subrip",
+            )
         return {
             "step": StepKey.ASSEMBLE_FINAL.value,
             "data": {
-                "storage_path": str(result.path.relative_to(self.output_root)),
+                "storage_path": final_storage_path,
                 "sha256": result.sha256,
                 "duration_seconds": result.duration_seconds,
                 "width": result.width,
@@ -1052,11 +1117,7 @@ class VideoProjectStepExecutor:
                 "video_duration_seconds": video_duration,
                 "audio_truncated": audio_truncated,
                 "has_subtitles": subtitle_path is not None,
-                "subtitle_path": (
-                    str(subtitle_path.relative_to(self.output_root))
-                    if subtitle_path is not None
-                    else None
-                ),
+                "subtitle_path": subtitle_storage_path,
                 "subtitle_cue_count": subtitle_cue_count,
                 "quality": quality,
             },

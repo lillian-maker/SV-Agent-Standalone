@@ -289,11 +289,10 @@ delete(key)  # 仅运维/生命周期，不用于历史事实
 
 ### Phase 1：COS 适配与双写
 
-- 新增 `ObjectStore` 端口和 `CosObjectStore`/`LocalObjectStore`。
-- 增加 `media_objects` 和兼容列；新素材、新成片双写本地和 COS。
-- 读取优先本地，缺失时回退 COS；记录 backend/key。
-- 回填历史素材和成片；校验 SHA-256 和 ffprobe。
-- 验收：新项目可在本地缓存清空后从 COS 恢复；旧项目读取不回归。
+- 已实现 `ObjectStore` 端口（`app/ports/object_store.py`）和 `LocalObjectStore` / `CosHttpObjectStore` / `DualWriteObjectStore`（`app/adapters/storage/object_store.py`）。
+- 新上传素材、生成图片/音频/视频、字幕和最终 `assemble_final` 成片在配置 `REM_COS_*` 后双写本地缓存与 COS `sv-agent/prod/media/...`。
+- 读取资产、成片和评审包时优先命中本地缓存，本地缺失时自动从 COS 回源恢复。
+- 提供 `/api/v1/video-projects/motion-references/presets` 与 `/api/v1/video-projects/motion-references`，支持工作台一键选用官方 M5 动作参考或直传动作参考视频并自动签发 24 小时 COS 签名 URL。
 
 ### Phase 2：Provider 输入与评审包
 

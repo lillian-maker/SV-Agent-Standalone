@@ -1,9 +1,10 @@
+import hashlib
 import os
 from pathlib import Path
 from typing import Annotated
-from uuid import UUID
+from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, File, Form, Query, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
@@ -13,6 +14,7 @@ from app.adapters.db.video_project_models import VideoProjectEventRecord
 from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.adapters.media.ffmpeg_contact_sheet import FfmpegContactSheet
 from app.adapters.media.ffprobe import FfprobeMediaProbe
+from app.adapters.storage.object_store import DualWriteObjectStore, build_object_store
 from app.api.problems import ApiProblem
 from app.api.schemas.video_project_reviews import (
     VideoProjectReviewInput,
@@ -20,6 +22,8 @@ from app.api.schemas.video_project_reviews import (
     video_project_review_output,
 )
 from app.api.schemas.video_projects import (
+    MotionReferencePresetOutput,
+    MotionReferenceUploadOutput,
     VideoProjectAssetOutput,
     VideoProjectBudgetOutput,
     VideoProjectDecisionInput,
@@ -65,11 +69,45 @@ from app.domain.video.projects import (
 )
 from app.domain.video.review import ReviewThresholds
 from app.domain.video.scenes import SCENE_CATALOG
+from app.ports.media_intake import DownloadedMedia, MediaProbeError
 from app.ports.media_review import MediaContactSheetError
 from app.settings import settings
 from app.worker.tasks import run_video_project_step
 
 router = APIRouter(tags=["video-projects"])
+
+_M5_OFFICIAL_MOTION_RAW_KEY = (
+    "sv-agent/prod/motion-references/m5-day-in-life-70-80/"
+    "263e67da39b321dad809185623addd8b64a05a3960cd4b3e1f208be7baa2374e.mp4"
+)
+_M5_OFFICIAL_SHOP_VIDEO_URL = (
+    "https://momcozy.com/cdn/shop/videos/c/vp/"
+    "d972ce4574f344c98b771af038922b47/"
+    "d972ce4574f344c98b771af038922b47.HD-1080p-2.5Mbps-86740812.mp4?v=0"
+)
+_MOTION_SUFFIX_MIME = {
+    ".mp4": "video/mp4",
+    ".mov": "video/quicktime",
+    ".webm": "video/webm",
+    ".m4v": "video/x-m4v",
+}
+
+
+def _object_store(output_root: Path) -> DualWriteObjectStore:
+    return build_object_store(
+        output_root,
+        bucket=settings.cos_bucket,
+        region=settings.cos_region,
+        secret_id=(
+            settings.cos_secret_id.get_secret_value() if settings.cos_secret_id is not None else ""
+        ),
+        secret_key=(
+            settings.cos_secret_key.get_secret_value()
+            if settings.cos_secret_key is not None
+            else ""
+        ),
+        prefix=settings.cos_prefix,
+    )
 
 
 def _not_found(exc: Exception) -> ApiProblem:
@@ -96,6 +134,139 @@ def _conflict(exc: Exception) -> ApiProblem:
 )
 async def list_video_scenes() -> list[VideoSceneOutput]:
     return [video_scene_output(scene) for scene in SCENE_CATALOG]
+
+
+@router.get(
+    "/api/v1/video-projects/motion-references/presets",
+    response_model=list[MotionReferencePresetOutput],
+)
+async def list_motion_reference_presets() -> list[MotionReferencePresetOutput]:
+    output_root = Path(settings.video_project_output_dir).resolve()
+    store = _object_store(output_root)
+    signed = store.presign_raw_key(_M5_OFFICIAL_MOTION_RAW_KEY, ttl_seconds=86400)
+    return [
+        MotionReferencePresetOutput(
+            key="m5_day_in_life_10s",
+            label="Momcozy M5 官方日常动作参考（10s 竖屏）",
+            description="来自 Momcozy M5 Smart 官方产品页日常片段（已授权内部验收参考）",
+            duration_seconds=10.0,
+            motion_video_url=signed or _M5_OFFICIAL_SHOP_VIDEO_URL,
+        )
+    ]
+
+
+@router.post(
+    "/api/v1/video-projects/motion-references",
+    response_model=MotionReferenceUploadOutput,
+    status_code=status.HTTP_201_CREATED,
+)
+async def upload_motion_reference(
+    request: Request,
+    file: Annotated[UploadFile, File()],
+) -> MotionReferenceUploadOutput:
+    suffix = Path(file.filename or "").suffix.lower()
+    if suffix not in _MOTION_SUFFIX_MIME:
+        raise ApiProblem(
+            status=422,
+            code="MEDIA_ASSET_TYPE_UNSUPPORTED",
+            title="Media asset type unsupported",
+            detail="Upload an MP4, MOV, WEBM or M4V motion reference video.",
+        )
+    mime_type = _MOTION_SUFFIX_MIME[suffix]
+    output_root = Path(settings.video_project_output_dir).resolve()
+    motion_dir = output_root / "motion-references"
+    motion_dir.mkdir(parents=True, exist_ok=True)
+    temp_path = motion_dir / f".motion-{uuid4().hex}{suffix}"
+    hasher = hashlib.sha256()
+    size_bytes = 0
+    try:
+        with temp_path.open("wb") as handle:
+            while True:
+                chunk = await file.read(1024 * 1024)
+                if not chunk:
+                    break
+                size_bytes += len(chunk)
+                if size_bytes > settings.video_project_asset_max_bytes:
+                    raise ApiProblem(
+                        status=413,
+                        code="MEDIA_ASSET_TOO_LARGE",
+                        title="Media asset too large",
+                        detail="The motion reference exceeds the configured size limit.",
+                    )
+                hasher.update(chunk)
+                handle.write(chunk)
+        if size_bytes == 0:
+            raise ApiProblem(
+                status=422,
+                code="MEDIA_ASSET_INVALID",
+                title="Media asset invalid",
+                detail="The uploaded motion reference is empty.",
+            )
+        sha256 = hasher.hexdigest()
+        try:
+            probed = await FfprobeMediaProbe().probe(
+                DownloadedMedia(
+                    path=temp_path,
+                    sha256=sha256,
+                    size_bytes=size_bytes,
+                    mime_type=mime_type,
+                )
+            )
+        except MediaProbeError as exc:
+            raise ApiProblem(
+                status=422,
+                code="MEDIA_ASSET_INVALID",
+                title="Media asset invalid",
+                detail="The uploaded file is not a readable video.",
+            ) from exc
+        filename = f"{sha256}{suffix}"
+        final_path = motion_dir / filename
+        temp_path.replace(final_path)
+        relative_path = f"motion-references/{filename}"
+        store = _object_store(output_root)
+        await store.put_file(relative_path, final_path, content_type=mime_type)
+        presigned = store.presign_get(relative_path, ttl_seconds=86400)
+        fallback_url = str(request.url_for("download_motion_reference", filename=filename))
+        return MotionReferenceUploadOutput(
+            filename=filename,
+            sha256=sha256,
+            size_bytes=size_bytes,
+            duration_seconds=probed.duration_seconds,
+            width=probed.width,
+            height=probed.height,
+            motion_video_url=presigned or fallback_url,
+            storage_backend="cos" if presigned else "local",
+        )
+    finally:
+        if temp_path.exists():
+            temp_path.unlink()
+
+
+@router.get(
+    "/api/v1/video-projects/motion-references/{filename}",
+    name="download_motion_reference",
+)
+async def download_motion_reference(filename: str) -> FileResponse:
+    if "/" in filename or "\\" in filename or filename.startswith("."):
+        raise ApiProblem(
+            status=404,
+            code="MEDIA_ASSET_NOT_FOUND",
+            title="Media asset not found",
+            detail="The requested motion reference does not exist.",
+        )
+    output_root = Path(settings.video_project_output_dir).resolve()
+    relative_path = f"motion-references/{filename}"
+    path = await _object_store(output_root).materialize(relative_path)
+    if path is None or not path.is_file():
+        raise ApiProblem(
+            status=404,
+            code="MEDIA_ASSET_NOT_FOUND",
+            title="Media asset not found",
+            detail="The requested motion reference does not exist.",
+        )
+    suffix = path.suffix.lower()
+    media_type = _MOTION_SUFFIX_MIME.get(suffix, "video/mp4")
+    return FileResponse(path, media_type=media_type, filename=filename)
 
 
 @router.post(
@@ -165,6 +336,7 @@ async def upload_project_asset(
     file: Annotated[UploadFile, File()],
 ) -> VideoProjectAssetOutput:
     output_root = Path(settings.video_project_output_dir).resolve()
+    store = _object_store(output_root)
     try:
         async with session.begin():
             asset = await VideoProjectAssetService(
@@ -172,6 +344,7 @@ async def upload_project_asset(
                 probe=FfprobeMediaProbe(),
                 output_root=output_root,
                 max_bytes=settings.video_project_asset_max_bytes,
+                object_store=store,
             ).add(
                 project_id,
                 kind=kind,
@@ -220,8 +393,8 @@ async def download_project_asset(
             detail="The requested media asset does not exist.",
         )
     output_root = Path(settings.video_project_output_dir).resolve()
-    path = (output_root / asset.storage_path).resolve()
-    if not path.is_relative_to(output_root) or not path.is_file():
+    path = await _object_store(output_root).materialize(asset.storage_path)
+    if path is None or not path.is_relative_to(output_root) or not path.is_file():
         raise ApiProblem(
             status=404,
             code="MEDIA_ASSET_NOT_FOUND",
@@ -251,9 +424,7 @@ async def get_project_budget(
         project_id,
         limit=1000,
     )
-    usage = usage_from_events(
-        (record.event_type, record.payload) for record in records
-    )
+    usage = usage_from_events((record.event_type, record.payload) for record in records)
     snapshot = budget_snapshot(
         BudgetLimits(
             max_images=settings.video_project_budget_max_images,
@@ -264,9 +435,7 @@ async def get_project_budget(
         usage,
     )
     remaining = snapshot["remaining"]
-    exhausted = any(
-        value is not None and value <= 0 for value in remaining.values()
-    )
+    exhausted = any(value is not None and value <= 0 for value in remaining.values())
     return VideoProjectBudgetOutput(
         usage=snapshot["usage"],
         limits=snapshot["limits"],
@@ -470,8 +639,8 @@ async def download_project_artifact(
             detail="This project has no completed media artifact.",
         )
     output_root = Path(settings.video_project_output_dir).resolve()
-    path = (output_root / storage_path).resolve()
-    if not path.is_relative_to(output_root) or not path.is_file():
+    path = await _object_store(output_root).materialize(storage_path)
+    if path is None or not path.is_relative_to(output_root) or not path.is_file():
         raise ApiProblem(
             status=404,
             code="VIDEO_PROJECT_ARTIFACT_NOT_FOUND",
@@ -486,9 +655,10 @@ async def download_project_artifact(
 
 
 def _review_service(session: AsyncSession) -> VideoProjectReviewService:
+    output_root = Path(settings.video_project_output_dir).resolve()
     return VideoProjectReviewService(
         session,
-        output_root=Path(settings.video_project_output_dir).resolve(),
+        output_root=output_root,
         thresholds=ReviewThresholds(
             max_duration_deviation_seconds=settings.review_max_duration_deviation_seconds,
             warn_silence_ratio=settings.review_warn_silence_ratio,
@@ -498,6 +668,7 @@ def _review_service(session: AsyncSession) -> VideoProjectReviewService:
             min_subtitle_cues=settings.review_min_subtitle_cues,
         ),
         contact_sheet=FfmpegContactSheet(),
+        object_store=_object_store(output_root),
     )
 
 

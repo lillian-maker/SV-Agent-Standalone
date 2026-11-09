@@ -102,6 +102,25 @@ class VideoProjectDecisionInput(BaseModel):
     rationale: str | None = Field(default=None, max_length=2000)
 
 
+class MotionReferencePresetOutput(BaseModel):
+    key: str
+    label: str
+    description: str
+    duration_seconds: float
+    motion_video_url: str
+
+
+class MotionReferenceUploadOutput(BaseModel):
+    filename: str
+    sha256: str
+    size_bytes: int
+    duration_seconds: float | None
+    width: int | None
+    height: int | None
+    motion_video_url: str
+    storage_backend: Literal["cos", "local"]
+
+
 def video_scene_output(scene: SceneDefinition) -> VideoSceneOutput:
     return VideoSceneOutput(
         key=scene.key.value,

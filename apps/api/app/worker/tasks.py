@@ -43,6 +43,7 @@ from app.adapters.providers.tencent_vod_aigc_image import (
 )
 from app.adapters.providers.tokenhub_text import TokenHubTextProvider
 from app.adapters.providers.tokenhub_video import TokenHubVideoProvider
+from app.adapters.storage.object_store import build_object_store
 from app.application.generations import GenerationWorker
 from app.application.outbox import TASK_NAME_BY_JOB_TYPE
 from app.application.provider_credential_factory import build_provider_credential_service
@@ -540,6 +541,23 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
                     secret=tts_credential.api_key,
                 )
                 tts_model = tts_credential.model
+            output_root = Path(settings.video_project_output_dir).resolve()
+            object_store = build_object_store(
+                output_root,
+                bucket=settings.cos_bucket,
+                region=settings.cos_region,
+                secret_id=(
+                    settings.cos_secret_id.get_secret_value()
+                    if settings.cos_secret_id is not None
+                    else ""
+                ),
+                secret_key=(
+                    settings.cos_secret_key.get_secret_value()
+                    if settings.cos_secret_key is not None
+                    else ""
+                ),
+                prefix=settings.cos_prefix,
+            )
             executor = VideoProjectStepExecutor(
                 text_provider=text_provider,
                 video_provider=video_provider,
@@ -560,7 +578,8 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
                     max_paid_submits=settings.video_project_budget_max_paid_submits,
                 ),
                 journal=DbVideoProjectStepJournal(factory),
-                output_root=Path(settings.video_project_output_dir).resolve(),
+                output_root=output_root,
+                object_store=object_store,
                 poll_interval_seconds=settings.video_poll_interval_seconds,
                 max_polls=settings.video_max_polls,
             )

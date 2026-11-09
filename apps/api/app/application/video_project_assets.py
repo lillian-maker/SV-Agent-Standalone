@@ -13,6 +13,7 @@ from app.ports.media_intake import (
     MediaProbe,
     MediaProbeError,
 )
+from app.ports.object_store import ObjectStore, ObjectStoreError
 
 _READ_CHUNK = 1024 * 1024
 _SUFFIX_MIME = {
@@ -56,11 +57,13 @@ class VideoProjectAssetService:
         probe: MediaProbe,
         output_root: Path,
         max_bytes: int,
+        object_store: ObjectStore | None = None,
     ) -> None:
         self._repository = VideoProjectRepository(session)
         self._probe = probe
         self._output_root = output_root.resolve()
         self._max_bytes = max_bytes
+        self._object_store = object_store
 
     async def add(
         self,
@@ -119,11 +122,21 @@ class VideoProjectAssetService:
             asset_id = uuid4()
             final_path = source_dir / f"{asset_id}{suffix}"
             temporary.replace(final_path)
+            relative_storage_path = str(final_path.relative_to(self._output_root))
+            if self._object_store is not None:
+                try:
+                    await self._object_store.put_file(
+                        relative_storage_path,
+                        final_path,
+                        content_type=mime_type,
+                    )
+                except ObjectStoreError:
+                    pass
             asset = VideoProjectAsset(
                 id=asset_id,
                 project_id=project_id,
                 kind=kind,
-                storage_path=str(final_path.relative_to(self._output_root)),
+                storage_path=relative_storage_path,
                 sha256=sha256,
                 mime_type=mime_type,
                 size_bytes=size_bytes,
@@ -161,15 +174,10 @@ def _accepted_media_type(
     if suffix not in _SUFFIX_MIME:
         suffix = _MIME_SUFFIX.get((content_type or "").lower(), "")
     if not suffix:
-        raise VideoProjectAssetTypeUnsupported(
-            "Upload an MP4, MOV, WEBM or M4V video asset."
-        )
+        raise VideoProjectAssetTypeUnsupported("Upload an MP4, MOV, WEBM or M4V video asset.")
     normalized_type = (content_type or "").lower()
     if normalized_type and not (
-        normalized_type.startswith("video/")
-        or normalized_type == "application/octet-stream"
+        normalized_type.startswith("video/") or normalized_type == "application/octet-stream"
     ):
-        raise VideoProjectAssetTypeUnsupported(
-            "The uploaded asset must be a video file."
-        )
+        raise VideoProjectAssetTypeUnsupported("The uploaded asset must be a video file.")
     return suffix, _SUFFIX_MIME[suffix]

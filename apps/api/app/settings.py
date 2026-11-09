@@ -54,6 +54,11 @@ class Settings(BaseSettings):
     video_poll_interval_seconds: float = Field(default=10, ge=1, le=120)
     video_max_polls: int = Field(default=60, ge=1, le=240)
     tencent_mps_voice_id: str = "5mZxJZhSmJTjL7GoYfYI"
+    cos_bucket: str = ""
+    cos_region: str = "ap-singapore"
+    cos_secret_id: SecretStr | None = None
+    cos_secret_key: SecretStr | None = None
+    cos_prefix: str = "sv-agent/prod/media"
     outbox_max_delivery_attempts: int = Field(default=10, ge=1, le=1_000)
     outbox_max_delivery_age_seconds: int = Field(default=3_600, ge=60, le=604_800)
     outbox_retry_base_seconds: int = Field(default=5, ge=1, le=3_600)

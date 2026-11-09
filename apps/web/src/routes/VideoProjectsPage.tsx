@@ -20,6 +20,28 @@ const SCENE_ALIASES: Record<string, string> = {
   fast_mode: "fast_mode",
 };
 
+const REFERENCE_IMAGE_SCENES = new Set([
+  "product_direct",
+  "brand_campaign",
+  "brand_vlog",
+  "fast_mode",
+]);
+
+function readFileAsDataUri(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        resolve(reader.result);
+      } else {
+        reject(new Error("无法读取参考图"));
+      }
+    };
+    reader.onerror = () => reject(new Error("无法读取参考图"));
+    reader.readAsDataURL(file);
+  });
+}
+
 function resolveSceneKey(raw: string | null | undefined): string {
   if (!raw) return "product_direct";
   return SCENE_ALIASES[raw.trim().toLowerCase()] ?? "product_direct";
@@ -71,6 +93,10 @@ export function VideoProjectsPage({
   const [prompt, setPrompt] = useState("");
   const [voiceId, setVoiceId] = useState("");
   const [values, setValues] = useState<Record<string, string>>({});
+  const [referenceImages, setReferenceImages] = useState<
+    Array<{ name: string; dataUri: string }>
+  >([]);
+  const [motionFile, setMotionFile] = useState<File | null>(null);
   const scenes = useQuery({
     queryKey: ["video-scenes"],
     queryFn: api.listVideoScenes,
@@ -84,6 +110,21 @@ export function VideoProjectsPage({
     queryFn: api.listTencentMpsVoices,
     enabled: false,
     retry: false,
+  });
+  const motionPresets = useQuery({
+    queryKey: ["motion-reference-presets"],
+    queryFn: api.listMotionReferencePresets,
+    enabled: sceneKey === "influencer_remix",
+  });
+  const uploadMotion = useMutation({
+    mutationFn: (file: File) => api.uploadMotionReference(file),
+    onSuccess: (result) => {
+      setValues((current) => ({
+        ...current,
+        motion_video_url: result.motion_video_url,
+      }));
+      setMotionFile(null);
+    },
   });
   const create = useMutation({
     mutationFn: () =>
@@ -99,6 +140,9 @@ export function VideoProjectsPage({
           ),
           ...(prompt.trim() ? { prompt: prompt.trim() } : {}),
           ...(voiceId.trim() ? { voice_id: voiceId.trim() } : {}),
+          ...(referenceImages.length > 0
+            ? { reference_images: referenceImages.map((item) => item.dataUri) }
+            : {}),
         },
       }),
     onSuccess: (project) => navigate(`/video-projects/${project.id}`),
@@ -213,8 +257,90 @@ export function VideoProjectsPage({
                 required={input.required}
               />
             )}
+            {input.key === "motion_video_url" && (
+              <div className="motion-reference-controls">
+                <div className="motion-reference-actions">
+                  {(motionPresets.data ?? []).map((preset) => (
+                    <button
+                      key={preset.key}
+                      className="button button-secondary"
+                      type="button"
+                      onClick={() =>
+                        setValues((current) => ({
+                          ...current,
+                          motion_video_url: preset.motion_video_url,
+                        }))
+                      }
+                    >
+                      选用：{preset.label}
+                    </button>
+                  ))}
+                </div>
+                <div className="voice-input-row">
+                  <input
+                    type="file"
+                    aria-label="上传动作参考视频"
+                    accept="video/mp4,video/quicktime,video/webm,video/x-m4v"
+                    onChange={(event) =>
+                      setMotionFile(event.target.files?.[0] ?? null)
+                    }
+                  />
+                  <button
+                    className="button button-secondary"
+                    type="button"
+                    disabled={!motionFile || uploadMotion.isPending}
+                    onClick={() => {
+                      if (motionFile) uploadMotion.mutate(motionFile);
+                    }}
+                  >
+                    {uploadMotion.isPending ? "上传中…" : "上传动作参考视频"}
+                  </button>
+                </div>
+                {problemMessage(uploadMotion.error) && (
+                  <small className="provider-error">
+                    动作参考上传失败：{problemMessage(uploadMotion.error)}
+                  </small>
+                )}
+              </div>
+            )}
           </label>
         ))}
+        {REFERENCE_IMAGE_SCENES.has(sceneKey) && (
+          <label>
+            商品参考图（可选，最多 4 张）
+            <input
+              type="file"
+              aria-label="上传商品参考图"
+              accept="image/png,image/jpeg,image/webp"
+              multiple
+              onChange={(event) => {
+                const selectedFiles = Array.from(
+                  event.target.files ?? [],
+                ).slice(0, 4);
+                void Promise.all(
+                  selectedFiles.map(async (file) => ({
+                    name: file.name,
+                    dataUri: await readFileAsDataUri(file),
+                  })),
+                ).then((loaded) => setReferenceImages(loaded));
+              }}
+            />
+            {referenceImages.length > 0 && (
+              <div className="reference-image-chips">
+                {referenceImages.map((item, idx) => (
+                  <span key={`${item.name}-${idx}`}>{item.name}</span>
+                ))}
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  onClick={() => setReferenceImages([])}
+                >
+                  清空参考图
+                </button>
+              </div>
+            )}
+          </label>
+        )}
         {assetInputs.map((input) => (
           <p className="provider-notice" key={input.key}>
             该场景需要{input.label}。先创建项目，再到项目页上传素材后运行。

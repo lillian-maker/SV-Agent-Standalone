@@ -1045,6 +1045,25 @@ export interface BillingSummary {
   attention: string;
 }
 
+export interface MotionReferencePreset {
+  key: string;
+  label: string;
+  description: string;
+  duration_seconds: number;
+  motion_video_url: string;
+}
+
+export interface MotionReferenceUpload {
+  filename: string;
+  sha256: string;
+  size_bytes: number;
+  duration_seconds: number | null;
+  width: number | null;
+  height: number | null;
+  motion_video_url: string;
+  storage_backend: "cos" | "local";
+}
+
 function settingsHeaders(token: string | undefined): Record<string, string> {
   return token ? { "X-Settings-Token": token } : {};
 }
@@ -1052,6 +1071,18 @@ function settingsHeaders(token: string | undefined): Record<string, string> {
 export const api = {
   listVideoScenes: () =>
     request<VideoScene[]>("/api/v1/video-scenes"),
+  listMotionReferencePresets: () =>
+    request<MotionReferencePreset[]>(
+      "/api/v1/video-projects/motion-references/presets",
+    ),
+  uploadMotionReference: (file: File) => {
+    const form = new FormData();
+    form.append("file", file);
+    return request<MotionReferenceUpload>(
+      "/api/v1/video-projects/motion-references",
+      { method: "POST", body: form },
+    );
+  },
   listVideoProjects: () =>
     request<VideoProject[]>("/api/v1/video-projects"),
   uploadVideoProjectAsset: (id: string, kind: string, file: File) => {

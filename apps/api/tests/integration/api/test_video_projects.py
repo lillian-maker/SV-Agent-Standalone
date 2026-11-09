@@ -476,3 +476,50 @@ async def test_asset_upload_rejects_non_video_files(
 
     assert response.status_code == 422
     assert response.json()["code"] == "MEDIA_ASSET_TYPE_UNSUPPORTED"
+
+
+async def test_motion_reference_presets_and_upload_round_trip(
+    client: AsyncClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        video_project_routes.settings,
+        "video_project_output_dir",
+        str(tmp_path),
+    )
+
+    async def fake_probe(
+        self: FfprobeMediaProbe,
+        media: DownloadedMedia,
+    ) -> MediaProbeResult:
+        assert media.path.read_bytes() == b"motion-video"
+        return MediaProbeResult(
+            duration_seconds=8.0,
+            width=720,
+            height=1280,
+            video_codec="h264",
+            has_audio=True,
+        )
+
+    monkeypatch.setattr(FfprobeMediaProbe, "probe", fake_probe)
+    presets = await client.get("/api/v1/video-projects/motion-references/presets")
+    assert presets.status_code == 200
+    items = presets.json()
+    assert len(items) == 1
+    assert items[0]["key"] == "m5_day_in_life_10s"
+    assert items[0]["motion_video_url"].startswith("https://")
+
+    uploaded = await client.post(
+        "/api/v1/video-projects/motion-references",
+        files={"file": ("motion.mp4", b"motion-video", "video/mp4")},
+    )
+    assert uploaded.status_code == 201
+    payload = uploaded.json()
+    assert payload["duration_seconds"] == 8.0
+    assert payload["width"] == 720
+    assert payload["motion_video_url"].endswith(payload["filename"])
+
+    downloaded = await client.get(f"/api/v1/video-projects/motion-references/{payload['filename']}")
+    assert downloaded.status_code == 200
+    assert downloaded.content == b"motion-video"
