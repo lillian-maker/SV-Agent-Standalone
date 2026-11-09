@@ -8,8 +8,9 @@
 
 正式形态是同一域名双工作区（免 `X-API-Key` 弹窗）：
 
-- `https://video.luteos.com/` 与 `/s1`~`/s5`、`/fast`、`/toolbox` 保持粉红色 Root Innovation Video Creation Platform（Short Video Factory），由 Nginx 自动下发 `ai_video_api_key=public-studio` Cookie 并由后端默认放行，打开即用、不再弹出 `X-API-Key` 遮罩。
+- `https://video.luteos.com/` 与 `/s1`~`/s5`、`/fast`、`/works`、`/library`（含 `Materials` / `Brand Kit` / `Influencers` 三标签）、`/toolbox`、`/settings` 保持粉红色 Root Innovation Video Creation Platform（Short Video Factory），由 Nginx 自动下发 `ai_video_api_key=public-studio` Cookie 并由后端默认放行，打开即用、不再弹出 `X-API-Key` 遮罩；顶栏带 `SV-Agent` 一键切换至 `/console/video-projects`。
 - `https://video.luteos.com/console/` 提供 SV-Agent 与 S1-S6 审计工作台（同时支持 `/console/s1`~`/console/s6`），顶栏带“短视频工厂”一键切回 `/`。
+- 粉红色控制台的 `/api/media/sign` 签名 URL 已补齐 `&tenant=default&purpose=view|download`，`/api/health` 增加 30 秒内存缓存（缓存命中 < 20ms），`/api/upload` 已接入专用 COS 桶 `sv-agent-prod-1258252677/sv-agent/prod/uploads/pink-uploads/...` 同步双写，`BRAND_PACKAGE_USE_PG=true` 已启用，且 SV-Agent 已通过人工验收的 S1-S6 成片与封面海报已同步至粉红色 `My Works`。
 - 两套工作台独立发布、独立回滚。
 
 新工作台构建时使用 `VITE_BASE_PATH=/console/`、`VITE_API_BASE_URL=/console/api`，前端 `apiUrl()` 会自动归一化 `/console/api` 与 `/api/v1/...`，避免双 `/api` 前缀。共享 `ai_video_nginx` 将 `/console/api/` 转发到 `sv-agent-web:80/api/`，将 `/console/` 转发到 `sv-agent-web:80/`。
@@ -197,3 +198,18 @@ S1-S6 六个场景均已完成技术门和人工验收；技术 warn、人工结
 - 技术 verdict `pass`，无 warning；预算 2 图 / 4.46 秒视频 / 46 个 TTS 字符 / 4 次付费提交；12 条回执不含 provider task id。
 - 第一次运行因 4.467 秒对 4.0 秒目标超出 0.3 秒容差失败；最终把目标改为 4.5 秒后通过。
 - 客户已记录人工 `pass`；技术 pass 不等于内容、权利或发布验收。
+
+## 13. 2026-11-09 粉红控制台逐页验收与双工作台收口
+
+- 全部补丁的服务器快照在 `outputs/pink-console-server-patches/2026-11-09/`（含 `INDEX.md` 与 SHA-256）；`/opt/ai-video` 不是 git 检出，服务器侧保留 `.bak-<UTC时间戳>` 原版备份。
+- 修复清单：`/api/media/sign` 补齐 `tenant`/`purpose` 参数；`/health` 30 秒缓存（冷 2463ms → 命中 18.5ms）；限流豁免只读路由；portfolio/assets 体积下限 1MiB→64KiB（SV-Agent S1-S6 成片进入 My Works）；`/api/upload` 接入专用 COS 双写 `sv-agent/prod/uploads/pink-uploads/`（返回 `cos_synced`，失败写 uvicorn warning 日志）；`BRAND_PACKAGE_USE_PG=true` 启用达人库 PostgreSQL 持久化；顶栏新增 `SV-Agent` 一键切换入口。
+- 前端已从 `/opt/ai-video/web` 源码重建（42 chunks）并切换到 `docker-compose.prod.yml` 管理（与 `deploy.sh` 一致）；SV-Agent 入口由源码产物提供，不再是容器内补丁。
+- 验收：Playwright 13 页（`/`、`/s1`~`/s5` expert、`/fast`、`/works`、`/library` 三标签、`/toolbox`、`/settings`）全部无 X-API-Key 弹窗、无 offline 横幅、缩略图正常、SV-Agent 入口可见；`/console/` smoke 9/9；签名四参数、上传 `cos_synced=true`、health 缓存命中复测通过。home 页唯一 401 是 `/api/admin/auth/session` 会话探测的设计行为。
+
+## 14. 2026-11-09 双库定时备份与 COS 对账
+
+- `/opt/sv-agent/ops/backup_databases_to_cos.py`（root cron 每日 04:30）备份 `sv_agent`（腾讯云 PG 18.6，postgres:18 客户端）与 pink 库 `ai_video`（`ai_video_pg` 容器内 pg_dump）为 `-Fc` gzip，上传 `sv-agent/prod/backups/{sv-agent,pink}/YYYYMMDD/`，30 天按目录日期清理。
+- 脚本 COS 签名已覆盖 query 参数（RFC3986 编码、仅 `-_.~` 安全字符、参数行参与 FormatString 并列入 `q-url-param-list`）；list 失败显式报错（fail loud）。
+- 已实跑并验证：两库 `pg_restore --list` 通过（sv_agent 227 TOC、ai_video 107 TOC）。
+- `/opt/sv-agent/ops/reconcile_pink_uploads.py`（root cron 每日 04:45 dry-run，`--apply` 手动回传）对账本地 `uploads/` 与 COS `pink-uploads/`；已 `--apply` 补齐 3 个历史缺失文件，当前 `RECONCILE_CLEAN`。
+- 阻塞：子账号无桶级 lifecycle 管理权限，`pink-uploads/` 90 天转 STANDARD_IA 规则未生效（GET/PUT `?lifecycle` 返回 403 AccessDenied）。需要主账号授权 `cos:GetLifecycleConfiguration`/`cos:PutLifecycleConfiguration` 或在控制台手工添加规则 `<ID>pink-uploads-ia-90d</ID>`，前缀 `sv-agent/prod/uploads/pink-uploads/`，90 天转 STANDARD_IA。

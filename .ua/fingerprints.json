@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
   "gitCommitHash": "ba4b0db084aee07de3fe23ce263a8685ff298521",
-  "generatedAt": "2026-11-09T08:11:44.556Z",
+  "generatedAt": "2026-11-09T10:49:53.458Z",
   "files": {
     ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md": {
       "filePath": ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md",
@@ -46312,12 +46312,12 @@
     },
     "docs/operations/production-deployment.md": {
       "filePath": "docs/operations/production-deployment.md",
-      "contentHash": "f4320baba8ed4572e07ce4bcfb402108b41cd882ca008909dbde6156ca58da4d",
+      "contentHash": "ecc0d125eafb58023e19e67ccb4d3d1196c0143f562e81e6515f4798b2259dab",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 200,
+      "totalLines": 215,
       "hasStructuralAnalysis": false
     },
     "docs/product/paid-call-guardrails.md": {

@@ -37,6 +37,10 @@ work/
 outputs/*
 !outputs/oumomo-reverse-engineering/
 !outputs/oumomo-reverse-engineering/**
+!outputs/pink-console-server-patches/
+!outputs/pink-console-server-patches/**
+# Raw archive stays local; the extracted files and INDEX.md are the artifacts.
+outputs/pink-console-server-patches/**/*.tgz
 
 # Local commercial/evidence data may be ignored but is not disposable. Never
 # use a broad ignored-file clean against outputs/; inspect manifests, hashes,
