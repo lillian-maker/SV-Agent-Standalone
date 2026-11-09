@@ -391,4 +391,118 @@ describe("video project workspace", () => {
     expect(screen.getByText("配音字符")).toBeVisible();
     expect(screen.getByText("配音时长")).toBeVisible();
   });
+
+  it("auto-advances consecutive non-gate steps until reaching a gate", async () => {
+    let runCalls = 0;
+    const states = [
+      project({
+        current_step_index: 1,
+        steps: [
+          step("strategy", "生成内容策略", { status: "completed" }),
+          step("scripts", "撰写视频脚本", { gate_after: "script" }),
+          step("compliance", "合规检查"),
+        ],
+      }),
+      project({
+        status: "awaiting_approval",
+        current_step_index: 1,
+        steps: [
+          step("strategy", "生成内容策略", { status: "completed" }),
+          step("scripts", "撰写视频脚本", {
+            gate_after: "script",
+            status: "completed",
+          }),
+          step("compliance", "合规检查"),
+        ],
+      }),
+    ];
+    server.use(
+      http.get("/api/v1/video-projects/project-1", () =>
+        HttpResponse.json(project()),
+      ),
+      http.get("/api/v1/video-projects/project-1/receipts", () =>
+        HttpResponse.json([]),
+      ),
+      http.post("/api/v1/video-projects/project-1/run-next", () => {
+        const nextState = states[Math.min(runCalls, states.length - 1)]!;
+        runCalls += 1;
+        return HttpResponse.json(nextState);
+      }),
+    );
+
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/video-projects/project-1"]} />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "连续运行至下一个 Gate" }),
+    );
+
+    await waitFor(() => expect(runCalls).toBe(2));
+    expect(
+      await screen.findByRole("button", { name: "审批通过" }),
+    ).toBeVisible();
+  });
+
+  it("uploads required S3 source video and immediately starts analysis", async () => {
+    let uploaded = false;
+    let runCalls = 0;
+    const baseRemix = () =>
+      project({
+        scene_key: "influencer_remix",
+        status: "running",
+        current_step_index: 0,
+        steps: [
+          step(
+            "video_analysis",
+            "视频分析",
+            runCalls > 0 ? { status: "completed" } : {},
+          ),
+        ],
+        assets: uploaded
+          ? [
+              {
+                id: "asset-1",
+                kind: "source_video",
+                sha256: "b".repeat(64),
+                mime_type: "video/mp4",
+                size_bytes: 2048,
+                duration_seconds: 4.0,
+                width: 720,
+                height: 1280,
+                video_codec: "h264",
+                has_audio: true,
+                created_at: NOW,
+              },
+            ]
+          : [],
+      });
+    server.use(
+      http.get("/api/v1/video-projects/project-1", () =>
+        HttpResponse.json(baseRemix()),
+      ),
+      http.get("/api/v1/video-projects/project-1/receipts", () =>
+        HttpResponse.json([]),
+      ),
+      http.post("/api/v1/video-projects/project-1/assets", () => {
+        uploaded = true;
+        return HttpResponse.json(baseRemix().assets[0], { status: 201 });
+      }),
+      http.post("/api/v1/video-projects/project-1/run-next", () => {
+        runCalls += 1;
+        return HttpResponse.json(baseRemix());
+      }),
+    );
+
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/video-projects/project-1"]} />);
+
+    const file = new File(["video"], "source.mp4", { type: "video/mp4" });
+    await user.upload(await screen.findByLabelText("上传源视频"), file);
+    await user.click(
+      screen.getByRole("button", { name: "上传并开始运行" }),
+    );
+
+    await waitFor(() => expect(uploaded).toBe(true));
+    await waitFor(() => expect(runCalls).toBe(1));
+  });
 });

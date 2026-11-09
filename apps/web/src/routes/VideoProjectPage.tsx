@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import {
@@ -101,6 +101,7 @@ export function VideoProjectPage() {
   const [reason, setReason] = useState("手动跳过当前步骤");
   const [rationale, setRationale] = useState("");
   const [assetFile, setAssetFile] = useState<File | null>(null);
+  const [autoAdvance, setAutoAdvance] = useState(false);
   const [reviewer, setReviewer] = useState("");
   const [reviewDecision, setReviewDecision] = useState<
     "pass" | "revise" | "reject"
@@ -149,6 +150,7 @@ export function VideoProjectPage() {
   const run = useMutation({
     mutationFn: () => api.runVideoProjectStep(projectId),
     onSuccess: update,
+    onError: () => setAutoAdvance(false),
   });
   const skip = useMutation({
     mutationFn: () => api.skipVideoProjectStep(projectId, reason.trim()),
@@ -163,14 +165,23 @@ export function VideoProjectPage() {
     onSuccess: update,
   });
   const uploadAsset = useMutation({
-    mutationFn: ({ kind, file }: { kind: string; file: File }) =>
-      api.uploadVideoProjectAsset(projectId, kind, file),
-    onSuccess: () => {
+    mutationFn: ({
+      kind,
+      file,
+    }: {
+      kind: string;
+      file: File;
+      autoStart?: boolean;
+    }) => api.uploadVideoProjectAsset(projectId, kind, file),
+    onSuccess: (_asset, variables) => {
       setAssetFile(null);
       void project.refetch();
       void queryClient.invalidateQueries({
         queryKey: ["video-project", projectId],
       });
+      if (variables.autoStart) {
+        run.mutate();
+      }
     },
   });
   const submitReview = useMutation({
@@ -188,6 +199,48 @@ export function VideoProjectPage() {
       setReviewNotes("");
     },
   });
+
+  const projectData = project.data;
+  const activeStep = projectData?.steps[projectData.current_step_index];
+  const activeStepRunning = activeStep?.status === "running";
+  const activeAssetKind = projectData ? ASSET_KINDS[projectData.scene_key] : undefined;
+  const activeHasAsset =
+    !activeAssetKind ||
+    Boolean(projectData?.assets.some((asset) => asset.kind === activeAssetKind));
+  const activeNeedsAsset =
+    Boolean(activeStep) &&
+    (activeStep?.key === "video_analysis" ||
+      (projectData?.scene_key === "live_shoot_to_video" &&
+        activeStep?.key === "assemble_final"));
+  const activeBlockedByAsset =
+    activeNeedsAsset && Boolean(activeAssetKind) && !activeHasAsset;
+  const activeCanRun =
+    Boolean(projectData) &&
+    (projectData?.status === "draft" || projectData?.status === "running") &&
+    activeStep?.status === "pending" &&
+    !activeStepRunning &&
+    !activeBlockedByAsset;
+
+  useEffect(() => {
+    if (!autoAdvance || !projectData) return;
+    if (
+      projectData.status === "awaiting_approval" ||
+      projectData.status === "completed" ||
+      projectData.status === "failed" ||
+      activeBlockedByAsset
+    ) {
+      return;
+    }
+    if (activeCanRun && !run.isPending) {
+      run.mutate();
+    }
+  }, [
+    autoAdvance,
+    projectData,
+    activeBlockedByAsset,
+    activeCanRun,
+    run,
+  ]);
 
   if (project.isPending) {
     return <div className="state-card">正在读取项目…</div>;
@@ -276,6 +329,50 @@ export function VideoProjectPage() {
         </div>
         {current && <strong>{current.label}</strong>}
       </div>
+
+      <section className="project-action-bar" aria-label="当前下一步行动">
+        <div className="project-action-summary">
+          <p className="eyebrow">NEXT SAFE ACTION</p>
+          <strong>
+            {isGate
+              ? `等待人工审批：${current?.label ?? "当前 Gate"}`
+              : blockedByAsset
+                ? `等待上传${ASSET_LABELS[requiredAssetKind ?? ""] ?? "素材"}`
+                : stepRunning
+                  ? `正在执行：${current?.label ?? "当前步骤"}`
+                  : canRun && current
+                    ? `待执行：${current.label}`
+                    : data.status === "completed"
+                      ? "全部步骤已完成，请查看成片与质量评审"
+                      : "项目已停止"}
+          </strong>
+          <span>
+            {autoAdvance && canRun
+              ? "已开启连续推进，将在遇到下一个人工 Gate 或完成时自动暂停。"
+              : "非 Gate 步骤可一键连续运行至下一个人工 Gate。"}
+          </span>
+        </div>
+        <div className="project-action-buttons">
+          {(canRun || stepRunning) && (
+            <button
+              className="button button-secondary"
+              type="button"
+              onClick={() => {
+                const next = !autoAdvance;
+                setAutoAdvance(next);
+                if (next && canRun && !run.isPending) {
+                  run.mutate();
+                }
+              }}
+              disabled={blockedByAsset}
+            >
+              {autoAdvance && (canRun || stepRunning)
+                ? "停止自动运行"
+                : "连续运行至下一个 Gate"}
+            </button>
+          )}
+        </div>
+      </section>
 
       {hasArtifact && (
         <div className="project-preview">
@@ -536,21 +633,39 @@ export function VideoProjectPage() {
                   setAssetFile(event.target.files?.[0] ?? null)
                 }
               />
-              <button
-                className="button button-secondary"
-                type="button"
-                onClick={() => {
-                  if (assetFile) {
-                    uploadAsset.mutate({
-                      kind: requiredAssetKind,
-                      file: assetFile,
-                    });
-                  }
-                }}
-                disabled={!assetFile || uploadAsset.isPending}
-              >
-                {uploadAsset.isPending ? "上传中…" : "上传素材"}
-              </button>
+              <div className="asset-upload-actions">
+                <button
+                  className="button button-primary"
+                  type="button"
+                  onClick={() => {
+                    if (assetFile) {
+                      uploadAsset.mutate({
+                        kind: requiredAssetKind,
+                        file: assetFile,
+                        autoStart: true,
+                      });
+                    }
+                  }}
+                  disabled={!assetFile || uploadAsset.isPending}
+                >
+                  {uploadAsset.isPending ? "上传中…" : "上传并开始运行"}
+                </button>
+                <button
+                  className="button button-secondary"
+                  type="button"
+                  onClick={() => {
+                    if (assetFile) {
+                      uploadAsset.mutate({
+                        kind: requiredAssetKind,
+                        file: assetFile,
+                      });
+                    }
+                  }}
+                  disabled={!assetFile || uploadAsset.isPending}
+                >
+                  {uploadAsset.isPending ? "上传中…" : "上传素材"}
+                </button>
+              </div>
             </div>
           )}
 
