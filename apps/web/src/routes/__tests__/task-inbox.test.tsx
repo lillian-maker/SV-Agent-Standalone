@@ -98,6 +98,57 @@ describe("SV-Agent Task and Decision Inbox", () => {
     expect(within(drafts).queryByText(/Task revision|Run ·/)).toBeNull();
   });
 
+  it("does not render zero counts or empty-state when the API fetch fails", async () => {
+    server.use(
+      http.get("/api/v1/sv-agent/tasks", () =>
+        HttpResponse.json(
+          { type: "about:blank", title: "Service Unavailable", status: 503, detail: "后端暂时不可用" },
+          { status: 503 },
+        ),
+      ),
+    );
+
+    render(<TestApp initialEntries={["/sv-agent/tasks"]} />);
+
+    // Error message must appear
+    expect(await screen.findByRole("alert")).toBeVisible();
+    expect(screen.getByText(/Task 读取失败/)).toBeVisible();
+
+    // Summary must NOT show misleading zero counts during error
+    const summary = screen.getByRole("region", { name: "任务状态汇总" });
+    const strongs = within(summary).getAllByRole("strong");
+    expect(strongs).toHaveLength(3);
+    for (const s of strongs) {
+      expect(s.textContent).not.toBe("0");
+    }
+
+    // Empty state must NOT render during fetch failure
+    expect(screen.queryByText("还没有已保存的 Task")).toBeNull();
+  });
+
+  it("shows genuine zero when the API returns an empty list", async () => {
+    server.use(
+      http.get("/api/v1/sv-agent/tasks", () =>
+        HttpResponse.json({
+          schema_version: "sv-task-inbox/v1",
+          authority: "postgresql",
+          ordering_policy_version: "sv-task-inbox-order/v1",
+          items: [],
+          truncated: false,
+        }),
+      ),
+    );
+
+    render(<TestApp initialEntries={["/sv-agent/tasks"]} />);
+
+    expect(await screen.findByText("还没有已保存的 Task")).toBeVisible();
+    const summary = screen.getByRole("region", { name: "任务状态汇总" });
+    const strongs = within(summary).getAllByRole("strong");
+    expect(strongs[0].textContent).toBe("0");
+    expect(strongs[1].textContent).toBe("0");
+    expect(strongs[2].textContent).toBe("0");
+  });
+
   it("keeps the authoritative Inbox usable when browser storage is unavailable", () => {
     const throwingStorage = {
       getItem: () => {

@@ -55,6 +55,8 @@ export function TaskInboxPage() {
   const localDraftInvalid =
     localDrafts.invalidDraftIgnored || newTaskDrafts.invalidDraftIgnored;
   const items = inbox.data?.items ?? [];
+  const hasCounts = inbox.data !== undefined;
+  const formatCount = (count: number) => (hasCounts ? String(count) : "—");
   const decisionCount = items.filter((item) => item.lane === "needs_decision").length;
   const blockedCount = items.filter(
     (item) => item.lane === "blocked" || item.lane === "technical_attention" || item.lane === "needs_input",
@@ -72,17 +74,17 @@ export function TaskInboxPage() {
         <Link className="button button-primary" to="/sv-agent/tasks/new">新建本地草稿</Link>
       </div>
 
-      <div className="task-inbox-summary" aria-label="任务状态汇总">
+      <div className="task-inbox-summary" role="region" aria-label="任务状态汇总">
         <div>
-          <strong>{decisionCount}</strong>
+          <strong>{formatCount(decisionCount)}</strong>
           <span>待决定</span>
         </div>
         <div>
-          <strong>{blockedCount}</strong>
+          <strong>{formatCount(blockedCount)}</strong>
           <span>待补充 / 阻断</span>
         </div>
         <div>
-          <strong>{runningCount}</strong>
+          <strong>{formatCount(runningCount)}</strong>
           <span>运行中</span>
         </div>
       </div>
@@ -119,9 +121,14 @@ export function TaskInboxPage() {
             >
               重试读取
             </button>
+            {inbox.dataUpdatedAt > 0 && (
+              <p className="task-inbox-last-updated">
+                上次成功读取：{formatTime(new Date(inbox.dataUpdatedAt).toISOString())}
+              </p>
+            )}
           </div>
         )}
-        {inbox.data?.items.length === 0 && (
+        {inbox.data && inbox.data.items.length === 0 && (
           <div className="empty-state compact">
             <h2>还没有已保存的 Task</h2>
             <p>你可以保存浏览器本地草稿；本页不会偷偷创建或启动服务器 Task。</p>

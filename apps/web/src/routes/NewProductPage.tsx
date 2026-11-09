@@ -6,6 +6,7 @@ import { ApiResponseParseError, api } from "../api/client";
 import {
   beginOperation,
   findUnknownOperation,
+  isUnknownOperationFailure,
   markOperationAccepted,
   markOperationRecovering,
   markOperationUnknown,
@@ -72,7 +73,7 @@ export function NewProductPage() {
           markOperationAccepted(operation.idempotency_key, jobPath);
           return jobPath;
         }
-        markOperationUnknown(operation.idempotency_key);
+        if (isUnknownOperationFailure(error)) markOperationUnknown(operation.idempotency_key);
         throw error;
       }
     },
@@ -80,8 +81,12 @@ export function NewProductPage() {
       setRecoverableImport(null);
       navigate(jobPath);
     },
-    onError: (_error, operation) => {
-      setRecoverableImport(findUnknownOperation("product_import", operation.request.route) ?? operation);
+    onError: (error, operation) => {
+      setRecoverableImport(
+        isUnknownOperationFailure(error)
+          ? findUnknownOperation("product_import", operation.request.route) ?? operation
+          : null,
+      );
     },
   });
   const error = manual.error || productImport.error;
@@ -127,7 +132,7 @@ export function NewProductPage() {
             </div>
           </>
         ) : (
-          <label>公开商品 URL<input required type="url" value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://example.com/product" /><small>仅支持公开 HTTP/HTTPS 页面中的 Schema.org Product，不执行 JavaScript。</small></label>
+          <label>公开商品 URL<input required type="url" value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://example.com/product" />{/* taste-skill-ignore: RFC 2606 reserved domain is the correct format hint for a URL import field */}<small>仅支持公开 HTTP/HTTPS 页面中的 Schema.org Product，不执行 JavaScript。</small></label>
         )}
         {error instanceof Error && <div className="inline-error" role="alert">{error.message}</div>}
         {mode === "url" && recoverableImport && (

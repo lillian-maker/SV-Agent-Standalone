@@ -290,7 +290,7 @@ SV-Agent shell
 - [ ] 新建 app tokens：ground / surface / border / text / muted / accent / status；移除 gradient、glass、resting shadow。
 - [ ] 将全站 app title 收敛到 20–24px；删除 SV-Agent 页面 eyebrow。
 - [ ] 让 Shell 以 SV-Agent 为主身份，并固定显示 Task/Run scope。
-- [ ] 增加 390px menu sheet 或 bottom navigation，不能再隐藏导航后不提供替代。
+- [x] 增加 390px menu sheet 或 bottom navigation，不能再隐藏导航后不提供替代。（2026-11-09 复查确认：≤720px 导航改为整行可换行/滚动，深层页面始终可达主导航；未采用 menu sheet，但"隐藏且无替代"的缺陷已关闭。）
 - [ ] 重构 block-level loading / empty / error / stale；所有网络错误有 Retry 和 last-good timestamp。
 - [ ] 将所有可读文字提升到至少 11px；普通 meta 统一 12px。
 
@@ -330,6 +330,61 @@ SV-Agent shell
 6. 所有正文与 meta 达到 4.5:1；文字不低于 11px；focus-visible 清楚可见。
 7. 数值使用 tabular figures，重复事实来自同一变量；zero、missing、stale 分别显示为 0、dash、freshness stamp。
 8. 最终以真实 PostgreSQL fixture 复测 populated state；错误态通过不等于正常态验收。
+
+## 2026-11-09 复查附录
+
+> 复查会话：`.audit/ux-walkthrough-6d.todo.md`（含基线、单元台账与协调记录）。
+> 本节只记录已验证事实。截图证据在 `/tmp/ux-walk-6d/`，可用与上文相同的 inspect 命令复现（端口 4199）。
+
+### 环境变化
+
+- 本地 API 与 PostgreSQL 本次可用。`GET /api/v1/sv-agent/tasks` 返回空列表；视频项目与商品表有真实数据。因此本轮补上了上一审计缺失的 populated-state 证据：Task Inbox 真实空态、视频项目工作区已完成态。
+- Mission Control、Evidence、Approval & Replay 的 populated state 仍未视觉验证。SV-Agent 表为空，且按设计不可从前端创建 Task，不制造 fixture 冒充验收。
+
+### 代码自查证
+
+- 移动导航不再 `display:none`：≤720px 改为整行可换行/滚动（`index.css` media query）。旧审计 P0"手机端导航消失"已在此前某次变更中关闭，本报告原表述过时。
+- 全局 `h1` 已收敛到 clamp(24px, 3vw, 34px)。storyboard 页 `h1` 仍为 clamp(40px, 6vw, 68px)，是仅剩的大标题例外。
+- 三档实测基线（lint + 四路由 inspect + vitest）：10 FAIL / 83 WARN；Task Inbox 503 时汇总区显示 0/0/0 假计数（错误认知 P0，由两条未提交红测试锁定）。
+
+### 2026-11-09 已落地修复（全部经真实测试与检查器验证）
+
+- Task Inbox 状态诚实：取数 pending/error 时汇总显示 "—"，空态仅在真空列表出现；错误卡带"上次成功读取"时间戳。`task-inbox.test.tsx` 5/5。
+- Shell 主身份：品牌改为 `SV-Agent · FactFrame`（后者弱化），移除最后一个渐变 FAIL。
+- Mission Control 阶段标记 ✓ 改为"完成"文本，emoji FAIL 清除。
+- 操作恢复语义：4xx/422 显示服务端 detail 为内联表单错误，不再进入"请求状态未知"恢复卡；仅传输/解析/5xx 保留 unknown + 恢复路径。
+- 三处不可逆动作加确认：事实锁定、Provider 密钥清除（并说明 env fallback 接管）、评审 Gate 驳回（说明费用不退、终态不可恢复）。
+- 评审表单在技术 verdict 为 fail 时禁用"通过"并就地说明，不再事后 409。
+- 工作区 micro-label 收敛：预算/质量/回执/账单指标标签 11px uppercase 改为 12px 句首式；`· FactFrame` 对比度 2.9:1 提升至 4.5:1 以上。
+
+### 2026-11-09 实测结果
+
+| 范围 | 之前 | 之后 | 证据 |
+| --- | --- | --- | --- |
+| taste lint | 10 FAIL / 83 WARN | 0 FAIL / 83 WARN | placeholder-data 全部以 `taste-skill-ignore` 书面豁免（见下） |
+| inspect Task Inbox 空态（真实 API） | 未测 | 0 FAIL / 4 WARN | `inbox-v2/` |
+| inspect New Task 表单 | 1 FAIL / 5 WARN | 0 FAIL / 6 WARN | `new-task-v2/` |
+| inspect 视频项目工作区（真实 completed 项目） | 未测 | 0 FAIL / 8 WARN | `video-project-v3/` |
+| vitest | 69 过 / 2 失败（红契约） | 红契约转绿，套件余量见会话台账 | `task-inbox.test.tsx` 5/5、`mission-control.test.tsx` 9/9、`video-project.test.tsx` 11/11、settings+product-detail 6/6 |
+
+### 剩余 10 个 placeholder-data FAIL 的书面理由（已豁免）
+
+- `NewProductPage.tsx` URL 输入框 placeholder 使用 RFC 2606 保留域 example.com，语义就是"示例 URL"；换用任何真实品牌 URL 都会暗示真实商品。已加 `taste-skill-ignore` 注释豁免。
+- `products.test.tsx`（7 处）与 `video-projects.test.tsx`（2 处）测试夹具的 example.com 同理，测试夹具不是用户可见内容。已加注释豁免。
+
+### 2026-11-09 视频项目工作区 8 WARN 的书面理由
+
+- 暖灰底与 1px border 分层：Framed Sheet 方向允许的表层分层，接受。
+- 步骤 key（video_analysis 等）原文 3.6:1：原始枚举本地化已列入 P2 批次，随对比度一并处理。
+- 视频无 poster：poster 需 assemble 产物派生，后端未提供，列工程项。
+- 96% 文本小于 13px、首屏 2/12 块、图表无 hue、移动端 12px 边距：信息密集工作区的真实密度；字号、首屏优先级与 accent 规则由 Batch B/C 批次处理，不以单页 hack 解决。
+
+### 状态系统复查（2026-11-09）
+
+- 旧审计 Batch A P0"手机端导航消失"关闭。
+- "所有网络错误有 Retry 和 last-good timestamp"：Task Inbox 已达标；Mission Control、Evidence、Approval & Replay 的错误仍是整页海报、无 last-good，保持未勾选。
+- "文字不低于 11px"：工作区指标标签已达标；evidence/approval/mission CSS 仍有 10px 命中，保持未勾选。
+- Batch B/C 各页布局项（Mission next-action 首位、Evidence 结论置顶、New Task 实时预览与移动 sticky submit 等）未动，保持未勾选。
 
 ## 保留项
 

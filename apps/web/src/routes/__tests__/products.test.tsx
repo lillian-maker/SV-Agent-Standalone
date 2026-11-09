@@ -1,12 +1,16 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { TestApp } from "../../test/TestApp";
 import { server } from "../../test/server";
 
 describe("product facts workspace", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
   it("creates a manual product and shows proposed facts", async () => {
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/products/new"]} />);
@@ -27,6 +31,7 @@ describe("product facts workspace", () => {
   });
 
   it("shows a locked fact conflict beside the fact", async () => {
+    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
     server.use(
       http.patch("/api/v1/products/:productId/facts/:factId", () =>
         HttpResponse.json(
@@ -70,7 +75,7 @@ describe("product facts workspace", () => {
     render(<TestApp initialEntries={["/products/new"]} />);
 
     await user.click(screen.getByRole("button", { name: "公开 URL 导入" }));
-    await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product");
+    await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
     await user.click(screen.getByRole("button", { name: "开始安全导入" }));
 
     expect(await screen.findByRole("status")).toHaveTextContent("等待安全导入");
@@ -101,14 +106,14 @@ describe("product facts workspace", () => {
     const user = userEvent.setup();
     const first = render(<TestApp initialEntries={["/products/new"]} />);
     await user.click(screen.getByRole("button", { name: "公开 URL 导入" }));
-    await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product");
+    await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
     await user.click(screen.getByRole("button", { name: "开始安全导入" }));
     await screen.findByRole("status");
     first.unmount();
 
     render(<TestApp initialEntries={["/products/new"]} />);
     await user.click(screen.getByRole("button", { name: "公开 URL 导入" }));
-    await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product");
+    await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
     await user.click(screen.getByRole("button", { name: "开始安全导入" }));
     await screen.findByRole("status");
 
@@ -143,11 +148,53 @@ describe("product facts workspace", () => {
     render(<TestApp initialEntries={["/products/new"]} />);
 
     await user.click(screen.getByRole("button", { name: "公开 URL 导入" }));
-    await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product");
+    await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
     await user.click(screen.getByRole("button", { name: "开始安全导入" }));
 
     expect(await screen.findByRole("status")).toHaveTextContent("等待安全导入");
     expect(submits).toHaveLength(1);
+  });
+
+  it("shows a 422 URL import rejection inline without a recovery card", async () => {
+    server.use(
+      http.post("/api/v1/product-imports", () =>
+        HttpResponse.json(
+          {
+            type: "about:blank",
+            title: "导入地址被拒绝",
+            status: 422,
+            detail: "导入地址不在允许范围，仅支持公开 HTTP/HTTPS 商品页。",
+            code: "IMPORT_URL_FORBIDDEN",
+            request_id: "request-422",
+          },
+          { status: 422 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/products/new"]} />);
+
+    await user.click(screen.getByRole("button", { name: "公开 URL 导入" }));
+    await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
+    await user.click(screen.getByRole("button", { name: "开始安全导入" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "导入地址不在允许范围，仅支持公开 HTTP/HTTPS 商品页。",
+    );
+    expect(screen.queryByRole("button", { name: "恢复原请求" })).not.toBeInTheDocument();
+  });
+
+  it("offers recovery after a URL import network failure", async () => {
+    server.use(http.post("/api/v1/product-imports", () => HttpResponse.error()));
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/products/new"]} />);
+
+    await user.click(screen.getByRole("button", { name: "公开 URL 导入" }));
+    await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
+    await user.click(screen.getByRole("button", { name: "开始安全导入" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("请求状态未知");
+    expect(screen.getByRole("button", { name: "恢复原请求" })).toBeInTheDocument();
   });
 
   it("replays an unknown URL import with the exact same request after refresh", async () => {
@@ -179,7 +226,7 @@ describe("product facts workspace", () => {
     const user = userEvent.setup();
     const first = render(<TestApp initialEntries={["/products/new"]} />);
     await user.click(screen.getByRole("button", { name: "公开 URL 导入" }));
-    await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product");
+    await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
     await user.click(screen.getByRole("button", { name: "开始安全导入" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("请求状态未知");
     first.unmount();

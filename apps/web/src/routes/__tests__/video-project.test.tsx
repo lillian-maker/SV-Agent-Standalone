@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { VideoProject, VideoProjectStep } from "../../api/client";
 import { TestApp } from "../../test/TestApp";
@@ -187,6 +187,92 @@ describe("video project workspace", () => {
     ).toBeVisible();
   });
 
+  it("does not reject the project when the user declines the confirmation", async () => {
+    const decisions: Array<{ decision: unknown }> = [];
+    const atGate = project({
+      status: "awaiting_approval",
+      current_step_index: 1,
+      steps: [
+        step("strategy", "生成内容策略", { status: "completed" }),
+        step("scripts", "撰写视频脚本", {
+          gate_after: "script",
+          status: "completed",
+          output: { script: "draft" },
+        }),
+        step("compliance", "合规检查"),
+      ],
+    });
+    server.use(
+      http.get("/api/v1/video-projects/project-1", () =>
+        HttpResponse.json(atGate),
+      ),
+      http.get("/api/v1/video-projects/project-1/receipts", () =>
+        HttpResponse.json([]),
+      ),
+      http.post(
+        "/api/v1/video-projects/project-1/approve",
+        async ({ request }) => {
+          decisions.push((await request.json()) as { decision: unknown });
+          return HttpResponse.json(atGate);
+        },
+      ),
+    );
+    const confirm = vi.fn().mockReturnValue(false);
+    vi.stubGlobal("confirm", confirm);
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/video-projects/project-1"]} />);
+
+    await user.click(await screen.findByRole("button", { name: "驳回" }));
+
+    expect(confirm).toHaveBeenCalledWith(
+      "驳回后项目将终止且不可恢复，已产生的素材与费用不会退回。确定驳回吗？",
+    );
+    expect(decisions).toHaveLength(0);
+    expect(
+      screen.getByRole("button", { name: "审批通过" }),
+    ).toBeVisible();
+  });
+
+  it("rejects the project only after the user accepts the confirmation", async () => {
+    const decisions: Array<{ decision: unknown }> = [];
+    const atGate = project({
+      status: "awaiting_approval",
+      current_step_index: 1,
+      steps: [
+        step("strategy", "生成内容策略", { status: "completed" }),
+        step("scripts", "撰写视频脚本", {
+          gate_after: "script",
+          status: "completed",
+          output: { script: "draft" },
+        }),
+        step("compliance", "合规检查"),
+      ],
+    });
+    server.use(
+      http.get("/api/v1/video-projects/project-1", () =>
+        HttpResponse.json(atGate),
+      ),
+      http.get("/api/v1/video-projects/project-1/receipts", () =>
+        HttpResponse.json([]),
+      ),
+      http.post(
+        "/api/v1/video-projects/project-1/approve",
+        async ({ request }) => {
+          decisions.push((await request.json()) as { decision: unknown });
+          return HttpResponse.json(project({ status: "failed" }));
+        },
+      ),
+    );
+    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/video-projects/project-1"]} />);
+
+    await user.click(await screen.findByRole("button", { name: "驳回" }));
+
+    await waitFor(() => expect(decisions).toHaveLength(1));
+    expect(decisions[0]).toEqual({ decision: "rejected" });
+  });
+
   it("shows the review gate and records a human decision", async () => {
     const completed = project({
       status: "completed",
@@ -284,6 +370,83 @@ describe("video project workspace", () => {
     expect(
       await screen.findByText("pass", { selector: "strong" }),
     ).toBeVisible();
+  });
+
+  it("disables 通过 when the technical verdict is fail", async () => {
+    const completed = project({
+      status: "completed",
+      current_step_index: 1,
+      steps: [
+        step("assemble_final", "合成最终成片", {
+          status: "completed",
+          gate_after: "final",
+          output: {
+            data: {
+              storage_path: "project-1/final.mp4",
+              has_subtitles: false,
+              subtitle_cue_count: 0,
+              quality: { available: true },
+            },
+          },
+        }),
+      ],
+    });
+    const review = {
+      project_id: "project-1",
+      scene_key: "product_direct",
+      verdict: "fail",
+      checks: [
+        {
+          key: "subtitle_present",
+          label: "字幕存在",
+          status: "fail",
+          observed: false,
+          threshold: true,
+          detail: "The assembled artifact has no subtitles.",
+        },
+      ],
+      facts: {
+        target_duration_seconds: 4,
+        duration_seconds: 4,
+        has_audio: true,
+        has_subtitles: false,
+        subtitle_cue_count: 0,
+        audio_truncated: false,
+        quality_available: true,
+        mean_volume_db: -20,
+        max_volume_db: -1,
+        silence_seconds: 0.5,
+        black_seconds: 0,
+        failed_steps: 0,
+        receipt_count: 2,
+        receipts_redacted: true,
+        artifact_present: true,
+        artifact_sha256_matches: true,
+      },
+      human_review: null,
+      artifact_present: true,
+      subtitle_present: false,
+      created_at: NOW,
+    };
+    server.use(
+      http.get("/api/v1/video-projects/project-1", () =>
+        HttpResponse.json(completed),
+      ),
+      http.get("/api/v1/video-projects/project-1/receipts", () =>
+        HttpResponse.json([]),
+      ),
+      http.get("/api/v1/video-projects/project-1/review", () =>
+        HttpResponse.json(review),
+      ),
+    );
+
+    render(<TestApp initialEntries={["/video-projects/project-1"]} />);
+
+    expect(await screen.findByText("技术检查失败")).toBeVisible();
+    expect(screen.getByRole("option", { name: "通过" })).toBeDisabled();
+    expect(screen.getByRole("option", { name: "需要修改" })).toBeEnabled();
+    expect(screen.getByRole("option", { name: "拒绝" })).toBeEnabled();
+    expect(screen.getByText("技术检查未通过，不能选择通过")).toBeVisible();
   });
 
   it("blocks S3 analysis until the source video is uploaded", async () => {

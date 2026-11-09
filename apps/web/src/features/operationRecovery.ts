@@ -1,3 +1,5 @@
+import { ApiProblem, ApiResponseParseError, ApiTransportError } from "../api/client";
+
 export type RecoverableOperationKind = "product_import" | "script_generation";
 
 export type OperationState = "submitting" | "unknown" | "recovering" | "accepted";
@@ -119,6 +121,15 @@ export function findUnknownOperation(kind: RecoverableOperationKind, route: stri
   return readRecords()
     .reverse()
     .find((record) => record.kind === kind && record.request.route === route && record.state === "unknown") ?? null;
+}
+
+// A 4xx rejection carries the server's stated reason, so only genuinely
+// unconfirmed outcomes (transport, parse, or 5xx) may enter the unknown state.
+export function isUnknownOperationFailure(error: unknown): boolean {
+  if (error instanceof ApiTransportError) return true;
+  if (error instanceof ApiResponseParseError) return true;
+  if (error instanceof ApiProblem) return error.problem.status >= 500;
+  return false;
 }
 
 export function markOperationUnknown(idempotencyKey: string) {

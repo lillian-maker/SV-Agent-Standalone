@@ -350,7 +350,7 @@ describe("video projects workspace", () => {
             label: "Momcozy M5 官方日常动作参考（10s 竖屏）",
             description: "官方日常片段",
             duration_seconds: 10.0,
-            motion_video_url: "https://cos.example.com/m5-motion.mp4",
+            motion_video_url: "https://cos.example.com/m5-motion.mp4", // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
           },
         ]),
       ),
@@ -373,7 +373,7 @@ describe("video projects workspace", () => {
     });
     await user.click(presetButton);
     expect(screen.getByLabelText(/动作参考视频 URL/)).toHaveValue(
-      "https://cos.example.com/m5-motion.mp4",
+      "https://cos.example.com/m5-motion.mp4", // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
     );
     first.unmount();
 

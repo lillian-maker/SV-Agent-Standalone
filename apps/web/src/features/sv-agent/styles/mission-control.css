@@ -32,7 +32,7 @@
 .mission-section-heading > span { color: #68736b; font-size: 12px; }
 .mission-path ol { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
 .mission-stage { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 12px; align-items: center; border-top: 1px solid #d8ddd6; padding: 13px 0; }
-.mission-stage > span { width: 26px; height: 26px; display: grid; place-items: center; border-radius: 50%; background: #e8ece5; color: #6d786f; font-size: 12px; font-weight: 700; }
+.mission-stage > span { min-width: 26px; width: fit-content; padding: 0 4px; box-sizing: border-box; height: 26px; display: grid; place-items: center; border-radius: 13px; background: #e8ece5; color: #6d786f; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .mission-stage > div { display: flex; justify-content: space-between; gap: 16px; }
 .mission-stage small { color: #737d75; }
 .mission-stage-completed > span { background: #dff0d2; color: #3d682c; }

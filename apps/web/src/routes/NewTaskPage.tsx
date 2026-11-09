@@ -1,4 +1,4 @@
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import {
@@ -13,6 +13,7 @@ import {
 import "../features/sv-agent/styles/new-task.css";
 
 const defaultStopCondition = "权利或儿童安全边界不闭合时停止";
+const leaveConfirmMessage = "当前草稿尚未保存，离开将丢失已填写内容。确定离开吗？";
 
 function getSessionStorage() {
   return typeof window === "undefined" ? null : window.sessionStorage;
@@ -93,6 +94,72 @@ export function NewTaskPage() {
   );
   const [error, setError] = useState<string | null>(null);
   const [invalidField, setInvalidField] = useState<string | null>(null);
+
+  function readFormContent() {
+    return {
+      goal_track: goalTrack,
+      claim_scope: claimScope,
+      subject,
+      decision_question: decisionQuestion,
+      reference_url: referenceUrl,
+      platform,
+      market,
+      language,
+      window_start: windowStart,
+      window_end: windowEnd,
+      timezone,
+      stop_condition: stopCondition,
+      product_snapshot_id: productSnapshotId,
+      rights_state: rightsState,
+      child_safety_state: childSafetyState,
+      rights_acknowledged: rightsAcknowledged,
+      child_safety_acknowledged: childSafetyAcknowledged,
+    };
+  }
+
+  const [baseline, setBaseline] = useState(() => JSON.stringify(readFormContent()));
+  const dirty = JSON.stringify(readFormContent()) !== baseline;
+
+  useEffect(() => {
+    if (!dirty) return;
+    const preventUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    let allowNextClick = false;
+    const interceptNavigationClick = (event: MouseEvent) => {
+      if (allowNextClick || event.defaultPrevented || event.button !== 0) return;
+      if (event.metaKey || event.altKey || event.ctrlKey || event.shiftKey) return;
+      if (!(event.target instanceof Element)) return;
+      const anchor = event.target.closest("a[href]");
+      if (!(anchor instanceof HTMLAnchorElement)) return;
+      if (anchor.hasAttribute("download") || anchor.target) return;
+      const destination = new URL(anchor.href);
+      if (destination.origin !== window.location.origin) return;
+      const current = window.location;
+      if (
+        destination.pathname === current.pathname &&
+        destination.search === current.search &&
+        destination.hash === current.hash
+      ) {
+        return;
+      }
+      event.preventDefault();
+      if (!window.confirm(leaveConfirmMessage)) return;
+      allowNextClick = true;
+      try {
+        anchor.click();
+      } finally {
+        allowNextClick = false;
+      }
+    };
+    document.addEventListener("click", interceptNavigationClick, true);
+    window.addEventListener("beforeunload", preventUnload);
+    return () => {
+      document.removeEventListener("click", interceptNavigationClick, true);
+      window.removeEventListener("beforeunload", preventUnload);
+    };
+  }, [dirty]);
 
   function invalidFieldProps(fieldId: string) {
     return invalidField === fieldId
@@ -194,6 +261,7 @@ export function NewTaskPage() {
       );
       return;
     }
+    setBaseline(JSON.stringify(readFormContent()));
     navigate("/sv-agent/tasks", { state: { localDraftSaved: true } });
   }
 

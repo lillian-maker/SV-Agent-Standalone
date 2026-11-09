@@ -6,6 +6,7 @@ import { ApiResponseParseError, api, type ProductFact } from "../api/client";
 import {
   beginOperation,
   findUnknownOperation,
+  isUnknownOperationFailure,
   markOperationAccepted,
   markOperationRecovering,
   markOperationUnknown,
@@ -121,7 +122,7 @@ export function GenerateScriptPage() {
           markOperationAccepted(operation.idempotency_key, jobPath);
           return jobPath;
         }
-        markOperationUnknown(operation.idempotency_key);
+        if (isUnknownOperationFailure(error)) markOperationUnknown(operation.idempotency_key);
         throw error;
       }
     },
@@ -129,8 +130,12 @@ export function GenerateScriptPage() {
       setRecoverableGeneration(null);
       navigate(jobPath);
     },
-    onError: (_error, operation) => {
-      setRecoverableGeneration(findUnknownOperation("script_generation", operation.request.route) ?? operation);
+    onError: (error, operation) => {
+      setRecoverableGeneration(
+        isUnknownOperationFailure(error)
+          ? findUnknownOperation("script_generation", operation.request.route) ?? operation
+          : null,
+      );
     },
   });
   const error = generation.error;

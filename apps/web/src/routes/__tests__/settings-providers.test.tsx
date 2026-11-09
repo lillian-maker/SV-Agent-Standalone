@@ -1,11 +1,15 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { ProviderSetting, ProviderSettingList } from "../../api/client";
 import { TestApp } from "../../test/TestApp";
 import { server } from "../../test/server";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
 
 function provider(overrides: Partial<ProviderSetting>): ProviderSetting {
   return {
@@ -26,7 +30,7 @@ function provider(overrides: Partial<ProviderSetting>): ProviderSetting {
   };
 }
 
-function fixture(): ProviderSettingList {
+function fixture(overrides: Partial<ProviderSettingList> = {}): ProviderSettingList {
   return {
     providers: [
       provider({
@@ -47,6 +51,7 @@ function fixture(): ProviderSettingList {
     ],
     encryption_configured: true,
     write_protected: false,
+    ...overrides,
   };
 }
 
@@ -99,5 +104,83 @@ describe("provider settings", () => {
     await waitFor(() => expect(saved).not.toBeNull());
     expect(saved).toMatchObject({ api_key: "sk-secret-1234", enabled: false });
     expect(screen.queryByDisplayValue("sk-secret-1234")).toBeNull();
+  });
+
+  it("clears a stored key only after the user confirms", async () => {
+    const deletes: string[] = [];
+    server.use(
+      http.get("/api/v1/settings/providers", () =>
+        HttpResponse.json(fixture({
+          providers: [
+            provider({
+              provider_key: "openai",
+              label: "OpenAI compatible",
+              kinds: ["text", "image"],
+              base_url: "https://api.openai.com/v1",
+              model: "gpt-4o",
+              candidate_models: ["gpt-4o", "gpt-4.1"],
+              configured: true,
+              masked_key: "****1234",
+              source: "database",
+              enabled: true,
+              revision: 1,
+            }),
+          ],
+        })),
+      ),
+      http.delete("/api/v1/settings/providers/:providerKey", ({ params }) => {
+        deletes.push(String(params.providerKey));
+        return HttpResponse.json({ provider_key: String(params.providerKey), deleted: true });
+      }),
+    );
+    const confirm = vi.fn().mockReturnValue(true);
+    vi.stubGlobal("confirm", confirm);
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/settings/providers"]} />);
+    await screen.findByText("OpenAI compatible");
+
+    await user.click(screen.getByRole("button", { name: "清除" }));
+
+    await waitFor(() => expect(deletes).toEqual(["openai"]));
+    expect(confirm).toHaveBeenCalledWith(
+      "将删除已保存的密钥；若环境变量配置了同 Provider 凭据，将自动改用环境变量。确定清除吗？",
+    );
+  });
+
+  it("keeps the stored key when the user declines the clear confirmation", async () => {
+    const deletes: string[] = [];
+    server.use(
+      http.get("/api/v1/settings/providers", () =>
+        HttpResponse.json(fixture({
+          providers: [
+            provider({
+              provider_key: "openai",
+              label: "OpenAI compatible",
+              kinds: ["text", "image"],
+              base_url: "https://api.openai.com/v1",
+              model: "gpt-4o",
+              candidate_models: ["gpt-4o", "gpt-4.1"],
+              configured: true,
+              masked_key: "****1234",
+              source: "database",
+              enabled: true,
+              revision: 1,
+            }),
+          ],
+        })),
+      ),
+      http.delete("/api/v1/settings/providers/:providerKey", ({ params }) => {
+        deletes.push(String(params.providerKey));
+        return HttpResponse.json({ provider_key: String(params.providerKey), deleted: true });
+      }),
+    );
+    vi.stubGlobal("confirm", vi.fn().mockReturnValue(false));
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/settings/providers"]} />);
+    await screen.findByText("OpenAI compatible");
+
+    await user.click(screen.getByRole("button", { name: "清除" }));
+
+    expect(deletes).toHaveLength(0);
   });
 });

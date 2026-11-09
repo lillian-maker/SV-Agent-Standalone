@@ -265,7 +265,7 @@ export function MissionControlPage() {
               <ol>
                 {data.stages.map((stage, index) => (
                   <li className={`mission-stage mission-stage-${stage.status}`} key={stage.key}>
-                    <span>{stage.status === "completed" ? "✓" : index + 1}</span>
+                    <span>{stage.status === "completed" ? "完成" : index + 1}</span>
                     <div>
                       <strong>{stage.label}</strong>
                       <small>{stageStatusLabels[stage.status]}</small>

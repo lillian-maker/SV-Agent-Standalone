@@ -28,9 +28,9 @@ export function AppRoutes() {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <NavLink to="/video-projects" className="brand" aria-label="FactFrame 首页">
+        <NavLink to="/video-projects" className="brand" aria-label="SV-Agent 首页">
           <span className="brand-mark">FF</span>
-          <span>FactFrame · SV-Agent</span>
+          <span>SV-Agent <span className="nav-muted">· FactFrame</span></span>
         </NavLink>
         <nav aria-label="主导航">
           <NavLink to="/video-projects">视频工作台</NavLink>

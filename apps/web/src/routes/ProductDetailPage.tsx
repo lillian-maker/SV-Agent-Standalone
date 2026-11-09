@@ -18,6 +18,10 @@ function FactRow({ productId, fact }: { productId: string; fact: ProductFact }) 
     onSuccess: async () => queryClient.invalidateQueries({ queryKey: ["product", productId] }),
   });
   const error = transition.error as ApiProblem | null;
+  function lockFact() {
+    if (!window.confirm("锁定后不可撤销，锁定的事实才能支撑商品宣称。确定锁定这条事实吗？")) return;
+    transition.mutate("locked");
+  }
   return (
     <article className="fact-row">
       <div className="fact-meta">
@@ -32,7 +36,7 @@ function FactRow({ productId, fact }: { productId: string; fact: ProductFact }) 
         {fact.status !== "locked" && <>
           <button type="button" onClick={() => transition.mutate("confirmed")}>确认</button>
           <button type="button" onClick={() => transition.mutate("rejected")}>否决</button>
-          <button type="button" onClick={() => transition.mutate("locked")}>锁定</button>
+          <button type="button" onClick={lockFact}>锁定</button>
         </>}
       </div>
       {error && <div className="inline-error" role="alert">{error.message}</div>}

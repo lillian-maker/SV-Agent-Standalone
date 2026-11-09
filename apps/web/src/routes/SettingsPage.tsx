@@ -80,6 +80,11 @@ function ProviderCard({
     },
   });
 
+  function removeSetting() {
+    if (!window.confirm("将删除已保存的密钥；若环境变量配置了同 Provider 凭据，将自动改用环境变量。确定清除吗？")) return;
+    remove.mutate();
+  }
+
   const supportsTest =
     setting.kinds.includes("text") || setting.provider_key === "tencent_mps";
   const error = problemMessage(save.error ?? test.error ?? remove.error);
@@ -205,7 +210,7 @@ function ProviderCard({
           <button
             className="button button-secondary provider-danger"
             type="button"
-            onClick={() => remove.mutate()}
+            onClick={removeSetting}
             disabled={!canWrite || pending}
           >
             清除

@@ -534,11 +534,16 @@ export function VideoProjectPage() {
                   )
                 }
               >
-                <option value="pass">通过</option>
+                <option value="pass" disabled={review.data.verdict === "fail"}>
+                  通过
+                </option>
                 <option value="revise">需要修改</option>
                 <option value="reject">拒绝</option>
               </select>
             </label>
+            {review.data.verdict === "fail" && (
+              <p className="provider-notice">技术检查未通过，不能选择通过</p>
+            )}
             <label>
               备注
               <textarea
@@ -737,7 +742,16 @@ export function VideoProjectPage() {
               <button
                 className="button button-secondary provider-danger"
                 type="button"
-                onClick={() => decide.mutate("rejected")}
+                onClick={() => {
+                  if (
+                    !window.confirm(
+                      "驳回后项目将终止且不可恢复，已产生的素材与费用不会退回。确定驳回吗？",
+                    )
+                  ) {
+                    return;
+                  }
+                  decide.mutate("rejected");
+                }}
                 disabled={decide.isPending}
               >
                 驳回

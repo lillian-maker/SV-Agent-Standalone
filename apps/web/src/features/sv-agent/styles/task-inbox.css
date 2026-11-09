@@ -30,6 +30,7 @@
 .task-inbox-draft p { margin: 0; color: #69736c; }
 .task-inbox-draft small { color: #806726; font-weight: 700; }
 .task-inbox-draft a { justify-self: start; border-bottom: 1px solid currentColor; font-weight: 700; }
+.task-inbox-last-updated { margin: 0; font-size: 12px; color: #778078; }
 .task-inbox-page :is(a, button):focus-visible { outline: 3px solid #88b33f; outline-offset: 3px; }
 @media (max-width: 720px) {
   .task-inbox-section-heading, .task-inbox-card { grid-template-columns: 1fr; display: grid; }

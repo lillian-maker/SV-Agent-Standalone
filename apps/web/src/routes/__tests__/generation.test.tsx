@@ -119,6 +119,68 @@ describe("generation jobs", () => {
     ]);
   });
 
+  it("shows a 422 generation rejection inline without a recovery card", async () => {
+    server.use(
+      http.get("/api/v1/products/product-1", () =>
+        HttpResponse.json({
+          product_id: "product-1",
+          snapshot: { id: "snapshot-1", source_id: "product-1", title: "Pulse Mix", description: null, category_path: [], images: [], price_amount: null, price_currency: null, canonical_digest: "a".repeat(64), created_at: "2026-08-12T12:00:00Z" },
+          facts: [
+            { id: "fact-a", snapshot_id: "snapshot-1", claim_type: "feature", claim: "First fact", value: {}, evidence_kind: "user_assertion", evidence_locator: "manual-form", evidence_excerpt: "First", confidence: "1", status: "confirmed", updated_at: "2026-08-12T12:00:00Z" },
+          ],
+        }),
+      ),
+      http.post("/api/v1/products/:id/script-generations", () =>
+        HttpResponse.json(
+          {
+            type: "about:blank",
+            title: "生成请求被拒绝",
+            status: 422,
+            detail: "所选事实已过期，请重新选择后再创建生成任务。",
+            code: "FACT_SELECTION_STALE",
+            request_id: "request-422",
+          },
+          { status: 422 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/products/product-1/generate"]} />);
+
+    await screen.findByRole("heading", { name: "配置事实脚本" });
+    await user.click(screen.getAllByRole("button", { name: "纳入" })[0]);
+    await user.click(screen.getByRole("button", { name: "创建生成任务" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "所选事实已过期，请重新选择后再创建生成任务。",
+    );
+    expect(screen.queryByRole("button", { name: "恢复原请求" })).not.toBeInTheDocument();
+  });
+
+  it("offers recovery after a generation network failure", async () => {
+    server.use(
+      http.get("/api/v1/products/product-1", () =>
+        HttpResponse.json({
+          product_id: "product-1",
+          snapshot: { id: "snapshot-1", source_id: "product-1", title: "Pulse Mix", description: null, category_path: [], images: [], price_amount: null, price_currency: null, canonical_digest: "a".repeat(64), created_at: "2026-08-12T12:00:00Z" },
+          facts: [
+            { id: "fact-a", snapshot_id: "snapshot-1", claim_type: "feature", claim: "First fact", value: {}, evidence_kind: "user_assertion", evidence_locator: "manual-form", evidence_excerpt: "First", confidence: "1", status: "confirmed", updated_at: "2026-08-12T12:00:00Z" },
+          ],
+        }),
+      ),
+      http.post("/api/v1/products/:id/script-generations", () => HttpResponse.error()),
+    );
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/products/product-1/generate"]} />);
+
+    await screen.findByRole("heading", { name: "配置事实脚本" });
+    await user.click(screen.getAllByRole("button", { name: "纳入" })[0]);
+    await user.click(screen.getByRole("button", { name: "创建生成任务" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("请求状态未知");
+    expect(screen.getByRole("button", { name: "恢复原请求" })).toBeInTheDocument();
+  });
+
   it("restores a queued job and stops polling at validation_failed", async () => {
     let reads = 0;
     server.use(
