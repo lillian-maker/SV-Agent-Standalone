@@ -101,6 +101,18 @@ Wave 1+2 status (ALL DONE, independently verified):
 - 全量门禁：vitest 16/179、typecheck、build、taste lint 0 FAIL/20 WARN 全绿。
 - 未提交，等委托方指令。
 
+## D-E / D-F (2026-11-10)
+
+- D-E done verified：index.css :root token 块（色/状态/半径三档/间距/字体）+ 132 处 var() 替换，lint 0 FAIL/20 WARN（与基线一致）、build 干净、两路由 inspect 0 FAIL；form 控件半径 0 全部对齐 6px；--radius-sheet 声明待用；--font-mono 带 taste-skill-ignore（lint mono 规则豁免仅限字面选择器，实测确认）。
+- F4 done verified：提交错误路径两处传 operation.request_digest（页面加载路径保持 legacy 并注释），teeth check（回退修复两条 mismatch 测试即红），33/33 两文件，一处既有测试 findByText 预算 2000→4000ms（实测延迟非死锁，已披露）。全量 17/187、typecheck 绿。
+- F5 done verified：官方增量流程（prepare 因脏树拒绝，agent 用官方脚本同语义镜像：scan/buildFingerprintStore/extract-structure/import-map + 官方 inline 校验）。图 2189→2348 节点、4096→4399 边、0 悬挂边、meta 8a125b07 / analyzedFiles 594。新增节点含 seed 脚本、shotAnchors、design doc。指纹 594 项、73 项官方 store 补丁。已知边界：图反映工作树（D-E/F 未提交时 gitCommitHash 略超前于 HEAD）；pink 快照 src.* 绝对导入仅落地快照内边。
+- D-E/F 终检：vitest 17/187、typecheck、eslint 0、build、taste lint 0 FAIL/20 WARN 全绿。
+- F1 done verified：场景切换守卫同时清参考图（revoke URL + 清空数组与错误），payload 按 REFERENCE_IMAGE_SCENES 门禁，14/14。已知未覆盖：FileReader 在途竞态（eligible 门禁兜底，eligible 场景 chips 可见可清）。
+- F2 done verified：Preflight 页接线（selected+excluded facts → TimelineFact），3/3 测试；Review 页 API 只回 fact id 无 claim，如实不接线（后续项：扩展 storyboard detail 端点回传冻结合同 claims）。
+- F3 done verified：shotAnchors.ts 新模块，ScriptTimeline/ValidationPanel 迁移导入，eslint 0 error 0 warning（react-refresh 2 警告清零），script 19/19，typecheck 干净。跟进：F2 的 storyboard-chips.test.tsx 必须从 shotAnchors 导入，否则警告复发。
+- F4 digest 传参：已派（NewProduct/GenerateScript 提交错误路径传 operation.request_digest；页面加载路径保持 legacy 并注释）。
+- F5 图谱更新（主会话）：图龄 2026-11-09 ba4b0db、2189 节点、0 悬挂边；缺 shotAnchors/design doc/新测试文件。等 F1-F3 落地后做外科手术式增量（新增节点 + 变更文件摘要 + meta.json 刷新 + 悬挂边校验），不做全量重分析。
+
 ## Batch C leftovers (deferred)
 
 - C6 dev-only 原型：DecisionWorkbenchPrototypePage 的 kicker/阴影/英文 copy，非生产页，不建议花预算。

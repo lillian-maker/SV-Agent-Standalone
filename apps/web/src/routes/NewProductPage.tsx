@@ -42,6 +42,7 @@ export function NewProductPage() {
   const [price, setPrice] = useState("");
   const [currency, setCurrency] = useState("USD");
   const [url, setUrl] = useState(prefill);
+  // Page load has no current payload to compare, so this stays a legacy digest-less lookup.
   const [recoverableImport, setRecoverableImport] = useState(() =>
     findUnknownOperation("product_import", IMPORT_ROUTE),
   );
@@ -96,7 +97,7 @@ export function NewProductPage() {
     onError: (error, operation) => {
       setRecoverableImport(
         isUnknownOperationFailure(error)
-          ? findUnknownOperation("product_import", operation.request.route) ?? operation
+          ? findUnknownOperation("product_import", operation.request.route, operation.request_digest) ?? operation
           : null,
       );
     },

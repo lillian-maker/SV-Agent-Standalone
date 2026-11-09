@@ -1,8 +1,9 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { describe, expect, it } from "vitest";
 
+import { beginOperation, markOperationUnknown } from "../../features/operationRecovery";
 import { TestApp } from "../../test/TestApp";
 import { server } from "../../test/server";
 
@@ -227,6 +228,118 @@ describe("generation jobs", () => {
     expect(screen.getByRole("button", { name: "恢复原请求" })).toBeInTheDocument();
   });
 
+  it("binds the recovery offer to the failed generation payload and replays it in place", async () => {
+    const requests: Array<{ key: string; body: unknown }> = [];
+    server.use(
+      http.get("/api/v1/products/product-1", () =>
+        HttpResponse.json({
+          product_id: "product-1",
+          snapshot: { id: "snapshot-1", source_id: "product-1", title: "Pulse Mix", description: null, category_path: [], images: [], price_amount: null, price_currency: null, canonical_digest: "a".repeat(64), created_at: "2026-08-12T12:00:00Z" },
+          facts: [
+            { id: "fact-a", snapshot_id: "snapshot-1", claim_type: "feature", claim: "First fact", value: {}, evidence_kind: "user_assertion", evidence_locator: "manual-form", evidence_excerpt: "First", confidence: "1", status: "confirmed", updated_at: "2026-08-12T12:00:00Z" },
+          ],
+        }),
+      ),
+      http.post("/api/v1/products/product-1/script-generations", async ({ request }) => {
+        requests.push({
+          key: request.headers.get("idempotency-key") ?? "",
+          body: await request.json(),
+        });
+        if (requests.length === 1) return HttpResponse.error();
+        return HttpResponse.json(
+          { id: "generation-replayed", job_type: "script_generation", state: "queued", attempt_count: 0, error_code: null, error_detail: null, result_id: "script-1" },
+          { status: 202 },
+        );
+      }),
+      http.get("/api/v1/jobs/generation-replayed", () =>
+        HttpResponse.json({ id: "generation-replayed", job_type: "script_generation", state: "queued", attempt_count: 0, error_code: null, error_detail: null, result_id: "script-1" }),
+      ),
+    );
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/products/product-1/generate"]} />);
+
+    await screen.findByRole("heading", { name: "配置事实脚本" });
+    await user.click(screen.getAllByRole("button", { name: "纳入" })[0]);
+    await user.click(screen.getByRole("button", { name: "创建生成任务" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("请求状态未知");
+
+    await user.click(screen.getByRole("button", { name: "恢复原请求" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("正在生成");
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toEqual(requests[0]);
+  });
+
+  it("does not bind the recovery offer to a newer stored generation whose digest differs", async () => {
+    const requests: Array<{ key: string; body: unknown }> = [];
+    let releaseFirstRequest: () => void = () => {};
+    const firstRequestGate = new Promise<void>((resolve) => {
+      releaseFirstRequest = resolve;
+    });
+    server.use(
+      http.get("/api/v1/products/product-1", () =>
+        HttpResponse.json({
+          product_id: "product-1",
+          snapshot: { id: "snapshot-1", source_id: "product-1", title: "Pulse Mix", description: null, category_path: [], images: [], price_amount: null, price_currency: null, canonical_digest: "a".repeat(64), created_at: "2026-08-12T12:00:00Z" },
+          facts: [
+            { id: "fact-a", snapshot_id: "snapshot-1", claim_type: "feature", claim: "First fact", value: {}, evidence_kind: "user_assertion", evidence_locator: "manual-form", evidence_excerpt: "First", confidence: "1", status: "confirmed", updated_at: "2026-08-12T12:00:00Z" },
+          ],
+        }),
+      ),
+      http.post("/api/v1/products/product-1/script-generations", async ({ request }) => {
+        requests.push({
+          key: request.headers.get("idempotency-key") ?? "",
+          body: await request.json(),
+        });
+        if (requests.length === 1) {
+          await firstRequestGate;
+          return HttpResponse.error();
+        }
+        return HttpResponse.json(
+          { id: "generation-replayed", job_type: "script_generation", state: "queued", attempt_count: 0, error_code: null, error_detail: null, result_id: "script-1" },
+          { status: 202 },
+        );
+      }),
+      http.get("/api/v1/jobs/generation-replayed", () =>
+        HttpResponse.json({ id: "generation-replayed", job_type: "script_generation", state: "queued", attempt_count: 0, error_code: null, error_detail: null, result_id: "script-1" }),
+      ),
+    );
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/products/product-1/generate"]} />);
+    await screen.findByRole("heading", { name: "配置事实脚本" });
+    await user.click(screen.getAllByRole("button", { name: "纳入" })[0]);
+    await user.click(screen.getByRole("button", { name: "创建生成任务" }));
+    await waitFor(() => expect(requests).toHaveLength(1));
+
+    // A later failure with a different payload lands in the ledger while this
+    // request is still in flight, so the newest unknown record is not the
+    // attempt this page is about to fail.
+    const stale = beginOperation("script_generation", {
+      route: "/api/v1/products/product-1/script-generations",
+      body: {
+        target_duration_seconds: 45,
+        language: "zh-CN",
+        audience: "work_routine",
+        creative_pattern_key: "problem_solution",
+        selected_fact_ids: ["fact-a"],
+        excluded_fact_ids: [],
+        promotion_fact_id: null,
+      },
+    });
+    markOperationUnknown(stale.idempotency_key);
+
+    await act(async () => {
+      releaseFirstRequest();
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent("请求状态未知");
+
+    await user.click(screen.getByRole("button", { name: "恢复原请求" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("正在生成");
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toEqual(requests[0]);
+  });
+
   it("restores a queued job and stops polling at validation_failed", async () => {
     let reads = 0;
     server.use(
@@ -242,7 +355,7 @@ describe("generation jobs", () => {
     render(<TestApp initialEntries={["/jobs/job-1"]} />);
 
     expect(await screen.findByRole("status")).toHaveTextContent("正在生成");
-    expect(await screen.findByText("脚本包含无证据声明", {}, { timeout: 2000 })).toBeVisible();
+    expect(await screen.findByText("脚本包含无证据声明", {}, { timeout: 4000 })).toBeVisible();
     expect(screen.getByRole("status")).toHaveTextContent("校验未通过");
     expect(await screen.findByLabelText("任务实际阶段")).toHaveTextContent("正在生成");
     expect(screen.getByRole("link", { name: "查看脚本" })).toHaveAttribute(

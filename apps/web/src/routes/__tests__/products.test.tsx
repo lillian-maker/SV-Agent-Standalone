@@ -1,9 +1,10 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import type { FactStatus, Product } from "../../api/client";
+import { beginOperation, markOperationUnknown } from "../../features/operationRecovery";
 import { TestApp } from "../../test/TestApp";
 import { server } from "../../test/server";
 
@@ -272,6 +273,108 @@ describe("product facts workspace", () => {
     render(<TestApp initialEntries={["/products/new"]} />);
     await user.click(screen.getByRole("button", { name: "公开 URL 导入" }));
     await user.click(await screen.findByRole("button", { name: "恢复原请求" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("等待安全导入");
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toEqual(requests[0]);
+  });
+
+  it("binds the recovery offer to the failed import payload and replays it in place", async () => {
+    const requests: Array<{ key: string; body: unknown }> = [];
+    server.use(
+      http.post("/api/v1/product-imports", async ({ request }) => {
+        requests.push({
+          key: request.headers.get("idempotency-key") ?? "",
+          body: await request.json(),
+        });
+        if (requests.length === 1) return HttpResponse.error();
+        return HttpResponse.json(
+          { id: "import-replayed", state: "queued", source_id: "source-1" },
+          { status: 202 },
+        );
+      }),
+      http.get("/api/v1/jobs/import-replayed", () =>
+        HttpResponse.json({
+          id: "import-replayed",
+          job_type: "product_import",
+          state: "queued",
+          attempt_count: 0,
+          error_code: null,
+          error_detail: null,
+          result_id: "source-1",
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/products/new"]} />);
+
+    await user.click(screen.getByRole("button", { name: "公开 URL 导入" }));
+    await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
+    await user.click(screen.getByRole("button", { name: "开始安全导入" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("请求状态未知");
+
+    await user.click(screen.getByRole("button", { name: "恢复原请求" }));
+
+    expect(await screen.findByRole("status")).toHaveTextContent("等待安全导入");
+    expect(requests).toHaveLength(2);
+    expect(requests[1]).toEqual(requests[0]);
+  });
+
+  it("does not bind the recovery offer to a newer stored import whose digest differs", async () => {
+    const requests: Array<{ key: string; body: unknown }> = [];
+    let releaseFirstRequest: () => void = () => {};
+    const firstRequestGate = new Promise<void>((resolve) => {
+      releaseFirstRequest = resolve;
+    });
+    server.use(
+      http.post("/api/v1/product-imports", async ({ request }) => {
+        requests.push({
+          key: request.headers.get("idempotency-key") ?? "",
+          body: await request.json(),
+        });
+        if (requests.length === 1) {
+          await firstRequestGate;
+          return HttpResponse.error();
+        }
+        return HttpResponse.json(
+          { id: "import-replayed", state: "queued", source_id: "source-1" },
+          { status: 202 },
+        );
+      }),
+      http.get("/api/v1/jobs/import-replayed", () =>
+        HttpResponse.json({
+          id: "import-replayed",
+          job_type: "product_import",
+          state: "queued",
+          attempt_count: 0,
+          error_code: null,
+          error_detail: null,
+          result_id: "source-1",
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/products/new"]} />);
+    await user.click(screen.getByRole("button", { name: "公开 URL 导入" }));
+    await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/current"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
+    await user.click(screen.getByRole("button", { name: "开始安全导入" }));
+    await waitFor(() => expect(requests).toHaveLength(1));
+
+    // A later failure with a different payload lands in the ledger while this
+    // request is still in flight, so the newest unknown record is not the
+    // attempt this page is about to fail.
+    const stale = beginOperation("product_import", {
+      route: "/api/v1/product-imports",
+      body: { url: "https://example.com/stale" }, // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
+    });
+    markOperationUnknown(stale.idempotency_key);
+
+    await act(async () => {
+      releaseFirstRequest();
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent("请求状态未知");
+
+    await user.click(screen.getByRole("button", { name: "恢复原请求" }));
 
     expect(await screen.findByRole("status")).toHaveTextContent("等待安全导入");
     expect(requests).toHaveLength(2);

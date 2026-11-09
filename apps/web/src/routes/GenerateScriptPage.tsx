@@ -48,6 +48,7 @@ export function GenerateScriptPage() {
   const [selectedFactIds, setSelectedFactIds] = useState<string[]>([]);
   const [excludedFactIds, setExcludedFactIds] = useState<string[]>([]);
   const [promotionFactId, setPromotionFactId] = useState<string | null>(null);
+  // Page load has no current payload to compare, so this stays a legacy digest-less lookup.
   const [recoverableGeneration, setRecoverableGeneration] = useState(() =>
     findUnknownOperation("script_generation", generationRoute(id)),
   );
@@ -149,7 +150,7 @@ export function GenerateScriptPage() {
     onError: (error, operation) => {
       setRecoverableGeneration(
         isUnknownOperationFailure(error)
-          ? findUnknownOperation("script_generation", operation.request.route) ?? operation
+          ? findUnknownOperation("script_generation", operation.request.route, operation.request_digest) ?? operation
           : null,
       );
     },

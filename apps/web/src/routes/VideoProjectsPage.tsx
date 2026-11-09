@@ -125,6 +125,11 @@ export function VideoProjectsPage({
     // resolved scene actually changes, so same-scene clicks and reloads keep values.
     setAppliedSceneKey(sceneKey);
     setValues({});
+    // Reference images belong to one scene's brief; a scene switch must not
+    // leak them into another scene's create payload.
+    referenceImages.forEach((item) => URL.revokeObjectURL(item.previewUrl));
+    setReferenceImages([]);
+    setReferenceImageError(null);
   }
   const scenes = useQuery({
     queryKey: ["video-scenes"],
@@ -169,7 +174,7 @@ export function VideoProjectsPage({
           ),
           ...(prompt.trim() ? { prompt: prompt.trim() } : {}),
           ...(voiceId.trim() ? { voice_id: voiceId.trim() } : {}),
-          ...(referenceImages.length > 0
+          ...(REFERENCE_IMAGE_SCENES.has(sceneKey) && referenceImages.length > 0
             ? { reference_images: referenceImages.map((item) => item.dataUri) }
             : {}),
         },

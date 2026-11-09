@@ -42,6 +42,7 @@ export function StoryboardPreflightPage() {
   }
   const data = preflight.data;
   const ready = data.status === "ready";
+  const timelineFacts = [...data.selected_facts, ...data.excluded_facts].map((fact) => ({ ...fact, snapshot_id: data.snapshot_id }));
   return (
     <section className="page page-wide storyboard-page">
       <Link className="back-link" to={"/scripts/" + id + "?version=" + versionId}>← 返回脚本</Link>
@@ -56,7 +57,7 @@ export function StoryboardPreflightPage() {
       <ValidationPanel acceptable={ready} findings={data.validation_report.findings} />
       <section className="storyboard-timeline">
         <div><h2>{ready ? "只读分镜时间线" : "已阻断的分镜草案"}</h2></div>
-        <ScriptTimeline shots={data.shots} />
+        <ScriptTimeline shots={data.shots} facts={timelineFacts} />
       </section>
       <section className="storyboard-next-step">
         <div><h2>持久化审核版分镜</h2><p>冻结当前分镜与事实合同，再进入零成本 animatic 审核。此操作不会调用模型、创建任务、报价或渲染。</p></div>

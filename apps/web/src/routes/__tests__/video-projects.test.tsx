@@ -510,6 +510,70 @@ describe("video projects workspace", () => {
     expect(screen.getByText("second.png")).toBeVisible();
   });
 
+  it("clears reference images when the scene changes so they cannot leak into another scene's payload", async () => {
+    const capturedBriefs: Array<{ reference_images?: string[] }> = [];
+    const created = project({
+      id: "project-4",
+      title: "S2 campaign",
+      scene_key: "brand_campaign",
+      current_step_index: 0,
+    });
+    server.use(
+      http.get("/api/v1/video-projects", () => HttpResponse.json([])),
+      http.post("/api/v1/video-projects", async ({ request }) => {
+        const body = (await request.json()) as {
+          brief: { reference_images?: string[] };
+        };
+        capturedBriefs.push(body.brief);
+        return HttpResponse.json(created);
+      }),
+      http.get("/api/v1/video-projects/project-4", () =>
+        HttpResponse.json(created),
+      ),
+    );
+
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/s1"]} />);
+
+    const imageFile = new File(["fake-png"], "stale.png", {
+      type: "image/png",
+    });
+    await user.upload(
+      await screen.findByLabelText("上传商品参考图"),
+      imageFile,
+    );
+    const chip = await screen.findByText("stale.png");
+    expect(chip).toBeVisible();
+    const previewUrl = (
+      chip.closest(".reference-image-chip")?.querySelector("img") as
+        | HTMLImageElement
+        | undefined
+    )?.src;
+    expect(previewUrl).toBeDefined();
+
+    const selectButtons = screen.getAllByRole("button", {
+      name: "选择此场景",
+    });
+    await user.click(selectButtons[0]);
+
+    expect(await screen.findByLabelText("品牌资料")).toBeVisible();
+    expect(screen.queryByText("stale.png")).toBeNull();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith(previewUrl);
+
+    await user.type(screen.getByLabelText("项目标题"), "S2 campaign");
+    await user.type(screen.getByLabelText("品牌资料"), "Momcozy");
+    await user.type(screen.getByLabelText("活动主题"), "Winter launch");
+    await user.type(screen.getByLabelText("核心信息"), "Warm feeding");
+    await user.type(screen.getByLabelText("目标受众"), "New parents");
+    await user.click(screen.getByRole("button", { name: "创建项目" }));
+
+    expect(
+      await screen.findByRole("heading", { name: "S2 campaign" }),
+    ).toBeVisible();
+    expect(capturedBriefs).toHaveLength(1);
+    expect(capturedBriefs[0]).not.toHaveProperty("reference_images");
+  });
+
   it("marks fast_mode completed projects as lacking human review", async () => {
     server.use(
       http.get("/api/v1/video-projects", () =>

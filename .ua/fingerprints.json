@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "gitCommitHash": "ba4b0db084aee07de3fe23ce263a8685ff298521",
-  "generatedAt": "2026-11-09T11:05:05.024Z",
+  "gitCommitHash": "8a125b07e563e87998b195e4438d0e76dfae7755",
+  "generatedAt": "2026-11-09T18:40:04.003Z",
   "files": {
     ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md": {
       "filePath": ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md",
@@ -6444,7 +6444,7 @@
     },
     "apps/api/app/api/routes/video_projects.py": {
       "filePath": "apps/api/app/api/routes/video_projects.py",
-      "contentHash": "da8d16ba1ee7a8bdd0cfd598bdc2241e3ee6c79848a757618a4df92eca4b60a8",
+      "contentHash": "1f1d2e3f947fe62ccc63a91e8370ec414ba25269d73aa3ee9081988a4def9e07",
       "functions": [
         {
           "name": "_object_store",
@@ -6472,6 +6472,15 @@
           "returnType": "ApiProblem",
           "exported": true,
           "lineCount": 7
+        },
+        {
+          "name": "_step_journal_factory",
+          "params": [
+            "session"
+          ],
+          "returnType": "async_sessionmaker[AsyncSession]",
+          "exported": true,
+          "lineCount": 6
         },
         {
           "name": "list_video_scenes",
@@ -6621,6 +6630,16 @@
           "lineCount": 37
         },
         {
+          "name": "retry_failed_step",
+          "params": [
+            "project_id",
+            "session"
+          ],
+          "returnType": "VideoProjectOutput",
+          "exported": true,
+          "lineCount": 33
+        },
+        {
           "name": "skip_current_step",
           "params": [
             "project_id",
@@ -6735,7 +6754,8 @@
         {
           "source": "sqlalchemy.ext.asyncio",
           "specifiers": [
-            "AsyncSession"
+            "AsyncSession",
+            "async_sessionmaker"
           ]
         },
         {
@@ -6824,6 +6844,12 @@
           ]
         },
         {
+          "source": "app.application.video_project_journal",
+          "specifiers": [
+            "DbVideoProjectStepJournal"
+          ]
+        },
+        {
           "source": "app.application.video_project_reviews",
           "specifiers": [
             "ReviewBundleUnavailable",
@@ -6861,7 +6887,9 @@
             "InvalidVideoProjectTransition",
             "SceneBriefInvalid",
             "VideoProject",
-            "VideoProjectRevisionConflict"
+            "VideoProjectRevisionConflict",
+            "VideoProjectStatus",
+            "VideoStepStatus"
           ]
         },
         {
@@ -6906,6 +6934,7 @@
         "_object_store",
         "_not_found",
         "_conflict",
+        "_step_journal_factory",
         "list_video_scenes",
         "list_motion_reference_presets",
         "upload_motion_reference",
@@ -6921,6 +6950,7 @@
         "download_project_review_bundle",
         "list_project_receipts",
         "run_next_step",
+        "retry_failed_step",
         "skip_current_step",
         "decide_gate",
         "download_project_artifact",
@@ -6928,7 +6958,7 @@
         "_receipt_output",
         "_artifact_storage_path"
       ],
-      "totalLines": 705,
+      "totalLines": 755,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/api/schemas/__init__.py": {
@@ -8384,7 +8414,7 @@
     },
     "apps/api/app/api/schemas/video_projects.py": {
       "filePath": "apps/api/app/api/schemas/video_projects.py",
-      "contentHash": "027185687b3628facd1026de82faae6e3c6f3ef49c6e39341d39655fd17222da",
+      "contentHash": "f9790aad90408b637690a71d75fbd1335e31de6b339e0a38c74bb104a7bac36f",
       "functions": [
         {
           "name": "video_scene_output",
@@ -8555,13 +8585,15 @@
         },
         {
           "name": "VideoProjectDecisionInput",
-          "methods": [],
+          "methods": [
+            "revise_requires_rationale"
+          ],
           "properties": [
             "decision",
             "rationale"
           ],
           "exported": true,
-          "lineCount": 3
+          "lineCount": 11
         },
         {
           "name": "MotionReferencePresetOutput",
@@ -8617,7 +8649,8 @@
           "source": "pydantic",
           "specifiers": [
             "BaseModel",
-            "Field"
+            "Field",
+            "model_validator"
           ]
         },
         {
@@ -8658,7 +8691,7 @@
         "video_project_output",
         "video_project_asset_output"
       ],
-      "totalLines": 199,
+      "totalLines": 207,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/application/__init__.py": {
@@ -15572,7 +15605,7 @@
     },
     "apps/api/app/application/video_projects.py": {
       "filePath": "apps/api/app/application/video_projects.py",
-      "contentHash": "fdaae30ac00fc10f99b081482e547f0a4b2753c337ba6a89e6726d37107d6008",
+      "contentHash": "15d37f64a7bdbb422935a741486094c9eb2c3ea3e9e7fdc3e796dfe966bec9ff",
       "functions": [],
       "classes": [
         {
@@ -15630,11 +15663,12 @@
             "start_next",
             "fail_current",
             "skip_current",
+            "retry_failed",
             "decide_gate"
           ],
           "properties": [],
           "exported": true,
-          "lineCount": 81
+          "lineCount": 107
         },
         {
           "name": "VideoProjectWorker",
@@ -15713,7 +15747,7 @@
         "VideoProjectRunner",
         "VideoProjectWorker"
       ],
-      "totalLines": 237,
+      "totalLines": 263,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/domain/__init__.py": {
@@ -20616,7 +20650,7 @@
     },
     "apps/api/app/domain/video/projects.py": {
       "filePath": "apps/api/app/domain/video/projects.py",
-      "contentHash": "9564179ce891320c1f4c384762d3148008922e772db4d2b699aad58de7160b6e",
+      "contentHash": "e0b6a6edb2484c48bdaf2ec29f1411c4ff3eded62b0ddb470e3273a75eebd19b",
       "functions": [],
       "classes": [
         {
@@ -20685,6 +20719,7 @@
             "complete_current_step",
             "skip_current_step",
             "fail_current_step",
+            "retry_failed_step",
             "approve_current_gate",
             "_advance",
             "_replace_step",
@@ -20704,7 +20739,7 @@
             "assets"
           ],
           "exported": true,
-          "lineCount": 219
+          "lineCount": 260
         }
       ],
       "imports": [
@@ -20767,7 +20802,7 @@
         "VideoProjectStep",
         "VideoProject"
       ],
-      "totalLines": 313,
+      "totalLines": 354,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/domain/video/scenes.py": {
@@ -25023,7 +25058,7 @@
     },
     "apps/api/tests/integration/api/test_video_projects.py": {
       "filePath": "apps/api/tests/integration/api/test_video_projects.py",
-      "contentHash": "7e7e1693eafd34d9ae7c37b621aad17c5ebb84ae0923940f264bd8abda6c9a86",
+      "contentHash": "94d5be7e7d646460df9945fe57069757edb4ebd9be002d96dc7e3b02710f5692",
       "functions": [
         {
           "name": "noop_dispatch",
@@ -25171,6 +25206,88 @@
           "returnType": "None",
           "exported": true,
           "lineCount": 45
+        },
+        {
+          "name": "_project_failed_at_first_step",
+          "params": [
+            "client",
+            "monkeypatch"
+          ],
+          "returnType": "UUID",
+          "exported": true,
+          "lineCount": 12
+        },
+        {
+          "name": "_project_awaiting_approval",
+          "params": [
+            "client",
+            "db_session"
+          ],
+          "returnType": "UUID",
+          "exported": true,
+          "lineCount": 19
+        },
+        {
+          "name": "test_retry_failed_recovers_the_failed_step",
+          "params": [
+            "client",
+            "db_session",
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 21
+        },
+        {
+          "name": "test_retry_failed_conflicts_when_project_is_not_failed",
+          "params": [
+            "client"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 9
+        },
+        {
+          "name": "test_retry_failed_conflicts_when_submit_is_unreconciled",
+          "params": [
+            "client",
+            "db_session",
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 18
+        },
+        {
+          "name": "test_retry_failed_recovers_when_submit_was_recorded",
+          "params": [
+            "client",
+            "db_session",
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 28
+        },
+        {
+          "name": "test_revise_returns_the_gate_step_to_running",
+          "params": [
+            "client",
+            "db_session"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 23
+        },
+        {
+          "name": "test_revise_without_rationale_is_unprocessable",
+          "params": [
+            "client",
+            "db_session"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 12
         }
       ],
       "classes": [
@@ -25183,6 +25300,15 @@
           "properties": [],
           "exported": true,
           "lineCount": 6
+        },
+        {
+          "name": "_FailingDispatcher",
+          "methods": [
+            "delay"
+          ],
+          "properties": [],
+          "exported": true,
+          "lineCount": 3
         }
       ],
       "imports": [
@@ -25248,6 +25374,12 @@
           ]
         },
         {
+          "source": "app.domain.video.projects",
+          "specifiers": [
+            "VideoProject"
+          ]
+        },
+        {
           "source": "app.ports.image_provider",
           "specifiers": [
             "ImageSubmission"
@@ -25277,9 +25409,18 @@
         "test_provider_journal_round_trips",
         "test_asset_upload_probes_persists_and_serves",
         "test_asset_upload_rejects_non_video_files",
-        "test_motion_reference_presets_and_upload_round_trip"
+        "test_motion_reference_presets_and_upload_round_trip",
+        "_FailingDispatcher",
+        "_project_failed_at_first_step",
+        "_project_awaiting_approval",
+        "test_retry_failed_recovers_the_failed_step",
+        "test_retry_failed_conflicts_when_project_is_not_failed",
+        "test_retry_failed_conflicts_when_submit_is_unreconciled",
+        "test_retry_failed_recovers_when_submit_was_recorded",
+        "test_revise_returns_the_gate_step_to_running",
+        "test_revise_without_rationale_is_unprocessable"
       ],
-      "totalLines": 526,
+      "totalLines": 690,
       "hasStructuralAnalysis": true
     },
     "apps/api/tests/integration/conftest.py": {
@@ -34928,7 +35069,7 @@
     },
     "apps/api/tests/unit/video/test_video_projects.py": {
       "filePath": "apps/api/tests/unit/video/test_video_projects.py",
-      "contentHash": "9483cadd1f31c2bf9f8123dc9ddea99746e190a8ff51f3a093387a2746ae67d6",
+      "contentHash": "4dd039faff55226ab7969fb4e54ed02b0a68eb6006372d4e6050cfe263c381c9",
       "functions": [
         {
           "name": "_project",
@@ -34978,6 +35119,57 @@
           "returnType": "None",
           "exported": true,
           "lineCount": 11
+        },
+        {
+          "name": "_project_at_gate",
+          "params": [],
+          "returnType": "VideoProject",
+          "exported": true,
+          "lineCount": 5
+        },
+        {
+          "name": "_failed_project",
+          "params": [],
+          "returnType": "VideoProject",
+          "exported": true,
+          "lineCount": 6
+        },
+        {
+          "name": "test_retry_failed_step_resets_the_current_step",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 18
+        },
+        {
+          "name": "test_retry_failed_step_requires_a_failed_project",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 7
+        },
+        {
+          "name": "test_retry_failed_step_after_gate_rejection_points_to_revise",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 12
+        },
+        {
+          "name": "test_revise_resets_the_gate_step_and_keeps_upstream_output",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 20
+        },
+        {
+          "name": "test_revise_requires_a_rationale",
+          "params": [
+            "rationale"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 7
         },
         {
           "name": "test_skip_current_step_advances",
@@ -35048,11 +35240,18 @@
         "test_completing_a_non_gate_step_advances",
         "test_completing_a_gate_step_waits_for_approval",
         "test_rejecting_a_gate_fails_the_project",
+        "_project_at_gate",
+        "_failed_project",
+        "test_retry_failed_step_resets_the_current_step",
+        "test_retry_failed_step_requires_a_failed_project",
+        "test_retry_failed_step_after_gate_rejection_points_to_revise",
+        "test_revise_resets_the_gate_step_and_keeps_upstream_output",
+        "test_revise_requires_a_rationale",
         "test_skip_current_step_advances",
         "test_invalid_transitions_are_rejected",
         "test_deterministic_executor_returns_orchestration_state"
       ],
-      "totalLines": 142,
+      "totalLines": 232,
       "hasStructuralAnalysis": true
     },
     "apps/web/Dockerfile": {
@@ -35156,7 +35355,7 @@
     },
     "apps/web/src/App.tsx": {
       "filePath": "apps/web/src/App.tsx",
-      "contentHash": "4cbab689f39d0513b74d9671c598a0b7c7940a17b1d663d478dca5d4956cfe65",
+      "contentHash": "01ad308d89843eb2a9551da0f48276fbde9ec545a471ce7d7fff798c321268fc",
       "functions": [
         {
           "name": "AppRoutes",
@@ -35300,7 +35499,7 @@
     },
     "apps/web/src/api/client.ts": {
       "filePath": "apps/web/src/api/client.ts",
-      "contentHash": "ab6c69eb764ac0916f566a725f964d379e5bb338e1075aaffc00425c61342133",
+      "contentHash": "d981028f4617fa9c72feef58087a9bb9bfe6ed419037d91a4dea61b572bcfff3",
       "functions": [
         {
           "name": "apiUrl",
@@ -35379,7 +35578,7 @@
         "safeJobPathFromLocation",
         "api"
       ],
-      "totalLines": 1292,
+      "totalLines": 1298,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/features/generations/useJobPolling.test.ts": {
@@ -35468,7 +35667,7 @@
     },
     "apps/web/src/features/operationRecovery.ts": {
       "filePath": "apps/web/src/features/operationRecovery.ts",
-      "contentHash": "a3b3f1efa6773f7e5295622cfc3255b6b20c3682164b09490345922e50538ef0",
+      "contentHash": "4d0821a107d8124f13e807eb25b8f848dfa224eda33db293de25445b6e7a7e2a",
       "functions": [
         {
           "name": "stableJson",
@@ -35500,7 +35699,7 @@
           "params": [],
           "returnType": "OperationRecord[]",
           "exported": false,
-          "lineCount": 11
+          "lineCount": 16
         },
         {
           "name": "isOperationRecord",
@@ -35511,12 +35710,21 @@
           "lineCount": 10
         },
         {
+          "name": "evictOverflow",
+          "params": [
+            "records"
+          ],
+          "returnType": "OperationRecord[]",
+          "exported": false,
+          "lineCount": 14
+        },
+        {
           "name": "writeRecords",
           "params": [
             "records"
           ],
           "exported": false,
-          "lineCount": 3
+          "lineCount": 8
         },
         {
           "name": "newKey",
@@ -35544,14 +35752,31 @@
           "lineCount": 19
         },
         {
+          "name": "readOperationRecords",
+          "params": [],
+          "returnType": "readonly OperationRecord[]",
+          "exported": true,
+          "lineCount": 3
+        },
+        {
           "name": "findUnknownOperation",
           "params": [
             "kind",
-            "route"
+            "route",
+            "digest"
           ],
           "returnType": "OperationRecord | null",
           "exported": true,
-          "lineCount": 5
+          "lineCount": 12
+        },
+        {
+          "name": "isUnknownOperationFailure",
+          "params": [
+            "error"
+          ],
+          "returnType": "boolean",
+          "exported": true,
+          "lineCount": 6
         },
         {
           "name": "markOperationUnknown",
@@ -35589,16 +35814,27 @@
         }
       ],
       "classes": [],
-      "imports": [],
+      "imports": [
+        {
+          "source": "../api/client",
+          "specifiers": [
+            "ApiProblem",
+            "ApiResponseParseError",
+            "ApiTransportError"
+          ]
+        }
+      ],
       "exports": [
         "beginOperation",
+        "readOperationRecords",
         "findUnknownOperation",
+        "isUnknownOperationFailure",
         "markOperationUnknown",
         "markOperationRecovering",
         "markOperationAccepted",
         "recordJobObservation"
       ],
-      "totalLines": 160,
+      "totalLines": 214,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/features/prototype/PrototypeSwitcher.tsx": {
@@ -35655,12 +35891,20 @@
     },
     "apps/web/src/features/scripts/ScriptTimeline.tsx": {
       "filePath": "apps/web/src/features/scripts/ScriptTimeline.tsx",
-      "contentHash": "4c27ce5d13676c5dd168e5b37f56d6a7d0906dc0e876039fa1100de199783c2f",
+      "contentHash": "20e4571ea441f21f3d7e6a9797ad289957bd12afa696dcd6b17bee357a404306",
       "functions": [
+        {
+          "name": "FactChip",
+          "params": [
+            "{ factId, facts }"
+          ],
+          "exported": false,
+          "lineCount": 7
+        },
         {
           "name": "ScriptTimeline",
           "params": [
-            "{ shots }"
+            "{ shots, facts }"
           ],
           "exported": true,
           "lineCount": 23
@@ -35671,19 +35915,26 @@
         {
           "source": "../../api/client",
           "specifiers": [
+            "ScriptResource",
             "ScriptShot"
+          ]
+        },
+        {
+          "source": "./shotAnchors",
+          "specifiers": [
+            "shotAnchorId"
           ]
         }
       ],
       "exports": [
         "ScriptTimeline"
       ],
-      "totalLines": 26,
+      "totalLines": 37,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/features/scripts/ValidationPanel.tsx": {
       "filePath": "apps/web/src/features/scripts/ValidationPanel.tsx",
-      "contentHash": "e3ffad7e4ffb97186f769ead9472928c221c7e5baa7b6a634959f29402cb5213",
+      "contentHash": "04a9455e7e799828584f9026a66fd33b51fdbd7e7f0788c6c6a4c5b68f5aea29",
       "functions": [
         {
           "name": "target",
@@ -35694,12 +35945,20 @@
           "lineCount": 4
         },
         {
+          "name": "FindingRow",
+          "params": [
+            "{ finding }"
+          ],
+          "exported": false,
+          "lineCount": 19
+        },
+        {
           "name": "ValidationPanel",
           "params": [
             "{ acceptable, findings }"
           ],
           "exported": true,
-          "lineCount": 18
+          "lineCount": 19
         }
       ],
       "classes": [],
@@ -35709,12 +35968,19 @@
           "specifiers": [
             "ValidationFinding"
           ]
+        },
+        {
+          "source": "./shotAnchors",
+          "specifiers": [
+            "SHOT_ANCHOR_FIELDS",
+            "shotAnchorId"
+          ]
         }
       ],
       "exports": [
         "ValidationPanel"
       ],
-      "totalLines": 26,
+      "totalLines": 48,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/features/scripts/factRebindOperation.ts": {
@@ -35806,7 +36072,7 @@
     },
     "apps/web/src/features/sv-agent/state/browserNewTaskDrafts.ts": {
       "filePath": "apps/web/src/features/sv-agent/state/browserNewTaskDrafts.ts",
-      "contentHash": "7e53299b87eecb0d8ab54b1cd239cd7c31e48bfa4b074087fd20eb8a86cbf6e6",
+      "contentHash": "2e6a3ab42da7f95d8c1520469686acab2309cba0b9b5dfcefbe6cb28a4f2b39b",
       "functions": [
         {
           "name": "isRecord",
@@ -35868,13 +36134,22 @@
           "lineCount": 77
         },
         {
+          "name": "parseEnvelope",
+          "params": [
+            "value"
+          ],
+          "returnType": "{ validDrafts: BrowserNewTaskDraft[]; totalCount: number } | null",
+          "exported": false,
+          "lineCount": 19
+        },
+        {
           "name": "readBrowserNewTaskDrafts",
           "params": [
             "storage"
           ],
           "returnType": "BrowserNewTaskDraftRead",
           "exported": true,
-          "lineCount": 28
+          "lineCount": 22
         },
         {
           "name": "readBrowserNewTaskDraftsFrom",
@@ -35884,6 +36159,15 @@
           "returnType": "BrowserNewTaskDraftRead",
           "exported": true,
           "lineCount": 9
+        },
+        {
+          "name": "clearUnreadableBrowserDrafts",
+          "params": [
+            "storage"
+          ],
+          "returnType": "boolean",
+          "exported": true,
+          "lineCount": 40
         },
         {
           "name": "saveBrowserNewTaskDraft",
@@ -35902,14 +36186,15 @@
         "NEW_TASK_DRAFT_STORAGE_KEY",
         "readBrowserNewTaskDrafts",
         "readBrowserNewTaskDraftsFrom",
+        "clearUnreadableBrowserDrafts",
         "saveBrowserNewTaskDraft"
       ],
-      "totalLines": 243,
+      "totalLines": 300,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/features/sv-agent/state/browserTaskDrafts.ts": {
       "filePath": "apps/web/src/features/sv-agent/state/browserTaskDrafts.ts",
-      "contentHash": "f9be4830dc7616c32e99177316828456c77be3494837c7a2ac2756267a2937c2",
+      "contentHash": "1cbb09b5669fc8d94036566f291e2bc13e92f33c44297570423aa1d6ec569682",
       "functions": [
         {
           "name": "isRecord",
@@ -35938,13 +36223,22 @@
           "lineCount": 18
         },
         {
+          "name": "parseEnvelope",
+          "params": [
+            "value"
+          ],
+          "returnType": "{ validDrafts: BrowserTaskDraft[]; totalCount: number } | null",
+          "exported": false,
+          "lineCount": 17
+        },
+        {
           "name": "readBrowserTaskDrafts",
           "params": [
             "storage"
           ],
           "returnType": "BrowserTaskDraftRead",
           "exported": true,
-          "lineCount": 24
+          "lineCount": 18
         },
         {
           "name": "readBrowserTaskDraftsFrom",
@@ -35954,6 +36248,25 @@
           "returnType": "BrowserTaskDraftRead",
           "exported": true,
           "lineCount": 9
+        },
+        {
+          "name": "removeBrowserTaskDraft",
+          "params": [
+            "storage",
+            "draftId"
+          ],
+          "returnType": "boolean",
+          "exported": true,
+          "lineCount": 27
+        },
+        {
+          "name": "clearUnreadableBrowserDrafts",
+          "params": [
+            "storage"
+          ],
+          "returnType": "boolean",
+          "exported": true,
+          "lineCount": 32
         }
       ],
       "classes": [],
@@ -35961,59 +36274,61 @@
       "exports": [
         "TASK_DRAFT_STORAGE_KEY",
         "readBrowserTaskDrafts",
-        "readBrowserTaskDraftsFrom"
+        "readBrowserTaskDraftsFrom",
+        "removeBrowserTaskDraft",
+        "clearUnreadableBrowserDrafts"
       ],
-      "totalLines": 82,
+      "totalLines": 158,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/features/sv-agent/styles/approval-replay.css": {
       "filePath": "apps/web/src/features/sv-agent/styles/approval-replay.css",
-      "contentHash": "bf86b11b32cbd70b9231bbf65e1c5176940c559bb0f6ff71ed24b067ecc1a685",
+      "contentHash": "c5c5dce2bea7954a1ef93c65fa9e1f51eaca157577a23893c63c7f4fb57104df",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 127,
+      "totalLines": 131,
       "hasStructuralAnalysis": false
     },
     "apps/web/src/features/sv-agent/styles/evidence-artifacts.css": {
       "filePath": "apps/web/src/features/sv-agent/styles/evidence-artifacts.css",
-      "contentHash": "43e5b3616735f2a9d61a009804479b38b3b4703bc463cae66aa01b293b812390",
+      "contentHash": "dbaba7f552fdfd60f80b124ad58011399aaad22e663175a2658a14875f038137",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 146,
+      "totalLines": 151,
       "hasStructuralAnalysis": false
     },
     "apps/web/src/features/sv-agent/styles/mission-control.css": {
       "filePath": "apps/web/src/features/sv-agent/styles/mission-control.css",
-      "contentHash": "15d278f3d1dcad8d442ff1ee6b5b555e7ff214ec6b96d3c6e0707a470483fcde",
+      "contentHash": "1ee0680144acb86b5109d70549d951072a5c0ec656458d54bf554f84f768dd26",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 106,
+      "totalLines": 118,
       "hasStructuralAnalysis": false
     },
     "apps/web/src/features/sv-agent/styles/new-task.css": {
       "filePath": "apps/web/src/features/sv-agent/styles/new-task.css",
-      "contentHash": "b85c59256d58ac28ea8acdfb791b9dcd8553822c1ada11a5f1aa49fbd182ee22",
+      "contentHash": "4f36afe923549ae0d0dc91718edec8a9102c5682eef6a5d6ea322879e6d408a3",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 33,
+      "totalLines": 60,
       "hasStructuralAnalysis": false
     },
     "apps/web/src/features/sv-agent/styles/task-inbox.css": {
       "filePath": "apps/web/src/features/sv-agent/styles/task-inbox.css",
-      "contentHash": "17797f23166c5110818db56fe0842a96e14b2853ceaf7745a71a5aa620dfe8b3",
+      "contentHash": "a6972935f117087dc0c5b07c96d7cba879b9939ab9feac329b3174ca5d010966",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 39,
+      "totalLines": 49,
       "hasStructuralAnalysis": false
     },
     "apps/web/src/main.tsx": {
@@ -36064,8 +36379,24 @@
     },
     "apps/web/src/routes/ApprovalReplayPage.tsx": {
       "filePath": "apps/web/src/routes/ApprovalReplayPage.tsx",
-      "contentHash": "25c03bc70d0b5e8a785003a6b0291d7031981f6c7822eb45a40c3987023d6645",
+      "contentHash": "3143f9690c9439927f0f1b3342a5a0279c5b08b4ee0effc00b46111979e35371",
       "functions": [
+        {
+          "name": "StatementText",
+          "params": [
+            "{ statement }"
+          ],
+          "exported": false,
+          "lineCount": 19
+        },
+        {
+          "name": "formatTime",
+          "params": [
+            "value"
+          ],
+          "exported": false,
+          "lineCount": 6
+        },
         {
           "name": "ListBlock",
           "params": [
@@ -36080,13 +36411,13 @@
             "{\n  approval,\n}"
           ],
           "exported": false,
-          "lineCount": 61
+          "lineCount": 80
         },
         {
           "name": "ApprovalReplayPage",
           "params": [],
           "exported": true,
-          "lineCount": 160
+          "lineCount": 179
         }
       ],
       "classes": [],
@@ -36109,6 +36440,7 @@
           "specifiers": [
             "api",
             "ApprovalDecision",
+            "ApprovalGateKind",
             "ApprovalReplayProjection",
             "EvidenceArtifactType",
             "ReplayTimelineKind"
@@ -36122,12 +36454,12 @@
       "exports": [
         "ApprovalReplayPage"
       ],
-      "totalLines": 292,
+      "totalLines": 404,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/BillingPage.tsx": {
       "filePath": "apps/web/src/routes/BillingPage.tsx",
-      "contentHash": "e67a29e152e1eb169773d16c48fc500df73dee5417fd2ec946745973fce63ec3",
+      "contentHash": "e562726d3bf7c878fbe7f3c4b454b8bc7b205596a17b34e2edf64929ea6a1596",
       "functions": [
         {
           "name": "currentMonth",
@@ -36155,10 +36487,20 @@
           "lineCount": 3
         },
         {
+          "name": "formatCnyAmount",
+          "params": [
+            "value",
+            "currency"
+          ],
+          "returnType": "string",
+          "exported": false,
+          "lineCount": 9
+        },
+        {
           "name": "BillingPage",
           "params": [],
           "exported": true,
-          "lineCount": 148
+          "lineCount": 159
         }
       ],
       "classes": [],
@@ -36186,18 +36528,34 @@
       "exports": [
         "BillingPage"
       ],
-      "totalLines": 168,
+      "totalLines": 189,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/CompareVersionsPage.tsx": {
       "filePath": "apps/web/src/routes/CompareVersionsPage.tsx",
-      "contentHash": "4a381f56641f92385e09d8f4e09bbd4990379174a10f687644ed04539d19aa7a",
+      "contentHash": "cd31298bdf1b112e174a0addb3592d138442b08e81141f80e831a20863b60064",
       "functions": [
         {
           "name": "displayValue",
           "params": [
             "value",
             "present"
+          ],
+          "exported": false,
+          "lineCount": 6
+        },
+        {
+          "name": "FactReferenceValue",
+          "params": [
+            "{ factId, lookup }"
+          ],
+          "exported": false,
+          "lineCount": 9
+        },
+        {
+          "name": "DiffValue",
+          "params": [
+            "{ value, present, path, lookup }"
           ],
           "exported": false,
           "lineCount": 6
@@ -36221,7 +36579,7 @@
         {
           "name": "DifferenceValues",
           "params": [
-            "{ item }"
+            "{ item, lookup }"
           ],
           "exported": false,
           "lineCount": 6
@@ -36240,7 +36598,7 @@
             "{ id, left, right }"
           ],
           "exported": false,
-          "lineCount": 22
+          "lineCount": 31
         },
         {
           "name": "CreativeComparison",
@@ -36248,7 +36606,7 @@
             "{ id, control, variant }"
           ],
           "exported": false,
-          "lineCount": 71
+          "lineCount": 78
         },
         {
           "name": "CompareVersionsPage",
@@ -36268,6 +36626,7 @@
         {
           "source": "react",
           "specifiers": [
+            "useMemo",
             "useState"
           ]
         },
@@ -36285,6 +36644,7 @@
             "api",
             "ComparisonCandidate",
             "ComparisonEvidence",
+            "FactStatus",
             "SemanticDifference"
           ]
         }
@@ -36292,7 +36652,7 @@
       "exports": [
         "CompareVersionsPage"
       ],
-      "totalLines": 177,
+      "totalLines": 223,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/DecisionWorkbenchPrototypePage.tsx": {
@@ -36392,7 +36752,7 @@
     },
     "apps/web/src/routes/EvidenceArtifactsPage.tsx": {
       "filePath": "apps/web/src/routes/EvidenceArtifactsPage.tsx",
-      "contentHash": "d35b11ccd35604dbd6226195670de78c47351aa720fde1d22ff9e74d399c50e6",
+      "contentHash": "7b506d5a52f5ab1f26143836ca99de29666b78e5602e5152d00d5b539dcae617",
       "functions": [
         {
           "name": "localizedPlaneLimitations",
@@ -36411,6 +36771,14 @@
           "lineCount": 4
         },
         {
+          "name": "formatTime",
+          "params": [
+            "value"
+          ],
+          "exported": false,
+          "lineCount": 6
+        },
+        {
           "name": "ArtifactDetails",
           "params": [
             "{\n  node,\n}"
@@ -36424,13 +36792,13 @@
             "{\n  plane,\n}"
           ],
           "exported": false,
-          "lineCount": 37
+          "lineCount": 36
         },
         {
           "name": "EvidenceArtifactsPage",
           "params": [],
           "exported": true,
-          "lineCount": 205
+          "lineCount": 221
         }
       ],
       "classes": [],
@@ -36468,12 +36836,12 @@
       "exports": [
         "EvidenceArtifactsPage"
       ],
-      "totalLines": 431,
+      "totalLines": 464,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/GenerateScriptPage.tsx": {
       "filePath": "apps/web/src/routes/GenerateScriptPage.tsx",
-      "contentHash": "9206fc34353627ea35a4a2d60a6ea5d7d0a222b1022e0b6aca3f9507f5392416",
+      "contentHash": "31034a4183c8844d6b2fe0bb764d7eaffb1c4533be498eca1dc2b1a4c84c7380",
       "functions": [
         {
           "name": "generationRoute",
@@ -36496,7 +36864,7 @@
           "name": "GenerateScriptPage",
           "params": [],
           "exported": true,
-          "lineCount": 175
+          "lineCount": 193
         }
       ],
       "classes": [],
@@ -36536,6 +36904,7 @@
           "specifiers": [
             "beginOperation",
             "findUnknownOperation",
+            "isUnknownOperationFailure",
             "markOperationAccepted",
             "markOperationRecovering",
             "markOperationUnknown",
@@ -36546,18 +36915,46 @@
       "exports": [
         "GenerateScriptPage"
       ],
-      "totalLines": 213,
+      "totalLines": 234,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/JobPage.tsx": {
       "filePath": "apps/web/src/routes/JobPage.tsx",
-      "contentHash": "a7bc823131c0f813d475d6ba482039ac31bb4c1df52b60362a2d6450242218a7",
+      "contentHash": "2d00e4a06b95f8eebc1f9e6cf60304343657f1f07a9e7c1b4062c37656763be3",
       "functions": [
+        {
+          "name": "bodyUrl",
+          "params": [
+            "record"
+          ],
+          "returnType": "string | null",
+          "exported": false,
+          "lineCount": 8
+        },
+        {
+          "name": "generationProductId",
+          "params": [
+            "record"
+          ],
+          "returnType": "string | null",
+          "exported": false,
+          "lineCount": 6
+        },
+        {
+          "name": "failureReturn",
+          "params": [
+            "jobType",
+            "jobId"
+          ],
+          "returnType": "{ to: string; label: string }",
+          "exported": false,
+          "lineCount": 12
+        },
         {
           "name": "JobPage",
           "params": [],
           "exported": true,
-          "lineCount": 50
+          "lineCount": 54
         }
       ],
       "classes": [],
@@ -36590,7 +36987,14 @@
         {
           "source": "../features/operationRecovery",
           "specifiers": [
+            "readOperationRecords",
             "recordJobObservation"
+          ]
+        },
+        {
+          "source": "../features/operationRecovery",
+          "specifiers": [
+            "OperationRecord"
           ]
         },
         {
@@ -36604,13 +37008,22 @@
       "exports": [
         "JobPage"
       ],
-      "totalLines": 75,
+      "totalLines": 109,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/MissionControlPage.tsx": {
       "filePath": "apps/web/src/routes/MissionControlPage.tsx",
-      "contentHash": "c552638f8e683a848411983e4f4f772d6cbb4dedcdccd73c3544b2a0e3885509",
+      "contentHash": "3c37855a3ac91427c12f3704f21c8840c1f9d76512d7039869309bd65f693fb6",
       "functions": [
+        {
+          "name": "nextActionLinkTarget",
+          "params": [
+            "kind",
+            "taskId"
+          ],
+          "exported": false,
+          "lineCount": 10
+        },
         {
           "name": "localizedBlockerMessage",
           "params": [
@@ -36631,7 +37044,7 @@
           "name": "MissionControlPage",
           "params": [],
           "exported": true,
-          "lineCount": 329
+          "lineCount": 391
         }
       ],
       "classes": [],
@@ -36672,12 +37085,12 @@
       "exports": [
         "MissionControlPage"
       ],
-      "totalLines": 469,
+      "totalLines": 606,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/NewProductPage.tsx": {
       "filePath": "apps/web/src/routes/NewProductPage.tsx",
-      "contentHash": "7f12da94f6aced0864813b0085eb4861e610cbee572a4d8564e15b83e5b517af",
+      "contentHash": "66062afa3e2e51e291fe7d52337f211f6bbeea1f09e81c948d0811120237f9b1",
       "functions": [
         {
           "name": "importUrl",
@@ -36688,10 +37101,19 @@
           "lineCount": 4
         },
         {
+          "name": "prefilledUrl",
+          "params": [
+            "value"
+          ],
+          "returnType": "string",
+          "exported": false,
+          "lineCount": 9
+        },
+        {
           "name": "NewProductPage",
           "params": [],
           "exported": true,
-          "lineCount": 127
+          "lineCount": 133
         }
       ],
       "classes": [],
@@ -36713,7 +37135,8 @@
         {
           "source": "react-router-dom",
           "specifiers": [
-            "useNavigate"
+            "useNavigate",
+            "useSearchParams"
           ]
         },
         {
@@ -36728,6 +37151,7 @@
           "specifiers": [
             "beginOperation",
             "findUnknownOperation",
+            "isUnknownOperationFailure",
             "markOperationAccepted",
             "markOperationRecovering",
             "markOperationUnknown",
@@ -36738,12 +37162,12 @@
       "exports": [
         "NewProductPage"
       ],
-      "totalLines": 149,
+      "totalLines": 166,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/NewTaskPage.tsx": {
       "filePath": "apps/web/src/routes/NewTaskPage.tsx",
-      "contentHash": "292424a08137b06108bcae87c26eb6930e2415ab41aedb9b9f7258934bbe7e46",
+      "contentHash": "f02bc811af4f2cbf025724246d24c8a5dee143a87a428d29768e410335f5d6f5",
       "functions": [
         {
           "name": "getSessionStorage",
@@ -36763,7 +37187,7 @@
           "name": "NewTaskPage",
           "params": [],
           "exported": true,
-          "lineCount": 310
+          "lineCount": 420
         }
       ],
       "classes": [],
@@ -36772,6 +37196,7 @@
           "source": "react",
           "specifiers": [
             "FormEvent",
+            "useEffect",
             "useMemo",
             "useState"
           ]
@@ -36804,12 +37229,12 @@
       "exports": [
         "NewTaskPage"
       ],
-      "totalLines": 344,
+      "totalLines": 467,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/ProductDetailPage.tsx": {
       "filePath": "apps/web/src/routes/ProductDetailPage.tsx",
-      "contentHash": "939580059936816e918cdb12ff3cb4112c371f4d446ef41a0f5b240c75f1c3ff",
+      "contentHash": "ffba2ec99329573de557b6967b4ada67652b6618dcc3065b99228d153ecaa233",
       "functions": [
         {
           "name": "FactRow",
@@ -36817,7 +37242,16 @@
             "{ productId, fact }"
           ],
           "exported": false,
-          "lineCount": 28
+          "lineCount": 32
+        },
+        {
+          "name": "timestampIsValid",
+          "params": [
+            "value"
+          ],
+          "returnType": "boolean",
+          "exported": false,
+          "lineCount": 4
         },
         {
           "name": "PromotionFactForm",
@@ -36825,7 +37259,7 @@
             "{ productId }"
           ],
           "exported": false,
-          "lineCount": 31
+          "lineCount": 42
         },
         {
           "name": "ProductDetailPage",
@@ -36871,22 +37305,57 @@
       "exports": [
         "ProductDetailPage"
       ],
-      "totalLines": 101,
+      "totalLines": 123,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/ProductsPage.tsx": {
       "filePath": "apps/web/src/routes/ProductsPage.tsx",
-      "contentHash": "511fbc3cb7968fdf00f09ab1caed6b1d4c36650c0f2503fb1e37ab61e04cda40",
+      "contentHash": "ae1121ee40f44af65699246d40c97ebf0b780b6e88dd613455c58b678a777eed",
       "functions": [
+        {
+          "name": "matchesStatusFilter",
+          "params": [
+            "product",
+            "filter"
+          ],
+          "returnType": "boolean",
+          "exported": false,
+          "lineCount": 9
+        },
+        {
+          "name": "matchesQuery",
+          "params": [
+            "product",
+            "query"
+          ],
+          "returnType": "boolean",
+          "exported": false,
+          "lineCount": 4
+        },
+        {
+          "name": "formatPrice",
+          "params": [
+            "snapshot"
+          ],
+          "returnType": "string",
+          "exported": false,
+          "lineCount": 14
+        },
         {
           "name": "ProductsPage",
           "params": [],
           "exported": true,
-          "lineCount": 41
+          "lineCount": 89
         }
       ],
       "classes": [],
       "imports": [
+        {
+          "source": "react",
+          "specifiers": [
+            "useState"
+          ]
+        },
         {
           "source": "@tanstack/react-query",
           "specifiers": [
@@ -36902,25 +37371,34 @@
         {
           "source": "../api/client",
           "specifiers": [
-            "api"
+            "api",
+            "Product"
           ]
         }
       ],
       "exports": [
         "ProductsPage"
       ],
-      "totalLines": 47,
+      "totalLines": 136,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/ScriptPage.tsx": {
       "filePath": "apps/web/src/routes/ScriptPage.tsx",
-      "contentHash": "8f52422312094d5115add09bc7fb8e155c7c9a7e4906ff34cf528c7af1df301f",
+      "contentHash": "4cac1b1e99d7877d5c5d5d861e5387833ef3168c9ba09598cf101ff8faff4936",
       "functions": [
+        {
+          "name": "formatVersionTime",
+          "params": [
+            "value"
+          ],
+          "exported": false,
+          "lineCount": 8
+        },
         {
           "name": "ScriptPage",
           "params": [],
           "exported": true,
-          "lineCount": 84
+          "lineCount": 106
         }
       ],
       "classes": [],
@@ -36980,12 +37458,12 @@
       "exports": [
         "ScriptPage"
       ],
-      "totalLines": 100,
+      "totalLines": 131,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/SettingsPage.tsx": {
       "filePath": "apps/web/src/routes/SettingsPage.tsx",
-      "contentHash": "cc111a43994b6308a7fc54ea40b192d791cfd3d1adc025447cf8611426140408",
+      "contentHash": "ea6b8840e79b5fbe642ab5f06ac8df15a25d7489a8c3f8661ccc024cb05d8124",
       "functions": [
         {
           "name": "readWriteToken",
@@ -37009,13 +37487,13 @@
             "{\n  setting,\n  writeToken,\n  canWrite,\n}"
           ],
           "exported": false,
-          "lineCount": 189
+          "lineCount": 202
         },
         {
           "name": "SettingsPage",
           "params": [],
           "exported": true,
-          "lineCount": 68
+          "lineCount": 67
         }
       ],
       "classes": [],
@@ -37047,12 +37525,12 @@
       "exports": [
         "SettingsPage"
       ],
-      "totalLines": 290,
+      "totalLines": 302,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/StoryboardPreflightPage.tsx": {
       "filePath": "apps/web/src/routes/StoryboardPreflightPage.tsx",
-      "contentHash": "423cbfadc03a109e2933453611e9f6dc1c05deed2780512c34cf19e3e1f1d3d5",
+      "contentHash": "26cb10b58f46593a9ad3ca383ee927bc6af9a0c1be89064d67d472499ae6bc2a",
       "functions": [
         {
           "name": "FactContract",
@@ -37066,7 +37544,7 @@
           "name": "StoryboardPreflightPage",
           "params": [],
           "exported": true,
-          "lineCount": 44
+          "lineCount": 45
         }
       ],
       "classes": [],
@@ -37109,12 +37587,12 @@
       "exports": [
         "StoryboardPreflightPage"
       ],
-      "totalLines": 69,
+      "totalLines": 70,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/StoryboardReviewPage.tsx": {
       "filePath": "apps/web/src/routes/StoryboardReviewPage.tsx",
-      "contentHash": "cc097b64c7f0e250c9bf92cf795eb29bd8aa98b66920c4579c055f3c70cc8a53",
+      "contentHash": "4e64d658126c29ed6083da9dd3043f59ded596d18787c5d60ee4c46062c26dc6",
       "functions": [
         {
           "name": "operationKey",
@@ -37178,7 +37656,7 @@
     },
     "apps/web/src/routes/TaskInboxPage.tsx": {
       "filePath": "apps/web/src/routes/TaskInboxPage.tsx",
-      "contentHash": "df9456e313bb6956f4914ebac5d575558dcf0337056b54f1f4bf7e9dd4a78bfd",
+      "contentHash": "54da6750f2354328bd8df7385b077258d4cb26ae117a887f36d74da3ed18fb65",
       "functions": [
         {
           "name": "formatTime",
@@ -37189,10 +37667,17 @@
           "lineCount": 6
         },
         {
+          "name": "getSessionStorage",
+          "params": [],
+          "returnType": "Storage | null",
+          "exported": false,
+          "lineCount": 3
+        },
+        {
           "name": "TaskInboxPage",
           "params": [],
           "exported": true,
-          "lineCount": 165
+          "lineCount": 238
         }
       ],
       "classes": [],
@@ -37201,6 +37686,12 @@
           "source": "@tanstack/react-query",
           "specifiers": [
             "useQuery"
+          ]
+        },
+        {
+          "source": "react",
+          "specifiers": [
+            "useState"
           ]
         },
         {
@@ -37226,12 +37717,15 @@
         {
           "source": "../features/sv-agent/state/browserTaskDrafts",
           "specifiers": [
-            "readBrowserTaskDraftsFrom"
+            "clearUnreadableBrowserTaskDrafts",
+            "readBrowserTaskDraftsFrom",
+            "removeBrowserTaskDraft"
           ]
         },
         {
           "source": "../features/sv-agent/state/browserNewTaskDrafts",
           "specifiers": [
+            "clearUnreadableBrowserNewTaskDrafts",
             "readBrowserNewTaskDraftsFrom"
           ]
         },
@@ -37243,13 +37737,60 @@
       "exports": [
         "TaskInboxPage"
       ],
-      "totalLines": 209,
+      "totalLines": 302,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/VideoProjectPage.tsx": {
       "filePath": "apps/web/src/routes/VideoProjectPage.tsx",
-      "contentHash": "b6dd253159b173cb81aff47adb6ec9489fe4539ef83a8bd255ab07ea79f3649c",
+      "contentHash": "c003aeaa7360c7982bec82e3d2aea0493dd8c722f5a79163250524ae49ff3585",
       "functions": [
+        {
+          "name": "enumLabel",
+          "params": [
+            "map",
+            "value"
+          ],
+          "returnType": "ReactNode",
+          "exported": false,
+          "lineCount": 3
+        },
+        {
+          "name": "stepSkipReason",
+          "params": [
+            "step"
+          ],
+          "returnType": "string | null",
+          "exported": false,
+          "lineCount": 5
+        },
+        {
+          "name": "stepHasStorageArtifact",
+          "params": [
+            "step"
+          ],
+          "returnType": "boolean",
+          "exported": false,
+          "lineCount": 8
+        },
+        {
+          "name": "formatStepElapsed",
+          "params": [
+            "startedAt",
+            "nowMs"
+          ],
+          "returnType": "string | null",
+          "exported": false,
+          "lineCount": 8
+        },
+        {
+          "name": "formatStartedAt",
+          "params": [
+            "startedAt"
+          ],
+          "returnType": "string",
+          "exported": false,
+          "lineCount": 5
+        },
         {
           "name": "problemMessage",
           "params": [
@@ -37289,7 +37830,7 @@
           "name": "VideoProjectPage",
           "params": [],
           "exported": true,
-          "lineCount": 773
+          "lineCount": 915
         }
       ],
       "classes": [],
@@ -37306,7 +37847,8 @@
           "source": "react",
           "specifiers": [
             "useEffect",
-            "useState"
+            "useState",
+            "ReactNode"
           ]
         },
         {
@@ -37322,20 +37864,22 @@
             "ApiProblem",
             "api",
             "apiUrl",
+            "VideoGateDecision",
             "VideoProject",
-            "VideoProjectReceipt"
+            "VideoProjectReceipt",
+            "VideoProjectStep"
           ]
         }
       ],
       "exports": [
         "VideoProjectPage"
       ],
-      "totalLines": 871,
+      "totalLines": 1093,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/VideoProjectsPage.tsx": {
       "filePath": "apps/web/src/routes/VideoProjectsPage.tsx",
-      "contentHash": "89d256820e289e0e9519832c4958da805cc47610255b0b09aa6cd6441b1db060",
+      "contentHash": "379fceca83ac10ce141d4e5da3845c4935c5afaada00bebddc7d51ae701952d0",
       "functions": [
         {
           "name": "readFileAsDataUri",
@@ -37354,6 +37898,16 @@
           "returnType": "string",
           "exported": false,
           "lineCount": 4
+        },
+        {
+          "name": "projectStatusLabel",
+          "params": [
+            "sceneKey",
+            "status"
+          ],
+          "returnType": "string",
+          "exported": false,
+          "lineCount": 7
         },
         {
           "name": "problemMessage",
@@ -37380,7 +37934,7 @@
             "{\n  initialSceneKey,\n}"
           ],
           "exported": true,
-          "lineCount": 380
+          "lineCount": 455
         }
       ],
       "classes": [],
@@ -37395,6 +37949,8 @@
         {
           "source": "react",
           "specifiers": [
+            "useEffect",
+            "useRef",
             "useState"
           ]
         },
@@ -37418,18 +37974,19 @@
       "exports": [
         "VideoProjectsPage"
       ],
-      "totalLines": 454,
+      "totalLines": 555,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/__tests__/approval-replay.test.tsx": {
       "filePath": "apps/web/src/routes/__tests__/approval-replay.test.tsx",
-      "contentHash": "a8ead978e2cded8d84752ac063cbec8530a84d56509238b2ece8eacc0776ea1e",
+      "contentHash": "415ffc22354a9186290297d45706d986d3b2f2b87f2abc050bed27aaae1ecf9a",
       "functions": [],
       "classes": [],
       "imports": [
         {
           "source": "@testing-library/react",
           "specifiers": [
+            "fireEvent",
             "render",
             "screen",
             "within"
@@ -37470,12 +38027,12 @@
         }
       ],
       "exports": [],
-      "totalLines": 180,
+      "totalLines": 322,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/__tests__/billing.test.tsx": {
       "filePath": "apps/web/src/routes/__tests__/billing.test.tsx",
-      "contentHash": "1d32728b8e8e92061ca60d7bc9baa691879d01830d4fc30453da8e0dd979df87",
+      "contentHash": "7d5431e6a1c1ef0bbca3d28dffbe13f716dacc4312bde8099639532b359570bc",
       "functions": [],
       "classes": [],
       "imports": [
@@ -37521,18 +38078,26 @@
         }
       ],
       "exports": [],
-      "totalLines": 98,
+      "totalLines": 130,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/__tests__/evidence-artifacts.test.tsx": {
       "filePath": "apps/web/src/routes/__tests__/evidence-artifacts.test.tsx",
-      "contentHash": "750770fbe07c87ef94bd0268d528223728c39f1a335fa3d2df4a4de6b3efec7b",
+      "contentHash": "0e1f61ac2c17202753a0e6a8080347707b3d4914cc30e03cc309feca430ea0da",
       "functions": [],
       "classes": [],
       "imports": [
         {
+          "source": "@tanstack/react-query",
+          "specifiers": [
+            "QueryClient",
+            "QueryClientProvider"
+          ]
+        },
+        {
           "source": "@testing-library/react",
           "specifiers": [
+            "act",
             "render",
             "screen",
             "within"
@@ -37552,11 +38117,23 @@
           ]
         },
         {
+          "source": "react-router-dom",
+          "specifiers": [
+            "MemoryRouter"
+          ]
+        },
+        {
           "source": "vitest",
           "specifiers": [
             "describe",
             "expect",
             "it"
+          ]
+        },
+        {
+          "source": "../../App",
+          "specifiers": [
+            "AppRoutes"
           ]
         },
         {
@@ -37573,20 +38150,22 @@
         }
       ],
       "exports": [],
-      "totalLines": 284,
+      "totalLines": 387,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/__tests__/generation.test.tsx": {
       "filePath": "apps/web/src/routes/__tests__/generation.test.tsx",
-      "contentHash": "516a9f0be480aa5938446a6ec550178f76429b172851101e8e2c39486cfa4453",
+      "contentHash": "b2a99894a91c599aef537bbf96d6c8aedf75e2c9508506f11f85f4a7fe842627",
       "functions": [],
       "classes": [],
       "imports": [
         {
           "source": "@testing-library/react",
           "specifiers": [
+            "act",
             "render",
-            "screen"
+            "screen",
+            "waitFor"
           ]
         },
         {
@@ -37611,6 +38190,13 @@
           ]
         },
         {
+          "source": "../../features/operationRecovery",
+          "specifiers": [
+            "beginOperation",
+            "markOperationUnknown"
+          ]
+        },
+        {
           "source": "../../test/TestApp",
           "specifiers": [
             "TestApp"
@@ -37624,18 +38210,19 @@
         }
       ],
       "exports": [],
-      "totalLines": 207,
+      "totalLines": 428,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/__tests__/mission-control.test.tsx": {
       "filePath": "apps/web/src/routes/__tests__/mission-control.test.tsx",
-      "contentHash": "3b4c06c4e482a1b9ee1e078a41e40dd913e1cc53cd93fc4aadb15d2d951c312d",
+      "contentHash": "cf6a51dba99fc68cbae064406ce2e158cdb0b3c88c5d0b8fe7b9cdab9c6dc7f4",
       "functions": [],
       "classes": [],
       "imports": [
         {
           "source": "@testing-library/react",
           "specifiers": [
+            "fireEvent",
             "render",
             "screen",
             "within"
@@ -37676,12 +38263,12 @@
         }
       ],
       "exports": [],
-      "totalLines": 463,
+      "totalLines": 625,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/__tests__/new-task.test.tsx": {
       "filePath": "apps/web/src/routes/__tests__/new-task.test.tsx",
-      "contentHash": "104ce8e2ef8c642f5441e792c57155eed999435d6b91f1a57edeed52396582a2",
+      "contentHash": "35d58e6c193889182545f98d047495a37f3601d2c02597821d829a158d31fb87",
       "functions": [],
       "classes": [],
       "imports": [
@@ -37730,20 +38317,36 @@
         }
       ],
       "exports": [],
-      "totalLines": 308,
+      "totalLines": 478,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/__tests__/products.test.tsx": {
       "filePath": "apps/web/src/routes/__tests__/products.test.tsx",
-      "contentHash": "0f0e07302250a7c64c04e36f1dccfd29c538789f3942ebfb6c45a17016a674d5",
-      "functions": [],
+      "contentHash": "2119ab64d969aba5e63fc04ac278c9b79204dd68c2a80f96eb8b5a1eeb1395e1",
+      "functions": [
+        {
+          "name": "listProduct",
+          "params": [
+            "id",
+            "title",
+            "description",
+            "price",
+            "factStatuses"
+          ],
+          "returnType": "Product",
+          "exported": false,
+          "lineCount": 36
+        }
+      ],
       "classes": [],
       "imports": [
         {
           "source": "@testing-library/react",
           "specifiers": [
+            "act",
             "render",
-            "screen"
+            "screen",
+            "waitFor"
           ]
         },
         {
@@ -37762,9 +38365,25 @@
         {
           "source": "vitest",
           "specifiers": [
+            "afterEach",
             "describe",
             "expect",
-            "it"
+            "it",
+            "vi"
+          ]
+        },
+        {
+          "source": "../../api/client",
+          "specifiers": [
+            "FactStatus",
+            "Product"
+          ]
+        },
+        {
+          "source": "../../features/operationRecovery",
+          "specifiers": [
+            "beginOperation",
+            "markOperationUnknown"
           ]
         },
         {
@@ -37781,12 +38400,12 @@
         }
       ],
       "exports": [],
-      "totalLines": 196,
+      "totalLines": 558,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/__tests__/script.test.tsx": {
       "filePath": "apps/web/src/routes/__tests__/script.test.tsx",
-      "contentHash": "3d147de06ca7fa4162f8dde35a78a81223b2a72ef70a76c59b3d34618e4bae8d",
+      "contentHash": "a7329ba6644ae1f5b69ca28f6234facd08941452039f65fab43133d22c283c35",
       "functions": [
         {
           "name": "rebindableScript",
@@ -37848,12 +38467,12 @@
         }
       ],
       "exports": [],
-      "totalLines": 312,
+      "totalLines": 474,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/__tests__/settings-providers.test.tsx": {
       "filePath": "apps/web/src/routes/__tests__/settings-providers.test.tsx",
-      "contentHash": "517da752699b0c65ba1200281c730e6e9555a506f5cbcc58671156868422d7d5",
+      "contentHash": "0e36390c7dc83dadca740ca8d3b09820de5ecf36c6951e6756ae5b7a5ff9398a",
       "functions": [
         {
           "name": "provider",
@@ -37866,10 +38485,12 @@
         },
         {
           "name": "fixture",
-          "params": [],
+          "params": [
+            "overrides"
+          ],
           "returnType": "ProviderSettingList",
           "exported": false,
-          "lineCount": 23
+          "lineCount": 24
         }
       ],
       "classes": [],
@@ -37898,9 +38519,11 @@
         {
           "source": "vitest",
           "specifiers": [
+            "afterEach",
             "describe",
             "expect",
-            "it"
+            "it",
+            "vi"
           ]
         },
         {
@@ -37924,13 +38547,31 @@
         }
       ],
       "exports": [],
-      "totalLines": 104,
+      "totalLines": 228,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/__tests__/task-inbox.test.tsx": {
       "filePath": "apps/web/src/routes/__tests__/task-inbox.test.tsx",
-      "contentHash": "c4f7db6bb737b9b3a3e9d4017a1bfb7bc3f56785061d23216929c2a2439d92cd",
-      "functions": [],
+      "contentHash": "5274837ec7965b9d02f2acb5e7bb97c3e350432559ef312942ea8637b6fe88f0",
+      "functions": [
+        {
+          "name": "seedLegacyDraft",
+          "params": [
+            "draftId",
+            "subject"
+          ],
+          "exported": false,
+          "lineCount": 16
+        },
+        {
+          "name": "inboxItem",
+          "params": [
+            "overrides"
+          ],
+          "exported": false,
+          "lineCount": 18
+        }
+      ],
       "classes": [],
       "imports": [
         {
@@ -37939,6 +38580,12 @@
             "render",
             "screen",
             "within"
+          ]
+        },
+        {
+          "source": "@testing-library/user-event",
+          "specifiers": [
+            "userEvent"
           ]
         },
         {
@@ -37953,7 +38600,8 @@
           "specifiers": [
             "describe",
             "expect",
-            "it"
+            "it",
+            "vi"
           ]
         },
         {
@@ -37977,12 +38625,12 @@
         }
       ],
       "exports": [],
-      "totalLines": 120,
+      "totalLines": 446,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/__tests__/video-project.test.tsx": {
       "filePath": "apps/web/src/routes/__tests__/video-project.test.tsx",
-      "contentHash": "37df8a46ae0aee8757abaea481f8326e0d0f96a686bd89689231133c2d60c88c",
+      "contentHash": "8d45e9eaefb535eb915d79ab2e2e389a1b628d7512c8e096cce4f021bd321871",
       "functions": [
         {
           "name": "step",
@@ -38034,7 +38682,8 @@
             "beforeEach",
             "describe",
             "expect",
-            "it"
+            "it",
+            "vi"
           ]
         },
         {
@@ -38058,12 +38707,12 @@
         }
       ],
       "exports": [],
-      "totalLines": 509,
+      "totalLines": 1331,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/routes/__tests__/video-projects.test.tsx": {
       "filePath": "apps/web/src/routes/__tests__/video-projects.test.tsx",
-      "contentHash": "41caab7210b3396b6b718307943594f5cad23aafb70f62cb8b8847b536178e8a",
+      "contentHash": "aec9ba7c27704fb8e3bef06d4921ed12d14a946fbd0c820ebfdbe525522ef82e",
       "functions": [
         {
           "name": "scenes",
@@ -38118,10 +38767,12 @@
         {
           "source": "vitest",
           "specifiers": [
+            "beforeAll",
             "beforeEach",
             "describe",
             "expect",
-            "it"
+            "it",
+            "vi"
           ]
         },
         {
@@ -38147,17 +38798,17 @@
         }
       ],
       "exports": [],
-      "totalLines": 400,
+      "totalLines": 610,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/styles/index.css": {
       "filePath": "apps/web/src/styles/index.css",
-      "contentHash": "46a3804a91763995990578d4139af9f97b0a89a7aecf62e6e0b644fe467b2696",
+      "contentHash": "67d9cbe8616fccdeb8a9c74e3099ac395973b5a1476eb301e4ad6bd446452b0d",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 244,
+      "totalLines": 265,
       "hasStructuralAnalysis": false
     },
     "apps/web/src/test/TestApp.tsx": {
@@ -38751,12 +39402,12 @@
     },
     "docs/index.md": {
       "filePath": "docs/index.md",
-      "contentHash": "6a606a3e9566cb434e0bbeca7e24ec4b4479d1871c9d7a26b65b82f8662f1b0c",
+      "contentHash": "666b0880033d2a2bde1f4e4f00eb5398e858e4a6c4ce46677a4d32b8a59ccfe1",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 75,
+      "totalLines": 76,
       "hasStructuralAnalysis": false
     },
     "docs/product/billing-reconciliation.md": {
@@ -38911,12 +39562,12 @@
     },
     "docs/product/sv-agent-ui-ux-taste-audit.md": {
       "filePath": "docs/product/sv-agent-ui-ux-taste-audit.md",
-      "contentHash": "f1d2c92fef8ce16f22271424bbdcad327e56a9dcc70927fe1d56e3438fba2031",
+      "contentHash": "237ca305b778cba2c92f7cbf8d7c79e1cb369df71dedd771b93509034f672165",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 344,
+      "totalLines": 428,
       "hasStructuralAnalysis": false
     },
     "docs/product/viral-replication-execution.md": {
@@ -47114,6 +47765,1752 @@
         "test_local_object_store_rejects_path_traversal"
       ],
       "totalLines": 129,
+      "hasStructuralAnalysis": true
+    },
+    ".audit/e9-operation-recovery.todo.md": {
+      "filePath": ".audit/e9-operation-recovery.todo.md",
+      "contentHash": "67ade19bb08c0d8f75f30e96f7f54fb9e2f42023c399391e93865db5a444cc9f",
+      "functions": [],
+      "classes": [],
+      "imports": [],
+      "exports": [],
+      "totalLines": 28,
+      "hasStructuralAnalysis": false
+    },
+    ".audit/ux-dead-ends-e7.todo.md": {
+      "filePath": ".audit/ux-dead-ends-e7.todo.md",
+      "contentHash": "396133f09fb3b03ca54bee4d06b7c39130b886ae7f4406d6483713b6f527ef6e",
+      "functions": [],
+      "classes": [],
+      "imports": [],
+      "exports": [],
+      "totalLines": 23,
+      "hasStructuralAnalysis": false
+    },
+    ".audit/ux-e4-video-project.todo.md": {
+      "filePath": ".audit/ux-e4-video-project.todo.md",
+      "contentHash": "dccba04f925dcaf087ecd176b445270d3ccbd8aa489854be494c5302a0afbaf7",
+      "functions": [],
+      "classes": [],
+      "imports": [],
+      "exports": [],
+      "totalLines": 10,
+      "hasStructuralAnalysis": false
+    },
+    ".audit/ux-walkthrough-6d.todo.md": {
+      "filePath": ".audit/ux-walkthrough-6d.todo.md",
+      "contentHash": "6545771b683128fcdb1082497ee44c6a277a4ee461fe3baeaf5f95518fb76147",
+      "functions": [],
+      "classes": [],
+      "imports": [],
+      "exports": [],
+      "totalLines": 149,
+      "hasStructuralAnalysis": false
+    },
+    ".audit/workbench-ux-20261109.todo.md": {
+      "filePath": ".audit/workbench-ux-20261109.todo.md",
+      "contentHash": "378d7b4420f63d4c5375a75472988b842bb6c916ac18b813444dc30bac8c14b6",
+      "functions": [],
+      "classes": [],
+      "imports": [],
+      "exports": [],
+      "totalLines": 40,
+      "hasStructuralAnalysis": false
+    },
+    "apps/web/src/features/__tests__/browser-drafts.test.ts": {
+      "filePath": "apps/web/src/features/__tests__/browser-drafts.test.ts",
+      "contentHash": "8f9afe2ea5d01bc79e13902c764b2a7edb1b8f638d390db5ac57ac649664b539",
+      "functions": [
+        {
+          "name": "legacyDraft",
+          "params": [
+            "draftId"
+          ],
+          "exported": false,
+          "lineCount": 8
+        },
+        {
+          "name": "seedV1",
+          "params": [
+            "drafts"
+          ],
+          "exported": false,
+          "lineCount": 6
+        },
+        {
+          "name": "readV1Envelope",
+          "params": [],
+          "returnType": "{ schema_version: string; drafts: unknown[] }",
+          "exported": false,
+          "lineCount": 5
+        },
+        {
+          "name": "validV2Draft",
+          "params": [
+            "draftId"
+          ],
+          "returnType": "BrowserNewTaskDraft",
+          "exported": false,
+          "lineCount": 28
+        },
+        {
+          "name": "seedV2",
+          "params": [
+            "drafts"
+          ],
+          "exported": false,
+          "lineCount": 6
+        },
+        {
+          "name": "denyingStorage",
+          "params": [
+            "getValue"
+          ],
+          "returnType": "Storage",
+          "exported": false,
+          "lineCount": 11
+        }
+      ],
+      "classes": [],
+      "imports": [
+        {
+          "source": "vitest",
+          "specifiers": [
+            "describe",
+            "expect",
+            "it"
+          ]
+        },
+        {
+          "source": "../sv-agent/state/browserNewTaskDrafts",
+          "specifiers": [
+            "BrowserNewTaskDraft"
+          ]
+        },
+        {
+          "source": "../sv-agent/state/browserNewTaskDrafts",
+          "specifiers": [
+            "NEW_TASK_DRAFT_STORAGE_KEY",
+            "clearUnreadableBrowserNewTaskDrafts",
+            "readBrowserNewTaskDrafts"
+          ]
+        },
+        {
+          "source": "../sv-agent/state/browserTaskDrafts",
+          "specifiers": [
+            "TASK_DRAFT_STORAGE_KEY",
+            "clearUnreadableBrowserDrafts",
+            "readBrowserTaskDrafts",
+            "removeBrowserTaskDraft"
+          ]
+        }
+      ],
+      "exports": [],
+      "totalLines": 225,
+      "hasStructuralAnalysis": true
+    },
+    "apps/web/src/features/__tests__/operationRecovery.test.ts": {
+      "filePath": "apps/web/src/features/__tests__/operationRecovery.test.ts",
+      "contentHash": "512564a4e1cdeb23b14b855613b86b9716aa6dd2680e0efee31f51dea7c34b4f",
+      "functions": [
+        {
+          "name": "problem",
+          "params": [
+            "status"
+          ],
+          "returnType": "ApiProblem",
+          "exported": false,
+          "lineCount": 10
+        },
+        {
+          "name": "storedKeys",
+          "params": [],
+          "returnType": "string[]",
+          "exported": false,
+          "lineCount": 7
+        }
+      ],
+      "classes": [],
+      "imports": [
+        {
+          "source": "vitest",
+          "specifiers": [
+            "afterEach",
+            "describe",
+            "expect",
+            "it",
+            "vi"
+          ]
+        },
+        {
+          "source": "../../api/client",
+          "specifiers": [
+            "ApiProblem",
+            "ApiResponseParseError",
+            "ApiTransportError"
+          ]
+        },
+        {
+          "source": "../operationRecovery",
+          "specifiers": [
+            "beginOperation",
+            "findUnknownOperation",
+            "isUnknownOperationFailure",
+            "markOperationAccepted",
+            "markOperationUnknown"
+          ]
+        }
+      ],
+      "exports": [],
+      "totalLines": 200,
+      "hasStructuralAnalysis": true
+    },
+    "apps/web/src/features/scripts/shotAnchors.ts": {
+      "filePath": "apps/web/src/features/scripts/shotAnchors.ts",
+      "contentHash": "725c1ecc5d6ec7c8c7e7f7d4722d8b12d8f69be04bd501c4c62852981f79ec11",
+      "functions": [
+        {
+          "name": "shotAnchorId",
+          "params": [
+            "index",
+            "field"
+          ],
+          "exported": true,
+          "lineCount": 3
+        }
+      ],
+      "classes": [],
+      "imports": [],
+      "exports": [
+        "SHOT_ANCHOR_FIELDS",
+        "shotAnchorId"
+      ],
+      "totalLines": 15,
+      "hasStructuralAnalysis": true
+    },
+    "apps/web/src/routes/__tests__/product-detail.test.tsx": {
+      "filePath": "apps/web/src/routes/__tests__/product-detail.test.tsx",
+      "contentHash": "d24a491a3718f282abb43047cd7a2f3117361d6b76bf32c3f15697bd439bc6cb",
+      "functions": [],
+      "classes": [],
+      "imports": [
+        {
+          "source": "@testing-library/react",
+          "specifiers": [
+            "render",
+            "screen",
+            "waitFor"
+          ]
+        },
+        {
+          "source": "@testing-library/user-event",
+          "specifiers": [
+            "userEvent"
+          ]
+        },
+        {
+          "source": "msw",
+          "specifiers": [
+            "http",
+            "HttpResponse"
+          ]
+        },
+        {
+          "source": "vitest",
+          "specifiers": [
+            "afterEach",
+            "describe",
+            "expect",
+            "it",
+            "vi"
+          ]
+        },
+        {
+          "source": "../../test/TestApp",
+          "specifiers": [
+            "TestApp"
+          ]
+        },
+        {
+          "source": "../../test/server",
+          "specifiers": [
+            "server"
+          ]
+        }
+      ],
+      "exports": [],
+      "totalLines": 100,
+      "hasStructuralAnalysis": true
+    },
+    "apps/web/src/routes/__tests__/storyboard-chips.test.tsx": {
+      "filePath": "apps/web/src/routes/__tests__/storyboard-chips.test.tsx",
+      "contentHash": "edc2a39bb8b91f7bc658d5fc5601358849013b5f5cd4bae294ca765cc4219d2f",
+      "functions": [
+        {
+          "name": "preflightPayload",
+          "params": [
+            "supportedFactIds"
+          ],
+          "exported": false,
+          "lineCount": 15
+        }
+      ],
+      "classes": [],
+      "imports": [
+        {
+          "source": "@testing-library/react",
+          "specifiers": [
+            "render",
+            "screen"
+          ]
+        },
+        {
+          "source": "msw",
+          "specifiers": [
+            "http",
+            "HttpResponse"
+          ]
+        },
+        {
+          "source": "vitest",
+          "specifiers": [
+            "describe",
+            "expect",
+            "it"
+          ]
+        },
+        {
+          "source": "../../test/TestApp",
+          "specifiers": [
+            "TestApp"
+          ]
+        },
+        {
+          "source": "../../test/server",
+          "specifiers": [
+            "server"
+          ]
+        }
+      ],
+      "exports": [],
+      "totalLines": 111,
+      "hasStructuralAnalysis": true
+    },
+    "docs/product/video-project-failure-recovery-design.md": {
+      "filePath": "docs/product/video-project-failure-recovery-design.md",
+      "contentHash": "b419b1a6b320a77e4dfd91f1d06919a8d6e517001e027f2f03b28c81484fe5f7",
+      "functions": [],
+      "classes": [],
+      "imports": [],
+      "exports": [],
+      "totalLines": 91,
+      "hasStructuralAnalysis": false
+    },
+    "outputs/pink-console-server-patches/2026-11-09/INDEX.md": {
+      "filePath": "outputs/pink-console-server-patches/2026-11-09/INDEX.md",
+      "contentHash": "13fa19b7f879748229158f202c089fc416ebe36408bccc200ee929567777a69d",
+      "functions": [],
+      "classes": [],
+      "imports": [],
+      "exports": [],
+      "totalLines": 35,
+      "hasStructuralAnalysis": false
+    },
+    "outputs/pink-console-server-patches/2026-11-09/deploy/lighthouse/ai_video_locations.conf": {
+      "filePath": "outputs/pink-console-server-patches/2026-11-09/deploy/lighthouse/ai_video_locations.conf",
+      "contentHash": "4ac8f01ee92ae1f2719c35a7ca864973335e7b771bef51becd9d9dff37d9ec5f",
+      "functions": [],
+      "classes": [],
+      "imports": [],
+      "exports": [],
+      "totalLines": 169,
+      "hasStructuralAnalysis": false
+    },
+    "outputs/pink-console-server-patches/2026-11-09/src/api.py": {
+      "filePath": "outputs/pink-console-server-patches/2026-11-09/src/api.py",
+      "contentHash": "0d67634021994789c9f7768ff8e1d83d9e28b29fc695a3dd3fc529495a1349f7",
+      "functions": [],
+      "classes": [],
+      "imports": [
+        {
+          "source": "asyncio",
+          "specifiers": [
+            "asyncio"
+          ]
+        },
+        {
+          "source": "json",
+          "specifiers": [
+            "json"
+          ]
+        },
+        {
+          "source": "logging",
+          "specifiers": [
+            "logging"
+          ]
+        },
+        {
+          "source": "os",
+          "specifiers": [
+            "os"
+          ]
+        },
+        {
+          "source": "time",
+          "specifiers": [
+            "time"
+          ]
+        },
+        {
+          "source": "collections",
+          "specifiers": [
+            "OrderedDict"
+          ]
+        },
+        {
+          "source": "contextlib",
+          "specifiers": [
+            "asynccontextmanager"
+          ]
+        },
+        {
+          "source": "datetime",
+          "specifiers": [
+            "UTC",
+            "datetime"
+          ]
+        },
+        {
+          "source": "dotenv",
+          "specifiers": [
+            "load_dotenv"
+          ]
+        },
+        {
+          "source": "src._version",
+          "specifiers": [
+            "APP_VERSION"
+          ]
+        }
+      ],
+      "exports": [],
+      "totalLines": 400,
+      "hasStructuralAnalysis": true
+    },
+    "outputs/pink-console-server-patches/2026-11-09/src/routers/_deps.py": {
+      "filePath": "outputs/pink-console-server-patches/2026-11-09/src/routers/_deps.py",
+      "contentHash": "f0ba3496d0f16538572a37bc44ec91fa1fdba3b23c0e29bf7075ed331a4eac53",
+      "functions": [
+        {
+          "name": "set_tenant_id",
+          "params": [
+            "tenant_id"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 3
+        },
+        {
+          "name": "get_tenant_id",
+          "params": [],
+          "returnType": "str | None",
+          "exported": true,
+          "lineCount": 3
+        },
+        {
+          "name": "get_auth_context",
+          "params": [],
+          "returnType": "AuthContext | None",
+          "exported": true,
+          "lineCount": 3
+        },
+        {
+          "name": "_bind_auth_context",
+          "params": [
+            "ctx"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 3
+        },
+        {
+          "name": "_normalize_permissions",
+          "params": [
+            "raw"
+          ],
+          "returnType": "frozenset[str]",
+          "exported": true,
+          "lineCount": 15
+        },
+        {
+          "name": "_as_utc_datetime",
+          "params": [
+            "value"
+          ],
+          "returnType": "datetime",
+          "exported": true,
+          "lineCount": 4
+        },
+        {
+          "name": "verify_api_key",
+          "params": [
+            "request",
+            "x_api_key"
+          ],
+          "returnType": "AuthContext",
+          "exported": true,
+          "lineCount": 93
+        },
+        {
+          "name": "require_permission",
+          "params": [
+            "permission"
+          ],
+          "exported": true,
+          "lineCount": 9
+        },
+        {
+          "name": "_safe_error",
+          "params": [
+            "exc",
+            "is_dev"
+          ],
+          "returnType": "str",
+          "exported": true,
+          "lineCount": 8
+        },
+        {
+          "name": "_classified_error",
+          "params": [
+            "exc",
+            "is_dev"
+          ],
+          "returnType": "dict[str, Any]",
+          "exported": true,
+          "lineCount": 17
+        },
+        {
+          "name": "_serialize",
+          "params": [
+            "obj"
+          ],
+          "returnType": "Any",
+          "exported": true,
+          "lineCount": 13
+        },
+        {
+          "name": "_inject_api_keys",
+          "params": [
+            "api_keys"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 37
+        }
+      ],
+      "classes": [
+        {
+          "name": "ApiKeyType",
+          "methods": [],
+          "properties": [],
+          "exported": true,
+          "lineCount": 4
+        },
+        {
+          "name": "AuthContext",
+          "methods": [
+            "has_permission"
+          ],
+          "properties": [
+            "tenant_id",
+            "permissions",
+            "key_type",
+            "key_id"
+          ],
+          "exported": true,
+          "lineCount": 10
+        }
+      ],
+      "imports": [
+        {
+          "source": "contextvars",
+          "specifiers": [
+            "contextvars"
+          ]
+        },
+        {
+          "source": "hashlib",
+          "specifiers": [
+            "hashlib"
+          ]
+        },
+        {
+          "source": "logging",
+          "specifiers": [
+            "logging"
+          ]
+        },
+        {
+          "source": "os",
+          "specifiers": [
+            "os"
+          ]
+        },
+        {
+          "source": "dataclasses",
+          "specifiers": [
+            "dataclass"
+          ]
+        },
+        {
+          "source": "datetime",
+          "specifiers": [
+            "UTC",
+            "datetime"
+          ]
+        },
+        {
+          "source": "enum",
+          "specifiers": [
+            "StrEnum"
+          ]
+        },
+        {
+          "source": "typing",
+          "specifiers": [
+            "Any"
+          ]
+        },
+        {
+          "source": "fastapi",
+          "specifiers": [
+            "Depends",
+            "Header",
+            "HTTPException",
+            "Request"
+          ]
+        }
+      ],
+      "exports": [
+        "set_tenant_id",
+        "get_tenant_id",
+        "ApiKeyType",
+        "AuthContext",
+        "get_auth_context",
+        "_bind_auth_context",
+        "_normalize_permissions",
+        "_as_utc_datetime",
+        "verify_api_key",
+        "require_permission",
+        "_safe_error",
+        "_classified_error",
+        "_serialize",
+        "_inject_api_keys"
+      ],
+      "totalLines": 291,
+      "hasStructuralAnalysis": true
+    },
+    "outputs/pink-console-server-patches/2026-11-09/src/routers/assets.py": {
+      "filePath": "outputs/pink-console-server-patches/2026-11-09/src/routers/assets.py",
+      "contentHash": "e13ad15bab0d8736a1bebacce136b7e7dd0ffb7dc9f88cc3d7892bf3206766bf",
+      "functions": [
+        {
+          "name": "_mirror_upload_to_cos",
+          "params": [
+            "rel_path",
+            "file_path",
+            "content_type"
+          ],
+          "returnType": "bool",
+          "exported": true,
+          "lineCount": 42
+        },
+        {
+          "name": "_sanitize_filename",
+          "params": [
+            "filename"
+          ],
+          "returnType": "str",
+          "exported": true,
+          "lineCount": 19
+        },
+        {
+          "name": "_current_upload_dir",
+          "params": [],
+          "returnType": "Path",
+          "exported": true,
+          "lineCount": 12
+        },
+        {
+          "name": "_can_list_media",
+          "params": [
+            "rel"
+          ],
+          "returnType": "bool",
+          "exported": true,
+          "lineCount": 10
+        },
+        {
+          "name": "list_files",
+          "params": [],
+          "exported": true,
+          "lineCount": 56
+        }
+      ],
+      "classes": [],
+      "imports": [
+        {
+          "source": "uuid",
+          "specifiers": [
+            "uuid"
+          ]
+        },
+        {
+          "source": "pathlib",
+          "specifiers": [
+            "Path"
+          ]
+        },
+        {
+          "source": "urllib.parse",
+          "specifiers": [
+            "quote"
+          ]
+        },
+        {
+          "source": "fastapi",
+          "specifiers": [
+            "APIRouter",
+            "Depends",
+            "HTTPException"
+          ]
+        },
+        {
+          "source": "src.config",
+          "specifiers": [
+            "OUTPUT_DIR"
+          ]
+        },
+        {
+          "source": "src.routers._deps",
+          "specifiers": [
+            "get_auth_context",
+            "verify_api_key"
+          ]
+        }
+      ],
+      "exports": [
+        "_mirror_upload_to_cos",
+        "_sanitize_filename",
+        "_current_upload_dir",
+        "_can_list_media",
+        "list_files"
+      ],
+      "totalLines": 212,
+      "hasStructuralAnalysis": true
+    },
+    "outputs/pink-console-server-patches/2026-11-09/src/routers/health.py": {
+      "filePath": "outputs/pink-console-server-patches/2026-11-09/src/routers/health.py",
+      "contentHash": "c029a7b83cbef8cd5207ee9c8b52115723d7af8c745070422d62c497130e413f",
+      "functions": [
+        {
+          "name": "_probe_rendering_service",
+          "params": [
+            "url",
+            "timeout"
+          ],
+          "returnType": "dict[str, Any]",
+          "exported": true,
+          "lineCount": 47
+        },
+        {
+          "name": "_sensitive_env_values",
+          "params": [],
+          "returnType": "list[str]",
+          "exported": true,
+          "lineCount": 9
+        },
+        {
+          "name": "_sanitize_health_text",
+          "params": [
+            "value"
+          ],
+          "returnType": "str",
+          "exported": true,
+          "lineCount": 8
+        },
+        {
+          "name": "_sanitize_health_payload",
+          "params": [
+            "value"
+          ],
+          "returnType": "Any",
+          "exported": true,
+          "lineCount": 10
+        },
+        {
+          "name": "health",
+          "params": [
+            "refresh"
+          ],
+          "exported": true,
+          "lineCount": 50
+        },
+        {
+          "name": "_check_clip_imports_only",
+          "params": [],
+          "returnType": "bool",
+          "exported": true,
+          "lineCount": 8
+        }
+      ],
+      "classes": [],
+      "imports": [
+        {
+          "source": "os",
+          "specifiers": [
+            "os"
+          ]
+        },
+        {
+          "source": "re",
+          "specifiers": [
+            "re"
+          ]
+        },
+        {
+          "source": "typing",
+          "specifiers": [
+            "Any"
+          ]
+        },
+        {
+          "source": "fastapi",
+          "specifiers": [
+            "APIRouter"
+          ]
+        },
+        {
+          "source": "src._version",
+          "specifiers": [
+            "APP_VERSION"
+          ]
+        }
+      ],
+      "exports": [
+        "_probe_rendering_service",
+        "_sensitive_env_values",
+        "_sanitize_health_text",
+        "_sanitize_health_payload",
+        "health",
+        "_check_clip_imports_only"
+      ],
+      "totalLines": 195,
+      "hasStructuralAnalysis": true
+    },
+    "outputs/pink-console-server-patches/2026-11-09/src/routers/media.py": {
+      "filePath": "outputs/pink-console-server-patches/2026-11-09/src/routers/media.py",
+      "contentHash": "835f95d34dbb2f35bdc12cbf360d31e7ddc927757728ae036de0efce14e3dda4",
+      "functions": [
+        {
+          "name": "_sign_media_token",
+          "params": [
+            "media_path",
+            "expires_at"
+          ],
+          "returnType": "str",
+          "exported": true,
+          "lineCount": 9
+        },
+        {
+          "name": "_verify_media_token",
+          "params": [
+            "media_path",
+            "token",
+            "expires_at"
+          ],
+          "returnType": "bool",
+          "exported": true,
+          "lineCount": 6
+        },
+        {
+          "name": "_validated_media_request_path",
+          "params": [
+            "media_path"
+          ],
+          "returnType": "str",
+          "exported": true,
+          "lineCount": 19
+        },
+        {
+          "name": "sign_media_url",
+          "params": [
+            "media_path",
+            "expires_in_sec",
+            "purpose"
+          ],
+          "returnType": "str",
+          "exported": true,
+          "lineCount": 8
+        },
+        {
+          "name": "_resolve_media_path",
+          "params": [
+            "media_path"
+          ],
+          "returnType": "tuple[str, Path]",
+          "exported": true,
+          "lineCount": 43
+        },
+        {
+          "name": "get_signed_media_url",
+          "params": [
+            "request"
+          ],
+          "exported": true,
+          "lineCount": 12
+        },
+        {
+          "name": "serve_media",
+          "params": [
+            "request",
+            "media_path"
+          ],
+          "exported": true,
+          "lineCount": 30
+        }
+      ],
+      "classes": [],
+      "imports": [
+        {
+          "source": "base64",
+          "specifiers": [
+            "base64"
+          ]
+        },
+        {
+          "source": "hashlib",
+          "specifiers": [
+            "hashlib"
+          ]
+        },
+        {
+          "source": "hmac",
+          "specifiers": [
+            "hmac"
+          ]
+        },
+        {
+          "source": "os",
+          "specifiers": [
+            "os"
+          ]
+        },
+        {
+          "source": "re",
+          "specifiers": [
+            "re"
+          ]
+        },
+        {
+          "source": "time",
+          "specifiers": [
+            "time"
+          ]
+        },
+        {
+          "source": "pathlib",
+          "specifiers": [
+            "Path"
+          ]
+        },
+        {
+          "source": "urllib.parse",
+          "specifiers": [
+            "quote",
+            "unquote"
+          ]
+        },
+        {
+          "source": "fastapi",
+          "specifiers": [
+            "APIRouter",
+            "Depends",
+            "HTTPException",
+            "Request"
+          ]
+        },
+        {
+          "source": "fastapi.responses",
+          "specifiers": [
+            "FileResponse"
+          ]
+        },
+        {
+          "source": "src.config",
+          "specifiers": [
+            "OUTPUT_DIR"
+          ]
+        },
+        {
+          "source": "src.routers._deps",
+          "specifiers": [
+            "API_KEY",
+            "verify_api_key"
+          ]
+        }
+      ],
+      "exports": [
+        "_sign_media_token",
+        "_verify_media_token",
+        "_validated_media_request_path",
+        "sign_media_url",
+        "_resolve_media_path",
+        "get_signed_media_url",
+        "serve_media"
+      ],
+      "totalLines": 179,
+      "hasStructuralAnalysis": true
+    },
+    "outputs/pink-console-server-patches/2026-11-09/src/routers/portfolio.py": {
+      "filePath": "outputs/pink-console-server-patches/2026-11-09/src/routers/portfolio.py",
+      "contentHash": "60b69910327b8bb0de8de2384233052ebb8925bb0c62e1c1bc238c1471f8a6b4",
+      "functions": [
+        {
+          "name": "_derive_kind",
+          "params": [
+            "category",
+            "mime"
+          ],
+          "returnType": "AssetKind",
+          "exported": true,
+          "lineCount": 10
+        },
+        {
+          "name": "_load_brand_info",
+          "params": [
+            "brand",
+            "slug"
+          ],
+          "returnType": "dict | None",
+          "exported": true,
+          "lineCount": 13
+        },
+        {
+          "name": "_brand_meta_for",
+          "params": [
+            "rel_path"
+          ],
+          "returnType": "tuple[str | None, str | None, str | None, str | None, str | None, str | None]",
+          "exported": true,
+          "lineCount": 20
+        },
+        {
+          "name": "_thumbnail_path_for",
+          "params": [
+            "rel_path",
+            "generate_missing"
+          ],
+          "returnType": "str | None",
+          "exported": true,
+          "lineCount": 23
+        },
+        {
+          "name": "_is_portfolio_poster_cache",
+          "params": [
+            "path"
+          ],
+          "returnType": "bool",
+          "exported": true,
+          "lineCount": 6
+        },
+        {
+          "name": "_guess_mime",
+          "params": [
+            "ext"
+          ],
+          "returnType": "str",
+          "exported": true,
+          "lineCount": 14
+        },
+        {
+          "name": "_media_type_for",
+          "params": [
+            "mime"
+          ],
+          "returnType": "MediaType | None",
+          "exported": true,
+          "lineCount": 8
+        },
+        {
+          "name": "_review_status_for",
+          "params": [
+            "category"
+          ],
+          "returnType": "ReviewStatus | None",
+          "exported": true,
+          "lineCount": 4
+        },
+        {
+          "name": "_scan_portfolio",
+          "params": [],
+          "returnType": "list[PortfolioFile]",
+          "exported": true,
+          "lineCount": 63
+        },
+        {
+          "name": "_portfolio_scan_roots",
+          "params": [],
+          "returnType": "list[tuple[Path, str]]",
+          "exported": true,
+          "lineCount": 10
+        },
+        {
+          "name": "_tenant_id_for_path",
+          "params": [
+            "rel",
+            "category"
+          ],
+          "returnType": "str | None",
+          "exported": true,
+          "lineCount": 11
+        },
+        {
+          "name": "_filter_by_auth_tenant",
+          "params": [
+            "files"
+          ],
+          "returnType": "list[PortfolioFile]",
+          "exported": true,
+          "lineCount": 6
+        },
+        {
+          "name": "_tenant_cache_scope",
+          "params": [],
+          "returnType": "str",
+          "exported": true,
+          "lineCount": 5
+        },
+        {
+          "name": "_scan_portfolio_cached",
+          "params": [],
+          "returnType": "list[PortfolioFile]",
+          "exported": true,
+          "lineCount": 12
+        },
+        {
+          "name": "_category_summary",
+          "params": [
+            "files"
+          ],
+          "returnType": "dict[str, dict[str, int]]",
+          "exported": true,
+          "lineCount": 7
+        },
+        {
+          "name": "_filtered_sorted_view",
+          "params": [
+            "files",
+            "category",
+            "kind",
+            "media_type",
+            "sort",
+            "tenant_scope"
+          ],
+          "returnType": "tuple[list[PortfolioFile], int]",
+          "exported": true,
+          "lineCount": 41
+        },
+        {
+          "name": "list_portfolio",
+          "params": [
+            "category",
+            "kind",
+            "media_type",
+            "limit",
+            "offset",
+            "sort"
+          ],
+          "returnType": "PortfolioResponse",
+          "exported": true,
+          "lineCount": 51
+        },
+        {
+          "name": "_negate_iso",
+          "params": [
+            "iso"
+          ],
+          "returnType": "str",
+          "exported": true,
+          "lineCount": 7
+        },
+        {
+          "name": "get_brand_presets",
+          "params": [
+            "brand"
+          ],
+          "returnType": "BrandPresetsResponse",
+          "exported": true,
+          "lineCount": 41
+        }
+      ],
+      "classes": [
+        {
+          "name": "PortfolioFile",
+          "methods": [],
+          "properties": [
+            "id",
+            "filename",
+            "path",
+            "category",
+            "kind",
+            "scenario",
+            "label",
+            "produced_at",
+            "size_bytes",
+            "mime_type",
+            "thumbnail_path",
+            "product_title",
+            "product_slug",
+            "product_brand",
+            "product_source_url",
+            "product_description",
+            "product_price",
+            "tenant_id",
+            "review_status"
+          ],
+          "exported": true,
+          "lineCount": 20
+        },
+        {
+          "name": "PortfolioResponse",
+          "methods": [],
+          "properties": [
+            "total",
+            "by_category",
+            "files"
+          ],
+          "exported": true,
+          "lineCount": 4
+        },
+        {
+          "name": "BrandPresetsResponse",
+          "methods": [],
+          "properties": [
+            "brand",
+            "presets",
+            "scraped_at"
+          ],
+          "exported": true,
+          "lineCount": 4
+        }
+      ],
+      "imports": [
+        {
+          "source": "json",
+          "specifiers": [
+            "json"
+          ]
+        },
+        {
+          "source": "re",
+          "specifiers": [
+            "re"
+          ]
+        },
+        {
+          "source": "time",
+          "specifiers": [
+            "time"
+          ]
+        },
+        {
+          "source": "datetime",
+          "specifiers": [
+            "UTC",
+            "datetime"
+          ]
+        },
+        {
+          "source": "functools",
+          "specifiers": [
+            "lru_cache"
+          ]
+        },
+        {
+          "source": "pathlib",
+          "specifiers": [
+            "Path"
+          ]
+        },
+        {
+          "source": "typing",
+          "specifiers": [
+            "Literal"
+          ]
+        },
+        {
+          "source": "fastapi",
+          "specifiers": [
+            "APIRouter",
+            "HTTPException"
+          ]
+        },
+        {
+          "source": "pydantic",
+          "specifiers": [
+            "BaseModel"
+          ]
+        },
+        {
+          "source": "src.config",
+          "specifiers": [
+            "OUTPUT_DIR"
+          ]
+        },
+        {
+          "source": "src.routers._deps",
+          "specifiers": [
+            "get_auth_context"
+          ]
+        }
+      ],
+      "exports": [
+        "_derive_kind",
+        "_load_brand_info",
+        "_brand_meta_for",
+        "_thumbnail_path_for",
+        "_is_portfolio_poster_cache",
+        "PortfolioFile",
+        "PortfolioResponse",
+        "_guess_mime",
+        "_media_type_for",
+        "_review_status_for",
+        "_scan_portfolio",
+        "_portfolio_scan_roots",
+        "_tenant_id_for_path",
+        "_filter_by_auth_tenant",
+        "_tenant_cache_scope",
+        "_scan_portfolio_cached",
+        "_category_summary",
+        "_filtered_sorted_view",
+        "list_portfolio",
+        "_negate_iso",
+        "BrandPresetsResponse",
+        "get_brand_presets"
+      ],
+      "totalLines": 513,
+      "hasStructuralAnalysis": true
+    },
+    "outputs/pink-console-server-patches/2026-11-09/web/src/components/Nav.tsx": {
+      "filePath": "outputs/pink-console-server-patches/2026-11-09/web/src/components/Nav.tsx",
+      "contentHash": "f79083cd9da8ff2b33b54873ac166676d6aa223aa2733f4b62b3fcb7c3f2b2cc",
+      "functions": [
+        {
+          "name": "Nav",
+          "params": [],
+          "exported": true,
+          "lineCount": 98
+        }
+      ],
+      "classes": [],
+      "imports": [
+        {
+          "source": "next/link",
+          "specifiers": [
+            "Link"
+          ]
+        },
+        {
+          "source": "next/navigation",
+          "specifiers": [
+            "usePathname"
+          ]
+        },
+        {
+          "source": "react",
+          "specifiers": [
+            "useEffect",
+            "useState"
+          ]
+        },
+        {
+          "source": "@phosphor-icons/react",
+          "specifiers": [
+            "House",
+            "FilmSlate",
+            "FolderOpen",
+            "Gear",
+            "ShieldCheck",
+            "Toolbox"
+          ]
+        },
+        {
+          "source": "@/i18n/I18nProvider",
+          "specifiers": [
+            "useI18n"
+          ]
+        },
+        {
+          "source": "@/stores/useAppStore",
+          "specifiers": [
+            "useAppStore"
+          ]
+        },
+        {
+          "source": "@/stores/usePipelineStore",
+          "specifiers": [
+            "usePipelineStore"
+          ]
+        },
+        {
+          "source": "@/stores/useExpertStore",
+          "specifiers": [
+            "useExpertStore"
+          ]
+        },
+        {
+          "source": "./api",
+          "specifiers": [
+            "buildAdminUrl"
+          ]
+        }
+      ],
+      "exports": [
+        "Nav"
+      ],
+      "totalLines": 111,
+      "hasStructuralAnalysis": true
+    },
+    "reports/Clone-项目日报-20261109.md": {
+      "filePath": "reports/Clone-项目日报-20261109.md",
+      "contentHash": "caf481b323e5e0b0b0635dafca199e67bb88594f1cb5891465d7a352908163f5",
+      "functions": [],
+      "classes": [],
+      "imports": [],
+      "exports": [],
+      "totalLines": 44,
+      "hasStructuralAnalysis": false
+    },
+    "tools/seed_sv_agent_dev_fixture.py": {
+      "filePath": "tools/seed_sv_agent_dev_fixture.py",
+      "contentHash": "73a07b9096147b031e9e614f5938e5e1b2bc9423716597f6566fea5e734b9766",
+      "functions": [
+        {
+          "name": "_uuid",
+          "params": [
+            "suffix"
+          ],
+          "returnType": "UUID",
+          "exported": true,
+          "lineCount": 2
+        },
+        {
+          "name": "_at",
+          "params": [
+            "minute"
+          ],
+          "returnType": "datetime",
+          "exported": true,
+          "lineCount": 2
+        },
+        {
+          "name": "_iso",
+          "params": [
+            "moment"
+          ],
+          "returnType": "str",
+          "exported": true,
+          "lineCount": 2
+        },
+        {
+          "name": "_resolve_database_url",
+          "params": [],
+          "returnType": "str",
+          "exported": true,
+          "lineCount": 6
+        },
+        {
+          "name": "_assert_local_dev_database",
+          "params": [
+            "raw_url"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 14
+        },
+        {
+          "name": "_task",
+          "params": [],
+          "returnType": "Task",
+          "exported": true,
+          "lineCount": 20
+        },
+        {
+          "name": "_subject_exact",
+          "params": [],
+          "returnType": "dict[str, Any]",
+          "exported": true,
+          "lineCount": 9
+        },
+        {
+          "name": "_source_ref",
+          "params": [
+            "kind"
+          ],
+          "returnType": "list[dict[str, Any]]",
+          "exported": true,
+          "lineCount": 8
+        },
+        {
+          "name": "_envelope",
+          "params": [
+            "artifact_id",
+            "artifact_type",
+            "version",
+            "status",
+            "input_refs",
+            "subject_binding",
+            "source_kind",
+            "created_at"
+          ],
+          "returnType": "dict[str, Any]",
+          "exported": true,
+          "lineCount": 29
+        },
+        {
+          "name": "_ref",
+          "params": [
+            "payload"
+          ],
+          "returnType": "dict[str, Any]",
+          "exported": true,
+          "lineCount": 9
+        },
+        {
+          "name": "_build_artifacts",
+          "params": [],
+          "returnType": "dict[str, dict[str, Any]]",
+          "exported": true,
+          "lineCount": 286
+        },
+        {
+          "name": "_artifact_record",
+          "params": [
+            "payload",
+            "run_revision",
+            "created_at"
+          ],
+          "returnType": "SvArtifactRecord",
+          "exported": true,
+          "lineCount": 20
+        },
+        {
+          "name": "_run_plan",
+          "params": [
+            "brief_digest"
+          ],
+          "returnType": "tuple[dict[str, Any], list[dict[str, Any]]]",
+          "exported": true,
+          "lineCount": 70
+        },
+        {
+          "name": "_task_event",
+          "params": [
+            "suffix",
+            "event_type",
+            "run_revision",
+            "payload",
+            "initiated_by"
+          ],
+          "returnType": "SvTaskEventRecord",
+          "exported": true,
+          "lineCount": 23
+        },
+        {
+          "name": "_add_or_verify",
+          "params": [
+            "session"
+          ],
+          "returnType": "tuple[int, int]",
+          "exported": true,
+          "lineCount": 27
+        },
+        {
+          "name": "_seed",
+          "params": [
+            "session"
+          ],
+          "returnType": "dict[str, dict[str, int]]",
+          "exported": true,
+          "lineCount": 478
+        },
+        {
+          "name": "_verify",
+          "params": [
+            "session"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 65
+        },
+        {
+          "name": "main",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 22
+        }
+      ],
+      "classes": [],
+      "imports": [
+        {
+          "source": "asyncio",
+          "specifiers": [
+            "asyncio"
+          ]
+        },
+        {
+          "source": "os",
+          "specifiers": [
+            "os"
+          ]
+        },
+        {
+          "source": "datetime",
+          "specifiers": [
+            "UTC",
+            "date",
+            "datetime",
+            "timedelta"
+          ]
+        },
+        {
+          "source": "decimal",
+          "specifiers": [
+            "Decimal"
+          ]
+        },
+        {
+          "source": "typing",
+          "specifiers": [
+            "Any"
+          ]
+        },
+        {
+          "source": "uuid",
+          "specifiers": [
+            "UUID"
+          ]
+        },
+        {
+          "source": "app.adapters.db.models",
+          "specifiers": [
+            "ProductFactRecord",
+            "ProductSnapshotRecord",
+            "ProductSourceRecord"
+          ]
+        },
+        {
+          "source": "app.adapters.db.sv_agent_models",
+          "specifiers": [
+            "SvApprovalRequestRecord",
+            "SvArtifactRecord",
+            "SvDecisionEventRecord",
+            "SvRunPlanRecord",
+            "SvRunRecord",
+            "SvRuntimeLineageLinkRecord",
+            "SvTaskEventRecord",
+            "SvTaskRecord",
+            "SvTaskRevisionRecord",
+            "SvToolRunEventRecord",
+            "SvToolRunRecord"
+          ]
+        },
+        {
+          "source": "app.application.sv_agent.approval_replay",
+          "specifiers": [
+            "ApprovalReplayWorkspace"
+          ]
+        },
+        {
+          "source": "app.application.sv_agent.evidence_workspace",
+          "specifiers": [
+            "EvidenceArtifactWorkspace"
+          ]
+        },
+        {
+          "source": "app.application.sv_agent.mission_control",
+          "specifiers": [
+            "MissionControl"
+          ]
+        },
+        {
+          "source": "app.application.sv_agent.task_inbox",
+          "specifiers": [
+            "TaskInbox"
+          ]
+        },
+        {
+          "source": "app.domain.common.canonical",
+          "specifiers": [
+            "canonical_digest"
+          ]
+        },
+        {
+          "source": "app.domain.sv_agent.artifact_contracts",
+          "specifiers": [
+            "bind_artifact_digest"
+          ]
+        },
+        {
+          "source": "app.domain.sv_agent.entities",
+          "specifiers": [
+            "GoalTrack",
+            "PerformanceWindow",
+            "RightsState",
+            "TargetPlatform",
+            "Task",
+            "TaskBrief"
+          ]
+        },
+        {
+          "source": "sqlalchemy.engine.url",
+          "specifiers": [
+            "make_url"
+          ]
+        },
+        {
+          "source": "sqlalchemy.ext.asyncio",
+          "specifiers": [
+            "AsyncSession",
+            "async_sessionmaker",
+            "create_async_engine"
+          ]
+        }
+      ],
+      "exports": [
+        "_uuid",
+        "_at",
+        "_iso",
+        "_resolve_database_url",
+        "_assert_local_dev_database",
+        "_task",
+        "_subject_exact",
+        "_source_ref",
+        "_envelope",
+        "_ref",
+        "_build_artifacts",
+        "_artifact_record",
+        "_run_plan",
+        "_task_event",
+        "_add_or_verify",
+        "_seed",
+        "_verify",
+        "main"
+      ],
+      "totalLines": 1259,
       "hasStructuralAnalysis": true
     }
   }

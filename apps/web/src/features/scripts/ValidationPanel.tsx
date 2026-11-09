@@ -1,5 +1,5 @@
 import type { ValidationFinding } from "../../api/client";
-import { SHOT_ANCHOR_FIELDS, shotAnchorId } from "./ScriptTimeline";
+import { SHOT_ANCHOR_FIELDS, shotAnchorId } from "./shotAnchors";
 
 function target(path: string) {
   const match = path.match(/^shots\[(\d+)]\.([A-Za-z_]+)$/);
