@@ -24513,36 +24513,6 @@
       "languageNotes": "以页面级 CSS 变量（--approval-*）统一配色，使用 :is() 选择器处理键盘可见焦点，并用 ::after 绘制时间线连接线。"
     },
     {
-      "id": "file:apps/web/src/features/sv-agent/styles/evidence-artifacts.css",
-      "type": "file",
-      "name": "evidence-artifacts.css",
-      "filePath": "apps/web/src/features/sv-agent/styles/evidence-artifacts.css",
-      "summary": "证据工件页面样式表，覆盖证据节点列表、可折叠详情、边关系列表、四类证据平面状态徽标与只读对照区，并在移动端重排网格。",
-      "tags": [
-        "样式表",
-        "证据工件",
-        "响应式",
-        "语义状态"
-      ],
-      "complexity": "moderate",
-      "languageNotes": "为 available、unavailable、out_of_scope、quarantined 四种平面状态分别定义徽标配色，明确区分缺失与不可用语义。"
-    },
-    {
-      "id": "file:apps/web/src/features/sv-agent/styles/mission-control.css",
-      "type": "file",
-      "name": "mission-control.css",
-      "filePath": "apps/web/src/features/sv-agent/styles/mission-control.css",
-      "summary": "任务指挥台样式表，描述 Agent 解释与引用、任务阶段路径、计划步骤、活动流、受限指令表单、阻塞项与下一步建议等区域，并含桌面到移动端的断点。",
-      "tags": [
-        "样式表",
-        "mission-control",
-        "响应式",
-        "状态表达"
-      ],
-      "complexity": "moderate",
-      "languageNotes": "通过 stage-completed/active/blocked/unknown 修饰类编码执行状态，深色 guard 区块用于强调人工闸门边界。"
-    },
-    {
       "id": "file:apps/web/src/features/sv-agent/styles/new-task.css",
       "type": "file",
       "name": "new-task.css",
@@ -24556,21 +24526,6 @@
       ],
       "complexity": "simple",
       "languageNotes": "使用 :has(input:checked) 实现选中态样式，配合 focus-visible 保证键盘可见焦点。"
-    },
-    {
-      "id": "file:apps/web/src/features/sv-agent/styles/task-inbox.css",
-      "type": "file",
-      "name": "task-inbox.css",
-      "filePath": "apps/web/src/features/sv-agent/styles/task-inbox.css",
-      "summary": "任务收件箱样式表，排布权威信息标签、分节标题、任务卡片与本地草稿卡片，用虚线边框区分本地 sessionStorage 草稿和权威投影。",
-      "tags": [
-        "样式表",
-        "任务收件箱",
-        "响应式",
-        "只读投影"
-      ],
-      "complexity": "simple",
-      "languageNotes": "以虚线边框和低饱和背景区分本地草稿，和实线边框的服务端权威卡片形成视觉层级。"
     },
     {
       "id": "document:docs/adr/0001-semantic-fusion-with-physical-isolation.md",
@@ -29390,105 +29345,6 @@
       "complexity": "simple"
     },
     {
-      "id": "file:apps/web/src/routes/VideoProjectsPage.tsx",
-      "type": "file",
-      "name": "VideoProjectsPage.tsx",
-      "filePath": "apps/web/src/routes/VideoProjectsPage.tsx",
-      "summary": "视频创作场景页：读取 S1-S6 与 FAST 场景目录，渲染场景卡片和项目列表，并按场景动态输入、标题、补充说明与音色创建新的视频项目。",
-      "tags": [
-        "前端页面",
-        "视频项目",
-        "场景选择",
-        "创建表单",
-        "tested"
-      ],
-      "complexity": "moderate"
-    },
-    {
-      "id": "function:apps/web/src/routes/VideoProjectsPage.tsx:VideoProjectsPage",
-      "type": "function",
-      "name": "VideoProjectsPage",
-      "filePath": "apps/web/src/routes/VideoProjectsPage.tsx",
-      "summary": "视频创作场景页主组件，维护场景、标题、补充说明、音色与动态输入状态，查询场景/项目/MPS 音色并在创建成功后跳转到项目工作台。",
-      "tags": [
-        "页面组件",
-        "视频项目",
-        "场景选择",
-        "创建表单",
-        "react"
-      ],
-      "complexity": "moderate",
-      "lineRange": [
-        31,
-        285
-      ]
-    },
-    {
-      "id": "file:apps/web/src/routes/__tests__/video-projects.test.tsx",
-      "type": "file",
-      "name": "video-projects.test.tsx",
-      "filePath": "apps/web/src/routes/__tests__/video-projects.test.tsx",
-      "summary": "视频创作场景页测试：用 msw 模拟场景、项目与 MPS 音色接口，验证六个场景卡片、项目列表、场景专属输入、音色查询与创建项目后的跳转。",
-      "tags": [
-        "测试",
-        "视频项目",
-        "场景卡片",
-        "msw",
-        "表单交互"
-      ],
-      "complexity": "moderate"
-    },
-    {
-      "id": "function:apps/web/src/routes/__tests__/video-projects.test.tsx:scenes",
-      "type": "function",
-      "name": "scenes",
-      "filePath": "apps/web/src/routes/__tests__/video-projects.test.tsx",
-      "summary": "测试夹具：构造 S1-S5 与 FAST 六个场景及其输入定义，供 msw 场景目录响应使用。",
-      "tags": [
-        "测试夹具",
-        "场景目录",
-        "msw"
-      ],
-      "complexity": "moderate",
-      "lineRange": [
-        16,
-        111
-      ]
-    },
-    {
-      "id": "function:apps/web/src/routes/__tests__/video-projects.test.tsx:step",
-      "type": "function",
-      "name": "step",
-      "filePath": "apps/web/src/routes/__tests__/video-projects.test.tsx",
-      "summary": "测试夹具：生成默认 pending 状态的视频项目步骤，并支持字段覆盖。",
-      "tags": [
-        "测试夹具",
-        "视频步骤"
-      ],
-      "complexity": "simple",
-      "lineRange": [
-        119,
-        136
-      ]
-    },
-    {
-      "id": "function:apps/web/src/routes/__tests__/video-projects.test.tsx:project",
-      "type": "function",
-      "name": "project",
-      "filePath": "apps/web/src/routes/__tests__/video-projects.test.tsx",
-      "summary": "测试夹具：生成带三步步骤链的 VideoProject 响应数据，并支持字段覆盖。",
-      "tags": [
-        "测试夹具",
-        "视频项目",
-        "响应数据"
-      ],
-      "complexity": "simple",
-      "lineRange": [
-        138,
-        157
-      ]
-    },
-    {
       "id": "file:apps/api/app/ports/text_provider.py",
       "type": "file",
       "name": "text_provider.py",
@@ -34157,127 +34013,6 @@
       "complexity": "simple"
     },
     {
-      "id": "file:apps/web/src/api/client.ts",
-      "type": "file",
-      "name": "client.ts",
-      "filePath": "apps/web/src/api/client.ts",
-      "summary": "前端唯一的 HTTP 客户端与领域类型中心：定义商品事实、任务收件箱、Mission Control、证据产物、审批回放、脚本/分镜、视频项目、Provider 设置与账单等类型，封装统一 request、Problem Details 错误类以及全部 API 方法。",
-      "tags": [
-        "api-client",
-        "类型定义",
-        "http",
-        "错误处理",
-        "领域模型"
-      ],
-      "complexity": "complex",
-      "languageNotes": "以 TypeScript interface/联合类型镜像后端 Pydantic 投影，并通过 request 泛型统一收敛 Problem Details、传输错误与响应解析失败。"
-    },
-    {
-      "id": "class:apps/web/src/api/client.ts:ApiProblem",
-      "type": "class",
-      "name": "ApiProblem",
-      "filePath": "apps/web/src/api/client.ts",
-      "lineRange": [
-        432,
-        436
-      ],
-      "summary": "表示 RFC 9457 Problem Details 的领域错误，携带 type、code 与 request_id 供页面按稳定错误码分支处理。",
-      "tags": [
-        "错误处理",
-        "异常",
-        "problem-details"
-      ],
-      "complexity": "simple"
-    },
-    {
-      "id": "class:apps/web/src/api/client.ts:ApiTransportError",
-      "type": "class",
-      "name": "ApiTransportError",
-      "filePath": "apps/web/src/api/client.ts",
-      "lineRange": [
-        438,
-        442
-      ],
-      "summary": "表示 fetch 传输层失败的错误类型，用于把网络错误与业务错误区分开。",
-      "tags": [
-        "错误处理",
-        "异常",
-        "网络"
-      ],
-      "complexity": "simple"
-    },
-    {
-      "id": "class:apps/web/src/api/client.ts:ApiResponseParseError",
-      "type": "class",
-      "name": "ApiResponseParseError",
-      "filePath": "apps/web/src/api/client.ts",
-      "lineRange": [
-        444,
-        448
-      ],
-      "summary": "表示响应体解析失败的错误类型，并可从 Location 头恢复已受理任务的 Job 路径。",
-      "tags": [
-        "错误处理",
-        "异常",
-        "序列化"
-      ],
-      "complexity": "simple"
-    },
-    {
-      "id": "function:apps/web/src/api/client.ts:apiUrl",
-      "type": "function",
-      "name": "apiUrl",
-      "filePath": "apps/web/src/api/client.ts",
-      "lineRange": [
-        760,
-        762
-      ],
-      "summary": "把 VITE_API_BASE_URL 与相对 API 路径拼接为完整 URL，供导出链接等非 request 场景使用。",
-      "tags": [
-        "工具函数",
-        "http",
-        "url",
-        "api-client"
-      ],
-      "complexity": "simple"
-    },
-    {
-      "id": "function:apps/web/src/api/client.ts:safeJobPathFromLocation",
-      "type": "function",
-      "name": "safeJobPathFromLocation",
-      "filePath": "apps/web/src/api/client.ts",
-      "lineRange": [
-        764,
-        774
-      ],
-      "summary": "从 Location 头中提取合法的 /api/v1/jobs/<id> 路径并归一化为 /jobs/<id>，拒绝跨源、带查询串或哈希的地址。",
-      "tags": [
-        "工具函数",
-        "校验",
-        "job",
-        "安全"
-      ],
-      "complexity": "simple"
-    },
-    {
-      "id": "function:apps/web/src/api/client.ts:request",
-      "type": "function",
-      "name": "request",
-      "filePath": "apps/web/src/api/client.ts",
-      "lineRange": [
-        776,
-        812
-      ],
-      "summary": "统一的 fetch 封装：按 FormData 与否注入 JSON 头、把非 2xx 响应收敛为 Problem Details（含代理非 JSON 回退），解析成功响应并在解析失败时恢复安全 Job 路径。",
-      "tags": [
-        "http",
-        "api-client",
-        "错误处理",
-        "工具函数"
-      ],
-      "complexity": "moderate"
-    },
-    {
       "id": "file:apps/web/src/routes/ScriptPage.tsx",
       "type": "file",
       "name": "ScriptPage.tsx",
@@ -35256,22 +34991,6 @@
       "complexity": "moderate"
     },
     {
-      "id": "file:apps/web/src/styles/index.css",
-      "type": "file",
-      "name": "index.css",
-      "filePath": "apps/web/src/styles/index.css",
-      "summary": "应用唯一的全局样式表：定义 :root 主题变量、顶栏与页面骨架、按钮/表单/状态卡片等基础组件，并按页面区块组织商品事实与版本工作台、脚本与分镜、故事板校验、Provider 设置、S1-S6 视频项目步骤/预算/质量/评审/回执、计费表与成片预览等样式，内含 900/720/700px 响应式断点。",
-      "tags": [
-        "全局样式",
-        "设计系统",
-        "响应式",
-        "css",
-        "界面"
-      ],
-      "complexity": "complex",
-      "languageNotes": "单文件全局 CSS 而非 CSS Modules，所有页面共享 :root 变量与 class 约定；大量规则压缩为单行，@media 断点内联在对应页面区块旁。"
-    },
-    {
       "id": "document:docs/development/testing.md",
       "type": "document",
       "name": "testing.md",
@@ -35314,21 +35033,6 @@
         "基础设施"
       ],
       "complexity": "complex"
-    },
-    {
-      "id": "file:infra/nginx-console-location.conf",
-      "type": "file",
-      "name": "nginx-console-location.conf",
-      "filePath": "infra/nginx-console-location.conf",
-      "summary": "宿主 nginx 的 console location 片段：把 /console 重定向到 /console/，将 /console/api/ 与 /console/ 反向代理到 sv-agent-web，并对 API 应用限流、250m 上传上限与 600s 读写超时。",
-      "tags": [
-        "nginx",
-        "反向代理",
-        "路由配置",
-        "限流"
-      ],
-      "complexity": "simple",
-      "languageNotes": "作为 include 片段必须置于宿主 server block 的通用 /api/ 与 / 之前，且依赖 lighthouse_ai_video_net 上的 sv-agent-web 别名与 proxy_params.conf。"
     },
     {
       "id": "file:infra/reverse-proxy.example.conf",
@@ -35680,11 +35384,315 @@
       "languageNotes": "用 ASCII 流程图表达 S1 的 12 步 4 Gate 编排，错误码沿用 `VIDEO_*` / `TTS_*` / `BUDGET_*` 稳定命名，并通过“定义完成”与“非目标”章节区分 fake provider、真实能力与发布批准。"
     },
     {
+      "id": "file:apps/web/src/api/client.ts",
+      "type": "file",
+      "name": "client.ts",
+      "filePath": "apps/web/src/api/client.ts",
+      "summary": "前端统一的 HTTP 客户端与领域类型中心：定义商品事实、SV-Agent 工作台（任务收件箱、Mission Control、证据工件、审批回放）、脚本与分镜、S1-S6 视频项目、Provider 设置与账单等接口类型，并封装 URL 归一化、Problem Details 异常体系与全部 API 调用方法。",
+      "tags": [
+        "api-client",
+        "类型定义",
+        "http",
+        "错误处理",
+        "领域模型",
+        "tested"
+      ],
+      "complexity": "complex",
+      "languageNotes": "以 TypeScript interface 和联合类型镜像后端 Pydantic 只读投影与契约，通过泛型 request 统一处理 FormData/JSON 请求头、/console/api 前缀去重、RFC 9457 Problem Details 转换与 Location 任务路径恢复。"
+    },
+    {
+      "id": "class:apps/web/src/api/client.ts:ApiProblem",
+      "type": "class",
+      "name": "ApiProblem",
+      "filePath": "apps/web/src/api/client.ts",
+      "lineRange": [
+        432,
+        436
+      ],
+      "summary": "封装 RFC 9457 Problem Details 响应的领域异常类，携带 status、code 与 request_id 供前端按稳定错误码分支处理。",
+      "tags": [
+        "错误处理",
+        "异常",
+        "problem-details"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:apps/web/src/api/client.ts:ApiTransportError",
+      "type": "class",
+      "name": "ApiTransportError",
+      "filePath": "apps/web/src/api/client.ts",
+      "lineRange": [
+        438,
+        442
+      ],
+      "summary": "表示 fetch 网络传输层失败的异常类，提示请求状态未知并引导调用方执行原请求恢复流程。",
+      "tags": [
+        "错误处理",
+        "异常",
+        "网络传输"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "class:apps/web/src/api/client.ts:ApiResponseParseError",
+      "type": "class",
+      "name": "ApiResponseParseError",
+      "filePath": "apps/web/src/api/client.ts",
+      "lineRange": [
+        444,
+        448
+      ],
+      "summary": "表示成功响应体 JSON 解析失败的异常类，支持携带从 Location 响应头提取的安全任务路径以恢复已受理任务。",
+      "tags": [
+        "错误处理",
+        "异常",
+        "响应解析"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/web/src/api/client.ts:apiUrl",
+      "type": "function",
+      "name": "apiUrl",
+      "filePath": "apps/web/src/api/client.ts",
+      "lineRange": [
+        760,
+        767
+      ],
+      "summary": "将 VITE_API_BASE_URL 与相对 API 路径拼接为请求地址，自动去除末尾斜杠并在 base 以 /api 结尾且路径以 /api/ 开头时消解重复的 /api 前缀。",
+      "tags": [
+        "工具函数",
+        "url",
+        "路由前缀",
+        "api-client"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/web/src/api/client.ts:safeJobPathFromLocation",
+      "type": "function",
+      "name": "safeJobPathFromLocation",
+      "filePath": "apps/web/src/api/client.ts",
+      "lineRange": [
+        769,
+        779
+      ],
+      "summary": "校验 Location 响应头是否同源且无查询参数或哈希，从中提取匹配 /api/v1/jobs/<id> 或 /console/api/v1/jobs/<id> 的路径并归一化为前端 /jobs/<id> 路由。",
+      "tags": [
+        "工具函数",
+        "安全校验",
+        "job",
+        "路由恢复"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/web/src/api/client.ts:request",
+      "type": "function",
+      "name": "request",
+      "filePath": "apps/web/src/api/client.ts",
+      "lineRange": [
+        781,
+        817
+      ],
+      "summary": "统一的异步 HTTP 请求函数：通过 apiUrl 解析目标地址，按需注入 JSON 请求头，将非 2xx 响应收敛为 ApiProblem（含非 JSON 网关回退），并在 JSON 解析失败时结合 safeJobPathFromLocation 抛出 ApiResponseParseError。",
+      "tags": [
+        "http",
+        "api-client",
+        "错误处理",
+        "请求封装"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:apps/web/src/routes/VideoProjectsPage.tsx",
+      "type": "file",
+      "name": "VideoProjectsPage.tsx",
+      "filePath": "apps/web/src/routes/VideoProjectsPage.tsx",
+      "summary": "视频创作场景页：支持通过 initialSceneKey 或 URL scene 查询参数（兼容 S1-S6 与 FAST 别名）预选场景，读取场景目录与项目列表，并按场景动态输入、标题、补充说明与音色创建视频项目。",
+      "tags": [
+        "前端页面",
+        "视频项目",
+        "场景选择",
+        "创建表单",
+        "路由别名",
+        "tested"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:apps/web/src/routes/VideoProjectsPage.tsx:resolveSceneKey",
+      "type": "function",
+      "name": "resolveSceneKey",
+      "filePath": "apps/web/src/routes/VideoProjectsPage.tsx",
+      "lineRange": [
+        23,
+        26
+      ],
+      "summary": "将路由属性或 URL 查询参数中的场景标识（如 s1-s6、fast 或标准场景键）归一化为后端认可的场景键，缺失或未知时回退为 product_direct。",
+      "tags": [
+        "工具函数",
+        "场景解析",
+        "路由别名"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/web/src/routes/VideoProjectsPage.tsx:VideoProjectsPage",
+      "type": "function",
+      "name": "VideoProjectsPage",
+      "filePath": "apps/web/src/routes/VideoProjectsPage.tsx",
+      "lineRange": [
+        52,
+        325
+      ],
+      "summary": "视频创作场景页主组件，解析初始场景与手动覆盖状态，维护标题、补充说明、音色与动态输入表单，查询场景/项目/MPS 音色并在创建成功后跳转到项目工作台。",
+      "tags": [
+        "页面组件",
+        "视频项目",
+        "场景选择",
+        "创建表单",
+        "react"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:apps/web/src/routes/__tests__/video-projects.test.tsx",
+      "type": "file",
+      "name": "video-projects.test.tsx",
+      "filePath": "apps/web/src/routes/__tests__/video-projects.test.tsx",
+      "summary": "视频创作场景页测试：用 msw 模拟场景、项目与 MPS 音色接口，验证六个场景卡片、项目列表、场景专属输入、音色查询、创建项目跳转、/console/api URL 归一化以及 /s1-/s6 快捷路由。",
+      "tags": [
+        "测试",
+        "视频项目",
+        "场景卡片",
+        "msw",
+        "快捷路由"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "function:apps/web/src/routes/__tests__/video-projects.test.tsx:scenes",
+      "type": "function",
+      "name": "scenes",
+      "filePath": "apps/web/src/routes/__tests__/video-projects.test.tsx",
+      "lineRange": [
+        17,
+        132
+      ],
+      "summary": "测试夹具：构造 S1-S5 与 FAST 六个场景及其文本、列表与素材输入定义，供 msw 场景目录响应使用。",
+      "tags": [
+        "测试夹具",
+        "场景目录",
+        "msw"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "function:apps/web/src/routes/__tests__/video-projects.test.tsx:step",
+      "type": "function",
+      "name": "step",
+      "filePath": "apps/web/src/routes/__tests__/video-projects.test.tsx",
+      "lineRange": [
+        140,
+        157
+      ],
+      "summary": "测试夹具：生成默认 pending 状态的视频项目步骤，并支持字段覆盖。",
+      "tags": [
+        "测试夹具",
+        "视频步骤",
+        "状态构造"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "function:apps/web/src/routes/__tests__/video-projects.test.tsx:project",
+      "type": "function",
+      "name": "project",
+      "filePath": "apps/web/src/routes/__tests__/video-projects.test.tsx",
+      "lineRange": [
+        159,
+        178
+      ],
+      "summary": "测试夹具：生成带三步步骤链的 VideoProject 响应数据，并支持字段覆盖。",
+      "tags": [
+        "测试夹具",
+        "视频项目",
+        "响应数据"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:apps/web/src/features/sv-agent/styles/evidence-artifacts.css",
+      "type": "file",
+      "name": "evidence-artifacts.css",
+      "filePath": "apps/web/src/features/sv-agent/styles/evidence-artifacts.css",
+      "summary": "证据工件页面样式表，定义权威标识栏、三列指标摘要、证据节点与可折叠详情、谱系边关系列表、四类证据平面状态徽标及只读对照区，并提供平板与移动端断点重排。",
+      "tags": [
+        "样式表",
+        "证据工件",
+        "响应式",
+        "状态表达",
+        "只读投影"
+      ],
+      "complexity": "moderate",
+      "languageNotes": "为 available、unavailable、out_of_scope、quarantined 四种证据平面状态分别设置独立胶囊徽标配色，并在双断点媒体查询中收拢多列网格与粘性侧栏。"
+    },
+    {
+      "id": "file:apps/web/src/features/sv-agent/styles/mission-control.css",
+      "type": "file",
+      "name": "mission-control.css",
+      "filePath": "apps/web/src/features/sv-agent/styles/mission-control.css",
+      "summary": "任务指挥台样式表，排布 Agent 解释与引用标签、任务阶段路径、计划步骤、运行活动流、受限指令表单与预览、阻塞项、下一步建议及人工闸门警示区，支持桌面到移动端的响应式布局。",
+      "tags": [
+        "样式表",
+        "mission-control",
+        "响应式",
+        "状态表达",
+        "人工闸门"
+      ],
+      "complexity": "moderate",
+      "languageNotes": "通过 stage-completed、stage-active、stage-blocked、stage-unknown 修饰类编码任务阶段状态，并用深色 mission-guard 区块强调不可绕过的人工审批边界。"
+    },
+    {
+      "id": "file:apps/web/src/features/sv-agent/styles/task-inbox.css",
+      "type": "file",
+      "name": "task-inbox.css",
+      "filePath": "apps/web/src/features/sv-agent/styles/task-inbox.css",
+      "summary": "任务收件箱样式表，定义三栏统计摘要、权威信息标签、分节标题、服务端任务卡片与本地草稿卡片，通过实线与虚线边框区分 PostgreSQL 权威投影与 sessionStorage 本地草稿。",
+      "tags": [
+        "样式表",
+        "任务收件箱",
+        "响应式",
+        "只读投影",
+        "本地草稿"
+      ],
+      "complexity": "simple",
+      "languageNotes": "使用实线白底卡片承载服务端权威任务，以虚线边框和半透明浅灰底区分浏览器本地草稿，并在 720px 断点下将双栏卡片折叠为单列。"
+    },
+    {
+      "id": "file:apps/web/src/styles/index.css",
+      "type": "file",
+      "name": "index.css",
+      "filePath": "apps/web/src/styles/index.css",
+      "summary": "应用唯一的全局样式表：定义 :root 主题变量、顶栏与页面骨架、按钮/表单/状态卡片等基础组件，并按页面区块组织商品事实与版本工作台、脚本与分镜、故事板校验与创意对比、Provider 设置、S1-S6 视频项目步骤/预算/质量/评审/回执、计费表与成片预览等样式，内含 900/720/700px 响应式断点。",
+      "tags": [
+        "全局样式",
+        "设计系统",
+        "响应式",
+        "css",
+        "界面"
+      ],
+      "complexity": "complex",
+      "languageNotes": "单文件全局 CSS 而非 CSS Modules，所有页面共享 :root 变量与 class 约定；大量规则压缩为单行，@media 断点内联在对应页面区块旁。"
+    },
+    {
       "id": "document:docs/operations/production-deployment.md",
       "type": "document",
       "name": "production-deployment.md",
       "filePath": "docs/operations/production-deployment.md",
-      "summary": "生产部署与验收 runbook：video.luteos.com 的双工作区入口与 nginx 路由、公开访问风险边界、前置条件与环境变量、docker compose 生产部署、只读 smoke 与付费验收、数据库和输出卷备份回滚，并记录 2026-11-08/09 S2、S5、S4、S6、S3、S1 六类场景的预算、技术 verdict 与人工验收结果。",
+      "summary": "生产部署与验收 runbook：定义 video.luteos.com 主站收口到 SV-Agent 工作台（/、/s1~/s6、/fast 重定向至 /console/，旧站保留在 /legacy/）及 nginx 路由、公开访问边界与前置条件、docker compose 生产部署、只读 smoke 与付费验收、数据库和输出卷备份回滚，并记录 2026-11-08/09 S1-S6 六类场景的预算、技术 verdict 与人工验收结果。",
       "tags": [
         "部署手册",
         "生产验收",
@@ -35693,6 +35701,22 @@
         "回滚"
       ],
       "complexity": "moderate"
+    },
+    {
+      "id": "file:infra/nginx-console-location.conf",
+      "type": "file",
+      "name": "nginx-console-location.conf",
+      "filePath": "infra/nginx-console-location.conf",
+      "summary": "宿主 nginx 的入口与 console 路由片段：将 / 重定向到 /console/video-projects、/s1~/s6 与 /fast 重定向到对应 /console/ 场景页，把 /legacy/ 反向代理到旧版前端并禁用缓存，将 /console/api/ 与 /console/ 反向代理到 sv-agent-web 且对 API 应用限流、250m 上传上限与 600s 超时。",
+      "tags": [
+        "nginx",
+        "反向代理",
+        "路由配置",
+        "限流",
+        "入口重定向"
+      ],
+      "complexity": "simple",
+      "languageNotes": "作为 include 片段必须置于宿主 server block 的通用 /api/ 与 / 之前，依赖 lighthouse_ai_video_net 上的 sv-agent-web 与 ai_video_frontend 别名及 proxy_params.conf。"
     }
   ],
   "edges": [
@@ -49963,29 +49987,8 @@
       "weight": 0.5
     },
     {
-      "source": "file:apps/web/src/features/sv-agent/styles/evidence-artifacts.css",
-      "target": "file:apps/web/src/routes/EvidenceArtifactsPage.tsx",
-      "type": "related",
-      "direction": "forward",
-      "weight": 0.5
-    },
-    {
-      "source": "file:apps/web/src/features/sv-agent/styles/mission-control.css",
-      "target": "file:apps/web/src/routes/MissionControlPage.tsx",
-      "type": "related",
-      "direction": "forward",
-      "weight": 0.5
-    },
-    {
       "source": "file:apps/web/src/features/sv-agent/styles/new-task.css",
       "target": "file:apps/web/src/routes/NewTaskPage.tsx",
-      "type": "related",
-      "direction": "forward",
-      "weight": 0.5
-    },
-    {
-      "source": "file:apps/web/src/features/sv-agent/styles/task-inbox.css",
-      "target": "file:apps/web/src/routes/TaskInboxPage.tsx",
       "type": "related",
       "direction": "forward",
       "weight": 0.5
@@ -52953,48 +52956,6 @@
       "type": "contains",
       "direction": "forward",
       "weight": 1
-    },
-    {
-      "source": "file:apps/web/src/routes/VideoProjectsPage.tsx",
-      "target": "function:apps/web/src/routes/VideoProjectsPage.tsx:VideoProjectsPage",
-      "type": "contains",
-      "direction": "forward",
-      "weight": 1
-    },
-    {
-      "source": "file:apps/web/src/routes/VideoProjectsPage.tsx",
-      "target": "function:apps/web/src/routes/VideoProjectsPage.tsx:VideoProjectsPage",
-      "type": "exports",
-      "direction": "forward",
-      "weight": 0.8
-    },
-    {
-      "source": "file:apps/web/src/routes/__tests__/video-projects.test.tsx",
-      "target": "function:apps/web/src/routes/__tests__/video-projects.test.tsx:scenes",
-      "type": "contains",
-      "direction": "forward",
-      "weight": 1
-    },
-    {
-      "source": "file:apps/web/src/routes/__tests__/video-projects.test.tsx",
-      "target": "function:apps/web/src/routes/__tests__/video-projects.test.tsx:step",
-      "type": "contains",
-      "direction": "forward",
-      "weight": 1
-    },
-    {
-      "source": "file:apps/web/src/routes/__tests__/video-projects.test.tsx",
-      "target": "function:apps/web/src/routes/__tests__/video-projects.test.tsx:project",
-      "type": "contains",
-      "direction": "forward",
-      "weight": 1
-    },
-    {
-      "source": "file:apps/web/src/routes/VideoProjectsPage.tsx",
-      "target": "file:apps/web/src/routes/__tests__/video-projects.test.tsx",
-      "type": "tested_by",
-      "direction": "forward",
-      "weight": 0.5
     },
     {
       "source": "file:apps/api/app/ports/text_provider.py",
@@ -56306,83 +56267,6 @@
       "weight": 0.8
     },
     {
-      "source": "file:apps/web/src/api/client.ts",
-      "target": "class:apps/web/src/api/client.ts:ApiProblem",
-      "type": "contains",
-      "direction": "forward",
-      "weight": 1
-    },
-    {
-      "source": "file:apps/web/src/api/client.ts",
-      "target": "class:apps/web/src/api/client.ts:ApiTransportError",
-      "type": "contains",
-      "direction": "forward",
-      "weight": 1
-    },
-    {
-      "source": "file:apps/web/src/api/client.ts",
-      "target": "class:apps/web/src/api/client.ts:ApiResponseParseError",
-      "type": "contains",
-      "direction": "forward",
-      "weight": 1
-    },
-    {
-      "source": "file:apps/web/src/api/client.ts",
-      "target": "function:apps/web/src/api/client.ts:apiUrl",
-      "type": "contains",
-      "direction": "forward",
-      "weight": 1
-    },
-    {
-      "source": "file:apps/web/src/api/client.ts",
-      "target": "function:apps/web/src/api/client.ts:safeJobPathFromLocation",
-      "type": "contains",
-      "direction": "forward",
-      "weight": 1
-    },
-    {
-      "source": "file:apps/web/src/api/client.ts",
-      "target": "function:apps/web/src/api/client.ts:request",
-      "type": "contains",
-      "direction": "forward",
-      "weight": 1
-    },
-    {
-      "source": "file:apps/web/src/api/client.ts",
-      "target": "class:apps/web/src/api/client.ts:ApiProblem",
-      "type": "exports",
-      "direction": "forward",
-      "weight": 0.8
-    },
-    {
-      "source": "file:apps/web/src/api/client.ts",
-      "target": "class:apps/web/src/api/client.ts:ApiTransportError",
-      "type": "exports",
-      "direction": "forward",
-      "weight": 0.8
-    },
-    {
-      "source": "file:apps/web/src/api/client.ts",
-      "target": "class:apps/web/src/api/client.ts:ApiResponseParseError",
-      "type": "exports",
-      "direction": "forward",
-      "weight": 0.8
-    },
-    {
-      "source": "file:apps/web/src/api/client.ts",
-      "target": "function:apps/web/src/api/client.ts:apiUrl",
-      "type": "exports",
-      "direction": "forward",
-      "weight": 0.8
-    },
-    {
-      "source": "file:apps/web/src/api/client.ts",
-      "target": "function:apps/web/src/api/client.ts:safeJobPathFromLocation",
-      "type": "exports",
-      "direction": "forward",
-      "weight": 0.8
-    },
-    {
       "source": "file:apps/web/src/routes/ScriptPage.tsx",
       "target": "function:apps/web/src/routes/ScriptPage.tsx:ScriptPage",
       "type": "contains",
@@ -56434,13 +56318,6 @@
     {
       "source": "function:apps/web/src/routes/VideoProjectPage.tsx:VideoProjectPage",
       "target": "function:apps/web/src/routes/VideoProjectPage.tsx:receiptTotals",
-      "type": "calls",
-      "direction": "forward",
-      "weight": 0.8
-    },
-    {
-      "source": "function:apps/web/src/routes/VideoProjectPage.tsx:VideoProjectPage",
-      "target": "function:apps/web/src/api/client.ts:apiUrl",
       "type": "calls",
       "direction": "forward",
       "weight": 0.8
@@ -57144,13 +57021,6 @@
       "type": "documents",
       "direction": "forward",
       "weight": 0.5
-    },
-    {
-      "source": "file:infra/nginx-console-location.conf",
-      "target": "file:apps/web/src/main.tsx",
-      "type": "routes",
-      "direction": "forward",
-      "weight": 0.6
     },
     {
       "source": "file:infra/reverse-proxy.example.conf",
@@ -63585,176 +63455,8 @@
       "recoveredFromImportMap": true
     },
     {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/ApprovalReplayPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/BillingPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/CompareVersionsPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/EvidenceArtifactsPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/GenerateScriptPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/JobPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/MissionControlPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/NewProductPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/NewTaskPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/ProductDetailPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/ProductsPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/ScriptPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/SettingsPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/StoryboardPreflightPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/StoryboardReviewPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/TaskInboxPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/VideoProjectPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/App.tsx",
-      "target": "file:apps/web/src/routes/VideoProjectsPage.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
       "source": "file:apps/web/src/features/generations/useJobPolling.test.ts",
       "target": "file:apps/web/src/features/generations/useJobPolling.ts",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/features/generations/useJobPolling.ts",
-      "target": "file:apps/web/src/api/client.ts",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/features/scripts/ScriptTimeline.tsx",
-      "target": "file:apps/web/src/api/client.ts",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/features/scripts/ValidationPanel.tsx",
-      "target": "file:apps/web/src/api/client.ts",
       "type": "imports",
       "direction": "forward",
       "weight": 0.7,
@@ -63769,40 +63471,8 @@
       "recoveredFromImportMap": true
     },
     {
-      "source": "file:apps/web/src/main.tsx",
-      "target": "file:apps/web/src/styles/index.css",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/routes/ApprovalReplayPage.tsx",
-      "target": "file:apps/web/src/api/client.ts",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
       "source": "file:apps/web/src/routes/ApprovalReplayPage.tsx",
       "target": "file:apps/web/src/features/sv-agent/styles/approval-replay.css",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/routes/BillingPage.tsx",
-      "target": "file:apps/web/src/api/client.ts",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/routes/CompareVersionsPage.tsx",
-      "target": "file:apps/web/src/api/client.ts",
       "type": "imports",
       "direction": "forward",
       "weight": 0.7,
@@ -63825,40 +63495,8 @@
       "recoveredFromImportMap": true
     },
     {
-      "source": "file:apps/web/src/routes/EvidenceArtifactsPage.tsx",
-      "target": "file:apps/web/src/api/client.ts",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/routes/EvidenceArtifactsPage.tsx",
-      "target": "file:apps/web/src/features/sv-agent/styles/evidence-artifacts.css",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/routes/GenerateScriptPage.tsx",
-      "target": "file:apps/web/src/api/client.ts",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
       "source": "file:apps/web/src/routes/GenerateScriptPage.tsx",
       "target": "file:apps/web/src/features/operationRecovery.ts",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/routes/JobPage.tsx",
-      "target": "file:apps/web/src/api/client.ts",
       "type": "imports",
       "direction": "forward",
       "weight": 0.7,
@@ -63875,30 +63513,6 @@
     {
       "source": "file:apps/web/src/routes/JobPage.tsx",
       "target": "file:apps/web/src/features/operationRecovery.ts",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/routes/MissionControlPage.tsx",
-      "target": "file:apps/web/src/api/client.ts",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/routes/MissionControlPage.tsx",
-      "target": "file:apps/web/src/features/sv-agent/styles/mission-control.css",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/routes/NewProductPage.tsx",
-      "target": "file:apps/web/src/api/client.ts",
       "type": "imports",
       "direction": "forward",
       "weight": 0.7,
@@ -63929,30 +63543,6 @@
       "recoveredFromImportMap": true
     },
     {
-      "source": "file:apps/web/src/routes/ProductDetailPage.tsx",
-      "target": "file:apps/web/src/api/client.ts",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/routes/ProductsPage.tsx",
-      "target": "file:apps/web/src/api/client.ts",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/routes/ScriptPage.tsx",
-      "target": "file:apps/web/src/api/client.ts",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
       "source": "file:apps/web/src/routes/ScriptPage.tsx",
       "target": "file:apps/web/src/features/scripts/ScriptTimeline.tsx",
       "type": "imports",
@@ -63977,22 +63567,6 @@
       "recoveredFromImportMap": true
     },
     {
-      "source": "file:apps/web/src/routes/SettingsPage.tsx",
-      "target": "file:apps/web/src/api/client.ts",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/routes/StoryboardPreflightPage.tsx",
-      "target": "file:apps/web/src/api/client.ts",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
       "source": "file:apps/web/src/routes/StoryboardPreflightPage.tsx",
       "target": "file:apps/web/src/features/scripts/ScriptTimeline.tsx",
       "type": "imports",
@@ -64010,14 +63584,6 @@
     },
     {
       "source": "file:apps/web/src/routes/StoryboardReviewPage.tsx",
-      "target": "file:apps/web/src/api/client.ts",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/routes/StoryboardReviewPage.tsx",
       "target": "file:apps/web/src/features/scripts/ScriptTimeline.tsx",
       "type": "imports",
       "direction": "forward",
@@ -64025,54 +63591,6 @@
       "recoveredFromImportMap": true
     },
     {
-      "source": "file:apps/web/src/routes/TaskInboxPage.tsx",
-      "target": "file:apps/web/src/api/client.ts",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/routes/TaskInboxPage.tsx",
-      "target": "file:apps/web/src/features/sv-agent/state/browserNewTaskDrafts.ts",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/routes/TaskInboxPage.tsx",
-      "target": "file:apps/web/src/features/sv-agent/state/browserTaskDrafts.ts",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/routes/TaskInboxPage.tsx",
-      "target": "file:apps/web/src/features/sv-agent/styles/task-inbox.css",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/routes/VideoProjectPage.tsx",
-      "target": "file:apps/web/src/api/client.ts",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/routes/VideoProjectsPage.tsx",
-      "target": "file:apps/web/src/api/client.ts",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
       "source": "file:apps/web/src/routes/__tests__/approval-replay.test.tsx",
       "target": "file:apps/web/src/test/TestApp.tsx",
       "type": "imports",
@@ -64202,14 +63720,6 @@
     },
     {
       "source": "file:apps/web/src/routes/__tests__/settings-providers.test.tsx",
-      "target": "file:apps/web/src/api/client.ts",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/routes/__tests__/settings-providers.test.tsx",
       "target": "file:apps/web/src/test/TestApp.tsx",
       "type": "imports",
       "direction": "forward",
@@ -64250,14 +63760,6 @@
     },
     {
       "source": "file:apps/web/src/routes/__tests__/video-project.test.tsx",
-      "target": "file:apps/web/src/api/client.ts",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/routes/__tests__/video-project.test.tsx",
       "target": "file:apps/web/src/test/TestApp.tsx",
       "type": "imports",
       "direction": "forward",
@@ -64266,30 +63768,6 @@
     },
     {
       "source": "file:apps/web/src/routes/__tests__/video-project.test.tsx",
-      "target": "file:apps/web/src/test/server.ts",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/routes/__tests__/video-projects.test.tsx",
-      "target": "file:apps/web/src/api/client.ts",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/routes/__tests__/video-projects.test.tsx",
-      "target": "file:apps/web/src/test/TestApp.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/routes/__tests__/video-projects.test.tsx",
       "target": "file:apps/web/src/test/server.ts",
       "type": "imports",
       "direction": "forward",
@@ -64299,14 +63777,6 @@
     {
       "source": "file:apps/web/src/test/TestApp.tsx",
       "target": "file:apps/web/src/App.tsx",
-      "type": "imports",
-      "direction": "forward",
-      "weight": 0.7,
-      "recoveredFromImportMap": true
-    },
-    {
-      "source": "file:apps/web/src/test/handlers.ts",
-      "target": "file:apps/web/src/api/client.ts",
       "type": "imports",
       "direction": "forward",
       "weight": 0.7,
@@ -64602,32 +64072,593 @@
       "weight": 0.5
     },
     {
-      "source": "document:docs/operations/production-deployment.md",
-      "target": "document:docs/operations/production-architecture.md",
-      "type": "documents",
+      "source": "file:apps/web/src/api/client.ts",
+      "target": "class:apps/web/src/api/client.ts:ApiProblem",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/web/src/api/client.ts",
+      "target": "class:apps/web/src/api/client.ts:ApiTransportError",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/web/src/api/client.ts",
+      "target": "class:apps/web/src/api/client.ts:ApiResponseParseError",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/web/src/api/client.ts",
+      "target": "function:apps/web/src/api/client.ts:apiUrl",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/web/src/api/client.ts",
+      "target": "function:apps/web/src/api/client.ts:safeJobPathFromLocation",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/web/src/api/client.ts",
+      "target": "function:apps/web/src/api/client.ts:request",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/web/src/api/client.ts",
+      "target": "class:apps/web/src/api/client.ts:ApiProblem",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/web/src/api/client.ts",
+      "target": "class:apps/web/src/api/client.ts:ApiTransportError",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/web/src/api/client.ts",
+      "target": "class:apps/web/src/api/client.ts:ApiResponseParseError",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/web/src/api/client.ts",
+      "target": "function:apps/web/src/api/client.ts:apiUrl",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/web/src/api/client.ts",
+      "target": "function:apps/web/src/api/client.ts:safeJobPathFromLocation",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/web/src/api/client.ts",
+      "target": "file:apps/web/src/routes/__tests__/settings-providers.test.tsx",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:apps/web/src/api/client.ts",
+      "target": "file:apps/web/src/routes/__tests__/video-project.test.tsx",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:apps/web/src/api/client.ts",
+      "target": "file:apps/web/src/routes/__tests__/video-projects.test.tsx",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:apps/web/src/routes/VideoProjectsPage.tsx",
+      "target": "function:apps/web/src/routes/VideoProjectsPage.tsx:resolveSceneKey",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/web/src/routes/VideoProjectsPage.tsx",
+      "target": "function:apps/web/src/routes/VideoProjectsPage.tsx:VideoProjectsPage",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/web/src/routes/VideoProjectsPage.tsx",
+      "target": "function:apps/web/src/routes/VideoProjectsPage.tsx:VideoProjectsPage",
+      "type": "exports",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "function:apps/web/src/routes/VideoProjectsPage.tsx:VideoProjectsPage",
+      "target": "function:apps/web/src/routes/VideoProjectsPage.tsx:resolveSceneKey",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/web/src/routes/VideoProjectsPage.tsx",
+      "target": "file:apps/web/src/routes/__tests__/video-projects.test.tsx",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:apps/web/src/routes/__tests__/video-projects.test.tsx",
+      "target": "function:apps/web/src/routes/__tests__/video-projects.test.tsx:scenes",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/web/src/routes/__tests__/video-projects.test.tsx",
+      "target": "function:apps/web/src/routes/__tests__/video-projects.test.tsx:step",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "file:apps/web/src/routes/__tests__/video-projects.test.tsx",
+      "target": "function:apps/web/src/routes/__tests__/video-projects.test.tsx:project",
+      "type": "contains",
+      "direction": "forward",
+      "weight": 1
+    },
+    {
+      "source": "function:apps/web/src/routes/__tests__/video-projects.test.tsx:project",
+      "target": "function:apps/web/src/routes/__tests__/video-projects.test.tsx:step",
+      "type": "calls",
+      "direction": "forward",
+      "weight": 0.8
+    },
+    {
+      "source": "file:apps/web/src/features/sv-agent/styles/evidence-artifacts.css",
+      "target": "file:apps/web/src/routes/EvidenceArtifactsPage.tsx",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:apps/web/src/features/sv-agent/styles/mission-control.css",
+      "target": "file:apps/web/src/routes/MissionControlPage.tsx",
+      "type": "related",
+      "direction": "forward",
+      "weight": 0.5
+    },
+    {
+      "source": "file:apps/web/src/features/sv-agent/styles/task-inbox.css",
+      "target": "file:apps/web/src/routes/TaskInboxPage.tsx",
+      "type": "related",
       "direction": "forward",
       "weight": 0.5
     },
     {
       "source": "document:docs/operations/production-deployment.md",
-      "target": "file:tools/production_smoke.py",
+      "target": "file:infra/nginx-console-location.conf",
       "type": "documents",
       "direction": "forward",
       "weight": 0.5
     },
     {
-      "source": "document:docs/operations/production-deployment.md",
-      "target": "service:infra/docker-compose.prod.yml",
-      "type": "documents",
+      "source": "file:apps/web/src/features/generations/useJobPolling.ts",
+      "target": "file:apps/web/src/api/client.ts",
+      "type": "imports",
       "direction": "forward",
-      "weight": 0.5
+      "weight": 0.7,
+      "recoveredFromImportMap": true
     },
     {
-      "source": "document:docs/operations/production-deployment.md",
-      "target": "service:infra/docker-compose.prod.edge.yml",
-      "type": "documents",
+      "source": "file:apps/web/src/features/scripts/ScriptTimeline.tsx",
+      "target": "file:apps/web/src/api/client.ts",
+      "type": "imports",
       "direction": "forward",
-      "weight": 0.5
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/features/scripts/ValidationPanel.tsx",
+      "target": "file:apps/web/src/api/client.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/main.tsx",
+      "target": "file:apps/web/src/styles/index.css",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/routes/ApprovalReplayPage.tsx",
+      "target": "file:apps/web/src/api/client.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/routes/BillingPage.tsx",
+      "target": "file:apps/web/src/api/client.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/routes/CompareVersionsPage.tsx",
+      "target": "file:apps/web/src/api/client.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/routes/EvidenceArtifactsPage.tsx",
+      "target": "file:apps/web/src/api/client.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/routes/EvidenceArtifactsPage.tsx",
+      "target": "file:apps/web/src/features/sv-agent/styles/evidence-artifacts.css",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/routes/GenerateScriptPage.tsx",
+      "target": "file:apps/web/src/api/client.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/routes/JobPage.tsx",
+      "target": "file:apps/web/src/api/client.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/routes/MissionControlPage.tsx",
+      "target": "file:apps/web/src/api/client.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/routes/MissionControlPage.tsx",
+      "target": "file:apps/web/src/features/sv-agent/styles/mission-control.css",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/routes/NewProductPage.tsx",
+      "target": "file:apps/web/src/api/client.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/routes/ProductDetailPage.tsx",
+      "target": "file:apps/web/src/api/client.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/routes/ProductsPage.tsx",
+      "target": "file:apps/web/src/api/client.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/routes/ScriptPage.tsx",
+      "target": "file:apps/web/src/api/client.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/routes/SettingsPage.tsx",
+      "target": "file:apps/web/src/api/client.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/routes/StoryboardPreflightPage.tsx",
+      "target": "file:apps/web/src/api/client.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/routes/StoryboardReviewPage.tsx",
+      "target": "file:apps/web/src/api/client.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/routes/VideoProjectPage.tsx",
+      "target": "file:apps/web/src/api/client.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/routes/__tests__/settings-providers.test.tsx",
+      "target": "file:apps/web/src/api/client.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/routes/__tests__/video-project.test.tsx",
+      "target": "file:apps/web/src/api/client.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/test/handlers.ts",
+      "target": "file:apps/web/src/api/client.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/ApprovalReplayPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/BillingPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/CompareVersionsPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/EvidenceArtifactsPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/GenerateScriptPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/JobPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/MissionControlPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/NewProductPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/NewTaskPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/ProductDetailPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/ProductsPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/ScriptPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/SettingsPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/StoryboardPreflightPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/StoryboardReviewPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/TaskInboxPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/VideoProjectPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/App.tsx",
+      "target": "file:apps/web/src/routes/VideoProjectsPage.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/routes/TaskInboxPage.tsx",
+      "target": "file:apps/web/src/api/client.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/routes/TaskInboxPage.tsx",
+      "target": "file:apps/web/src/features/sv-agent/state/browserNewTaskDrafts.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/routes/TaskInboxPage.tsx",
+      "target": "file:apps/web/src/features/sv-agent/state/browserTaskDrafts.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/routes/TaskInboxPage.tsx",
+      "target": "file:apps/web/src/features/sv-agent/styles/task-inbox.css",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/routes/VideoProjectsPage.tsx",
+      "target": "file:apps/web/src/api/client.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/routes/__tests__/video-projects.test.tsx",
+      "target": "file:apps/web/src/api/client.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/routes/__tests__/video-projects.test.tsx",
+      "target": "file:apps/web/src/test/TestApp.tsx",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:apps/web/src/routes/__tests__/video-projects.test.tsx",
+      "target": "file:apps/web/src/test/server.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7,
+      "recoveredFromImportMap": true
     }
   ],
   "version": "1.0.0",
@@ -64666,8 +64697,8 @@
       "GitHub Actions"
     ],
     "description": "SV-Agent 是一个证据优先的病毒式视频复刻 Agent，将爆款视频 brief 转化为可复核的证据链、方案、脚本、分镜与决策，并基于 FactFrame 运行时让产品事实、不可变版本与执行状态保持可追溯。 注意：该项目源文件超过 100 个，建议将分析范围限定到子目录以获得更快的分析结果。",
-    "analyzedAt": "2026-11-09T01:34:01.140Z",
-    "gitCommitHash": "11fbe74ec465acd0f900defa5a1fb63c3b9a0064"
+    "analyzedAt": "2026-11-09T05:19:30.231Z",
+    "gitCommitHash": "2627a24479b268197074701d9fb5257cb655b3df"
   },
   "layers": [
     {
