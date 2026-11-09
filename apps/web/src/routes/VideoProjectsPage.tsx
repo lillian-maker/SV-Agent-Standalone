@@ -228,35 +228,37 @@ export function VideoProjectsPage({
           />
         </label>
         {textInputs.map((input) => (
-          <label key={input.key}>
-            {input.label}
-            {!input.required ? "（可选）" : ""}
-            {input.kind === "list" ? (
-              <textarea
-                value={values[input.key] ?? ""}
-                onChange={(event) =>
-                  setValues((current) => ({
-                    ...current,
-                    [input.key]: event.target.value,
-                  }))
-                }
-                rows={2}
-                placeholder="每行一个，或用逗号分隔"
-                required={input.required}
-              />
-            ) : (
-              <input
-                value={values[input.key] ?? ""}
-                onChange={(event) =>
-                  setValues((current) => ({
-                    ...current,
-                    [input.key]: event.target.value,
-                  }))
-                }
-                placeholder={`填写${input.label}`}
-                required={input.required}
-              />
-            )}
+          <div key={input.key} className="scene-input-group">
+            <label>
+              {input.label}
+              {!input.required ? "（可选）" : ""}
+              {input.kind === "list" ? (
+                <textarea
+                  value={values[input.key] ?? ""}
+                  onChange={(event) =>
+                    setValues((current) => ({
+                      ...current,
+                      [input.key]: event.target.value,
+                    }))
+                  }
+                  rows={2}
+                  placeholder="每行一个，或用逗号分隔"
+                  required={input.required}
+                />
+              ) : (
+                <input
+                  value={values[input.key] ?? ""}
+                  onChange={(event) =>
+                    setValues((current) => ({
+                      ...current,
+                      [input.key]: event.target.value,
+                    }))
+                  }
+                  placeholder={`填写${input.label}`}
+                  required={input.required}
+                />
+              )}
+            </label>
             {input.key === "motion_video_url" && (
               <div className="motion-reference-controls">
                 <div className="motion-reference-actions">
@@ -303,7 +305,7 @@ export function VideoProjectsPage({
                 )}
               </div>
             )}
-          </label>
+          </div>
         ))}
         {REFERENCE_IMAGE_SCENES.has(sceneKey) && (
           <label>
