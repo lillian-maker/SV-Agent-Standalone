@@ -234,6 +234,32 @@ class VideoProject:
             timestamp=timestamp,
         )
 
+    def retry_failed_step(self, *, now: datetime | None = None) -> "VideoProject":
+        if self.status is not VideoProjectStatus.FAILED:
+            raise InvalidVideoProjectTransition(
+                f"cannot retry a failed step from {self.status.value}"
+            )
+        step = self._require_current_step()
+        if step.status is VideoStepStatus.COMPLETED and (step.output or {}).get(
+            "gate_decision"
+        ) == "rejected":
+            raise InvalidVideoProjectTransition(
+                "gate decision was rejected; use revise to rework the current step"
+            )
+        if step.status is not VideoStepStatus.FAILED:
+            raise InvalidVideoProjectTransition(f"step {step.key.value} is {step.status.value}")
+        timestamp = now or datetime.now(UTC)
+        fresh = VideoProjectStep(
+            key=step.key,
+            label=step.label,
+            gate_after=step.gate_after,
+        )
+        return self._replace_step(
+            fresh,
+            status=VideoProjectStatus.RUNNING,
+            timestamp=timestamp,
+        )
+
     def approve_current_gate(
         self,
         *,
@@ -261,8 +287,23 @@ class VideoProject:
                 status=VideoProjectStatus.FAILED,
                 timestamp=timestamp,
             )
+        if decision == "revise":
+            if rationale is None or not rationale.strip():
+                raise InvalidVideoProjectTransition("revise requires a rationale")
+            fresh = VideoProjectStep(
+                key=step.key,
+                label=step.label,
+                gate_after=step.gate_after,
+            )
+            return self._replace_step(
+                fresh,
+                status=VideoProjectStatus.RUNNING,
+                timestamp=timestamp,
+            )
         if decision != "approved":
-            raise InvalidVideoProjectTransition("decision must be approved or rejected")
+            raise InvalidVideoProjectTransition(
+                "decision must be approved, rejected or revise"
+            )
         approved = replace(
             step,
             output={

@@ -133,6 +133,22 @@ class VideoProjectRunner:
         )
         return skipped
 
+    async def retry_failed(self, project_id: UUID) -> VideoProject:
+        project = await self._repository.get_for_update(project_id)
+        if project is None:
+            raise VideoProjectNotFound(str(project_id))
+        recovered = project.retry_failed_step()
+        step = recovered.current_step
+        if step is None:
+            raise VideoProjectNotFound("project has no current step")
+        await self._repository.save(recovered)
+        await self._repository.append_event(
+            project_id,
+            "video.project.step_retry_requested",
+            {"step": step.key.value},
+        )
+        return recovered
+
     async def decide_gate(
         self,
         project_id: UUID,
@@ -148,11 +164,21 @@ class VideoProjectRunner:
             rationale=rationale,
         )
         await self._repository.save(updated)
-        await self._repository.append_event(
-            project_id,
-            "video.project.gate_decided",
-            {"decision": decision, "status": updated.status.value},
-        )
+        if decision == "revise":
+            step = updated.current_step
+            if step is None:
+                raise VideoProjectNotFound("project has no current step")
+            await self._repository.append_event(
+                project_id,
+                "video.project.gate_revise_requested",
+                {"step": step.key.value, "rationale": rationale},
+            )
+        else:
+            await self._repository.append_event(
+                project_id,
+                "video.project.gate_decided",
+                {"decision": decision, "status": updated.status.value},
+            )
         return updated
 
 

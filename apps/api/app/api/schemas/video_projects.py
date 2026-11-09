@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from app.domain.video.assets import VideoProjectAsset
 from app.domain.video.projects import VideoProject
@@ -98,8 +98,16 @@ class VideoProjectSkipInput(BaseModel):
 
 
 class VideoProjectDecisionInput(BaseModel):
-    decision: Literal["approved", "rejected"]
+    decision: Literal["approved", "rejected", "revise"]
     rationale: str | None = Field(default=None, max_length=2000)
+
+    @model_validator(mode="after")
+    def revise_requires_rationale(self) -> "VideoProjectDecisionInput":
+        if self.decision == "revise" and (
+            self.rationale is None or not self.rationale.strip()
+        ):
+            raise ValueError("revise requires a rationale")
+        return self
 
 
 class MotionReferencePresetOutput(BaseModel):

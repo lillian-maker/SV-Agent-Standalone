@@ -6,6 +6,7 @@ import {
   ApiProblem,
   api,
   apiUrl,
+  type VideoGateDecision,
   type VideoProject,
   type VideoProjectReceipt,
   type VideoProjectStep,
@@ -252,12 +253,21 @@ export function VideoProjectPage() {
     },
   });
   const decide = useMutation({
-    mutationFn: (decision: "approved" | "rejected") =>
+    mutationFn: (decision: VideoGateDecision) =>
       api.decideVideoProjectGate(projectId, {
         decision,
         ...(rationale.trim() ? { rationale: rationale.trim() } : {}),
       }),
     onSuccess: update,
+  });
+  const retry = useMutation({
+    mutationFn: () => api.retryVideoProjectFailed(projectId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["video-project", projectId] });
+      void queryClient.invalidateQueries({
+        queryKey: ["video-project-budget", projectId],
+      });
+    },
   });
   const uploadAsset = useMutation({
     mutationFn: ({
@@ -881,6 +891,23 @@ export function VideoProjectPage() {
                 审批通过
               </button>
               <button
+                className="button button-secondary"
+                type="button"
+                onClick={() => {
+                  if (
+                    !window.confirm(
+                      "退回修改将重跑当前步骤，上游已付费产物保留。确定退回吗？",
+                    )
+                  ) {
+                    return;
+                  }
+                  decide.mutate("revise");
+                }}
+                disabled={decide.isPending || !rationale.trim()}
+              >
+                退回修改
+              </button>
+              <button
                 className="button button-secondary provider-danger"
                 type="button"
                 onClick={() => {
@@ -900,8 +927,54 @@ export function VideoProjectPage() {
             </>
           )}
 
-          {(data.status === "completed" || data.status === "failed") && (
+          {data.status === "completed" && (
             <p>项目已结束，没有可执行的下一步。</p>
+          )}
+
+          {data.status === "failed" && current && (
+            <div className="project-recovery">
+              <h2>失败恢复</h2>
+              <p>
+                失败步骤：<strong>{current.label}</strong>
+              </p>
+              {current.error_code && <p>错误码：{current.error_code}</p>}
+              {(() => {
+                const unreconciled =
+                  (retry.error instanceof ApiProblem &&
+                    retry.error.problem.code === "VIDEO_SUBMIT_UNRECONCILED") ||
+                  current.error_code === "VIDEO_SUBMIT_UNRECONCILED";
+                if (unreconciled) {
+                  return (
+                    <p className="provider-notice">
+                      上一次提交可能已到达 provider，需人工对账后才能重试。
+                    </p>
+                  );
+                }
+                if (current.status === "failed") {
+                  return (
+                    <button
+                      className="button button-primary"
+                      type="button"
+                      onClick={() => retry.mutate()}
+                      disabled={retry.isPending}
+                    >
+                      {retry.isPending ? "正在恢复…" : "重试失败步骤"}
+                    </button>
+                  );
+                }
+                return (
+                  <p className="provider-notice">
+                    当前步骤在 Gate 被驳回。可在上方 Gate 决策区选择“退回修改”重跑该步骤，上游已付费产物保留。
+                  </p>
+                );
+              })()}
+              {retry.error instanceof ApiProblem &&
+                retry.error.problem.code !== "VIDEO_SUBMIT_UNRECONCILED" && (
+                  <p className="provider-error">
+                    {problemMessage(retry.error)}
+                  </p>
+                )}
+            </div>
           )}
 
           {actionError && <p className="provider-error">{actionError}</p>}

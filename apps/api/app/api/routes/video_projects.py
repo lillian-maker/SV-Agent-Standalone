@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile, status
 from fastapi.responses import FileResponse
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.background import BackgroundTask
 
 from app.adapters.db.session import get_db_session
@@ -43,6 +43,7 @@ from app.application.video_project_assets import (
     VideoProjectAssetTooLarge,
     VideoProjectAssetTypeUnsupported,
 )
+from app.application.video_project_journal import DbVideoProjectStepJournal
 from app.application.video_project_reviews import (
     ReviewBundleUnavailable,
     ReviewGateBlocked,
@@ -66,6 +67,8 @@ from app.domain.video.projects import (
     SceneBriefInvalid,
     VideoProject,
     VideoProjectRevisionConflict,
+    VideoProjectStatus,
+    VideoStepStatus,
 )
 from app.domain.video.review import ReviewThresholds
 from app.domain.video.scenes import SCENE_CATALOG
@@ -125,6 +128,14 @@ def _conflict(exc: Exception) -> ApiProblem:
         code=getattr(exc, "code", "VIDEO_PROJECT_CONFLICT"),
         title="Video project conflict",
         detail=str(exc),
+    )
+
+
+def _step_journal_factory(session: AsyncSession) -> async_sessionmaker[AsyncSession]:
+    return async_sessionmaker(
+        bind=session.bind,
+        expire_on_commit=False,
+        join_transaction_mode="create_savepoint",
     )
 
 
@@ -577,6 +588,45 @@ async def run_next_step(
             ),
         ) from exc
     return video_project_output(project)
+
+
+@router.post(
+    "/api/v1/video-projects/{project_id}/retry-failed",
+    response_model=VideoProjectOutput,
+)
+async def retry_failed_step(
+    project_id: UUID,
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> VideoProjectOutput:
+    try:
+        async with session.begin():
+            project = await VideoProjectService(session).get(project_id)
+            step = project.current_step
+            if (
+                project.status is VideoProjectStatus.FAILED
+                and step is not None
+                and step.status is VideoStepStatus.FAILED
+            ):
+                journal = DbVideoProjectStepJournal(_step_journal_factory(session))
+                unreconciled = await journal.submit_attempted(
+                    project_id, step.key.value
+                ) and await journal.submitted_task(project_id, step.key.value) is None
+                if unreconciled:
+                    raise ApiProblem(
+                        status=409,
+                        code="VIDEO_SUBMIT_UNRECONCILED",
+                        title="Video submit unreconciled",
+                        detail=(
+                            "A previous submit may have reached the provider and was not "
+                            "recorded. Manual reconciliation is required before retrying."
+                        ),
+                    )
+            recovered = await VideoProjectRunner(session).retry_failed(project_id)
+    except VideoProjectNotFound as exc:
+        raise _not_found(exc) from exc
+    except (InvalidVideoProjectTransition, VideoProjectRevisionConflict) as exc:
+        raise _conflict(exc) from exc
+    return video_project_output(recovered)
 
 
 @router.post(

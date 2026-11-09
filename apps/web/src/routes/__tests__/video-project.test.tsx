@@ -1066,4 +1066,265 @@ describe("video project workspace", () => {
       await screen.findByText("快速模式不含人工 Gate，成片未经过人工评审。"),
     ).toBeVisible();
   });
+
+  it("shows a recovery area with the failed step label and error code", async () => {
+    const failedProject = project({
+      status: "failed",
+      current_step_index: 1,
+      steps: [
+        step("strategy", "生成内容策略", { status: "completed" }),
+        step("keyframe_images", "生成关键帧图像", {
+          status: "failed",
+          gate_after: "keyframe",
+          error_code: "VIDEO_PROVIDER_TIMEOUT",
+          error_message: "provider timeout",
+        }),
+        step("seedance_clips", "生成视频片段"),
+      ],
+    });
+    server.use(
+      http.get("/api/v1/video-projects/project-1", () =>
+        HttpResponse.json(failedProject),
+      ),
+      http.get("/api/v1/video-projects/project-1/receipts", () =>
+        HttpResponse.json([]),
+      ),
+    );
+
+    render(<TestApp initialEntries={["/video-projects/project-1"]} />);
+
+    expect(await screen.findByText("失败恢复")).toBeVisible();
+    expect(
+      screen.getByText((_, element) => element?.textContent === "失败步骤：生成关键帧图像"),
+    ).toBeVisible();
+    expect(screen.getByText(/错误码：VIDEO_PROVIDER_TIMEOUT/)).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "重试失败步骤" }),
+    ).toBeVisible();
+  });
+
+  it("retries the failed step and returns to the running state", async () => {
+    let retried = false;
+    const failedProject = project({
+      status: "failed",
+      current_step_index: 1,
+      steps: [
+        step("strategy", "生成内容策略", { status: "completed" }),
+        step("keyframe_images", "生成关键帧图像", {
+          status: "failed",
+          gate_after: "keyframe",
+          error_code: "VIDEO_PROVIDER_TIMEOUT",
+          error_message: "provider timeout",
+        }),
+        step("seedance_clips", "生成视频片段"),
+      ],
+    });
+    const recoveredProject = project({
+      status: "running",
+      current_step_index: 1,
+      steps: [
+        step("strategy", "生成内容策略", { status: "completed" }),
+        step("keyframe_images", "生成关键帧图像", { gate_after: "keyframe" }),
+        step("seedance_clips", "生成视频片段"),
+      ],
+    });
+    let retryCalls = 0;
+    let resolveRetry: (() => void) | null = null;
+    server.use(
+      http.get("/api/v1/video-projects/project-1", () =>
+        HttpResponse.json(retried ? recoveredProject : failedProject),
+      ),
+      http.get("/api/v1/video-projects/project-1/receipts", () =>
+        HttpResponse.json([]),
+      ),
+      http.post("/api/v1/video-projects/project-1/retry-failed", async () => {
+        retryCalls += 1;
+        await new Promise<void>((resolve) => {
+          resolveRetry = resolve;
+        });
+        retried = true;
+        return HttpResponse.json(recoveredProject);
+      }),
+    );
+
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/video-projects/project-1"]} />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "重试失败步骤" }),
+    );
+
+    await screen.findByRole("button", { name: "正在恢复…" });
+    resolveRetry!();
+
+    await waitFor(() => expect(retryCalls).toBe(1));
+    expect(
+      await screen.findByRole("button", { name: "运行下一步" }),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "重试失败步骤" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("shows the reconciliation notice and no retry button on 409 VIDEO_SUBMIT_UNRECONCILED", async () => {
+    const failedProject = project({
+      status: "failed",
+      current_step_index: 1,
+      steps: [
+        step("strategy", "生成内容策略", { status: "completed" }),
+        step("keyframe_images", "生成关键帧图像", {
+          status: "failed",
+          gate_after: "keyframe",
+          error_code: "VIDEO_PROVIDER_TIMEOUT",
+          error_message: "provider timeout",
+        }),
+        step("seedance_clips", "生成视频片段"),
+      ],
+    });
+    let retryCalls = 0;
+    server.use(
+      http.get("/api/v1/video-projects/project-1", () =>
+        HttpResponse.json(failedProject),
+      ),
+      http.get("/api/v1/video-projects/project-1/receipts", () =>
+        HttpResponse.json([]),
+      ),
+      http.post("/api/v1/video-projects/project-1/retry-failed", () => {
+        retryCalls += 1;
+        return HttpResponse.json(
+          {
+            type: "about:blank",
+            title: "提交未对账",
+            status: 409,
+            detail: "上一次提交可能已到达 provider，需人工对账后才能重试。",
+            code: "VIDEO_SUBMIT_UNRECONCILED",
+            request_id: "req-1",
+          },
+          { status: 409 },
+        );
+      }),
+    );
+
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/video-projects/project-1"]} />);
+
+    await user.click(
+      await screen.findByRole("button", { name: "重试失败步骤" }),
+    );
+
+    expect(
+      await screen.findByText("上一次提交可能已到达 provider，需人工对账后才能重试。"),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "重试失败步骤" }),
+    ).not.toBeInTheDocument();
+    expect(retryCalls).toBe(1);
+  });
+
+  it("keeps a step-failed project with an unreconciled error code from offering retry", async () => {
+    const failedProject = project({
+      status: "failed",
+      current_step_index: 1,
+      steps: [
+        step("strategy", "生成内容策略", { status: "completed" }),
+        step("keyframe_images", "生成关键帧图像", {
+          status: "failed",
+          gate_after: "keyframe",
+          error_code: "VIDEO_SUBMIT_UNRECONCILED",
+          error_message: "submit attempted but not reconciled",
+        }),
+        step("seedance_clips", "生成视频片段"),
+      ],
+    });
+    server.use(
+      http.get("/api/v1/video-projects/project-1", () =>
+        HttpResponse.json(failedProject),
+      ),
+      http.get("/api/v1/video-projects/project-1/receipts", () =>
+        HttpResponse.json([]),
+      ),
+    );
+
+    render(<TestApp initialEntries={["/video-projects/project-1"]} />);
+
+    expect(
+      await screen.findByText("上一次提交可能已到达 provider，需人工对账后才能重试。"),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "重试失败步骤" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("revise requires a rationale, confirms, and posts decision revise", async () => {
+    const decisions: Array<Record<string, unknown>> = [];
+    const gateSteps = (): VideoProjectStep[] => [
+      step("strategy", "生成内容策略", { status: "completed" }),
+      step("keyframe_images", "生成关键帧图像", {
+        gate_after: "keyframe",
+        status: "completed",
+        output: { script: "draft" },
+      }),
+      step("seedance_clips", "生成视频片段"),
+    ];
+    const atGate = project({
+      status: "awaiting_approval",
+      current_step_index: 1,
+      steps: gateSteps(),
+    });
+    const afterRevise = project({
+      status: "running",
+      current_step_index: 1,
+      steps: [
+        step("strategy", "生成内容策略", { status: "completed" }),
+        step("keyframe_images", "生成关键帧图像", { gate_after: "keyframe" }),
+        step("seedance_clips", "生成视频片段"),
+      ],
+    });
+    server.use(
+      http.get("/api/v1/video-projects/project-1", () =>
+        HttpResponse.json(atGate),
+      ),
+      http.get("/api/v1/video-projects/project-1/receipts", () =>
+        HttpResponse.json([]),
+      ),
+      http.post(
+        "/api/v1/video-projects/project-1/approve",
+        async ({ request }) => {
+          decisions.push((await request.json()) as Record<string, unknown>);
+          return HttpResponse.json(afterRevise);
+        },
+      ),
+    );
+    const confirm = vi.fn().mockReturnValue(false);
+    vi.stubGlobal("confirm", confirm);
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/video-projects/project-1"]} />);
+
+    const reviseButton = await screen.findByRole("button", {
+      name: "退回修改",
+    });
+    expect(reviseButton).toBeDisabled();
+
+    await user.type(await screen.findByLabelText("审批说明"), "关键帧构图需要调整");
+    expect(reviseButton).toBeEnabled();
+
+    await user.click(reviseButton);
+    expect(confirm).toHaveBeenCalledWith(
+      "退回修改将重跑当前步骤，上游已付费产物保留。确定退回吗？",
+    );
+    expect(decisions).toHaveLength(0);
+
+    confirm.mockReturnValue(true);
+    await user.click(screen.getByRole("button", { name: "退回修改" }));
+
+    await waitFor(() => expect(decisions).toHaveLength(1));
+    expect(decisions[0]).toEqual({
+      decision: "revise",
+      rationale: "关键帧构图需要调整",
+    });
+    expect(
+      await screen.findByRole("button", { name: "运行下一步" }),
+    ).toBeVisible();
+    expect(await screen.findByText(/含 1 次付费调用/)).toBeVisible();
+  });
 });

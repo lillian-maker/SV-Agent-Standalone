@@ -823,6 +823,8 @@ export type VideoProjectStatus =
   | "completed"
   | "failed";
 
+export type VideoGateDecision = "approved" | "rejected" | "revise";
+
 export type VideoStepStatus =
   | "pending"
   | "running"
@@ -1134,9 +1136,13 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ reason }),
     }),
+  retryVideoProjectFailed: (id: string) =>
+    request<VideoProject>(`/api/v1/video-projects/${id}/retry-failed`, {
+      method: "POST",
+    }),
   decideVideoProjectGate: (
     id: string,
-    input: { decision: "approved" | "rejected"; rationale?: string },
+    input: { decision: VideoGateDecision; rationale?: string },
   ) =>
     request<VideoProject>(`/api/v1/video-projects/${id}/approve`, {
       method: "POST",

@@ -85,6 +85,14 @@ Wave 1+2 status (ALL DONE, independently verified):
 - eyebrow grep：0 命中（生产页）。
 - 浏览器复验（4199，已关）：Inbox 空态 0 FAIL/3 WARN、视频项目 populated 0 FAIL/8 WARN；Inbox 桌面截图确认 eyebrow 已消失。
 
+## D-1 failure recovery (2026-11-10)
+
+- 设计稿 docs/product/video-project-failure-recovery-design.md（用户批准设计方向 + 批准实施）。
+- 阶段一（后端）done verified：ruff 干净、mypy 166 文件干净、unit 662+1skip、integration 316+7skip（本地 rem_test@55450）。域 diff 亲审与设计一致。新增 POST /retry-failed（200 不自动派发）、VIDEO_SUBMIT_UNRECONCILED 409、revise + rationale 校验、两个 append-only 事件。
+- 阶段二（前端）done verified：video-project 24/24；恢复区/未对账文案/revise 确认/付费计数联动。全量 vitest 16 文件 / 178 测试、typecheck 干净。
+- 边界：本地 infra-api 容器（Up 28h+）跑旧代码，retry-failed/revise 探针 404/422；需重建容器才能做活容器浏览器复验。合同已由真实 DB 集成测试覆盖。探针项目 "D1-probe"（draft）留在本地库。
+- 未提交，等委托方指令。
+
 ## Batch C leftovers (deferred)
 
 - C6 dev-only 原型：DecisionWorkbenchPrototypePage 的 kicker/阴影/英文 copy，非生产页，不建议花预算。

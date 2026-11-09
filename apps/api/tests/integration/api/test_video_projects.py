@@ -10,6 +10,7 @@ from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.adapters.media.ffprobe import FfprobeMediaProbe
 from app.api.routes import video_projects as video_project_routes
 from app.application.video_project_journal import DbVideoProjectStepJournal
+from app.domain.video.projects import VideoProject
 from app.ports.image_provider import ImageSubmission
 from app.ports.media_intake import DownloadedMedia, MediaProbeResult
 
@@ -523,3 +524,166 @@ async def test_motion_reference_presets_and_upload_round_trip(
     downloaded = await client.get(f"/api/v1/video-projects/motion-references/{payload['filename']}")
     assert downloaded.status_code == 200
     assert downloaded.content == b"motion-video"
+
+
+class _FailingDispatcher:
+    def delay(self, _project_id: str) -> None:
+        raise RuntimeError("redis unavailable")
+
+
+async def _project_failed_at_first_step(
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> UUID:
+    monkeypatch.setattr(video_project_routes, "run_video_project_step", _FailingDispatcher())
+    created = await _create_project(client)
+    project_id = UUID(str(created["id"]))
+
+    response = await client.post(f"/api/v1/video-projects/{project_id}/run-next")
+
+    assert response.status_code == 503
+    return project_id
+
+
+async def _project_awaiting_approval(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> UUID:
+    created = await _create_project(client)
+    project_id = UUID(str(created["id"]))
+    repository = VideoProjectRepository(db_session)
+    project = await repository.get(project_id)
+    assert project is not None
+    for transition in (
+        VideoProject.start_current_step,
+        lambda current: current.complete_current_step({}),
+        VideoProject.start_current_step,
+        lambda current: current.complete_current_step({}),
+    ):
+        project = transition(project)
+        await repository.save(project)
+        await db_session.flush()
+    return project_id
+
+
+async def test_retry_failed_recovers_the_failed_step(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project_id = await _project_failed_at_first_step(client, monkeypatch)
+
+    response = await client.post(f"/api/v1/video-projects/{project_id}/retry-failed")
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "running"
+    assert body["steps"][0]["status"] == "pending"
+    assert body["steps"][0]["error_code"] is None
+    assert body["steps"][0]["error_message"] is None
+    events = await VideoProjectRepository(db_session).list_events(
+        project_id,
+        event_types=("video.project.step_retry_requested",),
+    )
+    assert [event.event_type for event in events] == ["video.project.step_retry_requested"]
+    assert events[0].payload == {"step": "strategy"}
+
+
+async def test_retry_failed_conflicts_when_project_is_not_failed(
+    client: AsyncClient,
+) -> None:
+    created = await _create_project(client)
+
+    response = await client.post(f"/api/v1/video-projects/{created['id']}/retry-failed")
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "INVALID_VIDEO_PROJECT_TRANSITION"
+
+
+async def test_retry_failed_conflicts_when_submit_is_unreconciled(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project_id = await _project_failed_at_first_step(client, monkeypatch)
+    repository = VideoProjectRepository(db_session)
+    await repository.append_event(
+        project_id,
+        "video.project.video_submit_attempted",
+        {"step": "strategy"},
+    )
+    await db_session.flush()
+
+    response = await client.post(f"/api/v1/video-projects/{project_id}/retry-failed")
+
+    assert response.status_code == 409
+    assert response.json()["code"] == "VIDEO_SUBMIT_UNRECONCILED"
+
+
+async def test_retry_failed_recovers_when_submit_was_recorded(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project_id = await _project_failed_at_first_step(client, monkeypatch)
+    repository = VideoProjectRepository(db_session)
+    await repository.append_event(
+        project_id,
+        "video.project.video_submit_attempted",
+        {"step": "strategy"},
+    )
+    await repository.append_event(
+        project_id,
+        "video.project.video_submitted",
+        {
+            "step": "strategy",
+            "provider": "seedance",
+            "model": "seedance-1",
+            "task_id": "task-1",
+        },
+    )
+    await db_session.flush()
+
+    response = await client.post(f"/api/v1/video-projects/{project_id}/retry-failed")
+
+    assert response.status_code == 200
+    assert response.json()["status"] == "running"
+
+
+async def test_revise_returns_the_gate_step_to_running(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    project_id = await _project_awaiting_approval(client, db_session)
+
+    response = await client.post(
+        f"/api/v1/video-projects/{project_id}/approve",
+        json={"decision": "revise", "rationale": "change the hook"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["status"] == "running"
+    assert body["current_step_index"] == 1
+    assert body["steps"][0]["status"] == "completed"
+    assert body["steps"][1]["status"] == "pending"
+    events = await VideoProjectRepository(db_session).list_events(
+        project_id,
+        event_types=("video.project.gate_revise_requested",),
+    )
+    assert len(events) == 1
+    assert events[0].payload == {"step": "scripts", "rationale": "change the hook"}
+
+
+async def test_revise_without_rationale_is_unprocessable(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    project_id = await _project_awaiting_approval(client, db_session)
+
+    response = await client.post(
+        f"/api/v1/video-projects/{project_id}/approve",
+        json={"decision": "revise", "rationale": "   "},
+    )
+
+    assert response.status_code == 422
