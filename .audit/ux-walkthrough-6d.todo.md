@@ -104,10 +104,10 @@ Wave 1+2 status (ALL DONE, independently verified):
 ## Platform unification (2026-11-10, 方案已批准)
 
 - 方案 docs/product/platform-visual-unification-plan.md（粉为品牌色 + Framed Sheet 骨架，Phase A 收编 → B 对齐 → C pink 内页）。
-- Phase A 阻塞：sg-tencent (43.163.92.244) sshd 在 kex 阶段主动关闭连接（代理路由 TCP 可达但服务端拒绝，疑似 fail2ban；直连路由超时）。需要委托方解封/网页终端打包源码推 COS/或等解封。
-- Phase B done verified：platform-tokens.css（方案原值 + --gutter 本地项），index.css 改为 @import 单一源（D-E :root 块移除，留 3 个 deprecated 别名给未换装的 provider/comparison 区块）；顶栏圆形标 + 粉色激活药丸；主按钮玫瑰粉；面板 12px；focus 环换粉；荧光绿仅留 status-ok。vitest 17/187、typecheck、lint 0 FAIL/20 WARN（与基线一致）、populated 四页三视口 0 FAIL、截图人工确认。tsx 零改动。
-- 已记录 WARN 家族：玫瑰粉 accent 在 soft 粉底上 3.3:1（与 pink 侧一致，方案内接受）。
-- 待办：A 恢复后收编 pink 源码 + 服务器构建切换（部署动作，需委托方确认窗口）；Phase C pink 内页对齐 + 根页 4 FAIL。
+- Phase B done verified 已提交 d9f3534（共享 platform-tokens + SV-Agent 粉调几何）。
+- Phase A 完成（Private Gate 模式，源码不入仓）：sg-pink SSH 通（22222 + zhoujian_pachong.pem，别名已配）；/opt/ai-video/web 打包 23M，SHA-256 双端一致 aefbec90…；快照落 outputs/pink-console-server-patches/2026-11-10/（tgz 按 gitignore 忽略 + INDEX.md 溯源）；工作副本 /tmp/pink-console/web；.understandignore 已加 pink 目录。
+- Phase C 已派：pink globals.css token 映射（语义层换平台值、零组件改动）、远程字体 @import 移除、emoji-as-UI 替换（phosphor-icons）、对比度修复、落地页 hero 空洞与 64px h1 修复；验收 build/lint/test/inspect。
+- 待办：C 验收后部署回服务器（docker-compose.prod.yml 重建，生产动作需委托方确认窗口）；两端 token 值最终一致性脚本断言。
 
 ## D-E / D-F (2026-11-10)
 

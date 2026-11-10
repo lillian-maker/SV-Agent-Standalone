@@ -105,3 +105,4 @@ outputs/oumomo-reverse-engineering/fixtures/scoring-degradations/
 # Swift
 # **/Tests/**/*.swift
 # **/Specs/**/*.swift
+outputs/pink-console-server-patches/
