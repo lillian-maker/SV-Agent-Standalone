@@ -1,0 +1,23 @@
+/* Platform visual unification token layer (docs/product/platform-visual-unification-plan.md).
+   Shared with the pink console; apps/web has no other :root token source. */
+:root {
+  --ground: #fdf5f3;        /* 粉米，比纯粉浅，承接两端现有底 */
+  --surface: #ffffff;
+  --surface-tint: #fbf7f5;
+  --border: #e8d9d6;        /* 粉灰细边 */
+  --text: #24211f;
+  --muted: #6f6560;
+  --brand-accent: #d94f66;  /* 玫瑰粉，主按钮/激活/品牌 */
+  --brand-accent-ink: #ffffff;
+  --brand-accent-soft: #fbe4e8; /* chip/激活底 */
+  --status-ok: #3f7a4e; --status-ok-bg: #e6f3ea;
+  --status-warn: #8a6116; --status-warn-bg: #fdf3df;
+  --status-error: #a63a30; --status-error-bg: #fbeae7;
+  --radius-control: 8px;
+  --radius-panel: 12px;
+  --radius-sheet: 16px;
+  --font-sans: "Avenir Next", "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, monospace; /* taste-skill-ignore: token reserved for code/ID styling, which the mono rule permits */
+  /* apps/web layout constant, not part of the two-end shared set */
+  --gutter: 24px;
+}

@@ -21,6 +21,7 @@
 - [Provider settings and open access](product/provider-settings.md)：11 个 provider 的密钥界面配置、Fernet 加密、腾讯云 MPS/VOD AIGC 凭据格式、解析顺序、可选写入令牌与无登录部署边界。
 - [S1-S6 video pipeline design](product/s1-s6-video-pipeline-design.md)：六个创作场景的步骤、Gate、数据形状、provider 端口、VOD AIGC 图像与 MPS TTS 接入、分阶段实施与当前阻塞。
 - [Video project failure recovery design](product/video-project-failure-recovery-design.md)：失败步骤重试与非终态驳回的状态机变更、journal 三分支恢复语义、API 契约与分阶段实施（2026-11-10 设计方向已批准）。
+- [Platform visual unification plan](product/platform-visual-unification-plan.md)：粉色控制台与 SV-Agent 工作台的统一方向、共享 token 层、组件对齐清单与分阶段实施（2026-11-10 方案待批准）。
 - [Billing reconciliation](product/billing-reconciliation.md)：腾讯云月度产品账单 API、CAM 财务只读权限、`/billing` 页面，以及“账单不等于项目级归因”的边界。
 - [Quality review gate](product/quality-review-gate.md)：成片技术检查、评审包、人工结论记录和当前真实场景评审结果。
 - [Paid-call guardrails](product/paid-call-guardrails.md)：项目级图像/视频/TTS/付费提交上限、提交前 fail closed、用量查询与前端面板。

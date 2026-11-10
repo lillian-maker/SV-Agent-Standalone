@@ -101,6 +101,14 @@ Wave 1+2 status (ALL DONE, independently verified):
 - 全量门禁：vitest 16/179、typecheck、build、taste lint 0 FAIL/20 WARN 全绿。
 - 未提交，等委托方指令。
 
+## Platform unification (2026-11-10, 方案已批准)
+
+- 方案 docs/product/platform-visual-unification-plan.md（粉为品牌色 + Framed Sheet 骨架，Phase A 收编 → B 对齐 → C pink 内页）。
+- Phase A 阻塞：sg-tencent (43.163.92.244) sshd 在 kex 阶段主动关闭连接（代理路由 TCP 可达但服务端拒绝，疑似 fail2ban；直连路由超时）。需要委托方解封/网页终端打包源码推 COS/或等解封。
+- Phase B done verified：platform-tokens.css（方案原值 + --gutter 本地项），index.css 改为 @import 单一源（D-E :root 块移除，留 3 个 deprecated 别名给未换装的 provider/comparison 区块）；顶栏圆形标 + 粉色激活药丸；主按钮玫瑰粉；面板 12px；focus 环换粉；荧光绿仅留 status-ok。vitest 17/187、typecheck、lint 0 FAIL/20 WARN（与基线一致）、populated 四页三视口 0 FAIL、截图人工确认。tsx 零改动。
+- 已记录 WARN 家族：玫瑰粉 accent 在 soft 粉底上 3.3:1（与 pink 侧一致，方案内接受）。
+- 待办：A 恢复后收编 pink 源码 + 服务器构建切换（部署动作，需委托方确认窗口）；Phase C pink 内页对齐 + 根页 4 FAIL。
+
 ## D-E / D-F (2026-11-10)
 
 - D-E done verified：index.css :root token 块（色/状态/半径三档/间距/字体）+ 132 处 var() 替换，lint 0 FAIL/20 WARN（与基线一致）、build 干净、两路由 inspect 0 FAIL；form 控件半径 0 全部对齐 6px；--radius-sheet 声明待用；--font-mono 带 taste-skill-ignore（lint mono 规则豁免仅限字面选择器，实测确认）。
