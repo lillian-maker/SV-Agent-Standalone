@@ -1,5 +1,11 @@
 import { expect, test } from "@playwright/test";
 
+// The irreversible-action guards (lock fact, delete draft) open confirm dialogs;
+// the e2e happy paths always take the affirmative branch.
+test.beforeEach(async ({ page }) => {
+  page.on("dialog", (dialog) => dialog.accept());
+});
+
 test("manual facts produce, approve, and export an acceptable script", async ({ page }) => {
   await page.goto("/products/new");
   await page.getByLabel("商品名称").fill("Pulse Mix E2E");
@@ -13,7 +19,8 @@ test("manual facts produce, approve, and export an acceptable script", async ({ 
   await expect(page.getByText("已锁定")).toBeVisible();
 
   await page.getByRole("link", { name: "生成脚本" }).click();
-  await expect(page.getByText("FACT SELECTION · 1")).toBeVisible();
+  await expect(page.getByText("本次生成事实")).toBeVisible();
+  await expect(page.getByText("可用 1 条")).toBeVisible();
   await page.getByRole("button", { name: "纳入" }).click();
   await page.getByRole("button", { name: "创建生成任务" }).click();
   await expect(page.getByRole("status")).toHaveText("任务完成", { timeout: 20_000 });

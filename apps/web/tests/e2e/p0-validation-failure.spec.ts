@@ -1,5 +1,11 @@
 import { expect, test } from "@playwright/test";
 
+// Locking an unsupported-guarantee fact goes through the same confirm dialog
+// as every irreversible action; the e2e path always accepts it.
+test.beforeEach(async ({ page }) => {
+  page.on("dialog", (dialog) => dialog.accept());
+});
+
 test("unsupported guarantee remains visible as a validation-failed version", async ({ page }) => {
   await page.goto("/products/new");
   await page.getByLabel("商品名称").fill("Blocked Claim E2E");
