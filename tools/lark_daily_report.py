@@ -231,9 +231,8 @@ def md_check(path: str, fix: bool) -> int:
         problems.append(f"非 UTF-8: {exc}")
         text = None
     if text is not None:
-        core = text[:-1] if text.endswith("\n") else text
-        if core.endswith("\r"):
-            core = core[:-1]
+        core = text.removesuffix("\n")
+        core = core.removesuffix("\r")
         if core != core.rstrip(" \t\x00"):
             problems.append("尾部有空格/填充")
         if not core.strip():
