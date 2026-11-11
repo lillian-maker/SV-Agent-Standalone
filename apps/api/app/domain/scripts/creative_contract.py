@@ -23,10 +23,6 @@ UNTRUSTED_PHASE_KEY = "__untrusted__"
 UNTRUSTED_SHOT_ROLE = "__untrusted__"
 
 
-def safe_phase_purpose(phase_key: str) -> str:
-    return phase_key.replace("_", " ").title()
-
-
 def enforce_creative_contract(
     draft: ScriptDraft,
     *,

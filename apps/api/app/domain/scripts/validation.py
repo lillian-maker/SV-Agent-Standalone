@@ -13,10 +13,9 @@ from app.domain.scripts.creative_contract import (
     SAFE_TAG,
     SAFE_TITLE_PATTERN,
     SAFE_VISUAL,
-    safe_phase_purpose,
 )
 from app.domain.scripts.models import ScriptDraft, ValidationFinding, ValidationReport
-from app.domain.scripts.patterns import CompiledPatternDefinition
+from app.domain.scripts.patterns import CompiledPatternDefinition, safe_phase_purpose
 
 _PROHIBITED_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("CLAIM_GUARANTEE", re.compile(r"\bguarantee(?:d|s)?\b|保证|百分之百", re.IGNORECASE)),
