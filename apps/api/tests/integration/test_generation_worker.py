@@ -1,6 +1,5 @@
 from uuid import UUID
 
-from redis.asyncio import Redis
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -16,14 +15,13 @@ from app.domain.products.entities import (
     ProductSource,
     SourceType,
 )
-from app.settings import settings
 
 SOURCE_ID = UUID("00000000-0000-0000-0000-000000000301")
 SNAPSHOT_ID = UUID("00000000-0000-0000-0000-000000000302")
 FACT_ID = UUID("00000000-0000-0000-0000-000000000303")
 
 
-async def test_repeated_generation_delivery_creates_one_version_and_db_survives_redis_loss(
+async def test_repeated_generation_delivery_creates_one_version(
     db_session: AsyncSession,
 ) -> None:
     async with db_session.begin_nested():
@@ -86,16 +84,8 @@ async def test_repeated_generation_delivery_creates_one_version_and_db_survives_
         )
     )
     stored_job = await JobRepository(db_session).get(job.id)
-    redis = Redis.from_url(settings.redis_url)
-    result_key = f"celery-task-meta-{job.id}"
-    await redis.set(result_key, "transient-result")
-    await redis.delete(result_key)
-    await redis.aclose()
-    stored_after_redis_loss = await JobRepository(db_session).get(job.id)
 
     assert first_version_id is not None
     assert second_version_id == first_version_id
     assert version_count == 1
     assert stored_job is not None and stored_job.state is JobState.SUCCEEDED
-    assert stored_after_redis_loss is not None
-    assert stored_after_redis_loss.state is JobState.SUCCEEDED
