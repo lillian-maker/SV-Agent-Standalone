@@ -32,6 +32,9 @@ jobs:
       REM_DATABASE_URL: postgresql+asyncpg://reverse_engineer_mode:local-development-only@localhost:5432/reverse_engineer_mode
       REM_REDIS_URL: redis://localhost:6379/0
       TEST_DATABASE_URL: postgresql+asyncpg://reverse_engineer_mode:local-development-only@localhost:5432/reverse_engineer_mode
+      # Test-only Fernet key for the credential cipher; the job database is a
+      # disposable CI service container. Must be a valid Fernet key format.
+      REM_CREDENTIAL_ENCRYPTION_KEY: g4Y3I6asE4TKzaTd922avmDZbS_kU0c_JkwzF4fWnuI=
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
