@@ -1,7 +1,9 @@
+from typing import get_args
 from uuid import UUID
 
 import pytest
 
+from app.domain.sv_agent import artifact_contracts, runtime_records
 from app.domain.sv_agent.errors import JournalIntegrityError
 from app.domain.sv_agent.runtime_records import (
     ActorKind,
@@ -81,3 +83,25 @@ def test_actor_stamp_requires_an_opaque_non_blank_reference() -> None:
 
     with pytest.raises(ValueError, match="actor_ref_invalid"):
         ActorStamp(kind=ActorKind.HUMAN, ref=" ")
+
+
+@pytest.mark.parametrize(
+    ("record_name", "contract_name"),
+    [
+        ("ArtifactStatus", "ArtifactStatus"),
+        ("EvidenceLevel", "EvidenceLevel"),
+        ("ProofLevel", "ProofLevel"),
+    ],
+)
+def test_artifact_contract_literal_vocabularies_match_runtime_record_enums(
+    record_name: str,
+    contract_name: str,
+) -> None:
+    """The closed artifact vocabularies exist twice on purpose (read-side StrEnum,
+    artifact-schema Literal). sv_agent AGENTS requires both sides to move together;
+    this test turns drift between them into a test failure."""
+
+    enum_cls = getattr(runtime_records, record_name)
+    literal_args = get_args(getattr(artifact_contracts, contract_name))
+
+    assert tuple(member.value for member in enum_cls) == literal_args
