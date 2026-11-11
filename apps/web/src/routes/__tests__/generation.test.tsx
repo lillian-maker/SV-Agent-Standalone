@@ -340,7 +340,7 @@ describe("generation jobs", () => {
     expect(requests[1]).toEqual(requests[0]);
   });
 
-  it("restores a queued job and stops polling at validation_failed", async () => {
+  it("restores a queued job and lands on validation_failed", async () => {
     let reads = 0;
     server.use(
       http.get("/api/v1/jobs/job-1", () => {

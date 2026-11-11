@@ -7,6 +7,8 @@ describe("jobPollingInterval", () => {
     expect(jobPollingInterval({ pause: false, hidden: true, state: "queued", failureCount: 0 })).toBe(false);
     expect(jobPollingInterval({ pause: true, hidden: false, state: "queued", failureCount: 0 })).toBe(false);
     expect(jobPollingInterval({ pause: false, hidden: false, state: "succeeded", failureCount: 0 })).toBe(false);
+    expect(jobPollingInterval({ pause: false, hidden: false, state: "failed", failureCount: 0 })).toBe(false);
+    expect(jobPollingInterval({ pause: false, hidden: false, state: "validation_failed", failureCount: 0 })).toBe(false);
   });
 
   it("backs off failed reads with a finite cap", () => {
