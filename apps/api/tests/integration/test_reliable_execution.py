@@ -335,14 +335,16 @@ async def test_import_attempts_are_immutable_and_reference_the_snapshot(
     )
 
     result = await ProductImportWorker(factory, SuccessfulConnector()).run(queued.id)
+    stored = await JobRepository(db_session).get(queued.id)
     attempts = await ImportAttemptRepository(db_session).list_by_job_id(queued.id)
 
     assert result == queued.source_id
+    assert stored is not None
     assert [attempt.stage for attempt in attempts] == ["started", "parsed", "succeeded"]
     assert [attempt.attempt_sequence for attempt in attempts] == sorted(
         attempt.attempt_sequence for attempt in attempts
     )
-    assert attempts[0].source_url_digest == "" or len(attempts[0].source_url_digest) == 64
+    assert attempts[0].source_url_digest == stored.input_digest
     assert attempts[-1].snapshot_id is not None
     assert attempts[-1].response_digest is not None
     assert len(attempts[-1].response_digest) == 64
