@@ -114,7 +114,20 @@ jobs:
           npm --prefix apps/web test -- --run
           npm --prefix apps/web run build
       - name: Install Chromium
-        run: npm --prefix apps/web exec -- playwright install --with-deps chromium
+        run: |
+          # The browser comes from the Playwright CDN; system deps come from
+          # apt, whose hosts have shown transient DNS failures on hosted
+          # runners. Retry the apt-backed step before giving up.
+          npm --prefix apps/web exec -- playwright install chromium
+          for attempt in 1 2 3 4; do
+            if npm --prefix apps/web exec -- playwright install-deps chromium; then
+              exit 0
+            fi
+            echo "::warning::playwright install-deps failed (attempt $attempt); retrying in 90s"
+            sleep 90
+          done
+          echo "::error::playwright install-deps failed after 4 attempts"
+          exit 1
       - name: Start E2E stack
         run: docker compose -f infra/docker-compose.yml up -d --build
       - name: Browser E2E
