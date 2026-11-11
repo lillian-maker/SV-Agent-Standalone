@@ -1,5 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 
 import type {
@@ -67,11 +67,19 @@ export function TaskInboxPage() {
     queryFn: api.listSvAgentTasks,
   });
   const [activeFilter, setActiveFilter] = useState<SummaryFilter | null>(null);
-  // draftTick forces a re-render so the sessionStorage reads below pick up
-  // the result of a local clear mutation.
-  const [, setDraftTick] = useState(0);
-  const localDrafts = readBrowserTaskDraftsFrom(getSessionStorage);
-  const newTaskDrafts = readBrowserNewTaskDraftsFrom(getSessionStorage);
+  // draftTick forces the memoized sessionStorage reads below to rerun so they
+  // pick up the result of a local clear mutation.
+  const [draftTick, setDraftTick] = useState(0);
+  // `void draftTick` marks the intentional non-render dependency: these reads
+  // rerun only when a local clear mutation bumps the tick, not on every render.
+  const localDrafts = useMemo(() => {
+    void draftTick;
+    return readBrowserTaskDraftsFrom(getSessionStorage);
+  }, [draftTick]);
+  const newTaskDrafts = useMemo(() => {
+    void draftTick;
+    return readBrowserNewTaskDraftsFrom(getSessionStorage);
+  }, [draftTick]);
   const localDraftInvalid =
     localDrafts.invalidDraftIgnored || newTaskDrafts.invalidDraftIgnored;
 
