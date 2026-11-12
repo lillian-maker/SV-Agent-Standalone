@@ -1,7 +1,7 @@
 # 视频项目失败恢复设计（D-1）
 
 > 日期：2026-11-10
-> 状态：已获设计方向批准（2026-11-10），实施前以本文为准
+> 状态：阶段一/二已实施（2026-11-10，提交 42d20b5：`POST /retry-failed`、`revise` 非终态驳回、失败项目 UI 恢复闭环）；运维 attempt 对账工具单独排期（见下文第 82 行），不阻塞本设计
 > 范围：`POST /retry-failed` 失败步骤重试、`revise` 非终态驳回、失败项目 UI 恢复闭环
 > 代码事实来源：`apps/api/app/domain/video/projects.py`、`apps/api/app/application/video_project_executor.py`、`apps/api/app/application/video_project_journal.py`、`apps/api/app/api/routes/video_projects.py`、`apps/api/app/worker/tasks.py`
 

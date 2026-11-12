@@ -185,7 +185,7 @@ VideoProjectService
   → SceneRegistry (pure)
   → TextGenerationProvider     [DeepSeek / OpenAI / Anthropic / Kimi]
   → ImageGenerationProvider    [Tencent Cloud VOD AIGC]
-  → VideoGenerationProvider    [poyo Seedance / Seedance native]
+  → VideoGenerationProvider    [TokenHub 视频路由（ADR 0008）；poyo Seedance / Seedance native 为备选]
   → TtsProvider                [Tencent Cloud MPS TTS-L1]
   → MediaAssembler             [ffmpeg, local]
   → ProviderRun ledger         [PostgreSQL, append-only]
@@ -201,7 +201,7 @@ VideoProjectService
 
 - 六场景注册表与单元测试：`apps/api/app/domain/video/scenes.py`。
 - 本设计文档。
-- 尚未写 ADR；视频生成范围需要单独批准。
+- 视频生成运行时 ADR：`docs/adr/0008-video-generation-runtime.md`（2026-11-06 已接受；motion-control 路由此后已实现并于 2026-11-09 生产跑通）。
 
 ### Phase 1：本地可跑的假链路
 

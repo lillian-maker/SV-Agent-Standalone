@@ -1,7 +1,7 @@
 # 平台视觉统一方案（粉色控制台 × SV-Agent 工作台）
 
 > 日期：2026-11-10
-> 状态：方案待批准
+> 状态：已批准并实施 Phase A-C（2026-11-10，提交 418a27f / d9f3534 / 56f9c07）；平台级验收记录见 `outputs/pink-console-server-patches/2026-11-10/INDEX.md`
 > 证据：`/tmp/ux-walk-6d/pink-root/`、`/tmp/ux-walk-6d/pink-works/`（生产实测三视口）、`outputs/pink-console-server-patches/2026-11-09/INDEX.md`、`docs/product/sv-agent-ui-ux-taste-audit.md`
 
 ## 问题

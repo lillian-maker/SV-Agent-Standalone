@@ -2,7 +2,7 @@
 
 > 测试日期：2026-11-06  
 > 中转站：`tokenhub`（`https://tokenhub.tencentmaas.com/v1`）与 `vod`（`https://mmu.vod-qcloud.com/v1`）  
-> 状态：测试与选型完成；provider 已加入设置页；自动 fallback 路由尚未接入运行时
+> 状态：测试与选型完成；provider 已加入设置页；自动 fallback 路由已接入运行时（`script.generate` 与 `text.generate`，见 `apps/api/app/domain/providers/model_routes.py`）
 
 ## 1. 测试方法
 
@@ -61,6 +61,8 @@
 | 视频分析、视觉审计 | 抽帧识别镜头、动作、人物、产品、场景、字幕 | `vod/gpt-5.5` | `tokenhub/hy-vision-2.0-instruct` |
 
 `vod/gpt-5.5` 在实测中 strict JSON、分镜、视觉和中文都通过。`tokenhub/deepseek-v4-flash` 是最快的 strict JSON 备选。`hy-vision-2.0-instruct` 只在主模型视觉失败时使用，支持 plain JSON。翻译复用 `gpt-5.5`，没有单独做翻译基准。
+
+> 实施注记（2026-11-12）：运行时 `MODEL_ROUTES` 只注册了 `script.generate` 与 `text.generate` 两个角色；视频分析与视觉审计共用 `text.generate` 路由，其运行时 fallback 是 `tokenhub/deepseek-v4-flash`，而非本表所列的 `hy-vision-2.0-instruct`。`hy-vision-2.0-instruct` 目前只是 catalog 候选（`apps/api/app/domain/providers/credentials.py`）。
 
 不再保留 `gpt-5.4`、`gpt-5.4-mini`、`deepseek-v4-pro`、`kimi-k3`、`glm-5.2`、`hy-mt2-pro` 等中间层。它们不是不可用，而是为了减少模型数量被移除。
 

@@ -42,6 +42,10 @@ generation chain. The first implementation uses Tencent TokenHub only. `vod` has
 8. The first implementation supports text-to-video only. Image-conditioned generation, Kling motion
    control, image generation, TTS and music are separate follow-ups. The S3 route is registered but
    its motion-control request is not yet executable.
+   - Implementation status (2026-11-12): the motion-control request is now executable
+     (`apps/api/app/adapters/providers/tokenhub_video.py`), and a real S3 run completed in
+     production on 2026-11-09 (`docs/architecture/system-overview.md` §127). Image generation and
+     TTS ship through separate provider adapters; music remains out of scope.
 9. The application remains unauthenticated. Publishing, rights approval, commercial approval and
    production acceptance are still out of scope.
 
