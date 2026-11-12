@@ -3,6 +3,11 @@
 生成日期：2026-09-23
 交付性质：当前项目工作区的可阅读、可复用方法论快照；包含 SOP、Skill、工作流、公开夹具与前向测试案例。
 
+> **归档声明（2026-11-12）**：本目录是 dated 历史快照，其中 `.agents/` 子树与现行
+> `.agents/` 已漂移（21 个同名文件内容不同、缺 30 个现行条目）。任何 Agent 加载入口
+> 不得从本目录路由 workflow 或 skill——现行权威是仓库根 `.agents/` 与
+> `$factframe-workflows`。按权威顺序（AGENTS.md），archived plans 排最低。
+
 ## 先从这里开始
 
 1. 打开 `viral-replication-plan.html`，了解方案 A 的 MECE 类型、端到端框架和交付结构。
