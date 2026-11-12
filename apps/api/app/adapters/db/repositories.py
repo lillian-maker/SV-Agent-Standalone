@@ -391,14 +391,24 @@ class JobRepository:
         await self.session.flush()
         return event
 
-    async def list_events(self, job_id: UUID) -> Sequence[JobEventRecord]:
-        return (
+    async def list_events(
+        self, job_id: UUID, *, limit: int | None = None
+    ) -> Sequence[JobEventRecord]:
+        statement = select(JobEventRecord).where(JobEventRecord.job_id == job_id)
+        if limit is None:
+            return (
+                await self.session.scalars(
+                    statement.order_by(JobEventRecord.event_sequence)
+                )
+            ).all()
+        # Newest ``limit`` events, still returned in ascending sequence order
+        # (same tail semantics as the video project event stream).
+        newest = (
             await self.session.scalars(
-                select(JobEventRecord)
-                .where(JobEventRecord.job_id == job_id)
-                .order_by(JobEventRecord.event_sequence)
+                statement.order_by(JobEventRecord.event_sequence.desc()).limit(limit)
             )
         ).all()
+        return list(reversed(newest))
 
 
 class OutboxRepository:

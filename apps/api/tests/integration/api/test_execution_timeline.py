@@ -38,6 +38,9 @@ async def test_job_and_import_attempt_timelines_are_readable_without_raw_payload
     await ProductImportWorker(factory, SuccessfulConnector()).run(queued.id)
 
     events = await client.get(f"/api/v1/jobs/{queued.id}/events")
+    tail_events = await client.get(
+        f"/api/v1/jobs/{queued.id}/events", params={"limit": 1}
+    )
     attempts = await client.get(f"/api/v1/product-imports/{queued.id}/attempts")
 
     assert events.status_code == 200
@@ -55,3 +58,12 @@ async def test_job_and_import_attempt_timelines_are_readable_without_raw_payload
     ]
     assert "raw_payload" not in attempts.text
     assert "example.com" not in attempts.text
+
+    # The bounded route returns the NEWEST event, still ascending by sequence.
+    assert tail_events.status_code == 200
+    tail = tail_events.json()
+    assert len(tail) == 1
+    assert tail[0]["to_state"] == "succeeded"
+    assert tail[0]["event_sequence"] == max(
+        item["event_sequence"] for item in events.json()
+    )

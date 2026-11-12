@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db.models import JobEventRecord
@@ -47,6 +47,7 @@ def job_event_output(event: JobEventRecord) -> JobEventOutput:
 async def list_job_events(
     job_id: UUID,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    limit: Annotated[int, Query(ge=1, le=500)] = 200,
 ) -> list[JobEventOutput]:
     repository = JobRepository(session)
     job = await repository.get(job_id)
@@ -57,7 +58,10 @@ async def list_job_events(
             title="Job not found",
             detail="The requested job does not exist.",
         )
-    return [job_event_output(item) for item in await repository.list_events(job_id)]
+    return [
+        job_event_output(item)
+        for item in await repository.list_events(job_id, limit=limit)
+    ]
 
 
 @router.get("/{job_id}", response_model=JobOutput)
