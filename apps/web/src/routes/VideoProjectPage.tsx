@@ -389,22 +389,9 @@ export function VideoProjectPage() {
     return count;
   })();
   const current = data.steps[data.current_step_index];
-  const stepRunning = current?.status === "running";
-  const requiredAssetKind = ASSET_KINDS[data.scene_key];
-  const hasRequiredAsset =
-    !requiredAssetKind ||
-    data.assets.some((asset) => asset.kind === requiredAssetKind);
-  const currentNeedsAsset =
-    Boolean(current) &&
-    (current.key === "video_analysis" ||
-      (data.scene_key === "live_shoot_to_video" &&
-        current.key === "assemble_final"));
-  const blockedByAsset =
-    currentNeedsAsset && Boolean(requiredAssetKind) && !hasRequiredAsset;
-  const canRun =
-    (data.status === "draft" || data.status === "running") &&
-    !stepRunning &&
-    !blockedByAsset;
+  // Single source of truth: the top-level derivation (activeStepRunning /
+  // activeBlockedByAsset / activeCanRun) also drives autoAdvance, so the
+  // action bar can never disagree with it about whether a run is possible.
   const isGate = data.status === "awaiting_approval";
   const assemblyData = data.steps.find(
     (step) => step.key === "assemble_final",
@@ -460,40 +447,40 @@ export function VideoProjectPage() {
           <strong>
             {isGate
               ? `等待人工审批：${current?.label ?? "当前 Gate"}`
-              : blockedByAsset
-                ? `等待上传${ASSET_LABELS[requiredAssetKind ?? ""] ?? "素材"}`
-                : stepRunning
+              : activeBlockedByAsset
+                ? `等待上传${ASSET_LABELS[activeAssetKind ?? ""] ?? "素材"}`
+                : activeStepRunning
                   ? `正在执行：${current?.label ?? "当前步骤"}`
-                  : canRun && current
+                  : activeCanRun && current
                     ? `待执行：${current.label}`
                     : data.status === "completed"
                       ? "全部步骤已完成，请查看成片与质量评审"
                       : "项目已停止"}
           </strong>
           <span>
-            {autoAdvance && canRun
+            {autoAdvance && activeCanRun
               ? "已开启连续推进，将在遇到下一个人工 Gate 或完成时自动暂停。"
               : "非 Gate 步骤可一键连续运行至下一个人工 Gate。"}
-            {paidCallsInSpan > 0 && !stepRunning && !isGate
+            {paidCallsInSpan > 0 && !activeStepRunning && !isGate
               ? ` 含 ${paidCallsInSpan} 次付费调用。`
               : ""}
           </span>
         </div>
         <div className="project-action-buttons">
-          {(canRun || stepRunning) && (
+          {(activeCanRun || activeStepRunning) && (
             <button
               className="button button-secondary"
               type="button"
               onClick={() => {
                 const next = !autoAdvance;
                 setAutoAdvance(next);
-                if (next && canRun && !run.isPending) {
+                if (next && activeCanRun && !run.isPending) {
                   run.mutate();
                 }
               }}
-              disabled={blockedByAsset}
+              disabled={activeBlockedByAsset}
             >
-              {autoAdvance && (canRun || stepRunning)
+              {autoAdvance && (activeCanRun || activeStepRunning)
                 ? "停止自动运行"
                 : "连续运行至下一个 Gate"}
             </button>
@@ -744,16 +731,16 @@ export function VideoProjectPage() {
         </div>
 
         <aside className="project-sidebar">
-          {requiredAssetKind && (
+          {activeAssetKind && (
             <div className="project-assets">
-              <h2>{ASSET_LABELS[requiredAssetKind] ?? "素材"}</h2>
+              <h2>{ASSET_LABELS[activeAssetKind] ?? "素材"}</h2>
               <p>
-                {hasRequiredAsset
+                {activeHasAsset
                   ? "素材已就绪，视频分析会抽帧读取。"
-                  : `该场景需要上传${ASSET_LABELS[requiredAssetKind] ?? "素材"}后才能运行分析或合成。`}
+                  : `该场景需要上传${ASSET_LABELS[activeAssetKind] ?? "素材"}后才能运行分析或合成。`}
               </p>
               {data.assets
-                .filter((asset) => asset.kind === requiredAssetKind)
+                .filter((asset) => asset.kind === activeAssetKind)
                 .map((asset) => (
                   <div className="asset-row" key={asset.id}>
                     <span>
@@ -772,7 +759,7 @@ export function VideoProjectPage() {
                 ))}
               <input
                 type="file"
-                aria-label={`上传${ASSET_LABELS[requiredAssetKind] ?? "素材"}`}
+                aria-label={`上传${ASSET_LABELS[activeAssetKind] ?? "素材"}`}
                 accept="video/mp4,video/quicktime,video/webm,video/x-m4v"
                 onChange={(event) =>
                   setAssetFile(event.target.files?.[0] ?? null)
@@ -785,7 +772,7 @@ export function VideoProjectPage() {
                   onClick={() => {
                     if (assetFile) {
                       uploadAsset.mutate({
-                        kind: requiredAssetKind,
+                        kind: activeAssetKind,
                         file: assetFile,
                         autoStart: true,
                       });
@@ -801,7 +788,7 @@ export function VideoProjectPage() {
                   onClick={() => {
                     if (assetFile) {
                       uploadAsset.mutate({
-                        kind: requiredAssetKind,
+                        kind: activeAssetKind,
                         file: assetFile,
                       });
                     }
@@ -815,25 +802,25 @@ export function VideoProjectPage() {
           )}
 
           <h2>下一步</h2>
-          {blockedByAsset && (
+          {activeBlockedByAsset && (
             <p className="provider-notice">
               当前步骤需要先上传
-              {ASSET_LABELS[requiredAssetKind ?? ""] ?? "素材"}。
+              {ASSET_LABELS[activeAssetKind ?? ""] ?? "素材"}。
             </p>
           )}
-          {(canRun || stepRunning || blockedByAsset) && current && (
+          {(activeCanRun || activeStepRunning || activeBlockedByAsset) && current && (
             <>
               <p>
                 当前：<strong>{current.label}</strong>
               </p>
-              {stepRunning ? (
+              {activeStepRunning ? (
                 <p className="provider-notice">执行中，页面会自动刷新…</p>
               ) : (
                 <button
                   className="button button-primary"
                   type="button"
                   onClick={() => run.mutate()}
-                  disabled={run.isPending || blockedByAsset}
+                  disabled={run.isPending || activeBlockedByAsset}
                 >
                   {run.isPending ? "提交中…" : "运行下一步"}
                 </button>
@@ -860,7 +847,7 @@ export function VideoProjectPage() {
                   }
                   skip.mutate();
                 }}
-                disabled={!reason.trim() || skip.isPending || stepRunning}
+                disabled={!reason.trim() || skip.isPending || activeStepRunning}
               >
                 {skip.isPending ? "跳过中…" : "跳过当前步骤"}
               </button>
