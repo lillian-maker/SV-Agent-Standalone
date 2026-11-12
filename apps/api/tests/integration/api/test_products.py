@@ -180,7 +180,7 @@ async def test_manual_product_rejects_non_public_image_urls(
     )
 
     assert response.status_code == 422
-    assert response.json()["code"] == "IMAGE_URL_BLOCKED"
+    assert response.json()["code"] == "SOURCE_FETCH_BLOCKED"
 
 
 async def test_fact_evidence_is_database_immutable(

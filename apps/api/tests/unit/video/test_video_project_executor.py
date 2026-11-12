@@ -2104,6 +2104,31 @@ async def test_s3_motion_control_rejects_non_http_url(tmp_path: Path) -> None:
     assert failure.value.code == "MOTION_URL_INVALID"
 
 
+async def test_s3_motion_control_rejects_plain_http_url(tmp_path: Path) -> None:
+    project = _asset_project(
+        tmp_path,
+        scene=SceneKey.S3_INFLUENCER_REMIX,
+        step_key=StepKey.SEEDANCE_CLIPS,
+        asset_kind=AssetKind.SOURCE_VIDEO,
+        duration_seconds=10.0,
+    )
+    project = replace(
+        project,
+        brief={
+            **project.brief,
+            "motion_video_url": "http://cos.example.test/motion.mp4",
+        },
+    )
+    step = project.current_step
+    assert step is not None
+
+    with pytest.raises(StepBlocked) as failure:
+        await _executor(tmp_path).execute(project, step)
+
+    assert failure.value.code == "MOTION_URL_INVALID"
+    assert "https" in str(failure.value)
+
+
 async def test_video_step_fails_closed_on_a_non_integer_duration_brief(
     tmp_path: Path,
 ) -> None:

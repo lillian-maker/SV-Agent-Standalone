@@ -1788,19 +1788,22 @@ def _motion_video_url(project: VideoProject) -> str | None:
     if not isinstance(value, str) or not value.strip():
         raise StepBlocked(
             "MOTION_URL_INVALID",
-            "brief.motion_video_url must be a public http(s) URL.",
+            "brief.motion_video_url must be a public https URL.",
         )
     url = value.strip()
     parsed = urlparse(url)
     if (
-        parsed.scheme not in {"http", "https"}
+        # Standalone generations enforce https for the same input
+        # (_require_https in domain/video/generation.py); the project route
+        # once accepted http, which contradicted the SSRF baseline.
+        parsed.scheme != "https"
         or not parsed.netloc
         or parsed.username is not None
         or parsed.password is not None
     ):
         raise StepBlocked(
             "MOTION_URL_INVALID",
-            "brief.motion_video_url must be a public http(s) URL.",
+            "brief.motion_video_url must be a public https URL.",
         )
     return url
 

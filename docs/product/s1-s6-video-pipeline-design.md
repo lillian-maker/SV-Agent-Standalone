@@ -113,7 +113,7 @@ P1.5 把 S3/S4 的媒介输入落成受控事实：
 - 素材记录 append-only；上传事件写入 `video_project_events`。`GET /api/v1/video-projects/{id}/assets/{asset_id}/file` 只在受控输出根内提供文件。
 - `video_analysis` 用 ffmpeg 抽取最多 3 个代表帧，作为 OpenAI-compatible 多模态内容发送给文本模型；帧数记录在步骤输出的 `analysis_image_count`。
 - S4 `assemble_final` 直接使用 `live_footage` 作为底片并与 TTS 混音；S3 在未运行动作迁移时使用 `source_video` 作为二创底片。两条路径都按素材真实时长约束脚本和 TTS。
-- S3 的 `seedance_clips` 已接入可选 `motion_video_url`。提供公网 http(s) URL 且存在 `source_video` 资产时，执行器从源视频提取首帧并走 Kling Motion Control V3；未提供 URL 时仍以 `MOTION_INPUT_REQUIRED` 阻塞，P1.5 的 S3 真实运行明确跳过该步骤，不把源视频底片冒充动作迁移。
+- S3 的 `seedance_clips` 已接入可选 `motion_video_url`。提供公网 https URL 且存在 `source_video` 资产时，执行器从源视频提取首帧并走 Kling Motion Control V3（2026-11-12 起与独立生成链路一致仅接受 https，http 不再放行）；未提供 URL 时仍以 `MOTION_INPUT_REQUIRED` 阻塞，P1.5 的 S3 真实运行明确跳过该步骤，不把源视频底片冒充动作迁移。
 
 ## 3.7 真实场景验证
 

@@ -97,9 +97,12 @@ async def create_product(
             *(guard.validate(str(image)) for image in payload.images)
         )
     except SourceFetchBlocked as exc:
+        # Same stable code the import route answers with for the shared
+        # public-network policy; the title/detail carry the product-image
+        # context.
         raise ApiProblem(
             status=422,
-            code="IMAGE_URL_BLOCKED",
+            code=exc.code,
             title="Product image URL blocked",
             detail="Every product image must pass the public-network safety policy.",
         ) from exc
