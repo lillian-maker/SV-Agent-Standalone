@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from enum import StrEnum
-from typing import Any, Literal, TypeGuard
+from typing import Any, Literal, TypeGuard, cast
 from uuid import UUID
 
 from sqlalchemy import exists, select
@@ -32,7 +33,26 @@ from app.domain.sv_agent.entities import (
     TargetPlatform,
     TaskBrief,
 )
-from app.domain.sv_agent.errors import JournalIntegrityError, TaskNotFound
+from app.domain.sv_agent.errors import InvalidRunPlan, JournalIntegrityError, TaskNotFound
+from app.domain.sv_agent.planning import (
+    ApprovalGrantedGuard,
+    ApprovalHandle,
+    ArtifactAvailableGuard,
+    ArtifactHandle,
+    CapabilityExecutionMode,
+    FactScope,
+    FactScopeEvidence,
+    FactScopeSatisfiedGuard,
+    FactSubjectBinding,
+    MediaMode,
+    MediaModeGuard,
+    PlanGuard,
+    PlanInputKind,
+    PlanInputRef,
+    RouteIsGuard,
+    RunPlan,
+    RunPlanStep,
+)
 from app.domain.sv_agent.runtime_records import (
     ApprovalGateKind,
     ArtifactStatus,
@@ -221,37 +241,7 @@ _STAGE_LABELS: tuple[tuple[StageKey, str], ...] = (
     (StageKey.MEDIA_INTEGRITY_AND_FINDING, "审查媒体完整性并形成结论"),
 )
 
-_PLAN_PAYLOAD_KEYS = frozenset(
-    {
-        "schema_version",
-        "task_id",
-        "task_revision",
-        "run_id",
-        "run_revision",
-        "version",
-        "workflow_name",
-        "workflow_version",
-        "capability_catalog_version",
-        "capability_catalog_digest",
-        "primary_mechanism",
-        "creative_dimension",
-        "steps",
-        "input_refs",
-        "limitations",
-    }
-)
-_PLAN_STEP_KEYS = frozenset(
-    {
-        "step_id",
-        "order",
-        "capability_name",
-        "capability_version",
-        "execution_mode",
-        "guards",
-    }
-)
-_PLAN_INPUT_REF_KEYS = frozenset({"kind", "ref", "version", "digest"})
-_PLAN_INPUT_KINDS = frozenset({"task_brief", "route_evidence", "fact_scope_evidence", "catalog"})
+_PLAN_PAYLOAD_KEYS = frozenset(RunPlan.__dataclass_fields__) - {"plan_digest"}
 
 _ARTIFACT_STAGE: dict[ArtifactType, StageKey] = {
     ArtifactType.REFERENCE_BUNDLE: StageKey.REFERENCE_ADMISSION,
@@ -700,85 +690,142 @@ def _mission_run(record: SvRunRecord) -> MissionRun:
 
 
 def _validate_plan_input_refs(
-    raw_input_refs: list[Any],
+    input_refs: Sequence[PlanInputRef],
     *,
     task: SvTaskRecord,
     brief_digest: str,
-    catalog_digest: Any,
 ) -> None:
-    if not _digest(catalog_digest) or len(raw_input_refs) != len(_PLAN_INPUT_KINDS):
-        raise JournalIntegrityError("mission_control_plan_payload_invalid")
-    by_kind: dict[str, dict[str, Any]] = {}
-    for item in raw_input_refs:
-        if not isinstance(item, dict) or frozenset(item) != _PLAN_INPUT_REF_KEYS:
-            raise JournalIntegrityError("mission_control_plan_payload_invalid")
-        kind = item.get("kind")
-        ref = item.get("ref")
-        version = item.get("version")
-        digest = item.get("digest")
-        if (
-            kind not in _PLAN_INPUT_KINDS
-            or kind in by_kind
-            or not _text(ref)
-            or not _positive_int(version)
-            or not _digest(digest)
-        ):
-            raise JournalIntegrityError("mission_control_plan_payload_invalid")
-        by_kind[kind] = item
-    task_brief = by_kind["task_brief"]
-    catalog = by_kind["catalog"]
+    """Binding checks on domain input refs; structure is already validated by
+    PlanInputRef/RunPlan constructors (kinds closed, no duplicates, ref
+    formats)."""
+    by_kind = {item.kind: item for item in input_refs}
+    task_brief = by_kind[PlanInputKind.TASK_BRIEF]
     if (
-        task_brief["ref"] != f"task-brief:{task.id}"
-        or task_brief["version"] != task.current_revision
-        or catalog["ref"] != "workflow-catalog:static"
-        or catalog["digest"] != catalog_digest
+        task_brief.ref != f"task-brief:{task.id}"
+        or task_brief.version != task.current_revision
     ):
         raise JournalIntegrityError("mission_control_plan_scope_invalid")
-    if task_brief["digest"] != brief_digest:
+    if task_brief.digest != brief_digest:
         raise JournalIntegrityError("mission_control_plan_brief_digest_mismatch")
 
 
+def _plan_guard_from_payload(guard: Any) -> PlanGuard:
+    """Rebuild a domain guard from its payload; the domain constructor re-runs
+    every structural check, so failures here mean the payload is malformed."""
+    if not isinstance(guard, dict) or not _text(guard.get("kind")):
+        raise JournalIntegrityError("mission_control_plan_payload_invalid")
+    kind = guard["kind"]
+    try:
+        if kind == "route_is":
+            return RouteIsGuard(
+                primary_mechanism=PrimaryMechanism(guard["primary_mechanism"]),
+                creative_dimension=CreativeDimension(guard["creative_dimension"]),
+            )
+        if kind == "media_mode":
+            return MediaModeGuard(expected_mode=MediaMode(guard["mode"]))
+        if kind == "artifact_available":
+            return ArtifactAvailableGuard(handle=_artifact_handle_from_payload(guard["handle"]))
+        if kind == "approval_granted":
+            return ApprovalGrantedGuard(handle=_approval_handle_from_payload(guard["handle"]))
+        if kind == "fact_scope_satisfied":
+            return FactScopeSatisfiedGuard(
+                evidence=_fact_scope_evidence_from_payload(guard["evidence"])
+            )
+    except (KeyError, TypeError, ValueError) as exc:
+        raise JournalIntegrityError("mission_control_plan_payload_invalid") from exc
+    raise JournalIntegrityError("mission_control_plan_payload_invalid")
+
+
+def _artifact_handle_from_payload(handle: Any) -> ArtifactHandle:
+    if not isinstance(handle, dict):
+        raise JournalIntegrityError("mission_control_plan_payload_invalid")
+    try:
+        return ArtifactHandle(
+            artifact_type=ArtifactType(handle["artifact_type"]),
+            artifact_id=handle["artifact_id"],
+            version=handle["version"],
+            digest=handle["digest"],
+            task_id=UUID(handle["task_id"]),
+            task_revision=handle["task_revision"],
+            run_id=UUID(handle["run_id"]),
+            run_revision=handle["run_revision"],
+            lineage_verified=handle["lineage_verified"],
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        raise JournalIntegrityError("mission_control_plan_payload_invalid") from exc
+
+
+def _approval_handle_from_payload(handle: Any) -> ApprovalHandle:
+    if not isinstance(handle, dict):
+        raise JournalIntegrityError("mission_control_plan_payload_invalid")
+    try:
+        return ApprovalHandle(
+            approval_request_id=UUID(handle["approval_request_id"]),
+            request_version=handle["request_version"],
+            request_digest=handle["request_digest"],
+            task_id=UUID(handle["task_id"]),
+            task_revision=handle["task_revision"],
+            run_id=UUID(handle["run_id"]),
+            run_revision=handle["run_revision"],
+            gate_kind=ApprovalGateKind(handle["gate_kind"]),
+            artifact_type=ArtifactType(handle["artifact_type"]),
+            artifact_id=handle["artifact_id"],
+            artifact_version=handle["artifact_version"],
+            artifact_digest=handle["artifact_digest"],
+            precondition_digest=handle["precondition_digest"],
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        raise JournalIntegrityError("mission_control_plan_payload_invalid") from exc
+
+
+def _fact_scope_evidence_from_payload(evidence: Any) -> FactScopeEvidence:
+    if not isinstance(evidence, dict):
+        raise JournalIntegrityError("mission_control_plan_payload_invalid")
+    try:
+        return FactScopeEvidence(
+            scope=FactScope(evidence["scope"]),
+            ref=evidence["ref"],
+            version=evidence["version"],
+            digest=evidence["digest"],
+            task_id=UUID(evidence["task_id"]),
+            task_revision=evidence["task_revision"],
+            run_id=UUID(evidence["run_id"]),
+            run_revision=evidence["run_revision"],
+            lineage_verified=evidence["lineage_verified"],
+            subject_binding=FactSubjectBinding(evidence["subject_binding"]),
+            claim_mapping_count=evidence["claim_mapping_count"],
+            eligible_fact_count=evidence["eligible_fact_count"],
+        )
+    except (KeyError, TypeError, ValueError) as exc:
+        raise JournalIntegrityError("mission_control_plan_payload_invalid") from exc
+
+
 def _validate_plan_guard(
-    guard: Any,
+    guard: PlanGuard,
     *,
     task: SvTaskRecord,
     run: SvRunRecord,
 ) -> None:
-    if not isinstance(guard, dict) or not _text(guard.get("kind")):
-        raise JournalIntegrityError("mission_control_plan_payload_invalid")
-    kind = guard["kind"]
-    if kind == "route_is":
-        if frozenset(guard) != {
-            "kind",
-            "primary_mechanism",
-            "creative_dimension",
-        } or (
-            guard.get("primary_mechanism") != run.primary_mechanism
-            or guard.get("creative_dimension") != run.creative_dimension
+    """Binding checks only: the domain constructor has already validated the
+    guard structure, so what remains is agreement with the authoritative
+    Task/Run rows."""
+    if isinstance(guard, RouteIsGuard):
+        if (
+            guard.primary_mechanism.value != run.primary_mechanism
+            or guard.creative_dimension.value != run.creative_dimension
         ):
             raise JournalIntegrityError("mission_control_plan_payload_invalid")
         return
-    if kind == "media_mode":
-        if frozenset(guard) != {"kind", "mode"} or guard.get("mode") not in {
-            "analysis_only",
-            "controlled_media",
-        }:
-            raise JournalIntegrityError("mission_control_plan_payload_invalid")
+    if isinstance(guard, MediaModeGuard):
         return
-    if kind == "artifact_available":
-        if frozenset(guard) != {"kind", "handle"}:
-            raise JournalIntegrityError("mission_control_plan_payload_invalid")
-        _validate_artifact_handle(guard.get("handle"), task=task, run=run)
+    if isinstance(guard, ArtifactAvailableGuard):
+        _validate_artifact_handle(guard.handle.to_payload(), task=task, run=run)
         return
-    if kind == "approval_granted":
-        if frozenset(guard) != {"kind", "handle"}:
-            raise JournalIntegrityError("mission_control_plan_payload_invalid")
-        _validate_approval_handle(guard.get("handle"), task=task, run=run)
+    if isinstance(guard, ApprovalGrantedGuard):
+        _validate_approval_handle(guard.handle.to_payload(), task=task, run=run)
         return
-    if kind == "fact_scope_satisfied":
-        if frozenset(guard) != {"kind", "evidence"}:
-            raise JournalIntegrityError("mission_control_plan_payload_invalid")
-        _validate_fact_scope_evidence(guard.get("evidence"), task=task, run=run)
+    if isinstance(guard, FactScopeSatisfiedGuard):
+        _validate_fact_scope_evidence(guard.evidence.to_payload(), task=task, run=run)
         return
     raise JournalIntegrityError("mission_control_plan_payload_invalid")
 
@@ -941,6 +988,18 @@ def _parse_plan(
         raise JournalIntegrityError("mission_control_plan_digest_mismatch")
     if frozenset(payload) != _PLAN_PAYLOAD_KEYS:
         raise JournalIntegrityError("mission_control_plan_payload_invalid")
+    # Structural validation is delegated to the RunPlan domain contract: the
+    # rebuild re-runs every __post_init__ invariant (step ordering and dedup,
+    # input-kind completeness, ref formats, guard shapes, payload bounds), so
+    # this module no longer carries a second copy of those rules. Any
+    # domain-level failure maps to the same stable code the hand-rolled checks
+    # used.
+    try:
+        run_plan = _run_plan_from_payload(payload)
+    except JournalIntegrityError:
+        raise
+    except InvalidRunPlan as exc:
+        raise JournalIntegrityError("mission_control_plan_payload_invalid") from exc
     expected = {
         "schema_version": "sv-run-plan/v1",
         "task_id": str(task.id),
@@ -961,61 +1020,17 @@ def _parse_plan(
         or payload.get("creative_dimension") != run.creative_dimension
     ):
         raise JournalIntegrityError("mission_control_plan_axis_invalid")
-    raw_steps = payload.get("steps")
     raw_input_refs = payload.get("input_refs")
-    raw_limitations = payload.get("limitations")
-    if (
-        not isinstance(raw_steps, list)
-        or not raw_steps
-        or not isinstance(raw_input_refs, list)
-        or not isinstance(raw_limitations, list)
-    ):
-        raise JournalIntegrityError("mission_control_plan_payload_invalid")
     if raw_input_refs != record.input_refs:
         raise JournalIntegrityError("mission_control_plan_row_mismatch")
     _validate_plan_input_refs(
-        raw_input_refs,
+        run_plan.input_refs,
         task=task,
         brief_digest=brief_digest,
-        catalog_digest=payload.get("capability_catalog_digest"),
     )
-    steps: list[MissionPlanStep] = []
-    for item in raw_steps:
-        if not isinstance(item, dict) or frozenset(item) != _PLAN_STEP_KEYS:
-            raise JournalIntegrityError("mission_control_plan_payload_invalid")
-        step_id = item.get("step_id")
-        order = item.get("order")
-        capability_name = item.get("capability_name")
-        capability_version = item.get("capability_version")
-        execution_mode = item.get("execution_mode")
-        guards = item.get("guards")
-        if (
-            not _text(step_id)
-            or not isinstance(order, int)
-            or order < 1
-            or not _text(capability_name)
-            or not _text(capability_version)
-            or execution_mode != "planning_only"
-            or not isinstance(guards, list)
-        ):
-            raise JournalIntegrityError("mission_control_plan_payload_invalid")
-        for guard in guards:
+    for step in run_plan.steps:
+        for guard in step.guards:
             _validate_plan_guard(guard, task=task, run=run)
-        steps.append(
-            MissionPlanStep(
-                step_id=step_id,
-                order=order,
-                capability_name=capability_name,
-                capability_version=capability_version,
-                execution_mode="planning_only",
-            )
-        )
-    if tuple(step.order for step in steps) != tuple(range(1, len(steps) + 1)):
-        raise JournalIntegrityError("mission_control_plan_payload_invalid")
-    if len({step.step_id for step in steps}) != len(steps):
-        raise JournalIntegrityError("mission_control_plan_payload_invalid")
-    if not raw_limitations or not all(_text(item) for item in raw_limitations):
-        raise JournalIntegrityError("mission_control_plan_payload_invalid")
     return MissionPlan(
         ref=f"run-plan:{record.id}:v{record.version}",
         version=record.version,
@@ -1023,10 +1038,76 @@ def _parse_plan(
         workflow_name=record.workflow_name,
         workflow_version=record.workflow_version,
         capability_catalog_version=record.capability_catalog_version,
-        steps=tuple(steps),
-        limitations=tuple(raw_limitations),
+        steps=tuple(
+            MissionPlanStep(
+                step_id=step.step_id,
+                order=step.order,
+                capability_name=step.capability_name,
+                capability_version=step.capability_version,
+                execution_mode="planning_only",
+            )
+            for step in run_plan.steps
+        ),
+        limitations=tuple(run_plan.limitations),
         created_at=record.created_at,
     )
+
+
+def _run_plan_from_payload(payload: dict[str, object]) -> RunPlan:
+    """Rebuild the RunPlan aggregate from the stored payload.
+
+    Type/key failures inside the payload surface as
+    ``mission_control_plan_payload_invalid``; domain-contract failures carry
+    their own ``run_plan_*`` codes and are mapped by the caller.
+    """
+    # The payload is untyped JSON at this boundary; every value below is
+    # narrowed (or rejected) by the RunPlan/RunPlanStep/guard constructors,
+    # so casting the container to Any here is the honest reading.
+    values = cast(dict[str, Any], payload)
+    try:
+        steps = tuple(
+            RunPlanStep(
+                step_id=item["step_id"],
+                order=item["order"],
+                capability_name=item["capability_name"],
+                capability_version=item["capability_version"],
+                execution_mode=CapabilityExecutionMode(item["execution_mode"]),
+                guards=tuple(
+                    _plan_guard_from_payload(guard) for guard in item["guards"]
+                ),
+            )
+            for item in values["steps"]
+        )
+        input_refs = tuple(
+            PlanInputRef(
+                kind=PlanInputKind(item["kind"]),
+                ref=item["ref"],
+                version=item["version"],
+                digest=item["digest"],
+            )
+            for item in values["input_refs"]
+        )
+        return RunPlan(
+            schema_version=values["schema_version"],
+            task_id=UUID(str(values["task_id"])),
+            task_revision=values["task_revision"],
+            run_id=UUID(str(values["run_id"])),
+            run_revision=values["run_revision"],
+            version=values["version"],
+            workflow_name=values["workflow_name"],
+            workflow_version=values["workflow_version"],
+            capability_catalog_version=values["capability_catalog_version"],
+            capability_catalog_digest=values["capability_catalog_digest"],
+            primary_mechanism=PrimaryMechanism(values["primary_mechanism"]),
+            creative_dimension=CreativeDimension(values["creative_dimension"]),
+            steps=steps,
+            input_refs=input_refs,
+            limitations=tuple(values["limitations"]),
+        )
+    except JournalIntegrityError:
+        raise
+    except (KeyError, TypeError, ValueError, InvalidRunPlan) as exc:
+        raise JournalIntegrityError("mission_control_plan_payload_invalid") from exc
 
 
 def _parse_artifact(
