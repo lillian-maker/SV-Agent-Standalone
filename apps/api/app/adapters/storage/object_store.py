@@ -1,14 +1,18 @@
+import asyncio
 import hashlib
 import hmac
-import shutil
 import time
+from collections.abc import AsyncIterator
 from pathlib import Path
+from typing import IO
 from urllib.parse import quote, urlencode
 from uuid import uuid4
 
 import httpx
 
 from app.ports.object_store import ObjectStore, ObjectStoreError, StoredObject
+
+_CHUNK_SIZE = 1024 * 1024
 
 
 def _clean_relative_path(relative_path: str, root: Path) -> Path:
@@ -26,10 +30,44 @@ def _file_sha256_and_size(path: Path) -> tuple[str, int]:
     digest = hashlib.sha256()
     size = 0
     with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+        for chunk in iter(lambda: handle.read(_CHUNK_SIZE), b""):
             size += len(chunk)
             digest.update(chunk)
     return digest.hexdigest(), size
+
+
+class _HashingFileReader:
+    """Async file reader that hashes and counts bytes as the body is consumed.
+
+    httpx wraps an async iterable in a chunked stream, so callers must pass an
+    explicit ``Content-Length`` (see ``CosHttpObjectStore.put_file``) to keep
+    the request shape identical to a buffered upload. The digest and size are
+    only meaningful once the reader has been consumed to EOF, which a
+    successful response implies.
+    """
+
+    def __init__(self, path: Path) -> None:
+        self._path = path
+        self._handle = path.open("rb")
+        self._digest = hashlib.sha256()
+        self.size = 0
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        while True:
+            chunk = await asyncio.to_thread(self._handle.read, _CHUNK_SIZE)
+            if not chunk:
+                return
+            self.size += len(chunk)
+            self._digest.update(chunk)
+            yield chunk
+
+    def close(self) -> None:
+        self._handle.close()
+
+    @property
+    def sha256(self) -> str:
+        return self._digest.hexdigest()
+
 
 
 class LocalObjectStore:
@@ -40,6 +78,10 @@ class LocalObjectStore:
     def root(self) -> Path:
         return self._root
 
+    def target_path(self, relative_path: str) -> Path:
+        """Resolved destination for ``relative_path`` (parent may not exist yet)."""
+        return _clean_relative_path(relative_path, self._root)
+
     async def put_file(
         self,
         relative_path: str,
@@ -48,13 +90,25 @@ class LocalObjectStore:
         content_type: str = "application/octet-stream",
     ) -> StoredObject:
         target = _clean_relative_path(relative_path, self._root)
-        target.parent.mkdir(parents=True, exist_ok=True)
         resolved_source = source_path.resolve()
-        if resolved_source != target:
+
+        def _copy() -> tuple[str, int]:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            if resolved_source == target:
+                return _file_sha256_and_size(target)
+            # Hash while copying so the payload is read once, not twice.
+            digest = hashlib.sha256()
+            size = 0
             temp_path = target.parent / f".tmp-{uuid4().hex}"
-            shutil.copyfile(resolved_source, temp_path)
+            with resolved_source.open("rb") as source, temp_path.open("wb") as sink:
+                for chunk in iter(lambda: source.read(_CHUNK_SIZE), b""):
+                    sink.write(chunk)
+                    size += len(chunk)
+                    digest.update(chunk)
             temp_path.replace(target)
-        sha256, size_bytes = _file_sha256_and_size(target)
+            return digest.hexdigest(), size
+
+        sha256, size_bytes = await asyncio.to_thread(_copy)
         return StoredObject(
             key=str(target.relative_to(self._root)),
             sha256=sha256,
@@ -70,10 +124,14 @@ class LocalObjectStore:
         content_type: str = "application/octet-stream",
     ) -> StoredObject:
         target = _clean_relative_path(relative_path, self._root)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        temp_path = target.parent / f".tmp-{uuid4().hex}"
-        temp_path.write_bytes(data)
-        temp_path.replace(target)
+
+        def _write() -> None:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            temp_path = target.parent / f".tmp-{uuid4().hex}"
+            temp_path.write_bytes(data)
+            temp_path.replace(target)
+
+        await asyncio.to_thread(_write)
         return StoredObject(
             key=str(target.relative_to(self._root)),
             sha256=hashlib.sha256(data).hexdigest(),
@@ -208,40 +266,104 @@ class CosHttpObjectStore:
         content_type: str = "application/octet-stream",
         raw_key: bool = False,
     ) -> StoredObject:
-        return await self.put_bytes(
-            relative_path,
-            source_path.read_bytes(),
-            content_type=content_type,
-            raw_key=raw_key,
-        )
+        """Stream a file to COS without loading it into memory.
 
-    async def get_bytes(
-        self,
-        relative_path: str,
-        *,
-        raw_key: bool = False,
-    ) -> bytes | None:
+        The COS signature covers method, path and host only, so a streamed body
+        is signed identically to a buffered one.
+        """
         key = self.object_key(relative_path, raw_key=raw_key)
         uri_path = "/" + quote(key, safe="/-_.~")
-        authorization, _ = self._sign("get", uri_path, ttl_seconds=900)
+        authorization, _ = self._sign("put", uri_path, ttl_seconds=900)
+        size_bytes = await asyncio.to_thread(lambda: source_path.stat().st_size)
         headers = {
             "Host": self.host,
             "Authorization": authorization,
+            "Content-Type": content_type,
+            # Explicit length keeps the streamed PUT byte-identical in shape to
+            # a buffered one (no Transfer-Encoding: chunked).
+            "Content-Length": str(size_bytes),
         }
         url = f"https://{self.host}{uri_path}"
-        if self._client is not None:
-            response = await self._client.get(url, headers=headers)
-        else:
-            async with httpx.AsyncClient(timeout=180, trust_env=False) as client:
-                response = await client.get(url, headers=headers)
-        if response.status_code == 404:
-            return None
+        reader = _HashingFileReader(source_path)
+        try:
+            if self._client is not None:
+                response = await self._client.put(url, content=reader, headers=headers)
+            else:
+                async with httpx.AsyncClient(timeout=180, trust_env=False) as client:
+                    response = await client.put(url, content=reader, headers=headers)
+        finally:
+            reader.close()
         if response.status_code >= 400:
             raise ObjectStoreError(
-                "COS_DOWNLOAD_FAILED",
-                f"COS download failed with HTTP {response.status_code}.",
+                "COS_UPLOAD_FAILED",
+                f"COS upload failed with HTTP {response.status_code}.",
             )
-        return response.content
+        return StoredObject(
+            key=key,
+            sha256=reader.sha256,
+            size_bytes=reader.size,
+            content_type=content_type,
+        )
+
+    async def get_to_file(
+        self,
+        relative_path: str,
+        destination: Path,
+        *,
+        raw_key: bool = False,
+    ) -> StoredObject | None:
+        """Stream an object to ``destination`` (temp file + atomic rename).
+
+        Returns None for a missing object; the destination is left untouched in
+        that case.
+        """
+        key = self.object_key(relative_path, raw_key=raw_key)
+        uri_path = "/" + quote(key, safe="/-_.~")
+        authorization, _ = self._sign("get", uri_path, ttl_seconds=900)
+        headers = {"Host": self.host, "Authorization": authorization}
+        url = f"https://{self.host}{uri_path}"
+
+        def _open_temp() -> tuple[Path, IO[bytes]]:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            temp_path = destination.parent / f".tmp-{uuid4().hex}"
+            return temp_path, temp_path.open("wb")
+
+        temp_path, handle = await asyncio.to_thread(_open_temp)
+        digest = hashlib.sha256()
+        size = 0
+        committed = False
+        try:
+            if self._client is not None:
+                stream_context = self._client.stream("GET", url, headers=headers)
+            else:
+                stream_context = httpx.AsyncClient(
+                    timeout=180, trust_env=False
+                ).stream("GET", url, headers=headers)
+            async with stream_context as response:
+                if response.status_code == 404:
+                    return None
+                if response.status_code >= 400:
+                    raise ObjectStoreError(
+                        "COS_DOWNLOAD_FAILED",
+                        f"COS download failed with HTTP {response.status_code}.",
+                    )
+                async for chunk in response.aiter_bytes(_CHUNK_SIZE):
+                    await asyncio.to_thread(handle.write, chunk)
+                    size += len(chunk)
+                    digest.update(chunk)
+            await asyncio.to_thread(handle.close)
+            await asyncio.to_thread(temp_path.replace, destination)
+            committed = True
+        finally:
+            if not committed:
+                await asyncio.to_thread(handle.close)
+                await asyncio.to_thread(temp_path.unlink, True)
+        return StoredObject(
+            key=key,
+            sha256=digest.hexdigest(),
+            size_bytes=size,
+            content_type="application/octet-stream",
+        )
 
     def presign_get(
         self,
@@ -341,13 +463,16 @@ class DualWriteObjectStore(ObjectStore):
         if self._remote is None:
             return None
         try:
-            payload = await self._remote.get_bytes(relative_path)
+            destination = self._local.target_path(relative_path)
+        except ValueError:
+            return None
+        try:
+            stored = await self._remote.get_to_file(relative_path, destination)
         except ObjectStoreError:
             return None
-        if payload is None:
+        if stored is None:
             return None
-        await self._local.put_bytes(relative_path, payload)
-        return await self._local.materialize(relative_path)
+        return destination
 
     def presign_get(
         self,
@@ -382,7 +507,13 @@ def build_object_store(
     secret_id: str = "",
     secret_key: str = "",
     prefix: str = "sv-agent/prod/media",
+    client: httpx.AsyncClient | None = None,
 ) -> DualWriteObjectStore:
+    """Build the dual-write store.
+
+    Pass a shared ``client`` to reuse one connection pool across operations;
+    without it each COS call opens its own TLS connection.
+    """
     remote: CosHttpObjectStore | None = None
     if bucket.strip() and region.strip() and secret_id.strip() and secret_key.strip():
         remote = CosHttpObjectStore(
@@ -391,5 +522,6 @@ def build_object_store(
             secret_id=secret_id,
             secret_key=secret_key,
             prefix=prefix,
+            client=client,
         )
     return DualWriteObjectStore(output_root.resolve(), remote=remote)

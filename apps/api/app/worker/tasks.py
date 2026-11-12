@@ -613,6 +613,9 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
                     else ""
                 ),
                 prefix=settings.cos_prefix,
+                # Reuse the task-scoped client so COS calls share one
+                # connection pool instead of a fresh TLS handshake each time.
+                client=client,
             )
             executor = VideoProjectStepExecutor(
                 text_provider=text_provider,

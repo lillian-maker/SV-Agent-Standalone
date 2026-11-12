@@ -26,7 +26,7 @@ async def test_local_object_store_writes_and_materializes(tmp_path: Path) -> Non
     assert resolved is not None and resolved.read_bytes() == b"video-bytes"
 
 
-async def test_cos_http_object_store_signs_uploads_and_downloads() -> None:
+async def test_cos_http_object_store_signs_uploads_and_downloads(tmp_path: Path) -> None:
     objects: dict[str, bytes] = {}
     auth_headers: list[str] = []
 
@@ -61,11 +61,13 @@ async def test_cos_http_object_store_signs_uploads_and_downloads() -> None:
             b"cos-video",
             content_type="video/mp4",
         )
-        fetched = await cos.get_bytes("project-1/final.mp4")
+        fetched_path = tmp_path / "fetched" / "final.mp4"
+        fetched_stored = await cos.get_to_file("project-1/final.mp4", fetched_path)
         presigned = cos.presign_get("project-1/final.mp4", ttl_seconds=3600)
 
     assert stored.key == "sv-agent/prod/media/project-1/final.mp4"
-    assert fetched == b"cos-video"
+    assert fetched_stored is not None
+    assert fetched_path.read_bytes() == b"cos-video"
     assert any("q-sign-algorithm=sha1" in header for header in auth_headers)
     parsed = urlparse(presigned)
     assert parsed.netloc == "sv-agent-prod-1258252677.cos.ap-singapore.myqcloud.com"
@@ -126,3 +128,85 @@ async def test_local_object_store_rejects_path_traversal(tmp_path: Path) -> None
             b"bad",
             content_type="video/mp4",
         )
+
+
+async def test_cos_put_file_streams_with_content_length_and_hashes(tmp_path: Path) -> None:
+    """The streamed upload keeps the buffered PUT wire shape (no chunked body)
+    and reports the real digest/size."""
+    import hashlib
+
+    received: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        received["content_length"] = request.headers.get("Content-Length")
+        received["transfer_encoding"] = request.headers.get("Transfer-Encoding")
+        received["body"] = request.read()
+        return httpx.Response(200)
+
+    payload = b"x" * (3 * 1024 * 1024 + 7)
+    source = tmp_path / "source.mp4"
+    source.write_bytes(payload)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        cos = CosHttpObjectStore(
+            bucket="sv-agent-prod-1258252677",
+            region="ap-singapore",
+            secret_id="AKIDtest",
+            secret_key="secret-key",
+            client=client,
+        )
+        stored = await cos.put_file("project-3/final.mp4", source, content_type="video/mp4")
+
+    assert received["body"] == payload
+    assert received["content_length"] == str(len(payload))
+    assert received["transfer_encoding"] is None
+    assert stored.size_bytes == len(payload)
+    assert stored.sha256 == hashlib.sha256(payload).hexdigest()
+
+
+async def test_cos_get_to_file_streams_to_disk_and_leaves_no_temp(
+    tmp_path: Path,
+) -> None:
+    import hashlib
+
+    payload = b"y" * (2 * 1024 * 1024 + 3)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, content=payload)
+
+    destination = tmp_path / "restored" / "clip.mp4"
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        cos = CosHttpObjectStore(
+            bucket="sv-agent-prod-1258252677",
+            region="ap-singapore",
+            secret_id="AKIDtest",
+            secret_key="secret-key",
+            client=client,
+        )
+        stored = await cos.get_to_file("project-4/clip.mp4", destination)
+
+    assert stored is not None
+    assert stored.size_bytes == len(payload)
+    assert stored.sha256 == hashlib.sha256(payload).hexdigest()
+    assert destination.read_bytes() == payload
+    assert list(destination.parent.glob(".tmp-*")) == []
+
+
+async def test_cos_get_to_file_missing_object_leaves_no_temp_file(tmp_path: Path) -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(404)
+
+    destination = tmp_path / "missing" / "clip.mp4"
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        cos = CosHttpObjectStore(
+            bucket="sv-agent-prod-1258252677",
+            region="ap-singapore",
+            secret_id="AKIDtest",
+            secret_key="secret-key",
+            client=client,
+        )
+        stored = await cos.get_to_file("project-5/clip.mp4", destination)
+
+    assert stored is None
+    assert not destination.exists()
+    assert list(destination.parent.glob(".tmp-*")) == []
