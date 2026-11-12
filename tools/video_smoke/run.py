@@ -172,17 +172,24 @@ async def run(args: argparse.Namespace) -> int:
                         "error": exc.code,
                         "provider_code": exc.status.error_code,
                         "detail": str(exc),
-                    }
+                    },
+                    ensure_ascii=False,
                 )
             )
             return 1
         except VideoGenerationTimeout as exc:
-            print(json.dumps({"ok": False, "error": exc.code, "detail": str(exc)}))
+            print(
+                json.dumps(
+                    {"ok": False, "error": exc.code, "detail": str(exc)},
+                    ensure_ascii=False,
+                )
+            )
             return 1
         except VideoOutputInvalid as exc:
             print(
                 json.dumps(
-                    {"ok": False, "error": "VIDEO_OUTPUT_INVALID", "detail": str(exc)}
+                    {"ok": False, "error": "VIDEO_OUTPUT_INVALID", "detail": str(exc)},
+                    ensure_ascii=False,
                 )
             )
             return 1
@@ -194,7 +201,8 @@ async def run(args: argparse.Namespace) -> int:
                         "error": exc.code,
                         "detail": str(exc),
                         "attempt_count": exc.attempt_count,
-                    }
+                    },
+                    ensure_ascii=False,
                 )
             )
             return 1
