@@ -4,6 +4,25 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "../../api/client";
 
 const TERMINAL = new Set(["succeeded", "failed", "validation_failed"]);
+
+export function isTerminalJobState(state: string | undefined): boolean {
+  return state !== undefined && TERMINAL.has(state);
+}
+
+export function jobEventsPollingInterval({
+  hidden,
+  jobState,
+  lastEventType,
+}: {
+  hidden: boolean;
+  jobState: string | undefined;
+  lastEventType: string | undefined;
+}): number | false {
+  if (hidden) return false;
+  if (isTerminalJobState(jobState)) return false;
+  if (lastEventType === "dispatch_dead_lettered") return false;
+  return 1_000;
+}
 const MAX_BACKOFF_MS = 30_000;
 
 export function useDocumentHidden() {

@@ -1,11 +1,16 @@
-import { useEffect } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useEffect, useRef } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 
 import { api } from "../api/client";
 import { readOperationRecords, recordJobObservation } from "../features/operationRecovery";
 import type { OperationRecord } from "../features/operationRecovery";
-import { useDocumentHidden, useJobPolling } from "../features/generations/useJobPolling";
+import {
+  isTerminalJobState,
+  jobEventsPollingInterval,
+  useDocumentHidden,
+  useJobPolling,
+} from "../features/generations/useJobPolling";
 
 function bodyUrl(record: OperationRecord | undefined): string | null {
   const body = record?.request.body;
@@ -54,20 +59,32 @@ const EVENT_LABELS: Record<string, string> = {
 
 export function JobPage() {
   const { id = "" } = useParams();
+  const queryClient = useQueryClient();
   const hidden = useDocumentHidden();
   const events = useQuery({
     queryKey: ["job-events", id],
     queryFn: () => api.getJobEvents(id),
     enabled: Boolean(id) && !hidden,
+    // The job main query shares the ["job", id] cache entry with useJobPolling;
+    // once that state is terminal the event stream has nothing new to deliver.
     refetchInterval: (query) =>
-      hidden || query.state.data?.at(-1)?.event_type === "dispatch_dead_lettered" ? false : 1_000,
+      jobEventsPollingInterval({
+        hidden,
+        jobState: queryClient.getQueryData<{ state?: string }>(["job", id])?.state,
+        lastEventType: query.state.data?.at(-1)?.event_type,
+      }),
   });
   const deliveryDead = events.data?.at(-1)?.event_type === "dispatch_dead_lettered";
   const job = useJobPolling(id, deliveryDead);
+  const observedStateRef = useRef<string | null>(null);
   useEffect(() => {
-    if (job.data) recordJobObservation(`/jobs/${id}`, job.data.state);
+    if (!job.data) return;
+    if (observedStateRef.current === job.data.state) return;
+    observedStateRef.current = job.data.state;
+    recordJobObservation(`/jobs/${id}`, job.data.state);
   }, [id, job.data]);
-  const terminal = job.data ? ["succeeded", "failed", "validation_failed"].includes(job.data.state) : false;
+  const terminal =
+    job.data !== undefined && isTerminalJobState(job.data.state);
   if (job.isPending) return <section className="page"><div className="state-card">正在恢复任务…</div></section>;
   if (job.isError) return <section className="page"><div className="state-card state-error"><p>任务读取失败。任务没有被重新提交。</p><button className="button button-secondary" type="button" disabled={job.isFetching} onClick={() => void job.refetch()}>重新连接</button></div></section>;
   const data = job.data;
