@@ -1865,3 +1865,33 @@ async def test_script_version_is_database_immutable(
                 .where(ScriptVersionRecord.id == version_id)
                 .values(draft={})
             )
+
+
+async def test_script_read_reports_a_stable_problem_when_the_fact_contract_is_missing(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    product_id = await create_ready_product(client)
+    job = await _queue_generation(client, product_id, key="fact-contract-missing-001")
+    version_id = await GenerationWorker(
+        _worker_factory(db_session), DeterministicScriptProvider()
+    ).run(UUID(str(job["id"])))
+    assert version_id is not None
+
+    class MissingFactRepository:
+        def __init__(self, session: object) -> None:
+            pass
+
+        async def get_fact(self, fact_id: object) -> object:
+            return None
+
+    monkeypatch.setattr(script_routes, "ProductRepository", MissingFactRepository)
+
+    response = await client.get(f"/api/v1/scripts/{job['result_id']}")
+
+    assert response.status_code == 500
+    assert response.headers["content-type"].startswith("application/problem+json")
+    body = response.json()
+    assert body["code"] == "PRODUCT_TRUTH_INTEGRITY_ERROR"
+    assert body["request_id"]

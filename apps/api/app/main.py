@@ -1,8 +1,18 @@
-from fastapi import FastAPI
+import logging
+
+from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.health import router as health_router
-from app.api.problems import ApiProblem, api_problem_handler, validation_problem_handler
+from app.api.problems import (
+    ApiProblem,
+    InternalErrorMiddleware,
+    api_problem_handler,
+    problem_response,
+    validation_problem_handler,
+)
 from app.api.routes.billing import router as billing_router
 from app.api.routes.jobs import router as jobs_router
 from app.api.routes.product_imports import router as product_imports_router
@@ -14,11 +24,25 @@ from app.api.routes.video_generations import router as video_generations_router
 from app.api.routes.video_projects import router as video_projects_router
 from app.settings import settings
 
+LOGGER = logging.getLogger("uvicorn.error")
+
+
+async def database_unavailable_handler(request: Request, exc: SQLAlchemyError) -> JSONResponse:
+    return problem_response(
+        request,
+        status=503,
+        code="DATABASE_UNAVAILABLE",
+        title="Task database unavailable",
+        detail="The authoritative database is unavailable.",
+    )
+
 
 def create_app() -> FastAPI:
     application = FastAPI(title=settings.app_name, version=settings.app_version)
+    application.add_middleware(InternalErrorMiddleware)
     application.add_exception_handler(ApiProblem, api_problem_handler)  # type: ignore[arg-type]
     application.add_exception_handler(RequestValidationError, validation_problem_handler)  # type: ignore[arg-type]
+    application.add_exception_handler(SQLAlchemyError, database_unavailable_handler)  # type: ignore[arg-type]
     application.include_router(health_router)
     application.include_router(products_router)
     application.include_router(product_imports_router)

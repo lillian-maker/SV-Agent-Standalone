@@ -181,7 +181,12 @@ async def _load_script(session: AsyncSession, script_id: UUID) -> ScriptOutput:
         for raw_id in raw_ids:
             fact = await products.get_fact(UUID(raw_id))
             if fact is None or fact.snapshot_id != generation.snapshot_id:
-                raise RuntimeError("generation fact contract is unavailable")
+                raise ApiProblem(
+                    status=500,
+                    code="PRODUCT_TRUTH_INTEGRITY_ERROR",
+                    title="Product truth integrity error",
+                    detail="The generation fact contract is unavailable from the stored product truth.",
+                )
             contract.append(
                 ScriptFactContractItem(
                     id=fact.id,
