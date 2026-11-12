@@ -3,7 +3,7 @@ from decimal import Decimal
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, status
+from fastapi import APIRouter, Depends, Header, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.connectors.ssrf import SourceFetchBlocked, SsrfGuard
@@ -116,8 +116,14 @@ async def create_product(
 
 
 @router.get("", response_model=list[ProductOutput])
-async def list_products(session: SessionDependency) -> list[ProductOutput]:
-    return [_product_output(item) for item in await ProductService(session).list_products()]
+async def list_products(
+    session: SessionDependency,
+    limit: Annotated[int | None, Query(ge=1, le=200)] = None,
+) -> list[ProductOutput]:
+    return [
+        _product_output(item)
+        for item in await ProductService(session).list_products(limit=limit)
+    ]
 
 
 @router.get("/{product_id}", response_model=ProductOutput)

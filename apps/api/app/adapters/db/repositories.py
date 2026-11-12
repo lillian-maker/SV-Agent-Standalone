@@ -101,13 +101,58 @@ class ProductRepository:
             raise RuntimeError("URL source conflict returned no source")
         return existing
 
-    async def list_sources(self) -> Sequence[ProductSource]:
+    async def list_sources(self, *, limit: int | None = None) -> Sequence[ProductSource]:
+        statement = select(ProductSourceRecord).order_by(
+            ProductSourceRecord.retrieved_at.desc()
+        )
+        if limit is not None:
+            statement = statement.limit(limit)
         records = (
-            await self.session.scalars(
-                select(ProductSourceRecord).order_by(ProductSourceRecord.retrieved_at.desc())
-            )
+            await self.session.scalars(statement)
         ).all()
         return [_source_from_record(item) for item in records]
+
+    async def list_latest_snapshots(self, source_ids: Sequence[UUID]) -> dict[UUID, ProductSnapshot]:
+        """Latest snapshot per source, fetched with one DISTINCT ON query."""
+        unique_ids = list(dict.fromkeys(source_ids))
+        if not unique_ids:
+            return {}
+        statement = (
+            select(ProductSnapshotRecord)
+            .where(ProductSnapshotRecord.source_id.in_(unique_ids))
+            .distinct(ProductSnapshotRecord.source_id)
+            .order_by(
+                ProductSnapshotRecord.source_id,
+                ProductSnapshotRecord.created_at.desc(),
+                ProductSnapshotRecord.id.desc(),
+            )
+        )
+        records = (await self.session.scalars(statement)).all()
+        return {record.source_id: _snapshot_from_record(record) for record in records}
+
+    async def list_facts_for_snapshots(
+        self, snapshot_ids: Sequence[UUID]
+    ) -> dict[UUID, list[ProductFact]]:
+        """Facts for a batch of snapshots, grouped by snapshot.
+
+        Ordering inside each group matches list_facts (updated_at, id).
+        """
+        unique_ids = list(dict.fromkeys(snapshot_ids))
+        if not unique_ids:
+            return {}
+        statement = (
+            select(ProductFactRecord)
+            .where(ProductFactRecord.snapshot_id.in_(unique_ids))
+            .order_by(
+                ProductFactRecord.snapshot_id,
+                ProductFactRecord.updated_at,
+                ProductFactRecord.id,
+            )
+        )
+        grouped: dict[UUID, list[ProductFact]] = {}
+        for record in (await self.session.scalars(statement)).all():
+            grouped.setdefault(record.snapshot_id, []).append(_fact_from_record(record))
+        return grouped
 
     async def add_snapshot(self, snapshot: ProductSnapshot) -> ProductSnapshot:
         self.session.add(

@@ -21,7 +21,7 @@ def failing_list_products(monkeypatch: pytest.MonkeyPatch, request):
         def __init__(self, session: object) -> None:
             pass
 
-        async def list_products(self) -> list[object]:
+        async def list_products(self, *, limit: int | None = None) -> list[object]:
             raise exception
 
     monkeypatch.setattr(
@@ -66,7 +66,7 @@ async def test_unmapped_exceptions_never_leak_internal_detail(
         def __init__(self, session: object) -> None:
             pass
 
-        async def list_products(self) -> list[object]:
+        async def list_products(self, *, limit: int | None = None) -> list[object]:
             raise RuntimeError("secret internal table name")
 
     monkeypatch.setattr(

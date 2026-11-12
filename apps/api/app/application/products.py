@@ -100,18 +100,27 @@ class ProductService:
 
         return ProductView(product_id=source.id, snapshot=snapshot, facts=product_facts)
 
-    async def list_products(self) -> Sequence[ProductView]:
+    async def list_products(self, *, limit: int | None = None) -> Sequence[ProductView]:
+        sources = await self.repository.list_sources(limit=limit)
+        source_ids = [source.id for source in sources]
+        if not source_ids:
+            return []
+        snapshots_by_source = await self.repository.list_latest_snapshots(source_ids)
+        facts_by_snapshot = await self.repository.list_facts_for_snapshots(
+            [snapshot.id for snapshot in snapshots_by_source.values()]
+        )
         products: list[ProductView] = []
-        for source in await self.repository.list_sources():
-            snapshot = await self.repository.get_latest_snapshot(source.id)
-            if snapshot is not None:
-                products.append(
-                    ProductView(
-                        product_id=source.id,
-                        snapshot=snapshot,
-                        facts=await self.repository.list_facts(snapshot.id),
-                    )
+        for source in sources:
+            snapshot = snapshots_by_source.get(source.id)
+            if snapshot is None:
+                continue
+            products.append(
+                ProductView(
+                    product_id=source.id,
+                    snapshot=snapshot,
+                    facts=facts_by_snapshot.get(snapshot.id, []),
                 )
+            )
         return products
 
     async def get_product(self, product_id: UUID) -> ProductView:

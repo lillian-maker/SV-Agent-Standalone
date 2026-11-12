@@ -226,3 +226,24 @@ async def test_snapshot_and_locked_fact_are_database_immutable(
                 .where(ProductFactRecord.id == fact_id)
                 .values(status="rejected")
             )
+
+
+async def test_list_products_limit_is_optional_and_bounded(client: AsyncClient) -> None:
+    first = await _create_product(client)
+    second = await _create_product(client)
+
+    unbounded = await client.get("/api/v1/products")
+    bounded = await client.get("/api/v1/products", params={"limit": 1})
+
+    assert unbounded.status_code == 200
+    listed_ids = [item["product_id"] for item in unbounded.json()]
+    assert first["product_id"] in listed_ids
+    assert second["product_id"] in listed_ids
+
+    assert bounded.status_code == 200
+    bounded_list = bounded.json()
+    assert len(bounded_list) == 1
+    assert bounded_list[0]["product_id"] in (first["product_id"], second["product_id"])
+
+    rejected = await client.get("/api/v1/products", params={"limit": 0})
+    assert rejected.status_code == 422
