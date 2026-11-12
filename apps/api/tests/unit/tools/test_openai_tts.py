@@ -3,8 +3,8 @@ from typing import Any
 
 import httpx
 import pytest
+from openai_tts import OpenAITtsProvider
 
-from app.adapters.providers.openai_tts import OpenAITtsProvider
 from app.ports.tts_provider import (
     TtsBudgetExceeded,
     TtsInputUnsupported,

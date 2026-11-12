@@ -2,7 +2,6 @@ import json
 from typing import Any
 
 import httpx
-
 from app.ports.image_provider import (
     ImageBudgetExceeded,
     ImageGenerationItem,

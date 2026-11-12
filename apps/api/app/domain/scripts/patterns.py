@@ -173,15 +173,6 @@ class CreativePattern:
         return tuple(plan.duration_seconds for plan in self.duration_plans)
 
     @property
-    def phase_sequence(self) -> tuple[str, ...]:
-        """Canonical 30-second shape for legacy-safe registry readers."""
-        return self.plan_for(30).phase_sequence
-
-    @property
-    def shot_roles(self) -> tuple[str, ...]:
-        return self.plan_for(30).shot_roles
-
-    @property
     def all_phase_keys(self) -> frozenset[str]:
         return frozenset(
             phase_key

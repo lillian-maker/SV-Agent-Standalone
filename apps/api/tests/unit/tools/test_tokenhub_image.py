@@ -3,8 +3,8 @@ from typing import Any
 
 import httpx
 import pytest
+from tokenhub_image import TokenHubImageProvider
 
-from app.adapters.providers.tokenhub_image import TokenHubImageProvider
 from app.ports.image_provider import (
     ImageBudgetExceeded,
     ImageGenerationRequest,

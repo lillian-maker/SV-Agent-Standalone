@@ -32,13 +32,13 @@ from app.adapters.media.http_intake import HttpMediaIntake
 from app.adapters.providers.tencent_vod_aigc_image import (
     TencentVodAigcImageProvider,
 )
-from app.adapters.providers.tokenhub_image import TokenHubImageProvider
 from app.ports.image_provider import (
     ImageGenerationRequest,
     ImageProvider,
     ImageProviderError,
 )
 from app.ports.media_intake import MediaIntakeError
+from tokenhub_image import TokenHubImageProvider
 
 
 def parse_args() -> argparse.Namespace:

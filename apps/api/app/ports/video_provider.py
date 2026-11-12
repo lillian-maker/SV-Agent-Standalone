@@ -76,10 +76,6 @@ class VideoBudgetExceeded(VideoProviderError):
     code = "VIDEO_BUDGET_EXCEEDED"
 
 
-class VideoTaskUnknown(VideoProviderError):
-    code = "VIDEO_TASK_UNKNOWN"
-
-
 class VideoOutputInvalid(VideoProviderError):
     code = "VIDEO_OUTPUT_INVALID"
 

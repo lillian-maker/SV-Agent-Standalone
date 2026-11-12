@@ -27,9 +27,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT / "apps" / "api"))
 
 import httpx
-from app.adapters.providers.openai_tts import OpenAITtsProvider
 from app.adapters.providers.tencent_mps_tts import TencentMpsTtsProvider
 from app.ports.tts_provider import TtsProvider, TtsProviderError, TtsRequest
+from openai_tts import OpenAITtsProvider
 
 
 def parse_args() -> argparse.Namespace:

@@ -48,7 +48,6 @@ class ScriptDraft(BaseModel):
 
 class FindingSeverity(StrEnum):
     BLOCKING = "blocking"
-    WARNING = "warning"
 
 
 class ValidationFinding(BaseModel):

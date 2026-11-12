@@ -1,5 +1,6 @@
 import base64
 import hashlib
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -8,7 +9,6 @@ from uuid import uuid4
 
 import pytest
 
-from app.adapters.providers.fake_video import FakeVideoProvider
 from app.application.video_project_executor import (
     StepBlocked,
     StepExecutionFailed,
@@ -36,7 +36,46 @@ from app.ports.media_intake import DownloadedMedia, MediaProbeResult
 from app.ports.media_quality import MediaQualityResult
 from app.ports.text_provider import TextGenerationRequest, TextGenerationResult
 from app.ports.tts_provider import TtsRequest, TtsResult
-from app.ports.video_provider import VideoSubmission
+from app.ports.video_provider import (
+    VideoGenerationRequest,
+    VideoProviderUnavailable,
+    VideoSubmission,
+    VideoTaskStatus,
+)
+
+
+class FakeVideoProvider:
+    provider_label = "fake"
+
+    def __init__(
+        self,
+        *,
+        states: Sequence[VideoTaskState] | None = None,
+        output_url: str = "https://example.test/fake.mp4",
+        fail_submit: bool = False,
+    ) -> None:
+        self._states = list(states or [VideoTaskState.SUCCEEDED])
+        self.output_url = output_url
+        self.fail_submit = fail_submit
+
+    async def submit(self, request: VideoGenerationRequest) -> VideoSubmission:
+        if self.fail_submit:
+            raise VideoProviderUnavailable("Fake video provider rejected the task.")
+        return VideoSubmission(
+            provider=self.provider_label,
+            model=request.model,
+            task_id="fake-task",
+            state=VideoTaskState.QUEUED,
+        )
+
+    async def get_status(self, submission: VideoSubmission) -> VideoTaskStatus:
+        state = self._states.pop(0) if self._states else VideoTaskState.SUCCEEDED
+        return VideoTaskStatus(
+            task_id=submission.task_id,
+            state=state,
+            output_url=self.output_url if state is VideoTaskState.SUCCEEDED else None,
+            provider_status=state.value,
+        )
 
 
 class FakeTextProvider:

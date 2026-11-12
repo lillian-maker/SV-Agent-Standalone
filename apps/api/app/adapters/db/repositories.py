@@ -51,10 +51,6 @@ class ProductRepository:
         await self.session.flush()
         return source
 
-    async def get_source(self, source_id: UUID) -> ProductSource | None:
-        record = await self.session.get(ProductSourceRecord, source_id)
-        return _source_from_record(record) if record is not None else None
-
     async def get_source_by_url(self, source_url: str) -> ProductSource | None:
         record = await self.session.scalar(
             select(ProductSourceRecord)

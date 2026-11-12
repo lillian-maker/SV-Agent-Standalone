@@ -71,7 +71,3 @@ def audience_context(profile_key: str) -> AudienceCreativeContext:
         return _CONTEXTS[cast(AudienceProfileKey, profile_key)]
     except KeyError as exc:
         raise ValueError(f"unsupported audience profile: {profile_key}") from exc
-
-
-def audience_profiles() -> tuple[AudienceCreativeContext, ...]:
-    return tuple(_CONTEXTS.values())
