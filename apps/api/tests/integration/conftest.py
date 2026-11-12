@@ -4,7 +4,13 @@ from decimal import Decimal
 from uuid import UUID
 
 import pytest
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import (
+    AsyncConnection,
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
 from app.adapters.db.repositories import ProductRepository
 from app.domain.products.entities import ProductSnapshot, ProductSource, SourceType
@@ -15,19 +21,39 @@ def test_database_url() -> str:
     return os.environ["TEST_DATABASE_URL"]
 
 
-@pytest.fixture
-async def db_session(test_database_url: str) -> AsyncIterator[AsyncSession]:
+@pytest.fixture(scope="session")
+async def engine(test_database_url: str) -> AsyncIterator[AsyncEngine]:
+    """One engine for the whole session.
+
+    The schema is static while the suite runs (migrations happen before, tests
+    only roll back transactions), so asyncpg prepared-statement caching on the
+    pooled connections is safe and each test skips its engine handshake.
+    """
     engine = create_async_engine(test_database_url)
+    try:
+        yield engine
+    finally:
+        await engine.dispose()
+
+
+@pytest.fixture
+async def db_connection(engine: AsyncEngine) -> AsyncIterator[AsyncConnection]:
     connection = await engine.connect()
     transaction = await connection.begin()
-    session = async_sessionmaker(bind=connection, expire_on_commit=False)()
+    try:
+        yield connection
+    finally:
+        await transaction.rollback()
+        await connection.close()
+
+
+@pytest.fixture
+async def db_session(db_connection: AsyncConnection) -> AsyncIterator[AsyncSession]:
+    session = async_sessionmaker(bind=db_connection, expire_on_commit=False)()
     try:
         yield session
     finally:
         await session.close()
-        await transaction.rollback()
-        await connection.close()
-        await engine.dispose()
 
 
 @pytest.fixture
