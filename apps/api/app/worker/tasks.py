@@ -59,6 +59,10 @@ from app.domain.common.canonical import canonical_digest
 from app.domain.jobs.entities import TERMINAL_STATES, JobState, JobType
 from app.domain.products.entities import ProductFact, ProductSnapshot
 from app.domain.providers.credentials import ProviderKey
+from app.domain.providers.errors import (
+    CredentialEncryptionUnavailable,
+    ProviderCredentialInvalid,
+)
 from app.domain.providers.model_routes import model_route
 from app.domain.video.budget import BudgetLimits
 from app.domain.video.contracts import video_route
@@ -310,7 +314,18 @@ async def _run_generation(job_id: UUID, *, allow_retry: bool = False) -> str | N
     try:
         if settings.script_provider == "openai_compatible":
             async with httpx.AsyncClient() as client:
-                providers, labels = await _script_provider_chain(factory, client)
+                try:
+                    providers, labels = await _script_provider_chain(factory, client)
+                except CREDENTIAL_RESOLUTION_ERRORS as exc:
+                    await GenerationWorker(
+                        factory, DeterministicScriptProvider()
+                    ).fail_before_provider(
+                        job_id,
+                        code=CREDENTIAL_RESOLUTION_ERROR_CODE,
+                        detail=str(exc) or "Provider credential resolution failed.",
+                        allow_retry=allow_retry,
+                    )
+                    return None
                 if not providers:
                     await GenerationWorker(
                         factory, DeterministicScriptProvider()
@@ -348,6 +363,15 @@ async def _run_import(job_id: UUID, *, allow_retry: bool = False) -> str | None:
 
 
 TRANSIENT_INFRASTRUCTURE_ERRORS = (SQLAlchemyError, OSError)
+
+# Credential resolution raises outside the transient-retry tuple; without an
+# explicit catch the Celery task would crash-loop on redelivery (acks are
+# disabled on failure) and the Job/step would never reach a terminal state.
+CREDENTIAL_RESOLUTION_ERRORS = (
+    CredentialEncryptionUnavailable,
+    ProviderCredentialInvalid,
+)
+CREDENTIAL_RESOLUTION_ERROR_CODE = "PROVIDER_MISCONFIGURED"
 
 
 def _is_retry_or_redelivery(task: object) -> bool:
@@ -406,10 +430,25 @@ async def _run_video_generation(generation_id: UUID) -> str | None:
         if generation.status in TERMINAL_STATUSES:
             return str(generation.id)
         persister = DbVideoGenerationPersister(factory)
-        async with factory() as session:
-            credential = await build_provider_credential_service(session).resolve(
-                ProviderKey.TOKENHUB
+        try:
+            async with factory() as session:
+                credential = await build_provider_credential_service(session).resolve(
+                    ProviderKey.TOKENHUB
+                )
+        except CREDENTIAL_RESOLUTION_ERRORS as exc:
+            failed = generation.mark_failed(
+                error_code=CREDENTIAL_RESOLUTION_ERROR_CODE,
+                error_message=str(exc) or "Provider credential resolution failed.",
             )
+            await persister.persist(
+                failed,
+                "video.generation.failed",
+                {
+                    "error_code": failed.error_code,
+                    "error_message": failed.error_message,
+                },
+            )
+            return str(generation.id)
         if credential is None:
             failed = generation.mark_failed(
                 error_code="PROVIDER_MISCONFIGURED",
@@ -476,12 +515,29 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
             project = await VideoProjectRepository(session).get(project_id)
         if project is None:
             return None
-        async with factory() as session:
-            credential_service = build_provider_credential_service(session)
-            text_candidates = await credential_service.resolve_route(model_route("text.generate"))
-            video_credential = await credential_service.resolve(ProviderKey.TOKENHUB)
-            tts_credential = await credential_service.resolve(ProviderKey.TENCENT_MPS)
-            image_credential = await credential_service.resolve(ProviderKey.TENCENT_VOD_AIGC)
+        try:
+            async with factory() as session:
+                credential_service = build_provider_credential_service(session)
+                text_candidates = await credential_service.resolve_route(model_route("text.generate"))
+                video_credential = await credential_service.resolve(ProviderKey.TOKENHUB)
+                tts_credential = await credential_service.resolve(ProviderKey.TENCENT_MPS)
+                image_credential = await credential_service.resolve(ProviderKey.TENCENT_VOD_AIGC)
+        except CREDENTIAL_RESOLUTION_ERRORS as exc:
+            async with factory() as session, session.begin():
+                repository = VideoProjectRepository(session)
+                current = await repository.get_for_update(project_id)
+                if current is not None and current.current_step is not None:
+                    failed = current.fail_current_step(
+                        error_code=CREDENTIAL_RESOLUTION_ERROR_CODE,
+                        error_message=str(exc) or "Provider credential resolution failed.",
+                    )
+                    await repository.save(failed)
+                    await repository.append_event(
+                        project_id,
+                        "video.project.step_failed",
+                        {"error_code": CREDENTIAL_RESOLUTION_ERROR_CODE},
+                    )
+            return str(project_id)
         if not text_candidates or video_credential is None:
             async with factory() as session, session.begin():
                 repository = VideoProjectRepository(session)
