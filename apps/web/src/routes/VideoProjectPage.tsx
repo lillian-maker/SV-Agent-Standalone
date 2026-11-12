@@ -500,6 +500,12 @@ export function VideoProjectPage() {
         </div>
       )}
 
+      {budget.isError && (
+        <div className="state-card state-error" role="alert">
+          预算面板加载失败：{(budget.error as ApiProblem | null)?.message ?? "请稍后重试。"}
+        </div>
+      )}
+
       {budget.data && (
         <div className="project-budget">
           <div>
@@ -575,6 +581,12 @@ export function VideoProjectPage() {
               {qualityNumber("black_seconds") ?? "—"}s
             </strong>
           </div>
+        </div>
+      )}
+
+      {review.isError && (
+        <div className="state-card state-error" role="alert">
+          技术检查面板加载失败：{(review.error as ApiProblem | null)?.message ?? "请稍后重试。"}
         </div>
       )}
 

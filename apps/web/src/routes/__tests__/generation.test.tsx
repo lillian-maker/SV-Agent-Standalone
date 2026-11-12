@@ -19,6 +19,22 @@ describe("generation jobs", () => {
     expect(screen.queryByLabelText(/场景|语气|促销/)).not.toBeInTheDocument();
   });
 
+  it("shows a stable error card when the product query fails", async () => {
+    server.use(
+      http.get("/api/v1/products/product-1", () =>
+        HttpResponse.json(
+          { detail: "product store unavailable", code: "DATABASE_UNAVAILABLE" },
+          { status: 503 },
+        ),
+      ),
+    );
+    render(<TestApp initialEntries={["/products/product-1/generate"]} />);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("product store unavailable");
+    expect(screen.queryByText("没有可用事实。请先确认或锁定至少一条事实。")).not.toBeInTheDocument();
+  });
+
   it("renders every frozen shot for the 15, 30, and 45 second defaults", async () => {
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/products/product-1/generate"]} />);

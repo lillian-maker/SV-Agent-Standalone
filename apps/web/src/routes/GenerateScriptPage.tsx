@@ -2,7 +2,7 @@ import { useMutation, useQueries } from "@tanstack/react-query";
 import { FormEvent, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 
-import { ApiResponseParseError, api, type ProductFact } from "../api/client";
+import { ApiProblem, ApiResponseParseError, api, type ProductFact } from "../api/client";
 import {
   beginOperation,
   findUnknownOperation,
@@ -173,6 +173,16 @@ export function GenerateScriptPage() {
   }
 
   if (productQuery.isPending || patternsQuery.isPending) return <section className="page"><div className="state-card">正在准备生成合同…</div></section>;
+  if (productQuery.isError || patternsQuery.isError) {
+    const error = (productQuery.error ?? patternsQuery.error) as ApiProblem | null;
+    return (
+      <section className="page">
+        <div className="state-card state-error" role="alert">
+          {error?.message ?? "生成合同加载失败，请稍后重试。"}
+        </div>
+      </section>
+    );
+  }
   return (
     <section className="page form-page">
       <h1>配置事实脚本</h1>
