@@ -1038,9 +1038,9 @@ class VideoProjectStepExecutor:
                     "No completed video clips or uploaded footage are available to assemble.",
                 )
             clips = [footage_path]
-        width = int(project.brief.get("width") or 720)
-        height = int(project.brief.get("height") or 1280)
-        fps = int(project.brief.get("fps") or 30)
+        width = _brief_int(project.brief, "width", 720)
+        height = _brief_int(project.brief, "height", 1280)
+        fps = _brief_int(project.brief, "fps", 30)
         output_path = self.output_root / str(project.id) / "final.mp4"
         expected_duration = _expected_video_duration(project)
         subtitle_path, subtitle_cue_count = _write_subtitles(
@@ -1518,6 +1518,26 @@ def _reference_images(project: VideoProject) -> tuple[str, ...]:
     return ()
 
 
+def _brief_int(brief: dict[str, Any], key: str, default: int) -> int:
+    """int(brief[key] or default) with fail-closed handling for garbage values.
+
+    Falsy values fall back to the default (preserving the previous ``or``
+    semantics); a non-falsy value that cannot be parsed raises
+    StepExecutionFailed so the step lands in a failed state instead of
+    crash-looping in RUNNING.
+    """
+    raw = brief.get(key)
+    if not raw:
+        return default
+    try:
+        return int(raw)  # type: ignore[arg-type]
+    except (TypeError, ValueError) as exc:
+        raise StepExecutionFailed(
+            "VIDEO_INPUT_INVALID",
+            f"brief.{key} must be an integer, got {raw!r}.",
+        ) from exc
+
+
 def _optional_int(value: object) -> int | None:
     if value is None:
         return None
@@ -1825,7 +1845,7 @@ def _video_defaults(project: VideoProject, model_id: str) -> tuple[int, str, str
     }
     duration, resolution, aspect_ratio = defaults.get(model_id, (5, "720p", "9:16"))
     return (
-        int(project.brief.get("duration_seconds") or duration),
+        _brief_int(project.brief, "duration_seconds", duration),
         str(project.brief.get("resolution") or resolution),
         str(project.brief.get("aspect_ratio") or aspect_ratio),
     )

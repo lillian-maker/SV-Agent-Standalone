@@ -2063,3 +2063,65 @@ async def test_s3_motion_control_rejects_non_http_url(tmp_path: Path) -> None:
         await _executor(tmp_path).execute(project, step)
 
     assert failure.value.code == "MOTION_URL_INVALID"
+
+
+async def test_video_step_fails_closed_on_a_non_integer_duration_brief(
+    tmp_path: Path,
+) -> None:
+    project = _at_video_step()
+    project = replace(
+        project,
+        brief={**project.brief, "duration_seconds": "5s"},
+    )
+    step = project.current_step
+    assert step is not None
+
+    with pytest.raises(StepExecutionFailed) as failure:
+        await _executor(tmp_path).execute(project, step)
+
+    assert failure.value.code == "VIDEO_INPUT_INVALID"
+    assert "duration_seconds" in str(failure.value)
+
+
+async def test_assemble_fails_closed_on_non_integer_dimensions_brief(
+    tmp_path: Path,
+) -> None:
+    now = datetime(2026, 11, 7, tzinfo=UTC)
+    project_id = uuid4()
+    storage_path = f"{project_id}/clips/seedance_clips.mp4"
+    (tmp_path / str(project_id) / "clips").mkdir(parents=True)
+    (tmp_path / storage_path).write_bytes(b"clip-bytes")
+    project = VideoProject(
+        id=project_id,
+        scene=SceneKey.S1_PRODUCT_DIRECT,
+        title="Assemble",
+        brief={"width": "wide"},
+        status=VideoProjectStatus.RUNNING,
+        steps=(
+            VideoProjectStep(
+                key=StepKey.SEEDANCE_CLIPS,
+                label="Clips",
+                gate_after=None,
+                status=VideoStepStatus.COMPLETED,
+                output={"data": {"storage_path": storage_path}},
+            ),
+            VideoProjectStep(
+                key=StepKey.ASSEMBLE_FINAL,
+                label="Assemble",
+                gate_after=None,
+                status=VideoStepStatus.RUNNING,
+            ),
+        ),
+        current_step_index=1,
+        revision=3,
+        created_at=now,
+        updated_at=now,
+    )
+    step = project.current_step
+    assert step is not None
+
+    with pytest.raises(StepExecutionFailed) as failure:
+        await _executor(tmp_path).execute(project, step)
+
+    assert failure.value.code == "VIDEO_INPUT_INVALID"
+    assert "width" in str(failure.value)
