@@ -5,12 +5,12 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Literal, Protocol
-from urllib.parse import parse_qsl, urlsplit
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, HttpUrl, ValidationInfo, model_validator
 
 from app.domain.common.canonical import canonical_digest
+from app.domain.common.safe_projection import assert_safe_projection_value
 
 EvidenceContext = Literal["performance", "experiment", "asset"]
 EvidenceSectionState = Literal[
@@ -40,20 +40,6 @@ SubjectRelation = Literal[
 ]
 
 _DIGEST = re.compile(r"^[0-9a-f]{64}$")
-_ABSOLUTE_PATH = re.compile(r"(?:^|\s)(?:/(?:Users|private|tmp|var|home)/|[A-Za-z]:[\\/])")
-_URL = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
-_SENSITIVE_QUERY_KEYS = {
-    "access_token",
-    "credential",
-    "key",
-    "signature",
-    "sig",
-    "token",
-    "x-amz-credential",
-    "x-amz-signature",
-}
-
-
 class _FrozenModel(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -192,7 +178,9 @@ class ReviewedPerformancePackage(_FrozenModel):
 
     @model_validator(mode="after")
     def validate_package(self, info: ValidationInfo) -> "ReviewedPerformancePackage":
-        _assert_safe_value(self.package_body())
+        assert_safe_projection_value(
+            self.package_body(), message="package contains an unsafe value"
+        )
         if len({item.observation_ref for item in self.observations}) != len(self.observations):
             raise ValueError("observation_ref values must be unique")
         if not (info.context or {}).get("skip_digest") and (
@@ -314,23 +302,3 @@ class InMemoryComparisonEvidenceReader:
         )
 
 
-def _assert_safe_value(value: Any) -> None:
-    if isinstance(value, dict):
-        for item in value.values():
-            _assert_safe_value(item)
-        return
-    if isinstance(value, list):
-        for item in value:
-            _assert_safe_value(item)
-        return
-    if not isinstance(value, str):
-        return
-    lowered = value.casefold()
-    if _ABSOLUTE_PATH.search(value) or "cookie:" in lowered or "set-cookie:" in lowered:
-        raise ValueError("package contains an unsafe value")
-    for raw_url in _URL.findall(value):
-        query_keys = {key.casefold() for key, _ in parse_qsl(urlsplit(raw_url).query)}
-        if query_keys.intersection(_SENSITIVE_QUERY_KEYS) or any(
-            key.startswith("x-amz-") for key in query_keys
-        ):
-            raise ValueError("package contains an unsafe value")

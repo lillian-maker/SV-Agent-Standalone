@@ -2,7 +2,6 @@ import re
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
-from urllib.parse import parse_qsl, urlsplit
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -15,6 +14,10 @@ from app.application.storyboards import (
 )
 from app.application.version_diff import diff_versions
 from app.domain.common.canonical import canonical_digest
+from app.domain.common.safe_projection import (
+    UnsafeProjectionValueError,
+    assert_safe_projection_value,
+)
 from app.domain.products.entities import FactStatus, ProductFact
 from app.domain.scripts.models import (
     ScriptDraft,
@@ -296,7 +299,12 @@ class CreativeComparisonLab:
             "asset_evidence": asset_evidence.model_dump(mode="json"),
             "limitations": [item.model_dump(mode="json") for item in evidence_needs],
         }
-        _assert_safe_projection_value(digest_input)
+        try:
+            assert_safe_projection_value(digest_input)
+        except UnsafeProjectionValueError as exc:
+            raise CreativeComparisonIntegrityError(
+                "creative comparison projection contains a sensitive value"
+            ) from exc
         return CreativeComparisonProjection(
             schema_version="creative-comparison-view-v1",
             script_id=request.script_id,
@@ -330,46 +338,6 @@ def _comparison_facts(
             )
         )
     return projected
-
-
-_ABSOLUTE_PATH = re.compile(r"(?:^|\s)(?:/(?:Users|private|tmp|var|home)/|[A-Za-z]:[\\/])")
-_URL = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
-_SENSITIVE_QUERY_KEYS = {
-    "access_token",
-    "credential",
-    "key",
-    "signature",
-    "sig",
-    "token",
-    "x-amz-credential",
-    "x-amz-signature",
-}
-
-
-def _assert_safe_projection_value(value: Any) -> None:
-    if isinstance(value, dict):
-        for item in value.values():
-            _assert_safe_projection_value(item)
-        return
-    if isinstance(value, list):
-        for item in value:
-            _assert_safe_projection_value(item)
-        return
-    if not isinstance(value, str):
-        return
-    lowered = value.casefold()
-    if _ABSOLUTE_PATH.search(value) or "cookie:" in lowered or "set-cookie:" in lowered:
-        raise CreativeComparisonIntegrityError(
-            "creative comparison projection contains a sensitive value"
-        )
-    for raw_url in _URL.findall(value):
-        query_keys = {key.casefold() for key, _ in parse_qsl(urlsplit(raw_url).query)}
-        if query_keys.intersection(_SENSITIVE_QUERY_KEYS) or any(
-            key.startswith("x-amz-") for key in query_keys
-        ):
-            raise CreativeComparisonIntegrityError(
-                "creative comparison projection contains a sensitive value"
-            )
 
 
 def _finding(
