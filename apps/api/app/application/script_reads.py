@@ -143,16 +143,19 @@ class ScriptReadService:
         generation: ScriptGenerationRecord,
         raw_ids: list[str],
     ) -> tuple[ScriptFactProjection, ...]:
-        projections: list[ScriptFactProjection] = []
+        fact_ids: list[UUID] = []
         for raw_id in raw_ids:
             try:
-                fact_id = UUID(raw_id)
+                fact_ids.append(UUID(raw_id))
             except ValueError as exc:
                 raise ReadToolSourceFailure(
                     "SCRIPT_FACT_CONTRACT_INVALID",
                     "Repair the stored Script fact contract before retrying the read.",
                 ) from exc
-            fact = await self._products.get_fact(fact_id)
+        facts_by_id = await self._products.get_facts(fact_ids)
+        projections: list[ScriptFactProjection] = []
+        for raw_id, fact_id in zip(raw_ids, fact_ids, strict=True):
+            fact = facts_by_id.get(fact_id)
             if fact is None or fact.snapshot_id != generation.snapshot_id:
                 raise ReadToolSourceFailure(
                     "SCRIPT_FACT_CONTRACT_UNAVAILABLE",

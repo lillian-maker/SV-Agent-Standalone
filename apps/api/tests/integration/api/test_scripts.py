@@ -1886,6 +1886,9 @@ async def test_script_read_reports_a_stable_problem_when_the_fact_contract_is_mi
         async def get_fact(self, fact_id: object) -> object:
             return None
 
+        async def get_facts(self, fact_ids: object) -> dict[object, object]:
+            return {}
+
     monkeypatch.setattr(script_routes, "ProductRepository", MissingFactRepository)
 
     response = await client.get(f"/api/v1/scripts/{job['result_id']}")

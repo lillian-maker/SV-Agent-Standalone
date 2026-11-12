@@ -392,18 +392,24 @@ class GenerationWorker:
             snapshot = await products.get_snapshot(generation.snapshot_id)
             if snapshot is None:
                 raise LookupError(f"snapshot {generation.snapshot_id} does not exist")
+            selected_by_id = await products.get_facts(
+                [UUID(raw_id) for raw_id in generation.selected_fact_ids]
+            )
             facts: list[ProductFact] = []
             for raw_id in generation.selected_fact_ids:
-                fact = await products.get_fact(UUID(raw_id))
+                fact = selected_by_id.get(UUID(raw_id))
                 if fact is None or fact.status not in {
                     FactStatus.CONFIRMED,
                     FactStatus.LOCKED,
                 } or fact.snapshot_id != snapshot.id:
                     raise FactsNotReadyError(str(raw_id))
                 facts.append(fact)
+            excluded_by_id = await products.get_facts(
+                [UUID(raw_id) for raw_id in generation.excluded_fact_ids]
+            )
             excluded_facts: list[ProductFact] = []
             for raw_id in generation.excluded_fact_ids:
-                fact = await products.get_fact(UUID(raw_id))
+                fact = excluded_by_id.get(UUID(raw_id))
                 if fact is None or fact.snapshot_id != snapshot.id:
                     raise FactsNotReadyError(str(raw_id))
                 excluded_facts.append(fact)
@@ -481,15 +487,21 @@ class GenerationWorker:
             if generation is None:
                 raise LookupError(str(job.result_id))
             products = ProductRepository(session)
+            selected_by_id = await products.get_facts(
+                [UUID(raw_id) for raw_id in generation.selected_fact_ids], for_update=True
+            )
             facts: dict[UUID, ProductFact] = {}
             for raw_id in generation.selected_fact_ids:
-                fact = await products.get_fact(UUID(raw_id), for_update=True)
+                fact = selected_by_id.get(UUID(raw_id))
                 if fact is None or fact.snapshot_id != generation.snapshot_id:
                     raise FactsNotReadyError(str(raw_id))
                 facts[fact.id] = fact
+            excluded_by_id = await products.get_facts(
+                [UUID(raw_id) for raw_id in generation.excluded_fact_ids], for_update=True
+            )
             excluded_facts: dict[UUID, ProductFact] = {}
             for raw_id in generation.excluded_fact_ids:
-                fact = await products.get_fact(UUID(raw_id), for_update=True)
+                fact = excluded_by_id.get(UUID(raw_id))
                 if fact is None or fact.snapshot_id != generation.snapshot_id:
                     raise FactsNotReadyError(str(raw_id))
                 excluded_facts[fact.id] = fact

@@ -164,9 +164,12 @@ class ScriptRevisionService:
     async def _load_selected_facts(
         self, snapshot_id: UUID, raw_ids: list[str]
     ) -> dict[UUID, ProductFact]:
+        facts_by_id = await self.products.get_facts(
+            [UUID(raw_id) for raw_id in raw_ids], for_update=True
+        )
         facts: dict[UUID, ProductFact] = {}
         for raw_id in raw_ids:
-            fact = await self.products.get_fact(UUID(raw_id), for_update=True)
+            fact = facts_by_id.get(UUID(raw_id))
             if (
                 fact is None
                 or fact.snapshot_id != snapshot_id
@@ -179,9 +182,12 @@ class ScriptRevisionService:
     async def _load_excluded_facts(
         self, snapshot_id: UUID, raw_ids: list[str]
     ) -> dict[UUID, ProductFact]:
+        facts_by_id = await self.products.get_facts(
+            [UUID(raw_id) for raw_id in raw_ids], for_update=True
+        )
         facts: dict[UUID, ProductFact] = {}
         for raw_id in raw_ids:
-            fact = await self.products.get_fact(UUID(raw_id), for_update=True)
+            fact = facts_by_id.get(UUID(raw_id))
             if fact is None or fact.snapshot_id != snapshot_id:
                 raise ScriptRevisionFactsNotReadyError(raw_id)
             facts[fact.id] = fact

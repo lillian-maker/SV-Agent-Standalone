@@ -178,8 +178,9 @@ async def _load_script(session: AsyncSession, script_id: UUID) -> ScriptOutput:
 
     async def fact_contract(raw_ids: list[str]) -> list[ScriptFactContractItem]:
         contract: list[ScriptFactContractItem] = []
+        facts_by_id = await products.get_facts([UUID(raw_id) for raw_id in raw_ids])
         for raw_id in raw_ids:
-            fact = await products.get_fact(UUID(raw_id))
+            fact = facts_by_id.get(UUID(raw_id))
             if fact is None or fact.snapshot_id != generation.snapshot_id:
                 raise ApiProblem(
                     status=500,

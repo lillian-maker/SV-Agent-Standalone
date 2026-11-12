@@ -216,6 +216,24 @@ class ProductRepository:
         record = await self.session.scalar(statement)
         return _fact_from_record(record) if record is not None else None
 
+    async def get_facts(
+        self, fact_ids: Sequence[UUID], *, for_update: bool = False
+    ) -> dict[UUID, ProductFact]:
+        """Fetch a batch of facts in one query, keyed by id.
+
+        Callers iterate their own ordered id list to rebuild order; missing
+        ids are simply absent from the mapping. ``for_update`` locks every
+        matched row, mirroring per-id ``get_fact`` locks.
+        """
+        unique_ids = list(dict.fromkeys(fact_ids))
+        if not unique_ids:
+            return {}
+        statement = select(ProductFactRecord).where(ProductFactRecord.id.in_(unique_ids))
+        if for_update:
+            statement = statement.with_for_update()
+        records = (await self.session.scalars(statement)).all()
+        return {record.id: _fact_from_record(record) for record in records}
+
     async def list_facts(
         self, snapshot_id: UUID, *, for_update: bool = False
     ) -> Sequence[ProductFact]:
