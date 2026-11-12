@@ -2,7 +2,6 @@
 
 /* Deprecated aliases so sections not yet on the brand tokens still resolve. Point new rules at --brand-accent*. */
 :root {
-  --accent: var(--brand-accent);
   --accent-strong: var(--text);
   --surface-solid: var(--surface);
 }

@@ -1,4 +1,3 @@
-import { lazy, Suspense } from "react";
 import { NavLink, Navigate, Route, Routes } from "react-router-dom";
 
 import { BillingPage } from "./routes/BillingPage";
@@ -20,9 +19,6 @@ import { TaskInboxPage } from "./routes/TaskInboxPage";
 import { VideoProjectPage } from "./routes/VideoProjectPage";
 import { VideoProjectsPage } from "./routes/VideoProjectsPage";
 
-const DecisionWorkbenchPrototypePage = import.meta.env.DEV
-  ? lazy(() => import("./routes/DecisionWorkbenchPrototypePage").then((module) => ({ default: module.DecisionWorkbenchPrototypePage })))
-  : null;
 
 export function AppRoutes() {
   return (
@@ -70,7 +66,6 @@ export function AppRoutes() {
           <Route path="/scripts/:id/compare" element={<CompareVersionsPage />} />
           <Route path="/settings" element={<Navigate to="/settings/providers" replace />} />
           <Route path="/settings/providers" element={<SettingsPage />} />
-          {DecisionWorkbenchPrototypePage && <Route path="/prototype/momcozy-decision-workbench" element={<Suspense fallback={<div className="state-card">正在打开原型…</div>}><DecisionWorkbenchPrototypePage /></Suspense>} />}
         </Routes>
       </main>
     </div>

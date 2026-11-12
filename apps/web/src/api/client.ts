@@ -766,7 +766,7 @@ export function apiUrl(path: string, base: string = API_BASE): string {
   return `${normalizedBase}${path}`;
 }
 
-export function safeJobPathFromLocation(location: string | null): string | null {
+function safeJobPathFromLocation(location: string | null): string | null {
   if (!location) return null;
   try {
     const resolved = new URL(location, globalThis.location?.origin ?? "http://localhost");

@@ -2,7 +2,7 @@ import { ApiProblem, ApiResponseParseError, ApiTransportError } from "../api/cli
 
 export type RecoverableOperationKind = "product_import" | "script_generation";
 
-export type OperationState = "submitting" | "unknown" | "recovering" | "accepted";
+type OperationState = "submitting" | "unknown" | "recovering" | "accepted";
 
 export interface OperationRecord {
   schema_version: 1;

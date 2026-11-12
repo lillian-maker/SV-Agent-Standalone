@@ -96,9 +96,7 @@ const nonEffectLabels: Record<string, string> = {
   does_not_read_filesystem_or_private_assets: "不会读取本地文件系统或 Momcozy 私有素材库。",
   does_not_bind_external_evidence_packages: "不会自动绑定外部 Performance、Experiment 或 Asset 证据包。",
   does_not_infer_control_or_variant_versions: "不会猜测 Control / Variant，也不会把 generic ID 当成 ScriptVersion。",
-  does_not_decide_approval: "不会代替人工作出任何审批决定。",
   does_not_render_or_publish: "不会生成、渲染、上传或发布视频。",
-  does_not_establish_production_acceptance: "不会把本页结果当作商业或生产验收。",
 };
 
 const graphCopy: Record<string, string[]> = {
