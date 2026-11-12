@@ -727,25 +727,30 @@ async def export_script_version(
     )
 
 
+# Compiled once at import: the input is the static pattern registry and the
+# compiled definitions are frozen, so the response body is constant.
+_CREATIVE_PATTERNS_RESPONSE: list[dict[str, object]] = [
+    {
+        "key": item.key,
+        "version": item.version,
+        "name": item.name,
+        "hook_type": item.hook_type,
+        "supported_durations": item.supported_durations,
+        "supported_languages": SUPPORTED_PATTERN_LANGUAGES,
+        "contracts": [
+            compile_pattern(
+                item.key,
+                duration_seconds=duration_seconds,
+                language=language,
+            ).model_dump(mode="json")
+            for duration_seconds in item.supported_durations
+            for language in SUPPORTED_PATTERN_LANGUAGES
+        ],
+    }
+    for item in CREATIVE_PATTERNS
+]
+
+
 @router.get("/api/v1/creative-patterns")
 async def list_creative_patterns() -> list[dict[str, object]]:
-    return [
-        {
-            "key": item.key,
-            "version": item.version,
-            "name": item.name,
-            "hook_type": item.hook_type,
-            "supported_durations": item.supported_durations,
-            "supported_languages": SUPPORTED_PATTERN_LANGUAGES,
-            "contracts": [
-                compile_pattern(
-                    item.key,
-                    duration_seconds=duration_seconds,
-                    language=language,
-                ).model_dump(mode="json")
-                for duration_seconds in item.supported_durations
-                for language in SUPPORTED_PATTERN_LANGUAGES
-            ],
-        }
-        for item in CREATIVE_PATTERNS
-    ]
+    return _CREATIVE_PATTERNS_RESPONSE
