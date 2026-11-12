@@ -213,6 +213,25 @@ async def run(args: argparse.Namespace) -> int:
                 )
             )
             return 1
+        if not artifacts:
+            # Fail closed: a response whose images all lack a usable url or
+            # decodable b64 payload is a malformed provider answer, not a
+            # successful smoke. Emitting ok:true with zero artifacts would
+            # hide it behind a green exit code.
+            print(
+                json.dumps(
+                    {
+                        "ok": False,
+                        "error": "IMAGE_OUTPUT_INVALID",
+                        "detail": (
+                            "The provider response contained no usable image "
+                            f"(n={len(result.images)}, all without url or decodable b64_json)."
+                        ),
+                    },
+                    ensure_ascii=False,
+                )
+            )
+            return 1
     print(
         json.dumps(
             {
