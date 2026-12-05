@@ -39,6 +39,8 @@ work/
 # !outputs/oumomo-reverse-engineering/
 # !outputs/oumomo-reverse-engineering/**
 outputs/momcozy-content-assets/
+outputs/kleanpal-pro-replication/
+outputs/other_img/
 outputs/oumomo-audit/
 outputs/oumomo-reverse-engineering/artifacts/*
 !outputs/oumomo-reverse-engineering/artifacts/hashes.csv
