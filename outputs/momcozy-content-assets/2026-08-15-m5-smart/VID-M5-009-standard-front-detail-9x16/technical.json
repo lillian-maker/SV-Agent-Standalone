@@ -1,0 +1,19 @@
+{
+  "audio": {
+    "codec": "aac",
+    "present": true
+  },
+  "container_duration_seconds": 10.08,
+  "frame_samples_seconds": [
+    0.0,
+    3.125,
+    6.25,
+    9.375
+  ],
+  "video": {
+    "codec": "h264",
+    "frame_rate": 24,
+    "height": 864,
+    "width": 496
+  }
+}

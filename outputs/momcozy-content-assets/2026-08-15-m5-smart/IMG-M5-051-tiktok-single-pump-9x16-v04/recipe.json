@@ -1,0 +1,23 @@
+{
+  "aspect_ratio": "9:16",
+  "asset_id": "IMG-M5-051-tiktok-single-pump-9x16-v04",
+  "asset_type": "image",
+  "config": {
+    "aspect_ratio": "9:16",
+    "batch_id": "M5-F-2026-08-26-all-credits",
+    "model": "GPT Image-2",
+    "original_group_quantity": 5,
+    "reference_count": 1,
+    "resolution": "1K",
+    "variant_index": 4
+  },
+  "config_sha256": "e1fa3f83129628eb5965a5d0c815174ed509cc49259bd3125404fd884f79a0b4",
+  "credit_after": 258,
+  "credit_before": 260,
+  "model": "GPT Image-2",
+  "observed_at": "2026-08-26T23:20:00-07:00",
+  "prompt_sha256": "d27758a301ebcf2604b311f9b167b7eb3c0fa15fa9751124937677f3b10b0337",
+  "quote_credits": 2,
+  "resolution": "1K",
+  "terminal_state": "completed"
+}

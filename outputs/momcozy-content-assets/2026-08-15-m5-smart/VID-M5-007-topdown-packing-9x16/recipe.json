@@ -1,0 +1,21 @@
+{
+  "aspect_ratio": "9:16",
+  "asset_id": "VID-M5-007-topdown-packing-9x16",
+  "asset_type": "video",
+  "config": {
+    "aspect_ratio": "9:16",
+    "duration": "10s",
+    "model": "Seedance 2.0 Mini",
+    "reference_count": 1,
+    "resolution": "480P"
+  },
+  "config_sha256": "51ede55cd8b8a78d33a7dd8f705ab8ea13c6902cdc9209613d63b3a23a8adf6c",
+  "credit_after": 526,
+  "credit_before": 546,
+  "model": "Seedance 2.0 Mini",
+  "observed_at": "2026-08-15T20:59:10-07:00",
+  "prompt_sha256": "455875d8468f0c6c66735f9c2357f306119f5adeb2b6e7cee4b754a259930772",
+  "quote_credits": 20,
+  "resolution": "480P",
+  "terminal_state": "completed"
+}

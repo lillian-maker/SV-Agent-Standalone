@@ -1,0 +1,15 @@
+{
+  "asset_id": "IMG-M5-018-control-cup-feature-strip-3x2",
+  "asset_type": "image",
+  "model": "GPT Image-2",
+  "aspect_ratio": "3:2",
+  "resolution": "1K",
+  "quote_credits": 2,
+  "credit_before": 496,
+  "credit_after": 494,
+  "observed_at": "2026-08-16T00:48:25-07:00",
+  "prompt_sha256": "6edcaeab188010e4c4e7f159ff457b0ecf9fb89517b4d131d41954bf4ff96c05",
+  "config": {"aspect_ratio": "3:2", "model": "GPT Image-2", "quantity": 1, "reference_count": 1, "resolution": "1K"},
+  "config_sha256": "24c46c53263db373e6aeeb0dd295ceacd0d5a8a93254554619a23f362ff8169a",
+  "terminal_state": "completed"
+}

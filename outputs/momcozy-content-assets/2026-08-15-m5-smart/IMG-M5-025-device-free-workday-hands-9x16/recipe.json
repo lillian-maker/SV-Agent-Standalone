@@ -1,0 +1,15 @@
+{
+  "asset_id": "IMG-M5-025-device-free-workday-hands-9x16",
+  "asset_type": "image",
+  "model": "GPT Image-2",
+  "aspect_ratio": "9:16",
+  "resolution": "1K",
+  "quote_credits": 2,
+  "credit_before": 482,
+  "credit_after": 480,
+  "observed_at": "2026-08-16T00:57:02-07:00",
+  "prompt_sha256": "3140dc2d81091e3d1601ba468da2e2759c326416d789926e97449fe8439fe15f",
+  "config": {"aspect_ratio": "9:16", "model": "GPT Image-2", "quantity": 1, "reference_count": 1, "resolution": "1K"},
+  "config_sha256": "56f6d7a1f8beb2b247167117d472c275ef25a7fa3d4b31c699b0fe690aa5a505",
+  "terminal_state": "completed"
+}

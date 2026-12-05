@@ -1,0 +1,23 @@
+{
+  "aspect_ratio": "2:3",
+  "asset_id": "IMG-M5-074-detail-pair-symmetry-2x3-v03",
+  "asset_type": "image",
+  "config": {
+    "aspect_ratio": "2:3",
+    "batch_id": "M5-F-2026-08-26-all-credits",
+    "model": "GPT Image-2",
+    "original_group_quantity": 5,
+    "reference_count": 1,
+    "resolution": "1K",
+    "variant_index": 3
+  },
+  "config_sha256": "8465a3332bf710d79ac1e1a4237ac82a24aae6ac5fa6afea2f843e7891fee30f",
+  "credit_after": 30,
+  "credit_before": 32,
+  "model": "GPT Image-2",
+  "observed_at": "2026-08-26T23:20:00-07:00",
+  "prompt_sha256": "9486a1e8b9738e8a9c552101b403d91053cc9511cbde4d4cfabb6b1dc4ff5b4f",
+  "quote_credits": 2,
+  "resolution": "1K",
+  "terminal_state": "completed"
+}

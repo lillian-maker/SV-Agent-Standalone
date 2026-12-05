@@ -1,0 +1,26 @@
+{
+  "batch_id": "C",
+  "model": "GPT Image-2",
+  "visible_credit_before": 526,
+  "visible_credit_after": 500,
+  "reconciled_credit_delta": 26,
+  "quote_credits_per_asset": 2,
+  "terminal_state": "completed",
+  "archive_status": "all_13_downloaded_and_validated",
+  "assets": [
+    {"asset_id": "IMG-M5-003-clean-hero-1x1", "qa_status": "approved"},
+    {"asset_id": "IMG-M5-004-product-case-2x3", "qa_status": "approved"},
+    {"asset_id": "IMG-M5-005-controls-macro-1x1", "qa_status": "approved"},
+    {"asset_id": "IMG-M5-006-transparent-cup-2x3", "qa_status": "approved"},
+    {"asset_id": "IMG-M5-007-topdown-flatlay-1x1", "qa_status": "approved"},
+    {"asset_id": "IMG-M5-008-countertop-2x3", "qa_status": "approved"},
+    {"asset_id": "IMG-M5-009-tiktok-safe-cover-9x16", "qa_status": "approved"},
+    {"asset_id": "IMG-M5-010-carry-case-travel-9x16", "qa_status": "revision-needed"},
+    {"asset_id": "IMG-M5-011-bedside-still-life-2x3", "qa_status": "approved"},
+    {"asset_id": "IMG-M5-012-window-light-9x16", "qa_status": "approved"},
+    {"asset_id": "IMG-M5-013-diagonal-product-1x1", "qa_status": "approved"},
+    {"asset_id": "IMG-M5-014-shelf-hero-2x3", "qa_status": "approved"},
+    {"asset_id": "IMG-M5-015-vertical-studio-9x16", "qa_status": "approved"}
+  ],
+  "next_paid_batch_requires_new_confirmation": true
+}

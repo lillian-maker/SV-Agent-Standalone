@@ -1,0 +1,295 @@
+{
+  "schema_version": "momcozy-asset-batch.v1",
+  "batch_id": "M5-F-2026-08-26-all-credits",
+  "product": "Momcozy M5 Smart",
+  "model": "GPT Image-2",
+  "resolution": "1K",
+  "credit_before": 396,
+  "credit_after": 0,
+  "quote_per_image": 2,
+  "submitted_group_count": 40,
+  "planned_image_count": 198,
+  "reference": "user-supplied M5 product image uploaded manually to Oumomo",
+  "jobs": [
+    {
+      "id": "IMG-M5-038-pdp-clean-kit-1x1",
+      "family": "pdp_retail",
+      "aspect": "1:1",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. A balanced square hero composition: the complete pump pair and ivory carry case on stepped warm-white plinths, soft window daylight, subtle blush shadow, generous clean negative space."
+    },
+    {
+      "id": "IMG-M5-039-pdp-single-pump-front-1x1",
+      "family": "pdp_retail",
+      "aspect": "1:1",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. A single wearable pump front-facing centered on a warm-white seamless studio surface, transparent cup clearly visible, soft premium directional light, generous negative space."
+    },
+    {
+      "id": "IMG-M5-040-pdp-case-pair-1x1",
+      "family": "pdp_retail",
+      "aspect": "1:1",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Square retail product composition: ivory carry case behind two matching pumps, elevated on minimal acrylic risers, clean neutral shadows, catalog-ready."
+    },
+    {
+      "id": "IMG-M5-041-pdp-topdown-kit-1x1",
+      "family": "pdp_retail",
+      "aspect": "1:1",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. A precise top-down flat lay of the two pumps and carry case on ivory linen, considered spacing, soft daylight, premium marketplace accessory detail."
+    },
+    {
+      "id": "IMG-M5-042-pdp-single-display-2x3",
+      "family": "pdp_retail",
+      "aspect": "2:3",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Vertical catalog hero: one wearable pump displayed on a small warm-white pedestal, front three-quarter product angle, transparent cup and rose control in sharp focus, luxury clean studio."
+    },
+    {
+      "id": "IMG-M5-043-pdp-case-open-2x3",
+      "family": "pdp_retail",
+      "aspect": "2:3",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Vertical product detail: ivory carry case opened in a clean studio display with matching pumps arranged beside it, precise product scale, soft natural shadow."
+    },
+    {
+      "id": "IMG-M5-044-pdp-cup-detail-2x3",
+      "family": "pdp_retail",
+      "aspect": "2:3",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Vertical transparent collection-cup detail composition, one full pump shown in profile with its transparent cup illuminated by soft daylight, minimal ivory backdrop."
+    },
+    {
+      "id": "IMG-M5-045-pdp-controls-detail-2x3",
+      "family": "pdp_retail",
+      "aspect": "2:3",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Vertical macro product composition of a single pump’s physical rose control area and transparent cup, authentic material texture, elegant soft studio gradient."
+    },
+    {
+      "id": "IMG-M5-046-pdp-full-kit-3x2",
+      "family": "pdp_retail",
+      "aspect": "3:2",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Horizontal PDP kit composition: matching pump pair and carry case arranged across a clean warm-white tabletop, premium window light, empty copy-safe space at left."
+    },
+    {
+      "id": "IMG-M5-047-pdp-case-exterior-3x2",
+      "family": "pdp_retail",
+      "aspect": "3:2",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Horizontal exterior-carry-case product detail, ivory case with authentic wordmark in focus and pumps softly arranged nearby, clean retail banner composition with left-side negative space."
+    },
+    {
+      "id": "IMG-M5-048-pdp-cup-silhouette-3x2",
+      "family": "pdp_retail",
+      "aspect": "3:2",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Horizontal product detail of the translucent pump cups, softly backlit to show their silhouettes and white pump bodies, restrained ivory studio composition."
+    },
+    {
+      "id": "IMG-M5-049-pdp-accessory-flatlay-3x2",
+      "family": "pdp_retail",
+      "aspect": "3:2",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Horizontal precise flat lay with pump pair and carry case on a matte ivory surface, subtle blush accent textile, clean premium product grid, no other objects."
+    },
+    {
+      "id": "IMG-M5-050-tiktok-case-reveal-9x16",
+      "family": "vertical_social",
+      "aspect": "9:16",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Vertical TikTok cover composition: ivory carry case centered on stepped white plinths with the pump pair revealed at the base, bright natural window light, clear upper and lower safe areas."
+    },
+    {
+      "id": "IMG-M5-051-tiktok-single-pump-9x16",
+      "family": "vertical_social",
+      "aspect": "9:16",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Vertical social product hook: one wearable pump large in the foreground against a soft blush-to-ivory paper backdrop, physical control and transparent cup visible, generous safe space above."
+    },
+    {
+      "id": "IMG-M5-052-tiktok-pair-9x16",
+      "family": "vertical_social",
+      "aspect": "9:16",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Vertical product cover: symmetrical pair of wearable pumps on a minimal warm-white tray, ivory carry case softly blurred behind, clean premium daylight, no text."
+    },
+    {
+      "id": "IMG-M5-053-tiktok-case-handle-9x16",
+      "family": "vertical_social",
+      "aspect": "9:16",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Vertical detail cover focused on the ivory carry case handle and zipper with the matching pumps positioned elegantly beneath, soft neutral studio light and open safe space."
+    },
+    {
+      "id": "IMG-M5-054-tiktok-countertop-9x16",
+      "family": "vertical_social",
+      "aspect": "9:16",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Vertical lifestyle still life: pump pair and carry case on a bright sunlit kitchen-adjacent countertop, no people and no appliances, modern neutral home, product remains sharp."
+    },
+    {
+      "id": "IMG-M5-055-tiktok-bedside-9x16",
+      "family": "vertical_social",
+      "aspect": "9:16",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Vertical calm bedside still life: wearable pump pair and carry case on a warm-white bedside table, folded neutral fabric and morning daylight, no people, no text."
+    },
+    {
+      "id": "IMG-M5-056-tiktok-travel-9x16",
+      "family": "vertical_social",
+      "aspect": "9:16",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Vertical travel-ready still life: carry case and pump pair neatly arranged beside an unbranded cream tote on a minimal bench, airy daylight, no people and no travel logos."
+    },
+    {
+      "id": "IMG-M5-057-tiktok-controls-9x16",
+      "family": "vertical_social",
+      "aspect": "9:16",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Vertical macro visual: physical rose control and transparent cup of one pump large in foreground, soft blush studio background, sharp material detail and clean top safe area."
+    },
+    {
+      "id": "IMG-M5-058-tiktok-float-9x16",
+      "family": "vertical_social",
+      "aspect": "9:16",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Vertical art-directed product image: the two pumps and ivory case appear grounded on white geometric blocks, soft natural shadows, simple high-end visual rhythm, no text."
+    },
+    {
+      "id": "IMG-M5-059-tiktok-sunlight-9x16",
+      "family": "vertical_social",
+      "aspect": "9:16",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Vertical product scene in warm morning sunlight through sheer curtains, pump pair on a white pedestal and carry case in background, clean quiet home atmosphere, no people."
+    },
+    {
+      "id": "IMG-M5-060-tiktok-organized-9x16",
+      "family": "vertical_social",
+      "aspect": "9:16",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Vertical organized-accessory image: pumps, ivory case, and neutral storage tray arranged with exact product geometry, minimal shadow, generous empty space for later editorial layout."
+    },
+    {
+      "id": "IMG-M5-061-tiktok-shelf-9x16",
+      "family": "vertical_social",
+      "aspect": "9:16",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Vertical premium shelf visual: wearable pump pair and carry case on an uncluttered ivory shelf, subtle shadows, soft residential daylight, no other brand objects."
+    },
+    {
+      "id": "IMG-M5-062-desktop-masthead-left-16x9",
+      "family": "desktop_campaign",
+      "aspect": "16:9",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Wide desktop masthead: complete pump pair and ivory case grouped on the right side of a warm-white set, large clean left-side copy-safe area, photorealistic daylight."
+    },
+    {
+      "id": "IMG-M5-063-desktop-masthead-right-16x9",
+      "family": "desktop_campaign",
+      "aspect": "16:9",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Wide desktop advertising banner: complete pump pair and ivory case grouped on the left side of a clean pale blush-to-ivory set, large right-side copy-safe area, photorealistic daylight."
+    },
+    {
+      "id": "IMG-M5-064-desktop-retailer-kit-16x9",
+      "family": "desktop_campaign",
+      "aspect": "16:9",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Wide retailer banner: product pair and carry case arranged as a confident complete kit across a matte ivory tabletop, refined product shadows, clear open banner space."
+    },
+    {
+      "id": "IMG-M5-065-desktop-case-detail-16x9",
+      "family": "desktop_campaign",
+      "aspect": "16:9",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Wide web detail banner featuring the ivory carry case exterior at close range with two matching pumps softly positioned beside it, high-end natural light, no overlay text."
+    },
+    {
+      "id": "IMG-M5-066-desktop-cup-detail-16x9",
+      "family": "desktop_campaign",
+      "aspect": "16:9",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Wide product detail banner of the translucent pump cups and creamy-white body, luminous backlight, delicate reflections, controlled premium studio scene."
+    },
+    {
+      "id": "IMG-M5-067-desktop-product-grid-16x9",
+      "family": "desktop_campaign",
+      "aspect": "16:9",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Wide clean product grid: ivory carry case centered with two pumps balanced on either side, warm-white background, retail-ready geometry, empty negative space."
+    },
+    {
+      "id": "IMG-M5-068-desktop-home-counter-16x9",
+      "family": "desktop_campaign",
+      "aspect": "16:9",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Wide home-lifestyle still life: product pair and case on a sunlit neutral countertop, a plain ceramic vase only, no people, no appliances, no text."
+    },
+    {
+      "id": "IMG-M5-069-desktop-bedside-16x9",
+      "family": "desktop_campaign",
+      "aspect": "16:9",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Wide calm bedroom still life: pump pair and ivory case on a minimalist bedside table with soft linen texture and morning light, no people, no personal items."
+    },
+    {
+      "id": "IMG-M5-070-desktop-travel-ready-16x9",
+      "family": "desktop_campaign",
+      "aspect": "16:9",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Wide travel-ready visual: ivory carry case and pump pair near an unbranded neutral weekender bag in a bright entryway, no people, no signage, no text."
+    },
+    {
+      "id": "IMG-M5-071-desktop-endcard-16x9",
+      "family": "desktop_campaign",
+      "aspect": "16:9",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Wide minimalist end-card background: complete kit centered on a warm ivory gradient stage, safe empty space above and below, product sharply lit, absolutely no written copy."
+    },
+    {
+      "id": "IMG-M5-072-detail-case-material-1x1",
+      "family": "detail_support",
+      "aspect": "1:1",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Square close product visual of the ivory case material, handle and zipper with one pump in soft foreground, tactile premium daylight and no extra objects."
+    },
+    {
+      "id": "IMG-M5-073-detail-pump-profile-1x1",
+      "family": "detail_support",
+      "aspect": "1:1",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Square product profile image: one wearable pump in clean side profile on a white pedestal, transparent cup clearly defined, soft blush shadow, catalog precision."
+    },
+    {
+      "id": "IMG-M5-074-detail-pair-symmetry-2x3",
+      "family": "detail_support",
+      "aspect": "2:3",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Vertical product image: two authentic matching wearable pumps in a precise symmetrical composition, transparent cups visible, ivory seamless studio, calm premium lighting."
+    },
+    {
+      "id": "IMG-M5-075-detail-case-journey-2x3",
+      "family": "detail_support",
+      "aspect": "2:3",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Vertical product composition: ivory carry case placed beside matching pumps on a clean hallway bench, neutral quiet travel-ready atmosphere, no people, no labels."
+    },
+    {
+      "id": "IMG-M5-076-detail-control-cup-9x16",
+      "family": "detail_support",
+      "aspect": "9:16",
+      "quantity": 5,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Vertical product-detail cover: authentic physical rose control and transparent cup dominate the lower frame, soft white and blush studio setting with blank upper safe space."
+    },
+    {
+      "id": "IMG-M5-077-detail-collection-3x2",
+      "family": "detail_support",
+      "aspect": "3:2",
+      "quantity": 3,
+      "prompt": "Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. Horizontal premium final collection image: pump pair and ivory carry case arranged on three white blocks with soft daylight, exact authentic product identity, ample blank space, no text."
+    }
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "batch_id": "B",
+  "credit_after_expected": 526,
+  "credit_before_expected": 546,
+  "model": "Seedance 2.0 Mini",
+  "quote_credits": 20,
+  "submitted_at": "2026-08-15T20:56:25-07:00",
+  "submit_count": 1,
+  "terminal_state_observed": "completed",
+  "terminal_observed_at": "2026-08-15T20:59:10-07:00",
+  "visible_configuration": {
+    "aspect_ratio": "9:16",
+    "duration": "10s",
+    "reference_count": 1,
+    "resolution": "480P"
+  }
+}

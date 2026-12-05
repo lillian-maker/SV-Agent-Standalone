@@ -1,0 +1,7 @@
+# Frozen generation prompt
+
+Use the uploaded Momcozy M5 reference image as the exact product source of truth: preserve the creamy-white wearable pumps, transparent collection cups, muted rose controls, ivory carry case, and authentic Momcozy wordmark. Photorealistic premium e-commerce product photography. No people, no hands, no baby, no phone, no app interface, no award badges, no text overlays, no price, no discount, no medical or performance claims, no third-party logos, and no extra or altered product parts. A precise top-down flat lay of the two pumps and carry case on ivory linen, considered spacing, soft daylight, premium marketplace accessory detail.
+
+# Returned variant
+
+Variant 4 of 5 returned from the same completed, frozen Oumomo generation group `IMG-M5-041-pdp-topdown-kit-1x1`.

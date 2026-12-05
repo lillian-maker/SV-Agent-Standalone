@@ -1,0 +1,22 @@
+{
+  "batch_id": "E-A",
+  "confirmed_total_credits": 80,
+  "credit_before": 476,
+  "credit_after": 396,
+  "reconciliation": "476 - 80 = 396",
+  "reference_asset_sha256": "c358ff025f4f38215606b8499525d502437b716e79666f32609e17efad22de82",
+  "entries": [
+    {"asset_id":"VID-M5-008-standard-product-case-hero-9x16","model":"Seedance 2.0","quote_credits":30,"credit_before":476,"credit_after":446,"terminal_state":"completed","qa_status":"revision-needed"},
+    {"asset_id":"VID-M5-009-standard-front-detail-9x16","model":"Seedance 2.0","quote_credits":30,"credit_before":446,"credit_after":416,"terminal_state":"completed","qa_status":"revision-needed"},
+    {"asset_id":"IMG-M5-028-widescreen-masthead-left-copy-16x9","model":"GPT Image-2","quote_credits":2,"credit_before":416,"credit_after":414,"terminal_state":"completed","qa_status":"approved"},
+    {"asset_id":"IMG-M5-029-widescreen-masthead-right-copy-16x9","model":"GPT Image-2","quote_credits":2,"credit_before":414,"credit_after":412,"terminal_state":"completed","qa_status":"approved"},
+    {"asset_id":"IMG-M5-030-widescreen-retailer-packshot-16x9","model":"GPT Image-2","quote_credits":2,"credit_before":412,"credit_after":410,"terminal_state":"completed","qa_status":"approved"},
+    {"asset_id":"IMG-M5-031-widescreen-product-case-endcard-16x9","model":"GPT Image-2","quote_credits":2,"credit_before":410,"credit_after":408,"terminal_state":"completed","qa_status":"approved"},
+    {"asset_id":"IMG-M5-032-widescreen-case-exterior-detail-16x9","model":"GPT Image-2","quote_credits":2,"credit_before":408,"credit_after":406,"terminal_state":"completed","qa_status":"approved"},
+    {"asset_id":"IMG-M5-033-widescreen-cup-silhouette-detail-16x9","model":"GPT Image-2","quote_credits":2,"credit_before":406,"credit_after":404,"terminal_state":"completed","qa_status":"approved"},
+    {"asset_id":"IMG-M5-034-widescreen-device-free-workday-16x9","model":"GPT Image-2","quote_credits":2,"credit_before":404,"credit_after":402,"terminal_state":"completed","qa_status":"approved"},
+    {"asset_id":"IMG-M5-035-widescreen-travel-settle-in-16x9","model":"GPT Image-2","quote_credits":2,"credit_before":402,"credit_after":400,"terminal_state":"completed","qa_status":"approved"},
+    {"asset_id":"IMG-M5-036-digital-catalog-hero-2x3","model":"GPT Image-2","quote_credits":2,"credit_before":400,"credit_after":398,"terminal_state":"completed","qa_status":"approved","note":"The site exposed no native 4:5; the planned catalog output used native 2:3."},
+    {"asset_id":"IMG-M5-037-vertical-product-case-safe-top-9x16","model":"GPT Image-2","quote_credits":2,"credit_before":398,"credit_after":396,"terminal_state":"completed","qa_status":"approved"}
+  ]
+}

@@ -1,0 +1,23 @@
+{
+  "aspect_ratio": "3:2",
+  "asset_id": "IMG-M5-048-pdp-cup-silhouette-3x2-v02",
+  "asset_type": "image",
+  "config": {
+    "aspect_ratio": "3:2",
+    "batch_id": "M5-F-2026-08-26-all-credits",
+    "model": "GPT Image-2",
+    "original_group_quantity": 5,
+    "reference_count": 1,
+    "resolution": "1K",
+    "variant_index": 2
+  },
+  "config_sha256": "e2160bc4635428f4051673f38bf99c0571b9e794b72764604a5222353c2413a3",
+  "credit_after": 292,
+  "credit_before": 294,
+  "model": "GPT Image-2",
+  "observed_at": "2026-08-26T23:20:00-07:00",
+  "prompt_sha256": "1ba7e3ae43390ec14035b42121014cb1cb676cca64c2f656c361de4aed5e5d19",
+  "quote_credits": 2,
+  "resolution": "1K",
+  "terminal_state": "completed"
+}

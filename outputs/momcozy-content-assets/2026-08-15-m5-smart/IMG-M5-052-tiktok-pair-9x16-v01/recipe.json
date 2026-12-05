@@ -1,0 +1,23 @@
+{
+  "aspect_ratio": "9:16",
+  "asset_id": "IMG-M5-052-tiktok-pair-9x16-v01",
+  "asset_type": "image",
+  "config": {
+    "aspect_ratio": "9:16",
+    "batch_id": "M5-F-2026-08-26-all-credits",
+    "model": "GPT Image-2",
+    "original_group_quantity": 5,
+    "reference_count": 1,
+    "resolution": "1K",
+    "variant_index": 1
+  },
+  "config_sha256": "a12ab271819a5961b06988bb66eb96b99601e67429ad77aed219e8f6aabb192b",
+  "credit_after": 254,
+  "credit_before": 256,
+  "model": "GPT Image-2",
+  "observed_at": "2026-08-26T23:20:00-07:00",
+  "prompt_sha256": "f483a3e3b067aa9de054dc9e6b561c0dca3988c2a599c2d4e70396ebee5943fb",
+  "quote_credits": 2,
+  "resolution": "1K",
+  "terminal_state": "completed"
+}

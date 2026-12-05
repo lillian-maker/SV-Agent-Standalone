@@ -1,0 +1,23 @@
+{
+  "aspect_ratio": "2:3",
+  "asset_id": "IMG-M5-043-pdp-case-open-2x3-v01",
+  "asset_type": "image",
+  "config": {
+    "aspect_ratio": "2:3",
+    "batch_id": "M5-F-2026-08-26-all-credits",
+    "model": "GPT Image-2",
+    "original_group_quantity": 5,
+    "reference_count": 1,
+    "resolution": "1K",
+    "variant_index": 1
+  },
+  "config_sha256": "f8eef146efea164cbd1c154eaaca593ecaa218a724a81c4664edc9534834152e",
+  "credit_after": 344,
+  "credit_before": 346,
+  "model": "GPT Image-2",
+  "observed_at": "2026-08-26T23:20:00-07:00",
+  "prompt_sha256": "a620e7904854a01222840e84497523cb752dfaf60e2ea530b2f6d1cc0650ed0c",
+  "quote_credits": 2,
+  "resolution": "1K",
+  "terminal_state": "completed"
+}

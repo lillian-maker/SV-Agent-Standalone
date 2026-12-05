@@ -1,0 +1,15 @@
+{
+  "asset_id": "IMG-M5-026-clothed-evening-bedside-9x16",
+  "asset_type": "image",
+  "model": "GPT Image-2",
+  "aspect_ratio": "9:16",
+  "resolution": "1K",
+  "quote_credits": 2,
+  "credit_before": 480,
+  "credit_after": 478,
+  "observed_at": "2026-08-16T00:58:21-07:00",
+  "prompt_sha256": "ffddbe676ea2224187ccf370a736e0ce8fbdb1ce22e27295af6529f5322175d7",
+  "config": {"aspect_ratio": "9:16", "model": "GPT Image-2", "quantity": 1, "reference_count": 1, "resolution": "1K"},
+  "config_sha256": "56f6d7a1f8beb2b247167117d472c275ef25a7fa3d4b31c699b0fe690aa5a505",
+  "terminal_state": "completed"
+}

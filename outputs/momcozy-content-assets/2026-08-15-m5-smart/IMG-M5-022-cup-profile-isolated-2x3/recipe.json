@@ -1,0 +1,15 @@
+{
+  "asset_id": "IMG-M5-022-cup-profile-isolated-2x3",
+  "asset_type": "image",
+  "model": "GPT Image-2",
+  "aspect_ratio": "2:3",
+  "resolution": "1K",
+  "quote_credits": 2,
+  "credit_before": 488,
+  "credit_after": 486,
+  "observed_at": "2026-08-16T00:53:46-07:00",
+  "prompt_sha256": "03c9615931a70800b30a194cd2dd6b59c39553c4d8a05c2c47f0a64b64df41f9",
+  "config": {"aspect_ratio": "2:3", "model": "GPT Image-2", "quantity": 1, "reference_count": 1, "resolution": "1K"},
+  "config_sha256": "4ab98dd8131247b77fc6ec871f6fa76066f7648aa55d8701589c3f87d2227435",
+  "terminal_state": "completed"
+}

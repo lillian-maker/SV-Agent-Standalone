@@ -39,8 +39,14 @@ outputs/*
 !outputs/oumomo-reverse-engineering/**
 !outputs/pink-console-server-patches/
 !outputs/pink-console-server-patches/**
-# Raw archive stays local; the extracted files and INDEX.md are the artifacts.
-outputs/pink-console-server-patches/**/*.tgz
+# Owner decision 2026-12-05: the private repo also tracks the commercial media
+# library, the kleanpal replication case and past image-generation archives.
+!outputs/momcozy-content-assets/
+!outputs/momcozy-content-assets/**
+!outputs/kleanpal-pro-replication/
+!outputs/kleanpal-pro-replication/**
+!outputs/other_img/
+!outputs/other_img/**
 
 # Local commercial/evidence data may be ignored but is not disposable. Never
 # use a broad ignored-file clean against outputs/; inspect manifests, hashes,

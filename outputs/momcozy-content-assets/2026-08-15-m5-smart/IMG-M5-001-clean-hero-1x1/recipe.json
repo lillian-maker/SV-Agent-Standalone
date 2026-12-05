@@ -1,0 +1,21 @@
+{
+  "aspect_ratio": "1:1",
+  "asset_id": "IMG-M5-001-clean-hero-1x1",
+  "asset_type": "image",
+  "config": {
+    "aspect_ratio": "1:1",
+    "model": "GPT Image-2",
+    "quantity": 1,
+    "reference_count": 3,
+    "resolution": "1K"
+  },
+  "config_sha256": "64e4f138c8b8f3c92d75566ea326c0cb0fa6524e72050d27da371869926e12a0",
+  "credit_after": 668,
+  "credit_before": 670,
+  "model": "GPT Image-2",
+  "observed_at": "2026-08-15T04:22:07-07:00",
+  "prompt_sha256": "14545475ec58e881adb04d3fae9bb0e5d6293efe73e23566eca51358dca232dd",
+  "quote_credits": 2,
+  "resolution": "1K",
+  "terminal_state": "completed"
+}

@@ -1,0 +1,28 @@
+{
+  "observed_at": "2026-08-15",
+  "product": "Momcozy M5 Smart Wearable Breast Pump",
+  "product_source_url": "https://momcozy.com/products/m5-smart-wearable-breast-pump-upgraded-with-app-control?from_collection=wearable-breast-pump",
+  "approved_visible_claims": [
+    "Momcozy M5 Smart",
+    "Wearable Breast Pump",
+    "App Control",
+    "3 modes",
+    "9 levels",
+    "4 washable parts"
+  ],
+  "prohibited_claim_categories": [
+    "price",
+    "discount",
+    "coupon",
+    "award",
+    "ranking",
+    "medical",
+    "health",
+    "safety",
+    "guarantee",
+    "comparison",
+    "testimonial",
+    "review score",
+    "unverified performance"
+  ]
+}

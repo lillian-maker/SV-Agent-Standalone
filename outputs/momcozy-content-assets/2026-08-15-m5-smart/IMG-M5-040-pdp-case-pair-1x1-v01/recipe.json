@@ -1,0 +1,23 @@
+{
+  "aspect_ratio": "1:1",
+  "asset_id": "IMG-M5-040-pdp-case-pair-1x1-v01",
+  "asset_type": "image",
+  "config": {
+    "aspect_ratio": "1:1",
+    "batch_id": "M5-F-2026-08-26-all-credits",
+    "model": "GPT Image-2",
+    "original_group_quantity": 5,
+    "reference_count": 1,
+    "resolution": "1K",
+    "variant_index": 1
+  },
+  "config_sha256": "f42ca1ba264ca0e7352d6a1d3e54a7cdc7797f25e7c4658bb3400461f72aa682",
+  "credit_after": 374,
+  "credit_before": 376,
+  "model": "GPT Image-2",
+  "observed_at": "2026-08-26T23:20:00-07:00",
+  "prompt_sha256": "28acb0e0d90b7e48cc83772a2ddbb95b6524b3b4da338ff01c18d36ba390cf66",
+  "quote_credits": 2,
+  "resolution": "1K",
+  "terminal_state": "completed"
+}

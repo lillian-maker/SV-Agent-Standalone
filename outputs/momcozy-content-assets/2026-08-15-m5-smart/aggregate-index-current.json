@@ -1,0 +1,8 @@
+{
+  "json_path": "aggregate-index-releases/594eece99e144d2951d4d2122a6bcea668f02a9c35971b8de57b09ee70b1a127/aggregate-index.json",
+  "json_sha256": "d2d7dfe2bf9bd6bfe3a9f5f83e058fb06221c56d9f2077ae6c769caeb645c4bf",
+  "markdown_path": "aggregate-index-releases/594eece99e144d2951d4d2122a6bcea668f02a9c35971b8de57b09ee70b1a127/aggregate-index.md",
+  "markdown_sha256": "af38d063d5f6a846d97c296f286c06e5134a7be7dce9ca636c94eefb235a9b0e",
+  "projection_digest": "594eece99e144d2951d4d2122a6bcea668f02a9c35971b8de57b09ee70b1a127",
+  "schema_version": "momcozy-aggregate-release.v1"
+}

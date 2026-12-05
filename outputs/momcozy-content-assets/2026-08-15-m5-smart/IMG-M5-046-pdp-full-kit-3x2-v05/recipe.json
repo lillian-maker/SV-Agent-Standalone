@@ -1,0 +1,23 @@
+{
+  "aspect_ratio": "3:2",
+  "asset_id": "IMG-M5-046-pdp-full-kit-3x2-v05",
+  "asset_type": "image",
+  "config": {
+    "aspect_ratio": "3:2",
+    "batch_id": "M5-F-2026-08-26-all-credits",
+    "model": "GPT Image-2",
+    "original_group_quantity": 5,
+    "reference_count": 1,
+    "resolution": "1K",
+    "variant_index": 5
+  },
+  "config_sha256": "cb3470271851dc57db82402f572d195b7c2a98d6d1ce6cd1b8e69948e6700003",
+  "credit_after": 306,
+  "credit_before": 308,
+  "model": "GPT Image-2",
+  "observed_at": "2026-08-26T23:20:00-07:00",
+  "prompt_sha256": "2691edca27508b575a818cba25856cdb1628ff0e650ef9a4f92a846ee74233e8",
+  "quote_credits": 2,
+  "resolution": "1K",
+  "terminal_state": "completed"
+}

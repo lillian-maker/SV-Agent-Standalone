@@ -1,0 +1,23 @@
+{
+  "aspect_ratio": "1:1",
+  "asset_id": "IMG-M5-039-pdp-single-pump-front-1x1-v04",
+  "asset_type": "image",
+  "config": {
+    "aspect_ratio": "1:1",
+    "batch_id": "M5-F-2026-08-26-all-credits",
+    "model": "GPT Image-2",
+    "original_group_quantity": 5,
+    "reference_count": 1,
+    "resolution": "1K",
+    "variant_index": 4
+  },
+  "config_sha256": "ca20eff5d7332d61fe5324c5d03cc2cdfdc7a7d0bccf6bcb08022f999fc52717",
+  "credit_after": 378,
+  "credit_before": 380,
+  "model": "GPT Image-2",
+  "observed_at": "2026-08-26T23:20:00-07:00",
+  "prompt_sha256": "f932574123cccb50674bdc55957c14a66d63a832c3ba6f6f9742eeb4d07126ab",
+  "quote_credits": 2,
+  "resolution": "1K",
+  "terminal_state": "completed"
+}

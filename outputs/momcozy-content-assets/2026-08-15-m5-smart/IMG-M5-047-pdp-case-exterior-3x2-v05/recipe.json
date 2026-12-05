@@ -1,0 +1,23 @@
+{
+  "aspect_ratio": "3:2",
+  "asset_id": "IMG-M5-047-pdp-case-exterior-3x2-v05",
+  "asset_type": "image",
+  "config": {
+    "aspect_ratio": "3:2",
+    "batch_id": "M5-F-2026-08-26-all-credits",
+    "model": "GPT Image-2",
+    "original_group_quantity": 5,
+    "reference_count": 1,
+    "resolution": "1K",
+    "variant_index": 5
+  },
+  "config_sha256": "cb3470271851dc57db82402f572d195b7c2a98d6d1ce6cd1b8e69948e6700003",
+  "credit_after": 296,
+  "credit_before": 298,
+  "model": "GPT Image-2",
+  "observed_at": "2026-08-26T23:20:00-07:00",
+  "prompt_sha256": "678d6171b182e239162fe7d03e4a717f6ef922f415f8d90ae6f0f9127184b65d",
+  "quote_credits": 2,
+  "resolution": "1K",
+  "terminal_state": "completed"
+}

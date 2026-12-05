@@ -1,0 +1,23 @@
+{
+  "aspect_ratio": "9:16",
+  "asset_id": "IMG-M5-076-detail-control-cup-9x16-v03",
+  "asset_type": "image",
+  "config": {
+    "aspect_ratio": "9:16",
+    "batch_id": "M5-F-2026-08-26-all-credits",
+    "model": "GPT Image-2",
+    "original_group_quantity": 5,
+    "reference_count": 1,
+    "resolution": "1K",
+    "variant_index": 3
+  },
+  "config_sha256": "6dbdf492b98be88cf3aa3b3bbf55fa78b97d7bd815f95c23cb8b48eaea0988c1",
+  "credit_after": 10,
+  "credit_before": 12,
+  "model": "GPT Image-2",
+  "observed_at": "2026-08-26T23:20:00-07:00",
+  "prompt_sha256": "3fe767dccd4356e36e2664e6f033e450c0646e20f41ef2f46114779bdadf8fb7",
+  "quote_credits": 2,
+  "resolution": "1K",
+  "terminal_state": "completed"
+}
