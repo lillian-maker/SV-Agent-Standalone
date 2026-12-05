@@ -48,8 +48,8 @@
 - [LeapAI public report evidence](research/leap/public-report-evidence.md)：2026-08-21 至 2026-08-27 Momcozy 德国跨平台表现、Top 10 内容方向、方法限制和 FactFrame 映射。
 - [SV-Agent video model selection](research/sv-agent-video-model-selection.md)：Magpie 本地 TokenHub/VOD 安全清点、视频模型场景路由、成本与合规边界、Provider 适配方案和付费 smoke gate。
 - `outputs/oumomo-reverse-engineering/`：原始 ledger、hash、scorecard、SOP、报告和媒体证据。
-- `outputs/momcozy-content-assets/`：本地 ignored 商业素材库；gitignored 不等于可删除。
-- `outputs/kleanpal-pro-replication/2026-10-04-us-white/`：首个端到端病毒机制复刻案例（本地 ignored 研究产物，入口为其 `CASE-INDEX.md`）；本地筛查研究，不构成权利、商业、平台或发布结论，热度未获证实，不得声称爆款。
+- `outputs/momcozy-content-assets/`：商业素材库（2026-12-05 起随本私有仓跟踪；公开 CI 仍只用合成 fixtures，ADR 0006）。
+- `outputs/kleanpal-pro-replication/2026-10-04-us-white/`：首个端到端病毒机制复刻案例（已随仓跟踪，入口为其 `CASE-INDEX.md`）；本地筛查研究，不构成权利、商业、平台或发布结论，热度未获证实，不得声称爆款。
 
 ## Reports and presentations
 

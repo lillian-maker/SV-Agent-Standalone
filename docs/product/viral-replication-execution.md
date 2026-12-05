@@ -2,7 +2,7 @@
 
 状态：已批准方案 A；Wave 0 的 workflow/skill/P3 本地验证和 Understand full graph 已完成；`VR-P4-001 attention grammar`、`VR-P4-002 conversion action`、`VR-P4-003 trend native` 与 `VR-P4-004 media integrity` 的 canonical skill、workflow、fixtures、前向复核和图谱 freshness 更新已完成。`VR-P4-004` 仅建立 document-level 的 `MediaIntegrityRecord` 和 local preflight/artifact-review gate，不代表已审阅真实媒体或取得权利、商业、平台、发布或 production acceptance。Git 提交、远端 CI、部署与 production 状态必须分别验证。
 
-2026-10-07：本方案的**首个端到端真实复刻案例**已跑通并按有界证据收口——Momcozy KleanPal Pro（主机制 experience-pov；独立 workflow 工件，未经应用内 ScriptVersion/StoryboardVersion 通道；含 TikTok 热度有界核验，结论：不得声称爆款）。案例入口为本地 ignored 产物 `outputs/kleanpal-pro-replication/2026-10-04-us-white/CASE-INDEX.md`（汇报页 `report/kleanpal-case-brief.html`）。该案例不改变本批完成定义，也不构成权利、商业、平台或发布结论。
+2026-10-07：本方案的**首个端到端真实复刻案例**已跑通并按有界证据收口——Momcozy KleanPal Pro（主机制 experience-pov；独立 workflow 工件，未经应用内 ScriptVersion/StoryboardVersion 通道；含 TikTok 热度有界核验，结论：不得声称爆款）。案例入口为随仓跟踪的产物 `outputs/kleanpal-pro-replication/2026-10-04-us-white/CASE-INDEX.md`（汇报页 `report/kleanpal-case-brief.html`）。该案例不改变本批完成定义，也不构成权利、商业、平台或发布结论。
 
 ## 目标
 

@@ -32,7 +32,7 @@ Inspect `git status --short --branch` before writes. Preserve unrelated changes.
 - `.ua/knowledge-graph.json` is generated navigation. It never proves runtime, deployment, data quality or production acceptance by itself.
 - Track `.ua/knowledge-graph.json`, `.ua/fingerprints.json`, `.ua/meta.json`, `.ua/config.json` and `.ua/.understandignore`; do not track `.ua/intermediate/`, `.ua/tmp/` or `.ua/.trash-*`.
 - Regenerate the graph after path, module, dependency or long-lived documentation changes. Reject dangling edges and stale `meta.json`.
-- A gitignored path is not automatically garbage. In particular, preserve `outputs/momcozy-content-assets/`, Oumomo artifacts and scoring degradations unless an exact evidence-aware deletion is approved.
+- An ignored path is not automatically garbage, and tracked evidence under `outputs/` is never disposable. Preserve `outputs/momcozy-content-assets/`, Oumomo artifacts and scoring degradations unless an exact evidence-aware deletion is approved.
 - When moving documents, update `docs/index.md`, cross-links, `AGENTS.md` routing and any relevant graph freshness instructions in the same change.
 
 ## Non-negotiable boundaries
@@ -45,7 +45,7 @@ Inspect `git status --short --branch` before writes. Preserve unrelated changes.
 - Do not expose model private reasoning. Persist inputs, typed outputs, validation findings and factual execution state only.
 - URL import is limited to public HTTP/HTTPS Schema.org Product data and must retain SSRF checks.
 - Never commit `.env`, credentials, cookies, private URLs, raw full webpages, databases, Redis state or generated test artifacts.
-- Keep the real Momcozy library in the local Private Gate. Public CI may use only committed Synthetic Fixtures; its success cannot be reported as real-library acceptance. Keep local automation paths, IDs, credentials and receipts out of tracked docs and the capability graph.
+- Keep the real Momcozy library out of public CI: it is tracked in this private repository since 2026-12-05 by owner decision. Public CI may use only committed Synthetic Fixtures; its success cannot be reported as real-library acceptance. Keep local automation paths, IDs, credentials and receipts out of tracked docs and the capability graph.
 - Do not add account, billing, ranking, video generation or social publishing scope without a new approved design.
 
 ## Development method

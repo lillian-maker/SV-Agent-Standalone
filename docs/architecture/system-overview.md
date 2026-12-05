@@ -55,7 +55,7 @@ call a provider, render or publish.
 The repository contains two local evidence planes and one bounded external signal source that are deliberately outside the application runtime:
 
 - `tools/oumomo_experiments` and `outputs/oumomo-reverse-engineering` form a clean-room Experiment Evidence context with append-only file ledgers, hashes and findings.
-- `tools/momcozy_assets` and the ignored `outputs/momcozy-content-assets` form a local Momcozy Asset Intelligence context with Asset Bundles, provenance and QA.
+- `tools/momcozy_assets` and the `outputs/momcozy-content-assets` asset root (tracked in this private repository since 2026-12-05) form a local Momcozy Asset Intelligence context with Asset Bundles, provenance and QA.
 - `docs/research/leap/public-report-evidence.md` records a dated public LeapAI cross-platform report as Content Performance Intelligence. It preserves the displayed window, aggregates, rankings and method gaps without importing report output into PostgreSQL.
 
 These planes can support capability findings, creative hypotheses and roadmap decisions, but they do not write Product Facts or application state. Reported selling points must pass the same confirmed/locked fact gate as every other claim. Their relationship is documented in [`CONTEXT-MAP.md`](../../CONTEXT-MAP.md) and [`docs/product/capability-model.md`](../product/capability-model.md).

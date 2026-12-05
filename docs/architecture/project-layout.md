@@ -58,7 +58,7 @@ SV-Agent/
 
 - PostgreSQL 仍是唯一业务事实源；文档、研究输出、站点和能力图谱都不能替代它。
 - `.agents/` 描述 Agent 如何工作，不授予 render、publish、rights、commercial 或 production 权限。
-- `outputs/momcozy-content-assets/` 是本地 Private Gate，不进入公开仓库。
+- `outputs/momcozy-content-assets/` 是 Private Gate 资产库：2026-12-05 起随本私有仓跟踪（owner 决定）；公开 CI 仍只使用合成 fixtures（ADR 0006）。
 - `sites/viral-replication-workbench/` 只包含经筛选的公开静态内容；本地 `.openai/hosting.json` 不纳入版本控制。
 - `docs/archive/` 保存历史，不是当前 TODO；产品能力状态以 `docs/product/sv-agent-implementation-tickets.md` 为准，目录整理状态以 `docs/architecture/sv-agent-project-layout-proposal.md` 为准。
 - 不建立重复的 `specs/`、`references/`、`prompts/`、`plans/` 或 `build/` 门面目录。需要调整职责时，先更新本文件、`docs/index.md` 和相关测试。
