@@ -1,0 +1,17 @@
+{
+  "attempts": 1,
+  "state": "received_unreviewed",
+  "request_sha256": "e0d4472a0ddd15ded3551d38b62b2b59b5ae17284e26aa15d251b8bf1554721e",
+  "credentials_persisted": false,
+  "billing_state": "unknown",
+  "http_status": 200,
+  "finish_reason": "stop",
+  "usage": {
+    "prompt_tokens": 2911,
+    "completion_tokens": 1468,
+    "total_tokens": 4379
+  },
+  "answer": "```json\n{\n  \"duration_seconds\": 30.0,\n  \"sections\": [\n    {\n      \"shot\": \"S01\",\n      \"time_span\": \"00-02s\",\n      \"type\": \"actual_motion\",\n      \"description\": \"Evening bottle routine (hand pouring residual milk into sink)\"\n    },\n    {\n      \"shot\": \"S02\",\n      \"time_span\": \"02-06s\",\n      \"type\": \"product_placeholder\",\n      \"description\": \"Prepare water and drainage\"\n    },\n    {\n      \"shot\": \"S03\",\n      \"time_span\": \"06-10s\",\n      \"type\": \"product_placeholder\",\n      \"description\": \"Add the specified tablet\"\n    },\n    {\n      \"shot\": \"S04\",\n      \"time_span\": \"10-14s\",\n      \"type\": \"product_placeholder\",\n      \"description\": \"Load bottles and accessories\"\n    },\n    {\n      \"shot\": \"S05\",\n      \"time_span\": \"14-18s\",\n      \"type\": \"product_placeholder\",\n      \"description\": \"Close the lid and start\"\n    },\n    {\n      \"shot\": \"S06\",\n      \"time_span\": \"18-22s\",\n      \"type\": \"actual_motion\",\n      \"description\": \"Return the hand towel (hand placing towel on rail)\"\n    },\n    {\n      \"shot\": \"S07\",\n      \"time_span\": \"22-26s\",\n      \"type\": \"actual_motion\",\n      \"description\": \"Continue evening routine (hand turning book page)\"\n    },\n    {\n      \"shot\": \"S08\",\n      \"time_span\": \"26-30s\",\n      \"type\": \"product_placeholder\",\n      \"description\": \"Product identity close\"\n    }\n  ],\n  \"actual_motion_seconds\": 10.0,\n  \"product_placeholder_seconds\": 20.0,\n  \"voiceover_present\": false,\n  \"music_present\": true,\n  \"disclosure_clear\": true,\n  \"layout_issues\": \"None; typography, cards, and top/bottom disclosure banners are well-proportioned without clipping or overlaps.\",\n  \"ai_markings_observation\": \"Source AI generator watermarks ('Qidian AI') remain clearly visible in the lower right corner on actual motion shots S01 and S07.\",\n  \"defects\": [\n    \"S01 exhibits slight fluid stiffness during milk pouring.\",\n    \"S06 shows minor cloth stiffness during towel placement.\",\n    \"S07 contains minor AI finger and page morphing during the page turn.\"\n  ],\n  \"suitability_for_partial_preview\": \"High; strictly functions as a structural animatic/timing preview with honest disclosures and no misleading product representation.\",\n  \"limitations\": \"Contains no actual product footage or hardware demonstration; remaining product steps (S02-S05, S08) await verified physical product capture or authorized visual assets.\"\n}\n```",
+  "elapsed_seconds": 14.585,
+  "settings_unchanged": true
+}

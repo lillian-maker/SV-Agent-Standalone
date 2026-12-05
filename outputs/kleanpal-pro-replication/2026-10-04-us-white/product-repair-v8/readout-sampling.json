@@ -1,0 +1,176 @@
+{
+  "source_video_sha256": "4a7bbe1b8c9f9d53042e9270c9c737b4b22e6375200a7856f509ffb07fd58900",
+  "sheet_sha256": "c1a8db17dfdab878bc21a882e7b2add0529b00d2c1ad3dad21154312007ef6ba",
+  "samples": [
+    {
+      "time_s": 0,
+      "crop_xyxy": [
+        455,
+        903,
+        625,
+        1018
+      ],
+      "frame_dimensions": [
+        1076,
+        1924
+      ],
+      "frame_sha256": "18c1306cba63f50e17f55197e73cf662d135d28a1a7ccba271056bd461fde13c"
+    },
+    {
+      "time_s": 0.5,
+      "crop_xyxy": [
+        455,
+        903,
+        625,
+        1018
+      ],
+      "frame_dimensions": [
+        1076,
+        1924
+      ],
+      "frame_sha256": "21c26829f95db2e77895a467cdd5220aa91ce4919464c65b55dc6b8b7b9e9104"
+    },
+    {
+      "time_s": 1,
+      "crop_xyxy": [
+        455,
+        903,
+        625,
+        1018
+      ],
+      "frame_dimensions": [
+        1076,
+        1924
+      ],
+      "frame_sha256": "4af8945f65dc24ebf5cc37ab00ed25928e74b35f681a6be64864b28f06412c93"
+    },
+    {
+      "time_s": 1.5,
+      "crop_xyxy": [
+        455,
+        903,
+        625,
+        1018
+      ],
+      "frame_dimensions": [
+        1076,
+        1924
+      ],
+      "frame_sha256": "3eb909a651d338f05c7ee1848ac77cc4e8296a535b6bcc0b4b05b70ad5012a2c"
+    },
+    {
+      "time_s": 1.75,
+      "crop_xyxy": [
+        455,
+        903,
+        625,
+        1018
+      ],
+      "frame_dimensions": [
+        1076,
+        1924
+      ],
+      "frame_sha256": "6ee4a35e3e8dea4a804183aebdcb86b384659f12bd0e716f3f87a048b12f04fa"
+    },
+    {
+      "time_s": 2,
+      "crop_xyxy": [
+        455,
+        903,
+        625,
+        1018
+      ],
+      "frame_dimensions": [
+        1076,
+        1924
+      ],
+      "frame_sha256": "1c13df60b17114c3994f3ef7c62a357e174098df01bac5d53f97f88fc82e2151"
+    },
+    {
+      "time_s": 2.25,
+      "crop_xyxy": [
+        455,
+        903,
+        625,
+        1018
+      ],
+      "frame_dimensions": [
+        1076,
+        1924
+      ],
+      "frame_sha256": "29321ac354468092bace32cac845af5988c5d0552ef5459bde2a49528211f960"
+    },
+    {
+      "time_s": 2.5,
+      "crop_xyxy": [
+        455,
+        903,
+        625,
+        1018
+      ],
+      "frame_dimensions": [
+        1076,
+        1924
+      ],
+      "frame_sha256": "0f120e8fd6a2f2223b8720e20779e0034629d5dbd0ae1686354c48bc38b8fbd5"
+    },
+    {
+      "time_s": 3,
+      "crop_xyxy": [
+        455,
+        903,
+        625,
+        1018
+      ],
+      "frame_dimensions": [
+        1076,
+        1924
+      ],
+      "frame_sha256": "69fd52c000c2b0d91c28c464c9f84a7b46faa437202ee191325d883f33c40a7e"
+    },
+    {
+      "time_s": 3.5,
+      "crop_xyxy": [
+        455,
+        903,
+        625,
+        1018
+      ],
+      "frame_dimensions": [
+        1076,
+        1924
+      ],
+      "frame_sha256": "0bccef67a1219ed91a2e9894d4f9d2fe80b33ba9e1491b3c1d6ba711a1838118"
+    },
+    {
+      "time_s": 4,
+      "crop_xyxy": [
+        455,
+        903,
+        625,
+        1018
+      ],
+      "frame_dimensions": [
+        1076,
+        1924
+      ],
+      "frame_sha256": "6a2b695a630361c81ec322285623052ce87708d4f3d9e42bb4759972ce72bc34"
+    },
+    {
+      "time_s": 4.8,
+      "crop_xyxy": [
+        455,
+        903,
+        625,
+        1018
+      ],
+      "frame_dimensions": [
+        1076,
+        1924
+      ],
+      "frame_sha256": "c5dae6d46fea088cf1cb1a65f202eb65e8f51e5252097181350f567861ce1598"
+    }
+  ],
+  "display_only_diagnostic_crop_not_used_in_output": true,
+  "resampling": "nearest_neighbour_no_drawn_digits"
+}

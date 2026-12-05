@@ -1,0 +1,259 @@
+{
+  "origin": "local_procedural_synthesis",
+  "external_audio_samples": 0,
+  "existing_melody_copied": false,
+  "sound": "soft_plucked_keyboard_like_original_instrumental",
+  "speech": "none_by_construction",
+  "duration_seconds": 30,
+  "file": "original-evening-bed.wav",
+  "sha256": "df2df1d2dd6ac5295112e1c25791ed42bb3d18c9fce2cade8946ef6413718403",
+  "script_sha256": "62e53301af8b3ecd2ebb93e47d93442142a1d885191dd8656fa87c7451651527",
+  "sample_rate": 48000,
+  "channels": 1,
+  "peak_dbfs": -9.12,
+  "rms_dbfs": -20.55,
+  "score": [
+    {
+      "midi": 48,
+      "start_s": 0.25,
+      "duration_s": 4.0,
+      "velocity": 0.16
+    },
+    {
+      "midi": 60,
+      "start_s": 0.4215,
+      "duration_s": 2.7,
+      "velocity": 0.12
+    },
+    {
+      "midi": 64,
+      "start_s": 1.1978,
+      "duration_s": 2.7,
+      "velocity": 0.12
+    },
+    {
+      "midi": 67,
+      "start_s": 1.9781,
+      "duration_s": 2.7,
+      "velocity": 0.12
+    },
+    {
+      "midi": 64,
+      "start_s": 2.752,
+      "duration_s": 2.7,
+      "velocity": 0.12
+    },
+    {
+      "midi": 45,
+      "start_s": 3.65,
+      "duration_s": 4.0,
+      "velocity": 0.16
+    },
+    {
+      "midi": 57,
+      "start_s": 3.8451,
+      "duration_s": 2.7,
+      "velocity": 0.12
+    },
+    {
+      "midi": 60,
+      "start_s": 4.5858,
+      "duration_s": 2.7,
+      "velocity": 0.12
+    },
+    {
+      "midi": 64,
+      "start_s": 5.38,
+      "duration_s": 2.7,
+      "velocity": 0.12
+    },
+    {
+      "midi": 60,
+      "start_s": 6.1451,
+      "duration_s": 2.7,
+      "velocity": 0.12
+    },
+    {
+      "midi": 41,
+      "start_s": 7.05,
+      "duration_s": 4.0,
+      "velocity": 0.16
+    },
+    {
+      "midi": 53,
+      "start_s": 7.2452,
+      "duration_s": 2.7,
+      "velocity": 0.12
+    },
+    {
+      "midi": 57,
+      "start_s": 7.9825,
+      "duration_s": 2.7,
+      "velocity": 0.12
+    },
+    {
+      "midi": 60,
+      "start_s": 8.7807,
+      "duration_s": 2.7,
+      "velocity": 0.12
+    },
+    {
+      "midi": 57,
+      "start_s": 9.5568,
+      "duration_s": 2.7,
+      "velocity": 0.12
+    },
+    {
+      "midi": 43,
+      "start_s": 10.45,
+      "duration_s": 4.0,
+      "velocity": 0.16
+    },
+    {
+      "midi": 55,
+      "start_s": 10.6297,
+      "duration_s": 2.7,
+      "velocity": 0.12
+    },
+    {
+      "midi": 59,
+      "start_s": 11.3931,
+      "duration_s": 2.7,
+      "velocity": 0.12
+    },
+    {
+      "midi": 62,
+      "start_s": 12.1609,
+      "duration_s": 2.7,
+      "velocity": 0.12
+    },
+    {
+      "midi": 59,
+      "start_s": 12.9489,
+      "duration_s": 2.7,
+      "velocity": 0.12
+    },
+    {
+      "midi": 48,
+      "start_s": 13.85,
+      "duration_s": 4.0,
+      "velocity": 0.16
+    },
+    {
+      "midi": 60,
+      "start_s": 14.0477,
+      "duration_s": 2.7,
+      "velocity": 0.12
+    },
+    {
+      "midi": 64,
+      "start_s": 14.8153,
+      "duration_s": 2.7,
+      "velocity": 0.12
+    },
+    {
+      "midi": 67,
+      "start_s": 15.571,
+      "duration_s": 2.7,
+      "velocity": 0.12
+    },
+    {
+      "midi": 64,
+      "start_s": 16.3259,
+      "duration_s": 2.7,
+      "velocity": 0.12
+    },
+    {
+      "midi": 45,
+      "start_s": 17.25,
+      "duration_s": 4.0,
+      "velocity": 0.16
+    },
+    {
+      "midi": 57,
+      "start_s": 17.4155,
+      "duration_s": 2.7,
+      "velocity": 0.12
+    },
+    {
+      "midi": 60,
+      "start_s": 18.1888,
+      "duration_s": 2.7,
+      "velocity": 0.12
+    },
+    {
+      "midi": 64,
+      "start_s": 18.9698,
+      "duration_s": 2.7,
+      "velocity": 0.12
+    },
+    {
+      "midi": 60,
+      "start_s": 19.7284,
+      "duration_s": 2.7,
+      "velocity": 0.12
+    },
+    {
+      "midi": 41,
+      "start_s": 20.65,
+      "duration_s": 4.0,
+      "velocity": 0.16
+    },
+    {
+      "midi": 53,
+      "start_s": 20.8214,
+      "duration_s": 2.7,
+      "velocity": 0.12
+    },
+    {
+      "midi": 57,
+      "start_s": 21.6147,
+      "duration_s": 2.7,
+      "velocity": 0.12
+    },
+    {
+      "midi": 60,
+      "start_s": 22.3838,
+      "duration_s": 2.7,
+      "velocity": 0.12
+    },
+    {
+      "midi": 57,
+      "start_s": 23.1299,
+      "duration_s": 2.7,
+      "velocity": 0.12
+    },
+    {
+      "midi": 43,
+      "start_s": 24.05,
+      "duration_s": 4.0,
+      "velocity": 0.16
+    },
+    {
+      "midi": 55,
+      "start_s": 24.2163,
+      "duration_s": 2.7,
+      "velocity": 0.12
+    },
+    {
+      "midi": 59,
+      "start_s": 24.9876,
+      "duration_s": 2.7,
+      "velocity": 0.12
+    },
+    {
+      "midi": 62,
+      "start_s": 25.7864,
+      "duration_s": 2.7,
+      "velocity": 0.12
+    },
+    {
+      "midi": 59,
+      "start_s": 26.5277,
+      "duration_s": 2.7,
+      "velocity": 0.12
+    }
+  ],
+  "scope": "original_preview_music_not_legal_or_commercial_clearance",
+  "review_state": "not_listened_to_by_human"
+}

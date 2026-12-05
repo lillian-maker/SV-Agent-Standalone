@@ -1,0 +1,9 @@
+{
+  "asset": "original-evening-bed.wav",
+  "asset_sha256": "df2df1d2dd6ac5295112e1c25791ed42bb3d18c9fce2cade8946ef6413718403",
+  "request_sha256": "1763f65f7bc030c5c4c627d68e947c25b2e3c9711f4040c03d2234d1f7f96fd0",
+  "request_bytes": 3841121,
+  "model": "gemini-3.8-flash",
+  "max_tokens": 2400,
+  "socket_denied": true
+}

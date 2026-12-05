@@ -1,0 +1,14 @@
+{
+  "job": "S05-video",
+  "state": "downloaded_pending_review",
+  "error_code": 0,
+  "error_code_ext": "",
+  "query_count": 16,
+  "elapsed_seconds": 155.016,
+  "billing_state": "unknown",
+  "artifact": {
+    "file": "S05-generated.mp4",
+    "bytes": 5656805,
+    "sha256": "aee56da25978d262705ea86f436bbeecdd4a11f070a09a64da79485111393ab0"
+  }
+}

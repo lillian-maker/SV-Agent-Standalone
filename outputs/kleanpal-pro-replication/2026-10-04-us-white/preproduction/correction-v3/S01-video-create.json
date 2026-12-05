@@ -1,0 +1,25 @@
+{
+  "job": "S01-video",
+  "action": "CreateAigcVideoTask",
+  "images": [
+    {
+      "path": "S01-corrected-keyframe.png",
+      "sha256": "e176ef7bf547dc34dcf25e75635ab6b2e08b05250e468c26050cb60efa5b1445",
+      "bytes": 1317629
+    }
+  ],
+  "payload_without_account_sha256": "10cf62fd1d0bfc576cacdd6ca1f64ce1bb3fc4b936581e1068f3eb451d1c98a5",
+  "payload_without_account_bytes": 1758385,
+  "plan_sha256": "4ec2016229ceee585affb1adcbf3b34487762b81def3fa64baae54def2535ee0",
+  "runner_sha256": "26ba8a5352b6a5c2b58ecea23a565aa25a413130c83f1599dc3d07d412802300",
+  "transport_sha256": "82dd6800e0a2c8987591ed4f8237ca660d3961f7e2ee8512c4ff4c26f500ecee",
+  "attempts": 1,
+  "state": "task_created",
+  "credentials_persisted": false,
+  "request_bytes": 1758407,
+  "billing_state": "unknown",
+  "http_status": 200,
+  "task_id": "1500068853-AigcVideoTask-3fd9c967400a298a4ca1a4417098d63et",
+  "request_id": "b0d57bf0-d532-42ff-abc9-4f42cb79383c",
+  "elapsed_seconds": 1.135
+}

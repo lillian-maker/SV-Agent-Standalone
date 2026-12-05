@@ -1,0 +1,23 @@
+{
+  "case": "S01-isolated",
+  "sources": [
+    {
+      "label": "only candidate pouring video",
+      "path": "S01-corrected.mp4",
+      "sha256": "ab21f9f0f12a6f9cabbe352b5296431c866986c01b25674720bee3f8bf170f00",
+      "kind": "video"
+    },
+    {
+      "label": "separate towel scene reference",
+      "path": "../S06-keyframe.jpg",
+      "sha256": "f5ddcede2146914d108498fda810ea6f83fe5c277278437ba0c522adde394d5f",
+      "kind": "image"
+    }
+  ],
+  "request_bytes": 7672763,
+  "request_sha256": "30689d599d285689500d3e3a79480dfa1baa57dbe4dd3479f818365b17e94aa0",
+  "runner_sha256": "77aa0ecab3efdc42816c6c9a06c99ba10f709ea6cd226f24248c90a1e6e87610",
+  "attempts": 0,
+  "model": "gemini-3.8-flash",
+  "credentials_persisted": false
+}

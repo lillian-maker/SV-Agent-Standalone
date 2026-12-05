@@ -1,0 +1,83 @@
+{
+  "sources": [
+    {
+      "id": "W00",
+      "original_sha256": "6f74a9a4fe56f7d3e6859d9286b7270156d9fccd0e131536208ead901bb45cc0",
+      "sent_sha256": "23486963057d9d9c7637a2a058a0af9834623021df3927117d48d18f2487e485"
+    },
+    {
+      "id": "W01",
+      "original_sha256": "e50cd4c6c58a342f376614f23460a85a95534eb1ea6a75a9a495348a24e5da1f",
+      "sent_sha256": "b4f410d08b97cdec41d5f5a3de05be7b8e5dc91824b82ccbf65bb181297811a3"
+    },
+    {
+      "id": "W02",
+      "original_sha256": "155cea0aa99e15d494ce24d0943c3765ff9a02bbf92c9d07e0f503f01938871f",
+      "sent_sha256": "2437ba1206f590ec1802f75d27fa97bb815aeb7c1dea5a693e8f38126d61ce3c"
+    },
+    {
+      "id": "W03",
+      "original_sha256": "90b6cccbe6a04e1932c8051f06006a21523450545faf037667c9a62ebed92ed7",
+      "sent_sha256": "61736ab39526d749d60398aebe2e99f6ddfaf9d9f0d242acbf1dc7d22fdad1e7"
+    },
+    {
+      "id": "W04",
+      "original_sha256": "559475e92a07114cb844ed2c28e9ddda5dc843eb181ab3632f07b3cc75b812e1",
+      "sent_sha256": "77d19b578886710b01aeaa2ccaf9d82abd720b8dfe9be7f2240154ebd8bfeb28"
+    },
+    {
+      "id": "W05",
+      "original_sha256": "93868c3a344ca484679f5dc459c0303f5d0a636d128416ce06077f90298beea4",
+      "sent_sha256": "62c4d78d5280825d355e1649881e131dc6aa7f5c9e4ba5d8e1be4d4b50759b40"
+    },
+    {
+      "id": "W06",
+      "original_sha256": "92dd79aa587ec7b903916e56a2b4aa0c8fd1fcfc191e49541d9b668e6ff72145",
+      "sent_sha256": "fd3c64da8d8e542d406dd0d583e3de24ebdb87146232fc4ea6052320ff13e4c8"
+    },
+    {
+      "id": "W07",
+      "original_sha256": "9cf9d152f34cc07bcf837696d7dfeae6ef36f4c900ebf36cf0b674025f656893",
+      "sent_sha256": "f849db44b3eecb85957ea34d1b3267b2bea9fbc99a5cd779a5770168f8f65328"
+    },
+    {
+      "id": "W08",
+      "original_sha256": "4341cd9bc3e152ae67617954f612887b4a4fc4d37c7e7464eea7927cfac7d982",
+      "sent_sha256": "cfc61cd5287310e617a96f4698ef591d6af6fa94056ad192a3590a7cf8ebe462"
+    },
+    {
+      "id": "D01",
+      "original_sha256": "e3eaf30ff28d613bbd96dedeb69bf5ede5656676bdade2d1fb974d176dc4f9dd",
+      "sent_sha256": "33cfe37ce52bf25b700983ef657c4f53ecfbcd479b51294bfa6d8370cd6973f2"
+    },
+    {
+      "id": "D07",
+      "original_sha256": "d5697428ee3442bbe13270a8c772e35e598733b71c990aaf123f841b0970fc34",
+      "sent_sha256": "cbb279d2b2c3e5dee77656cb51613173452eb9cce3c42de84473f480dced8701"
+    },
+    {
+      "id": "D09",
+      "original_sha256": "ebdca81e957cfdccec7f682ec4aa17b1b0b13e70b70b45fb509cb26fcdaf2300",
+      "sent_sha256": "225756cd7c1ea1e66df6a526920f68de41024b6e444952ce1d7e609c709098bf"
+    }
+  ],
+  "request_sha256": "1e5cd7ab07127084cd8c1c74bd7714a63241aede151ad9dc6c1b248fbaa7d342",
+  "request_bytes": 2400060,
+  "runner_sha256": "b4e19211344af468c3c1dd90016a6081c521176a5c43eb683123a647d9cf4a64",
+  "attempts": 1,
+  "credentials_persisted": false,
+  "scope": "official_public_material_inspection_not_generation",
+  "source_media_reuse_approved": false,
+  "state": "received_unreviewed",
+  "billing_state": "unknown",
+  "http_status": 200,
+  "finish_reason": "stop",
+  "usage": {
+    "prompt_tokens": 13387,
+    "completion_tokens": 4055,
+    "total_tokens": 17442
+  },
+  "answer": "```json\n{\n  \"images\": [\n    {\n      \"id\": \"W00\",\n      \"observed_content\": \"白底背景上的台式奶瓶清洗机产品渲染图，展示正面及右侧视角。\",\n      \"visible_product_colour_and_trim\": \"白色主体，浅绿色触控区外圈与顶盖把手，黑色面板\",\n      \"lid_handle_shape\": \"圆角倒梯形/漏斗状浅绿色顶部提手\",\n      \"visible_components\": [\"透明上盖\", \"浅绿色提手\", \"顶部沥水架\", \"白色机身\", \"前置黑色触控面板\", \"右侧外置透明水箱\"],\n      \"view_angle\": \"前侧方微俯视角度\",\n      \"legible_text_and_badges\": \"momcozy, 888, RAPID, NORMAL, STORAGE, STEAM\",\n      \"is_clean_product_only_photo\": true,\n      \"shows_open_rack\": false,\n      \"shows_clean_water_tank\": true,\n      \"shows_drain_hose_or_connector\": false,\n      \"composite_or_stylized_diagram\": false,\n      \"human_present\": false,\n      \"useful_reference_for_shots\": [\"S02\", \"S08\"],\n      \"limitations\": \"未展示内部喷淋结构、未开盖、未见排水接口与背部细节。\"\n    },\n    {\n      \"id\": \"W01\",\n      \"observed_content\": \"带有销售榜首徽标的台式奶瓶清洗机纯底产品渲染图。\",\n      \"visible_product_colour_and_trim\": \"白色主体，浅绿色把手与面板边框，黑色显示屏\",\n      \"lid_handle_shape\": \"圆角倒梯形/漏斗状浅绿色顶部提手\",\n      \"visible_components\": [\"透明上盖\", \"浅绿色提手\", \"上层篮架\", \"白色主体\", \"触控操作面板\", \"侧边透明水箱\"],\n      \"view_angle\": \"前侧方微俯视角度\",\n      \"legible_text_and_badges\": \"MOMCOZY SALES NO.1 Baby Bottle Washer 2024-2026, momcozy, 888, RAPID, NORMAL, STORAGE, STEAM\",\n      \"is_clean_product_only_photo\": false,\n      \"shows_open_rack\": false,\n      \"shows_clean_water_tank\": true,\n      \"shows_drain_hose_or_connector\": false,\n      \"composite_or_stylized_diagram\": false,\n      \"human_present\": false,\n      \"useful_reference_for_shots\": [\"S02\", \"S08\"],\n      \"limitations\": \"带有营销徽章覆盖；未展示开盖内部及机身背面连接。\"\n    },\n    {\n      \"id\": \"W02\",\n      \"observed_content\": \"家庭生活场景中放置在茶几上的清洗机，背景有父母与婴儿互动。\",\n      \"visible_product_colour_and_trim\": \"白色机身，浅绿点缀，黑色触控屏\",\n      \"lid_handle_shape\": \"圆角倒梯形/漏斗状顶部提手\",\n      \"visible_components\": [\"透明机盖\", \"顶部提手\", \"白色主机\", \"数显操作面板\", \"侧边半透明水箱\"],\n      \"view_angle\": \"前侧方平视偏微俯视\",\n      \"legible_text_and_badges\": \"The First All-in-One Bottle Washer for Every Newborn Family, momcozy, 0:19, RAPID, NORMAL, STORAGE, STEAM\",\n      \"is_clean_product_only_photo\": false,\n      \"shows_open_rack\": false,\n      \"shows_clean_water_tank\": true,\n      \"shows_drain_hose_or_connector\": false,\n      \"composite_or_stylized_diagram\": false,\n      \"human_present\": true,\n      \"useful_reference_for_shots\": [\"S02\"],\n      \"limitations\": \"生活场景有大字标题遮挡，内部构造被遮挡模糊。\"\n    },\n    {\n      \"id\": \"W03\",\n      \"observed_content\": \"纯文字与奖项徽标海报，无清洗机实体图像。\",\n      \"visible_product_colour_and_trim\": null,\n      \"lid_handle_shape\": null,\n      \"visible_components\": [],\n      \"view_angle\": null,\n      \"legible_text_and_badges\": \"The Go-To Choice for Newborn Families, Loved by parents, endorsed by experts, and trusted by 600,000+ families worldwide, Mom's Choice Awards 2024, 2026 NATIONAL Parenting Product AWARDS WINNER, mumsnet Rated 100% Empfehlenswert, APPROVED BuzzFeed 2026 Best Bottle Cleaner/ Sterilizer 2026\",\n      \"is_clean_product_only_photo\": false,\n      \"shows_open_rack\": false,\n      \"shows_clean_water_tank\": false,\n      \"shows_drain_hose_or_connector\": false,\n      \"composite_or_stylized_diagram\": true,\n      \"human_present\": false,\n      \"useful_reference_for_shots\": [],\n      \"limitations\": \"纯营销宣传图，不含任何产品硬件外观或结构参考。\"\n    },\n    {\n      \"id\": \"W04\",\n      \"observed_content\": \"四格功能拆解图，展示喷淋清洗、蒸汽除菌、热风烘干及72小时储存。\",\n      \"visible_product_colour_and_trim\": \"白色机身内部构件，浅灰/浅蓝机架\",\n      \"lid_handle_shape\": \"漏斗状提手（第四格小图）\",\n      \"visible_components\": [\"内部喷水臂\", \"倒扣奶瓶支架\", \"烘干风道示意\", \"整机外观缩略图\"],\n      \"view_angle\": \"内部特写及正视透视示意\",\n      \"legible_text_and_badges\": \"Wash, Sterilize, Dry, Store- All in One Cycle, Triple-Layer Spray Wash, 212°F Steam Sterilization, Dual-Layer Drying System, 72-Hour Hygienic Storage, 72h\",\n      \"is_clean_product_only_photo\": false,\n      \"shows_open_rack\": true,\n      \"shows_clean_water_tank\": false,\n      \"shows_drain_hose_or_connector\": false,\n      \"composite_or_stylized_diagram\": true,\n      \"human_present\": false,\n      \"useful_reference_for_shots\": [\"S03\", \"S04\"],\n      \"limitations\": \"高度图解化、渲染光效较多，未提供真实开放机腔视角。\"\n    },\n    {\n      \"id\": \"W05\",\n      \"observed_content\": \"半透明机身剖面概念渲染图，展示内部水流循环与上下喷淋臂工作状态。\",\n      \"visible_product_colour_and_trim\": \"透明外壳示意，浅绿底座与内圈部件\",\n      \"lid_handle_shape\": \"圆角倒梯形提手\",\n      \"visible_components\": [\"双层置物架\", \"旋转喷淋臂\", \"底部水流导管\", \"机身侧后方排水管\", \"侧挂水箱\"],\n      \"view_angle\": \"侧后方透明视效角度\",\n      \"legible_text_and_badges\": \"Engineered for a Thorough Bottle Clean, Powerful jets and swirling water break down milk residue, reaching every corner for a true 360° clean.\",\n      \"is_clean_product_only_photo\": false,\n      \"shows_open_rack\": true,\n      \"shows_clean_water_tank\": true,\n      \"shows_drain_hose_or_connector\": true,\n      \"composite_or_stylized_diagram\": true,\n      \"human_present\": false,\n      \"useful_reference_for_shots\": [\"S03\", \"S05\"],\n      \"limitations\": \"属于透视概念图解，材质透光度并非真实外壳表现。\"\n    },\n    {\n      \"id\": \"W06\",\n      \"observed_content\": \"四格配件展示图，陈列适用宽口奶瓶、标准奶瓶、餐具及吸奶器配件。\",\n      \"visible_product_colour_and_trim\": null,\n      \"lid_handle_shape\": null,\n      \"visible_components\": [\"奶瓶\", \"餐具\", \"吸奶器配件\"],\n      \"view_angle\": \"平视台面陈列\",\n      \"legible_text_and_badges\": \"Cleans Everything Your Baby Uses, Wide-neck bottles, Narrow-neck bottles, Sippy cups, tableware and more, Wearable and standard pump parts\",\n      \"is_clean_product_only_photo\": false,\n      \"shows_open_rack\": false,\n      \"shows_clean_water_tank\": false,\n      \"shows_drain_hose_or_connector\": false,\n      \"composite_or_stylized_diagram\": false,\n      \"human_present\": false,\n      \"useful_reference_for_shots\": [],\n      \"limitations\": \"仅陈列被清洗物件，无清洗机主体结构。\"\n    },\n    {\n      \"id\": \"W07\",\n      \"observed_content\": \"清洗模式介绍图，正面视角配合悬浮模式参数说明标签。\",\n      \"visible_product_colour_and_trim\": \"白色机身，浅绿边框与提手，黑色显示屏\",\n      \"lid_handle_shape\": \"圆角倒梯形提手\",\n      \"visible_components\": [\"控制面板\", \"透明顶盖\", \"白色机身\", \"侧置水箱\"],\n      \"view_angle\": \"正前微仰俯视角\",\n      \"legible_text_and_badges\": \"Wash Modes That Fit Your Daily Routine, momcozy, 0:19, 19-Min Rapid Wash, 29-Min Normal Wash, 55-Min Sterilization and Drying, 72-Hr Sterile Storage, *Details on each setting available below\",\n      \"is_clean_product_only_photo\": false,\n      \"shows_open_rack\": false,\n      \"shows_clean_water_tank\": true,\n      \"shows_drain_hose_or_connector\": false,\n      \"composite_or_stylized_diagram\": true,\n      \"human_present\": false,\n      \"useful_reference_for_shots\": [\"S08\"],\n      \"limitations\": \"受悬浮功能图层遮挡，且非纯净产品特写。\"\n    },\n    {\n      \"id\": \"W08\",\n      \"observed_content\": \"三格组合图，展示节水对比、专用洗涤泡腾块包装与洗槽排水管连接实拍。\",\n      \"visible_product_colour_and_trim\": \"白色机身底部与背部，透明水箱，浅灰/米色波纹排污管\",\n      \"lid_handle_shape\": null,\n      \"visible_components\": [\"洗涤剂包装盒及药片\", \"机身背面下部排水接口\", \"波纹排水软管\", \"电源线接头\", \"水箱侧下部\"],\n      \"view_angle\": \"局部斜侧俯视视角\",\n      \"legible_text_and_badges\": \"Thoughtful Design for Effortless Use, 18.8L Hand Washing, Momcozy KleanPal Pro 86.7% 2.5L, Uses 86.7% less water than hand washing, momcozy Detergent Tablets 60, 60 baby-friendly tablets included, Convenient auto-drain hose, Steam\",\n      \"is_clean_product_only_photo\": false,\n      \"shows_open_rack\": false,\n      \"shows_clean_water_tank\": true,\n      \"shows_drain_hose_or_connector\": true,\n      \"composite_or_stylized_diagram\": true,\n      \"human_present\": false,\n      \"useful_reference_for_shots\": [\"S05\"],\n      \"limitations\": \"排水管特写仅见局部下半部，未见整体结构。\"\n    },\n    {\n      \"id\": \"D01\",\n      \"observed_content\": \"生活场景宣发图，清洗机放置在客厅桌面上，前方放置奶瓶，背景有家庭成员。\",\n      \"visible_product_colour_and_trim\": \"白色机身，浅绿装饰环，黑色面板\",\n      \"lid_handle_shape\": \"圆角倒梯形顶部提手\",\n      \"visible_components\": [\"透明顶盖\", \"白色主机\", \"前控制面板\", \"侧装水箱\", \"台面奶瓶\"],\n      \"view_angle\": \"前侧平视视角\",\n      \"legible_text_and_badges\": \"No Handwashing, Enjoy More Family Time, A powerful bottle washer that automatically washes, sterilizes, and dries, momcozy, 0:19, RAPID, NORMAL, STORAGE, STEAM\",\n      \"is_clean_product_only_photo\": false,\n      \"shows_open_rack\": false,\n      \"shows_clean_water_tank\": true,\n      \"shows_drain_hose_or_connector\": false,\n      \"composite_or_stylized_diagram\": false,\n      \"human_present\": true,\n      \"useful_reference_for_shots\": [\"S02\"],\n      \"limitations\": \"场景存在文字遮挡及背景景深虚化。\"\n    },\n    {\n      \"id\": \"D07\",\n      \"observed_content\": \"功能宣发图，包含洗涤泡腾块、机身背面排水软管特写及水滴对比图。\",\n      \"visible_product_colour_and_trim\": \"白色机体背部，透明水箱带刻度，浅灰排水管\",\n      \"lid_handle_shape\": null,\n      \"visible_components\": [\"清洁药块与包装\", \"透明净水箱及内部管道\", \"机身后部出水口\", \"伸入水槽的排污软管\"],\n      \"view_angle\": \"侧后方俯视特写\",\n      \"legible_text_and_badges\": \"More Thoughtful Features, 60 baby-safe detergent tablets included, momcozy Detergent Tablets, Drain waste water with a hose, Saves 86.7% water compared to handwashing\",\n      \"is_clean_product_only_photo\": false,\n      \"shows_open_rack\": false,\n      \"shows_clean_water_tank\": true,\n      \"shows_drain_hose_or_connector\": true,\n      \"composite_or_stylized_diagram\": true,\n      \"human_present\": false,\n      \"useful_reference_for_shots\": [\"S05\"],\n      \"limitations\": \"排水管区域只截取了机身背侧下方局部。\"\n    },\n    {\n      \"id\": \"D09\",\n      \"observed_content\": \"白底产品实拍/高精渲染图，顶层篮架放置有婴儿安抚奶嘴与小勺。\",\n      \"visible_product_colour_and_trim\": \"白色外壳，浅绿顶盖提手与面板饰环，黑色控制面板\",\n      \"lid_handle_shape\": \"圆角倒梯形浅绿色提手\",\n      \"visible_components\": [\"透明上盖\", \"提手\", \"顶部配件栏\", \"白色机身外壳\", \"黑色触控屏幕\", \"侧置净水箱\"],\n      \"view_angle\": \"正前微侧俯视\",\n      \"legible_text_and_badges\": \"momcozy, 0:19, NO WATER, DRYING, STEAM, FRESH AIR, RAPID, NORMAL, STORAGE, STEAM\",\n      \"is_clean_product_only_photo\": true,\n      \"shows_open_rack\": false,\n      \"shows_clean_water_tank\": true,\n      \"shows_drain_hose_or_connector\": false,\n      \"composite_or_stylized_diagram\": false,\n      \"human_present\": false,\n      \"useful_reference_for_shots\": [\"S02\", \"S08\"],\n      \"limitations\": \"顶盖闭合，未展示开盖内部及洗涤剂具体投放仓位。\"\n    }\n  ],\n  \"summary\": {\n    \"best_exterior_ref\": \"D09\",\n    \"best_open_rack_ref\": \"W04\",\n    \"best_tank_ref\": \"D07\",\n    \"best_drain_ref\": \"W08\",\n    \"best_detergent_ref\": \"W08\",\n    \"best_loading_ref\": \"W04\",\n    \"best_controls_ref\": \"D09\",\n    \"unresolved_visual_identity_differences\": \"W08注明产品型号名称为Momcozy KleanPal Pro，但在其余图例面板上仅标注momcozy品牌名；机身外壳在宣传透视中呈现透明，实际硬件应为白色不透明塑料主体搭配透明顶盖。\",\n    \"missing_views\": \"完全移开透明顶盖的机腔俯视全貌、洗涤剂投放槽实际物理卡位特写、机身正后方完整接口视图。\"\n  }\n}\n```",
+  "elapsed_seconds": 30.605,
+  "settings_unchanged": true
+}

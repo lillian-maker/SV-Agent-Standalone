@@ -1,0 +1,456 @@
+{
+  "artifact_type": "DecompositionMap",
+  "version": 2,
+  "created_at": "2026-10-03T16:07:15.322656+00:00",
+  "status": "reviewed_provider_observations_with_limits",
+  "source_digest": "7904a8b1ecc741e5d5e70893ea068079848ec5965b4d409bc9965c2c1343bb5a",
+  "duration_seconds": 27.966667,
+  "supersedes_visual_only_map": "decomposition-visual-v1.json",
+  "inspection_scope": "full_source_file_via_calibrated_native_video_model_plus_same_model_audio_only_review",
+  "main_assistant_direct_audiovisual_access": "unavailable",
+  "reference_identity": "Momcozy official-page reference; exact in-video model not resolved",
+  "timeline": [
+    {
+      "start_s": 0,
+      "end_s": 4,
+      "observation": "灶台、旋钮区域及折叠龙头的擦拭；粉色布作为连续道具。",
+      "visual_grammar": "中景与手部特写交替",
+      "role": "hook",
+      "source_refs": {
+        "video_sha256": "7904a8b1ecc741e5d5e70893ea068079848ec5965b4d409bc9965c2c1343bb5a",
+        "video_range_seconds": [
+          0,
+          4
+        ],
+        "prior_sample_ids": [
+          "F01",
+          "F02",
+          "F03",
+          "F04"
+        ],
+        "full_video_observation": "native-gemini-3.8-flash-reference-receipt.json"
+      },
+      "boundary_precision": "coarse_reconciled_range_not_frame_accurate_cut"
+    },
+    {
+      "start_s": 4,
+      "end_s": 5,
+      "observation": "水槽与餐具处理。",
+      "visual_grammar": "厨房中景",
+      "role": "routine_context",
+      "source_refs": {
+        "video_sha256": "7904a8b1ecc741e5d5e70893ea068079848ec5965b4d409bc9965c2c1343bb5a",
+        "video_range_seconds": [
+          4,
+          5
+        ],
+        "prior_sample_ids": [
+          "F05"
+        ],
+        "full_video_observation": "native-gemini-3.8-flash-reference-receipt.json"
+      },
+      "boundary_precision": "coarse_reconciled_range_not_frame_accurate_cut"
+    },
+    {
+      "start_s": 5,
+      "end_s": 7,
+      "observation": "台面器具与手部触控动作，面板亮起。",
+      "visual_grammar": "器具中近景",
+      "role": "intervention",
+      "source_refs": {
+        "video_sha256": "7904a8b1ecc741e5d5e70893ea068079848ec5965b4d409bc9965c2c1343bb5a",
+        "video_range_seconds": [
+          5,
+          7
+        ],
+        "prior_sample_ids": [
+          "F06",
+          "F07"
+        ],
+        "full_video_observation": "native-gemini-3.8-flash-reference-receipt.json"
+      },
+      "boundary_precision": "coarse_reconciled_range_not_frame_accurate_cut"
+    },
+    {
+      "start_s": 7,
+      "end_s": 13,
+      "observation": "内架中逐步出现倒置容器、奶嘴形状及环状配件。",
+      "visual_grammar": "俯视近景；装载过程经剪辑压缩",
+      "role": "experience",
+      "source_refs": {
+        "video_sha256": "7904a8b1ecc741e5d5e70893ea068079848ec5965b4d409bc9965c2c1343bb5a",
+        "video_range_seconds": [
+          7,
+          13
+        ],
+        "prior_sample_ids": [
+          "F08",
+          "F09",
+          "F10",
+          "F11",
+          "F12",
+          "F13"
+        ],
+        "full_video_observation": "native-gemini-3.8-flash-reference-receipt.json"
+      },
+      "boundary_precision": "coarse_reconciled_range_not_frame_accurate_cut"
+    },
+    {
+      "start_s": 13,
+      "end_s": 16,
+      "observation": "透明罩、控制面板操作及随后可见的水滴。",
+      "visual_grammar": "盖体与面板特写",
+      "role": "operation_observation",
+      "source_refs": {
+        "video_sha256": "7904a8b1ecc741e5d5e70893ea068079848ec5965b4d409bc9965c2c1343bb5a",
+        "video_range_seconds": [
+          13,
+          16
+        ],
+        "prior_sample_ids": [
+          "F14",
+          "F15",
+          "F16"
+        ],
+        "full_video_observation": "native-gemini-3.8-flash-reference-receipt.json"
+      },
+      "boundary_precision": "coarse_reconciled_range_not_frame_accurate_cut"
+    },
+    {
+      "start_s": 16,
+      "end_s": 23,
+      "observation": "打开嵌入式洗碗机、处理玻璃器皿，随后在橱柜处收纳。",
+      "visual_grammar": "洗碗机近景与橱柜背面中景交替",
+      "role": "experience",
+      "source_refs": {
+        "video_sha256": "7904a8b1ecc741e5d5e70893ea068079848ec5965b4d409bc9965c2c1343bb5a",
+        "video_range_seconds": [
+          16,
+          23
+        ],
+        "prior_sample_ids": [
+          "F17",
+          "F18",
+          "F19",
+          "F20",
+          "F21",
+          "F22",
+          "F23"
+        ],
+        "full_video_observation": "native-gemini-3.8-flash-reference-receipt.json"
+      },
+      "boundary_precision": "coarse_reconciled_range_not_frame_accurate_cut"
+    },
+    {
+      "start_s": 23,
+      "end_s": 25,
+      "observation": "杯子、水壶及饮品台活动。",
+      "visual_grammar": "杯子特写接空间中景",
+      "role": "routine_transition",
+      "source_refs": {
+        "video_sha256": "7904a8b1ecc741e5d5e70893ea068079848ec5965b4d409bc9965c2c1343bb5a",
+        "video_range_seconds": [
+          23,
+          25
+        ],
+        "prior_sample_ids": [
+          "F24",
+          "F25"
+        ],
+        "full_video_observation": "native-gemini-3.8-flash-reference-receipt.json"
+      },
+      "boundary_precision": "coarse_reconciled_range_not_frame_accurate_cut"
+    },
+    {
+      "start_s": 25,
+      "end_s": 27.966667,
+      "observation": "室内怀抱物体或儿童的动作，随后转至床边就寝动作。",
+      "visual_grammar": "人物与床的较宽构图",
+      "role": "narrative_ending",
+      "source_refs": {
+        "video_sha256": "7904a8b1ecc741e5d5e70893ea068079848ec5965b4d409bc9965c2c1343bb5a",
+        "video_range_seconds": [
+          25,
+          27.966667
+        ],
+        "prior_sample_ids": [
+          "F26",
+          "F27",
+          "F28"
+        ],
+        "full_video_observation": "native-gemini-3.8-flash-reference-receipt.json"
+      },
+      "boundary_precision": "coarse_reconciled_range_not_frame_accurate_cut"
+    }
+  ],
+  "beats": {
+    "hook": {
+      "state": "observed",
+      "time_ranges": [
+        [
+          0,
+          5
+        ]
+      ],
+      "evidence": "常驻日常标题与厨房整理动作",
+      "interpretation": "场景自我定位；不证明注意力或留存提升"
+    },
+    "pain_tension": {
+      "state": "not_present_as_explicit_claim",
+      "time_ranges": [
+        [
+          0,
+          5
+        ]
+      ],
+      "evidence": "有家务动作，无口播痛点陈述或量化负担",
+      "interpretation": "繁重、疲惫、焦虑不是可直接采用的事实"
+    },
+    "intervention": {
+      "state": "observed",
+      "time_ranges": [
+        [
+          5,
+          16
+        ]
+      ],
+      "evidence": "器具操作、装载、合盖与水滴",
+      "interpretation": "产品被嵌入家务序列，不等于节省时间的证据"
+    },
+    "proof": {
+      "state": "not_present",
+      "time_ranges": [],
+      "evidence": "无测量、清洁前后对照、杀菌或耗时证据"
+    },
+    "experience": {
+      "state": "observed",
+      "time_ranges": [
+        [
+          0,
+          27.966667
+        ]
+      ],
+      "evidence": "生活动作贯穿，产品特写是其中一段",
+      "interpretation": "体验与动作组织，不要求第一人称摄影"
+    },
+    "result": {
+      "state": "observed_narrative_only",
+      "time_ranges": [
+        [
+          23,
+          27.966667
+        ]
+      ],
+      "evidence": "饮品台、室内活动和床边收尾",
+      "interpretation": "生活段落收尾，不是洗涤完成或放松功效证明"
+    },
+    "cta": {
+      "state": "not_present_in_model_review",
+      "time_ranges": [
+        [
+          0,
+          27.966667
+        ]
+      ],
+      "evidence": "未报告购买引导，音轨未检出话语",
+      "interpretation": "不能排除模型遗漏极小或极短文字"
+    }
+  },
+  "audio_grammar": {
+    "speech": "absent",
+    "singing": "absent",
+    "music": "present",
+    "description": "同模型两路报告均为无口播的器乐背景，音轨单审以钢琴为主；曲名与音乐权利未知。",
+    "review_agreement": true,
+    "subtle_ambient_sound": "unresolved",
+    "source_ref": "reference-audio-review-receipt.json"
+  },
+  "text_grammar": {
+    "dominant_overlay": "SAHM nighttime routine",
+    "style": "常驻场景标签而非连续卖点字幕（模型观察）"
+  },
+  "claim_candidates": [
+    {
+      "range": [
+        0,
+        27.966667
+      ],
+      "channel": "overlay",
+      "wording": "SAHM nighttime routine",
+      "disposition": "not_a_product_claim",
+      "limit": "自我标签不能证明职业、亲属关系或拍摄时刻",
+      "source_ref": {
+        "video_sha256": "7904a8b1ecc741e5d5e70893ea068079848ec5965b4d409bc9965c2c1343bb5a",
+        "time_range": [
+          0,
+          27.966667
+        ]
+      },
+      "target_fact_refs": []
+    },
+    {
+      "range": [
+        5,
+        16
+      ],
+      "channel": "product_surface",
+      "wording": "momcozy",
+      "disposition": "reported",
+      "limit": "品牌观察不完成KleanPal Pro型号绑定",
+      "source_ref": {
+        "video_sha256": "7904a8b1ecc741e5d5e70893ea068079848ec5965b4d409bc9965c2c1343bb5a",
+        "time_range": [
+          5,
+          16
+        ]
+      },
+      "target_fact_refs": []
+    },
+    {
+      "range": [
+        5,
+        16
+      ],
+      "channel": "product_surface",
+      "wording": "QUICK START GUIDE",
+      "disposition": "not_a_product_claim",
+      "limit": "其余指南小字未完成逐字核对",
+      "source_ref": {
+        "video_sha256": "7904a8b1ecc741e5d5e70893ea068079848ec5965b4d409bc9965c2c1343bb5a",
+        "time_range": [
+          5,
+          16
+        ]
+      },
+      "target_fact_refs": []
+    },
+    {
+      "range": [
+        7,
+        13
+      ],
+      "channel": "visual",
+      "wording": "多个容器与小配件共同装入内架",
+      "disposition": "ambiguous",
+      "limit": "不推广为额定容量或全部瓶型适配",
+      "source_ref": {
+        "video_sha256": "7904a8b1ecc741e5d5e70893ea068079848ec5965b4d409bc9965c2c1343bb5a",
+        "time_range": [
+          7,
+          13
+        ]
+      },
+      "target_fact_refs": []
+    },
+    {
+      "range": [
+        13,
+        16
+      ],
+      "channel": "display",
+      "wording": "0:29（模型报告）",
+      "disposition": "ambiguous",
+      "limit": "不声明清洗、消毒、烘干耗时",
+      "source_ref": {
+        "video_sha256": "7904a8b1ecc741e5d5e70893ea068079848ec5965b4d409bc9965c2c1343bb5a",
+        "time_range": [
+          13,
+          16
+        ]
+      },
+      "target_fact_refs": []
+    },
+    {
+      "range": [
+        13,
+        16
+      ],
+      "channel": "visual",
+      "wording": "透明罩内可见水滴",
+      "disposition": "ambiguous",
+      "limit": "不支持蒸汽、杀菌率、安全或洗净效果结论",
+      "source_ref": {
+        "video_sha256": "7904a8b1ecc741e5d5e70893ea068079848ec5965b4d409bc9965c2c1343bb5a",
+        "time_range": [
+          13,
+          16
+        ]
+      },
+      "target_fact_refs": []
+    },
+    {
+      "range": [
+        16,
+        27.966667
+      ],
+      "channel": "edit_sequence",
+      "wording": "器具操作后继续其他生活活动",
+      "disposition": "ambiguous",
+      "limit": "剪辑先后不证明同时发生、节省时长或改善睡眠",
+      "source_ref": {
+        "video_sha256": "7904a8b1ecc741e5d5e70893ea068079848ec5965b4d409bc9965c2c1343bb5a",
+        "time_range": [
+          16,
+          27.966667
+        ]
+      },
+      "target_fact_refs": []
+    }
+  ],
+  "primary_mechanism": "experience-pov",
+  "secondary_mechanisms": [
+    {
+      "mechanism": "narrative-transformation",
+      "status": "secondary_context_not_independent_main_variable"
+    },
+    {
+      "mechanism": "attention-grammar",
+      "status": "cut_sequence_support_only_no_performance_inference"
+    }
+  ],
+  "surface_features": [
+    {
+      "range": [
+        0,
+        27.966667
+      ],
+      "surface": "原素材、出镜人物、家庭场景、字幕样式与原背景音乐",
+      "target_reuse": "not_authorized"
+    },
+    {
+      "range": [
+        5,
+        16
+      ],
+      "surface": "品牌外观、产品构件及包装指南",
+      "target_reuse": "needs_product_identity_and_rights_review"
+    },
+    {
+      "range": [
+        25,
+        27.966667
+      ],
+      "surface": "可能涉及儿童的形象与关系叙述",
+      "target_reuse": "exclude_source_identity"
+    }
+  ],
+  "review_corrections": [
+    "两个模型的精细切点不一致；本图采用粗时间段，不声称精确镜头边界。",
+    "嵌入式洗碗机段装入或取出的方向存在模型描述差异，保留为器皿处理。",
+    "全片模型称末尾抱熟睡婴儿，采样模型不能明确识别怀抱对象；不采用熟睡、关系或职业身份判断。",
+    "全片模型给出STEAM/NORMAL等面板小字，另一模型未核实；不用于商品声明。",
+    "两份报告读到0:29，但不是人工复核读数，不能推定29分钟程序或实际耗时。",
+    "全片报告提到极弱水流声，音轨单独复核未检出环境音；不据此定义ASMR或原声节奏。",
+    "两次声音复核均来自同一模型，不是独立人耳或不同模型的音频鉴定。"
+  ],
+  "unknowns": [
+    "片内确切型号",
+    "原始社交帖与表现时间窗",
+    "素材与音乐复用许可",
+    "商品快照与已确认事实",
+    "精细镜头切点及少量小字"
+  ],
+  "product_facts_created": false,
+  "ready_for_pattern_discussion": true,
+  "ready_for_replication_contract": false
+}

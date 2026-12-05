@@ -1,0 +1,62 @@
+{
+  "images": [
+    {
+      "label": "A: main image linked by the official product page",
+      "source_sha256": "7ed6f9777b1d557a1ba19302144159e17e4f0712ce8f395d90ba82ada95220e1",
+      "request_image_sha256": "3263f45e2c80c3834a7e059ea8a2775a601b2085244429ddd1a9e0a3476e15a1",
+      "image_bytes": 73393
+    },
+    {
+      "label": "B: reference video frame at 5 seconds",
+      "source_sha256": "7f2aefdc1a8648ed498de0ebf9fb95fecb76026b9e85bd8bf009ef90a4f202ad",
+      "request_image_sha256": "d8d02bde6d2b45a602d728b8f8729566f3937f99aca28f156d0c3da2bdb51435",
+      "image_bytes": 71538
+    },
+    {
+      "label": "C: reference video frame at 14 seconds",
+      "source_sha256": "094d20bd547419d6b0af5f3d69d8c0ed38845e0e50dd3f288b99864d49dcddc1",
+      "request_image_sha256": "71b46d2755ee897c2d4af9aa6a07c3204d45f4760c1891b891cda2b4abf46df5",
+      "image_bytes": 74306
+    },
+    {
+      "label": "D: official manual PDF page 5, printed pages 07 and 08",
+      "source_sha256": "a73cee358ae841bd4988622cc8c3b150a0939a460facdcbb5e6ef20d06939387",
+      "request_image_sha256": "98030c12e07f53b514fac0f6a60043c5b5edf7e2b2deac40b36c7644086ebe75",
+      "image_bytes": 197027
+    },
+    {
+      "label": "E: official manual PDF page 11, printed pages 19 and 20",
+      "source_sha256": "c530df2ff552a9b4c7f56639e159814cb6e74aa38e11f142d79d581f91ea9883",
+      "request_image_sha256": "7cf423b6028eee089c8b901b2b7f12f55ef176a16c7ad5bf791053b2cb81c494",
+      "image_bytes": 470844
+    },
+    {
+      "label": "F: official manual PDF page 12, printed pages 21 and 22",
+      "source_sha256": "4ed36a7d741d621352b45dccf3e3650ce0d2cc3917ac3b4d14b8ba808414c021",
+      "request_image_sha256": "9330a52f0a3496f8841a6115a417516757c23fe43e27078b721c4dbd74497288",
+      "image_bytes": 289331
+    }
+  ],
+  "request_bytes": 1571110,
+  "request_sha256": "b60408bbcb9f5ffd10bf608a4b8ed59b3d3ae70b9939f603af1030ef28a17ebd",
+  "runner_sha256": "e485df5b4532a44e5aebd05d9f53e6d12febc4daab9f605fbd236d6e1c43d440",
+  "model": "gemini-3.8-flash",
+  "attempts": 1,
+  "max_attempts": 1,
+  "max_tokens": 3500,
+  "credentials_persisted": false,
+  "private_library_sent": false,
+  "started_at": "2026-10-03T16:48:28.827214+00:00",
+  "billing_state": "unknown",
+  "status": "received_unreviewed",
+  "http_status": 200,
+  "finish_reason": "stop",
+  "usage": {
+    "prompt_tokens": 6940,
+    "completion_tokens": 1823,
+    "total_tokens": 8763
+  },
+  "answer": "```json\n{\n  \"identity_comparison\": {\n    \"comparison_summary\": \"A 与 B/C 外观形态高度相似，但在部分细节及标签上存在差异。\",\n    \"matches\": [\n      \"机身主体（白色圆角方筒状结构）及外部半透明水箱位置一致\",\n      \"控制面板均位于机身正面下半部，为带有浅绿色弧形外框的黑色触控显示屏\",\n      \"控制面板上的按键与指示图标布局一致（含 momcozy 品牌字样、RAPID、NORMAL、STEAM、STORAGE 按键及电源、启动/暂停按键）\",\n      \"机盖顶部均配有浅绿色把手\",\n      \"上层置物篮/架的网格结构与浅绿色卡扣设计一致\"\n    ],\n    \"differences\": [\n      \"B 和 C 在机身正面面板上方贴有大面积贴纸 'QUICK START GUIDE'（含步骤说明与二维码），而 A 中无该贴纸\",\n      \"A 中机盖把手呈扁圆实体旋钮/提手状，而 B 中盖顶把手清晰显示为环状带孔提手（带孔圆环形）\",\n      \"A 带有销售徽标 'MOMCOZY SALES NO.1 Baby Bottle Washer 2024-2026'，B/C 画面带有视频文本 'SAHM nighttime routine'\"\n    ],\n    \"readable_brand_model_text\": {\n      \"A\": \"momcozy, MOMCOZY SALES NO.1 Baby Bottle Washer 2024-2026\",\n      \"B\": \"momcozy, QUICK START GUIDE\",\n      \"C\": \"momcozy, QUICK START GUIDE\"\n    },\n    \"model_sku_variant_determinable_from_video\": \"仅凭视频截帧（B/C）无法确切断定具体的产品型号（如 BS03）、SKU 或具体配色版本编号，截帧中未显示完整的产品型号或 SKU 铭牌字符。\"\n  },\n  \"manual_parameters\": {\n    \"product_name\": \"Momcozy Auto Bottle Washer\",\n    \"product_model\": \"BS03\",\n    \"nominal_voltage\": \"120V~\",\n    \"rated_power\": \"530W\",\n    \"rated_frequency\": \"60Hz\",\n    \"tank_capacity\": \"2.6L (App. 87.89 Fluid Ounces)\",\n    \"accommodate_the_number_of_bottles\": \"4 Pieces\",\n    \"net_weight\": \"4.5kg (App. 9.92 Pounds)\",\n    \"boundary_dimension\": \"340x250x410mm (App. 13.39 x 9.84 x 16.14 Inches)\",\n    \"drying_method\": \"Hot Air Drying\"\n  },\n  \"manual_function_table\": {\n    \"table_title\": \"Common Functions\",\n    \"columns\": [\"Function\", \"Rapid\", \"Normal\", \"Steam\", \"Storage\"],\n    \"rows\": [\n      {\n        \"field\": \"Procedure\",\n        \"rapid\": \"Hot water washing\\nHot water rinsing\",\n        \"normal\": \"Hot water washing\\nHot water rinsing\",\n        \"steam\": \"Steam\",\n        \"storage\": \"Fresh air storage\"\n      },\n      {\n        \"field\": \"Time\",\n        \"rapid\": \"19min\",\n        \"normal\": \"29min\",\n        \"steam\": \"10min\",\n        \"storage\": \"72h\"\n      },\n      {\n        \"field\": \"Detergent Tablet\",\n        \"rapid\": \"1\",\n        \"normal\": \"1\",\n        \"steam\": \"—\",\n        \"storage\": \"—\"\n      },\n      {\n        \"field\": \"Max Temp\",\n        \"rapid\": \"55℃\\napp. 131° F\",\n        \"normal\": \"68℃\\napp. 154.4° F\",\n        \"steam\": \"100℃\\napp. 212° F\",\n        \"storage\": \"—\"\n      },\n      {\n        \"field\": \"Dryness\",\n        \"rapid\": \"60min\",\n        \"normal\": \"60min*\",\n        \"steam\": \"60min\",\n        \"storage\": \"—\"\n      },\n      {\n        \"field\": \"Steam\",\n        \"rapid\": \"Turn it on manually (can be turned off)\",\n        \"normal\": \"Enabled by default (Can be turned off)\",\n        \"steam\": \"Enabled by default\",\n        \"storage\": \"—\"\n      },\n      {\n        \"field\": \"72 hours Fresh air storage\",\n        \"rapid\": \"Enabled by default (Can be turned off)\",\n        \"normal\": \"Enabled by default (Can be turned off)\",\n        \"steam\": \"Enabled by default (Can be turned off)\",\n        \"storage\": \"Always on\"\n      }\n    ],\n    \"asterisk_location\": \"Located on the Dryness row under the 'Normal' column ('60min*').\",\n    \"footnotes\": [\n      \"NOTE: The maximum temperature for sterilization storage varies with altitude.\",\n      \"*The machine will intelligently assess the ambient temperature and extend the drying time by 0-30 minutes, based on the default drying time, to ensure efficient drying.\"\n    ],\n    \"time_stage_notes\": \"各阶段时间（清洗/漂洗、蒸汽、烘干、储存）在表中独立列出（如 Rapid 对应 Time 为 19min，Dryness 为 60min；Normal 对应 Time 为 29min，Dryness 为 60min*；Steam 对应 Time 为 10min，Dryness 为 60min；Storage 对应 Time 为 72h）。说明书未记载各阶段是否并发或如何直接累加总耗时。\"\n  },\n  \"manual_operating_constraints\": {\n    \"detergent_quantity_and_type\": \"Add washing powder directly into the washing cavity before washing, using 3-5 grams(approximately 0.1058 to 0.1764 ounces) per load, with one scoop being approximately 3 grams(approximately 0.1058 to 0.1764 ounces). Avoid using cleanser essence prevent excessive foam, which may result in water leakage or failure. Use special detergent powder.\",\n    \"drain_hose_placement\": \"Place the drainpipe horizontally downwards, not exceeding half the machine's height.\",\n    \"handling_after_drying\": \"After drying, wait for 10 minutes before removing items due to high temperatures.\",\n    \"opening_during_operation\": \"To pause midway and add cutlery, please press \\\"START\\\" to pause, then open the top cover.\",\n    \"warnings_and_cautions\": [\n      \"To stop washing, you can press the \\\"POWER\\\" key for 3 seconds; it will stop after the automatic drainage.\",\n      \"Do not add water directly into the washing chamber.\",\n      \"During washing or drying, the drainpipe and vent on the top cover may become very hot; avoid touching them.\"\n    ]\n  },\n  \"conflicts_and_limits\": {\n    \"observations\": [\n      \"D 页的产品参数表显示 'Product Model: BS03'，但图片 A、B、C 的机身正面仅印有品牌名称 'momcozy'，未印出 'BS03' 字样。\",\n      \"A 图中提手与 B 图中把手视觉外观存在形制差异（实心柱/旋钮状 vs 镂空环状）。\",\n      \"F 页表格中 'Time' 与 'Dryness' 为分别独立标注项目，文本中未直接声明各程序完整周期的总运行时间计算规则。\",\n      \"本回答仅反映图像及手册文本字面可见内容，不为产品消毒效果、使用安全性、认证资质或商业声明提供背书。\"\n    ]\n  }\n}\n```",
+  "elapsed_seconds": 15.649,
+  "settings_unchanged": true
+}

@@ -1,0 +1,44 @@
+{
+  "shot": "labels-restored",
+  "kind": "image",
+  "model": "gpt-6-astra",
+  "sources": [
+    {
+      "label": "candidate with source-pixel printed-label restoration",
+      "file": "S05-last-labels-restored.png",
+      "sha256": "a7cd3eb0cbc1535019d598754692066d2edbc7e2686283830aab5495198ad4d1"
+    },
+    {
+      "label": "previous candidate",
+      "file": "S05-last.png",
+      "sha256": "b8d3e0ad213b03167fde09bf35f0487ebb4b6cc6ccd07ab2df0d7c086407b2b6"
+    },
+    {
+      "label": "official panel reference",
+      "file": "source-27.2.jpg",
+      "sha256": "54f2730e411e96bfc802c2e0b8bec8f47cc752478f2a66ce761d7b13080d07a6"
+    },
+    {
+      "label": "starting pose",
+      "file": "S05-first.png",
+      "sha256": "c9cb0ef06d98edc1567a52cb9cf77b154ffa1120131f815c609257ca3e8331c7"
+    }
+  ],
+  "request_bytes": 884108,
+  "request_sha256": "cd1eecae3a00bb246f1be3de1e4f69870923776f39e2df5edf35ca0672b42623",
+  "runner_sha256": "55a304546165933e9b4390fe161b758ff025453b7d9e762a05216d29bb246ac1",
+  "attempts": 1,
+  "credentials_persisted": false,
+  "state": "received_unreviewed",
+  "billing_state": "unknown",
+  "http_status": 200,
+  "finish_reason": "stop",
+  "usage": {
+    "prompt_tokens": 6102,
+    "completion_tokens": 464,
+    "total_tokens": 6566
+  },
+  "answer": "{\n  \"observed_changes\": \"Relative to the previous candidate, small printed-label regions now have conspicuous rectangular patches with mismatched brightness/color. Restoration is not cleanly aligned: STORAGE is visibly doubled, and upper-right labels retain displaced underlying letters. The 0:19 display, branding, control icons, housing and background appear unchanged.\",\n  \"readout_exact\": \"0:19\",\n  \"same_control_positions\": true,\n  \"label_patches_correctly_aligned\": false,\n  \"duplicate_or_corrupt_labels\": [\n    {\n      \"label\": \"STORAGE\",\n      \"issue\": \"Replacement sits below and right of the original, leaving two overlapping/displaced word instances visibly present.\"\n    },\n    {\n      \"label\": \"STEAM (upper status label)\",\n      \"issue\": \"Patch is displaced rightward, leaving underlying leading lettering visible to its left.\"\n    },\n    {\n      \"label\": \"FRESH AIR\",\n      \"issue\": \"Replacement is shifted right/down; underlying leading letters remain visible beside the patch.\"\n    }\n  ],\n  \"hand_or_provenance_damage\": false,\n  \"remaining_differences\": [\n    \"NO WATER and DRYING show patch boundaries/tonal discontinuities; their tiny lettering is insufficiently resolved to verify every glyph or establish additional corruption.\",\n    \"Compared with the starting pose, the hand is absent and the display/indicator illumination differs; these changes already existed in the previous candidate.\",\n    \"The official reference has a different viewpoint, scale, lighting and indicator appearance; matching label content alone does not establish correct placement.\"\n  ],\n  \"suitable_as_limited_reconstruction_endpoint\": false,\n  \"limitations\": \"Visual assessment of supplied images only. No new hand fragments or obvious surrounding-image damage are visible relative to the previous candidate; this does not authenticate provenance or source-pixel origin. Branding and actual control positions remain stable despite displaced text patches. Small-label glyph fidelity cannot be fully verified at this resolution. This is an assessment of a disclosed synthetic reconstruction, not a machine test, legal approval or physical-device approval.\"\n}",
+  "elapsed_seconds": 11.154,
+  "settings_unchanged": true
+}

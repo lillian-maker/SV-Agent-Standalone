@@ -1,0 +1,2 @@
+{"job": "endframe", "state": "PROCESSING", "error_code": 0, "error_code_ext": "", "query_number": 1, "elapsed_seconds": 0.148, "billing_state": "unknown"}
+{"job": "endframe", "state": "FINISH", "error_code": 0, "error_code_ext": "", "query_number": 2, "elapsed_seconds": 10.296, "billing_state": "unknown"}

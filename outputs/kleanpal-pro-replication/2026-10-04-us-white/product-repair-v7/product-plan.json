@@ -1,0 +1,92 @@
+{
+  "scope": "only_S02_reservoir_shape_and_S03_preload_continuity_repair",
+  "image_model": {
+    "name": "GG",
+    "version": "3.0"
+  },
+  "video_model": {
+    "name": "Kling",
+    "version": "2.6"
+  },
+  "image_output": {
+    "StorageMode": "Temporary",
+    "Resolution": "1K",
+    "AspectRatio": "9:16",
+    "OutputFormat": "png",
+    "InputComplianceCheck": "Enabled",
+    "OutputComplianceCheck": "Enabled"
+  },
+  "video_output": {
+    "StorageMode": "Temporary",
+    "Duration": 5,
+    "Resolution": "1080P",
+    "AudioGeneration": "Disabled",
+    "InputComplianceCheck": "Enabled",
+    "OutputComplianceCheck": "Enabled"
+  },
+  "max_simultaneous_tasks": 1,
+  "max_creations": {
+    "image": 2,
+    "video": 2
+  },
+  "source_basis": {
+    "S02": "Official detachable tank shown in V07/V08 and manual printed p11; do not reuse the disputed generated attached-tank viewpoint.",
+    "S03": "Manual printed p18 says Put 1 detergent tablet into the bottle compartment. Image depicts hand above supported upper basket; exact landing surface is NOT established. Do not target a floor or rotating hub.",
+    "S05": "M06 manual Start/Pause symbol and V12 physical control image, not a model-generated timer or relocated button."
+  },
+  "framing_changes": {
+    "S02": "Fill the removable water tank separately over the sink, supported with one hand; no washing cavity visible, no claim that it is mounted while filling.",
+    "S03": "Normal seated upper basket with visible rim occluding final tablet landing; show only hand releasing above the bottle compartment, no internal landing inferred.",
+    "S05": "Single dry-finger tap on the actual play/pause symbol with main cover already closed; no claim that lid-closing motion is shown."
+  },
+  "images": {
+    "S02": {
+      "references": [
+        "../official-reference-v1/V07-21.5s.jpg",
+        "../official-reference-v1/V08-22.5s.jpg",
+        "../product-repair-v6/S02-keyframe.png"
+      ],
+      "prompt": "Use IMAGE 1 as the authoritative EXACT physical reservoir, and IMAGE 2 as its detailed rim/marking reference. IMAGE 3 is a failed kitchen composition ONLY: it has an invented ordinary pitcher and must not supply the reservoir shape. Produce a photorealistic 9:16 close view of the EXACT asymmetric removable transparent reservoir from IMAGE 1 standing on the floor of a stainless kitchen sink under a steel faucet. Match its true contour, broad top opening, contour grip/recess, straight rim, thickness and fill markings; do not add an external jug loop handle or triangular pouring spout where none exists in IMAGE 1. It is the photographed device tank, not a generic jug. Do not simplify its actual source handle or rim. Main washer absent from this tight shot. Faucet above reservoir, OFF; only one fictional adult hand with rolled sage-green sleeve on faucet lever at upper right, natural anatomy. Warm ordinary evening kitchen and pale oak counter from image3, but do not inherit its failed tank shape. Exact reservoir takes priority over aesthetics. No other hand, face, child, new printed word, brand caption or diagram. Preserve genuine reservoir markings and provenance, no source advertising overlay. Entire top opening remains visible and clearly aligned below faucet."
+    },
+    "S03": {
+      "references": [
+        "../product-repair-v6/S03-keyframe.png",
+        "../official-reference-v1/V11-26.0s.jpg",
+        "../official-reference-v1/M10-manual-page.png"
+      ],
+      "prompt": "Edit IMAGE 1 narrowly to make this a PRE-LOADING preparation frame. Remove all visible bottle bodies, bottle bases, nipples, rings and other small accessories from BELOW and INSIDE the supported upper basket; lower bottle rack remains EMPTY, because bottles will be loaded in the next shot. KEEP the exact upper basket construction, its normal supporting mounts, machine rim and real lower rack, without moving the basket or floating it. IMAGE 2 is authoritative basket geometry; IMAGE 3 official tablet-use diagram. Preserve the same single hand holding ONE white detergent tablet above the bottle compartment and the same white/mint machine, countertop, separate water tank, hose, removed clear lid at side, lighting and camera. The nearest basket rim naturally hides the final tablet landing surface. No tablet sitting on a spray arm and no view of a precise hidden landing. No new slot, dispenser, drawer, supports or hidden-parts redesign. Do not remove real spray-arm components or turn the empty compartment into a featureless bowl. No powered operation. Do not add new person or text; preserve physical product/provenance markings. One unchanged composition with bottle/accessory props absent, to avoid a jump from fully loaded to empty in the next shot."
+    },
+    "S05": {
+      "references": [
+        "../official-reference-v1/V12-27.0s.jpg",
+        "../official-reference-v1/M06-manual-page.png",
+        "../product-production-v4/S05-keyframe.png"
+      ],
+      "prompt": "Create ONE close portrait first frame of the EXACT existing front control panel. IMAGE 1 is the authoritative real panel and IMAGE 2 labels its existing Start/Pause control as number 2. Precisely preserve the actual white body, mint border, black panel geometry, logo lettering, button symbols and their relative locations. Do not invent, move, relabel, duplicate or omit buttons. IMAGE 3 supplies the pale oak kitchen and fictional sage sleeve, not its generated display glyphs. Main transparent washing cover remains properly CLOSED, partly visible above the panel; no other action occurs. ONE anatomically normal dry adult index fingertip hovers only about 1cm DIRECTLY IN FRONT OF the exact existing play/pause (triangle-and-pause) symbol on the panel's lower central axis. Do not target a left mode button or upper power symbol. Other fingers naturally curled, a single connected sage-sleeved forearm enters from the right. Keep the target symbol fully visible under the finger. DISPLAY IS UNLIT: black digit segments, no new numbers, glowing countdown, gibberish or invented readout. The printed button labels and logo remain authentic. No source marketing caption, no floating diagram number labels, no added text, face, child, water, steam or extra hand. Still frame BEFORE a light single tap, fixed frontal camera, sharp physical panel detail and natural warm light."
+    }
+  },
+  "videos": {
+    "S02": {
+      "seed": 7000402,
+      "prompt": "A continuous five-second fixed-camera video from this exact first frame. The ONE existing sage-sleeved hand gently opens the faucet lever at the beginning, a narrow stream of CLEAR water then flows from the existing metal faucet DIRECTLY into the fully detached transparent water tank standing in the sink. Visible water surface ripples and rising level, stay below MAX. The hand can stay on the lever and turn it gently back toward off near the end. Tank stands securely on sink floor, never held by phantom hands and never reshaped or moved. No bottle-washer main body appears in frame. Keep exact tank rim, handle and markings. Smooth real-time water, no freeze, no abrupt jump, no extra limb, no foam/steam, no new text or sound. Preserve all labels and provenance. Only this one simple filling action."
+    },
+    "S03": {
+      "seed": 7000403,
+      "prompt": "A continuous five-second fixed-camera close-up from the supplied first frame. Keep the upper accessory basket correctly seated and stationary. The existing hand lowers the ONE detergent tablet by a very small distance toward the open bottle compartment behind the nearest basket rim, separates thumb and fingertip, releases it downward and withdraws. The tablet passes BELOW THE BASKET RIM and OUT OF VIEW; its final landing is not shown or invented. Never reveal or place it on a rotating spray hub, nozzle, central post, new drawer or dispenser. One tablet, no duplication or dissolution effect. Machine not operating, no spray or steam. Preserve basket, visible bottle parts, exact machine, kitchen, labels and watermark. Stable natural fingers, no hand passing through mesh. No camera motion, cuts, extra hands, added text, audio or efficacy claim."
+    },
+    "S05": {
+      "seed": 6000405,
+      "prompt": "Five seconds, fixed frontal camera. The one dry index finger already aligned with the lower central play/pause symbol moves straight forward about one centimetre, lightly touches THAT SAME REAL START/PAUSE SYMBOL once around second 1, then retreats along the same short path and rests. This is a precise finger tap demonstration only. Keep display UNLIT with no generated digits or new indicator glyphs; no claim that a running cycle or powered state is proven. All printed labels, exact original logo, panel symbols, button positions, cover, tank and kitchen remain absolutely fixed. Closed lid remains closed. Do not touch any left mode key or top power key. Do not warp the finger, panel or hand. No new text, water, steam, sound, extra person or scene cut. Preserve provenance marks. The control target must remain visibly identifiable before and after the tap."
+    }
+  },
+  "required_review": [
+    "source geometry identity",
+    "one coherent action not held pose",
+    "hand anatomy",
+    "no invented tablet landing",
+    "actual tap target",
+    "no display corruption"
+  ],
+  "stop_policy": "One attempt per new shot input. No more same-frame prompt-only retries in this batch. Keep failed outputs and use no success label for an incomplete action.",
+  "delivery_scope": "new local review edit only; no publication; framing revisions disclosed"
+}

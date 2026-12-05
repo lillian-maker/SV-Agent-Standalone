@@ -1,0 +1,97 @@
+{
+  "contract": {
+    "schema": "product-shot-production-contract-v1",
+    "created_at": "2026-10-04T08:53:09.022311+00:00",
+    "scope": "five_generated_product_shots_for_local_review_not_commercial_approval",
+    "subject": {
+      "product_id": "f71ef3bc-487f-4622-b43d-f19cae010457",
+      "snapshot_id": "a23206f9-6978-4002-bdf4-466db185362c",
+      "snapshot_canonical_digest": "1ba3c3b338da6587671ee9cd3fe6262deb913c8cbac27c01a02b58e196b95912",
+      "brand": "Momcozy",
+      "product_name": "KleanPal Pro",
+      "model": "BS03",
+      "sku": "BS003-GW10NB-A",
+      "color": "White",
+      "market": "US"
+    },
+    "selected_fact_ids": [
+      "97eb228c-767e-4ac6-b01e-87c5904b7ce3",
+      "a4314743-8c83-4d54-990a-efcd3cfa9682",
+      "19a0cc31-4355-4b8a-abc3-a91cb3dc9b6f"
+    ],
+    "excluded_fact_ids": [
+      "d66ad5e2-7f39-46b2-9308-cf4074fa29de",
+      "335550ab-ada6-4405-bcbf-7f02e1f61236",
+      "a2c1cadb-ed40-4c6f-94fc-194b67d27fdf"
+    ],
+    "promotion_fact_id": null,
+    "source_use_record_sha256": "89a85f81c743c8b15ce59a2ab6ded277dcebd81762993b36b96994c4ca1da5a7",
+    "shot_plan_sha256": "9d9d6fb43ce619380ce9394f16114dec2fa51238f8ba095ac1da2c94e78df53b",
+    "storyboard_sha256": "293ac344b6251d8f43eacaab4482d0e88567c5bfde71089f7f73b20574950d08",
+    "image_provider": "Tencent VOD",
+    "image_model": "GG 3.0",
+    "video_provider": "Tencent VOD",
+    "video_model": "Kling 2.6",
+    "video_duration_per_shot": 5,
+    "edit_duration_per_shot": 4,
+    "resolution_requested": "1080P",
+    "audio_generated": false,
+    "output_store": "Temporary",
+    "control_variant_policy": {
+      "single_dimension": "routine_block_placement_relative_to_product_operation",
+      "use_same_generated_shot_bytes_in_both": true,
+      "control_order": [
+        "S01",
+        "S06",
+        "S07",
+        "S02",
+        "S03",
+        "S04",
+        "S05",
+        "S08"
+      ],
+      "variant_order": [
+        "S01",
+        "S02",
+        "S03",
+        "S04",
+        "S05",
+        "S06",
+        "S07",
+        "S08"
+      ],
+      "S07_revision": "S07-action-user-approval-v1.json"
+    },
+    "input_dependencies": "all exact bytes bound by each immutable preflight; non-S08 keyframes require accepted S08 master; video requires corresponding accepted keyframe",
+    "acceptance": {
+      "same_snapshot_confirmed_or_locked": true,
+      "hardware_matches_W00_and_manual": true,
+      "no_wrong_water_compartment": true,
+      "no_invented_dispenser": true,
+      "no_output_source_people_or_marketing_claims": true,
+      "no_destructive_edits_to_source_labels": true,
+      "model_review_not_physical_certification": true
+    },
+    "stops": [
+      "unknown_create_outcome",
+      "invalid_current_fact_state",
+      "wrong_product_identity",
+      "wrong_filling_compartment",
+      "unreviewed_input"
+    ],
+    "cost_policy": {
+      "user_authorization": "cost_not_a_blocker_for_current_task",
+      "monetary_price": "unverified",
+      "per_job_create_attempts": 1,
+      "revisions_require_new_job_identity": true
+    },
+    "source_rights": {
+      "basis": "user-directed local sample adaptation",
+      "independent_rightsholder_commercial_licence": "unverified",
+      "publication": "not_authorized"
+    },
+    "current_evidence_plane": "local_workflow_not_app_StoryboardVersion",
+    "full_replication_acceptance": "pending"
+  },
+  "canonical_sha256": "f31777a6c3e783a0ca7dd2891352229669c7c131a707440e4d2676e8acc38b33"
+}

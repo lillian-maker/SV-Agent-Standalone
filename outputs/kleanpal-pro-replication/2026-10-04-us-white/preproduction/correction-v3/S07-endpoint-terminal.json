@@ -1,0 +1,13 @@
+{
+  "state": "downloaded_pending_review",
+  "error_code": 0,
+  "error_code_ext": "",
+  "query_count": 6,
+  "elapsed_seconds": 51.26,
+  "billing_state": "unknown",
+  "artifact": {
+    "file": "S07-endpoint-corrected.mp4",
+    "bytes": 3466993,
+    "sha256": "cf332f6de41d386309bf2e1aef33b7b9ccd5bdf6d8e2bae42be0a82d1aa4579b"
+  }
+}

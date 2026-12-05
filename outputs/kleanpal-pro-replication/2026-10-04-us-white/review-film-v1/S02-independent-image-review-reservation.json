@@ -1,0 +1,32 @@
+{
+  "shot": "S02-independent",
+  "kind": "image",
+  "sources": [
+    {
+      "label": "actual film frame",
+      "sha256": "18daff18cc53c9b88a46f2b90e37f6ad657af1fe59e3cc05c0ff1b9d7f91d272"
+    },
+    {
+      "label": "original generated S02",
+      "sha256": "74aa3b20a90a0c4a15ff02aae6e4fcfe69f779f80cd6cf34c8aea82167d831af"
+    },
+    {
+      "label": "official full device",
+      "sha256": "6f74a9a4fe56f7d3e6859d9286b7270156d9fccd0e131536208ead901bb45cc0"
+    },
+    {
+      "label": "official removable tank",
+      "sha256": "9fe05c16fb5fb2f41c09eb31e0d2c1829ad8e20d453a7c17bab7dafecc1ea633"
+    },
+    {
+      "label": "official rear view",
+      "sha256": "7dd76402f735221ae6ac3f56447999a29951d069d19e17f1dcf01807b96d49fa"
+    }
+  ],
+  "model": "gpt-6-astra",
+  "request_sha256": "aec82227b0ebfa3f5264e8f7ed35db5335f2b26957469ab022f8c22cfc344c44",
+  "request_bytes": 1451808,
+  "runner_sha256": "457a11801b62ad2aa9d8304f8828d347a2a7ad59dfa0afdff4417b0e4f99d74b",
+  "attempts": 0,
+  "credentials_persisted": false
+}

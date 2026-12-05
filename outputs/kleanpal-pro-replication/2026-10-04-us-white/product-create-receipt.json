@@ -1,0 +1,18 @@
+{
+  "created_at": "2026-10-03T17:53:42.008318+00:00",
+  "method": "POST",
+  "path": "/api/v1/products",
+  "request_sha256": "d7b0ed4b55b65b3474c5b842b25bd4631a480763d7807a7c741859c59ecfcc63",
+  "attempt_limit": 1,
+  "provenance": "user_assertion/manual-form",
+  "initial_fact_status": "proposed",
+  "status": "created",
+  "http_status": 201,
+  "product_id": "f71ef3bc-487f-4622-b43d-f19cae010457",
+  "snapshot_id": "a23206f9-6978-4002-bdf4-466db185362c",
+  "snapshot_digest": "1ba3c3b338da6587671ee9cd3fe6262deb913c8cbac27c01a02b58e196b95912",
+  "fact_count": 6,
+  "fact_statuses": [
+    "proposed"
+  ]
+}

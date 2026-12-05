@@ -1,0 +1,54 @@
+{
+  "decisions": {
+    "S02": {
+      "selected_source": "product-production-v3/S02-keyframe.png",
+      "kind": "still_hold",
+      "reason": "both dynamic attempts have frozen stream or hand flashes; no dynamic filling acceptance",
+      "remaining_limits": [
+        "warning-label omission in reference comparison",
+        "tank-lid handle detail unavailable in this open-fill pose"
+      ],
+      "source_sha256": "74aa3b20a90a0c4a15ff02aae6e4fcfe69f779f80cd6cf34c8aea82167d831af",
+      "review_source": "product-production-v3/S02-image-review.json",
+      "review_sha256": "ba9970905f51125aec3c343de11a31aa884181abeb3160b0811b43704007de85",
+      "status": "local_screening_candidate_not_final_product_demo"
+    },
+    "S04": {
+      "selected_source": "product-production-v2/S04-generated.mp4",
+      "kind": "generated_video",
+      "source_time_range": [
+        0,
+        4
+      ],
+      "reason": "source-bound inverted loading passed local model review; not physical product certification",
+      "source_sha256": "a14587aed722b19bd6bbecc4ad816b851d58642ed63d81b0391c6f4e364e2a7c",
+      "review_source": "product-production-v2/S04-video-review.json",
+      "review_sha256": "e76d9427268ae702f4fdf876b8d6035b542a71b4a31b2107c93c8daf389b67cb",
+      "status": "local_screening_candidate_not_final_product_demo"
+    },
+    "S05": {
+      "selected_source": "product-production-v4/S05-keyframe.png",
+      "kind": "still_hold",
+      "reason": "revised video introduces malformed changing digits and awkward hand withdrawal; use static closed-lid control pose only",
+      "not_proven": "physical closing/starting sequence",
+      "source_sha256": "5b9ece5dbf39caf2df1892a2bfab4dc33902af1acc97cd0117541afe0250d8ad",
+      "review_source": "product-production-v4/S05-image-review.json",
+      "review_sha256": "aa7a61c563854739036aa1538b19869c9d86b97fc398d38bc2ae73383da3c81d",
+      "status": "local_screening_candidate_not_final_product_demo"
+    },
+    "S08": {
+      "selected_source": "product-production-v2/S08-keyframe.png",
+      "kind": "still_hold",
+      "reason": "identity closing shot can intentionally hold the reviewed image; do not claim generated motion",
+      "remaining_limits": [
+        "slight brand-lettering distortion"
+      ],
+      "source_sha256": "304ae17630938218dabd065901ec78211e2864600c7eb49896543a638a1dcf84",
+      "review_source": "product-production-v2/S08-image-review.json",
+      "review_sha256": "b18c881009b6340e5058419c19e2c3c22cd787a55bcb5eb472de1420d4fa0615",
+      "status": "local_screening_candidate_not_final_product_demo"
+    }
+  },
+  "S03": "await_existing_task_terminal_and_review_before_selection",
+  "commercial_acceptance": false
+}

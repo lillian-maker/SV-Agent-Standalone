@@ -1,0 +1,30 @@
+{
+  "shot": "S05",
+  "kind": "image",
+  "sources": [
+    {
+      "label": "Candidate S05",
+      "relative_path": "product-repair-v6/S05-keyframe.png",
+      "sha256": "c9cb0ef06d98edc1567a52cb9cf77b154ffa1120131f815c609257ca3e8331c7"
+    },
+    {
+      "label": "Reference 1 V12-27.0s.jpg",
+      "relative_path": "official-reference-v1/V12-27.0s.jpg",
+      "sha256": "9d7289d79e9964c0938073747fa4b91eb4a46aa22e66c60ea371ece9c8d9d73f"
+    },
+    {
+      "label": "Reference 2 M06-manual-page.png",
+      "relative_path": "official-reference-v1/M06-manual-page.png",
+      "sha256": "92f9345a165348005b1ad05f3c130d4bb0445a7cb44e53d1b65d33679ba38812"
+    },
+    {
+      "label": "Reference 3 S05-keyframe.png",
+      "relative_path": "product-production-v4/S05-keyframe.png",
+      "sha256": "5b9ece5dbf39caf2df1892a2bfab4dc33902af1acc97cd0117541afe0250d8ad"
+    }
+  ],
+  "request_sha256": "39c04604da6d018ca62b26f166b422bbb6aa2226b9e8be44ca933ac21cb130e8",
+  "request_bytes": 780952,
+  "runner_sha256": "fd0897c456e495528b2d8a6591f8d8eef590e6c627a8e85932a1fc51dd8a6391",
+  "socket_denied": true
+}

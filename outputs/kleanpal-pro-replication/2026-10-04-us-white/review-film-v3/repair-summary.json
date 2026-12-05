@@ -1,0 +1,43 @@
+{
+  "scope": "S02_S03_S05_bounded_repair",
+  "results": {
+    "S02": "detached_tank_fill_motion_supported_by_source_and_model_review",
+    "S03": "unresolved_new_firstframes_rejected_no_new_tablet_video",
+    "S05": "correct_button_contact_and_withdrawal; actual_cycle_start_unproven"
+  },
+  "framing_changes_require_review": [
+    "S02 detached tank rather than attached-tank jug view",
+    "S05 unlit-panel contact demonstration rather than claimed activation"
+  ],
+  "counters": {
+    "image_tasks": 5,
+    "video_tasks": 2,
+    "all_tasks_terminal": true,
+    "review_calls": 9,
+    "review_tokens": 50860,
+    "truncated_reviews": 1
+  },
+  "cost_currency": "unknown",
+  "selected_motion_seconds": 22,
+  "selected_still_seconds": 8,
+  "changed_shots": [
+    "S02",
+    "S05"
+  ],
+  "unchanged_shots_byte_identical": [
+    "S01",
+    "S03",
+    "S04",
+    "S06",
+    "S07",
+    "S08"
+  ],
+  "original_audio_retained": true,
+  "identity_claims_not_promoted": true,
+  "old_evidence_preserved": true,
+  "AI_marks_retained": true,
+  "no_publication": true,
+  "final_media_acceptance": false,
+  "source_audit_truncation": "incomplete response not adopted as complete JSON; original manual text remains authority",
+  "timing_authority": "actual assembly at 0/2/6/10/14/18/22/26/30; model estimates drifting by one second not used"
+}

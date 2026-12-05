@@ -1,0 +1,39 @@
+{
+  "capturedAt": "2026-10-07T14:39:24.270Z",
+  "url": "https://www.tiktok.com/search?q=momcozyofficial%20kleanpal&lang=en",
+  "query": "momcozyofficial kleanpal",
+  "tab": "Top",
+  "counterSemantics": "likes (heart icon; same semantics as search-01 after verification); the 'Top liked' group header shown for the 19.6K item",
+  "items": [
+    {"likes": "19.6K", "group": "Top liked", "author": "jessiellapadolina", "date": "6-9", "url": "https://www.tiktok.com/@jessiellamendezpadolina/video/7649384378883165461", "desc": "Best purchase ever, may naghuhugas na ng bottle ni baby habang busy si mommy! 🍼🥛💦🫧 @Momcozy-PH #minivlogbyjessie #budolbyjessie #momcozy #momcozykleanpalpro #momcozybottlewasher"},
+    {"likes": "10", "author": "Momcozy (@momcozyshop)", "date": "8-8", "url": "https://www.tiktok.com/@momcozyshop/video/7671253576416595213", "desc": "The Momcozy KleanPal Pro has been such a timesaver in our home. …"},
+    {"likes": "5", "author": "Meems", "date": "3-20", "url": "https://www.tiktok.com/@aimeemims/video/7619203919490616597", "desc": "Part 1: Unboxing of MomCozy KleanPal Pro Auto Bottle Washer."},
+    {"likes": "125", "author": "Maria Reviews It 🇮🇪", "date": "6-7", "url": "https://www.tiktok.com/@mariareviewsit/video/7648368361117715734", "desc": "If you're a parent, this might be the best time-saving purchase you'll make. 🍼✨ / Paid partnership"},
+    {"likes": "2", "author": "TrustLino", "date": "9-26", "url": "https://www.tiktok.com/@trustlino/photo/7689723367120850209", "desc": "Reinigen, sterilisieren & trocknen in einem Gerät. ✨ / Paid partnership"},
+    {"likes": "1271", "author": "Ai Wahida", "date": "2025-12-11", "url": "https://www.tiktok.com/@aiwahida/video/7582414867454332180", "desc": "Senang bila dah ada helper ni! …"},
+    {"likes": "4", "author": "Helenna Daily", "date": "9-24", "url": "https://www.tiktok.com/@helennadaily/photo/7689030576245918982", "desc": "Definitely worth the purchase! #kleanpal #kleanpalpro #momcozy #preloved"},
+    {"likes": "7", "author": "Mommy Tinn | Mom Life", "date": "9-16", "url": "https://www.tiktok.com/@itsmommytinn/video/7685818885915823380", "desc": "How I wish I had this sooner! 😭🤍 / Paid partnership"},
+    {"likes": "28", "author": "Theresa González", "date": "7-1", "url": "https://www.tiktok.com/@theresa.gonzlez7/video/7657397850015403277", "desc": "The Momcozy KleanPal Pro Baby Bottle Washer and Sterilizer has been such a game changer! …"},
+    {"likes": "9", "author": "nurmarianii", "date": "8-8", "url": "https://www.tiktok.com/@nurmarianii/video/7671508985614191892", "desc": "Tak payah pening kepala sejak ade bibik ni. … @Momcozy Malaysia official #momcozy #momcozykleanpalpro …"},
+    {"likes": "106", "author": "shai | ftm ❤︎", "date": "6-19", "url": "https://www.tiktok.com/@philshaipsgoods/video/7653055410106273042", "desc": "Napagod na rin sa endless bottle washing? 🫠 … Expensive? Yes. Worth the convenience? Also yes. ✨ #momcozybottlewasher #momcozykleanpalpro …"},
+    {"likes": "199", "author": "Jess Danielle", "date": "7-4", "url": "https://www.tiktok.com/@jessicababy/video/7658378528680889630", "desc": "Code: JESS10JF (10% off) 🍼🫧 / Paid partnership"},
+    {"likes": "68", "author": "🥛⭐️Dara’s MilkBar🌟🍼", "date": "9-1", "url": "https://www.tiktok.com/@milkbar1123/video/7680502925327682829", "desc": "@Momcozy @Momcozy US #momcozy #momcozylife #momcozybottlewasher #babybottlewasher #tiktokshopsuperbrandday / Paid partnership"},
+    {"likes": "13", "author": "MommyAnnlopez♡", "date": "9-9", "url": "https://www.tiktok.com/@mommy_annlopez/video/7683442152155712776", "desc": "Game changer for busy parents talaga tong @Momcozy-PH Bottle Washer 🙌🏻☺️ #momcozy #momcozyshop #momcozyph"}
+  ],
+  "usersSection": [
+    {"name": "Momcozy Official", "handle": "momcozyofficial", "followers": "576.1K", "likes": "2.4M"},
+    {"name": "Momcozy", "handle": "momcozyshop", "followers": "394.4K", "likes": "268.6K"},
+    {"name": "Momcozythlive", "handle": "momcozythlive", "followers": "17.8K", "likes": "26.1K"}
+  ],
+  "scan": {
+    "official_account_posts_found": "still none under @momcozyofficial; regional brand accounts and creators only",
+    "maxLikesInSample": "19.6K (jessiellapadolina, PH market)",
+    "paidPartnershipCount": 6,
+    "referenceFilmMatch": "no match to the 27.966667s reference film established"
+  },
+  "limitations": [
+    "Bounded sample from one search surface; not a census or Performance Window.",
+    "'M-D' dates presumed 2026; full dates shown when older.",
+    "Likes only; views not displayed on search cards."
+  ]
+}

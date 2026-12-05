@@ -1,0 +1,15 @@
+{
+  "sources": [
+    {
+      "file": "official-video-analysis.mp4",
+      "sha256": "842bef2775d6be9c7fc3a188465efaf7a3a16866c2c1edb0b924ffe928ccccce"
+    }
+  ],
+  "request_sha256": "fe1989bee4090ef06d1487d7c52228e5384db2d1b228d2a6ecba4fb18ea78d5b",
+  "request_bytes": 9311928,
+  "runner_sha256": "b4e19211344af468c3c1dd90016a6081c521176a5c43eb683123a647d9cf4a64",
+  "attempts": 0,
+  "credentials_persisted": false,
+  "scope": "official_public_material_inspection_not_generation",
+  "source_media_reuse_approved": false
+}

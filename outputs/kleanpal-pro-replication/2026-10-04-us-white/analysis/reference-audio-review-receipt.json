@@ -1,0 +1,25 @@
+{
+  "model": "gemini-3.8-flash",
+  "media_sha256": "d30b838bd42bac66efcda92adc9935955e4aa38243ab2ebf0ea8c766b3aad95c",
+  "media_bytes": 892324,
+  "request_sha256": "bdae2d554e88c82cc8d50a59adda45de44f4a239ae498f19cd7ac54d7973269a",
+  "request_bytes": 1190778,
+  "runner_sha256": "1e1fcc6c15e9b289c43a30e0d5c21cd53d3d95671adf1b882b7b0176c77d5f1e",
+  "max_tokens": 4096,
+  "attempts": 1,
+  "max_attempts": 1,
+  "billing_state": "unknown",
+  "started_at": "2026-10-03T16:04:41.397914+00:00",
+  "credentials_persisted": false,
+  "status": "response_received_unreviewed",
+  "http_status": 200,
+  "finish_reason": "stop",
+  "usage": {
+    "prompt_tokens": 871,
+    "completion_tokens": 219,
+    "total_tokens": 1090
+  },
+  "answer": "```json\n{\n \"speech_state\": \"absent\",\n \"speech_segments\": [],\n \"singing_state\": \"absent\",\n \"music_state\": \"present\",\n \"music_description\": \"A slow, poignant melody played on an acoustic piano with sustained resonance and emotional chord progressions.\",\n \"non_speech_events\": [],\n \"limitations\": \"\"\n}\n```",
+  "elapsed_seconds": 5.661,
+  "settings_unchanged": true
+}

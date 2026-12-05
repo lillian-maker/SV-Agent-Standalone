@@ -1,0 +1,102 @@
+[
+  {
+    "label": "no_water",
+    "original_projected_box": [
+      280,
+      669,
+      323,
+      681
+    ],
+    "local_match_box": [
+      284,
+      668,
+      327,
+      680
+    ],
+    "shift": [
+      4,
+      -1
+    ],
+    "correlation": 0.5323726534843445
+  },
+  {
+    "label": "drying",
+    "original_projected_box": [
+      289,
+      689,
+      324,
+      700
+    ],
+    "local_match_box": [
+      292,
+      688,
+      327,
+      699
+    ],
+    "shift": [
+      3,
+      -1
+    ],
+    "correlation": 0.6033070683479309
+  },
+  {
+    "label": "steam_status",
+    "original_projected_box": [
+      455,
+      670,
+      488,
+      681
+    ],
+    "local_match_box": [
+      444,
+      666,
+      477,
+      677
+    ],
+    "shift": [
+      -11,
+      -4
+    ],
+    "correlation": 0.5732998251914978
+  },
+  {
+    "label": "fresh_air",
+    "original_projected_box": [
+      454,
+      691,
+      502,
+      703
+    ],
+    "local_match_box": [
+      441,
+      687,
+      489,
+      699
+    ],
+    "shift": [
+      -13,
+      -4
+    ],
+    "correlation": 0.5431053638458252
+  },
+  {
+    "label": "storage_label",
+    "original_projected_box": [
+      453,
+      754,
+      514,
+      770
+    ],
+    "local_match_box": [
+      445,
+      746,
+      506,
+      762
+    ],
+    "shift": [
+      -8,
+      -8
+    ],
+    "correlation": 0.5223333239555359
+  }
+]

@@ -1,0 +1,242 @@
+{
+  "schema": "official_reference_capture.v1",
+  "variant": {
+    "name": "White",
+    "sku": "BS003-GW10NB-A"
+  },
+  "gallery_discovery_sha256": "136f06be50850d037bd7eadf073339e5665a3c0e6ec5df917d9f2e71e3fd620d",
+  "assets": [
+    {
+      "id": "W00",
+      "source_url": "https://momcozy.com/cdn/shop/files/Product_01_1024_2560_3x_48134800-1548-41b3-9100-568ae1fe7862.webp?v=1779172603",
+      "source_class": "variant_featured_image",
+      "identity_binding": "exact_variant_featured_image_binding",
+      "variant_id": 44190972772550,
+      "source_page": "https://momcozy.com/products/momcozy-kleanpal-pro-baby-bottle-washer?variant=44190972772550",
+      "retrieved_at": "2026-10-04T07:54:41.353384+00:00",
+      "format": "JPEG",
+      "dimensions": [
+        3540,
+        2400
+      ],
+      "state": "downloaded",
+      "file": "W00-official.jpg",
+      "bytes": 105603,
+      "sha256": "6f74a9a4fe56f7d3e6859d9286b7270156d9fccd0e131536208ead901bb45cc0",
+      "http_content_type": "image/jpeg"
+    },
+    {
+      "id": "W01",
+      "source_url": "https://momcozy.com/cdn/shop/files/no_1_4_1.webp?v=1785899278&width=2400",
+      "source_class": "white_variant_gallery",
+      "identity_binding": "explicit_variant_gallery_group",
+      "variant_id": 44190972772550,
+      "source_page": "https://momcozy.com/products/momcozy-kleanpal-pro-baby-bottle-washer?variant=44190972772550",
+      "retrieved_at": "2026-10-04T07:54:43.464427+00:00",
+      "format": "JPEG",
+      "dimensions": [
+        1800,
+        1220
+      ],
+      "state": "downloaded",
+      "file": "W01-official.jpg",
+      "bytes": 50602,
+      "sha256": "e50cd4c6c58a342f376614f23460a85a95534eb1ea6a75a9a495348a24e5da1f",
+      "http_content_type": "image/jpeg"
+    },
+    {
+      "id": "W02",
+      "source_url": "https://momcozy.com/cdn/shop/files/Detail_01_1024_2560_3x_131a1e00-1235-4567-9dac-ed923e140f6a.webp?v=1779172634&width=2400",
+      "source_class": "white_variant_gallery",
+      "identity_binding": "explicit_variant_gallery_group",
+      "variant_id": 44190972772550,
+      "source_page": "https://momcozy.com/products/momcozy-kleanpal-pro-baby-bottle-washer?variant=44190972772550",
+      "retrieved_at": "2026-10-04T07:54:44.942259+00:00",
+      "format": "JPEG",
+      "dimensions": [
+        2400,
+        1627
+      ],
+      "state": "downloaded",
+      "file": "W02-official.jpg",
+      "bytes": 234654,
+      "sha256": "155cea0aa99e15d494ce24d0943c3765ff9a02bbf92c9d07e0f503f01938871f",
+      "http_content_type": "image/jpeg"
+    },
+    {
+      "id": "W03",
+      "source_url": "https://momcozy.com/cdn/shop/files/Detail_02_1024_2560.webp?v=1785394240&width=2400",
+      "source_class": "white_variant_gallery",
+      "identity_binding": "explicit_variant_gallery_group",
+      "variant_id": 44190972772550,
+      "source_page": "https://momcozy.com/products/momcozy-kleanpal-pro-baby-bottle-washer?variant=44190972772550",
+      "retrieved_at": "2026-10-04T07:54:47.507655+00:00",
+      "format": "PNG",
+      "dimensions": [
+        2400,
+        1627
+      ],
+      "state": "downloaded",
+      "file": "W03-official.png",
+      "bytes": 2344658,
+      "sha256": "90b6cccbe6a04e1932c8051f06006a21523450545faf037667c9a62ebed92ed7",
+      "http_content_type": "image/png"
+    },
+    {
+      "id": "W04",
+      "source_url": "https://momcozy.com/cdn/shop/files/Detail_03_1024_2560_3x_d48d9530-022f-4d0d-b801-b42ce11a20a2.webp?v=1779172634&width=2400",
+      "source_class": "white_variant_gallery",
+      "identity_binding": "explicit_variant_gallery_group",
+      "variant_id": 44190972772550,
+      "source_page": "https://momcozy.com/products/momcozy-kleanpal-pro-baby-bottle-washer?variant=44190972772550",
+      "retrieved_at": "2026-10-04T07:54:51.214446+00:00",
+      "format": "JPEG",
+      "dimensions": [
+        2400,
+        1627
+      ],
+      "state": "downloaded",
+      "file": "W04-official.jpg",
+      "bytes": 248937,
+      "sha256": "559475e92a07114cb844ed2c28e9ddda5dc843eb181ab3632f07b3cc75b812e1",
+      "http_content_type": "image/jpeg"
+    },
+    {
+      "id": "W05",
+      "source_url": "https://momcozy.com/cdn/shop/files/Detail_04_1024_2560_3x_10f163da-9167-448e-9c6b-e2d38e6011db.webp?v=1779172634&width=2400",
+      "source_class": "white_variant_gallery",
+      "identity_binding": "explicit_variant_gallery_group",
+      "variant_id": 44190972772550,
+      "source_page": "https://momcozy.com/products/momcozy-kleanpal-pro-baby-bottle-washer?variant=44190972772550",
+      "retrieved_at": "2026-10-04T07:54:54.884813+00:00",
+      "format": "JPEG",
+      "dimensions": [
+        2400,
+        1627
+      ],
+      "state": "downloaded",
+      "file": "W05-official.jpg",
+      "bytes": 267905,
+      "sha256": "93868c3a344ca484679f5dc459c0303f5d0a636d128416ce06077f90298beea4",
+      "http_content_type": "image/jpeg"
+    },
+    {
+      "id": "W06",
+      "source_url": "https://momcozy.com/cdn/shop/files/Detail_05_1024_2560_3x_2986ebb0-31bf-4916-b14f-f7dd73736c8d.webp?v=1779172634&width=2400",
+      "source_class": "white_variant_gallery",
+      "identity_binding": "explicit_variant_gallery_group",
+      "variant_id": 44190972772550,
+      "source_page": "https://momcozy.com/products/momcozy-kleanpal-pro-baby-bottle-washer?variant=44190972772550",
+      "retrieved_at": "2026-10-04T07:54:58.082885+00:00",
+      "format": "PNG",
+      "dimensions": [
+        2400,
+        1627
+      ],
+      "state": "downloaded",
+      "file": "W06-official.png",
+      "bytes": 3283620,
+      "sha256": "92dd79aa587ec7b903916e56a2b4aa0c8fd1fcfc191e49541d9b668e6ff72145",
+      "http_content_type": "image/png"
+    },
+    {
+      "id": "W07",
+      "source_url": "https://momcozy.com/cdn/shop/files/Detail_06_1024_2560_3x_cef2d86a-617e-4412-9a62-d942683f1402.webp?v=1779172634&width=2400",
+      "source_class": "white_variant_gallery",
+      "identity_binding": "explicit_variant_gallery_group",
+      "variant_id": 44190972772550,
+      "source_page": "https://momcozy.com/products/momcozy-kleanpal-pro-baby-bottle-washer?variant=44190972772550",
+      "retrieved_at": "2026-10-04T07:55:03.139811+00:00",
+      "format": "JPEG",
+      "dimensions": [
+        2400,
+        1627
+      ],
+      "state": "downloaded",
+      "file": "W07-official.jpg",
+      "bytes": 205634,
+      "sha256": "9cf9d152f34cc07bcf837696d7dfeae6ef36f4c900ebf36cf0b674025f656893",
+      "http_content_type": "image/jpeg"
+    },
+    {
+      "id": "W08",
+      "source_url": "https://momcozy.com/cdn/shop/files/Detail_07_1024_2560_3x_afdc3be2-5b7e-4800-8498-9d3601ee6c70.webp?v=1779172634&width=2400",
+      "source_class": "white_variant_gallery",
+      "identity_binding": "explicit_variant_gallery_group",
+      "variant_id": 44190972772550,
+      "source_page": "https://momcozy.com/products/momcozy-kleanpal-pro-baby-bottle-washer?variant=44190972772550",
+      "retrieved_at": "2026-10-04T07:55:06.835040+00:00",
+      "format": "JPEG",
+      "dimensions": [
+        2400,
+        1627
+      ],
+      "state": "downloaded",
+      "file": "W08-official.jpg",
+      "bytes": 177734,
+      "sha256": "4341cd9bc3e152ae67617954f612887b4a4fc4d37c7e7464eea7927cfac7d982",
+      "http_content_type": "image/jpeg"
+    },
+    {
+      "id": "D01",
+      "source_url": "https://momcozy.com/cdn/shop/files/Momcozy_Baby_Bottle_Washer_2.webp?v=1752745115&width=2400",
+      "source_class": "default_product_gallery",
+      "identity_binding": "product_family_only_not_variant_proof",
+      "variant_id": null,
+      "source_page": "https://momcozy.com/products/momcozy-kleanpal-pro-baby-bottle-washer?variant=44190972772550",
+      "retrieved_at": "2026-10-04T07:55:08.768125+00:00",
+      "format": "JPEG",
+      "dimensions": [
+        1200,
+        1498
+      ],
+      "state": "downloaded",
+      "file": "D01-official.jpg",
+      "bytes": 196923,
+      "sha256": "e3eaf30ff28d613bbd96dedeb69bf5ede5656676bdade2d1fb974d176dc4f9dd",
+      "http_content_type": "image/jpeg"
+    },
+    {
+      "id": "D07",
+      "source_url": "https://momcozy.com/cdn/shop/files/Momcozy_Baby_Bottle_Washer_8.webp?v=1752745115&width=2400",
+      "source_class": "default_product_gallery",
+      "identity_binding": "product_family_only_not_variant_proof",
+      "variant_id": null,
+      "source_page": "https://momcozy.com/products/momcozy-kleanpal-pro-baby-bottle-washer?variant=44190972772550",
+      "retrieved_at": "2026-10-04T07:55:10.579607+00:00",
+      "format": "JPEG",
+      "dimensions": [
+        1200,
+        1498
+      ],
+      "state": "downloaded",
+      "file": "D07-official.jpg",
+      "bytes": 161792,
+      "sha256": "d5697428ee3442bbe13270a8c772e35e598733b71c990aaf123f841b0970fc34",
+      "http_content_type": "image/jpeg"
+    },
+    {
+      "id": "D09",
+      "source_url": "https://momcozy.com/cdn/shop/files/Momcozy_Baby_Bottle_Washer_1.webp?v=1744365965&width=2400",
+      "source_class": "default_product_gallery",
+      "identity_binding": "product_family_only_not_variant_proof",
+      "variant_id": null,
+      "source_page": "https://momcozy.com/products/momcozy-kleanpal-pro-baby-bottle-washer?variant=44190972772550",
+      "retrieved_at": "2026-10-04T07:55:13.495042+00:00",
+      "format": "JPEG",
+      "dimensions": [
+        1200,
+        1498
+      ],
+      "state": "downloaded",
+      "file": "D09-official.jpg",
+      "bytes": 80878,
+      "sha256": "ebdca81e957cfdccec7f682ec4aa17b1b0b13e70b70b45fb509cb26fcdaf2300",
+      "http_content_type": "image/jpeg"
+    }
+  ],
+  "intended_use": "local_source_and_identity_review",
+  "generation_input_permission": "not_established",
+  "commercial_license": "not_established",
+  "source_markings_removed": false
+}

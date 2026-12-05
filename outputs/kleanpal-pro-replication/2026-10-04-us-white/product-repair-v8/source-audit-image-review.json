@@ -1,0 +1,56 @@
+{
+  "shot": "source-audit",
+  "kind": "image",
+  "model": "gpt-6-astra",
+  "sources": [
+    {
+      "file": "product-repair-v8/source-25.6.jpg",
+      "sha256": "7d67aa9688f60eec18d2fba4204a4aa79a90e6958381a5f6db0a797862763536"
+    },
+    {
+      "file": "product-repair-v8/source-26.0.jpg",
+      "sha256": "360222ca8d5edb44f374744e6dc2d40545475ba99d91dba5760683258b18d7d4"
+    },
+    {
+      "file": "product-repair-v8/source-26.4.jpg",
+      "sha256": "fdc41b331311aa946036966270af9329e8a653df8a7edbc812faa692b6400fd3"
+    },
+    {
+      "file": "product-repair-v8/source-26.8.jpg",
+      "sha256": "d851829891084cf11f5f56d9ffab80b18ace0ed96802c5a5794188e82e9c97e5"
+    },
+    {
+      "file": "product-repair-v8/source-27.2.jpg",
+      "sha256": "54f2730e411e96bfc802c2e0b8bec8f47cc752478f2a66ce761d7b13080d07a6"
+    },
+    {
+      "file": "product-repair-v8/source-27.6.jpg",
+      "sha256": "21b9bd1488f966a7d7ae4ce7e40088ef67ef0489c6661efb1f2d3c4660ad60df"
+    },
+    {
+      "file": "official-reference-v1/M10-manual-page.png",
+      "sha256": "85f69e1ca015b8da6817134f1286c0b5374c0e47213128afe530e346a63347e6"
+    },
+    {
+      "file": "official-reference-v1/M06-manual-page.png",
+      "sha256": "92f9345a165348005b1ad05f3c130d4bb0445a7cb44e53d1b65d33679ba38812"
+    }
+  ],
+  "request_bytes": 2541372,
+  "request_sha256": "ca80e0971f91c90da1111bfcc446fe9f724b6dcf8f38364232143d0124dc5d28",
+  "runner_sha256": "867ebb0fbf173bb5d20f501680c582597ccb44df444e05059eb14e2200afc696",
+  "attempts": 1,
+  "credentials_persisted": false,
+  "state": "received_unreviewed",
+  "billing_state": "unknown",
+  "http_status": 200,
+  "finish_reason": "stop",
+  "usage": {
+    "prompt_tokens": 19003,
+    "completion_tokens": 618,
+    "total_tokens": 19621
+  },
+  "answer": "{\n  \"tablet_release\": {\n    \"clearly_visible\": false,\n    \"evidence_frame_names\": [\n      \"source-25.6.jpg\",\n      \"source-26.0.jpg\",\n      \"M10-manual-page.png\"\n    ],\n    \"hand_above_which_part\": \"Above the left side of the loaded upper basket/mesh, inside its rim; not demonstrably above the rotating spray-arm hub.\",\n    \"actual_final_contact_surface\": null,\n    \"can_locate_safe_precise_landing_from_these_images\": false,\n    \"limitations\": [\n      \"The raised/pinching hand is partly obscured by the text overlay at 25.6 seconds. At 26.0 seconds, a pale fingernail/fingertip is visible; it is not clear evidence of a separate white tablet.\",\n      \"Neither a clearly separated falling tablet nor its final landing/contact is visible. Basket contents and the viewing angle obscure the interior.\",\n      \"M10 states: \\\"Put 1 detergent tablet into the bottle compartment.\\\" Its illustration does not establish a precise landing surface or instruct placement on the rotating spray-arm hub.\"\n    ]\n  },\n  \"startup\": {\n    \"play_pause_location\": \"Lower center of the front black control panel, directly below Power; circular triangle-and-pause-bars control, labeled 2, Start/Pause, in M06.\",\n    \"screen_before\": \"At 26.4 seconds, while the fingertip touches Start/Pause, the numeric display area is dark; control symbols and indicator bars are visible.\",\n    \"screen_after\": \"At 26.8 seconds, as the hand withdraws, the numeric display is illuminated. It remains illuminated at 27.2 seconds with the hand absent.\",\n    \"illuminated_numbers_exact_or_unreadable\": \"0:19 at 26.8 seconds; digits 019 remain visible at 27.2 seconds, with the colon not visibly illuminated.\",\n    \"evidence_frame_names\": [\n      \"source-26.4.jpg\",\n      \"source-26.8.jpg\",\n      \"source-27.2.jpg\",\n      \"M06-manual-page.png\"\n    ],\n    \"supports_actual_cycle_start\": true,\n    \"limitations\": [\n      \"The Start/Pause touch followed by display illumination supports a startup action and panel response, not independent confirmation of internal washing or water circulation.\",\n      \"No separate pre-touch panel frame is supplied; 26.4 seconds already shows contact.\",\n      \"The frames do not establish a complete washing cycle or cleaning efficacy. At 27.6 seconds, the video cuts to a child rather than continued machine operation.\"\n    ]\n  }\n}",
+  "elapsed_seconds": 13.754,
+  "settings_unchanged": true
+}

@@ -1,0 +1,37 @@
+{
+  "events": [
+    {
+      "fact_id": "97eb228c-767e-4ac6-b01e-87c5904b7ce3",
+      "status": "confirmed",
+      "action": "transitioned"
+    },
+    {
+      "fact_id": "a4314743-8c83-4d54-990a-efcd3cfa9682",
+      "status": "confirmed",
+      "action": "transitioned"
+    },
+    {
+      "fact_id": "d66ad5e2-7f39-46b2-9308-cf4074fa29de",
+      "status": "confirmed",
+      "action": "transitioned"
+    },
+    {
+      "fact_id": "335550ab-ada6-4405-bcbf-7f02e1f61236",
+      "status": "confirmed",
+      "action": "transitioned"
+    },
+    {
+      "fact_id": "a2c1cadb-ed40-4c6f-94fc-194b67d27fdf",
+      "status": "confirmed",
+      "action": "transitioned"
+    },
+    {
+      "fact_id": "19a0cc31-4355-4b8a-abc3-a91cb3dc9b6f",
+      "status": "confirmed",
+      "action": "transitioned"
+    }
+  ],
+  "all_six_confirmed": true,
+  "snapshot_unchanged": true,
+  "fact_content_unchanged": true
+}

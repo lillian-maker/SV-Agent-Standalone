@@ -1,0 +1,14 @@
+{
+  "job": "S03-image",
+  "state": "downloaded_pending_review",
+  "error_code": 0,
+  "error_code_ext": "",
+  "query_count": 1,
+  "elapsed_seconds": 0.205,
+  "billing_state": "unknown",
+  "artifact": {
+    "file": "S03-keyframe.png",
+    "bytes": 1350824,
+    "sha256": "4be6a0c7247b0ae2c21bbbd5e6f95b9b73e9819c970326131d9bfb215af83bf7"
+  }
+}

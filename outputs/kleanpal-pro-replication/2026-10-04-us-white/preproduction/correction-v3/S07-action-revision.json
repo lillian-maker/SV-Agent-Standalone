@@ -1,0 +1,16 @@
+{
+  "scope": "S07 minimal action revision in correction phase",
+  "source_storyboard": "storyboard-silent-v1.json",
+  "retained": [
+    "22-26 seconds",
+    "same adult and sage shirt",
+    "same table and blank notebook",
+    "no voiceover",
+    "no product or efficacy claim"
+  ],
+  "changed": "replace complex single-page turn with already-open notebook and a small natural resting-hand motion",
+  "reason": "two repair candidates retain severe page/contact errors",
+  "source_endpoint_sha256": "7cfaf9e441b274e4690e64cb9f52488f455beb6953215b80a9ef92ff769c039a",
+  "user_review_state": "to_be_presented_as_correction_not_silent_change",
+  "old_candidates": "retained_not_selected"
+}

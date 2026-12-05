@@ -1,0 +1,10 @@
+{
+  "shot": "S04",
+  "usable_as_local_sample_input": true,
+  "image_sha256": "a3b1d63dc64673f295122a73c05a26ddd5ce936dba9e3ec13c57f056af789009",
+  "review_sha256": "698fa00431dd1e675d1d127f814a32cf7c90d8fe42a7aee90dd32b37e21929af",
+  "basis": "reviewed_provider_observation_for_local_sample_not_physical_certification",
+  "remaining_reference_conflicts": [],
+  "limits": "Evaluation is based on a single static frame representing the initial loading motion.",
+  "commercial_or_publication_approval": false
+}

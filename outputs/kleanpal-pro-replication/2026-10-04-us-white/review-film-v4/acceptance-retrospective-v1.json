@@ -1,0 +1,92 @@
+{
+  "artifact_type": "local_media_acceptance_retrospective",
+  "date": "2026-10-07",
+  "edit": "review-film-v4",
+  "scope_reduction_user_approval": "scope-reduction-user-approval-v1.json",
+  "storyboard": {
+    "file": "storyboard-silent-v2.json",
+    "sha256": "bba565aeae167e83a402aeb2f6319dcafb92d9bf9a519041bbd06f61bd23ee34"
+  },
+  "outputs": [
+    {
+      "role": "variant",
+      "file": "kleanpal-variant-review.mp4",
+      "sha256": "ec5d8fad7bbb8131784a7ca8cc14a814ed931ef175b5db4e5e8c5b84ee108a85",
+      "bytes": 5389344,
+      "shot_order": [
+        "S01",
+        "S02",
+        "S04",
+        "S06",
+        "S07",
+        "S08"
+      ]
+    },
+    {
+      "role": "control",
+      "file": "kleanpal-control-review.mp4",
+      "sha256": "43cadb639439d90ec547868442bfd16e121994012e8aed244f90d2031199bb9c",
+      "bytes": 5389344,
+      "shot_order": [
+        "S01",
+        "S06",
+        "S07",
+        "S02",
+        "S04",
+        "S08"
+      ]
+    }
+  ],
+  "technical_validation": {
+    "duration_seconds": 22.0,
+    "frames": 528,
+    "fps": 24,
+    "resolution": [
+      1080,
+      1920
+    ],
+    "audio": "aac 48000 Hz mono",
+    "placeholder_seconds": 0,
+    "still_hold_seconds": 4,
+    "ai_origin_marks_preserved_by_full_frame_fit": true
+  },
+  "model_final_qa": {
+    "receipt": "review-film-v4/final-qa-receipt.json",
+    "finish_reason": "stop",
+    "usage": {
+      "prompt_tokens": 2424,
+      "completion_tokens": 2513,
+      "total_tokens": 4937
+    },
+    "screening_only_usable": true,
+    "final_product_demo_ready": false,
+    "invented_S03_or_S05_content": false,
+    "defects": "DEF-01/02/03 均为轻微AI生成伪影（severity 2-3），无阻断性错误"
+  },
+  "demonstrated_in_this_edit": [
+    "S01 倒净残奶动作（瓶未完全倒空，限制说明在片内）",
+    "S02 独立清水箱水龙头加水（未演示装机加水与满水位）",
+    "S04 奶瓶倒扣装载（非操作指南，细节需实物复核）",
+    "S06/S07 生活镜头（毛巾归位、笔记本）",
+    "S08 产品身份定格（Momcozy KleanPal Pro, White, model BS03）"
+  ],
+  "not_demonstrated_and_stopped": {
+    "S03_precise_tablet_placement": "源素材中落点不可见；既往生成未通过审查；按用户确认移除，同一生成路由不再重试",
+    "S05_startup_demonstration": "按键触碰不能证明机器启动；v8候选读数过渡未独立验证（429限流）；按用户确认移除"
+  },
+  "facts": {
+    "selected_fact_ids_unchanged": true,
+    "authority": "product-confirmed-readback.json + fact-confirmation-receipt.json（本轮未新增生成，事实集合无变化）",
+    "no_new_facts_promoted_by_review_model_output": true
+  },
+  "open_human_review_items": [
+    "机身细小品牌/按键文字与警示标签需人工比对实物",
+    "S01未展示完全倒空、S07轻微漂移、支架/道具衔接未闭合",
+    "源素材商业授权未独立核验；本片仅限本地筛查研究"
+  ],
+  "status": {
+    "commercial_approval": false,
+    "publication_authorized": false
+  },
+  "billing_note": "本轮零新增生成调用；final QA 一次MMU调用 4,937 tokens，billing_state=unknown"
+}

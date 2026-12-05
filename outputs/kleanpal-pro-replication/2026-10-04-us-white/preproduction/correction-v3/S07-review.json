@@ -1,0 +1,35 @@
+{
+  "case": "S07",
+  "sources": [
+    {
+      "label": "previous notebook clip",
+      "path": "../vod-v1/S07-generated.mp4",
+      "sha256": "98089a5aaddb7e6fdc855f107021f4f023ea3761f16ed3144f573bcbe713e58d",
+      "kind": "video"
+    },
+    {
+      "label": "revised notebook clip",
+      "path": "S07-corrected.mp4",
+      "sha256": "9f0465b4c3faa5426112a45e3f78d837cf3319db944126193685c9e04435c6bc",
+      "kind": "video"
+    }
+  ],
+  "request_bytes": 9948093,
+  "request_sha256": "1680737b45eae4c7df1150c1492150e5b82452b81cce5b4e81bc7cd10d981d8a",
+  "runner_sha256": "77aa0ecab3efdc42816c6c9a06c99ba10f709ea6cd226f24248c90a1e6e87610",
+  "attempts": 1,
+  "model": "gemini-3.8-flash",
+  "credentials_persisted": false,
+  "billing_state": "unknown",
+  "state": "received_unreviewed",
+  "http_status": 200,
+  "finish_reason": "stop",
+  "usage": {
+    "prompt_tokens": 855,
+    "completion_tokens": 1039,
+    "total_tokens": 1894
+  },
+  "answer": "```json\n{\n  \"previous_defects\": [\n    {\n      \"timestamp\": \"00:01 - 00:02\",\n      \"defect\": \"Finger-paper blending/fusion during page lift, followed by an abrupt transition where the hand snaps downward onto the open page without completing a natural page turn.\"\n    }\n  ],\n  \"revised_action_description\": \"The person holds the top edge of a blank notebook page curled upward with the right hand, maintaining a prolonged static hold without completing the page turn or releasing the sheet across the clip duration.\",\n  \"revised_defects\": [\n    {\n      \"timestamp\": \"00:01 - 00:04\",\n      \"severity\": \"high\",\n      \"defect\": \"Action stall / static hold: the hand remains frozen holding the lifted page edge; the page is never turned across the spine nor released, failing to complete the page-turning action.\"\n    }\n  ],\n  \"original_action_preserved\": false,\n  \"improvement_state\": \"worse\",\n  \"requires_revision\": true,\n  \"usable_for_partial_preview\": false,\n  \"continuous_usable_range_seconds\": [0.0, 1.0],\n  \"provenance_marks_preserved\": true,\n  \"limitations\": [\n    \"Motion in the revised clip becomes essentially static after 1 second, preventing assessment of full page turnover, release dynamics, or subsequent hand resting behavior.\"\n  ]\n}\n```",
+  "elapsed_seconds": 16.67,
+  "settings_unchanged": true
+}

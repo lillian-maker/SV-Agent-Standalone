@@ -1,0 +1,15 @@
+{
+  "accepted_for_local_video_input": true,
+  "file": "S05-last-local-labels.png",
+  "image_sha256": "4be6ddc48f90ba066fd3dea1c282422126ad28458299e0afaa05dd2d9a7692ba",
+  "review_file": "local-labels-image-review.json",
+  "review_sha256": "41570ecf075b816ce185e3e63a3408e8cf22adf2357ef7c370bcf27f675a679f",
+  "limitations": [
+    "At image1's native 768×1376 resolution, the tiny status-label glyphs—especially NO WATER and DRYING—cannot all be verified stroke by stroke. This is small-text uncertainty, not a visibly duplicated or shifted label.",
+    "Faint rectangular tonal differences appear around some upper status labels, most noticeably NO WATER and DRYING; they are not glaring patch boxes at native size.",
+    "Image3 has a different viewpoint and scale, so it supports relative layout comparison rather than exact pixel registration."
+  ],
+  "acceptance_scope": "synthetic depiction of source-backed panel response only",
+  "physical_operation_proven": false,
+  "disputed_previous_endpoints": "retained_and_not_selected"
+}

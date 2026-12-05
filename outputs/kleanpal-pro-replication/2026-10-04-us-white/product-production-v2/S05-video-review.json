@@ -1,0 +1,48 @@
+{
+  "shot": "S05",
+  "kind": "video",
+  "sources": [
+    {
+      "role": "candidate",
+      "file": "S05-generated.mp4",
+      "sha256": "aee56da25978d262705ea86f436bbeecdd4a11f070a09a64da79485111393ab0"
+    },
+    {
+      "role": "reference",
+      "file": "S08-keyframe.png",
+      "sha256": "304ae17630938218dabd065901ec78211e2864600c7eb49896543a638a1dcf84"
+    },
+    {
+      "role": "reference",
+      "file": "../official-reference-v1/V10-25.0s.jpg",
+      "sha256": "468aa5c34233e76e758a0dc3c32aaf378a7974f0ff347f48f6ee7cd5175ac6ca"
+    },
+    {
+      "role": "reference",
+      "file": "../official-reference-v1/V12-27.0s.jpg",
+      "sha256": "9d7289d79e9964c0938073747fa4b91eb4a46aa22e66c60ea371ece9c8d9d73f"
+    },
+    {
+      "role": "reference",
+      "file": "../official-reference-v1/M06-manual-page.png",
+      "sha256": "92f9345a165348005b1ad05f3c130d4bb0445a7cb44e53d1b65d33679ba38812"
+    }
+  ],
+  "request_sha256": "78a43bfea1b145428884a00cd19b968189f067cbe350e1091e870aad3609765c",
+  "request_bytes": 8300975,
+  "runner_sha256": "0f581ebdbbad27d615742a2e15572677b3fa8d295a4d64250b1c04a1a9966627",
+  "attempts": 1,
+  "credentials_persisted": false,
+  "state": "received_unreviewed",
+  "billing_state": "unknown",
+  "http_status": 200,
+  "finish_reason": "stop",
+  "usage": {
+    "prompt_tokens": 5081,
+    "completion_tokens": 632,
+    "total_tokens": 5713
+  },
+  "answer": "```json\n{\n  \"actual_visible_content\": \"A hand releases the top lid handle of the Momcozy bottle washer, moves downward, and presses a button on the front control panel before retracting.\",\n  \"identity_consistent\": true,\n  \"correct_compartment_and_assembly\": true,\n  \"reference_conflicts\": [],\n  \"physical_action_defects\": [\n    {\n      \"time\": \"00:02\",\n      \"severity\": \"minor\",\n      \"description\": \"Finger presses the lower-left mode button rather than the center Start/Pause button.\"\n    }\n  ],\n  \"visible_text\": \"momcozy\",\n  \"unsupported_claim_text\": [],\n  \"copied_source_people_or_captions\": false,\n  \"suitable_for_local_draft\": true,\n  \"requires_revision\": false,\n  \"usable_range_seconds\": \"00:00-00:04\",\n  \"confidence_limits\": \"Moderate motion blur on fine panel text during interaction.\"\n}\n```",
+  "elapsed_seconds": 11.623,
+  "settings_unchanged": true
+}

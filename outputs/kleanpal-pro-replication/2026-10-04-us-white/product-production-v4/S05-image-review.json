@@ -1,0 +1,43 @@
+{
+  "shot": "S05",
+  "kind": "image",
+  "sources": [
+    {
+      "role": "candidate",
+      "file": "S05-keyframe.png",
+      "sha256": "5b9ece5dbf39caf2df1892a2bfab4dc33902af1acc97cd0117541afe0250d8ad"
+    },
+    {
+      "role": "reference",
+      "file": "../product-production-v2/S05-keyframe.png",
+      "sha256": "1ae192ab18296aabcf519a2c84fa178b96819a972823b4d4ef5e3825373985b4"
+    },
+    {
+      "role": "reference",
+      "file": "../official-reference-v1/V12-27.0s.jpg",
+      "sha256": "9d7289d79e9964c0938073747fa4b91eb4a46aa22e66c60ea371ece9c8d9d73f"
+    },
+    {
+      "role": "reference",
+      "file": "../official-reference-v1/M06-manual-page.png",
+      "sha256": "92f9345a165348005b1ad05f3c130d4bb0445a7cb44e53d1b65d33679ba38812"
+    }
+  ],
+  "request_sha256": "262f6ae2747353b3c8809accecab38d9a0ad842bf01eeb8f5a51fd26fa06d3b9",
+  "request_bytes": 762950,
+  "runner_sha256": "0f581ebdbbad27d615742a2e15572677b3fa8d295a4d64250b1c04a1a9966627",
+  "attempts": 1,
+  "credentials_persisted": false,
+  "state": "received_unreviewed",
+  "billing_state": "unknown",
+  "http_status": 200,
+  "finish_reason": "stop",
+  "usage": {
+    "prompt_tokens": 4737,
+    "completion_tokens": 803,
+    "total_tokens": 5540
+  },
+  "answer": "```json\n{\n  \"actual_visible_content\": \"A person's right hand presses the start/pause button on the front display of a Momcozy baby bottle washer. The transparent lid is closed with baby bottles placed inside on the rack, and the drain hose routes toward the adjacent sink.\",\n  \"identity_consistent\": true,\n  \"correct_compartment_and_assembly\": true,\n  \"reference_conflicts\": [],\n  \"physical_action_defects\": [],\n  \"visible_text\": \"momcozy\",\n  \"unsupported_claim_text\": [],\n  \"copied_source_people_or_captions\": false,\n  \"suitable_for_local_draft\": true,\n  \"requires_revision\": false,\n  \"usable_range_seconds\": null,\n  \"confidence_limits\": \"Evaluation is based on a static single-frame candidate depicting the start action rather than the sequential release-and-press motion.\"\n}\n```",
+  "elapsed_seconds": 12.085,
+  "settings_unchanged": true
+}

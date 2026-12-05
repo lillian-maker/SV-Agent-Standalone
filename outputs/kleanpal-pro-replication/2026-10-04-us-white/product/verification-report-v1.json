@@ -1,0 +1,543 @@
+{
+  "artifact_type": "product_and_asset_verification",
+  "created_at": "2026-10-03T16:58:44.118444+00:00",
+  "status": "source_verification_complete_runtime_binding_and_rights_pending",
+  "product_name": "Momcozy KleanPal Pro Baby Bottle Washer and Sterilizer",
+  "source_market": "US English source observation, not user-selected output market",
+  "variants": [
+    {
+      "name": "White",
+      "sku": "BS003-GW10NB-A",
+      "url": "https://momcozy.com/products/momcozy-kleanpal-pro-baby-bottle-washer?variant=44190972772550"
+    },
+    {
+      "name": "Matte White",
+      "sku": "BS003-GW70000N10105-A",
+      "url": "https://momcozy.com/products/momcozy-kleanpal-pro-baby-bottle-washer?variant=46068965802182"
+    }
+  ],
+  "candidate_facts": [
+    {
+      "candidate_id": "C01",
+      "claim": "KleanPal Pro 对应说明书型号 BS03。",
+      "support": [
+        {
+          "source": "official_linked_US_manual",
+          "url": "https://cdn.shopify.com/s/files/1/0559/2321/2486/files/BS03_A9-20251209.pdf?v=1765418560",
+          "source_sha256": "6a02046d779c31b0250fcf5a749051db66ff9f84479da245ec68ed1829312db5",
+          "pdf_page": 5,
+          "printed_pages": "07–08",
+          "quote": "Product Model BS03"
+        }
+      ],
+      "additional_identity_evidence": {
+        "url": "https://momcozy.com/pages/kleanpal-pro-baby-bottle-washer-instructions",
+        "quote": "How to Use Momcozy KleanPal Pro Baby Bottle Washer / Bottle Washer | BS03"
+      },
+      "classification": "identity_source_correlated",
+      "limit": "参考视频无可读型号铭牌；不由外观判定具体SKU。",
+      "product_snapshot_id": null,
+      "product_fact_id": null,
+      "business_fact_state": "not_verified_in_database",
+      "use_in_approved_script": false
+    },
+    {
+      "candidate_id": "C02",
+      "claim": "具备清洗、蒸汽、热风烘干与鲜风储存功能。",
+      "support": [
+        {
+          "source": "official_product_page",
+          "url": "https://momcozy.com/products/momcozy-kleanpal-pro-baby-bottle-washer",
+          "source_sha256": "6ebc6904a3becdb3ea966010396c3f10611f715de54dd7dc062d69449d4f9490",
+          "excerpt_indices": [
+            65
+          ],
+          "quote": "wash, sterilize, dry, and store"
+        },
+        {
+          "source": "official_linked_US_manual",
+          "url": "https://cdn.shopify.com/s/files/1/0559/2321/2486/files/BS03_A9-20251209.pdf?v=1765418560",
+          "source_sha256": "6a02046d779c31b0250fcf5a749051db66ff9f84479da245ec68ed1829312db5",
+          "pdf_page": 5,
+          "printed_pages": "07–08",
+          "quote": "Hot Air Drying"
+        },
+        {
+          "source": "official_linked_US_manual",
+          "url": "https://cdn.shopify.com/s/files/1/0559/2321/2486/files/BS03_A9-20251209.pdf?v=1765418560",
+          "source_sha256": "6a02046d779c31b0250fcf5a749051db66ff9f84479da245ec68ed1829312db5",
+          "pdf_page": 11,
+          "printed_pages": "19–20",
+          "quote": "fresh air storage for up to 72 hours."
+        }
+      ],
+      "classification": "manufacturer_function_corrob",
+      "limit": "功能名称不等于已验证灭菌率、医用等级或安全结论。",
+      "product_snapshot_id": null,
+      "product_fact_id": null,
+      "business_fact_state": "not_verified_in_database",
+      "use_in_approved_script": false
+    },
+    {
+      "candidate_id": "C03",
+      "claim": "标称最多放置4个奶瓶，装入泵配件时需减少奶瓶数量。",
+      "support": [
+        {
+          "source": "official_linked_US_manual",
+          "url": "https://cdn.shopify.com/s/files/1/0559/2321/2486/files/BS03_A9-20251209.pdf?v=1765418560",
+          "source_sha256": "6a02046d779c31b0250fcf5a749051db66ff9f84479da245ec68ed1829312db5",
+          "pdf_page": 5,
+          "printed_pages": "07–08",
+          "quote": "4 Pieces"
+        },
+        {
+          "source": "official_product_page",
+          "url": "https://momcozy.com/products/momcozy-kleanpal-pro-baby-bottle-washer",
+          "source_sha256": "6ebc6904a3becdb3ea966010396c3f10611f715de54dd7dc062d69449d4f9490",
+          "excerpt_indices": [
+            234
+          ],
+          "quote": "2–3 bottles plus accessories"
+        }
+      ],
+      "classification": "manufacturer_capacity_corrob_with_loading_limit",
+      "limit": "4瓶并非任意瓶型与全部泵配件同时适配的保证。",
+      "product_snapshot_id": null,
+      "product_fact_id": null,
+      "business_fact_state": "not_verified_in_database",
+      "use_in_approved_script": false
+    },
+    {
+      "candidate_id": "C04",
+      "claim": "Rapid清洗段19分钟；Normal清洗段29分钟。",
+      "support": [
+        {
+          "source": "official_product_page",
+          "url": "https://momcozy.com/products/momcozy-kleanpal-pro-baby-bottle-washer",
+          "source_sha256": "6ebc6904a3becdb3ea966010396c3f10611f715de54dd7dc062d69449d4f9490",
+          "excerpt_indices": [
+            245
+          ],
+          "quote": "Rapid Wash: Takes 19 minutes."
+        },
+        {
+          "source": "official_product_page",
+          "url": "https://momcozy.com/products/momcozy-kleanpal-pro-baby-bottle-washer",
+          "source_sha256": "6ebc6904a3becdb3ea966010396c3f10611f715de54dd7dc062d69449d4f9490",
+          "excerpt_indices": [
+            248
+          ],
+          "quote": "Normal Wash: Takes 29 minutes."
+        },
+        {
+          "source": "official_linked_US_manual",
+          "url": "https://cdn.shopify.com/s/files/1/0559/2321/2486/files/BS03_A9-20251209.pdf?v=1765418560",
+          "source_sha256": "6a02046d779c31b0250fcf5a749051db66ff9f84479da245ec68ed1829312db5",
+          "pdf_page": 12,
+          "printed_pages": "21–22",
+          "quote": "19min 29min 10min 72h"
+        }
+      ],
+      "classification": "manufacturer_wash_duration_corrob",
+      "limit": "不得写成19/29分钟完成洗消烘；不自行将Steam与Dryness各行累加为总周期。",
+      "product_snapshot_id": null,
+      "product_fact_id": null,
+      "business_fact_state": "not_verified_in_database",
+      "use_in_approved_script": false
+    },
+    {
+      "candidate_id": "C05",
+      "claim": "鲜风储存标称最长72小时。",
+      "support": [
+        {
+          "source": "official_linked_US_manual",
+          "url": "https://cdn.shopify.com/s/files/1/0559/2321/2486/files/BS03_A9-20251209.pdf?v=1765418560",
+          "source_sha256": "6a02046d779c31b0250fcf5a749051db66ff9f84479da245ec68ed1829312db5",
+          "pdf_page": 11,
+          "printed_pages": "19–20",
+          "quote": "fresh air storage for up to 72 hours."
+        },
+        {
+          "source": "official_product_page",
+          "url": "https://momcozy.com/products/momcozy-kleanpal-pro-baby-bottle-washer",
+          "source_sha256": "6ebc6904a3becdb3ea966010396c3f10611f715de54dd7dc062d69449d4f9490",
+          "excerpt_indices": [
+            274
+          ],
+          "quote": "Storage: Up to 72 hours"
+        }
+      ],
+      "classification": "manufacturer_mode_duration_corrob",
+      "limit": "不升级为持续无菌、绝对卫生或婴幼儿健康保障。",
+      "product_snapshot_id": null,
+      "product_fact_id": null,
+      "business_fact_state": "not_verified_in_database",
+      "use_in_approved_script": false
+    },
+    {
+      "candidate_id": "C06",
+      "claim": "US说明书水箱容量2.6L；官网另报每周期用水2.5L。",
+      "support": [
+        {
+          "source": "official_linked_US_manual",
+          "url": "https://cdn.shopify.com/s/files/1/0559/2321/2486/files/BS03_A9-20251209.pdf?v=1765418560",
+          "source_sha256": "6a02046d779c31b0250fcf5a749051db66ff9f84479da245ec68ed1829312db5",
+          "pdf_page": 5,
+          "printed_pages": "07–08",
+          "quote": "2.6L"
+        },
+        {
+          "source": "official_product_page",
+          "url": "https://momcozy.com/products/momcozy-kleanpal-pro-baby-bottle-washer",
+          "source_sha256": "6ebc6904a3becdb3ea966010396c3f10611f715de54dd7dc062d69449d4f9490",
+          "excerpt_indices": [
+            236
+          ],
+          "quote": "Uses only 2.5L of water per cycle"
+        }
+      ],
+      "classification": "different_quantity_semantics_not_conflict",
+      "limit": "容量与耗水是不同量，不能互换，也不据此证明节水百分比。",
+      "product_snapshot_id": null,
+      "product_fact_id": null,
+      "business_fact_state": "not_verified_in_database",
+      "use_in_approved_script": false
+    },
+    {
+      "candidate_id": "C07",
+      "claim": "通过后部排水管排至水槽或合适容器。",
+      "support": [
+        {
+          "source": "official_linked_US_manual",
+          "url": "https://cdn.shopify.com/s/files/1/0559/2321/2486/files/BS03_A9-20251209.pdf?v=1765418560",
+          "source_sha256": "6a02046d779c31b0250fcf5a749051db66ff9f84479da245ec68ed1829312db5",
+          "pdf_page": 6,
+          "printed_pages": "09–10",
+          "quote": "Place the other end of the drain pipe in a suitable drain container"
+        },
+        {
+          "source": "official_product_page",
+          "url": "https://momcozy.com/products/momcozy-kleanpal-pro-baby-bottle-washer",
+          "source_sha256": "6ebc6904a3becdb3ea966010396c3f10611f715de54dd7dc062d69449d4f9490",
+          "excerpt_indices": [
+            294
+          ],
+          "quote": "direct drainage hose"
+        }
+      ],
+      "classification": "manufacturer_installation_corrob",
+      "limit": "无废水箱不等于无清水箱，也不等于完全无线或无需管线。",
+      "product_snapshot_id": null,
+      "product_fact_id": null,
+      "business_fact_state": "not_verified_in_database",
+      "use_in_approved_script": false
+    },
+    {
+      "candidate_id": "C08",
+      "claim": "每次清洗使用一片专用清洁片；先倒净残奶，再按喷孔位置倒扣装载。",
+      "support": [
+        {
+          "source": "official_linked_US_manual",
+          "url": "https://cdn.shopify.com/s/files/1/0559/2321/2486/files/BS03_A9-20251209.pdf?v=1765418560",
+          "source_sha256": "6a02046d779c31b0250fcf5a749051db66ff9f84479da245ec68ed1829312db5",
+          "pdf_page": 7,
+          "printed_pages": "11–12",
+          "quote": "Before cleaning, pour out all the milk in the bottle"
+        },
+        {
+          "source": "official_linked_US_manual",
+          "url": "https://cdn.shopify.com/s/files/1/0559/2321/2486/files/BS03_A9-20251209.pdf?v=1765418560",
+          "source_sha256": "6a02046d779c31b0250fcf5a749051db66ff9f84479da245ec68ed1829312db5",
+          "pdf_page": 8,
+          "printed_pages": "13–14",
+          "quote": "Invert the mouth of the milk bottle"
+        },
+        {
+          "source": "official_linked_US_manual",
+          "url": "https://cdn.shopify.com/s/files/1/0559/2321/2486/files/BS03_A9-20251209.pdf?v=1765418560",
+          "source_sha256": "6a02046d779c31b0250fcf5a749051db66ff9f84479da245ec68ed1829312db5",
+          "pdf_page": 10,
+          "printed_pages": "17–18",
+          "quote": "Put 1 detergent tablet into the bottle compartment."
+        },
+        {
+          "source": "official_product_page",
+          "url": "https://momcozy.com/products/momcozy-kleanpal-pro-baby-bottle-washer",
+          "source_sha256": "6ebc6904a3becdb3ea966010396c3f10611f715de54dd7dc062d69449d4f9490",
+          "excerpt_indices": [
+            285
+          ],
+          "quote": "Use one Momcozy Detergent Tablet per wash cycle."
+        }
+      ],
+      "classification": "manufacturer_operation_corrob",
+      "limit": "说明书p20另写专用粉3–5g，剂型表述不完全一致；本次不示范普通洗洁精、任意替代清洁剂或把清洁片放入清水箱。",
+      "product_snapshot_id": null,
+      "product_fact_id": null,
+      "business_fact_state": "not_verified_in_database",
+      "use_in_approved_script": false
+    },
+    {
+      "candidate_id": "C09",
+      "claim": "US型号参数：120V~、60Hz、530W，340×250×410mm，4.5kg。",
+      "support": [
+        {
+          "source": "official_linked_US_manual",
+          "url": "https://cdn.shopify.com/s/files/1/0559/2321/2486/files/BS03_A9-20251209.pdf?v=1765418560",
+          "source_sha256": "6a02046d779c31b0250fcf5a749051db66ff9f84479da245ec68ed1829312db5",
+          "pdf_page": 5,
+          "printed_pages": "07–08",
+          "quote": "120V~"
+        },
+        {
+          "source": "official_linked_US_manual",
+          "url": "https://cdn.shopify.com/s/files/1/0559/2321/2486/files/BS03_A9-20251209.pdf?v=1765418560",
+          "source_sha256": "6a02046d779c31b0250fcf5a749051db66ff9f84479da245ec68ed1829312db5",
+          "pdf_page": 5,
+          "printed_pages": "07–08",
+          "quote": "60Hz"
+        },
+        {
+          "source": "official_linked_US_manual",
+          "url": "https://cdn.shopify.com/s/files/1/0559/2321/2486/files/BS03_A9-20251209.pdf?v=1765418560",
+          "source_sha256": "6a02046d779c31b0250fcf5a749051db66ff9f84479da245ec68ed1829312db5",
+          "pdf_page": 5,
+          "printed_pages": "07–08",
+          "quote": "530W"
+        },
+        {
+          "source": "official_linked_US_manual",
+          "url": "https://cdn.shopify.com/s/files/1/0559/2321/2486/files/BS03_A9-20251209.pdf?v=1765418560",
+          "source_sha256": "6a02046d779c31b0250fcf5a749051db66ff9f84479da245ec68ed1829312db5",
+          "pdf_page": 5,
+          "printed_pages": "07–08",
+          "quote": "340x250x410mm"
+        },
+        {
+          "source": "official_linked_US_manual",
+          "url": "https://cdn.shopify.com/s/files/1/0559/2321/2486/files/BS03_A9-20251209.pdf?v=1765418560",
+          "source_sha256": "6a02046d779c31b0250fcf5a749051db66ff9f84479da245ec68ed1829312db5",
+          "pdf_page": 5,
+          "printed_pages": "07–08",
+          "quote": "4.5kg"
+        }
+      ],
+      "classification": "US_manual_nominal_specification",
+      "limit": "只适用于本次US说明书，不外推220V市场。尺寸与重量暂不建议加入生活方式片。",
+      "product_snapshot_id": null,
+      "product_fact_id": null,
+      "business_fact_state": "not_verified_in_database",
+      "use_in_approved_script": false
+    }
+  ],
+  "excluded_or_deferred_claims": [
+    {
+      "issue": "pressure_conflict",
+      "values": [
+        22000,
+        2200
+      ],
+      "unit": "Pa",
+      "source_refs": [
+        {
+          "source": "official_product_page",
+          "url": "https://momcozy.com/products/momcozy-kleanpal-pro-baby-bottle-washer",
+          "source_sha256": "6ebc6904a3becdb3ea966010396c3f10611f715de54dd7dc062d69449d4f9490",
+          "excerpt_indices": [
+            72,
+            216
+          ],
+          "quote": "22,000Pa"
+        },
+        {
+          "source": "official_product_page",
+          "url": "https://momcozy.com/products/momcozy-kleanpal-pro-baby-bottle-washer",
+          "source_sha256": "6ebc6904a3becdb3ea966010396c3f10611f715de54dd7dc062d69449d4f9490",
+          "excerpt_indices": [
+            242
+          ],
+          "quote": "2,200 Pa"
+        }
+      ],
+      "decision": "exclude_numeric_pressure_until_manufacturer_resolution"
+    },
+    {
+      "issue": "wash_breakdown_incomplete",
+      "rapid_components_minutes": [
+        9,
+        3,
+        6
+      ],
+      "rapid_sum": 18,
+      "advertised_rapid": 19,
+      "normal_components_minutes": [
+        14,
+        5,
+        9
+      ],
+      "normal_sum": 28,
+      "advertised_normal": 29,
+      "decision": "do_not_invent_the_missing_minute_or_an_exact_stage_schedule; top_level_wash_duration_has_manual_support"
+    },
+    {
+      "issue": "full_cycle_timing_not_established",
+      "manual_pdf_page": 12,
+      "manual_printed_pages": "21–22",
+      "steam_minutes": 10,
+      "dryness_minutes": 60,
+      "normal_dryness_asterisk": true,
+      "manual_footnote": "ambient-temperature adjustment can extend drying by 0–30 minutes",
+      "decision": "do_not_claim_full_cycle_19_or_29_or_silently_add_independent_rows"
+    },
+    {
+      "issue": "detergent_form_wording",
+      "manual_printed_pages": [
+        18,
+        20,
+        21
+      ],
+      "wordings": [
+        "one detergent tablet",
+        "special detergent powder 3–5g"
+      ],
+      "decision": "one official tablet supported by page and tablet table; generic powder substitution not approved"
+    },
+    {
+      "issue": "filter_and_sterility_claims",
+      "filter_wordings": [
+        "99.9% airborne particles",
+        "99.97% filtration efficiency"
+      ],
+      "decision": "no_test_conditions_or_report; do_not_turn_into_99.9_percent_germ_or_medical_claim; rounding_or_method_difference_unresolved"
+    },
+    {
+      "issue": "water_savings_comparators",
+      "claims": [
+        {
+          "percent": 86.7,
+          "compared_to": "hand_washing"
+        },
+        {
+          "percent": 94.7,
+          "compared_to": "standard_dishwasher"
+        }
+      ],
+      "decision": "not_a_direct_numeric_conflict; different_baselines_and_unavailable_test_method; exclude_comparison_copy"
+    },
+    {
+      "issue": "promotion_price_conflict",
+      "visible_and_offer_price_usd": 299.99,
+      "price_specification_usd": 270,
+      "decision": "exclude_price_discount_until_separate_PromotionFact_and_market_time_confirmation"
+    },
+    {
+      "issue": "image_metadata_mismatch",
+      "extension": "webp",
+      "decoded_format": "JPEG",
+      "declared_dimensions": [
+        1024,
+        1024
+      ],
+      "decoded_dimensions": [
+        1024,
+        1278
+      ],
+      "decision": "trust_bytes; not_ready_as_unmodified_clean_product_asset"
+    }
+  ],
+  "additional_exclusions": [
+    "No.1 worldwide",
+    "600000 families or awards as performance proof",
+    "99.9% sterilization effectiveness",
+    "medical-grade safety",
+    "sterile guaranteed 72 hours",
+    "time saved or sleep/health outcomes",
+    "any-brand unrestricted compatibility"
+  ],
+  "storyboard_constraints": [
+    {
+      "instruction": "倒净残奶；奶瓶口朝下对准喷孔，配件不阻挡喷臂。",
+      "manual_printed_pages": "11–14, 26–28"
+    },
+    {
+      "instruction": "加入常温净水至清水箱标线，不向清洗腔直接加水。",
+      "manual_printed_pages": "05, 11, 20"
+    },
+    {
+      "instruction": "镜头交代清水箱和排水管；排水管向下布置，不展示被堵住或高高抬起。",
+      "manual_printed_pages": "09–11, 20"
+    },
+    {
+      "instruction": "运行时若要开盖先暂停；不展示热水喷出时直接掀盖。",
+      "manual_printed_pages": "03, 20"
+    },
+    {
+      "instruction": "烘干后等待10分钟再取物；不靠压缩剪辑暗示立即冷却。",
+      "manual_printed_pages": "20"
+    },
+    {
+      "instruction": "儿童远离器具；不触摸热排水管和顶盖排气口。",
+      "manual_printed_pages": "04, 20"
+    }
+  ],
+  "assets": {
+    "official_product_page": {
+      "unique_video_sources": 14,
+      "selected_reference_still_associated": true,
+      "scope": "source association only, not exact in-frame SKU or reuse license"
+    },
+    "official_identity_materials": {
+      "downloaded_main_image": 1,
+      "downloaded_official_US_manual": 1,
+      "manual_pdf_pages": 33,
+      "manual_model": "BS03",
+      "main_image_includes_marketing_badge": "provider_reported_NO1_badge",
+      "permission": "research_only_reuse_not_established"
+    },
+    "source_frame_identity_review": {
+      "same_family_appearance": "provider_reports_similar",
+      "exact_model_Sku_colour": "not_determinable_from_frames",
+      "handle_detail_discrepancy": "provider_reported_unresolved",
+      "source_ref": "identity-manual-review-receipt.json"
+    },
+    "local_private_library": {
+      "scope": "existing_M5_smart_library_only",
+      "gate_result": "MOMCOZY_PRIVATE_GATE_OK",
+      "state": "partial",
+      "bundles": 244,
+      "generated_images": 235,
+      "generated_videos": 9,
+      "kleanpal_specific_bundles_found": 0,
+      "independent_commercial_approvals_recorded": 0,
+      "suitability_for_kleanpal": "wrong_product_do_not_reuse_as_product_reference",
+      "raw_media_transmitted": false
+    },
+    "website_reuse_terms": {
+      "url": "https://momcozy.com/pages/terms-conditions",
+      "source_sha256": "20bcb8ac6edbcbbd7338cc7c6a589b273495f6c5080fbc6b3cbb26bff1a25aa7",
+      "section": "2 - GENERAL CONDITIONS",
+      "quote_excerpt": "You agree not to reproduce, duplicate, copy, sell, resell or exploit any portion of the Services",
+      "requirement": "express written permission",
+      "assessment": "downloadability_does_not_establish_reuse_license"
+    },
+    "missing_target_assets": [
+      "exact target SKU white or matte-white decision",
+      "right-cleared clean product reference angles and components",
+      "original actor/scene imagery if used",
+      "original or licensed music with generation/edit/publish scope"
+    ]
+  },
+  "runtime_evidence": {
+    "local_api": "connection_refused",
+    "database_fact_state": "not_observed_not_assumed_absent",
+    "facts_created_or_confirmed": 0
+  },
+  "next_action": "Confirm exact target SKU and eligible candidate claims; establish append-only ProductSnapshot/Facts through the application when available, and obtain target reference/media use scope before generation.",
+  "limits": [
+    "Manufacturer documents are source statements, not independent efficacy tests",
+    "No PostgreSQL ProductFact confirmed/locked state was established",
+    "PrivateGate checks structural integrity, not commercial permission",
+    "Visual cross-check is provider-reported; main assistant did not directly see images",
+    "Source website numbers with unresolved conflicts are not silently corrected"
+  ]
+}

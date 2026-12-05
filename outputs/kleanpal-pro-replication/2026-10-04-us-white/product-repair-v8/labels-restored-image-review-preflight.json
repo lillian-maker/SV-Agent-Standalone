@@ -1,0 +1,31 @@
+{
+  "shot": "labels-restored",
+  "kind": "image",
+  "model": "gpt-6-astra",
+  "sources": [
+    {
+      "label": "candidate with source-pixel printed-label restoration",
+      "file": "S05-last-labels-restored.png",
+      "sha256": "a7cd3eb0cbc1535019d598754692066d2edbc7e2686283830aab5495198ad4d1"
+    },
+    {
+      "label": "previous candidate",
+      "file": "S05-last.png",
+      "sha256": "b8d3e0ad213b03167fde09bf35f0487ebb4b6cc6ccd07ab2df0d7c086407b2b6"
+    },
+    {
+      "label": "official panel reference",
+      "file": "source-27.2.jpg",
+      "sha256": "54f2730e411e96bfc802c2e0b8bec8f47cc752478f2a66ce761d7b13080d07a6"
+    },
+    {
+      "label": "starting pose",
+      "file": "S05-first.png",
+      "sha256": "c9cb0ef06d98edc1567a52cb9cf77b154ffa1120131f815c609257ca3e8331c7"
+    }
+  ],
+  "request_bytes": 884108,
+  "request_sha256": "cd1eecae3a00bb246f1be3de1e4f69870923776f39e2df5edf35ca0672b42623",
+  "runner_sha256": "55a304546165933e9b4390fe161b758ff025453b7d9e762a05216d29bb246ac1",
+  "socket_denied": true
+}

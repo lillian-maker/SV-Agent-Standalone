@@ -1,0 +1,36 @@
+{
+  "job": "S03-video",
+  "sources": [
+    {
+      "path": "S03-keyframe.png",
+      "source_sha256": "1d5f3f17433401b9c0265a63a0a6f535efb7415b7f128b9c91b3a8e589ce74bb",
+      "sent_sha256": "543b0013c0877f9064b865558e9b7c04bec4ae6d40aaee45b28dbdc2169c01db",
+      "sent_bytes": 220128
+    }
+  ],
+  "model": {
+    "name": "Kling",
+    "version": "2.6"
+  },
+  "output": {
+    "StorageMode": "Temporary",
+    "Duration": 5,
+    "Resolution": "1080P",
+    "AudioGeneration": "Disabled",
+    "InputComplianceCheck": "Enabled",
+    "OutputComplianceCheck": "Enabled"
+  },
+  "plan_sha256": "19cb4f52ddb753370dd967ee1a16613255c104136ddad3c0987bf6f6804cd00b",
+  "source_use_record_sha256": "89a85f81c743c8b15ce59a2ab6ded277dcebd81762993b36b96994c4ca1da5a7",
+  "runner_sha256": "49fc599f9634d15e4decf8fe7f84e18650ee5ce503229542a0826763a4593115",
+  "payload_without_account_sha256": "d42c73455fac99595a7b0d97be17f0449a6ca1e13009f22b6fe7b38582105492",
+  "live_snapshot_digest": "1ba3c3b338da6587671ee9cd3fe6262deb913c8cbac27c01a02b58e196b95912",
+  "state": "task_created",
+  "attempts": 1,
+  "credentials_persisted": false,
+  "actual_request_bytes": 294762,
+  "billing_state": "unknown",
+  "http_status": 200,
+  "task_id": "1500068853-AigcVideoTask-68268577d0226a134c71e69224a3b195t",
+  "request_id": "d9c858a1-e668-4255-aaed-9d13e3330e47"
+}

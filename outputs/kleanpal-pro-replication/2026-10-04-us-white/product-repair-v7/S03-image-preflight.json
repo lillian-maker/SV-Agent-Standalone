@@ -1,0 +1,40 @@
+{
+  "job": "S03-image",
+  "sources": [
+    {
+      "path": "../product-repair-v6/S03-keyframe.png",
+      "source_sha256": "520636432fcdf273a3062ad6af522f01c6594d37734c635b4866c5a0519e892c",
+      "sent_sha256": "841e82b0065bc48622bcfc5adb4cdb94e28ff09b487689ce92f26aebd15837e7",
+      "sent_bytes": 189015
+    },
+    {
+      "path": "../official-reference-v1/V11-26.0s.jpg",
+      "source_sha256": "360222ca8d5edb44f374744e6dc2d40545475ba99d91dba5760683258b18d7d4",
+      "sent_sha256": "04bd6cdf21416a18bd98d3896c0a1758cf95a866227196d2c555382ad7646bba",
+      "sent_bytes": 245695
+    },
+    {
+      "path": "../official-reference-v1/M10-manual-page.png",
+      "source_sha256": "85f69e1ca015b8da6817134f1286c0b5374c0e47213128afe530e346a63347e6",
+      "sent_sha256": "5cb3cb1606af9d50e8649e9b768c22d8e9fafd622e5e7b387b848e7cd7ba33a9",
+      "sent_bytes": 382202
+    }
+  ],
+  "model": {
+    "name": "GG",
+    "version": "3.0"
+  },
+  "output": {
+    "StorageMode": "Temporary",
+    "Resolution": "1K",
+    "AspectRatio": "9:16",
+    "OutputFormat": "png",
+    "InputComplianceCheck": "Enabled",
+    "OutputComplianceCheck": "Enabled"
+  },
+  "plan_sha256": "cd1db6dc8e2e86ce517656f2987c1b43a90828e12bf39870993e462f2a0108ac",
+  "source_use_record_sha256": "89a85f81c743c8b15ce59a2ab6ded277dcebd81762993b36b96994c4ca1da5a7",
+  "runner_sha256": "795494d12f282d187c8c3fe42d99a662da14e1b531689c8eb5dce2a67531c559",
+  "payload_without_account_sha256": "c9fd1c4ce656c1f8cc003d3723edda57a6e4c04c6c54ee933db73eb11aae98b9",
+  "socket_denied": true
+}

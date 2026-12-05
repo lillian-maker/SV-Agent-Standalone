@@ -1,0 +1,22 @@
+{
+  "asset": "S06-generated.mp4",
+  "asset_sha256": "0de93aab2066315a33af284e3b5f2839e51a070910516f16ea8b01671d234e75",
+  "request_sha256": "3a782e9947b2692c5ec61678b1e3467c5845fdc6aa9a943fa1615563d2dcd0a4",
+  "request_bytes": 8997476,
+  "model": "gemini-3.8-flash",
+  "max_tokens": 2400,
+  "attempts": 1,
+  "credentials_persisted": false,
+  "state": "received_unreviewed",
+  "billing_state": "unknown",
+  "http_status": 200,
+  "finish_reason": "stop",
+  "usage": {
+    "prompt_tokens": 502,
+    "completion_tokens": 575,
+    "total_tokens": 1077
+  },
+  "answer": "```json\n{\n  \"actual_observations\": \"A person hangs a light grey towel over a cabinet rail below a kitchen counter, releases their grip around 00:02, and withdraws their hand by 00:04 while the towel remains draped.\",\n  \"action_completed\": true,\n  \"defects\": [\n    {\n      \"timestamp\": \"00:02 - 00:04\",\n      \"issue\": \"Slightly stiff cloth physics with minimal natural sway upon release.\"\n    }\n  ],\n  \"visible_text\": \"None\",\n  \"audio_observation\": \"Silent\",\n  \"usable_for_partial_preview\": true,\n  \"usable_time_range_seconds\": [0.0, 4.5],\n  \"requires_revision\": false,\n  \"limitations\": \"Minor AI stiffness in the cloth drape dynamics; motion is subtle but coherent.\"\n}\n```",
+  "elapsed_seconds": 15.639,
+  "settings_unchanged": true
+}

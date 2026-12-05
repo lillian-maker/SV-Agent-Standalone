@@ -1,0 +1,39 @@
+{
+  "schema": "original-scene-correction-v3",
+  "scope": "Only repair original nonproduct S01 and S07; preserve old outputs, S06, music and product placeholders.",
+  "max_creations_per_item": 1,
+  "jobs": {
+    "S01-image": {
+      "action": "CreateAigcImageTask",
+      "model": "GG",
+      "version": "3.0",
+      "images": ["../S01-keyframe-v2.jpg", "../S06-keyframe.jpg"],
+      "output_file": "S01-corrected-keyframe.png",
+      "prompt": "Edit IMAGE 1 only. IMAGE 2 is a reference ONLY for the pale oak countertop surface material. Return ONE portrait image with the EXACT composition, hand, sage sleeve, open baby bottle, sink, faucet, separate nipple/collar on grey cloth and lighting of IMAGE 1. Change only the grey solid horizontal countertop immediately surrounding the sink in IMAGE 1 to pale natural oak wood matching the tone and fine grain of the counter in IMAGE 2. The metal sink rim remains metal, the basin remains steel. Keep the sink and faucet geometry, locations and camera perspective unchanged. Keep the open bottle uncapped with exposed threads. Do not attach its separate nipple or cap. Do not change the liquid level, hands, sleeve, cloth, existing cabinet geometry or image framing. Preserve existing AI-origin/watermark text in its original position; do not erase, crop, cover or rewrite it. IMAGE 2 is not a second panel or collage; do not bring its towel, rail or person pose into IMAGE 1. No new objects, products, appliances, brands or promotional text. One coherent photo, same first-frame pose, just the countertop material corrected.",
+      "output": {"StorageMode": "Temporary", "Resolution": "1K", "AspectRatio": "9:16", "OutputFormat": "png", "InputComplianceCheck": "Enabled", "OutputComplianceCheck": "Enabled"}
+    },
+    "S07-video": {
+      "action": "CreateAigcVideoTask",
+      "model": "Kling",
+      "version": "2.6",
+      "images": ["../S07-keyframe.jpg"],
+      "output_file": "S07-corrected.mp4",
+      "seed": 3100407,
+      "prompt": "Continue this exact first frame into one fixed-camera five-second shot. The raised notebook page is ONE sheet, already held by the existing visible hand. For the first three seconds finish turning ONLY THAT single sheet from right to left, smoothly, with a slow shallow arc. A visible fingertip stays at the same page edge; fingers remain separated from the paper with a crisp contact edge, never fuse into it or pass through it. No new fingers or hands enter. When the page lies flat, the fingers release it and the hand settles next to the page. The page keeps a stable thickness and connected boundary; no fluttering, repeated flipping, page multiplication or book deformation. Keep every other object, the blank pages, notebook binding, table, body, sage shirt, skin, lighting, cabinets, stool and camera exactly unchanged. Preserve the original AI-origin mark at bottom right, without rewriting, erasing or covering it. Silent; no dialogue, music, new text, products, appliances, children or face. Natural restrained movement, one single-page turn and no scene cuts.",
+      "negative_prompt": "finger-paper fusion, extra fingers, hand morphing, floating hand, duplicated page, repeated flipping, torn page, changing notebook, new text, new appliance, face, child, camera motion",
+      "output": {"StorageMode": "Temporary", "Duration": 5, "Resolution": "720P", "AudioGeneration": "Disabled", "InputComplianceCheck": "Enabled", "OutputComplianceCheck": "Enabled"}
+    },
+    "S01-video": {
+      "action": "CreateAigcVideoTask",
+      "model": "Kling",
+      "version": "2.6",
+      "images": ["S01-corrected-keyframe.png"],
+      "output_file": "S01-corrected.mp4",
+      "requires": "S01-image-acceptance.json",
+      "seed": 3100401,
+      "prompt": "Continue this exact first frame into a five-second fixed-camera portrait shot. The hand tilts the UNCAPPED clear bottle slightly farther down. Between about 0.6 and 3.5 seconds a small continuous physically plausible stream of milk pours from the wide OPEN SCREW-THREADED MOUTH into the metal sink under gravity. The liquid level in the bottle decreases naturally; no frozen liquid sheet or milk flowing through glass. Then tilt the bottle up slightly to stop the stream. Keep the separate nipple and collar on the grey cloth, never attach them to the bottle. Preserve the pale oak wooden surface surrounding the steel sink, the faucet and basin geometry, cabinets, hand anatomy, sage sleeve and lighting from the first frame throughout. No new objects or appliances, no people or face, no child, no camera motion, no cuts and no sound. Preserve existing AI-origin marks unaltered. One natural pouring action, not a cleaning-effect claim.",
+      "negative_prompt": "attached teat, capped bottle, liquid through glass, frozen stream, grey stone countertop, countertop changing, extra fingers, hand morphing, new product, new appliance, text, child, face",
+      "output": {"StorageMode": "Temporary", "Duration": 5, "Resolution": "720P", "AudioGeneration": "Disabled", "InputComplianceCheck": "Enabled", "OutputComplianceCheck": "Enabled"}
+    }
+  }
+}

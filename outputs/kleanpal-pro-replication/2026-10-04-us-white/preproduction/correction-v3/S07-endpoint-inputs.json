@@ -1,0 +1,18 @@
+{
+  "endpoint_suitability": "model-reviewed",
+  "images": [
+    {
+      "file": "S07-keyframe.jpg",
+      "usage": "FirstFrame",
+      "bytes": 134441,
+      "sha256": "7169a8c6201b00d6fa2303ca4add7a14746e27ead6715d15105e476a307053a0"
+    },
+    {
+      "file": "S07-proposed-endframe.png",
+      "usage": "LastFrame",
+      "bytes": 1828563,
+      "sha256": "7cfaf9e441b274e4690e64cb9f52488f455beb6953215b80a9ef92ff769c039a"
+    }
+  ],
+  "scope": "endpoint_constrained_repair_not_retry_of_same_request"
+}

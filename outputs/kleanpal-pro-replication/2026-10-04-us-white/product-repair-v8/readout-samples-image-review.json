@@ -1,0 +1,23 @@
+{
+  "shot": "readout-samples",
+  "kind": "image",
+  "model": "gpt-6-astra",
+  "sources": [
+    {
+      "label": "nearest-neighbour enlarged unchanged readout crops with extraction times",
+      "file": "readout-time-samples.png",
+      "sha256": "c1a8db17dfdab878bc21a882e7b2add0529b00d2c1ad3dad21154312007ef6ba"
+    }
+  ],
+  "request_bytes": 194907,
+  "request_sha256": "c85d552e8e5b88cf96dde8dfba3940ac2a409a724048ca51d0d38d11e1be90d8",
+  "runner_sha256": "55a304546165933e9b4390fe161b758ff025453b7d9e762a05216d29bb246ac1",
+  "attempts": 1,
+  "credentials_persisted": false,
+  "state": "http_rejected",
+  "billing_state": "unknown",
+  "http_status": 429,
+  "error": "{\"code\": \"limited\", \"message\": \"request is limited\", \"param\": \"system\", \"type\": \"rate_limit_error\"}",
+  "elapsed_seconds": 0.28,
+  "settings_unchanged": true
+}

@@ -1,0 +1,12 @@
+{
+  "request_sha256": "87bd770ac9caa5747ee302d6b8bf681e860767c18f5e2d827edc3be9e1dc8a7e",
+  "request_bytes_without_account": 2618698,
+  "runner_sha256": "ccdc39143bad2a27c90db7a9430e9cf2328c1f7c475ce6bc1f3cce12e5f71c1f",
+  "job": "S07-endpoint",
+  "attempts": 1,
+  "credentials_persisted": false,
+  "state": "task_created",
+  "billing_state": "unknown",
+  "http_status": 200,
+  "task_id": "1500068853-AigcVideoTask-e2c3c738e61cae745c7cdbdac06d2cc9t"
+}

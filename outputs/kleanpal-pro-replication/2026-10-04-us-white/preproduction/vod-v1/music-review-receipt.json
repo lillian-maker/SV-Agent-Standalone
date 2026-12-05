@@ -1,0 +1,22 @@
+{
+  "asset": "original-evening-bed.wav",
+  "asset_sha256": "df2df1d2dd6ac5295112e1c25791ed42bb3d18c9fce2cade8946ef6413718403",
+  "request_sha256": "1763f65f7bc030c5c4c627d68e947c25b2e3c9711f4040c03d2234d1f7f96fd0",
+  "request_bytes": 3841121,
+  "model": "gemini-3.8-flash",
+  "max_tokens": 2400,
+  "attempts": 1,
+  "credentials_persisted": false,
+  "state": "received_unreviewed",
+  "billing_state": "unknown",
+  "http_status": 200,
+  "finish_reason": "stop",
+  "usage": {
+    "prompt_tokens": 918,
+    "completion_tokens": 529,
+    "total_tokens": 1447
+  },
+  "answer": "```json\n{\n  \"actual_observations\": \"A 30-second low-tempo, gentle synthesized piano/keyboard instrumental piece playing soft chords and a sparse melodic line with reverb decay. There is no accompanying video movement (encoded as a black/static visual frame).\",\n  \"action_completed\": \"Listened to the full 30-second audio track, evaluated technical sound quality, presence of vocals/speech, structural defects, and visual track contents.\",\n  \"defects\": [],\n  \"visible_text\": \"None\",\n  \"audio_observation\": \"Clean synthesized keyboard/electric piano sound with ambient reverb; no spoken words, singing, clipping, pops, clicks, or abrupt cutoff detected. Natural decay at the end.\",\n  \"usable_for_partial_preview\": true,\n  \"usable_time_range_seconds\": \"0.0 - 30.0\",\n  \"requires_revision\": false,\n  \"limitations\": \"Audio-only utility; contains no video footage or natural continuous visual motion (static black screen). Copyright clearance and commercial permissions are not evaluated.\"\n}\n```",
+  "elapsed_seconds": 10.966,
+  "settings_unchanged": true
+}

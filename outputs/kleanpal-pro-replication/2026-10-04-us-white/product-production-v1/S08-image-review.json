@@ -1,0 +1,38 @@
+{
+  "shot": "S08",
+  "kind": "image",
+  "sources": [
+    {
+      "role": "candidate",
+      "file": "S08-keyframe.png",
+      "sha256": "a63f8952d5314970c86d2e6137fe43e83db92c3fd75697909744bcd5f7a5a7f1"
+    },
+    {
+      "role": "reference",
+      "file": "../official-reference-v1/W00-official.jpg",
+      "sha256": "6f74a9a4fe56f7d3e6859d9286b7270156d9fccd0e131536208ead901bb45cc0"
+    },
+    {
+      "role": "reference",
+      "file": "../official-reference-v1/V09-24.0s.jpg",
+      "sha256": "7dd76402f735221ae6ac3f56447999a29951d069d19e17f1dcf01807b96d49fa"
+    }
+  ],
+  "request_sha256": "97815bfe1f8c388502c1d958f73a425c1ea67d50d4635d08bd6a46e9bc4abae6",
+  "request_bytes": 478161,
+  "runner_sha256": "0f581ebdbbad27d615742a2e15572677b3fa8d295a4d64250b1c04a1a9966627",
+  "attempts": 1,
+  "credentials_persisted": false,
+  "state": "received_unreviewed",
+  "billing_state": "unknown",
+  "http_status": 200,
+  "finish_reason": "stop",
+  "usage": {
+    "prompt_tokens": 3611,
+    "completion_tokens": 1022,
+    "total_tokens": 4633
+  },
+  "answer": "```json\n{\n  \"actual_visible_content\": \"Countertop baby bottle washer with closed transparent lid containing inverted bottles, front display panel with mint trim, attached side water tank, and a grey corrugated drain hose draped over the front edge of the wooden counter beside a sink.\",\n  \"identity_consistent\": true,\n  \"correct_compartment_and_assembly\": true,\n  \"reference_conflicts\": [\n    \"Drain hose hangs off the front edge of the counter instead of routing into the sink basin.\"\n  ],\n  \"physical_action_defects\": [\n    {\n      \"defect\": \"Drain hose outlet discharges onto the floor/counter edge rather than into the adjacent sink\",\n      \"severity\": \"moderate\"\n    }\n  ],\n  \"visible_text\": \"momcozy\",\n  \"unsupported_claim_text\": [],\n  \"copied_source_people_or_captions\": false,\n  \"suitable_for_local_draft\": false,\n  \"requires_revision\": true,\n  \"usable_range_seconds\": null,\n  \"confidence_limits\": \"Assessment based on a single static viewpoint; rear hose connection port is partially occluded.\"\n}\n```",
+  "elapsed_seconds": 15.047,
+  "settings_unchanged": true
+}

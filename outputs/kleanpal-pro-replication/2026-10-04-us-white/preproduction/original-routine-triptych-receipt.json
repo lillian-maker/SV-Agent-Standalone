@@ -1,0 +1,22 @@
+{
+  "origin": "ImageGen",
+  "generation_count": 1,
+  "external_reference_images": 0,
+  "source_footage_used": false,
+  "contains_target_product_by_design": false,
+  "asset": "original-routine-triptych.png",
+  "sha256": "5cd7abfea8b92e63a0f7f4414a54f8ffd014ab5c1335d465eb81f7326f41fc4c",
+  "bytes": 2288625,
+  "dimensions": [
+    1792,
+    1024
+  ],
+  "format": "PNG",
+  "planned_shots": [
+    "S01",
+    "S06",
+    "S07"
+  ],
+  "state": "generated_pending_visual_review",
+  "commercial_clearance": "not_established_by_generation_success"
+}

@@ -1,0 +1,35 @@
+{
+  "case": "S07-endpoint",
+  "sources": [
+    {
+      "label": "original defective clip",
+      "path": "../vod-v1/S07-generated.mp4",
+      "sha256": "98089a5aaddb7e6fdc855f107021f4f023ea3761f16ed3144f573bcbe713e58d",
+      "kind": "video"
+    },
+    {
+      "label": "first-frame and last-frame constrained repair",
+      "path": "S07-endpoint-corrected.mp4",
+      "sha256": "cf332f6de41d386309bf2e1aef33b7b9ccd5bdf6d8e2bae42be0a82d1aa4579b",
+      "kind": "video"
+    }
+  ],
+  "request_bytes": 9695177,
+  "request_sha256": "34450be1168886f20eeed6b33f5cea6b6505c6a080f6a655054cda47d0ca30fa",
+  "runner_sha256": "77aa0ecab3efdc42816c6c9a06c99ba10f709ea6cd226f24248c90a1e6e87610",
+  "attempts": 1,
+  "model": "gemini-3.8-flash",
+  "credentials_persisted": false,
+  "billing_state": "unknown",
+  "state": "received_unreviewed",
+  "http_status": 200,
+  "finish_reason": "stop",
+  "usage": {
+    "prompt_tokens": 870,
+    "completion_tokens": 875,
+    "total_tokens": 1745
+  },
+  "answer": "```json\n{\n  \"actual_action\": \"The hand turns a page over, but page geometry glitches and a disconnected edge appears on the left side before the hand rests on the open book.\",\n  \"action_completed\": false,\n  \"defects\": [\n    {\n      \"timestamp\": \"00:02 - 00:03\",\n      \"severity\": 3,\n      \"description\": \"Inconsistent page continuity with an extra page edge popping up under the left hand while turning.\"\n    },\n    {\n      \"timestamp\": \"00:02 - 00:03\",\n      \"severity\": 3,\n      \"description\": \"Transient warping and partial blending between fingertips and paper surface.\"\n    }\n  ],\n  \"hand_page_fusion\": true,\n  \"static_or_crossfade_instead_of_motion\": false,\n  \"usable_for_partial_preview\": false,\n  \"requires_revision\": true,\n  \"best_continuous_four_second_range\": \"00:00 - 00:04\",\n  \"provenance_marks_preserved\": true,\n  \"relative_to_old\": \"improved\",\n  \"limitations\": \"Page turning mechanics exhibit morphing artifacts and unnatural sheet duplication despite smoother hand motion.\"\n}\n```",
+  "elapsed_seconds": 15.933,
+  "settings_unchanged": true
+}

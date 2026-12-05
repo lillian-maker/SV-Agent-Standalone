@@ -1,0 +1,26 @@
+{
+  "shot": "S05",
+  "source_sha256": "38f2fb6a22c72f621d81a5b058c40ca146eb9da38a672ff3cc353d0dc16444e8",
+  "profile": {
+    "programs": [],
+    "stream_groups": [],
+    "streams": [
+      {
+        "codec_name": "h264",
+        "codec_type": "video",
+        "width": 1076,
+        "height": 1924,
+        "r_frame_rate": "24/1",
+        "nb_frames": "121"
+      }
+    ],
+    "format": {
+      "duration": "5.041667",
+      "size": "4681082"
+    }
+  },
+  "full_decode": true,
+  "sample_frame_changes_mean": 1.8502518503289478,
+  "sample_frame_changes_max": 3.4947374131944446,
+  "metric_scope": "nonstatic_check_not_correct_button_or_cycle_activation"
+}

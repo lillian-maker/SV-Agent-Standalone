@@ -1,0 +1,37 @@
+{
+  "artifact_type": "three_shot_repair_scope_record",
+  "source_review_edit": "review-film-v2",
+  "preserve_unchanged": ["S01", "S04", "S06", "S07", "S08", "music", "control_variant_orders", "all_prior_evidence"],
+  "S02": {
+    "reframing": "Replace overlapping attached-tank/jug viewpoint with a detached manufacturer-shaped tank in the sink under a faucet.",
+    "v6_image": "rejected_invented_pitcher_handle_and_spout",
+    "v7_image": "source_comparison_passed_as_start_pose",
+    "v7_video": "awaiting_terminal_and_content_review",
+    "limits": "No operating-cycle or whole-product performance claim follows from filling a separate tank."
+  },
+  "S03": {
+    "source_instruction": "Put 1 detergent tablet into the bottle compartment.",
+    "source_evidence": "official manual text plus previously captured M10 diagram; exact tablet landing surface is not established",
+    "source_audit_this_turn": "finish_reason_length; retained as incomplete observation, not a complete validated JSON report",
+    "v6_image": "not_adopted_multiple_loaded_bottles_conflict_with_next_loading_shot",
+    "v7_image": "not_adopted_hand_still_above_rotating_hub_and_target_unclear",
+    "video_submissions_in_this_repair_batch": 0,
+    "status": "unresolved_do_not_animate_rejected_keyframe",
+    "not_permitted": ["invent a dedicated dispenser", "declare a precise floor landing without evidence", "balance tablet on rotating spray hub", "call an occluded landing verified"]
+  },
+  "S05": {
+    "v6_image": "source_matched_lower_central_start_pause_pose",
+    "v6_video": "local_model_observed_continuous_tap_and_withdrawal_without_severe_geometry_defects",
+    "demonstrated": "finger contacts the real Start/Pause symbol and withdraws",
+    "not_demonstrated": ["lid closing", "device power-on", "wash cycle starting", "working display"],
+    "scope_change": "The generated insert intentionally leaves display unlit to avoid fabricated LED readouts. It cannot be described as successful startup.",
+    "status": "touch_motion_improved_activation_still_unverified"
+  },
+  "source_and_model_limits": [
+    "Visual inspection is provider-reported, not direct human visual acceptance.",
+    "Changing framing/depicted action will be explicitly disclosed in the next review edit.",
+    "No extra rights, commercial approval or publication permission is inferred.",
+    "Budget approval is not a reason to repeat failed same-frame generations indefinitely."
+  ],
+  "next_gate": "Wait for S02's already-created task, verify, then update only usable S02/S05 takes; S03 remains unresolved. No further generation in this bounded batch."
+}

@@ -1,0 +1,15 @@
+{"job": "S07-video", "state": "PROCESSING", "error_code": 0, "error_code_ext": "", "query_number": 1, "elapsed_seconds": 0.144, "billing_state": "unknown"}
+{"job": "S07-video", "state": "PROCESSING", "error_code": 0, "error_code_ext": "", "query_number": 2, "elapsed_seconds": 10.433, "billing_state": "unknown"}
+{"job": "S07-video", "state": "PROCESSING", "error_code": 0, "error_code_ext": "", "query_number": 3, "elapsed_seconds": 20.606, "billing_state": "unknown"}
+{"job": "S07-video", "state": "PROCESSING", "error_code": 0, "error_code_ext": "", "query_number": 4, "elapsed_seconds": 30.761, "billing_state": "unknown"}
+{"job": "S07-video", "state": "PROCESSING", "error_code": 0, "error_code_ext": "", "query_number": 5, "elapsed_seconds": 40.915, "billing_state": "unknown"}
+{"job": "S07-video", "state": "PROCESSING", "error_code": 0, "error_code_ext": "", "query_number": 6, "elapsed_seconds": 51.409, "billing_state": "unknown"}
+{"job": "S07-video", "state": "PROCESSING", "error_code": 0, "error_code_ext": "", "query_number": 7, "elapsed_seconds": 61.741, "billing_state": "unknown"}
+{"job": "S07-video", "state": "PROCESSING", "error_code": 0, "error_code_ext": "", "query_number": 8, "elapsed_seconds": 71.934, "billing_state": "unknown"}
+{"job": "S07-video", "state": "PROCESSING", "error_code": 0, "error_code_ext": "", "query_number": 9, "elapsed_seconds": 82.125, "billing_state": "unknown"}
+{"job": "S07-video", "state": "PROCESSING", "error_code": 0, "error_code_ext": "", "query_number": 10, "elapsed_seconds": 92.314, "billing_state": "unknown"}
+{"job": "S07-video", "state": "PROCESSING", "error_code": 0, "error_code_ext": "", "query_number": 11, "elapsed_seconds": 102.715, "billing_state": "unknown"}
+{"job": "S07-video", "state": "PROCESSING", "error_code": 0, "error_code_ext": "", "query_number": 12, "elapsed_seconds": 112.913, "billing_state": "unknown"}
+{"job": "S07-video", "state": "PROCESSING", "error_code": 0, "error_code_ext": "", "query_number": 13, "elapsed_seconds": 123.087, "billing_state": "unknown"}
+{"job": "S07-video", "state": "PROCESSING", "error_code": 0, "error_code_ext": "", "query_number": 14, "elapsed_seconds": 133.287, "billing_state": "unknown"}
+{"job": "S07-video", "state": "FINISH", "error_code": 0, "error_code_ext": "", "query_number": 15, "elapsed_seconds": 143.452, "billing_state": "unknown"}

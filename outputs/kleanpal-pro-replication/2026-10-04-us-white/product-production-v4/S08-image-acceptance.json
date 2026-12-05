@@ -1,0 +1,12 @@
+{
+  "shot": "S08",
+  "usable_as_local_sample_input": true,
+  "image_sha256": "304ae17630938218dabd065901ec78211e2864600c7eb49896543a638a1dcf84",
+  "review_sha256": "b18c881009b6340e5058419c19e2c3c22cd787a55bcb5eb472de1420d4fa0615",
+  "basis": "reviewed_provider_observation_for_local_sample_not_physical_certification",
+  "remaining_reference_conflicts": [
+    "Slight visual distortion on front panel brand lettering compared to official reference."
+  ],
+  "limits": "Evaluation limited to single static perspective and visible components.",
+  "commercial_or_publication_approval": false
+}

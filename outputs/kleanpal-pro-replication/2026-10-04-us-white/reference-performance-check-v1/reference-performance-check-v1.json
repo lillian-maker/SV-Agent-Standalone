@@ -1,0 +1,113 @@
+{
+  "artifact_type": "reference_performance_check",
+  "version": 1,
+  "created_at": "2026-10-07T14:45:00+00:00",
+  "scope": "Bounded read-only platform check on TikTok for (a) the KleanPal Pro replication reference video and (b) its product campaign presence; local research only, no rights, commercial, platform or publishing conclusions.",
+  "subject": {
+    "reference_file": "reference/reference-restored.mp4",
+    "reference_sha256": "7904a8b1ecc741e5d5e70893ea068079848ec5965b4d409bc9965c2c1343bb5a",
+    "reference_duration_s": 27.966667,
+    "reference_source_url": "https://momcozy.com/cdn/shop/videos/c/vp/a78b805013f8480d9f1d0d5897bf04a2/a78b805013f8480d9f1d0d5897bf04a2.HD-1080p-2.5Mbps-76786459.mp4",
+    "question": "Does the reference video exist as a TikTok post, and what platform performance evidence exists for it (原帖热度)?"
+  },
+  "environment": {
+    "browser": "configured Chrome instance via chrome-devtools MCP",
+    "session_state": "logged-out public web",
+    "window": "2026-10-07 14:03-14:41 UTC",
+    "policy": "public pages only; navigation/scroll/read only; no login, no form submission, no API harvesting, no cookie/header capture, no media download, no captcha solving"
+  },
+  "access_timeline": [
+    {"time": "14:03-14:06Z", "action": "@momcozyofficial profile page", "result": "identity, stats, bio rendered; video grid area did NOT render (0 items); anti-bot captcha modal appeared (TUXModal captcha-verify-container, 'Drag the slider to fit the puzzle'); captcha left unsolved by policy; page console showed JS errors (a.init is not a function; Timeout)"},
+    {"time": "14:07-14:21Z", "action": "playlist enumeration + capture (10 playlists)", "result": "playlist anchors, names, post counts and item text (descriptions + 'N views') captured; long lists capped at 20 rendered items; captcha re-observed on profile page revisit; grid still 0 items"},
+    {"time": "14:22-14:24Z", "action": "search 'momcozy kleanpal' (Top)", "result": "13 items captured with like counts, captions, authors, dates, post URLs; users section captured"},
+    {"time": "14:36Z", "action": "video page @sheen.kat/video/7576999126269791496", "result": "post page rendered; likes 881 / comments 39 / saves 408 / shares 717; no view count displayed; counter-semantics disambiguation (search card value == like count)"},
+    {"time": "14:39Z", "action": "search 'momcozyofficial kleanpal' (Top)", "result": "14 items captured; 'Top liked' group surfaced 19.6K-likes post; three brand/regional accounts in Users section"},
+    {"time": "14:40Z", "action": "search 'kleanpal' (Top)", "result": "12 items captured; max likes 2291 in sample"},
+    {"time": "14:46Z", "action": "search 'momcozy bottle washer' (Top)", "result": "15 items captured; brand regional accounts present (@momcozy_my 4259 likes; @momcozy_sgp); still no @momcozyofficial item"}
+  ],
+  "observations": {
+    "account_level_momcozyofficial": {
+      "handle": "momcozyofficial",
+      "display_name": "Momcozy Official",
+      "video_count": 654,
+      "followers": "576K (later render: 576.1K)",
+      "likes": "2.4M",
+      "following": "63",
+      "bio": "Cozy Reformer for Moms.",
+      "link": "linktr.ee/momcozyofficial_us",
+      "scheduled_live_seen": "Oct 8, 11:00 AM (profile block)",
+      "capture": "page render + embedded public page data (__UNIVERSAL_DATA_FOR_REHYDRATION__ / webapp.user-detail), 2026-10-07"
+    },
+    "playlists": {
+      "total": 10,
+      "declared_items": 144,
+      "captured_items": 100,
+      "render_cap": "long playlists render max ~20 items in this environment; 44 items not collected (not zero)",
+      "bottle_washer_keyword_hits": 0,
+      "view_counts_observed_range": "2093 to 1.8M (platform-displayed 'views' text)",
+      "note": "All 10 playlists captured (Momcozy Village 13; Momcozy life 8; Mom Truths 101 20/29; Inside Momcozy 1; Momcozy Highlights 1; The Cozy Classroom 16; Expert Sharing 18/19; What Moms Say 20/54; Mom's Cozy Life 2; Momcozy Finds 1)"
+    },
+    "search_cohort_kleanpal": {
+      "queries": ["momcozy kleanpal", "momcozyofficial kleanpal", "kleanpal", "momcozy bottle washer"],
+      "items_captured": 54,
+      "likes_range_displayed": "2 to 19.6K",
+      "notable_top": "19.6K likes — jessiellapadolina (PH market, tags @Momcozy-PH)",
+      "paid_partnership_flags": "prominent in samples (6+ items)",
+      "markets": "US, PH, MY, ID, TH, DE, IE visible",
+      "official_account_posts_found": "none under @momcozyofficial in any observed surface",
+      "reference_film_match": "no match to the 27.966667s reference film established"
+    },
+    "additional_brand_accounts_seen": [
+      {"handle": "momcozyshop", "name": "Momcozy", "followers": "394.4K", "likes": "268.6K"},
+      {"handle": "momcozythlive", "name": "Momcozythlive", "followers": "17.8K", "likes": "26.1K"},
+      {"handle": "momcozy_id", "name": "Momcozy Indonesia", "followers": "not_captured", "likes": "not_captured"},
+      {"handle": "momcozy_my", "name": "Momcozy Malaysia official", "followers": "not_captured", "likes": "not_captured", "note": "posts bottle-washer content; sample item 4259 likes"},
+      {"handle": "momcozy_sgp", "name": "Momcozy-SG", "followers": "not_captured", "likes": "not_captured", "note": "posts bottle-washer content"},
+      {"handle": "momcozyphlive", "name": "Momcozyphlive", "followers": "2444", "likes": "2225"},
+      {"handle": "@Momcozy-PH", "name": "mentioned in captions", "followers": "not_captured", "likes": "not_captured"}
+    ],
+    "counter_semantics": {
+      "playlist_items": "explicit 'N views' text — view counts",
+      "search_cards": "numeric badge with heart-shaped icon is the LIKE count (verified: sheen.kat card 881 == video page like-count 881); TikTok page attribute name data-e2e=video-views is misleading",
+      "video_pages_logged_out": "no view/play count displayed"
+    }
+  },
+  "states": {
+    "reference_tiktok_post_mapping": "unresolved — no TikTok post identified as a counterpart of the reference film",
+    "reference_virality_support": "not_supported — do not state viral/爆款 for the reference or its campaign",
+    "account_grid_post_metrics": "not_collected — video list captcha-gated in this environment",
+    "playlist_metrics": "observed (bounded: 20-item render cap on long lists)",
+    "search_metrics": "observed (bounded samples; likes only; no views)",
+    "views_for_search_items": "not_collected — not displayed to logged-out web",
+    "commercial_rights_or_platform_approval": "not_applicable to this check — explicitly out of scope"
+  },
+  "conclusion": {
+    "statement": "Within a bounded, logged-out, read-only check: the reference 27.966667s KleanPal Pro film has no established TikTok post identity, and no platform heat evidence for it was obtainable; its campaign presence on TikTok appears as modest-engagement creator/regional content (observed sample: 2–19,600 likes; no observed item near viral scale), while the @momcozyofficial account itself is substantial (654 videos, ~576K followers, 2.4M likes) as context only.",
+    "prohibited_readings": [
+      "No statement that the reference is/was a viral TikTok post.",
+      "No causal or growth claims from likes/views observed.",
+      "No statement that the observed samples are complete or constitute a Performance Window census."
+    ],
+    "next_step_options": [
+      "Option A: accept bounded outcome; keep all claims at screening-only level (current).",
+      "Option B: user-assisted session (manual login/captcha completion by the user) for grid-level metrics if this becomes a real decision input.",
+      "Option C: bring in an authorized analytics source with explicit rights (e.g. account-owner dashboards) — out of current scope."
+    ]
+  },
+  "files": [
+    "playlist-01-momcozy-village.json … playlist-10-momcozy-finds.json (10 playlist captures)",
+    "search-01-momcozy-kleanpal.json",
+    "search-02-momcozyofficial-kleanpal.json",
+    "search-03-kleanpal-broad.json",
+    "search-04-momcozy-bottle-washer.json",
+    "video-page-sheen-kat.json",
+    "manifest.json (sha256 of each file)"
+  ],
+  "limitations": [
+    "All counts are platform-displayed, point-in-time values captured 2026-10-07; not independently verified by the platform or a third party.",
+    "Bounded surfaces only (profile shell, playlists, three search samples, one video page); not a census; grid unavailable.",
+    "Some captures cut/abbreviate long captions; markers recorded per file.",
+    "Anti-bot captcha gates some surfaces from this environment; that gate is recorded as an access limitation, not bypassed.",
+    "Nothing here changes the local-only, non-publishable status of the replication output."
+  ]
+}

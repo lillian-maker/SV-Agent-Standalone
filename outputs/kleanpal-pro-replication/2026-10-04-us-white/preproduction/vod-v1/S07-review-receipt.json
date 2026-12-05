@@ -1,0 +1,22 @@
+{
+  "asset": "S07-generated.mp4",
+  "asset_sha256": "98089a5aaddb7e6fdc855f107021f4f023ea3761f16ed3144f573bcbe713e58d",
+  "request_sha256": "68ecea7bdf5491fbaff595328d0c16ea7508d3288de30c02b470477c7efc47bb",
+  "request_bytes": 5072225,
+  "model": "gemini-3.8-flash",
+  "max_tokens": 2400,
+  "attempts": 1,
+  "credentials_persisted": false,
+  "state": "received_unreviewed",
+  "billing_state": "unknown",
+  "http_status": 200,
+  "finish_reason": "stop",
+  "usage": {
+    "prompt_tokens": 490,
+    "completion_tokens": 959,
+    "total_tokens": 1449
+  },
+  "answer": "```json\n{\n  \"actual_observations\": \"A person turns a blank notebook page from right to left on a wooden desk, then rests their hand flat against the opened page.\",\n  \"action_completed\": true,\n  \"defects\": [\n    {\n      \"timestamp\": \"00:00-00:04\",\n      \"description\": \"AI watermark present in the lower right corner.\"\n    },\n    {\n      \"timestamp\": \"00:01-00:02\",\n      \"description\": \"Mild morphing and blending between fingers and the paper surface during the turn.\"\n    }\n  ],\n  \"visible_text\": \"Qid... AI 生成 watermark in bottom-right corner\",\n  \"audio_observation\": \"No audio present.\",\n  \"usable_for_partial_preview\": true,\n  \"usable_time_range_seconds\": [\n    0.0,\n    4.0\n  ],\n  \"requires_revision\": true,\n  \"limitations\": \"Watermark requires removal or cropping; subtle AI edge morphing along paper seam.\"\n}\n```",
+  "elapsed_seconds": 14.936,
+  "settings_unchanged": true
+}

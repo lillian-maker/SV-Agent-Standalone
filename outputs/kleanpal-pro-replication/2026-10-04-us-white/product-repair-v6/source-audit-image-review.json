@@ -1,0 +1,39 @@
+{
+  "kind": "image",
+  "shot": "source-audit",
+  "sources": [
+    {
+      "label": "official video excerpt",
+      "sha256": "1446e106630a81f36743329731f06120446c1cf436515505fbc7839eaca0ac6d"
+    },
+    {
+      "label": "M10 tablet instruction",
+      "sha256": "85f69e1ca015b8da6817134f1286c0b5374c0e47213128afe530e346a63347e6"
+    },
+    {
+      "label": "M06 control legend",
+      "sha256": "92f9345a165348005b1ad05f3c130d4bb0445a7cb44e53d1b65d33679ba38812"
+    },
+    {
+      "label": "V12 physical control panel",
+      "sha256": "9d7289d79e9964c0938073747fa4b91eb4a46aa22e66c60ea371ece9c8d9d73f"
+    }
+  ],
+  "request_bytes": 2427992,
+  "request_sha256": "ac7408a8f2b25a98ca18ea6acaa45b35a801f6375eb19398878d39df6fb673d4",
+  "runner_sha256": "d23173ae782e565cd5ae542e3e17c48ec7658ea8cdd95bdfed50a0babe95d832",
+  "attempts": 1,
+  "credentials_persisted": false,
+  "state": "received_unreviewed",
+  "billing_state": "unknown",
+  "http_status": 200,
+  "finish_reason": "length",
+  "usage": {
+    "prompt_tokens": 3831,
+    "completion_tokens": 2796,
+    "total_tokens": 6627
+  },
+  "answer": "```json\n{\n  \"tablet\": {\n    \"manual_exact_words\": \"Instructions for Washing Detergent Tablet\\nDetergent Tablet Usage:\\nPut 1 detergent tablet into the bottle compartment.\",\n    \"actual_visible_hand_and_tablet_position_in_diagram\": \"在说明书第18页线图中，手部位于画面右上角，手指示意性地捏持/投下一枚药块，悬停在装有配件的上层配件篮（upper shelf/basket）右上方。上层配件篮本身正常由洗消机主体上部边缘支撑承托。\",\n    \"video_tablet_release_visible\": \"剪辑时间约00:01（对应原片约25-26秒）处，手持白色药块移动至上层配件篮上方并下落，但手指松开与释放的具体间隙瞬间被篮筐边缘及内部配件遮挡，未清晰完整展现脱手全程。\",\n    \"video_observed_landing_if_any\": \"无法观察（unobservable）。药块下落后进入配件篮格栅及配件后方，视线受阻，未观察到任何最终着陆位置。\",\n    \"contact_surface_if_identifiable\": \"无法识别（unidentifiable）。无法确定药块是落在上层配件篮网面、篮内配件表面，还是穿过网格空隙落入下层奶瓶舱/喷淋臂区域。\",\n    \"uncertainty\": \"说明书文字表述要求投入“bottle compartment”（奶瓶舱），但配图与视频实操均显示投在上层配件篮（accessory basket）上方；且实际着陆点被遮挡不可见，存在文字指示与图示/实操投放层级表象不完全一致的不确定性。\",\n    \"drawing_not_photo_limit\": \"说明书M10仅为黑白线描示意图（drawing），非实物剖面或高清实拍照片，不显示药块落定后的内部接触结构细节。\"\n  },\n  \"start_control\": {\n    \"actual_symbol\": \"▷||（右向三角形播放与双竖线暂停组合符号）\",\n    \"location_relative_to_other_buttons_and_display\": \"位于控制面板垂直中轴线底部：正中央圆形电源键（⑽/Power）的正下方；数码显示屏位于电源键上方；该按键左侧对应“NORMAL”按键，右侧对应“",
+  "elapsed_seconds": 31.411,
+  "settings_unchanged": true
+}

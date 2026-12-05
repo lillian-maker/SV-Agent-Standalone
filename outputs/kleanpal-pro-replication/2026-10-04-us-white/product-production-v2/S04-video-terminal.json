@@ -1,0 +1,14 @@
+{
+  "job": "S04-video",
+  "state": "downloaded_pending_review",
+  "error_code": 0,
+  "error_code_ext": "",
+  "query_count": 15,
+  "elapsed_seconds": 143.311,
+  "billing_state": "unknown",
+  "artifact": {
+    "file": "S04-generated.mp4",
+    "bytes": 5969696,
+    "sha256": "a14587aed722b19bd6bbecc4ad816b851d58642ed63d81b0391c6f4e364e2a7c"
+  }
+}

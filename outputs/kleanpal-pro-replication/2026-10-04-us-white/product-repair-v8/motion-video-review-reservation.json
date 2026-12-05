@@ -1,0 +1,27 @@
+{
+  "shot": "motion",
+  "kind": "video",
+  "model": "gemini-3.8-flash",
+  "sources": [
+    {
+      "label": "candidate generated five-second transition",
+      "file": "S05-endpoint-generated.mp4",
+      "sha256": "4a7bbe1b8c9f9d53042e9270c9c737b4b22e6375200a7856f509ffb07fd58900"
+    },
+    {
+      "label": "original manufacturer feedback at 26.8s",
+      "file": "source-26.8.jpg",
+      "sha256": "d851829891084cf11f5f56d9ffab80b18ace0ed96802c5a5794188e82e9c97e5"
+    },
+    {
+      "label": "original manufacturer control at 26.4s",
+      "file": "source-26.4.jpg",
+      "sha256": "fdc41b331311aa946036966270af9329e8a653df8a7edbc812faa692b6400fd3"
+    }
+  ],
+  "request_bytes": 4256962,
+  "request_sha256": "a8ce8a024727b954d69e2fd9b9936f6311e0d3c06304283d464a501d9619542d",
+  "runner_sha256": "55a304546165933e9b4390fe161b758ff025453b7d9e762a05216d29bb246ac1",
+  "attempts": 0,
+  "credentials_persisted": false
+}

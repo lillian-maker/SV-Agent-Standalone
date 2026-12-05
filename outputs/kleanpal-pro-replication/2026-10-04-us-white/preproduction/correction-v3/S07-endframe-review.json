@@ -1,0 +1,35 @@
+{
+  "case": "S07-endframe",
+  "sources": [
+    {
+      "label": "original start pose",
+      "path": "../S07-keyframe.jpg",
+      "sha256": "7169a8c6201b00d6fa2303ca4add7a14746e27ead6715d15105e476a307053a0",
+      "kind": "image"
+    },
+    {
+      "label": "candidate final pose extracted from old clip",
+      "path": "S07-proposed-endframe.png",
+      "sha256": "7cfaf9e441b274e4690e64cb9f52488f455beb6953215b80a9ef92ff769c039a",
+      "kind": "image"
+    }
+  ],
+  "request_bytes": 401957,
+  "request_sha256": "86574861cf9a0276dc0a9d67dd62da34899995f8ac8edab51e984140ad362db1",
+  "runner_sha256": "77aa0ecab3efdc42816c6c9a06c99ba10f709ea6cd226f24248c90a1e6e87610",
+  "attempts": 1,
+  "model": "gemini-3.8-flash",
+  "credentials_persisted": false,
+  "billing_state": "unknown",
+  "state": "received_unreviewed",
+  "http_status": 200,
+  "finish_reason": "stop",
+  "usage": {
+    "prompt_tokens": 2356,
+    "completion_tokens": 1042,
+    "total_tokens": 3398
+  },
+  "answer": "```json\n{\n  \"page_lies_flat\": true,\n  \"natural_hand_pose\": true,\n  \"same_notebook_scene\": true,\n  \"original_mark_preserved\": true,\n  \"defects\": [],\n  \"suitable_as_endpoint\": true,\n  \"limitations\": \"Pose corresponds to completing a right-to-left page turn onto the left stack rather than a left-to-right turn; subtle digit alignment may require motion smoothing.\"\n}\n```",
+  "elapsed_seconds": 16.279,
+  "settings_unchanged": true
+}

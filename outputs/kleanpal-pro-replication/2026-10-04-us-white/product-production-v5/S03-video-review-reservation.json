@@ -1,0 +1,31 @@
+{
+  "shot": "S03",
+  "kind": "video",
+  "sources": [
+    {
+      "role": "candidate",
+      "file": "S03-generated.mp4",
+      "sha256": "09df283bc1636f414bd8db03a9c541f4f1f958785e4bcd5ee4f3997c0590a496"
+    },
+    {
+      "role": "reference",
+      "file": "../product-production-v2/S03-keyframe.png",
+      "sha256": "53fc9881ba49745f990dff50c6efcfe3c2db7eb0114d6070ec73b6350bab4f3a"
+    },
+    {
+      "role": "reference",
+      "file": "../official-reference-v1/V11-26.0s.jpg",
+      "sha256": "360222ca8d5edb44f374744e6dc2d40545475ba99d91dba5760683258b18d7d4"
+    },
+    {
+      "role": "reference",
+      "file": "../official-reference-v1/M10-manual-page.png",
+      "sha256": "85f69e1ca015b8da6817134f1286c0b5374c0e47213128afe530e346a63347e6"
+    }
+  ],
+  "request_sha256": "4b64a9246c95009e21a4fd51349917c4090fb6d232d1cc653300729081860d9c",
+  "request_bytes": 8683637,
+  "runner_sha256": "0f581ebdbbad27d615742a2e15572677b3fa8d295a4d64250b1c04a1a9966627",
+  "attempts": 0,
+  "credentials_persisted": false
+}

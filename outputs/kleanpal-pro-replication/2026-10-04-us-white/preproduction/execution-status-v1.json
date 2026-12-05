@@ -1,0 +1,32 @@
+{
+  "state": "partial_previsualization_only",
+  "video_duration_seconds": 30,
+  "stills_seconds": 10,
+  "product_placeholder_seconds": 20,
+  "generated_motion_seconds": 0,
+  "image_generation_requests": 2,
+  "model_review_requests": 3,
+  "review_tokens": {
+    "prompt_tokens": 9252,
+    "completion_tokens": 4591,
+    "total_tokens": 13843
+  },
+  "monetary_cost": "unknown",
+  "vod_video_generation_requests": 0,
+  "settings_unchanged": true,
+  "technical_full_decode": "passed",
+  "model_playback_review": "suitable_for_timing_only",
+  "blockers": [
+    "VOD signing credentials missing from authorized local configuration",
+    "exact US White product references and permitted use scope unavailable",
+    "keyframe countertop continuity unresolved",
+    "music not selected or cleared"
+  ],
+  "not_done": [
+    "product shots",
+    "generated character/object motion",
+    "music",
+    "final resolution render",
+    "commercial or platform approval"
+  ]
+}

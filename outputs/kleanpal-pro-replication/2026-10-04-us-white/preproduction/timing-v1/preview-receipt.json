@@ -1,0 +1,104 @@
+{
+  "artifact_type": "partial_storyboard_timing_preview",
+  "storyboard_sha256": "293ac344b6251d8f43eacaab4482d0e88567c5bfde71089f7f73b20574950d08",
+  "video_file": "silent-timing-preview.mp4",
+  "video_sha256": "6722a1aea8b3564c73e8bc0b06cfa8aabc65fba9b6ab7f088e5d52393ce3087b",
+  "video_bytes": 393585,
+  "duration_seconds": 30,
+  "dimensions": [
+    576,
+    1024
+  ],
+  "fps": 24,
+  "audio": "none_no_track",
+  "generated_still_slots": 3,
+  "generated_still_seconds": 10,
+  "missing_product_slots": 5,
+  "missing_product_seconds": 20,
+  "generated_motion_seconds": 0,
+  "source_media_reused": false,
+  "original_ai_markings_removed": false,
+  "commercial_or_platform_approval": false,
+  "shots": [
+    {
+      "shot_id": "S01",
+      "start_s": 0,
+      "end_s": 2,
+      "asset_state": "generated_still_only",
+      "source_keyframe": "S01-keyframe-v2.jpg",
+      "preview_frame": "S01-preview.png",
+      "source_keyframe_sha256": "7866261a2d5d90af315ea44076249c451aa834e95cf354aa53fad2be32358719"
+    },
+    {
+      "shot_id": "S02",
+      "start_s": 2,
+      "end_s": 6,
+      "asset_state": "missing_product_asset_placeholder",
+      "source_keyframe": null,
+      "preview_frame": "S02-preview.png",
+      "source_keyframe_sha256": null
+    },
+    {
+      "shot_id": "S03",
+      "start_s": 6,
+      "end_s": 10,
+      "asset_state": "missing_product_asset_placeholder",
+      "source_keyframe": null,
+      "preview_frame": "S03-preview.png",
+      "source_keyframe_sha256": null
+    },
+    {
+      "shot_id": "S04",
+      "start_s": 10,
+      "end_s": 14,
+      "asset_state": "missing_product_asset_placeholder",
+      "source_keyframe": null,
+      "preview_frame": "S04-preview.png",
+      "source_keyframe_sha256": null
+    },
+    {
+      "shot_id": "S05",
+      "start_s": 14,
+      "end_s": 18,
+      "asset_state": "missing_product_asset_placeholder",
+      "source_keyframe": null,
+      "preview_frame": "S05-preview.png",
+      "source_keyframe_sha256": null
+    },
+    {
+      "shot_id": "S06",
+      "start_s": 18,
+      "end_s": 22,
+      "asset_state": "generated_still_only",
+      "source_keyframe": "S06-keyframe.jpg",
+      "preview_frame": "S06-preview.png",
+      "source_keyframe_sha256": "f5ddcede2146914d108498fda810ea6f83fe5c277278437ba0c522adde394d5f"
+    },
+    {
+      "shot_id": "S07",
+      "start_s": 22,
+      "end_s": 26,
+      "asset_state": "generated_still_only",
+      "source_keyframe": "S07-keyframe.jpg",
+      "preview_frame": "S07-preview.png",
+      "source_keyframe_sha256": "7169a8c6201b00d6fa2303ca4add7a14746e27ead6715d15105e476a307053a0"
+    },
+    {
+      "shot_id": "S08",
+      "start_s": 26,
+      "end_s": 30,
+      "asset_state": "missing_product_asset_placeholder",
+      "source_keyframe": null,
+      "preview_frame": "S08-preview.png",
+      "source_keyframe_sha256": null
+    }
+  ],
+  "limitations": [
+    "Static-keyframe timing only",
+    "Product frames are explicit placeholder cards",
+    "S01 is an opening pose rather than completed pouring",
+    "Countertop continuity needs revision",
+    "Music is not selected or licensed; preview intentionally has no audio",
+    "Model review is not human visual inspection"
+  ]
+}

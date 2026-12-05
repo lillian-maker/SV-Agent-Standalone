@@ -1,0 +1,14 @@
+{
+  "job": "S02-image",
+  "state": "downloaded_pending_review",
+  "error_code": 0,
+  "error_code_ext": "",
+  "query_count": 4,
+  "elapsed_seconds": 30.697,
+  "billing_state": "unknown",
+  "artifact": {
+    "file": "S02-keyframe.png",
+    "bytes": 1312952,
+    "sha256": "74aa3b20a90a0c4a15ff02aae6e4fcfe69f779f80cd6cf34c8aea82167d831af"
+  }
+}

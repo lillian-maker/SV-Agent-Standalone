@@ -1,0 +1,32 @@
+{
+  "job": "S02-video",
+  "sources": [
+    {
+      "path": "S02-keyframe.png",
+      "source_sha256": "74aa3b20a90a0c4a15ff02aae6e4fcfe69f779f80cd6cf34c8aea82167d831af",
+      "sent_sha256": "6efb49f027087060b767e54e8f15b82951b8f250d9f223a8a294b56bfe68e183",
+      "sent_bytes": 185324
+    }
+  ],
+  "model": {
+    "name": "Kling",
+    "version": "2.6"
+  },
+  "output": {
+    "StorageMode": "Temporary",
+    "Duration": 5,
+    "Resolution": "1080P",
+    "AudioGeneration": "Disabled",
+    "InputComplianceCheck": "Enabled",
+    "OutputComplianceCheck": "Enabled"
+  },
+  "plan_sha256": "ed9ef2b7452f353819558682fcd43acf839cabe27d5c2ee425cf033abcdf8afc",
+  "source_use_record_sha256": "89a85f81c743c8b15ce59a2ab6ded277dcebd81762993b36b96994c4ca1da5a7",
+  "runner_sha256": "e458ec3322ec05dd004c9ddaa2f832af2dfbf0c26077473e93a9eaa87ca64f04",
+  "payload_without_account_sha256": "d10147f7703632da123c6f8c18d25526905d6479553398c320af7ecc554b9bf6",
+  "live_snapshot_digest": "1ba3c3b338da6587671ee9cd3fe6262deb913c8cbac27c01a02b58e196b95912",
+  "state": "reserved",
+  "attempts": 0,
+  "credentials_persisted": false,
+  "actual_request_bytes": 248120
+}

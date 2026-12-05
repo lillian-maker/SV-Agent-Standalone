@@ -1,0 +1,23 @@
+{
+  "manifest_sha256": "0748bfb0a423a6144d3b4a64db7a84a98b7b97bf05cd1de44b93915ccbb79eff",
+  "request_bytes": 550055,
+  "request_sha256": "d1ce73bae0136b75e0ca022572830e59fc302a1debb65daa1774b2dd94bc26e3",
+  "runner_sha256": "2b8c91516260bb07e8f75bff5530af6359b914e091547a6c5bec009a4ed15acd",
+  "model": "gemini-3.8-flash",
+  "attempts": 1,
+  "max_attempts": 1,
+  "credentials_persisted": false,
+  "started_at": "2026-10-04T02:11:40.306936+00:00",
+  "billing_state": "unknown",
+  "status": "received_unreviewed",
+  "http_status": 200,
+  "finish_reason": "stop",
+  "usage": {
+    "prompt_tokens": 3548,
+    "completion_tokens": 1656,
+    "total_tokens": 5204
+  },
+  "answer": "```json\n{\n  \"keyframes\": [\n    {\n      \"id\": \"S01\",\n      \"actual_observation\": \"An adult hand pours leftover milk from an assembled baby bottle with nipple into a stainless steel sink.\",\n      \"visible_text\": [\"Qoder\", \"AI 生成\"],\n      \"logos_or_brands\": \"None\",\n      \"appliances_or_product_devices\": \"Stainless steel sink, gooseneck faucet, plastic baby bottle with teat ring.\",\n      \"hands_anatomy_issues\": \"None observed; hand structure and proportions appear natural.\",\n      \"physical_action_issues\": \"Bottle remains capped with collar and nipple rather than being uncapped.\",\n      \"crop_or_border_issues\": \"AI generation watermark in bottom-right corner.\",\n      \"draft_suitability\": \"usable_for_timing_preview\"\n    },\n    {\n      \"id\": \"S06\",\n      \"actual_observation\": \"A person hangs a light grey cloth towel onto a metal cabinet rail below the wooden sink counter.\",\n      \"visible_text\": [],\n      \"logos_or_brands\": \"None\",\n      \"appliances_or_product_devices\": \"Stainless steel sink, modern faucet, cabinet towel rail.\",\n      \"hands_anatomy_issues\": \"None observed; fingers and grip are well-formed.\",\n      \"physical_action_issues\": \"None; hand placement aligns with returning or draping the towel.\",\n      \"crop_or_border_issues\": \"None.\",\n      \"draft_suitability\": \"usable_for_timing_preview\"\n    },\n    {\n      \"id\": \"S07\",\n      \"actual_observation\": \"Seated person turns a blank page of a bound notebook on a light oak table.\",\n      \"visible_text\": [\"Qoder\", \"AI 生成\"],\n      \"logos_or_brands\": \"None\",\n      \"appliances_or_product_devices\": \"Plain blank notebook, wooden dining table and stools.\",\n      \"hands_anatomy_issues\": \"None observed; fingers and posture appear physically plausible.\",\n      \"physical_action_issues\": \"None; natural page-turning action.\",\n      \"crop_or_border_issues\": \"AI generation watermark in bottom-right corner.\",\n      \"draft_suitability\": \"usable_for_timing_preview\"\n    }\n  ],\n  \"consistency_comparison\": {\n    \"actor_clothing_skin_hands\": \"High consistency; matching olive-green linen button-down shirt with rolled cuffs, medium skin tone, and identical hand anatomy across all shots.\",\n    \"lighting_and_palette\": \"High consistency; warm interior natural daylight, muted earthy tones, oak wood, and soft shadows throughout.\",\n    \"kitchen_set_continuity\": \"High consistency; matching light oak surfaces, off-white shaker-style cabinetry, and identical sink/faucet elements in S01 and S06, with matching cabinetry visible in S07 background.\",\n    \"contradictions_or_unknowns\": \"S01 shows liquid pouring through the teat rather than an uncapped bottle mouth. Watermarks present on S01 and S07 but absent on S06.\"\n  },\n  \"overall_previs_usability\": \"Yes; despite the capped-bottle discrepancy in S01, visual style, wardrobe, and environment are sufficiently cohesive for timing and draft storyboard previsualization.\"\n}\n```",
+  "elapsed_seconds": 18.824,
+  "settings_unchanged": true
+}

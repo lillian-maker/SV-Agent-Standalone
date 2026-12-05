@@ -1,0 +1,7 @@
+{
+  "accepted_for_video_input": true,
+  "scope": "model-reviewed_original_nonproduct_input_not_commercial_or_human_QA",
+  "image_sha256": "e176ef7bf547dc34dcf25e75635ab6b2e08b05250e468c26050cb60efa5b1445",
+  "review_file": "image-review.json",
+  "remaining_limit": "Wood grain direction and edge beveling details show minor variations compared to reference S06."
+}

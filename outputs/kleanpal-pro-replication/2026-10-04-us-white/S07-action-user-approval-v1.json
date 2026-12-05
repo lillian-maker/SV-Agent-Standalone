@@ -1,0 +1,25 @@
+{
+  "artifact_type": "workflow_shot_revision_user_approval",
+  "recorded_at": "2026-10-04T05:36:35.089966+00:00",
+  "user_instruction": "确认",
+  "shot_id": "S07",
+  "approved_change": "replace complex single-page turn with already-open notebook and a small natural resting-hand motion",
+  "retained_constraints": [
+    "22-26 seconds",
+    "same adult and sage shirt",
+    "same table and blank notebook",
+    "no voiceover",
+    "no product or efficacy claim"
+  ],
+  "revision_ref": "preproduction/correction-v3/S07-action-revision.json",
+  "revision_sha256": "bdf7d8ecfd8536983755791f0b895d44916de40383f7ff713efe0eec5f17ddb8",
+  "candidate_asset_sha256": "0b9a76d12dc1ac81306e7cce04ec7a969822f04e8cbb7e1e6d8ddac5c4db249c",
+  "preview_sha256": "4407995e84bcd40054f740ce567a77104897d99d9982347b25322498e12e176c",
+  "scope": "approval_of_action_revision_only",
+  "human_media_quality_review": "not_inferred_from_confirmation",
+  "known_visual_defects_waived": false,
+  "product_asset_reuse_permission": "not_granted_by_this_confirmation",
+  "product_reference_assets_provided": false,
+  "application_storyboard_approval": false,
+  "publication_authorized": false
+}

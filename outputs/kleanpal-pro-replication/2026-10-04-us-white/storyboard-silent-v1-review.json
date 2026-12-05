@@ -1,0 +1,46 @@
+{
+  "artifact_type": "WorkflowStoryboardDraftReview",
+  "reviewed_at": "2026-10-03T18:18:54.012343+00:00",
+  "storyboard_file": "storyboard-silent-v1.json",
+  "storyboard_sha256": "293ac344b6251d8f43eacaab4482d0e88567c5bfde71089f7f73b20574950d08",
+  "product_readback_file": "product-confirmed-readback.json",
+  "product_readback_sha256": "e112eb9c750807da609c107ed2b7dbaa991b4a6c0c64c191bc6a0a9e613a79c7",
+  "current_fact_states_verified_via_api": true,
+  "confirmed_facts": 6,
+  "selected_facts": 3,
+  "excluded_facts": 3,
+  "shots": 8,
+  "duration_seconds": 30,
+  "spoken_copy_occurrences": 0,
+  "exact_bound_product_claim_occurrences": 6,
+  "deterministic_checks": {
+    "timeline_contiguous": true,
+    "same_snapshot_fact_bindings": true,
+    "selected_excluded_disjoint": true,
+    "control_variant_cut_times_equal": true,
+    "control_variant_overlay_times_equal": true,
+    "product_operation_order_equal": true
+  },
+  "independent_review": {
+    "mode": "text_only_general_purpose_agent",
+    "blocking_draft_findings": 0,
+    "review_scope": [
+      "claim_bindings",
+      "physical_action_constraints",
+      "single_variable_isolation",
+      "rights_and_runtime_status_honesty"
+    ],
+    "media_inspection": false
+  },
+  "disposition": "ready_for_user_storyboard_review_not_generation",
+  "media_integrity_formal_preflight": "not_started_contract_and_assets_not_frozen",
+  "application_storyboard_approval": false,
+  "source_reuse_license": "not_established",
+  "paid_media_generation_calls_this_step": 0,
+  "remaining_gates": [
+    "user_review_of_specific_shots",
+    "right_cleared_exact_US_White_product_reference",
+    "target_actor_scene_and_music_source_scope",
+    "generation_provider_model_and_input_contract_freeze"
+  ]
+}

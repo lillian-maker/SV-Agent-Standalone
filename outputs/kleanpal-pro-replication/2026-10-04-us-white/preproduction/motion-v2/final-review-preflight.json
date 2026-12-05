@@ -1,0 +1,9 @@
+{
+  "media_sha256": "70180a4105b15d2c5d3a8fab9432872e55b0c34c3970c6a9770856603494e133",
+  "request_sha256": "e0d4472a0ddd15ded3551d38b62b2b59b5ae17284e26aa15d251b8bf1554721e",
+  "request_bytes": 4142497,
+  "model": "gemini-3.8-flash",
+  "max_tokens": 2500,
+  "socket_denied": true,
+  "max_attempts": 1
+}

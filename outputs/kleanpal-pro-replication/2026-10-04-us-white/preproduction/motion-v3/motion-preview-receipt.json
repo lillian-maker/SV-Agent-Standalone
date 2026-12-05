@@ -1,0 +1,125 @@
+{
+  "artifact_type": "partial_motion_preview",
+  "version": 3,
+  "storyboard_sha256": "293ac344b6251d8f43eacaab4482d0e88567c5bfde71089f7f73b20574950d08",
+  "full_preview": {
+    "file": "motion-preview-v3.mp4",
+    "sha256": "4407995e84bcd40054f740ce567a77104897d99d9982347b25322498e12e176c",
+    "duration_seconds": 30
+  },
+  "lifestyle_reel": {
+    "file": "generated-lifestyle-scenes.mp4",
+    "sha256": "506fd7fa9f4903b4834cc518626ddf3bd4ca11eb5740822f5c99d4701dada9f9",
+    "duration_seconds": 10,
+    "note": "Shot labels retain positions in full 30-second storyboard, not reel times."
+  },
+  "resolution": [
+    1080,
+    1920
+  ],
+  "fps": 24,
+  "generated_motion_seconds_used": 10,
+  "product_placeholder_seconds": 20,
+  "raw_vod_clips": 3,
+  "music": {
+    "source": "vod-v1/original-evening-bed.wav",
+    "origin": "local_original_synthesis",
+    "speech": "none"
+  },
+  "ai_source_markings_retained": true,
+  "rendered_product_shots": 0,
+  "shot_action_revision_ref": "correction-v3/S07-action-revision.json",
+  "original_storyboard_unchanged": true,
+  "action_revision_user_review": "pending",
+  "known_limits": [
+    "Countertop video reviews conflict; isolated review reports matching wood",
+    "S01 does not empty the bottle by clip end",
+    "S07 action revised to resting hand; fingertip and scene drift remain",
+    "S06 minor cloth stiffness retained",
+    "No product action or exact target product is shown",
+    "No human visual/auditory acceptance"
+  ],
+  "source_product_media_reused": false,
+  "publication_ready": false,
+  "shots": [
+    {
+      "shot": "S01",
+      "start_s": 0,
+      "end_s": 2,
+      "state": "generated_motion_with_review_limits",
+      "source": "correction-v3/S01-corrected.mp4",
+      "source_sha256": "ab21f9f0f12a6f9cabbe352b5296431c866986c01b25674720bee3f8bf170f00",
+      "source_range_seconds": [
+        1,
+        3
+      ],
+      "known_limit": "Countertop correction candidate. Bottle not fully emptied; source AI mark retained."
+    },
+    {
+      "shot": "S02",
+      "start_s": 2,
+      "end_s": 6,
+      "state": "explicit_placeholder_no_product_media",
+      "source": "timing-v1/S02-preview.png",
+      "source_sha256": "7b6ee104e73ffcb8b0907dc2fa2743c87dfaa937ab10c114683a231b1ded7e2f"
+    },
+    {
+      "shot": "S03",
+      "start_s": 6,
+      "end_s": 10,
+      "state": "explicit_placeholder_no_product_media",
+      "source": "timing-v1/S03-preview.png",
+      "source_sha256": "0e7e2587b5581054b3f4de7bccc14fa667c4827dfa9420cc8a54144af418a002"
+    },
+    {
+      "shot": "S04",
+      "start_s": 10,
+      "end_s": 14,
+      "state": "explicit_placeholder_no_product_media",
+      "source": "timing-v1/S04-preview.png",
+      "source_sha256": "9e9bfe687283653b5bf7ac457b7d78cb1ab6e52eb7c6cf45c1f58e99970650e1"
+    },
+    {
+      "shot": "S05",
+      "start_s": 14,
+      "end_s": 18,
+      "state": "explicit_placeholder_no_product_media",
+      "source": "timing-v1/S05-preview.png",
+      "source_sha256": "f5227a5ff020aba90c68b9f1ea54700c7c643dd37ac73a6d0442523b438df0ba"
+    },
+    {
+      "shot": "S06",
+      "start_s": 18,
+      "end_s": 22,
+      "state": "generated_motion_with_review_limits",
+      "source": "vod-v1/S06-generated.mp4",
+      "source_sha256": "0de93aab2066315a33af284e3b5f2839e51a070910516f16ea8b01671d234e75",
+      "source_range_seconds": [
+        0,
+        4
+      ],
+      "known_limit": "AI-generated motion; minor cloth stiffness. Not a product-effect demonstration."
+    },
+    {
+      "shot": "S07",
+      "start_s": 22,
+      "end_s": 26,
+      "state": "generated_motion_with_review_limits",
+      "source": "correction-v3/S07-rest-corrected.mp4",
+      "source_sha256": "0b9a76d12dc1ac81306e7cce04ec7a969822f04e8cbb7e1e6d8ddac5c4db249c",
+      "source_range_seconds": [
+        0,
+        4
+      ],
+      "known_limit": "REVISED ACTION: book already open. Minor finger / scene drift remains."
+    },
+    {
+      "shot": "S08",
+      "start_s": 26,
+      "end_s": 30,
+      "state": "explicit_placeholder_no_product_media",
+      "source": "timing-v1/S08-preview.png",
+      "source_sha256": "9009ff7af105b444c98c3edf269e25311aea466b6dcb3faa42ebefdf7517c212"
+    }
+  ]
+}

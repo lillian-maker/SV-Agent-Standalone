@@ -1,0 +1,22 @@
+{
+  "asset": "S01-generated.mp4",
+  "asset_sha256": "df31fae39ec8c43c6c0679b1b0922710c8a78177bca26cf4e55f6f3fd565fc8c",
+  "request_sha256": "1e12c1445ed84df167099a6cd36e33255e2aba018fd45bb03550ca27caf7c299",
+  "request_bytes": 6293504,
+  "model": "gemini-3.8-flash",
+  "max_tokens": 2400,
+  "attempts": 1,
+  "credentials_persisted": false,
+  "state": "received_unreviewed",
+  "billing_state": "unknown",
+  "http_status": 200,
+  "finish_reason": "stop",
+  "usage": {
+    "prompt_tokens": 512,
+    "completion_tokens": 607,
+    "total_tokens": 1119
+  },
+  "answer": "```json\n{\n  \"actual_observations\": \"A hand holds an uncapped clear baby bottle over a stainless steel kitchen sink, tilts it to pour a white milk stream into the sink, and then tilts it back up to stop pouring. The cap and nipple rest disassembled on a cloth on the counter.\",\n  \"action_completed\": true,\n  \"defects\": [\n    {\n      \"timestamp\": \"00:01 - 00:03\",\n      \"issue\": \"Stream generation exhibits slight AI stiffness/static fluid dynamics.\"\n    },\n    {\n      \"timestamp\": \"00:00 - 00:04\",\n      \"issue\": \"AI watermark visible in the bottom-right corner.\"\n    }\n  ],\n  \"visible_text\": \"Qoder AI 生成\",\n  \"audio_observation\": \"None / Silent\",\n  \"usable_for_partial_preview\": true,\n  \"usable_time_range_seconds\": [1.0, 3.0],\n  \"requires_revision\": false,\n  \"limitations\": \"Minor synthetic fluidity artifacts during active stream and presence of corner watermark.\"\n}\n```",
+  "elapsed_seconds": 10.395,
+  "settings_unchanged": true
+}

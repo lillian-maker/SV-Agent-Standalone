@@ -1,0 +1,1191 @@
+AUTO BOTTLE                                    BS03
+
+WASHER
+User Manual
+
+
+
+
+ EN    FR
+
+Please read the user manual carefully before using
+this appliance.
+EN                                                                           EN
+
+                         TABLE OF CONTENTS
+          IMPORTANT SAFEGUARDS------------------------------ 03
+          INSTRUCTIONS FOR USE-------------------------------- 06
+          Strutural Representation- -------------------------------- 06
+          Parts List------------------------------------------------ 07
+          Product Parameter--------------------------------------- 08
+          Control Panel Description--------------------------------- 09
+          Installation Instructions- --------------------------------- 10
+          Instructions for Bottle Placement-------------------------- 11
+          Instructions for Breast Pump Placement- ------------------ 14
+          Instructions on the Placement of the Wearable Breast Pump-- 15
+          Instructions on the Placement of Children's Appliances------ 17
+          Instructions for Washing Detergent Tablet- ---------------- 18
+          Precautions for Not Recommended Utensil Cleaning-------- 19
+          Operating Instructions- ---------------------------------- 20
+          Common Functions-------------------------------------- 21
+          SERVICE INFORMATION--------------------------------- 22
+          Maintenance and Cleaning- ------------------------------ 22
+          Air Filter Replacement Instructions-------------------------- 24
+          Fault Code---------------------------------------------- 25
+          Troubleshooting----------------------------------------- 26
+          FCC COMPLIANCE-------------------------------------- 30
+
+
+
+     01                                 02
+EN                                                                                                                                   EN
+
+                  IMPORTANT                                          11. Certain conditions (e.g,higher altitude, or lower
+                                                                         ambient temperature) may affect the maximum
+                 SAFEGUARDS                                              operating temperature, potentially impacting the
+                                                                         product's sterilization function.
+                                                                     12. Before moving or storing the product, remove the
+     WHEN USING ELECTRICAL APPLIANCES,                                   power plug and wait for the product to cool. Turn off
+     ALWAYS OBSERVE BASIC SAFETY                                         the product and disconnect the power supply before
+     PRECAUTIONS, INCLUDING THE FOLLOWING:                               replacing accessories or touching moving parts during
+                                                                         use.
+                                                                     13. Do not use accessories or detergents from other
+     1. Failure to follow the instructions may cause irreparable         manufacturers; otherwise, the warranty on this product
+        damage and the manufacturer is not liable for the                will be void.
+        consequences.                                                14. Use pure water or water with low hardness; otherwise,
+     2. During cold winter weather, use the product at room              scale may affect the washing quality of the bottle and
+        temperature to prevent potential product failure or              its accessories, as well as the overall effectiveness and
+        safety issues caused by condensation on the surface.             lifespan of the product.
+     3. Avoid exposing the product to high temperatures or           15. The use of non-specific detergents is prohibited. Using
+        direct sunlight, as this may cause aging or discoloration.       detergents not specified for this product may cause
+     4. Only wash the bottle and its accessories to prevent              product malfunction, damage, or safety problems.
+        unexpected damage.                                           16. Residue from milk powder is easier to clean than
+     5. Do not hang the power cord over the edge of the table            substances such as rice paste.
+        or workbench where the product is placed.                    17. Clean any remaining milk powder before placing it
+     6. Avoid placing the product on the edge of the table, to           into the main machine, to avoid affecting the washing
+        prevent potential vibration.                                     quality.
+     7. If you need to open the top cover while the machine is       18. This product is for home use only.
+        in operation press "Pause" first.                            19. Keep children away from this product . If detergent
+     8. When the spray arm is in operation, opening the top              comes into contact with the skin or eyes accidentally,
+        cover directly and quickly may cause hot water to spray          rinse thoroughly with clean water and consult a doctor
+        out and cause harm.                                              immediately. Cut up plastic bags to prevent children
+     9. If abnormal phenomena (such as a burning odor) occur             suffocation.
+        during use, stop the operation and immediately unplug        20. It is not recommended for use by individuals who are
+        the device.                                                      not in good physical health, have sensory or mental
+     10. Ensure you unplug the product after use.                        disorders, or lack of relevant experience and
+
+                                  03                                                              04
+EN                                                                                                                               EN
+
+         knowledge, to avoid unexpected losses.                    32. Do not immerse the product in water when cleaning it.
+     21. If the product is faulty and the fault cannot be
+         resolved according to the instructions, contact the
+         manufacturer's after-sales service and professional      INSTRUCTIONS FOR USE
+         maintenance personnel to solve the problem. It is
+         prohibited to disassemble and repair the product         Strutural Representation
+         yourself. If the power cord is damaged, it must be
+         replaced by a professional from the manufacturer, its
+         maintenance department or, a similar department to
+         prevent potential hazards.                                1                                                         7
+     22. Avoid using power strips to prevent overheating of the
+         contact part of the plug due to poor contact.
+     23. Insert it into a grounded socket and ensure a secure               2
+         connection.
+     24. Before connecting the product to the power supply,
+         check if the product voltage matches the power supply                                                               8
+         voltage.
+     25. Do not plug in or unplug the power plug with wet
+         hands.                                                    3
+     26. It is prohibited to move the machine during the
+         working period. If not used for an extended period,
+                                                                   4                                                         9
+         power should be turned off.
+     27. During or shortly after operation, do not touch the
+         heating plate, the area around the vent, inside the
+         shelf, etc., to prevent injury.
+     28. If the machine needs to stop working in an emergency,      5
+         press and hold the 'power' button, wait for the
+         drainage to stop, and then unplug it.                                                                          10
+                                                                    6
+     29. Only add water at normal temperature to the tank.
+         Adding hot water may cause damage to the machine.                                                              11
+     30. Do not directly add water to the washing cavity of the
+         machine, as it may lead to abnormal consequences.
+     31. There is an air inlet at the bottom of the product;
+         please do not block it.
+                                05                                                            06
+EN                                                                                                                                    EN
+     1 Upper shelf        5 Machine body       9 Water tank             Product Parameter
+     2 Upper spray arm 6 Operation panel       10 Air filtration chip
+                                                                              Product Name               Momcozy Auto Bottle Washer
+     3 Lower shelf        7 Top cover          11 Air filtration chip
+                                                  cover
+     4 Lower spray arm 8 Water tank cover                                     Product Model                         BS03
+
+
+                                                                             Nominal Voltage                       120V~
+
+     Parts List
+                                                                               Rated Power                         530W
+
+
+                                                                             Rated Frequency                       60Hz
+
+
+                                                                                                                     2.6L
+                                                                               Tank Capacity              (App. 87.89 Fluid Ounces)
+
+             Drain-pipe x1                 Supply cord x1               Accommodate the Number of
+                                                                                                                  4 Pieces
+                                                                                Bottles
+
+                                                                                                                    4.5kg
+                                                                                Net Weight                   (App. 9.92 Pounds)
+     Note: The appearance and color of the product are subject to
+     the actual object. The picture is for reference only.                                           340x250x410mm (App. 13.39 x
+                                                                            Boundary Dimension            9.84 x 16.14 Inches)
+
+
+                                                                              Drying Method                    Hot Air Drying
+
+
+
+
+                                   07                                                               08
+EN                                                                                                                                EN
+     Control Panel Description                              Installation Instructions
+                                 1                          1. Installation
+                                                            Remove the drain pipe and insert the interface end into the
+                                                            outlet pipe at the rear of the cleaning. Insert the power cord into
+                                                            the power cord port of the machine.
+         3                                             7
+         4                                             8
+
+         5                                             9
+
+         6                                            10
+
+
+
+
+                                 2
+                                                            2. Connection
+                                                            Place the other end of the drain pipe in a suitable drain container
+        1 Power button               6 Normal wash button
+                                                            or sink.
+        2 Start/Pause                7 Steam
+
+        3 Water shortage indicator   8 Fresh air
+
+        4 Drying                     9 Storage
+
+        5 Rapid wash button          10 Steam
+
+
+
+
+                                09                                                          10
+EN                                                                                                                                        EN
+     3. Add Water to the Tank
+     Method 1: Open the tank cover and add an appropriate amount
+     of purified water or distilled water to the tank.
+     Method 2: Directly remove the water, and add an appropriate
+     amount of washing water, and then put the water tank back.
+     Note: When adding water, it is recommended to fill the water up
+     to the designated water level in the tank.
+
+
+
+
+                                         Mi n 25. L
+
+
+
+
+                                                                        2. Press the bottle holder and nipple holder clasps as shown to
+                                                                        remove them from the bottom shelf (if applicable).
+
+
+                                                                                                                 Bottle holder
+                                                                                                                   Pacifier holder
+                                                                               Fastener
+                                                                                                                    Fastener
+
+
+
+
+     Instructions for Bottle Placement
+     1. Before cleaning, pour out all the milk in the bottle and then
+     place it into the machine for cleaning to ensure optimal washing
+     results.
+
+
+
+
+                                    11                                                                 12
+EN                                                                                                                                        EN
+     3. Refer to the standard layout diagram and arrange the parts of        C. Place the bottle cover, screw cap on the shelf.
+     the milk bottle or tableware one by one.
+     A. Invert the mouth of the milk bottle and insert it into the cavity                                     Bottle cap   Nipple screw
+     aligning it with the fixed spray hole on the lower shelf, so that the
+     spray water column can fully wash the stain surface.
+     B. Pacifier: Pacifiers are placed on the four corner brackets of the
+     lower shelf.
+
+
+
+
+            Pacifier                                        Milk bottle
+
+
+
+
+                                                                             Instructions for Breast Pump Placement
+
+                                                                                                   Silicone rubber diaphragm
+
+
+
+
+                                                                                         Pumping
+                                              Nozzle Cleaning for                        valve
+                                              Bottle Interior
+                                                                                         Body of
+                                                                                         breast
+                                                                                         pump
+
+                                                                                         Flange
+
+
+
+                                                                                                                  Milk bottle
+
+
+
+
+                                      13                                                                           14
+EN                                                                                     EN
+
+                 Sucking mouth     Breast pump cover
+
+                                                           Flange     Milk collector
+
+
+
+
+     Instructions on the Placement of the Wearable
+     Breast Pump
+                                                       Breast pump    Pumping valve
+                                                       accessories
+              The holders can be
+              removed asneeded
+
+
+
+
+                                     15                          16
+EN                                                                                                                          EN
+     Instructions on the Placement of Children's                     The upper shelf shown in the picture can clean tea
+     Appliances                                                      cups, gum, toys (silicone, plastic) and other items.
+
+                          Tableware   Tableware cover
+
+
+
+
+                                                        Instructions for Washing Detergent Tablet
+                                                        Detergent Tablet Usage:
+                                                        Put 1 detergent tablet into the bottle compartment.
+
+                 Chopsticks
+                 Spoons
+
+
+
+
+               Gravity sphere
+               assembly
+
+
+
+
+                                      17                                                      18
+EN                                                                                                                                           EN
+     Precautions for Not Recommended Utensil                             Operating Instructions
+     Cleaning                                                            1. Arrange the equipment to be cleaned according to the
+                         Wooden cutlery is generally sensitive           operating instructions.
+                         to heat and water, which can lead to            2. Add washing powder directly into the washing cavity before
+     Wooden ware         deterioration or deformation with constant
+                         washing in the dishwasher.                      washing, using 3-5 grams(approximately 0.1058 to 0.1764
+                                                                         ounces) per load, with one scoop being approximately 3
+     Bonded ware         Some adhesives may soften or dissolve           grams(approximately 0.1058 to 0.1764 ounces).
+                         when the machine is washed.
+                                                                         3. Add an appropriate amount of water to the water tank,
+                                                                         ensuring it does not fall below the minimum scale line .
+                         Clean silverware immediately after use          4. Power on the machine and, press "ON/OFF" key to start. Select
+     Silver knives and   and avoid contact with stainless steel or
+                         other utensils. After washing, remove the       a washing program based on requirements, then press "START"
+     forks               silverware from the dishwasher and dry it       key to begin. You can also press the "STORAGE" to add or cancel
+                         by hand to prevent spotting.                    fresh air storage for up to 72 hours. or adjust steam by pressing
+                                                                         "STEAM".
+                         Using detergents may cause tarnishing of        5. After drying, wait for 10 minutes before removing items due to
+     Aluminium ware      aluminum tableware, depending on the
+                         product's quality.                              high temperatures.
+
+                         Iron and cast iron can rust and
+                         contaminate other utensils. Copper, lead,              Note:
+     Other metal ware    tin, antimony, alloys and brass are also        ① To stop washing, you can press the "POWER" key for 3
+                         susceptible to contamination.                   seconds; it will stop after the automatic drainage.
+                         While most modern porcelain is dishwasher       ② To pause midway and add cutlery, please press "START" to
+     Decoration          safe , items with patterns on the glaze, gilt   pause, then open the top cover.
+                         lines, or hand-painted antique china are        ③ Place the drainpipe horizontally downwards, not exceeding
+                         not.
+                                                                         half the machine's height.
+                         Everyday glass dishes are generally             ④ Avoid using cleanser essence prevent excessive foam, which
+                         dishwasher safe, but crystal and very fine
+     Glass ware          antique glassware may become etched             may result in water leakage or failure. Use special detergent
+                         and become opaque.                              powder.
+                                                                         ⑤ Do not add water directly into the washing chamber.
+                         Different plastic utensils have varying heat
+                         resistance during washing and drying.           ⑥ During washing or drying, the drainpipe and vent on the top
+     Plastic ware        Plastic utensils not resistant to high          cover may become very hot; avoid touching them.
+                         temperatures are not suitable for machine
+                         washing.
+
+                                   19                                                                   20
+EN                                                                                                                                               EN
+     Common Functions                                                       SERVICE INFORMATION
+                                                                            Maintenance and Cleaning
+      Function       Rapid         Normal          Steam        Storage
+                                                                            1. Appearance Cleaning
+                   Hot water      Hot water                                 Use a piece of soft, moist cloth to scrub the box, transparent top
+                    washing        washing                      Fresh air
+      Procedure                                    Steam                    cover, water tank and water tank cover.
+                   Hot water      Hot water                     storage
+                    rinsing        rinsing
+
+        Time         19min          29min          10min          72h
+
+      Detergent
+       Tablet           1              1             —             —
+
+                      55℃            68℃           100℃
+      Max Temp                                                     —
+                    app. 131° F   app. 154.4° F   app. 212° F
+
+
+       Dryness       60min         60min*          60min           —
+
+                   Turn it on Enabled by
+                   manually default (Can Enabled by                         2. Clean Shelf and Spray Arm
+        Steam                                         —
+                   （can be     be turned   default                          ① Remove the upper jet arm assembly vertically upward.
+                 turned off）      off)
+                                                                            ② Open the lower shelf clasp with appropriate force (as
+                  Enabled by Enabled by Enabled by
+      72 hours default (Can default (Can default (Can                       indicated by the straight arrow), and use both hands to lift the
+        Fresh      be turned be turned be turned Always on                  lower shelf assembly up during installation.
+     air storage      off)        off)       off)
+                                                                            ③ Remove the lower jet arm.
+                                                                            ④ Remove the residue holder by turning slightly to the right.
+     NOTE:
+     The maximum temperature for sterilization storage varies with
+     altitude.
+     *The machine will intelligently assess the ambient temperature
+     and extend the drying time by 0-30 minutes, based on the
+     default drying time, to ensure efficient drying.
+
+                                      21                                                                    22
+EN                                                                                             EN
+                          3. Rinse
+                          You can rinse the shelf, the lower spray arm, the upper spray arm,
+                          the residue cup and other parts.
+
+
+                  ①
+
+
+
+                      ②
+
+
+
+
+         ③
+
+
+                          4. Install
+                          Install the components in the reverse order of Step 2.
+     ④
+                          Air Filter Replacement Instructions
+
+
+                          1. Place the machine on its side and open the air filter cover;
+                          2. Remove the air filter element;
+                          3. Replace the air filter element with a new one;
+                          4. Lock the air filter cover.
+
+
+
+
+             23                                           24
+EN                                                                                                                                             EN
+                                                                                                        Restart the machine after
+                                                                                             Communica- unplugging the power. If the same
+                                                                                                tion    issue during the process, persists
+                                                                              Show“E5”
+                                                                                               failure  contact the after-sales personnel.
+                                                                                                        Check whether the control board
+                                                                                                        socket is properly plugged in.
+
+                                                                                                           Restart the machine after
+                                                                                                           unplugging the power. If the same
+                                                                                              Heat error   issue occurs during the process,
+                                                                              Show“E6”                     contact the after-sales personnel
+                                                                                                           and check whether the heating
+                                                                                                           element is properly inserted.
+
+     Fault Code
+                                                                             Troubleshooting
+                  Fault
+     Appearance Description                       Solutions
+                                                                                          Fault
+                                                                             Appearance Description                    Solutions
+                                      When this reminder appears, it is
+                                      usually due to insufficient water in
+                          Water                                                                         1. Use a dedicated detergent for
+                                      the water tank. After adding water,
+                         shortage                                                                       washing.
+                                      press the 'Start' button again, and
+                       instructions                                                                     2. Open the machine and allow the
+                                      the system can continue to fill           There's
+                                                                              foam in the Incorrect use foam
+                                      water and operate normally.                                             to dissipate.
+                                                                                          of detergent 3.  Add 1L of water and run any
+      “      ”Lights                  If there is water in the water tank       washing                 program for about 1-2 minutes
+          flashing                    but you receive multiple low               tank
+                                                                                                        before stopping to drain the water.
+                                      water warnings and the system                                     Repeat this process until the foam
+                                      malfunctions, the possible causes                                 is completely removed.
+                        Repeated      may include a damaged diaphragm
+                        warnings      pump or a damaged flow meter.
+                                      Please contact the after-sales                         The spray arm When placing items, ensure they
+                                      personnel to perform the checks                         touches the are correctly positioned and
+                                      mentioned above.                                         appliance secured.
+                                    Restart the machine after                The machine
+                                    unplugging the power. If the             makes a crash
+                       Temperature same phenomenon occurs during               or rattle        Lighter
+      Show“E4”                                                                                             Normal phenomenon; check if
+                       sensor error the process, contact after-sales                            cutlery
+                                    personnel to check the machine's                                       there are any important items not
+                                                                                                shakes     properly secured.
+                                    temperature sensor.                                         slightly
+
+                                       25                                                                    26
+EN                                                                                                                                           EN
+                                                                                        The utensils   Refer to 'Utensil Placement' to
+      The utensils  Protein        It is recommended to hand wash                         are not      ensure proper spacing between
+     for steaming denaturation     this type of tableware or manually                    arranged      utensils, allowing water to wash
+     egg custard adhering to       supplement the cleaning after                         correctly.    them effectively.
+     have residue the utensils.    machine washing.
+                                                                                       The spray arm Ensure that no fallen utensils
+                                                                                       is not rotating obstruct the spray arms.
+                       After the                                                          smoothly.
+                      procedure, It is a normal phenomenon, not
+     The inner wall      water      a machine failure. If the machine
+      is moist after   droplets     is not used for a long time, it is
+     the procedure remain on recommended to run the dry                                The spray arm
+                                                                                        nozzles are Clean the spray arm.
+                     the inner wall storage program.                                     blocked.
+
+                      Chose the
+                        wrong      You can choose other program.                        The filter
+                       program                                                                        Clean the filter mesh.
+       The bottle                                                                      mesh is dirty.
+       assembly                                                           The utensils
+       is not dry                                                        are not being
+                     The program Waiting for the program to finish.         cleaned    The filter is
+                    is not finished                                       thoroughly. incorrectly      Install the filter correctly.
+                                                                                        installed.
+     Discoloration Excessively
+       of plastic              Choose a program with a lower                             Choosing
+      baby bottle high washing temperature.                                                          Refer to "Common Functions"to
+                   temperature                                                         inappropriate select the appropriate program.
+      accessories                                                                       procedures
+                      The water
+                        flow is                                                           Lack of      Add the proper amount of washing
+                       blocked,   Place utensils correctly to ensure                      washing      powder according to "Common
+                      preventing they do not obstruct the rotation of                     powder       Functions".
+       Washing      the detergent spray arms or block the detergent.
+       powder        from rinsing                                                                    If the tap water is relatively hard,
+       residue           away                                                                        water stains may appear on the
+                                                                                        Water stains baby bottles after washing. This is
+                    Expiration of                                                          issue     harmless to health. If using purified
+                      washing     Change the washing powder.                                         water, this phenomenon is likely to
+                      powder                                                                         disappear.
+
+
+
+                                     27                                                                  28
+EN                                                                                                                                                               EN
+                                                                             will not occur in a particular installation. If this equipment does
+                      Water tank is Continue adding water until the          cause harmful interference to radio or television reception, which
+                       not filled   water shortage indicator goes off.       can be determined by turning the equipment off and on, the user
+     The machine                                                             is encouraged to try to correct the interference by one or more of
+     does not start                                                          the following measures:
+                      Cover is not   Check the machine cover to see if it    —Reorient or relocate the receiving antenna.
+                       closed in     is in contact with any other objects.
+                                     Remove any obstacles.                   —Increase the separation between the equipment and receiver.
+                         place
+                                                                             —Connect the equipment into an outlet on a circuit different
+                                                                             from that to which the receiver is connected.
+     The machine                     Terminate the current program or
+                       Program is    choose a new program after the          —Consult the dealer or an experienced radio/TV technician for
+      cannot be         running      current one completes.
+     programmed                                                              help.
+                                                                                            ROOT INTERNATIONAL LIMITED
+                                                                                            CHASE BUSINESS CENTRE 39-41 CHASE SIDE LONDON UNITED
+     FCC COMPLIANCE                                                                         KINGDOM
+                                                                                            Lutejiacheng Maternal and Child Products GmbH
+     Any changes or modifications not expressly approved by the
+                                                                                            Betriebsstätte c/o Sonnenberg Services GmbH,
+     party responsible for compliance could void the user's authority                       Sternstraße 67, 40479 Düsseldorf, Deutschland
+     to operate the equipment.
+                                                                             Manufactured for: Shenzhen Root Innovation Technology Co.,Ltd.
+     This device complies with Part 15 of the FCC Rules. Operation           Address: #2-201, Floor 2, Hasee Computer Building, No.2 Beier Rd, Bantian Street,
+     is subject to the following two conditions: (1) This device may         Longgang, Shenzhen, Guangdong, China, 518129
+     not cause harmful interference, and (2) this device must accept         US Importer：
+     any interference received, including interference that may cause        Company: ROOT TECHNOLOGY LTD.
+     undesired operation.                                                    Address: 1624 Market St Ste 226 #30327 Denver, Colorado, 80202, UNITED STATES
+
+     Note:                                                                   MADE IN CHINA
+
+     This equipment has been tested and found to comply with the
+     limits for a Class B digital device, pursuant to Part 15 of the FCC
+     Rules. These limits are designed to provide reasonable protection
+     against harmful interference in a residential installation. This
+     equipment generates, uses and can radiate radio frequency
+     energy and, if not installed and used in accordance with
+     the instructions, may cause harmful interference to radio
+     communications. However, there is no guarantee that interference
+
+                                      29                                                                              30
+FR                                                                              FR
+
+                         TABLE DES MATIÈRES
+          MESURES DE PROTECTION IMPORTANTES--------------- 33
+          MODE D'EMPLOI---------------------------------------- 36
+          Représentation structurale- ------------------------------ 36
+          Liste des pièces- ---------------------------------------- 37
+          Paramètre du produit- ----------------------------------- 38
+          Description du panneau de commandes------------------- 39
+          Instructions d'installation--------------------------------- 40
+          Instructions pour la mise en place des biberons- ----------- 41
+          Instructions pour la mise en place du tire-lait- ------------- 44
+          Instructions sur la mise en place du tire-lait portable--------- 45
+          Instructions sur la mise en place d'appareils pour enfants- -- 47
+          Instructions pour la pastille de détergent de lavage--------- 48
+          Précautions pour le nettoyage d'ustensiles non
+          recommandés------------------------------------------- 49
+          Instructions d'utilisation---------------------------------- 50
+          Fonctions communes- ----------------------------------- 51
+          RENSEIGNEMENTS SUR L'ENTRETIEN-------------------- 52
+          Entretien et nettoyage----------------------------------- 52
+          Instructions de remplacement du filtre à air------------------ 54
+          Code de panne------------------------------------------ 55
+          Dépannage---------------------------------------------- 56
+          CONFORMITÉ FCC-------------------------------------- 60
+
+     31                                   32
+FR                                                                                                                                             FR
+
+     MESURES DE PROTECTION                                               11. Certaines conditions (par ex., une altitude plus élevée ou
+                                                                              une température ambiante plus basse) peuvent avoir une
+         IMPORTANTES                                                          incidence sur la température maximale de fonctionnement,
+                                                                              ce qui pourrait avoir une incidence sur la fonction de
+                                                                              stérilisation du produit.
+     LORS DE L'UTILISATION D'APPAREILS ÉLECTRIQUES,                      12. Avant de déplacer ou de ranger le produit, retirer la fiche
+     RESPECTER TOUJOURS LES PRÉCAUTIONS DE                                   d'alimentation et attendre que le produit refroidisse.
+                                                                             Éteindre le produit et débrancher l'alimentation électrique
+     SÉCURITÉ DE BASE, NOTAMMENT LES SUIVANTES :                             avant de remplacer les accessoires ou de toucher les
+                                                                             pièces mobiles pendant l'utilisation.
+                                                                         13. Ne pas utiliser d'accessoires ou de détergents d'autres
+      1. Le non-respect des instructions peut causer des dommages            fabricants, sinon la garantie sur ce produit sera annulée.
+         irréparables et le fabricant n'est pas responsable des          14. Utiliser de l'eau pure ou de l'eau à faible dureté ; sinon,
+         conséquences.                                                        le tartre peut affecter la qualité de lavage du biberon et de
+      2. Par temps froid d'hiver, utiliser le produit à température          ses accessoires, ainsi que l'efficacité globale et la durée de
+         ambiante pour prévenir les défaillances potentielles                 vie du produit.
+         du produit ou les problèmes de sécurité causés par la           15. L'utilisation de détergents non spécifiques est interdite.
+         condensation à la surface.                                           L'utilisation de détergents non spécifiés pour ce produit
+      3. Éviter d'exposer le produit à des températures élevées ou           peut causer un dysfonctionnement du produit, des
+         à la lumière directe du soleil, car cela peut provoquer le           dommages ou des problèmes de sécurité.
+         vieillissement ou la décoloration.                              16. Les résidus de lait en poudre sont plus faciles à nettoyer
+      4. Ne laver le biberon et ses accessoires que pour éviter des          que les substances telles que la pâte de riz.
+         dommages imprévus.                                              17. Nettoyer les restes de lait en poudre avant de le placer
+      5. Ne pas suspendre le cordon d'alimentation sur le bord de la         dans la machine principale, pour éviter d'affecter la qualité
+         table ou du plan de travail où le produit est placé.                 du lavage.
+      6. Éviter de placer le produit sur le bord de la table, pour      18. Ce produit est uniquement destiné à un usage domestique.
+         éviter tout risque de vibrations.                               19. Éloigner les enfants de ce produit. Si du détergent
+      7. Si vous devez ouvrir le couvercle supérieur pendant que la          entre accidentellement en contact avec la peau ou les
+         machine est en fonctionnement, appuyer d'abord sur « Pause ».        yeux, rincer abondamment à l'eau claire et consulter
+      8. Lorsque le bras de pulvérisation fonctionne, l'ouverture            immédiatement un médecin. Découper les sacs en
+         directe et rapide du couvercle supérieur peut provoquer la           plastique pour éviter que les enfants ne s'étouffent.
+         projection d'eau chaude et causer des dommages.                 20. Il est déconseillé aux personnes qui ne sont pas en
+      9. Si des phénomènes anormaux (tels qu'une odeur de brûlé)             bonne santé physique, qui présentent des troubles
+         se produisent pendant l'utilisation, arrêter l'opération et          sensoriels ou mentaux, ou qui manquent d'expérience
+         débrancher immédiatement l'appareil.                                 et de connaissances, de l'utiliser afin d'éviter des pertes
+      10. Veiller à débrancher le produit après utilisation.                 imprévues.
+                                    33                                                                   34
+FR                                                                                                                                             FR
+
+     21. Si le produit est défectueux et que le défaut ne peut être        32. Ne pas immerger le produit dans l'eau pour le nettoyer.
+          résolu selon les instructions, contacter le service après-
+          vente du fabricant et le personnel d'entretien professionnel
+          pour résoudre le problème. Il est interdit de démonter
+          et de réparer vous-même le produit. Si le cordon
+                                                                           MODE D'EMPLOI
+          d'alimentation est endommagé, il doit être remplacé par          Représentation structurale
+          un professionnel du fabricant, de son service d'entretien
+          ou d'un service similaire afin d'éviter tout danger potentiel.
+     22. Éviter d'utiliser des multiprises pour éviter la surchauffe
+          de la pièce de contact de la fiche en raison d'un mauvais
+          contact.                                                          1                                                              7
+     23. L'insérer dans une prise raccordée à la terre et s'assurer
+          que la connexion est sûre.
+     24. Avant de raccorder le produit à l'alimentation électrique,                  2
+         vérifier si la tension du produit correspond à la tension de
+         l'alimentation électrique.
+     25. Ne pas brancher ou ne pas débrancher la fiche                                                                                    8
+          d'alimentation avec les mains mouillées.
+     26. Il est interdit de déplacer la machine pendant la période
+          de travail. Si elle n'est pas utilisée pendant une période        3
+          prolongée, l'alimentation doit être coupée.
+     27. Pendant ou peu après l'opération, ne pas toucher la
+          plaque chauffante, la zone autour de l'aération, l'intérieur      4                                                              9
+          du plateau, etc., pour éviter les blessures.
+     28. Si la machine doit être arrêtée en cas d'urgence, appuyer
+          sur le bouton d'alimentation (Power) et le maintenir
+          enfoncé, attendre que la vidange s'arrête, puis la
+          débrancher.                                                         5
+     29. N'ajouter de l'eau dans le réservoir qu'à température
+          normale. L'ajout d'eau chaude peut endommager la                                                                            10
+                                                                              6
+          machine.
+     30. Ne pas ajouter directement d'eau dans la cuve de lavage                                                                     11
+          de la machine, car cela pourrait avoir des conséquences
+          anormales.
+     31. Il existe une entrée d'air au bas du produit ; veuillez ne pas
+          l'obstruer.
+                                     35                                                                   36
+FR                                                                                                                                      FR
+     1 Plateau            5 Corps de la           9 Réservoir d'eau      Paramètre du produit
+       supérieur            machine
+
+     2 Bras de            6 Panneau de           10 Plaque de                                             Lave-biberons automatique
+       pulvérisation        commandes               filtre à air               Nom du produit
+                                                                                                                  Momcozy
+       supérieur
+
+     3 Plateau            7 Couvercle            11 Couvercle de              Modèle de produit                      BS03
+       inférieur            supérieur               plaque de
+                                                    filtre à air
+     4 Bras de            8 Couvercle du                                       Tension nominale                     120 V~
+       pulvérisation        réservoir d'eau
+       inférieur
+                                                                             Puissance nominale                     530W
+
+
+     Liste des pièces                                                        Fréquence nominale                     60 Hz
+
+                                                                                                                     2,6 L
+                                                                             Capacité du réservoir
+                                                                                                          (Env. 87,89 onces liquides)
+
+                                                                            S'adapter au nombre de
+                                                                                                                   4 pièces
+                                                                                   biberons
+
+                                                                                                                    4,5 kg
+                                                                                  Poids net
+                                                                                                               (Env. 9,92 livres)
+          Tuyau de vidange x1            Cordon d'alimentation x1
+                                                                                                      340 x 250 x 410 mm (Env. 13,39
+                                                                             Dimensions hors tout
+                                                                                                          x 9,84 x 16,14 pouces)
+
+     Remarque : l'aspect et la couleur du produit dépendent de l'objet
+                                                                             Méthode de séchage              Séchage à l'air chaud
+     réel. L'image n'est donnée qu'à titre de référence.
+
+
+
+
+                                    37                                                               38
+FR                                                                                                                                          FR
+     Description du panneau de commandes                           Instructions d'installation
+                                  1                                1. Installation
+                                                                   Retirer le tuyau de vidange et insérer le côté interface dans le tuyau
+                                                                   de sortie à l'arrière du nettoyage. Insérer le cordon d'alimentation
+                                                                   dans le port de cordon d'alimentation de la machine.
+         3                                               7
+         4                                               8
+
+         5                                               9
+
+         6                                               10
+
+
+
+
+                                  2
+                                                                   2. Connexion
+                                                                   Placer l'autre extrémité du tuyau de vidange dans un récipient de
+        1 Bouton d'alimentation        6 Bouton de lavage normal
+                                                                   vidange approprié ou un évier.
+        2 Démarrage/Pause              7 Vapeur
+
+        3 Indicateur de manque         8 Air frais
+          d'eau
+
+        4 Séchage                      9 Entreposage
+
+        5 Bouton de lavage             10 Vapeur
+          rapide
+
+
+
+
+                                  39                                                                40
+FR                                                                                                                                           FR
+     3. Ajouter de l'eau dans le réservoir
+     Méthode 1 : ouvrir le couvercle du réservoir et ajouter une
+     quantité appropriée d'eau purifiée ou d'eau distillée dans le
+     réservoir.
+     Méthode 2 : retirez directement l'eau et ajouter une quantité
+     appropriée d'eau de lavage, puis remettre le réservoir d'eau en
+     place.
+     Remarque : lors de l'ajout d'eau, il est recommandé de remplir
+     l'eau jusqu'au niveau d'eau indiqué dans le réservoir.
+
+
+
+
+                                          Mi n 25. L
+                                                                           2. Appuyer sur les fermoirs du porte-biberon et du porte-tétine
+                                                                           comme indiqué pour les retirer du plateau inférieur (le cas
+                                                                           échéant).
+
+
+
+                                                                                                                        Porte-biberon
+
+                                                                                                                          Porte-tétine
+                                                                                      Fermoir
+                                                                                                                           Fermoir
+
+
+
+
+     Instructions pour la mise en place du biberon
+     1. Avant le nettoyage, verser tout le lait contenu dans le biberon,
+     puis le placer dans la machine pour le nettoyage pour obtenir
+     des résultats de lavage optimaux.
+
+
+
+
+                                     41                                                                   42
+FR                                                                                                                                                FR
+     3. Se reporter au schéma de disposition standard et disposer les       C. Placer le couvercle du biberon, le bouchon vissé sur le plateau.
+     pièces du biberon de lait ou de la vaisselle une par une.
+     A. Inverser le goulot du biberon de lait et l'introduire dans la                              Bouchon du biberon    Vis de tétine
+     cavité en l'alignant sur le trou de pulvérisation fixe du plateau
+     inférieur, de sorte que la colonne d'eau pulvérisée puisse laver
+     entièrement la surface tachée.
+     B. Tétine : les tétines se placent sur les quatre supports d'angle
+     du plateau inférieur.
+
+
+
+
+             Tétine                                       Biberon de lait
+
+
+
+
+                                                                            Instructions pour la mise en place du tire-lait
+
+                                                                                            Membrane en caoutchouc de silicone
+
+
+
+
+                                                                                      Soupape de
+                                             Nettoyage par buse pour                  pompage
+                                             l'intérieur du biberon
+                                                                                      Corps du
+                                                                                      tire-lait
+
+
+
+                                                                                      Téterelle
+
+
+
+                                                                                                              Biberon de lait
+
+
+
+
+                                     43                                                                         44
+FR                                                                                                     FR
+
+               Bouche d'aspiration       Couvercle du tire-lait
+
+                                                                      Téterelle   Collecteur de lait
+
+
+
+
+     Instructions pour la mise en place du tire-lait
+     portable
+                                                                  Accessoires       Soupape de
+                                                                  de tire-lait       pompage
+
+                Les supports peuvent
+                être retirés au besoin
+
+
+
+
+                                           45                                46
+FR                                                                                                                             FR
+     Instructions sur la mise en place d'appareils pour                   Le plateau supérieur illustré permet de nettoyer
+     enfants                                                              des tasses à thé, du chewing-gum, des jouets
+                                                                          (silicone, plastique) et d'autres objets.
+                         Vaisselle   Couvercle à vaisselle
+
+
+
+
+                                                             Instructions pour la pastille de détergent de lavage
+                                                             Utilisation de pastilles de détergent :
+                                                             Mettre 1 pastille de détergent dans le compartiment à biberons.
+
+                 Baguettes
+                 Cuillères
+
+
+
+
+               Ensemble de
+               sphère de
+               gravité
+
+
+
+
+                                     47                                                           48
+FR                                                                                                                                                           FR
+     Précautions pour le nettoyage d'ustensiles                                 Instructions d'utilisation
+     non recommandés                                                            1. Disposer l'équipement à nettoyer selon les instructions d'utilisation.
+                           Les couverts en bois sont généralement               2. Ajouter la lessive en poudre directement dans la cavité de lavage
+                           sensibles à la chaleur et à l'eau, ce qui            avant le lavage, en utilisant 3 à 5 grammes (environ 0,1058 à 0,1764
+     Articles en bois      peut entraîner une détérioration ou une
+                           déformation en cas de lavage fréquent dans           onces) par charge, une mesure représentant environ 3 grammes
+                           le lave-vaisselle.                                   (environ 0,1058 à 0,1764 onces).
+                                                                                3. Ajouter une quantité appropriée d'eau dans le réservoir d'eau, en
+                           Certains adhésifs peuvent se ramollir ou se
+     Articles collés                                                            veillant à ce que le niveau ne soit pas en dessous de la ligne graduée.
+                           dissoudre lorsqu'ils sont lavés à la machine.
+                                                                                4. Mettre la machine sous tension et appuyer sur la touche « ON/OFF »
+                           Nettoyer l'argenterie immédiatement après
+                                                                                pour démarrer. Sélectionner un programme de lavage en fonction des
+     Couteaux et           utilisation et éviter tout contact avec l'acier
+     fourchettes en        inoxydable ou d'autres ustensiles. Après le          besoins, puis appuyer sur la touche « START » pour commencer. Il est
+     argent                lavage, retirer l'argenterie du lave-vaisselle et    également possible d'appuyer sur « STORAGE » pour ajouter ou annuler
+                           la sécher à la main pour éviter les taches.          le stockage d'air frais jusqu'à 72 heures. ou régler la vapeur en appuyant
+                           L'utilisation de détergents peut causer ternir       sur « STEAM ».
+     Articles en
+                           la vaisselle en aluminium, selon la qualité du       5. Après le séchage, attendre 10 minutes avant de retirer les objets à
+     aluminium
+                           produit.                                             cause des températures élevées.
+                           Le fer et la fonte peuvent rouiller et contaminer
+     Autres articles       d'autres ustensiles. Le cuivre, le plomb, l'étain,         Remarque :
+     métalliques           l'antimoine, les alliages et le laiton sont          ① Pour arrêter le lavage, il est possible d'appuyer sur la touche
+                           également sensibles à la contamination.              « POWER » pendant 3 secondes ; il s'arrête après la vidange
+                           Si la plupart des porcelaines modernes               automatique.
+                           peuvent être lavées au lave-vaisselle, ce n'est      ② Pour mettre en pause à mi-parcours et ajouter des couverts, appuyer
+     Décoration            pas le cas des articles dont l'émail présente
+                                                                                sur « START » pour mettre en pause, puis ouvrir le couvercle supérieur.
+                           des motifs, des lignes dorées ou de la
+                           porcelaine ancienne peinte à la main.                ③ Placer le tuyau de vidange horizontalement vers le bas, sans
+                                                                                dépasser la moitié de la hauteur de la machine.
+                           La vaisselle en verre de tous les jours passe
+                           généralement au lave-vaisselle, mais le cristal      ④ Éviter d'utiliser de l'essence de nettoyage pour éviter un excès
+     Articles en verre
+                           et les verres anciens très fins peuvent se rayer     de mousse, ce qui pourrait entraîner une fuite d'eau ou une panne.
+                           et devenir opaques.                                  Utiliser du détergent en poudre spécial.
+                           Différents ustensiles en plastique ont une           ⑤ Ne pas ajouter d'eau directement dans la chambre de lavage.
+                           résistance variable à la chaleur pendant le          ⑥ Pendant le lavage ou le séchage, le tuyau de vidange et l'aération
+     Articles en plastique lavage et le séchage. Les ustensiles en plastique    sur le couvercle supérieur peuvent devenir très chauds ; éviter de les
+                           qui ne résistent pas aux températures élevées
+                           ne conviennent pas au lavage à la machine.           toucher.
+                                      49                                                                           50
+FR                                                                                                                                                            FR
+     Fonctions communes                                                                RENSEIGNEMENTS SUR L'ENTRETIEN
+
+       Fonction        Rapide           Normal           Vapeur         Entreposage
+                                                                                       Entretien et nettoyage
+                                                                                       1. Nettoyage de l'aspect
+                        Lavage à         Lavage à
+                     l'eau chaude     l'eau chaude                       Stockage      Utiliser un chiffon doux et humide pour frotter le boîtier, le
+      Procédure                                          Vapeur
+                       Rinçage à        Rinçage à                        d'air frais   couvercle supérieur transparent, le réservoir d'eau et le couvercle
+                     l'eau chaude     l'eau chaude
+                                                                                       du réservoir d'eau.
+        Temps           19 min          29 min           10 min            72 h
+
+      Pastille de
+                            1                1               —               —
+      détergent
+
+     Température         55 ℃             68 ℃            100 ℃              —
+        maxi           env. 131 ° F    env. 154,4 ° F    env. 212 ° F
+
+
+
+       Séchage         60min            60min            60min               —
+
+                     L'activer ma-     Activé par
+                      nuellement         défaut         Activé par
+        Vapeur                                                               —
+                       (peut être      (peut être        défaut
+                       désactivé)      désactivé)
+
+       72 heures
+                       Activé par      Activé par       Activé par                     2. Nettoyer le plateau et le bras de pulvérisation
+                         défaut          défaut           défaut         Toujours
+       Stockage                                                                        ① Retirer l'ensemble de bras de jet supérieur verticalement vers
+                       (peut être      (peut être       (peut être        activé
+       d'air frais
+                       désactivé)      désactivé)       désactivé)                     le haut.
+                                                                                       ② Ouvrir le fermoir du plateau inférieur avec une force
+     REMARQUE :                                                                        appropriée (comme indiqué par la flèche droite), et se servir
+     La température maximale pour le stockage en stérilisation varie                   des deux mains pour soulever l'ensemble de plateau inférieur
+     avec l'altitude.                                                                  pendant l'installation.
+     *L'appareil évalue de façon intelligente la température ambiante                  ③ Retirer le bras de jet inférieur.
+     et prolonge le temps de séchage de 0 à 30 minutes, en fonction                    ④ Retirer le porte-résidus en le tournant légèrement vers la droite.
+     du temps de séchage par défaut, afin de garantir un séchage
+     efficace.
+
+
+                                           51                                                                          52
+FR                                                                                                    FR
+                          3. Rincer
+                          Il est possible de rincer le plateau, le bras de pulvérisation
+                          inférieur, le bras de pulvérisation supérieur, le bol à résidus et
+                          d'autres pièces.
+
+                  ①
+
+
+
+                      ②
+
+
+
+
+         ③
+
+
+
+                          4. Installer
+     ④                    Installer les composants dans l'ordre inverse de l'étape 2.
+
+
+                          Instructions de remplacement du filtre à air
+
+                          1. Placer la machine sur le côté et ouvrir le couvercle du filtre à air ;
+                          2. Retirer l'élément de filtre à air ;
+                          3. Remplacer l'élément de filtre à air par un neuf ;
+                          4. Verrouiller le couvercle du filtre à air.
+
+
+
+
+             53                                              54
+FR                                                                                                                                                                           FR
+                                                                                                                         Redémarrer la machine après avoir
+                                                                                                                         débranché l'alimentation. Si le même
+                                                                                                             Échec de    problème persiste au cours du processus,
+                                                                                          Affiche « E5 »
+                                                                                                           communication contacter le personnel après-vente. Vérifier
+                                                                                                                         si la prise du panneau de commande est
+                                                                                                                         correctement branchée.
+                                                                                                                            Redémarrer la machine après avoir
+                                                                                                                            débranché l'alimentation. Si le même
+                                                                                                             Erreur de      problème se produit pendant le processus,
+                                                                                          Affiche « E6 »
+                                                                                                              chaleur       contacter le personnel après-vente
+                                                                                                                            et vérifier si l'élément chauffant est
+                                                                                                                            correctement inséré.
+
+
+     Code de panne
+                                                                                         Dépannage
+                           Description
+           Aspect                                          Solutions
+                           des pannes                                                                       Description
+                                                                                             Aspect                                          Solutions
+                                          Lorsque ce rappel apparaît, il est                                des pannes
+                                          généralement dû à une quantité                                                    1. Utiliser un détergent dédié pour le lavage.
+                          Instructions en insuffisante d'eau dans le réservoir d'eau.                                       2. Ouvrir la machine et laisser la mousse se
+                          cas de manque Après avoir ajouté de l'eau, appuyer à              Il y a de la                    dissiper.
+                               d'eau      nouveau sur le bouton « Start » (démarrer)                          Utilisation
+                                                                                          mousse dans                       3. Ajouter 1 L d'eau et exécuter un
+                                          et le système peut continuer à remplir l'eau                      incorrecte du
+                                                                                         le réservoir de                    programme quelconque pendant environ 1
+                                          et fonctionner normalement.                                         détergent
+                                                                                               lavage                       à 2 minutes avant d'arrêter pour vidanger
+     «       » Lumières                  S'il y a de l'eau dans le réservoir mais que                                       l'eau. Répéter ce processus jusqu'à ce que
+         clignotantes                    vous recevez plusieurs avertissements de                                           la mousse ait complètement disparu.
+                                         manque d'eau et que le système fonctionne                           Le bras de
+                                         mal, les causes possibles peuvent être                             pulvérisation   En plaçant des objets, s'assurer qu'ils sont
+                          Avertissements
+                                         une pompe à membrane endommagée                                        touche      correctement positionnés et bien en place.
+                             répétés
+                                         ou un débitmètre endommagé. Prière de           La machine fait      l'appareil
+                                         contacter le personnel après-vente pour         du bruit ou un
+                                         effectuer les vérifications mentionnées            cliquetis       Les couverts
+                                         ci-dessus.                                                           plus légers   Phénomène normal ; vérifier si des éléments
+                                                                                                              tremblent     importants ne sont pas bien en place.
+                                          Redémarrer la machine après avoir                                  légèrement
+                                          débranché l'alimentation. Si le même
+                          Erreur de sonde phénomène se produit pendant le
+      Affiche « E4 »
+                          de température processus, contacter le personnel après-
+                                          vente pour vérifier la sonde de température
+                                          de la machine.
+                                             55                                                                               56
+FR                                                                                                                                                                         FR
+     Les ustensiles                                                                                     Les ustensiles     Se reporter au « Placement des ustensiles »
+      de cuisson à     Dénaturation     Il est recommandé de laver à la main                             ne sont pas       pour assurer un espacement approprié entre
+      la vapeur de     de protéines     ce type de vaisselle ou de compléter                              disposés         les ustensiles, pour permettre à l'eau de les
+     la crème aux      adhérant aux     manuellement le nettoyage après le lavage                       correctement.      laver efficacement.
+     œufs ont des       ustensiles.     à la machine.
+                                                                                                         Le bras de
+         résidus
+                                                                                                        pulvérisation      S'assurer qu'aucun ustensile tombé
+                           Après la                                                                     ne tourne pas      n'obstrue les bras de pulvérisation.
+                                        Ceci est un phénomène normal, et non pas
+        La paroi       procédure, des                                                                     librement.
+                                        une panne de machine. Si la machine n'est
+     intérieure est     gouttelettes
+                                        pas utilisée pendant une longue période, il                       Les buses
+     humide après       d'eau restent
+                                        est recommandé d'exécuter le programme                            du bras de
+     la procédure        sur la paroi                                                                                      Nettoyer le bras de pulvérisation.
+                                        de stockage à sec.                                               pulvérisation
+                          intérieure
+                                                                                                        sont bloquées.
+                         Choix du
+                                                                                                         Les mailles du
+                          mauvais       Vous pouvez choisir un autre programme.                                            Nettoyer les mailles du filtre.
+     L'ensemble du                                                                     Les ustensiles   filtre sont sales.
+                        programme
+      biberon n'est                                                                     ne sont pas         Le filtre
+         pas sec       Le programme                                                    complètement        n'est pas
+                          n'est pas     Attendre la fin du programme.                    nettoyés.                         Installer le filtre correctement.
+                                                                                                         correctement
+                          terminé
+                                                                                                            installé.
+      Décoloration      Température
+                                                                                                           Choix de
+     des accessoires     de lavage      Choisir un programme avec une                                                      Se reporter à « Fonctions communes »
+                                                                                                          procédures
+      de biberon en    excessivement    température plus basse.                                                            pour sélectionner le programme approprié.
+                                                                                                        inappropriées
+        plastique          élevée
+                                                                                                          Manque de        Ajouter la bonne quantité de lessive en
+                       L'écoulement
+                                                                                                          lessive en       poudre conformément aux « Fonctions
+                        de l'eau est    Placer correctement les ustensiles pour
+                                                                                                            poudre         communes ».
+                         bloqué, ce     s'assurer qu'ils n'empêchent pas la rotation
+       Résidus de      qui empêche      des bras de pulvérisation ou ne bloquent                                           Si l'eau du robinet est relativement dure,
+       lessive en      le détergent     pas le détergent.                                                                  des taches d'eau peuvent apparaître
+         poudre         d'être rincé                                                                     Problème de       sur les biberons après le lavage. Ceci ne
+                                                                                                         taches d'eau      présente aucun danger pour la santé. Si l'on
+                       Expiration de
+                                                                                                                           utilise de l'eau purifiée, ce phénomène est
+                       la lessive en    Changer la lessive en poudre.
+                                                                                                                           susceptible de disparaître.
+                          poudre
+
+
+
+
+                                          57                                                                                 58
+FR                                                                                                                                                                         FR
+                        Le réservoir                                                      qui peut être vérifié en allumant et en éteignant l'équipement,
+                                         Continuer à ajouter de l'eau jusqu'à ce que
+                       d'eau n'est pas
+                                         l'indicateur de manque d'eau s'éteigne.          l'utilisateur est invité à essayer de corriger les interférences en
+      La machine ne         plein
+                                                                                          prenant une ou plusieurs des mesures suivantes :
+       démarre pas      Le couvercle     Vérifier le couvercle de la machine pour         —Réorienter ou déplacer l'antenne de réception.
+                       n'est pas fermé   voir s'il est en contact avec d'autres objets.
+                         et en place     Retirer tous les obstacles.
+                                                                                          —Augmenter la séparation entre l'équipement et le récepteur.
+                                                                                          —Brancher l'équipement à une prise sur un circuit différent de
+      La machine ne                  Terminer le programme en cours ou
+                       Un programme                                                       celui sur lequel le récepteur est connecté.
+       peut pas être                 choisir un nouveau programme une fois le
+                        est en cours
+       programmée                    programme en cours terminé.                          —Consulter le distributeur ou un technicien expérimenté en
+                                                                                          radio/télévision pour obtenir de l'aide.
+     CONFORMITÉ FCC
+                                                                                                        ROOT INTERNATIONAL LIMITED
+     Tout changement ou modification non expressément approuvé                                          CHASE BUSINESS CENTRE 39-41 CHASE SIDE LONDON UNITED
+     par la partie responsable de la conformité peut interdire                                          KINGDOM
+     l'utilisation de l'équipement.                                                                     Lutejiacheng Maternal and Child Products GmbH
+                                                                                                        Betriebsstätte c/o Sonnenberg Services GmbH, Sternstraße 67,
+     Cet appareil est conforme à la Partie 15 des règles de la FCC. Le
+                                                                                                        40479 Düsseldorf, Deutschland
+     fonctionnement est soumis aux deux conditions suivantes :
+                                                                                          Fabricant : Shenzhen Root Innovation Technology Co.,Ltd.
+     (1) cet appareil ne doit pas causer d'interférences nuisibles, et
+                                                                                          Adresse du fabricant: #2-201, Floor 2, Hasee Computer Building, No.2 Beier Rd,
+     (2) cet appareil doit accepter toute interférence reçue, y compris                   Bantian Street, Longgang, Shenzhen, Guangdong, China, 518129
+     les interférences susceptibles de provoquer un fonctionnement
+                                                                                          Importateur: ROOT TECHNOLOGY LTD.
+     indésirable.                                                                         Adresse de l’importateur: 1624 Market St Ste 226 #30327 Denver,
+                                                                                          Colorado, 80202, UNITED STATES
+     Remarque :
+                                                                                          Fabriqué en Chine
+     Cet équipement a été testé et déclaré conforme aux limites
+     d'un appareil numérique de classe B, conformément à la Partie
+     15 des règles de la FCC. Ces limites sont conçues pour fournir
+     une protection raisonnable contre les interférences nuisibles
+     dans une installation résidentielle. Cet équipement génère,
+     utilise et peut émettre des fréquences radio et, s'il n'est pas
+     installé et utilisé conformément aux instructions, peut causer
+     des interférences nuisibles aux communications radio. Toutefois,
+     il n'y a aucune garantie que l'interférence ne se produira pas
+     dans une installation particulière. Si cet équipement provoque
+     des interférences nuisibles à la réception radio ou télévision, ce
+                                       59                                                                                         60
+     BS03 美规渠道小消毒器五国说明书 A8-20251209   A8
+
+                                      封面 105g 铜版纸，内衣 80g 胶装
+
+       杨帆
+
+
+
+
+A7
+A8                     喷淋架从一字变成十字
+a9   20251209   修改图片
+

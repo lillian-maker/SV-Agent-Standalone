@@ -1,0 +1,42 @@
+{
+  "S04": {
+    "probe": {
+      "programs": [],
+      "stream_groups": [],
+      "streams": [
+        {
+          "codec_type": "video",
+          "width": 1076,
+          "height": 1924,
+          "avg_frame_rate": "24/1"
+        }
+      ],
+      "format": {
+        "duration": "5.041667"
+      }
+    },
+    "sampled_pixel_change_mean": 2.784278200383772,
+    "sampled_pixel_change_max": 6.47607421875,
+    "meaning": "pixel_change_only_not_semantic_motion_or_product_accuracy"
+  },
+  "S08": {
+    "probe": {
+      "programs": [],
+      "stream_groups": [],
+      "streams": [
+        {
+          "codec_type": "video",
+          "width": 1076,
+          "height": 1924,
+          "avg_frame_rate": "24/1"
+        }
+      ],
+      "format": {
+        "duration": "5.041667"
+      }
+    },
+    "sampled_pixel_change_mean": 1.9854286595394732,
+    "sampled_pixel_change_max": 2.233859592013889,
+    "meaning": "pixel_change_only_not_semantic_motion_or_product_accuracy"
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "shot": "S04",
+  "kind": "image",
+  "sources": [
+    {
+      "role": "candidate",
+      "file": "S04-keyframe.png",
+      "sha256": "a3b1d63dc64673f295122a73c05a26ddd5ce936dba9e3ec13c57f056af789009"
+    },
+    {
+      "role": "reference",
+      "file": "S08-keyframe.png",
+      "sha256": "304ae17630938218dabd065901ec78211e2864600c7eb49896543a638a1dcf84"
+    },
+    {
+      "role": "reference",
+      "file": "../official-reference-v1/V03-12.6s.jpg",
+      "sha256": "9fc8da61bdbf8ecda2f084d2cde66a86afd1466b7f2b01f7c0f9a0a6811f4fcd"
+    },
+    {
+      "role": "reference",
+      "file": "../official-reference-v1/V11-26.0s.jpg",
+      "sha256": "360222ca8d5edb44f374744e6dc2d40545475ba99d91dba5760683258b18d7d4"
+    },
+    {
+      "role": "reference",
+      "file": "../official-reference-v1/M08-manual-page.png",
+      "sha256": "3b14337f8e817cbb463a644cebebdcaa62a31542f42f1c2f8f827c810a1c44ff"
+    }
+  ],
+  "request_sha256": "09e3c0de66cdd21b70712c9c7fd86198324e9fa19ba44b9c992a273aff277b3f",
+  "request_bytes": 1194456,
+  "runner_sha256": "0f581ebdbbad27d615742a2e15572677b3fa8d295a4d64250b1c04a1a9966627",
+  "attempts": 0,
+  "credentials_persisted": false
+}

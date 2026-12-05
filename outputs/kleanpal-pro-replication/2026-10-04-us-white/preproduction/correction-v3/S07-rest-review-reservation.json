@@ -1,0 +1,17 @@
+{
+  "case": "S07-rest",
+  "sources": [
+    {
+      "label": "revised notebook resting-hand clip",
+      "path": "S07-rest-corrected.mp4",
+      "sha256": "0b9a76d12dc1ac81306e7cce04ec7a969822f04e8cbb7e1e6d8ddac5c4db249c",
+      "kind": "video"
+    }
+  ],
+  "request_bytes": 5162051,
+  "request_sha256": "16017ce169d0c72e421f0c1ccadd56df7e60116d4f416e740d6460ac05c906c0",
+  "runner_sha256": "77aa0ecab3efdc42816c6c9a06c99ba10f709ea6cd226f24248c90a1e6e87610",
+  "attempts": 0,
+  "model": "gemini-3.8-flash",
+  "credentials_persisted": false
+}

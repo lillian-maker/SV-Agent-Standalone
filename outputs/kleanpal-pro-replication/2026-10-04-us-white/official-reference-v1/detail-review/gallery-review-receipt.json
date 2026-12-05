@@ -1,0 +1,103 @@
+{
+  "sources": [
+    {
+      "id": "W00",
+      "original_sha256": "6f74a9a4fe56f7d3e6859d9286b7270156d9fccd0e131536208ead901bb45cc0",
+      "sent_sha256": "4f6c8fa49067ebc208ba88904821b75d55c8543a39ba3af41b620c1846ecbfbe"
+    },
+    {
+      "id": "W08",
+      "original_sha256": "4341cd9bc3e152ae67617954f612887b4a4fc4d37c7e7464eea7927cfac7d982",
+      "sent_sha256": "849e635f9f3502ea5063e2fd93968553d2a5f66ed47b206664ab57721f3326c3"
+    },
+    {
+      "id": "V02",
+      "original_sha256": "cdbac451f94da96ca021c0cb78fd637b309d0040cfa371ab5363ccd285a960ef",
+      "sent_sha256": "60954428dfdae72a7147321fe8c445412671772ee8b7f797ce33a359efdcf592"
+    },
+    {
+      "id": "V03",
+      "original_sha256": "9fc8da61bdbf8ecda2f084d2cde66a86afd1466b7f2b01f7c0f9a0a6811f4fcd",
+      "sent_sha256": "6d12dbea0c44afc13621112de766e9deb2ba326c75350f069c76cd510b4246de"
+    },
+    {
+      "id": "V04",
+      "original_sha256": "d2affaec5f4e7c872bf8351fef422f5476d4314dbbd53e1bd3c15a4ed386fda8",
+      "sent_sha256": "a5b757639fa8d2a73d896555db1a797973c4ad8029d5252c22af1da9da95a87a"
+    },
+    {
+      "id": "V05",
+      "original_sha256": "a5348971932dcaa98fd2b449c6108c5db300b8b6669867969ce8c54aae15e05a",
+      "sent_sha256": "d6a233135b7bccae8734fe5759a6a64f69f43dfd9c41acc2825e636f1eb8af8f"
+    },
+    {
+      "id": "V06",
+      "original_sha256": "3f8afcf111fcf67a836641f5bb433f69247403bef95e71b88b334c9a48e6f3a9",
+      "sent_sha256": "fca923beae1ba6d77b4011e000eabe0fbccff0493660bba3c7b3591415464016"
+    },
+    {
+      "id": "V07",
+      "original_sha256": "9fe05c16fb5fb2f41c09eb31e0d2c1829ad8e20d453a7c17bab7dafecc1ea633",
+      "sent_sha256": "1bd7d9f4080b53e2685a4b79ad74e8ed30b9aae0fc68c9f7a353df3dbb29b402"
+    },
+    {
+      "id": "V08",
+      "original_sha256": "1e68ccaccfae51cd692f46f877b52f9f4dcfb4755d9d2a8e74a1e3b524f14495",
+      "sent_sha256": "e0734ca30e5121b60edb153f3e77ad11d6fe3e82c3595f1f8f4208d44108565a"
+    },
+    {
+      "id": "V09",
+      "original_sha256": "7dd76402f735221ae6ac3f56447999a29951d069d19e17f1dcf01807b96d49fa",
+      "sent_sha256": "dd23713a2b001c3f01c1daa13d459636897372fd394575befcc39bfb3350953f"
+    },
+    {
+      "id": "V10",
+      "original_sha256": "468aa5c34233e76e758a0dc3c32aaf378a7974f0ff347f48f6ee7cd5175ac6ca",
+      "sent_sha256": "bf31bbf8f985e3eb757b5ed74b79637ebb6b9a356135f246e5e77e10a4432d6c"
+    },
+    {
+      "id": "V11",
+      "original_sha256": "360222ca8d5edb44f374744e6dc2d40545475ba99d91dba5760683258b18d7d4",
+      "sent_sha256": "39c67709ddab0348a4fb67b8d33eaa1c3dc536799ccde73a7305e6cb8ff995f2"
+    },
+    {
+      "id": "V12",
+      "original_sha256": "9d7289d79e9964c0938073747fa4b91eb4a46aa22e66c60ea371ece9c8d9d73f",
+      "sent_sha256": "e4c562402885035afff5f329f7516e02e71e700997a74a6aa8d13191cfdf617d"
+    },
+    {
+      "id": "M06",
+      "original_sha256": "92f9345a165348005b1ad05f3c130d4bb0445a7cb44e53d1b65d33679ba38812",
+      "sent_sha256": "9edaba283adc97d4fe34f9e131b89e915c2dfeebc58aa10e95b1f303f32d3d0b"
+    },
+    {
+      "id": "M08",
+      "original_sha256": "3b14337f8e817cbb463a644cebebdcaa62a31542f42f1c2f8f827c810a1c44ff",
+      "sent_sha256": "200ff7eedeee29d32c26b0a6252f947de05c089bfdc1185af854c20de573a530"
+    },
+    {
+      "id": "M10",
+      "original_sha256": "85f69e1ca015b8da6817134f1286c0b5374c0e47213128afe530e346a63347e6",
+      "sent_sha256": "2d575a00ad4b8a94bac83a69da375eaadc350789016e7c5bc5d0d3c7201bbf2c"
+    }
+  ],
+  "request_sha256": "198d5b52c98038fa38100095cde07d5bf9ca2b40f7b39aa5308bb98eabc8e6fa",
+  "request_bytes": 4049963,
+  "runner_sha256": "5afa94dc99f42d38b2bc6a979e5b304b02ac0c3655fd2d36152218c9750c1ea5",
+  "attempts": 1,
+  "credentials_persisted": false,
+  "scope": "official_public_material_inspection_not_generation",
+  "source_media_reuse_approved": false,
+  "state": "received_unreviewed",
+  "billing_state": "unknown",
+  "http_status": 200,
+  "finish_reason": "stop",
+  "usage": {
+    "prompt_tokens": 17985,
+    "completion_tokens": 4957,
+    "total_tokens": 22942
+  },
+  "answer": "```json\n{\n  \"frames\": [\n    {\n      \"id\": \"W00\",\n      \"actual_visible_content\": \"白色款奶瓶清洗机前斜侧方官方渲染/白底摄影图，机身整机装配完整，透明上盖扣合，可见内部浅灰上层置物篮、绿色提手、外挂透明水箱及前部控制面板。\",\n      \"readable_text\": \"momcozy, NO WATER, STEAM, DRYING, FRESH AIR, RAPID, 888, STORAGE, NORMAL, STEAM及电源/播放图标按键\",\n      \"exact_components_visible\": \"透明顶盖、顶盖绿色把手、上层浅灰色篮筐、白色外壳、浅绿色包边黑色触控显示面板、右侧挂置透明水箱。\",\n      \"suitability_for_hardware_reference\": \"极高。官方白色款外观基准参考图，比例、材质色彩和面板形态清晰。\",\n      \"limitations\": \"看不到机身背面、后置接口、底层内部结构及电源排线细节。\"\n    },\n    {\n      \"id\": \"W08\",\n      \"actual_visible_content\": \"三图拼合的营销宣传海报：左侧为用水量对比图表与水块3D示意；右上为台面上的一盒momcozy洗涤块及散落药块；右下为机器背面右侧实物图，展示排水管插入后侧出水口并延伸至水槽。\",\n      \"readable_text\": \"Thoughtful Design for Effortless Use, 18.8L, Hand Washing, Momcozy KleanPal Pro, 86.7%, 2.5L, Uses 86.7% less water than hand washing, momcozy Detergent Tablets, 60 baby-friendly tablets included, Convenient auto-drain hose, -Steam\",\n      \"exact_components_visible\": \"右上：洗涤块包装盒、小包装袋、白色洗涤块颗粒。右下硬件子图：白色机身下部后方、透明水箱下沿、灰色波纹排水管、排水管弯头接头、电源线出线护套。\",\n      \"suitability_for_hardware_reference\": \"右下子图对排水管安装走向和后部下侧出水连接有极佳参考价值；右上对洗涤块形态有参考价值；左侧为纯宣传统计图，无硬件参考价值。\",\n      \"limitations\": \"宣传复合图，左半部为概念渲染；右下局部受光照和视角限制，无法看清裸露未插管时的后排水口内部结构。\"\n    },\n    {\n      \"id\": \"V02\",\n      \"actual_visible_content\": \"厨房场景中，用户正向打开顶盖的机器内腔下层放入奶瓶；顶盖倒置放在左侧台面；后方水箱未装机或水箱提手可见。\",\n      \"readable_text\": \"无显著文字（机器侧面警告贴纸文字过小不可读）\",\n      \"exact_components_visible\": \"白色机身主体、内腔灰色内胆、顶盖（置于台面，带绿顶把手）、机器后侧水箱提手环、正在放入的倒扣奶瓶。\",\n      \"suitability_for_hardware_reference\": \"中等。展示了机器取下顶盖后的真实使用动作及顶盖倒置状态。\",\n      \"limitations\": \"视角较远，机身内部细节被手部与视角遮挡，侧标内容模糊。\"\n    },\n    {\n      \"id\": \"V03\",\n      \"actual_visible_content\": \"俯视视角展示机器内部下层奶瓶装载情况，内腔已放置4只倒置奶瓶，用户正在摆放第4只奶瓶；左侧可见拆下的透明顶盖。\",\n      \"readable_text\": \"Hold up to 4 Bottles, Caution警告标贴标题及下方细则排版\",\n      \"exact_components_visible\": \"4只倒置奶瓶、下层支架的中心喷淋柱定位结构、灰色内腔内壁、后部水箱提手及水箱上沿、机身右侧警告贴纸、左侧台面上的透明顶盖与绿色把手、机身前部控制面板边缘。\",\n      \"suitability_for_hardware_reference\": \"高。证实下层奶瓶装载容量为4只及倒扣方式，展示了下层架喷淋支柱的布局。\",\n      \"limitations\": \"下层篮架底部完全被奶瓶遮挡，无法看清清洗仓底喷淋臂全貌。\"\n    },\n    {\n      \"id\": \"V04\",\n      \"actual_visible_content\": \"极近特写镜头，手部正在下层四只奶瓶中央的专用支架柱上放置一个透明奶嘴/配件。\",\n      \"readable_text\": \"无\",\n      \"exact_components_visible\": \"四只奶瓶瓶身底部、中心竖直支架/中心定位柱、透明奶嘴配件、灰色下层支架中心骨架。\",\n      \"suitability_for_hardware_reference\": \"中等偏高。展示下层中心位置对配件/奶嘴的容纳固定形态。\",\n      \"limitations\": \"景深极浅，视野狭窄，看不到周边机身和底座结构。\"\n    },\n    {\n      \"id\": \"V05\",\n      \"actual_visible_content\": \"远景厨房全景，用户站在水槽前，手持拆下的透明水箱在水龙头下装水；右侧台面放置主机主体，顶盖盖好，排水管延伸入水槽。\",\n      \"readable_text\": \"无清晰文本\",\n      \"exact_components_visible\": \"拆卸下的透明水箱、水槽及水龙头、右侧台面上的整机（透明盖、控制面板、后部排水管走向）。\",\n      \"suitability_for_hardware_reference\": \"中等。验证外置水箱是可拆卸接水设计及排水管入水槽布局。\",\n      \"limitations\": \"距离过远，机器硬件细节分辨率较低。\"\n    },\n    {\n      \"id\": \"V06\",\n      \"actual_visible_content\": \"坐在儿童餐椅上的幼儿面部特写，背景为百叶窗和厨房橱柜局部。\",\n      \"readable_text\": \"无\",\n      \"exact_components_visible\": \"无任何清洗机硬件组件。\",\n      \"suitability_for_hardware_reference\": \"完全不可用（无产品硬件）。\",\n      \"limitations\": \"纯生活人物镜头，与硬件外观及结构完全无关。\"\n    },\n    {\n      \"id\": \"V07\",\n      \"actual_visible_content\": \"透明水箱置于水槽中接水的特写侧视角，水龙头水流正注入水箱中，箱体印有刻度标线。\",\n      \"readable_text\": \"One Refill per Wash Cycle, MAX 2.5L, MIN, HY (龙头品牌标)\",\n      \"exact_components_visible\": \"透明水箱箱体、透明弧形内凹轮廓、水位标线印刷（MAX 2.5L / MIN）、水龙头出水口。\",\n      \"suitability_for_hardware_reference\": \"高。精确提供水箱透明材质、结构造型及容量刻度印刷细节。\",\n      \"limitations\": \"仅包含独立拆下的水箱，无主机配合结构。\"\n    },\n    {\n      \"id\": \"V08\",\n      \"actual_visible_content\": \"透明水箱接水水位接近MAX线的极近特写镜头，水流落入水面产生气泡。\",\n      \"readable_text\": \"2.5L, MAX, MIN\",\n      \"exact_components_visible\": \"透明水箱顶部边沿、侧壁以及丝印的水位线指示（MAX 2.5L 与 MIN 刻度）。\",\n      \"suitability_for_hardware_reference\": \"高。水箱水位丝印字体与位置的精准参考。\",\n      \"limitations\": \"极端特写，无其他硬件上下文。\"\n    },\n    {\n      \"id\": \"V09\",\n      \"actual_visible_content\": \"用户双手将装满水的水箱安装回机器后背插槽的过程，展示机器右后方视角及排水管出线状态。\",\n      \"readable_text\": \"Caution及多行警告文字（包含Do not use washing-up liquid...等内容）\",\n      \"exact_components_visible\": \"机身后侧与右侧面、机身侧面Caution贴纸、装水后的透明水箱、水箱提手、机身顶部透明盖、机身底部后侧出水接口及插入的灰色波纹排水管、台面延伸的排水软管。\",\n      \"suitability_for_hardware_reference\": \"极高。水箱挂载方式、机身侧面贴纸位置、底部排水管接头与弯折走向的最清晰实物参考。\",\n      \"limitations\": \"排水接口被排水管连接头套住，无法看到未插管状态的裸接口内部造型。\"\n    },\n    {\n      \"id\": \"V10\",\n      \"actual_visible_content\": \"特写机器上部，用户右手正握住透明顶盖上方的浅绿色手柄准备提起或盖下，顶盖内上层篮筐放置有小配件。\",\n      \"readable_text\": \"Use Momcozy, Caution警告标贴局部\",\n      \"exact_components_visible\": \"透明顶盖、浅绿色顶盖把手、顶盖下沿浅绿色卡扣锁舌装饰件、浅灰色上层格栅篮筐、篮内安抚奶嘴及配件、白色机身上部、右后侧透明水箱上端、侧面Caution标签。\",\n      \"suitability_for_hardware_reference\": \"高。顶盖与机身咬合处、手柄形态和上层装载状态的优秀特写。\",\n      \"limitations\": \"下半部机身及控制面板未在画幅内。\"\n    },\n    {\n      \"id\": \"V11\",\n      \"actual_visible_content\": \"用户取下顶盖后，手部悬停在上层灰色栅栏式置物篮上方，篮内平铺摆放着奶嘴、奶嘴环等配件，字幕提示使用专用洗涤块。\",\n      \"readable_text\": \"Use Momcozy Detergent Block Only, Caution警告标贴局部\",\n      \"exact_components_visible\": \"浅灰色上层格栅篮筐、篮内放置的奶嘴/咬胶配件、透过格栅可见的下层奶瓶底部、白色主机上沿、机身右侧Caution标签、右后侧透明水箱上口。\",\n      \"suitability_for_hardware_reference\": \"高。展示上层配件篮的栅栏立柱结构与配件平铺摆放形态。\",\n      \"limitations\": \"该帧手部仅悬于配件上方，未展示实际投放洗涤块的动作与具体槽位；机器下部被裁切。\"\n    },\n    {\n      \"id\": \"V12\",\n      \"actual_visible_content\": \"机器前部触控操作面板点亮特写，显示屏显示“0:19”，手部正在点击启动/暂停按键。\",\n      \"readable_text\": \"9 Cleaning Modes, momcozy, NO WATER, STEAM, DRYING, FRESH AIR, 0:19, RAPID, STORAGE, NORMAL, STEAM, 电源图标按键, 播放/暂停图标按键\",\n      \"exact_components_visible\": \"白色机身前表面、浅绿色圆角边框、黑色抛光触控面板、LED数码管时间显示（0:19）、各项状态指示灯与触控按键图标。\",\n      \"suitability_for_hardware_reference\": \"极高。控制面板UI、按键排布、背光颜色与字体样式的绝对标准参考。\",\n      \"limitations\": \"仅为面板局部特写，无整机轮廓与后部结构。\"\n    },\n    {\n      \"id\": \"M06\",\n      \"actual_visible_content\": \"说明书实际第6页（PDF页码，手册印刷面标09与10）。左面09为控制面板按键及指示灯线描图及功能列表（1-10序号说明）；右面10为安装说明，包含图解1（排水管与电源线插入后部端口）与图解2（排水管放入水桶或水槽）。\",\n      \"readable_text\": \"EN, Control Panel Description, 1 Power button, 2 Start/Pause, 3 Water shortage indicator, 4 Drying, 5 Rapid wash button, 6 Normal wash button, 7 Steam, 8 Fresh air, 9 Storage, 10 Steam, Installation Instructions, 1. Installation, Remove the drain pipe and insert the interface end into the outlet pipe at the rear of the cleaning. Insert the power cord into the power cord port of the machine., 2. Connection, Place the other end of the drain pipe in a suitable drain container or sink., 09, 10\",\n      \"exact_components_visible\": \"线描图：控制面板正面按键图解；机身后底部线描图（箭头明确指向后部出水管口outlet pipe与电源线插口power cord port）；排水管外接水桶示意图。\",\n      \"suitability_for_hardware_reference\": \"极高。唯一明确给出机身后部未插线管时的裸露接口（排水管接口凹槽、电源线接口形状）的官方结构图面。\",\n      \"limitations\": \"线线条示意图，无色彩和真实材质质感。\"\n    },\n    {\n      \"id\": \"M08\",\n      \"actual_visible_content\": \"说明书实际第8页（印刷面标13与14）。左面13说明奶瓶与安抚奶嘴在下层架的倒插摆放标准布局图；右面14上图C展示奶瓶盖与螺牙圈在上层架摆放，下图展示吸奶器配件（防溢膜、三通、喇叭口）在下层的摆放方式。\",\n      \"readable_text\": \"EN, 3. Refer to the standard layout diagram..., A. Invert the mouth of the milk bottle..., B. Pacifier: Pacifiers are placed on the four corner brackets..., Pacifier, Milk bottle, Nozzle Cleaning for Bottle Interior, C. Place the bottle cover, screw cap on the shelf., Bottle cap, Nipple screw, Instructions for Breast Pump Placement, Silicone rubber diaphragm, Pumping valve, Body of breast pump, Flange, Milk bottle, 13, 14\",\n      \"exact_components_visible\": \"下层碗篮与喷嘴立体分解线描图、奶瓶倒扣与喷嘴对接图、上层篮放置瓶盖螺牙图、吸奶器组件俯视布局图。\",\n      \"suitability_for_hardware_reference\": \"极高。解析下层喷嘴（Nozzle Cleaning for Bottle Interior）与各构件摆放逻辑的核心工程参考。\",\n      \"limitations\": \"黑白原理线描图，无机身外壳与透明件质感。\"\n    },\n    {\n      \"id\": \"M10\",\n      \"actual_visible_content\": \"说明书实际第10页（印刷面标17与18）。左面17展示儿童餐具、餐盘、勺筷、重力球组件的摆放；右面18上部图文说明上层架适用物品，中部至下部给出“洗涤块使用说明”，并附手部向装有瓶盖的上层篮中投放洗涤块的线描图。\",\n      \"readable_text\": \"EN, Instructions on the Placement of Children's Appliances, Tableware, Tableware cover, Chopsticks, Spoons, Gravity sphere assembly, The upper shelf shown in the picture can clean tea cups, gum, toys..., Instructions for Washing Detergent Tablet, Detergent Tablet Usage: Put 1 detergent tablet into the bottle compartment., 17, 18\",\n      \"exact_components_visible\": \"餐具与上层篮装载线描图；洗涤块投放线描图（显示手部悬于上层置物篮上方，下附文字“Put 1 detergent tablet into the bottle compartment.”，图中未见任何独立抽屉或翻盖料盒）。\",\n      \"suitability_for_hardware_reference\": \"极高。证实洗涤块使用方式的关键官方文献依据。\",\n      \"limitations\": \"文字表述为“into the bottle compartment”，但图示手部位置在上层置物架，需严格依据图文对应分析，不能杜撰独立投放盒。\"\n    }\n  ],\n  \"coverage\": {\n    \"exterior\": \"W00, V05, V09\",\n    \"open_lower_rack\": \"V03, V04, M08\",\n    \"upper_rack_and_loading\": \"V10, V11, M08, M10\",\n    \"water_tank\": \"W00, W08, V07, V08, V09\",\n    \"external_drain_hose\": \"W08, V05, V09, M06\",\n    \"actual_rear_drain_port\": \"M06\",\n    \"detergent_placement\": \"M10\",\n    \"control_panel\": \"W00, V12, M06\",\n    \"lid_or_handle\": \"W00, V02, V10\"\n  },\n  \"identity_consistency\": {\n    \"comparison_with_w00\": \"W00展现的白色主体机身、薄荷绿触控面板外圈、黑色面板及按键图标、半透明水箱、双层篮筐与绿色顶盖提手，与视频帧（V02-V05, V09-V12）及说明书（M06, M08, M10）在线条、圆角、零部件配合关系上高度吻合。\",\n    \"differences_and_angle_variations\": \"实物视频（V03, V09-V11）右侧外壳上有一块红黑字体的‘Caution’警告标签，而W00官方纯白底渲染图中去除了该贴纸以保持视觉洁净，此为商业精修图与合规量产机实物的常见差异；视频与图纸因透视角度不同产生形变，但无几何结构冲突。\",\n    \"sku_caution\": \"视频中展示的机型与W00外观特征一致，但鉴于品牌可能存在内部型号细分，在未经官方型号铭牌确认前，仅确认其为同款外观设计模具，不直接假定视频即特定子SKU。\",\n    \"w08_composite_breakdown\": \"W08中仅右下角为真实的机器后部与排水管物理照片；右上角为耗材实物拍摄；左半部‘节水86.7%、18.8L vs 2.5L’为营销宣传合成图，属于示意性广告宣称，不作为硬件物理参数依据。\"\n  },\n  \"critical_corrections\": {\n    \"video_t_24_to_27_content\": \"纠正：在原视频t=24s至27s（对应帧V09至V12）中，实拍画面为：V09安装水箱、V10盖上顶盖、V11手部悬停在上层篮配件上方伴随字幕‘Use Momcozy Detergent Block Only’、V12操作控制面板。该时间段内并未实际拍出手将洗涤块放入特定料盒的动作过程，随后直接切入V12的按键操作。\",\n    \"rear_drain_port_reality\": \"纠正：在实物照片W08和V09中，仅能看到排水软管已经插在机身后部并引出，出水端口被软管接头所包裹遮盖。裸露的机身后侧排水口（outlet pipe）和电源插口（power cord port）真实物理形态仅在手册M06第10页的线描示意图中可见，实物照片并未展示裸口。\",\n    \"detergent_compartment_fact\": \"纠正：说明书M10第18页文字写有‘Put 1 detergent tablet into the bottle compartment’，其配图展示的是手直接将药块投入置物篮区域；全套手册与实物帧中均未出现任何独立的‘洗涤剂投放盒/翻盖分配舱’。严禁杜撰出专用的洗涤剂盒结构，应准确表述为直接置于清洗仓/篮架内。\",\n    \"source_id_rigor\": \"所有观察严格绑定提供的源ID（W00, W08, V02-V12, M06, M08, M10），杜绝根据功能臆测未见构件。\"\n  },\n  \"readiness_classification\": {\n    \"ready_as_identity_reference\": {\n      \"status\": true,\n      \"scope\": \"可作为Momcozy奶瓶清洗机白色款的外观特征、组件相对比例、UI按键排布、水箱及排水管安装形式的身份与工业设计基准参考。\"\n    },\n    \"ready_as_generation_input\": {\n      \"status\": false,\n      \"limitations\": \"未提供任何商业授权与图片使用许可，不可直接将输入素材用于商业性图像生成或宣发；素材中的宣称文本（如节水率、杀菌效果）属于营销表述，未经检测报告验证前不得作为客观功效事实输入。\"\n    }\n  }\n}\n```",
+  "elapsed_seconds": 44.87,
+  "settings_unchanged": true
+}

@@ -1,0 +1,44 @@
+{
+  "shot": "source-audit",
+  "kind": "image",
+  "model": "gpt-6-astra",
+  "sources": [
+    {
+      "file": "product-repair-v8/source-25.6.jpg",
+      "sha256": "7d67aa9688f60eec18d2fba4204a4aa79a90e6958381a5f6db0a797862763536"
+    },
+    {
+      "file": "product-repair-v8/source-26.0.jpg",
+      "sha256": "360222ca8d5edb44f374744e6dc2d40545475ba99d91dba5760683258b18d7d4"
+    },
+    {
+      "file": "product-repair-v8/source-26.4.jpg",
+      "sha256": "fdc41b331311aa946036966270af9329e8a653df8a7edbc812faa692b6400fd3"
+    },
+    {
+      "file": "product-repair-v8/source-26.8.jpg",
+      "sha256": "d851829891084cf11f5f56d9ffab80b18ace0ed96802c5a5794188e82e9c97e5"
+    },
+    {
+      "file": "product-repair-v8/source-27.2.jpg",
+      "sha256": "54f2730e411e96bfc802c2e0b8bec8f47cc752478f2a66ce761d7b13080d07a6"
+    },
+    {
+      "file": "product-repair-v8/source-27.6.jpg",
+      "sha256": "21b9bd1488f966a7d7ae4ce7e40088ef67ef0489c6661efb1f2d3c4660ad60df"
+    },
+    {
+      "file": "official-reference-v1/M10-manual-page.png",
+      "sha256": "85f69e1ca015b8da6817134f1286c0b5374c0e47213128afe530e346a63347e6"
+    },
+    {
+      "file": "official-reference-v1/M06-manual-page.png",
+      "sha256": "92f9345a165348005b1ad05f3c130d4bb0445a7cb44e53d1b65d33679ba38812"
+    }
+  ],
+  "request_bytes": 2541372,
+  "request_sha256": "ca80e0971f91c90da1111bfcc446fe9f724b6dcf8f38364232143d0124dc5d28",
+  "runner_sha256": "867ebb0fbf173bb5d20f501680c582597ccb44df444e05059eb14e2200afc696",
+  "attempts": 0,
+  "credentials_persisted": false
+}

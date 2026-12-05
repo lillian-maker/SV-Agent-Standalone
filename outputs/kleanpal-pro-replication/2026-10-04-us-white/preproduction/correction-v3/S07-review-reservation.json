@@ -1,0 +1,23 @@
+{
+  "case": "S07",
+  "sources": [
+    {
+      "label": "previous notebook clip",
+      "path": "../vod-v1/S07-generated.mp4",
+      "sha256": "98089a5aaddb7e6fdc855f107021f4f023ea3761f16ed3144f573bcbe713e58d",
+      "kind": "video"
+    },
+    {
+      "label": "revised notebook clip",
+      "path": "S07-corrected.mp4",
+      "sha256": "9f0465b4c3faa5426112a45e3f78d837cf3319db944126193685c9e04435c6bc",
+      "kind": "video"
+    }
+  ],
+  "request_bytes": 9948093,
+  "request_sha256": "1680737b45eae4c7df1150c1492150e5b82452b81cce5b4e81bc7cd10d981d8a",
+  "runner_sha256": "77aa0ecab3efdc42816c6c9a06c99ba10f709ea6cd226f24248c90a1e6e87610",
+  "attempts": 0,
+  "model": "gemini-3.8-flash",
+  "credentials_persisted": false
+}

@@ -1,0 +1,104 @@
+{
+  "scope": "user_requested_local_product_reconstruction_sample_not_commercial_release",
+  "image_model": {
+    "name": "GG",
+    "version": "3.0"
+  },
+  "video_model": {
+    "name": "Kling",
+    "version": "2.6"
+  },
+  "image_output": {
+    "StorageMode": "Temporary",
+    "Resolution": "1K",
+    "AspectRatio": "9:16",
+    "OutputFormat": "png",
+    "InputComplianceCheck": "Enabled",
+    "OutputComplianceCheck": "Enabled"
+  },
+  "video_output": {
+    "StorageMode": "Temporary",
+    "Duration": 5,
+    "Resolution": "1080P",
+    "AudioGeneration": "Disabled",
+    "InputComplianceCheck": "Enabled",
+    "OutputComplianceCheck": "Enabled"
+  },
+  "max_create_attempts_per_job": 1,
+  "images": {
+    "S08": {
+      "references": [
+        "../product-production-v1/S08-keyframe.png",
+        "../official-reference-v1/W00-official.jpg",
+        "../official-reference-v1/V09-24.0s.jpg"
+      ],
+      "prompt": "Edit IMAGE 1 with ONE targeted correction: reroute the grey corrugated waste drain hose into the actual visible stainless-steel sink basin on the left. Currently the hose hangs over the front cabinet edge: that is wrong. Keep its correct attachment at the LOWER REAR of the bottle washer, lay the same hose gently on the counter toward the left, and let its OPEN FREE END finish INSIDE the empty sink below the sink rim. No portion should dangle off the front counter or toward the floor. The endpoint must be plainly visible inside the basin so gravity drainage is unambiguous. Do not connect it to the tank or faucet. Preserve absolutely all other scene details and product geometry from image1: white shell, exact mint handle and frame, black controls and logo, separate clear tank, closed lid, two inverted bottles, counter and cabinet, lighting and camera. IMAGE 2 is the exact White product authority and IMAGE 3 confirms rear attachment only; do not copy its person or warnings as floating graphics. Do not redesign, substitute, add extra appliance or people. Preserve real labels, logo and any provenance marks. No new digits, text, steam or effects. One vertical realistic image, same scene as image1 with only the actual hose routing fixed."
+    },
+    "S02": {
+      "references": [
+        "../product-production-v2/S02-keyframe.png",
+        "../official-reference-v1/W00-official.jpg",
+        "../official-reference-v1/V09-24.0s.jpg"
+      ],
+      "prompt": "Targeted edit of IMAGE 1. Preserve the white/mint bottle washer, its CLOSED main lid, separate clean-water tank, exact tank fill opening, water pitcher with existing grasping hand on the right, oak kitchen counter, drain hose ending in sink, and lighting. REMOVE only the malformed handless arm stump entering from the LEFT near the lid. That left region should show unobstructed original lid and kitchen background, NOT a replacement limb. Exactly ONE anatomically complete hand and forearm remain, holding the pitcher by its handle from the right edge; five stable fingers, sage rolled sleeve, no disconnected skin or ghost arm. The tank sits supported in its original mount and is not held by another hand. Add no new parts. Use IMAGE 2 only to verify exterior geometry and IMAGE 3 for the real lower-rear drainage connection and genuine caution label; retain any caution label already visible, do not turn it into a floating overlay. No new text, props, people, source captions, steam or effects. The key action is room-temperature water aimed INTO THE SEPARATE TANK, not into the closed washing chamber. Preserve genuine logo and provenance marks. One vertical image; fix the phantom left limb without changing anything else."
+    },
+    "S03": {
+      "references": [
+        "../product-production-v2/S03-keyframe.png",
+        "../official-reference-v1/V11-26.0s.jpg",
+        "../official-reference-v1/M10-manual-page.png"
+      ],
+      "prompt": "Edit IMAGE 1 narrowly for physical plausibility. The upper grey accessory basket currently appears unsupported above the machine: set it down safely on the same oak counter BESIDE the unit, next to the removed clear lid. Do NOT leave it floating or resting ambiguously over the cavity. Preserve the lower real rack, empty washing cavity, white/mint unit, water tank, correctly routed grey drain hose, kitchen, original hand holding ONE white detergent tablet and lighting. The single hand holds the tablet above the accessible open bottle-washing compartment, ready to drop it; no independent dispenser box/slot/drawer. No bottle needs to be loaded yet because this is the preparation step BEFORE loading. IMAGE 2 gives exact upper basket form, IMAGE 3 gives tablet instruction; neither is a caption or source person to copy. Keep an unobstructed view of the lower cavity and clear visible contact between removed basket and counter. No phantom supports, no extra hand, no source copy text, no powered water or steam. Preserve actual logo, safety labels and provenance markings. Same vertical composition as IMAGE 1, only correct basket placement."
+    },
+    "S04": {
+      "references": [
+        "S08-keyframe.png",
+        "../official-reference-v1/V03-12.6s.jpg",
+        "../official-reference-v1/V11-26.0s.jpg",
+        "../official-reference-v1/M08-manual-page.png"
+      ],
+      "prompt": "Create one original photorealistic portrait first frame continuing the same white/mint machine and pale oak kitchen from IMAGE 1. IMAGE 2 supplies actual open lower rack and inverted bottle placement, IMAGE 3 upper basket structure, IMAGE 4 official nozzle/part layout. Do not copy source person or source marketing text. Top cover is removed and rests beside unit. High-angle close view of a fictional adult sage-sleeved hand holding one EMPTY unbranded clear wide-neck bottle upside down, neck directed toward its proper lower rack spray position, ready to lower it; a second identical empty bottle already stands inverted in a separate correct rack position. Precisely preserve actual rack columns and shape; no duplicated or extra nozzle system. Keep the source bottle proportions, compatible with the real rack. Small detached nipple/ring pieces wait outside cavity on a cloth so they do not obstruct the loading view. No powered spray, steam, foam, washing result, extra hands, child, face, counted capacity text or broad compatibility claim. Do not fill the rack beyond these two bottles. Keep plain natural anatomy and preserve genuine product labels/provenance."
+    },
+    "S05": {
+      "references": [
+        "../product-production-v2/S05-keyframe.png",
+        "../official-reference-v1/V12-27.0s.jpg",
+        "../official-reference-v1/M06-manual-page.png"
+      ],
+      "prompt": "Edit IMAGE 1 only for a precise starting hand pose. Preserve the exact assembled white/mint Momcozy machine, transparent CLOSED cover and lid handle, two bottles and upper basket inside, external water tank, drain hose, pale oak kitchen and lighting. Move the existing sage-sleeved DRY hand down from the lid handle toward the front panel: show ONE naturally bent index fingertip hovering just in front of the REAL CENTRAL Start/Pause touch button indicated as number 2 in IMAGE 3 and physically located in IMAGE 2. The target is the central play/pause symbol BELOW the time display, not either left mode key, NOT the top power button. Other fingers curled naturally, one connected arm entering from right, no extra limbs. Keep exact panel layout and markings; do not redraw, move, add, relabel or obscure buttons or fake a numeric timer. Slightly more frontal viewing angle permitted so the finger target is visible. No powered spray/steam, no open lid, no extra objects or captions. Do not copy source hands or clothing; use only fictional sage-sleeved hand. Preserve real product logo and safety/provenance marks. First-frame pose BEFORE touch, not a diagram."
+    }
+  },
+  "videos": {
+    "S08": {
+      "seed": 4010408,
+      "prompt": "Hold the exact product and kitchen from the first frame for five seconds with only a very subtle slow camera push of about one percent, no pan or orbit. Preserve every device proportion, lid handle, mint rim, button layout, attached separate water tank, bottles inside, grey drain hose and power lead. All objects stay stationary. No steam, spray, glowing effects, changing timer, completion indicator, person or hand. Preserve genuine logo and markings, including provenance. No new text or sound. Ordinary quiet hardware scene, not a washing-result claim."
+    },
+    "S02": {
+      "seed": 4010402,
+      "prompt": "Five-second continuous fixed-camera preparation shot from this exact frame. The sage-sleeved adult gently tilts the clear jug to add a small natural stream of room-temperature water into the OPENING OF THE SEPARATE CLEAN-WATER TANK, then steadies it. Keep main washing cover CLOSED and untouched. Do not move, reshape, detach or merge the tank/body/hoses. Water level rises slightly, below max line, no overflow. Hand anatomy stable, clear water follows gravity, no foam/steam. Do not fill the main washing cavity. Preserve labels and existing provenance. No child, face, new text, dialogue, music or cuts."
+    },
+    "S03": {
+      "seed": 4010403,
+      "prompt": "Five-second fixed-camera close shot. The existing hand lowers the ONE tablet into the bottle-washing compartment and releases it onto the indicated accessible interior/rack area, then withdraws slowly. No drawer, dedicated dispenser or slot appears. Preserve every real rack, machine wall, separate water tank and removed cover; the machine is NOT RUNNING. Tablet remains one, no duplicates and no dissolving or foam effect. Natural fingers and gravity, no source-caption reproduction, no added text, no person face or child, no sound. Preserve source provenance and physical labels. Do not imply cleanliness or safety outcome."
+    },
+    "S04": {
+      "seed": 4010404,
+      "prompt": "Five-second fixed-camera high-angle shot. The sage-sleeved hand gently lowers the existing upside-down EMPTY bottle onto the correct existing rack/nozzle position, then releases it and withdraws. The second inverted bottle remains stationary. Preserve rack anatomy and two bottle identities and positions, no neck/body melting or nozzle duplication; no spontaneous extra bottles or upper basket. All loading occurs with cover removed and no water spray/steam. Do not pass fingers through glass or hardware. No text, count, claim, dialogue or sound. Preserve markings."
+    },
+    "S05": {
+      "seed": 4400405,
+      "prompt": "One continuous five-second shot from this exact frame. The main cover is already properly closed. The existing dry sage-sleeved hand moves its index fingertip forward a very short distance and touches ONLY the real central Start/Pause touch button directly BELOW the time display, the play/pause symbol. One deliberate light contact between 1 and 2 seconds, then fingertip withdraws. Do NOT touch lower-left RAPID/NORMAL mode keys or upper power control. Keep all button locations, lettering, lid, tank, interior bottles, rack, drain hose and kitchen fixed and unchanged. No new timer digits, icons or artificial completion lights. Natural stable five-finger anatomy, no finger passing through panel. No lid opening, steam, jets or cleaned-product reveal. No sound, speech, new text or cuts. Preserve true product/provenance markings."
+    }
+  },
+  "stops": [
+    "unrecognizable or wrong device",
+    "wrong filling compartment",
+    "invented dispenser or rack",
+    "input identity changed",
+    "missing current confirmed facts",
+    "ambiguous task submission do not resubmit"
+  ],
+  "distribution": "local_review_only_no_publication",
+  "rights_evidence": "source-use-record.json; user-directed scope, not verified rightsholder commercial licence",
+  "max_simultaneous_vod_tasks": 1
+}

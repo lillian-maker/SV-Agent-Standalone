@@ -1,0 +1,12 @@
+{
+  "shot": "S05",
+  "usable_as_local_sample_input": true,
+  "image_sha256": "1ae192ab18296aabcf519a2c84fa178b96819a972823b4d4ef5e3825373985b4",
+  "review_sha256": "21462fb961d0cb4738045f7aafcf048f4967dc1c8f3d7f882773785edda31b36",
+  "basis": "reviewed_provider_observation_for_local_sample_not_physical_certification",
+  "remaining_reference_conflicts": [
+    "Brand logo text on the front panel appears slightly distorted compared to official branding."
+  ],
+  "limits": "Static single frame; cannot assess full multi-step sequence of releasing handle and touching controls.",
+  "commercial_or_publication_approval": false
+}

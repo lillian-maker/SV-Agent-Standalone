@@ -1,0 +1,31 @@
+{
+  "shot": "S02",
+  "kind": "video",
+  "sources": [
+    {
+      "role": "candidate",
+      "file": "S02-generated.mp4",
+      "sha256": "6c46f9746253e257b2bc3646f10daabb601498a411a1d29e8d9050aed698ebf2"
+    },
+    {
+      "role": "reference",
+      "file": "../product-production-v2/S02-keyframe.png",
+      "sha256": "360cbd6e3c85ac5fa36814fe204099efba208968007754362ccd4b88010aeba6"
+    },
+    {
+      "role": "reference",
+      "file": "../official-reference-v1/W00-official.jpg",
+      "sha256": "6f74a9a4fe56f7d3e6859d9286b7270156d9fccd0e131536208ead901bb45cc0"
+    },
+    {
+      "role": "reference",
+      "file": "../official-reference-v1/V09-24.0s.jpg",
+      "sha256": "7dd76402f735221ae6ac3f56447999a29951d069d19e17f1dcf01807b96d49fa"
+    }
+  ],
+  "request_sha256": "78ae3ecb6240b0ae6f7018628bd40e40b4c84934f17b43e431fcc222a614885b",
+  "request_bytes": 7951809,
+  "runner_sha256": "0f581ebdbbad27d615742a2e15572677b3fa8d295a4d64250b1c04a1a9966627",
+  "attempts": 0,
+  "credentials_persisted": false
+}

@@ -1,0 +1,26 @@
+{
+  "kind": "image",
+  "shot": "source-audit",
+  "sources": [
+    {
+      "label": "official video excerpt",
+      "sha256": "1446e106630a81f36743329731f06120446c1cf436515505fbc7839eaca0ac6d"
+    },
+    {
+      "label": "M10 tablet instruction",
+      "sha256": "85f69e1ca015b8da6817134f1286c0b5374c0e47213128afe530e346a63347e6"
+    },
+    {
+      "label": "M06 control legend",
+      "sha256": "92f9345a165348005b1ad05f3c130d4bb0445a7cb44e53d1b65d33679ba38812"
+    },
+    {
+      "label": "V12 physical control panel",
+      "sha256": "9d7289d79e9964c0938073747fa4b91eb4a46aa22e66c60ea371ece9c8d9d73f"
+    }
+  ],
+  "request_bytes": 2427992,
+  "request_sha256": "ac7408a8f2b25a98ca18ea6acaa45b35a801f6375eb19398878d39df6fb673d4",
+  "runner_sha256": "d23173ae782e565cd5ae542e3e17c48ec7658ea8cdd95bdfed50a0babe95d832",
+  "socket_denied": true
+}

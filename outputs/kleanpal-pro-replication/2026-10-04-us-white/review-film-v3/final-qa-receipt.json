@@ -1,0 +1,21 @@
+{
+  "asset_sha256": "3d4101f023c867977d0660f34003954843c55fa017b0cb9ed027ac7e7706f073",
+  "asset_bytes": 6733714,
+  "request_sha256": "1b76d83e65a897c345e0cc3bc22c633afc763459618d0513f24b996adcdca121",
+  "request_bytes": 8980561,
+  "runner_sha256": "83c19c5facca014341b8eca636f79dc2c13152d0aad08812cad72acd1ba654a7",
+  "attempts": 1,
+  "credentials_persisted": false,
+  "state": "received_unreviewed",
+  "billing_state": "unknown",
+  "http_status": 200,
+  "finish_reason": "stop",
+  "usage": {
+    "prompt_tokens": 3161,
+    "completion_tokens": 2877,
+    "total_tokens": 6038
+  },
+  "answer": "```json\n{\n  \"timeline\": [\n    {\"shot\": \"S01\", \"time\": \"00:00-00:02\", \"action\": \"手持奶瓶向水槽倒残奶，瓶内有残留液体及手部AI微形变\", \"motion_type\": \"AI动态生成\"},\n    {\"shot\": \"S02\", \"time\": \"00:02-00:06\", \"action\": \"在水龙头下为拆卸下的独立水箱接水，未演示安装回主机过程\", \"motion_type\": \"AI动态生成\"},\n    {\"shot\": \"S03\", \"time\": \"00:06-00:09\", \"action\": \"手持清洁泡腾块悬于开盖机腔上方预备投放，未见实际落点\", \"motion_type\": \"静态定格\"},\n    {\"shot\": \"S04\", \"time\": \"00:09-00:13\", \"action\": \"手持倒置奶瓶放入洗涤架，瓶体与支架存在轻微生成贴合偏差\", \"motion_type\": \"AI动态生成\"},\n    {\"shot\": \"S05\", \"time\": \"00:13-00:17\", \"action\": \"手指触碰面板启动/暂停键，屏幕未点亮，无实际通电启动表现\", \"motion_type\": \"AI动态生成\"},\n    {\"shot\": \"S06\", \"time\": \"00:17-00:21\", \"action\": \"单手将擦手毛巾挂回橱柜拉手横杆，织物边缘略显生硬\", \"motion_type\": \"AI动态生成\"},\n    {\"shot\": \"S07\", \"time\": \"00:21-00:25\", \"action\": \"手平放在桌面已摊开的空白笔记本上，无翻页动作，背景微漂移\", \"motion_type\": \"微动态生成\"},\n    {\"shot\": \"S08\", \"time\": \"00:25-00:30\", \"action\": \"整机合盖连接排水管置于台面陈列展示，无工作运行实测\", \"motion_type\": \"静态定格\"}\n  ],\n  \"product_identity_continuity\": {\n    \"shell_and_color\": \"主体均为白底浅薄荷绿包边配色，不同光照与视角下整体一致\",\n    \"lid_and_handle\": \"半透明上盖及提手在S03、S04开盖，S05、S08闭合，形态无明显结构突变\",\n    \"control_panel\": \"S03/S04/S05/S08黑底圆角触摸面板布局基本一致，但S05触碰时字符与数码管均未亮起\",\n    \"separate_tank_and_hose\": \"S02独立水箱结构与S03/S08机身侧挂水箱吻合；S08排水软管走向清晰\",\n    \"warning_and_labels\": \"机身警告贴纸在S03侧面隐约可见，S08清晰展示；品牌标识Momcozy在S05和S08一致\",\n    \"consistency_assessment\": \"视角与光影变化在合理范围，未见明显形变错位或型号混淆\"\n  },\n  \"critical_action_findings\": {\n    \"fill_cavity\": \"S02在水槽龙头处为独立水箱注水，非向主机内部或错误开口注水\",\n    \"tablet_placement\": \"S03仅为手持泡腾块停留在喷淋臂上方的静态预备姿态，实际落点与投放仓未验证\",\n    \"bottle_loading\": \"S04奶瓶开口朝下倒扣放置，手部与瓶身未见严重穿模渗透\",\n    \"start_button_action\": \"S05触碰启动/暂停符号，但面板数码与指示灯全暗，未产生物理激活或启动回路证据\",\n    \"lid_state_during_wash\": \"未展示带水喷淋清洗过程，无开盖喷淋等逻辑漏洞\",\n    \"efficacy_implication\": \"全片无即时洁净或降温推断，未展示循环完成\"\n  },\n  \"text_and_audio\": {\n    \"top_overlays\": \"AI STUDY / NOT AN OPERATING GUIDE及各镜头分段说明（S01至S08标题与性质说明）\",\n    \"bottom_overlays\": \"各镜头局限性提示（如倒奶残留、静态帧、触控未激活、型号BS03等）\",\n    \"hardware_text\": \"面板Momcozy标识、按键字符（RAPID、NORMAL、STORAGE等）、水箱刻度线\",\n    \"watermark\": \"右下角可见浅色'Qianfan AI 生成'浮水印\",\n    \"audio\": \"纯舒缓钢琴与环境背景音乐，全程无语音旁白（VO）\"\n  },\n  \"sequence_integrity\": {\n    \"timing_compression\": \"属非连续日常片段混剪，各步骤非连续发生，30秒非实际洗消周期\",\n    \"lid_action_distinction\": \"S03/S04为已开盖状态，S05/S08为已合盖状态，未展示中间合盖动作\",\n    \"fluid_status\": \"S01倾倒后瓶口与瓶壁仍有可见挂壁乳液，非空瓶\"\n  },\n  \"layout_and_disclosure\": {\n    \"readability\": \"黑底上下边框英文提示文本清晰可辨，对比度高\",\n    \"overlap_and_cropping\": \"画面主体居中，未与文字层叠挡遮，保留了右下角生成标识\",\n    \"compliance_clarity\": \"每段均明确标注AI生成或静态帧，未作虚假实操宣称\"\n  },\n  \"substantive_defects\": [\n    {\"timing\": \"00:00-00:02 (S01)\", \"severity\": \"轻度 (3/5)\", \"evidence\": \"倾倒时牛奶流体与指尖交界处存在AI轻微边缘形变及残奶挂壁\"},\n    {\"timing\": \"00:06-00:09 (S03)\", \"severity\": \"中度 (3/5)\", \"evidence\": \"静态悬空构图，未证明泡腾块正确投放位置（严禁放于喷淋臂上）\"},\n    {\"timing\": \"00:13-00:17 (S05)\", \"severity\": \"中度 (3/5)\", \"evidence\": \"触碰启动键但显示屏无点亮反馈，机器启动状态缺失实际佐证\"},\n    {\"timing\": \"00:21-00:25 (S07)\", \"severity\": \"轻度 (2/5)\", \"evidence\": \"空白笔记本静态平铺，手指边缘有轻微AI生成噪波\"}\n  ],\n  \"screening_only_usable\": true,\n  \"final_product_demo_ready\": false,\n  \"limitations\": \"本视频仅作为概念与工作流审查素材。由于缺乏完整通电清洗流程、闭盖实操过程及清洁块准确投放验证，且包含局部AI生成伪影与未点亮面板，不可作为产品终版宣发广告或正式操作指南使用。\"\n}\n```",
+  "elapsed_seconds": 36.588,
+  "settings_unchanged": true
+}

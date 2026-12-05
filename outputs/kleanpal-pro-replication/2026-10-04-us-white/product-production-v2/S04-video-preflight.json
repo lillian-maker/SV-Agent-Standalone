@@ -1,0 +1,28 @@
+{
+  "job": "S04-video",
+  "sources": [
+    {
+      "path": "S04-keyframe.png",
+      "source_sha256": "a3b1d63dc64673f295122a73c05a26ddd5ce936dba9e3ec13c57f056af789009",
+      "sent_sha256": "8ac5a97fd04f484d309b39e40efd3c6961c0235b9e69bc730e06c992e7787282",
+      "sent_bytes": 243105
+    }
+  ],
+  "model": {
+    "name": "Kling",
+    "version": "2.6"
+  },
+  "output": {
+    "StorageMode": "Temporary",
+    "Duration": 5,
+    "Resolution": "1080P",
+    "AudioGeneration": "Disabled",
+    "InputComplianceCheck": "Enabled",
+    "OutputComplianceCheck": "Enabled"
+  },
+  "plan_sha256": "9d9d6fb43ce619380ce9394f16114dec2fa51238f8ba095ac1da2c94e78df53b",
+  "source_use_record_sha256": "89a85f81c743c8b15ce59a2ab6ded277dcebd81762993b36b96994c4ca1da5a7",
+  "runner_sha256": "836b1d35b86c6c73f2866c53cfde649a68bcb768803a4b8be10afa925ed17dac",
+  "payload_without_account_sha256": "af026dfe3dd6c83a5bfbb913ef350f874affee54e5abe3f8ed4d8b2a91b621cc",
+  "socket_denied": true
+}

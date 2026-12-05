@@ -1,0 +1,13 @@
+{
+  "shot": "S02",
+  "usable_as_local_sample_input": true,
+  "image_sha256": "74aa3b20a90a0c4a15ff02aae6e4fcfe69f779f80cd6cf34c8aea82167d831af",
+  "review_sha256": "ba9970905f51125aec3c343de11a31aa884181abeb3160b0811b43704007de85",
+  "basis": "reviewed_provider_observation_for_local_sample_not_physical_certification",
+  "remaining_reference_conflicts": [
+    "Side caution label from Reference 3 is absent.",
+    "Green loop handle on the water tank lid seen in Reference 3 is missing."
+  ],
+  "limits": "Evaluation is based on a static image frame; functional dynamic flow and drainage performance cannot be verified.",
+  "commercial_or_publication_approval": false
+}

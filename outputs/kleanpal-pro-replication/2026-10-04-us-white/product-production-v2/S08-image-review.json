@@ -1,0 +1,38 @@
+{
+  "shot": "S08",
+  "kind": "image",
+  "sources": [
+    {
+      "role": "candidate",
+      "file": "S08-keyframe.png",
+      "sha256": "304ae17630938218dabd065901ec78211e2864600c7eb49896543a638a1dcf84"
+    },
+    {
+      "role": "reference",
+      "file": "../official-reference-v1/W00-official.jpg",
+      "sha256": "6f74a9a4fe56f7d3e6859d9286b7270156d9fccd0e131536208ead901bb45cc0"
+    },
+    {
+      "role": "reference",
+      "file": "../official-reference-v1/V09-24.0s.jpg",
+      "sha256": "7dd76402f735221ae6ac3f56447999a29951d069d19e17f1dcf01807b96d49fa"
+    }
+  ],
+  "request_sha256": "7c214db178413b833a8bbc311026608a5c0bef7b53e887aaff92518f89c3c1df",
+  "request_bytes": 472981,
+  "runner_sha256": "0f581ebdbbad27d615742a2e15572677b3fa8d295a4d64250b1c04a1a9966627",
+  "attempts": 1,
+  "credentials_persisted": false,
+  "state": "received_unreviewed",
+  "billing_state": "unknown",
+  "http_status": 200,
+  "finish_reason": "stop",
+  "usage": {
+    "prompt_tokens": 3611,
+    "completion_tokens": 869,
+    "total_tokens": 4480
+  },
+  "answer": "```json\n{\n  \"actual_visible_content\": \"Momcozy bottle washer countertop appliance with clear top lid containing baby bottles, rear water tank, and drain hose extending to a kitchen sink.\",\n  \"identity_consistent\": true,\n  \"correct_compartment_and_assembly\": true,\n  \"reference_conflicts\": [\n    \"Slight visual distortion on front panel brand lettering compared to official reference.\"\n  ],\n  \"physical_action_defects\": [],\n  \"visible_text\": \"momcozy\",\n  \"unsupported_claim_text\": [],\n  \"copied_source_people_or_captions\": false,\n  \"suitable_for_local_draft\": true,\n  \"requires_revision\": false,\n  \"usable_range_seconds\": null,\n  \"confidence_limits\": \"Evaluation limited to single static perspective and visible components.\"\n}\n```",
+  "elapsed_seconds": 13.965,
+  "settings_unchanged": true
+}

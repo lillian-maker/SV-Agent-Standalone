@@ -1,0 +1,20 @@
+{
+  "scope": "current_turn_four_model_calls_only",
+  "model_calls": 4,
+  "model_list_gets": 1,
+  "usage": {
+    "prompt_tokens": 5223,
+    "completion_tokens": 5351,
+    "total_tokens": 10574
+  },
+  "elapsed_seconds_per_model_call": [
+    8.609,
+    4.08,
+    40.308,
+    5.661
+  ],
+  "monetary_cost": "unknown",
+  "retry_count": 0,
+  "settings_unchanged_all_calls": true,
+  "older_calls_excluded": true
+}

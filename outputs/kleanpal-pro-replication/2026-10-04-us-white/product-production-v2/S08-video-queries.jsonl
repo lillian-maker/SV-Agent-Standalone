@@ -1,0 +1,5 @@
+{"job": "S08-video", "state": "PROCESSING", "error_code": 0, "error_code_ext": "", "query_count": 1, "elapsed_seconds": 0.321, "billing_state": "unknown"}
+{"job": "S08-video", "state": "PROCESSING", "error_code": 0, "error_code_ext": "", "query_count": 2, "elapsed_seconds": 10.477, "billing_state": "unknown"}
+{"job": "S08-video", "state": "PROCESSING", "error_code": 0, "error_code_ext": "", "query_count": 3, "elapsed_seconds": 20.631, "billing_state": "unknown"}
+{"job": "S08-video", "state": "PROCESSING", "error_code": 0, "error_code_ext": "", "query_count": 4, "elapsed_seconds": 30.848, "billing_state": "unknown"}
+{"job": "S08-video", "state": "FINISH", "error_code": 0, "error_code_ext": "", "query_count": 5, "elapsed_seconds": 41.012, "billing_state": "unknown"}

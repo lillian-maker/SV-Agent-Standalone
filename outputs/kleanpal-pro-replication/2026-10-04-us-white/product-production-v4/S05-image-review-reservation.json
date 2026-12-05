@@ -1,0 +1,31 @@
+{
+  "shot": "S05",
+  "kind": "image",
+  "sources": [
+    {
+      "role": "candidate",
+      "file": "S05-keyframe.png",
+      "sha256": "5b9ece5dbf39caf2df1892a2bfab4dc33902af1acc97cd0117541afe0250d8ad"
+    },
+    {
+      "role": "reference",
+      "file": "../product-production-v2/S05-keyframe.png",
+      "sha256": "1ae192ab18296aabcf519a2c84fa178b96819a972823b4d4ef5e3825373985b4"
+    },
+    {
+      "role": "reference",
+      "file": "../official-reference-v1/V12-27.0s.jpg",
+      "sha256": "9d7289d79e9964c0938073747fa4b91eb4a46aa22e66c60ea371ece9c8d9d73f"
+    },
+    {
+      "role": "reference",
+      "file": "../official-reference-v1/M06-manual-page.png",
+      "sha256": "92f9345a165348005b1ad05f3c130d4bb0445a7cb44e53d1b65d33679ba38812"
+    }
+  ],
+  "request_sha256": "262f6ae2747353b3c8809accecab38d9a0ad842bf01eeb8f5a51fd26fa06d3b9",
+  "request_bytes": 762950,
+  "runner_sha256": "0f581ebdbbad27d615742a2e15572677b3fa8d295a4d64250b1c04a1a9966627",
+  "attempts": 0,
+  "credentials_persisted": false
+}

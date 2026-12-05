@@ -1,0 +1,23 @@
+{
+  "manifest_sha256": "3acce2b610ce5bef71f5b6325f86b6c4631f76305c3dbec24e074b38f8887de1",
+  "request_bytes": 524391,
+  "request_sha256": "273d0fdb3c026e5c46ab31d23e19de3fb8007292b9ef6b2a9a8d03fc83c6a158",
+  "runner_sha256": "2b8c91516260bb07e8f75bff5530af6359b914e091547a6c5bec009a4ed15acd",
+  "model": "gemini-3.8-flash",
+  "attempts": 1,
+  "max_attempts": 1,
+  "credentials_persisted": false,
+  "started_at": "2026-10-04T02:15:52.529185+00:00",
+  "billing_state": "unknown",
+  "status": "received_unreviewed",
+  "http_status": 200,
+  "finish_reason": "stop",
+  "usage": {
+    "prompt_tokens": 3548,
+    "completion_tokens": 1655,
+    "total_tokens": 5203
+  },
+  "answer": "```json\n{\n  \"images\": [\n    {\n      \"id\": \"S01\",\n      \"actual_observation\": \"Hand tilting an uncapped baby bottle with milk over a sink. Bottle collar and nipple sit on a grey cloth on the counter.\",\n      \"visible_text\": [\n        \"Qoder AI 生成\"\n      ],\n      \"logos_or_brands\": \"None\",\n      \"appliances_or_product_devices\": \"None\",\n      \"hands_anatomy_issues\": \"None observed\",\n      \"physical_action_issues\": \"Milk has not yet started pouring out of the bottle mouth.\",\n      \"crop_or_border_issues\": \"AI generation watermark in bottom-right corner.\",\n      \"draft_suitability\": \"usable_for_timing_preview\"\n    },\n    {\n      \"id\": \"S06\",\n      \"actual_observation\": \"Person hanging a grey cloth hand towel onto a metal rail on the front of a lower kitchen cabinet.\",\n      \"visible_text\": [],\n      \"logos_or_brands\": \"None\",\n      \"appliances_or_product_devices\": \"None\",\n      \"hands_anatomy_issues\": \"None observed\",\n      \"physical_action_issues\": \"None observed\",\n      \"crop_or_border_issues\": \"None observed\",\n      \"draft_suitability\": \"usable_for_timing_preview\"\n    },\n    {\n      \"id\": \"S07\",\n      \"actual_observation\": \"Person seated at an oak table turning a blank page in an open, unlined notebook.\",\n      \"visible_text\": [\n        \"Qoder AI 生成\"\n      ],\n      \"logos_or_brands\": \"None\",\n      \"appliances_or_product_devices\": \"None\",\n      \"hands_anatomy_issues\": \"None observed\",\n      \"physical_action_issues\": \"None observed\",\n      \"crop_or_border_issues\": \"AI generation watermark in bottom-right corner.\",\n      \"draft_suitability\": \"usable_for_timing_preview\"\n    }\n  ],\n  \"consistency_analysis\": {\n    \"actor_consistency\": \"Consistent sage-green long-sleeve linen shirt, light trousers, and male skin tone and hand structure.\",\n    \"lighting_and_palette\": \"Consistent warm, soft domestic daylight with neutral beige, sage, and oak tones.\",\n    \"set_consistency\": \"Shaker-style lower cabinets align. A countertop discrepancy exists: S01 features a grey solid surface around the sink with wood behind it, whereas S06 places the sink directly within an oak wood countertop.\",\n    \"contradictions_or_unknowns\": [\n      \"Countertop material surrounding the sink differs between S01 (grey composite) and S06 (oak wood).\",\n      \"Watermark text present in S01 and S07 but absent in S06.\"\n    ]\n  },\n  \"main_question_verdict\": \"Yes, these images are suitable to serve as labeled still-frame previsualization.\"\n}\n```",
+  "elapsed_seconds": 18.1,
+  "settings_unchanged": true
+}

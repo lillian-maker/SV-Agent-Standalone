@@ -1,0 +1,35 @@
+{
+  "case": "S01-isolated",
+  "sources": [
+    {
+      "label": "only candidate pouring video",
+      "path": "S01-corrected.mp4",
+      "sha256": "ab21f9f0f12a6f9cabbe352b5296431c866986c01b25674720bee3f8bf170f00",
+      "kind": "video"
+    },
+    {
+      "label": "separate towel scene reference",
+      "path": "../S06-keyframe.jpg",
+      "sha256": "f5ddcede2146914d108498fda810ea6f83fe5c277278437ba0c522adde394d5f",
+      "kind": "image"
+    }
+  ],
+  "request_bytes": 7672763,
+  "request_sha256": "30689d599d285689500d3e3a79480dfa1baa57dbe4dd3479f818365b17e94aa0",
+  "runner_sha256": "77aa0ecab3efdc42816c6c9a06c99ba10f709ea6cd226f24248c90a1e6e87610",
+  "attempts": 1,
+  "model": "gemini-3.8-flash",
+  "credentials_persisted": false,
+  "billing_state": "unknown",
+  "state": "received_unreviewed",
+  "http_status": 200,
+  "finish_reason": "stop",
+  "usage": {
+    "prompt_tokens": 1692,
+    "completion_tokens": 804,
+    "total_tokens": 2496
+  },
+  "answer": "```json\n{\n  \"timed_observations\": {\n    \"00:00\": \"台面为浅色木质纹理（水槽金属法兰外侧），奶瓶口朝向水槽，液体蓄于瓶口尚未流出，布垫平铺于台面。\",\n    \"00:01\": \"浅色木质台面稳定，奶液从瓶口呈连续细流倾倒入不锈钢水槽内。\",\n    \"00:02\": \"台面材质与纹理保持一致，奶液细流连续垂落至水槽底部。\",\n    \"00:03\": \"台面木纹保持稳定，奶液持续倾倒流向水槽，形态连贯。\",\n    \"00:04\": \"台面材质未变，奶液流断开并呈滴状收尾，瓶内仍残留部分乳液，未完全倾空。\"\n  },\n  \"countertop_category\": \"浅色原木/木纹台面（非水槽金属边缘）\",\n  \"countertop_category_matches_reference\": true,\n  \"countertop_texture_changes\": false,\n  \"open_mouth_pouring_visible\": true,\n  \"empties_completely_by_end\": false,\n  \"visible_defects\": \"瓶内液体未彻底倒净即停止；末段水流略有断续；手部边缘有轻微AI生成伪影。\",\n  \"usable_continuous_range_seconds\": \"00:01 - 00:03\",\n  \"source_ai_marks_preserved\": true,\n  \"suitable_for_partial_preview\": true,\n  \"limitations\": \"液体未完全倒空，尾帧断流形态稍欠自然，右下角带有AI生成标识水印。\"\n}\n```",
+  "elapsed_seconds": 15.928,
+  "settings_unchanged": true
+}

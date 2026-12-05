@@ -1,0 +1,20 @@
+{
+  "shot": "S01",
+  "plan_sha256": "7d2bc4c61e8151e8bede88e4292ff30d2438bc36a7957202fdd9d4138ef18fe6",
+  "image_sha256": "7866261a2d5d90af315ea44076249c451aa834e95cf354aa53fad2be32358719",
+  "image_bytes": 119943,
+  "payload_without_account_sha256": "24d2220bbd0799ef2cfdf5ac7122099cf861c4ebe6389ff9ef5d0aba318a9518",
+  "runner_sha256": "82dd6800e0a2c8987591ed4f8237ca660d3961f7e2ee8512c4ff4c26f500ecee",
+  "model": {
+    "name": "Kling",
+    "version": "2.6"
+  },
+  "duration_seconds": 5,
+  "resolution": "720P",
+  "input_origin": "current_workflow_original_generated_image",
+  "socket_creation_denied": true,
+  "hmac_self_test": true,
+  "signature_scope_test": true,
+  "credential_values_loaded": false,
+  "network_calls": 0
+}

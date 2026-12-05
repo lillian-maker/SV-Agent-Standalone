@@ -1,0 +1,17 @@
+{
+  "type": "workflow_storyboard_user_approval",
+  "observed_at": "2026-10-04T02:04:31.245148+00:00",
+  "user_instruction": "同意，开始执行",
+  "storyboard_sha256": "293ac344b6251d8f43eacaab4482d0e88567c5bfde71089f7f73b20574950d08",
+  "snapshot_id": "a23206f9-6978-4002-bdf4-466db185362c",
+  "selected_fact_ids": [
+    "97eb228c-767e-4ac6-b01e-87c5904b7ce3",
+    "a4314743-8c83-4d54-990a-efcd3cfa9682",
+    "19a0cc31-4355-4b8a-abc3-a91cb3dc9b6f"
+  ],
+  "current_api_recheck": "unavailable_http500",
+  "application_approval": false,
+  "source_media_license_granted": false,
+  "publication_authorized": false,
+  "phase": "original_nonproduct_scene_previsualization_only"
+}

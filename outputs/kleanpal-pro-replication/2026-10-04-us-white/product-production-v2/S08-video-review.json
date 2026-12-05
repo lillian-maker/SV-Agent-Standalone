@@ -1,0 +1,38 @@
+{
+  "shot": "S08",
+  "kind": "video",
+  "sources": [
+    {
+      "role": "candidate",
+      "file": "S08-generated.mp4",
+      "sha256": "dbf542684dcef915e1ba452b9a389e2e8af77b9060ac16d34760bf2ddf6d68ba"
+    },
+    {
+      "role": "reference",
+      "file": "../official-reference-v1/W00-official.jpg",
+      "sha256": "6f74a9a4fe56f7d3e6859d9286b7270156d9fccd0e131536208ead901bb45cc0"
+    },
+    {
+      "role": "reference",
+      "file": "../official-reference-v1/V09-24.0s.jpg",
+      "sha256": "7dd76402f735221ae6ac3f56447999a29951d069d19e17f1dcf01807b96d49fa"
+    }
+  ],
+  "request_sha256": "b799da376803aa6bd3519919fe6c982bde955c5f9e272debfc02a3e14179fd8f",
+  "request_bytes": 7717132,
+  "runner_sha256": "0f581ebdbbad27d615742a2e15572677b3fa8d295a4d64250b1c04a1a9966627",
+  "attempts": 1,
+  "credentials_persisted": false,
+  "state": "received_unreviewed",
+  "billing_state": "unknown",
+  "http_status": 200,
+  "finish_reason": "stop",
+  "usage": {
+    "prompt_tokens": 2841,
+    "completion_tokens": 1014,
+    "total_tokens": 3855
+  },
+  "answer": "```json\n{\n  \"actual_visible_content\": \"A static shot of a white countertop baby bottle washer with mint green accents, featuring an internal bottle rack under a clear lid, rear water tank, and a grey corrugated drain hose leading across the wooden counter to the sink.\",\n  \"identity_consistent\": true,\n  \"correct_compartment_and_assembly\": true,\n  \"reference_conflicts\": [],\n  \"physical_action_defects\": [\n    {\n      \"time\": \"00:00-00:04\",\n      \"defect\": \"Static freeze frame with no visible motion throughout the clip duration\",\n      \"severity\": \"moderate\"\n    }\n  ],\n  \"visible_text\": \"momcozy\",\n  \"unsupported_claim_text\": [],\n  \"copied_source_people_or_captions\": false,\n  \"suitable_for_local_draft\": false,\n  \"requires_revision\": true,\n  \"usable_range_seconds\": null,\n  \"confidence_limits\": \"Judged purely on visible video frames; candidate displays no motion across the entire sample.\"\n}\n```",
+  "elapsed_seconds": 17.347,
+  "settings_unchanged": true
+}

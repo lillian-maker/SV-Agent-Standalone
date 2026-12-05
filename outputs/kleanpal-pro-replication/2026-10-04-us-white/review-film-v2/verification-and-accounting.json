@@ -1,0 +1,75 @@
+{
+  "profile_checks": {
+    "variant": {
+      "programs": [],
+      "stream_groups": [],
+      "streams": [
+        {
+          "codec_type": "video",
+          "width": 1080,
+          "height": 1920,
+          "avg_frame_rate": "24/1",
+          "nb_frames": "720"
+        },
+        {
+          "codec_type": "audio",
+          "avg_frame_rate": "0/0",
+          "nb_frames": "1408"
+        }
+      ],
+      "format": {
+        "duration": "30.000000",
+        "size": "5127266"
+      }
+    },
+    "control": {
+      "programs": [],
+      "stream_groups": [],
+      "streams": [
+        {
+          "codec_type": "video",
+          "width": 1080,
+          "height": 1920,
+          "avg_frame_rate": "24/1",
+          "nb_frames": "720"
+        },
+        {
+          "codec_type": "audio",
+          "avg_frame_rate": "0/0",
+          "nb_frames": "1408"
+        }
+      ],
+      "format": {
+        "duration": "30.000000",
+        "size": "5127266"
+      }
+    }
+  },
+  "audio_byte_identical_after_decode": true,
+  "all_selected_visual_sources_unchanged_from_reviewed_film_v1": true,
+  "warning_only_revision": true,
+  "text_lines_in_bounds": 31,
+  "current_batch_counts": {
+    "image_submissions": 9,
+    "video_submissions": 9,
+    "downloaded_images": 9,
+    "downloaded_videos": 8,
+    "terminal_failures": 1,
+    "review_calls": 19,
+    "review_tokens": 97252
+  },
+  "provider_currency_cost": "unknown",
+  "motion_seconds": 14,
+  "still_frame_seconds": 16,
+  "placeholder_seconds": 0,
+  "selected_operation_dynamic_acceptance": {
+    "S02": false,
+    "S03": false,
+    "S04": "bounded_model_review_passed",
+    "S05": false
+  },
+  "product_identity_acceptance": "pending_fine_geometry_labels_and_disputed_fill_view",
+  "independent_fill_review": "rate_limited_429_unresolved",
+  "final_product_demo_ready": false,
+  "publication_authorized": false
+}

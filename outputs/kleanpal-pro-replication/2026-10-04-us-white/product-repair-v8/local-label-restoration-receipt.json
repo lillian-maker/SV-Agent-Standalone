@@ -1,0 +1,113 @@
+{
+  "operation": "per_label_source_pixel_translation_and_background_matching",
+  "source": "source-27.2.jpg",
+  "source_sha256": "54f2730e411e96bfc802c2e0b8bec8f47cc752478f2a66ce761d7b13080d07a6",
+  "base": "S05-last.png",
+  "base_sha256": "b8d3e0ad213b03167fde09bf35f0487ebb4b6cc6ccd07ab2df0d7c086407b2b6",
+  "output": "S05-last-local-labels.png",
+  "output_sha256": "4be6ddc48f90ba066fd3dea1c282422126ad28458299e0afaa05dd2d9a7692ba",
+  "replaces_rejected_patch_not_original": true,
+  "regions": [
+    {
+      "label": "no_water",
+      "rectangle": [
+        284,
+        668,
+        327,
+        680
+      ],
+      "translation": [
+        4,
+        -1
+      ],
+      "correlation": 0.5323726534843445,
+      "background_adjustment_bgr": [
+        -17.0,
+        -5.0,
+        -1.0
+      ]
+    },
+    {
+      "label": "drying",
+      "rectangle": [
+        292,
+        688,
+        327,
+        699
+      ],
+      "translation": [
+        3,
+        -1
+      ],
+      "correlation": 0.6033070683479309,
+      "background_adjustment_bgr": [
+        -18.0,
+        -7.0,
+        -5.0
+      ]
+    },
+    {
+      "label": "steam_status",
+      "rectangle": [
+        444,
+        666,
+        477,
+        677
+      ],
+      "translation": [
+        -11,
+        -4
+      ],
+      "correlation": 0.5732998251914978,
+      "background_adjustment_bgr": [
+        -34.0,
+        -38.75,
+        -30.75
+      ]
+    },
+    {
+      "label": "fresh_air",
+      "rectangle": [
+        441,
+        687,
+        489,
+        699
+      ],
+      "translation": [
+        -13,
+        -4
+      ],
+      "correlation": 0.5431053638458252,
+      "background_adjustment_bgr": [
+        -37.0,
+        -47.0,
+        -35.0
+      ]
+    },
+    {
+      "label": "storage_label",
+      "rectangle": [
+        445,
+        746,
+        506,
+        762
+      ],
+      "translation": [
+        -8,
+        -8
+      ],
+      "correlation": 0.5223333239555359,
+      "background_adjustment_bgr": [
+        -68.0,
+        -60.0,
+        -63.0
+      ]
+    }
+  ],
+  "changed_support_pixels": 2816,
+  "all_other_pixels_unchanged": true,
+  "lower_provenance_region_unchanged": true,
+  "display_numbers_edited": false,
+  "photographic_or_operational_proof": false,
+  "review_state": "pending"
+}

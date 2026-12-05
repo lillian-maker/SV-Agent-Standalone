@@ -1,0 +1,7 @@
+{
+  "manifest_sha256": "3acce2b610ce5bef71f5b6325f86b6c4631f76305c3dbec24e074b38f8887de1",
+  "request_bytes": 524391,
+  "request_sha256": "273d0fdb3c026e5c46ab31d23e19de3fb8007292b9ef6b2a9a8d03fc83c6a158",
+  "runner_sha256": "2b8c91516260bb07e8f75bff5530af6359b914e091547a6c5bec009a4ed15acd",
+  "offline_socket_denied": true
+}

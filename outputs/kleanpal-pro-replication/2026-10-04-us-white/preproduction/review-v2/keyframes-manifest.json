@@ -1,0 +1,19 @@
+{
+  "keyframes": [
+    {
+      "shot_id": "S01",
+      "file": "S01-keyframe-v2.jpg",
+      "sha256": "7866261a2d5d90af315ea44076249c451aa834e95cf354aa53fad2be32358719"
+    },
+    {
+      "shot_id": "S06",
+      "file": "S06-keyframe.jpg",
+      "sha256": "f5ddcede2146914d108498fda810ea6f83fe5c277278437ba0c522adde394d5f"
+    },
+    {
+      "shot_id": "S07",
+      "file": "S07-keyframe.jpg",
+      "sha256": "7169a8c6201b00d6fa2303ca4add7a14746e27ead6715d15105e476a307053a0"
+    }
+  ]
+}

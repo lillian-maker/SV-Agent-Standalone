@@ -1,0 +1,40 @@
+{
+  "job": "S08-image",
+  "sources": [
+    {
+      "path": "../official-reference-v1/W00-official.jpg",
+      "source_sha256": "6f74a9a4fe56f7d3e6859d9286b7270156d9fccd0e131536208ead901bb45cc0",
+      "sent_sha256": "cfa6c92fa2259a4d6bf55c2e3efbc3813fd41e52cd2312c321cabfc0e2a20b6c",
+      "sent_bytes": 91558
+    },
+    {
+      "path": "../preproduction/S06-keyframe.jpg",
+      "source_sha256": "f5ddcede2146914d108498fda810ea6f83fe5c277278437ba0c522adde394d5f",
+      "sent_sha256": "5b8d8ee9b3510de27aba91667f8bf1f44f2d2066fa4d7f7f2f354af39a5e57e6",
+      "sent_bytes": 138184
+    },
+    {
+      "path": "../official-reference-v1/V03-12.6s.jpg",
+      "source_sha256": "9fc8da61bdbf8ecda2f084d2cde66a86afd1466b7f2b01f7c0f9a0a6811f4fcd",
+      "sent_sha256": "0c95cbfa952cbd7f81d5979a47aa4914d78451d9689d840fd52e447062f11722",
+      "sent_bytes": 241247
+    }
+  ],
+  "model": {
+    "name": "GG",
+    "version": "3.0"
+  },
+  "output": {
+    "StorageMode": "Temporary",
+    "Resolution": "1K",
+    "AspectRatio": "9:16",
+    "OutputFormat": "png",
+    "InputComplianceCheck": "Enabled",
+    "OutputComplianceCheck": "Enabled"
+  },
+  "plan_sha256": "a89eeee05f9464d10e66ebf054d159ba22695cfdd040b85e2087c073d10a646b",
+  "source_use_record_sha256": "89a85f81c743c8b15ce59a2ab6ded277dcebd81762993b36b96994c4ca1da5a7",
+  "runner_sha256": "6c6c6952ecd83e266f61888b8a37ebf759cd7de75ff7436ba9bedb93f4cd64e7",
+  "payload_without_account_sha256": "7f077e6f93fafa6b32efd4002d06f497f33e2984653821769480665e0023fb2a",
+  "socket_denied": true
+}

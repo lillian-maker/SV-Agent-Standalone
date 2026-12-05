@@ -1,0 +1,31 @@
+{
+  "scope": "original_nonproduct_shot_pilot_not_full_replication_contract",
+  "model": {"name": "Kling", "version": "2.6"},
+  "output": {"duration_seconds": 5, "resolution": "720P", "audio": "Disabled", "storage": "Temporary"},
+  "max_creation_attempts_per_shot": 1,
+  "frame_use": "AI-generated original keyframe from this workflow, no official product or source-video imagery",
+  "commercial_or_publication_approval": false,
+  "shots": {
+    "S06": {
+      "image": "S06-keyframe.jpg",
+      "seed": 1700406,
+      "edit_duration_seconds": 4,
+      "prompt": "A quiet five-second portrait film shot starting exactly from the supplied original keyframe. The same adult, face outside the frame, wears a muted sage-green rolled-sleeve shirt and returns the single pale grey hand towel to the existing brushed-steel cabinet rail beside the sink. Natural small movements: fingers gently drape the towel, release it, and move away; the towel settles under gravity. Keep the camera fixed and the kitchen layout, pale oak countertop, off-white cabinets, sink, faucet, clothing, skin tone, lighting and all objects unchanged. Keep both hands anatomically plausible. No appliance or product appears. No child, dialogue, music, subtitles or promotional claims. Preserve any existing provenance or AI-origin markings. Do not add new text, labels, symbols or logos. One continuous action, no cuts, no new props, no large camera moves.",
+      "negative_prompt": "new appliances, baby bottle washer, sterilizer, new brand logo, new text, child, visible face, extra fingers, distorted hands, changing cabinets, changing countertop, scene cuts, dramatic acting"
+    },
+    "S07": {
+      "image": "S07-keyframe.jpg",
+      "seed": 1700407,
+      "edit_duration_seconds": 4,
+      "prompt": "A quiet five-second portrait film shot starting exactly from the supplied original keyframe. The same adult in a muted sage-green rolled-sleeve shirt sits at the pale oak table beside the cream kitchen, face outside the frame. Their fingers slowly finish turning one blank notebook page and rest naturally beside the open book. Preserve the exact notebook, table, clothing, skin tone, chairs, background cabinets and warm neutral light. The camera stays fixed; page and hand movements are small and physically coherent. No additional person, child, appliance, product or prop. No dialogue, music or promotional text. Keep existing AI-origin/provenance markings visible and stable. No new words on the blank page, no new captions, no cuts. Ordinary routine, no claim of relief, time saved or better sleep.",
+      "negative_prompt": "new text, writing on page, new brand logo, child, visible face, extra fingers, melting hands, duplicated notebook, changing shirt, new appliance, scene cuts"
+    },
+    "S01": {
+      "image": "S01-keyframe-v2.jpg",
+      "seed": 1700401,
+      "edit_duration_seconds": 2,
+      "prompt": "A realistic five-second portrait film shot starting from the supplied original keyframe. Only the existing adult hand and rolled sage-green sleeve are visible. A clear uncapped feeding bottle has an exposed wide open screw-threaded mouth; its collar and nipple remain separate on the grey cloth on the counter. The hand gently tilts the bottle farther downward and a small continuous stream of remaining milk leaves the OPEN MOUTH directly into the sink; then it stops and the hand steadies the empty bottle. The motion should begin promptly. Never attach a nipple, collar or cap to the bottle. Preserve all kitchen surfaces, sink, faucet, clothing and lighting from the keyframe. Fixed camera, physically correct gravity and natural five-finger grip. No child, face, appliance, product brand, added subtitle or sound. Preserve existing AI-origin markings. Do not add new text or props.",
+      "negative_prompt": "attached nipple, capped bottle, liquid through nipple, blocked bottle mouth, levitating liquid, extra fingers, extra hands, child, visible face, new appliance, new logo, promotional text"
+    }
+  }
+}

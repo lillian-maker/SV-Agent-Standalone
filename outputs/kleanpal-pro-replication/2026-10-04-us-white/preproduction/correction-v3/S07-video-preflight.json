@@ -1,0 +1,17 @@
+{
+  "job": "S07-video",
+  "action": "CreateAigcVideoTask",
+  "images": [
+    {
+      "path": "../S07-keyframe.jpg",
+      "sha256": "7169a8c6201b00d6fa2303ca4add7a14746e27ead6715d15105e476a307053a0",
+      "bytes": 134441
+    }
+  ],
+  "payload_without_account_sha256": "631dca691bb77622b03d3b69eef68a17149540eb9b0c7e93ae8ec844c94b21ad",
+  "payload_without_account_bytes": 180931,
+  "plan_sha256": "4ec2016229ceee585affb1adcbf3b34487762b81def3fa64baae54def2535ee0",
+  "runner_sha256": "26ba8a5352b6a5c2b58ecea23a565aa25a413130c83f1599dc3d07d412802300",
+  "transport_sha256": "82dd6800e0a2c8987591ed4f8237ca660d3961f7e2ee8512c4ff4c26f500ecee",
+  "socket_denied": true
+}
