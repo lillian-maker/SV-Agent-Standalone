@@ -781,3 +781,51 @@ GitHub Actions (`.github/workflows/ci.yml`) generates an ephemeral, log-masked `
 rtk uv run --project apps/api python -m unittest discover -s tools/ci/tests -v
 rtk uv run --project apps/api python -m tools.ci.check_config_parity
 ```
+
+## Sage Epoch 1.4 contract pin and zero-skip gates
+
+Repository-root `contracts-pin.json` pins `Sage-Native-soul` Contract Epoch `1.4` (44 locked files, `pin_state: "pinned"`). It is generated and verified strictly by `tools/ci/generate_contracts_pin.py` and Soul's `scripts/dev/verify-pin.mjs` (CI never uses `--worktree`).
+
+`SOUL_CONTRACTS_ROOT` must point to the **`Sage-Native-soul` repository root** (the directory that directly contains `docs/contracts/contracts-pin.json` and `scripts/dev/verify-pin.mjs`), **not** the `docs/contracts/` subdirectory:
+
+```bash
+export SOUL_CONTRACTS_ROOT="/path/to/Sage-Native-soul"
+export SAGE_REQUIRE_CONTRACTS=1
+```
+
+Contract tests always fail closed (zero skips) when `SOUL_CONTRACTS_ROOT` is unset, missing a pinned file, or has a SHA-256 mismatch.
+
+```bash
+# Verify contracts-pin.json matches the pinned commit (no --worktree)
+rtk uv run --project apps/api python -m tools.ci.generate_contracts_pin --soul-root "$SOUL_CONTRACTS_ROOT" --check
+rtk node "$SOUL_CONTRACTS_ROOT/scripts/dev/verify-pin.mjs" contracts-pin.json "$SOUL_CONTRACTS_ROOT"
+
+# Run backend, frontend, and gateway contract suites
+rtk env SOUL_CONTRACTS_ROOT="$SOUL_CONTRACTS_ROOT" SAGE_REQUIRE_CONTRACTS=1 \
+  uv run --project apps/api python -m pytest apps/api/tests/contracts infra/tests -q -rs
+rtk env SOUL_CONTRACTS_ROOT="$SOUL_CONTRACTS_ROOT" SAGE_REQUIRE_CONTRACTS=1 \
+  npm --prefix apps/web test -- --run src/contracts
+```
+
+When running the frontend suite inside `node:22.22-alpine`, mount the Soul checkout read-only and pass both env vars:
+
+```bash
+rtk docker run --rm -v "$PWD:/repo" -v "$SOUL_CONTRACTS_ROOT:/soul:ro" -w /repo/apps/web \
+  -e SOUL_CONTRACTS_ROOT=/soul -e SAGE_REQUIRE_CONTRACTS=1 \
+  node:22.22-alpine npm test -- --run src/contracts
+```
+
+To emit and check `test-results/gate-result.json` (`sv-agent-gate-result-v1`, see `apps/api/tests/contracts/README.md` for field definitions and ownership rules):
+
+```bash
+rtk uv run --project apps/api python -m tools.ci.emit_gate_result \
+  --pin contracts-pin.json --pin-ok \
+  --backend-junit test-results/contracts-backend-junit.xml \
+  --frontend-json apps/web/test-results/contracts-frontend-report.json \
+  --infra-junit test-results/contracts-infra-junit.xml \
+  --mode local --out test-results/gate-result.json
+rtk node "$SOUL_CONTRACTS_ROOT/scripts/generate-evidence-bundle.mjs" \
+  --repo SV-Agent --wave R-Wave-1 --repo-dir . \
+  --gate-report test-results/gate-result.json --skipped-contracts 0 \
+  --out test-results/evidence-bundle.json
+```

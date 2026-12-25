@@ -334,7 +334,16 @@ def main(argv: list[str] | None = None) -> int:
         description="Fail CI if any test is skipped outside the explicit allowlist."
     )
     parser.add_argument(
-        "--suite", required=True, choices=("backend", "frontend", "e2e")
+        "--suite",
+        required=True,
+        choices=(
+            "backend",
+            "frontend",
+            "e2e",
+            "contracts-backend",
+            "contracts-frontend",
+            "contracts-infra",
+        ),
     )
     parser.add_argument(
         "--format",

@@ -49,6 +49,23 @@ jobs:
           node-version: "22.22.0"
           cache: npm
           cache-dependency-path: apps/web/package-lock.json
+      - name: Read pinned Sage-Native-soul commit
+        id: contracts_pin
+        run: |
+          soul_commit=$(node -e "const fs=require('fs'); const p=JSON.parse(fs.readFileSync('contracts-pin.json','utf8')); if (p.pin_state!=='pinned' || !/^[0-9a-f]{40}$/.test(String(p.soul_commit||''))) { process.exit(1); } process.stdout.write(p.soul_commit);")
+          echo "soul_commit=$soul_commit" >> "$GITHUB_OUTPUT"
+          echo "SOUL_CONTRACTS_ROOT=$GITHUB_WORKSPACE/.contracts/Sage-Native-soul" >> "$GITHUB_ENV"
+          echo "SAGE_REQUIRE_CONTRACTS=1" >> "$GITHUB_ENV"
+      - name: Checkout pinned Sage-Native-soul (read-only)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: zjgulai/Sage-Native-soul
+          ref: ${{ steps.contracts_pin.outputs.soul_commit }}
+          path: .contracts/Sage-Native-soul
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Verify Sage contracts pin
+        run: node "$SOUL_CONTRACTS_ROOT/scripts/dev/verify-pin.mjs" contracts-pin.json "$SOUL_CONTRACTS_ROOT"
       - name: Backend dependencies
         run: uv sync --project apps/api --python 3.12 --all-extras --frozen
       - name: Generate ephemeral CI credential encryption key
@@ -129,7 +146,7 @@ jobs:
           uv run --project apps/api python -m tools.ci.prepare_concurrency_db
           uv run --project apps/api alembic -c apps/api/alembic.ini upgrade head
           REM_DATABASE_URL="$SV_CONCURRENCY_TEST_DATABASE_URL" uv run --project apps/api alembic -c apps/api/alembic.ini upgrade head
-          uv run --project apps/api ruff check apps/api migrations
+          uv run --project apps/api ruff check apps/api migrations infra/tests
           uv run --project apps/api mypy apps/api/app
           mkdir -p test-results
           uv run --project apps/api pytest apps/api/tests -q -rs --junitxml=test-results/backend-junit.xml
@@ -170,6 +187,61 @@ jobs:
             --allowlist tools/ci/allowed_skips.json \
             --summary-file "$GITHUB_STEP_SUMMARY"
           npm --prefix apps/web run build
+      - name: Sage Epoch 1.4 consumer contract gates and gate-result
+        run: |
+          uv run --project apps/api python -m tools.ci.generate_contracts_pin --soul-root "$SOUL_CONTRACTS_ROOT" --check
+          mkdir -p test-results apps/web/test-results
+          uv run --project apps/api pytest apps/api/tests/contracts -q -rs --junitxml=test-results/contracts-backend-junit.xml
+          uv run --project apps/api python -m tools.ci.check_zero_skips \
+            --suite contracts-backend \
+            --format junit \
+            --report test-results/contracts-backend-junit.xml \
+            --allowlist tools/ci/allowed_skips.json \
+            --summary-file "$GITHUB_STEP_SUMMARY" \
+            --require-executed test_consumer_pin_metadata_and_44_contracts \
+            --require-executed test_all_44_pinned_files_loadable_and_hashes_match \
+            --require-executed test_verify_pin_mjs_passes_and_catches_all_three_tamper_vectors \
+            --require-executed test_all_22_schemas_are_valid_draft_2020_12_with_unique_ids_and_local_refs \
+            --require-executed test_gate_result_passes_soul_evidence_bundle_and_sync_checks
+          npm --prefix apps/web test -- --run --no-allowOnly --reporter=default --reporter=json --outputFile.json=test-results/contracts-frontend-report.json src/contracts
+          uv run --project apps/api python -m tools.ci.check_zero_skips \
+            --suite contracts-frontend \
+            --format vitest-json \
+            --report apps/web/test-results/contracts-frontend-report.json \
+            --allowlist tools/ci/allowed_skips.json \
+            --summary-file "$GITHUB_STEP_SUMMARY"
+          uv run --project apps/api pytest infra/tests -q -rs --junitxml=test-results/contracts-infra-junit.xml
+          uv run --project apps/api python -m tools.ci.check_zero_skips \
+            --suite contracts-infra \
+            --format junit \
+            --report test-results/contracts-infra-junit.xml \
+            --allowlist tools/ci/allowed_skips.json \
+            --summary-file "$GITHUB_STEP_SUMMARY" \
+            --require-executed test_ingress_contract_schema_loads_and_matches_epoch14_invariants
+          uv run --project apps/api python -m tools.ci.emit_gate_result \
+            --pin contracts-pin.json \
+            --pin-ok \
+            --backend-junit test-results/contracts-backend-junit.xml \
+            --frontend-json apps/web/test-results/contracts-frontend-report.json \
+            --infra-junit test-results/contracts-infra-junit.xml \
+            --mode ci \
+            --out test-results/gate-result.json
+          node "$SOUL_CONTRACTS_ROOT/scripts/generate-evidence-bundle.mjs" \
+            --repo SV-Agent \
+            --wave R-Wave-1 \
+            --repo-dir . \
+            --gate-report test-results/gate-result.json \
+            --skipped-contracts 0 \
+            --out test-results/evidence-bundle.json
+      - name: Upload contracts gate-result
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: contracts-gate-result
+          retention-days: 7
+          path: |
+            test-results/gate-result.json
+            test-results/evidence-bundle.json
       - name: Install Chromium
         run: |
           # The browser comes from the Playwright CDN; system deps come from

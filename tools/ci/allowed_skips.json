@@ -4,6 +4,9 @@
   "suites": {
     "backend": [],
     "frontend": [],
-    "e2e": []
+    "e2e": [],
+    "contracts-backend": [],
+    "contracts-frontend": [],
+    "contracts-infra": []
   }
 }

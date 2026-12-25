@@ -107,7 +107,14 @@ class CiWorkflowHygieneTests(unittest.TestCase):
         self.assertEqual(data.get("schema_version"), 1)
         suites = data.get("suites")
         self.assertIsInstance(suites, dict)
-        for suite_name in ("backend", "frontend", "e2e"):
+        for suite_name in (
+            "backend",
+            "frontend",
+            "e2e",
+            "contracts-backend",
+            "contracts-frontend",
+            "contracts-infra",
+        ):
             entries = suites.get(suite_name)
             self.assertIsInstance(entries, list)
             for entry in entries:
@@ -115,6 +122,36 @@ class CiWorkflowHygieneTests(unittest.TestCase):
                 self.assertTrue(entry["id"].strip())
                 self.assertIsInstance(entry.get("reason"), str)
                 self.assertTrue(entry["reason"].strip())
+        for contract_suite in (
+            "contracts-backend",
+            "contracts-frontend",
+            "contracts-infra",
+        ):
+            self.assertEqual(suites.get(contract_suite), [])
+
+    def test_ci_enforces_pinned_soul_contracts_without_worktree(self) -> None:
+        raw = CI_WORKFLOW.read_text(encoding="utf-8")
+        workflow = _load_workflow()
+        steps = workflow["jobs"]["verify"]["steps"]
+
+        soul_checkouts = [
+            step
+            for step in steps
+            if isinstance(step.get("with"), dict)
+            and step["with"].get("repository") == "zjgulai/Sage-Native-soul"
+        ]
+        self.assertEqual(len(soul_checkouts), 1)
+        self.assertEqual(soul_checkouts[0]["with"].get("fetch-depth"), 1)
+        self.assertEqual(soul_checkouts[0]["with"].get("persist-credentials"), False)
+
+        self.assertIn("SAGE_REQUIRE_CONTRACTS=1", raw)
+        self.assertIn("verify-pin.mjs", raw)
+        self.assertNotIn("--worktree", raw)
+        self.assertIn("apps/api/tests/contracts", raw)
+        self.assertIn("src/contracts", raw)
+        self.assertIn("infra/tests", raw)
+        self.assertIn("tools.ci.emit_gate_result", raw)
+        self.assertIn("generate-evidence-bundle.mjs", raw)
 
 
 if __name__ == "__main__":
