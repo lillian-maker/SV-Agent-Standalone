@@ -106,7 +106,7 @@ async def test_scene_catalog_exposes_required_inputs(client: AsyncClient) -> Non
         "label": "动作参考视频 URL",
         "kind": "text",
         "asset_kind": None,
-        "required": False,
+        "required": True,
     }
 
 
@@ -423,6 +423,7 @@ async def test_asset_upload_probes_persists_and_serves(
                 "influencer_name": "Creator",
                 "product_url": "https://example.com/bottle-warmer",
                 "cta_text": "Shop the warmer",
+                "motion_video_url": "https://example.com/motion.mp4",
             },
         },
     )
@@ -687,6 +688,60 @@ async def test_revise_without_rationale_is_unprocessable(
     )
 
     assert response.status_code == 422
+
+
+async def test_create_s3_returns_422_without_motion_video_url(client: AsyncClient) -> None:
+    response = await client.post(
+        "/api/v1/video-projects",
+        json={
+            "scene_key": "influencer_remix",
+            "title": "Remix missing motion",
+            "brief": {
+                "product_to_feature": "Bottle warmer",
+                "influencer_name": "Creator",
+                "product_url": "https://example.com/bottle-warmer",
+                "cta_text": "Shop the warmer",
+            },
+        },
+    )
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "MOTION_INPUT_REQUIRED"
+
+
+async def test_create_s3_optional_motion_video_when_primary_model_does_not_require_it(
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        "app.domain.video.projects.scene_requires_motion_video",
+        lambda _scene: False,
+    )
+    monkeypatch.setattr(
+        "app.api.schemas.video_projects.scene_requires_motion_video",
+        lambda _scene: False,
+    )
+
+    scenes_response = await client.get("/api/v1/video-scenes")
+    assert scenes_response.status_code == 200
+    s3 = next(item for item in scenes_response.json() if item["key"] == "influencer_remix")
+    motion_input = next(item for item in s3["inputs"] if item["key"] == "motion_video_url")
+    assert motion_input["required"] is False
+
+    created = await client.post(
+        "/api/v1/video-projects",
+        json={
+            "scene_key": "influencer_remix",
+            "title": "Remix without motion",
+            "brief": {
+                "product_to_feature": "Bottle warmer",
+                "influencer_name": "Creator",
+                "product_url": "https://example.com/bottle-warmer",
+                "cta_text": "Shop the warmer",
+            },
+        },
+    )
+    assert created.status_code == 201
 
 
 async def test_revise_preserves_budget_usage_and_events_across_rerun(

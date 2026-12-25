@@ -54,6 +54,49 @@ def test_create_allows_an_asset_input_to_arrive_after_creation() -> None:
             "influencer_name": "Creator",
             "product_url": "https://example.com/bottle-warmer",
             "cta_text": "Shop the warmer",
+            "motion_video_url": "https://example.com/motion.mp4",
+        },
+    )
+
+    assert project.scene is SceneKey.S3_INFLUENCER_REMIX
+
+
+def test_create_s3_requires_motion_video_url_for_motion_control_model() -> None:
+    with pytest.raises(SceneBriefInvalid) as exc_info:
+        VideoProject.create(
+            scene=SceneKey.S3_INFLUENCER_REMIX,
+            title="Remix missing motion",
+            brief={
+                "product_to_feature": "Bottle warmer",
+                "influencer_name": "Creator",
+                "product_url": "https://example.com/bottle-warmer",
+                "cta_text": "Shop the warmer",
+            },
+        )
+
+    assert exc_info.value.code == "MOTION_INPUT_REQUIRED"
+    assert exc_info.value.missing == ("motion_video_url",)
+
+
+def test_create_s3_allows_missing_motion_video_when_primary_model_does_not_require_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.domain.video import contracts
+
+    monkeypatch.setattr(contracts, "scene_requires_motion_video", lambda _scene: False)
+    monkeypatch.setattr(
+        "app.domain.video.projects.scene_requires_motion_video",
+        lambda _scene: False,
+    )
+
+    project = VideoProject.create(
+        scene=SceneKey.S3_INFLUENCER_REMIX,
+        title="Remix non-motion model",
+        brief={
+            "product_to_feature": "Bottle warmer",
+            "influencer_name": "Creator",
+            "product_url": "https://example.com/bottle-warmer",
+            "cta_text": "Shop the warmer",
         },
     )
 

@@ -5,6 +5,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, model_validator
 
 from app.domain.video.assets import VideoProjectAsset
+from app.domain.video.contracts import scene_requires_motion_video
 from app.domain.video.projects import VideoProject
 from app.domain.video.scenes import SceneDefinition, SceneKey
 
@@ -139,6 +140,7 @@ class MotionReferenceUploadOutput(BaseModel):
 
 
 def video_scene_output(scene: SceneDefinition) -> VideoSceneOutput:
+    requires_motion = scene_requires_motion_video(scene.key)
     return VideoSceneOutput(
         key=scene.key.value,
         code=scene.code,
@@ -150,7 +152,8 @@ def video_scene_output(scene: SceneDefinition) -> VideoSceneOutput:
                 label=item.label,
                 kind=item.kind.value,
                 asset_kind=item.asset_kind,
-                required=item.required,
+                required=item.required
+                or (item.key == "motion_video_url" and requires_motion),
             )
             for item in scene.inputs
         ],

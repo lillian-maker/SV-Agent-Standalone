@@ -119,12 +119,16 @@ export function VideoProjectsPage({
   const [referenceImageError, setReferenceImageError] = useState<string | null>(
     null,
   );
+  const [formValidationError, setFormValidationError] = useState<string | null>(
+    null,
+  );
   const [motionFile, setMotionFile] = useState<File | null>(null);
   if (appliedSceneKey !== sceneKey) {
     // Scene routes keep this page mounted; reset per-scene inputs only when the
     // resolved scene actually changes, so same-scene clicks and reloads keep values.
     setAppliedSceneKey(sceneKey);
     setValues({});
+    setFormValidationError(null);
     // Reference images belong to one scene's brief; a scene switch must not
     // leak them into another scene's create payload.
     referenceImages.forEach((item) => URL.revokeObjectURL(item.previewUrl));
@@ -301,6 +305,12 @@ export function VideoProjectsPage({
         className="editor-form video-project-form"
         onSubmit={(event) => {
           event.preventDefault();
+          if (missingInputs.length > 0) {
+            const labels = missingInputs.map((item) => item.label).join("、");
+            setFormValidationError(`请先填写必填项：${labels}`);
+            return;
+          }
+          setFormValidationError(null);
           create.mutate();
         }}
       >
@@ -350,6 +360,11 @@ export function VideoProjectsPage({
             </label>
             {input.key === "motion_video_url" && (
               <div className="motion-reference-controls">
+                {input.required && !(values[input.key] ?? "").trim() && (
+                  <p className="provider-notice" role="status">
+                    当前 S3 主模型需要动作参考视频 URL（必填），请填写链接、选用预设或上传动作参考视频后再创建项目。
+                  </p>
+                )}
                 <div className="motion-reference-actions">
                   {(motionPresets.data ?? []).map((preset) => (
                     <button
@@ -504,6 +519,11 @@ export function VideoProjectsPage({
             {create.isPending ? "创建中…" : "创建项目"}
           </button>
         </div>
+        {formValidationError && (
+          <p className="provider-error" role="alert">
+            {formValidationError}
+          </p>
+        )}
         {problemMessage(create.error) && (
           <p className="provider-error">{problemMessage(create.error)}</p>
         )}

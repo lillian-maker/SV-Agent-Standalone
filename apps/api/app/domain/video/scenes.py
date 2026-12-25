@@ -99,10 +99,18 @@ def _input(
     )
 
 
-def missing_brief_inputs(scene: SceneKey, brief: dict[str, object]) -> tuple[str, ...]:
+def missing_brief_inputs(
+    scene: SceneKey,
+    brief: dict[str, object],
+    *,
+    motion_video_required: bool = False,
+) -> tuple[str, ...]:
     missing: list[str] = []
     for item in scene_definition(scene).inputs:
-        if item.kind is SceneInputKind.ASSET or not item.required:
+        required = item.required or (
+            item.key == "motion_video_url" and motion_video_required
+        )
+        if item.kind is SceneInputKind.ASSET or not required:
             continue
         value = brief.get(item.key)
         if isinstance(value, str) and value.strip():

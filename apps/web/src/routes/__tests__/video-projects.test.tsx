@@ -88,7 +88,7 @@ function scenes(): VideoScene[] {
           label: "动作参考视频 URL",
           kind: "text",
           asset_kind: null,
-          required: false,
+          required: true,
         },
       ],
       steps: [],
@@ -605,5 +605,93 @@ describe("video projects workspace", () => {
     expect(fastCard).toHaveTextContent("已完成 · 未经人工评审");
     expect(normalCard).toHaveTextContent("已完成");
     expect(normalCard).not.toHaveTextContent("未经人工评审");
+  });
+
+  it("blocks S3 creation before submit when motion_video_url is required and missing", async () => {
+    let posts = 0;
+    const created = project({
+      id: "project-s3",
+      scene_key: "influencer_remix",
+      title: "S3 launch",
+    });
+    server.use(
+      http.get("/api/v1/video-projects", () => HttpResponse.json([])),
+      http.get("/api/v1/video-projects/motion-references/presets", () => HttpResponse.json([])),
+      http.post("/api/v1/video-projects", () => {
+        posts += 1;
+        return HttpResponse.json(created, { status: 201 });
+      }),
+      http.get("/api/v1/video-projects/project-s3", () => HttpResponse.json(created)),
+    );
+
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/s3"]} />);
+
+    await user.type(await screen.findByLabelText("项目标题"), "S3 launch");
+    await user.type(screen.getByLabelText("要植入的商品"), "Bottle warmer");
+    await user.type(screen.getByLabelText("网红名称"), "Creator");
+    await user.type(screen.getByLabelText("商品链接"), "https://example.com/product");
+    await user.type(screen.getByLabelText("行动引导文案"), "Shop now");
+
+    expect(
+      screen.getByText(/当前 S3 主模型需要动作参考视频 URL（必填）/),
+    ).toBeVisible();
+    expect(screen.getByRole("button", { name: "创建项目" })).toBeDisabled();
+    expect(posts).toBe(0);
+
+    await user.type(
+      screen.getByLabelText(/动作参考视频 URL/),
+      "https://example.com/motion.mp4",
+    );
+    expect(screen.getByRole("button", { name: "创建项目" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "创建项目" }));
+    expect(await screen.findByRole("heading", { name: "S3 launch" })).toBeVisible();
+    expect(posts).toBe(1);
+  });
+
+  it("allows S3 creation without motion_video_url when marked optional by the scene API", async () => {
+    const optionalScenes = scenes().map((scene) =>
+      scene.key === "influencer_remix"
+        ? {
+            ...scene,
+            inputs: scene.inputs.map((input) =>
+              input.key === "motion_video_url" ? { ...input, required: false } : input,
+            ),
+          }
+        : scene,
+    );
+    let posts = 0;
+    const created = project({
+      id: "project-s3-opt",
+      scene_key: "influencer_remix",
+      title: "S3 optional launch",
+    });
+    server.use(
+      http.get("/api/v1/video-scenes", () => HttpResponse.json(optionalScenes)),
+      http.get("/api/v1/video-projects", () => HttpResponse.json([])),
+      http.get("/api/v1/video-projects/motion-references/presets", () => HttpResponse.json([])),
+      http.post("/api/v1/video-projects", () => {
+        posts += 1;
+        return HttpResponse.json(created, { status: 201 });
+      }),
+      http.get("/api/v1/video-projects/project-s3-opt", () => HttpResponse.json(created)),
+    );
+
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/s3"]} />);
+
+    await user.type(await screen.findByLabelText("项目标题"), "S3 optional launch");
+    await user.type(screen.getByLabelText("要植入的商品"), "Bottle warmer");
+    await user.type(screen.getByLabelText("网红名称"), "Creator");
+    await user.type(screen.getByLabelText("商品链接"), "https://example.com/product");
+    await user.type(screen.getByLabelText("行动引导文案"), "Shop now");
+
+    expect(
+      screen.queryByText(/当前 S3 主模型需要动作参考视频 URL（必填）/),
+    ).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "创建项目" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "创建项目" }));
+    expect(await screen.findByRole("heading", { name: "S3 optional launch" })).toBeVisible();
+    expect(posts).toBe(1);
   });
 });

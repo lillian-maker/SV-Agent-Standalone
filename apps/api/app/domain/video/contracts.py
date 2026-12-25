@@ -174,3 +174,7 @@ _ROUTE_BY_SCENE = {route.scene: route for route in VIDEO_ROUTES}
 
 def video_route(scene: SceneKey) -> VideoRoute:
     return _ROUTE_BY_SCENE[scene]
+
+
+def scene_requires_motion_video(scene: SceneKey) -> bool:
+    return video_model(video_route(scene).primary).motion_control

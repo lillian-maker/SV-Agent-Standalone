@@ -6,6 +6,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from app.domain.video.assets import VideoProjectAsset
+from app.domain.video.contracts import scene_requires_motion_video
 from app.domain.video.scenes import (
     GateKey,
     SceneKey,
@@ -40,11 +41,34 @@ class VideoProjectRevisionConflict(Exception):
 
 
 class SceneBriefInvalid(Exception):
-    code = "SCENE_INPUT_MISSING"
-
-    def __init__(self, missing: tuple[str, ...]) -> None:
-        super().__init__("Missing required scene inputs: " + ", ".join(missing))
+    def __init__(
+        self,
+        missing: tuple[str, ...],
+        *,
+        code: str = "SCENE_INPUT_MISSING",
+        detail: str | None = None,
+    ) -> None:
+        self.code = code
         self.missing = missing
+        super().__init__(detail or ("Missing required scene inputs: " + ", ".join(missing)))
+
+
+def _validate_scene_brief(scene: SceneKey, brief: dict[str, Any]) -> None:
+    motion_required = scene_requires_motion_video(scene)
+    missing = missing_brief_inputs(
+        scene,
+        brief,
+        motion_video_required=motion_required,
+    )
+    if not missing:
+        return
+    if motion_required and missing == ("motion_video_url",):
+        raise SceneBriefInvalid(
+            missing,
+            code="MOTION_INPUT_REQUIRED",
+            detail="Current primary video model requires brief.motion_video_url.",
+        )
+    raise SceneBriefInvalid(missing)
 
 
 @dataclass(frozen=True, slots=True)
@@ -115,9 +139,7 @@ class VideoProject:
         now: datetime | None = None,
     ) -> "VideoProject":
         definition = scene_definition(scene)
-        missing = missing_brief_inputs(scene, brief)
-        if missing:
-            raise SceneBriefInvalid(missing)
+        _validate_scene_brief(scene, brief)
         timestamp = now or datetime.now(UTC)
         return cls(
             id=uuid4(),
@@ -370,9 +392,7 @@ class VideoProject:
                 f"cannot update brief while step {step.key.value} is {step.status.value}"
             )
         merged_brief = {**deepcopy(self.brief), **deepcopy(brief_updates)}
-        missing = missing_brief_inputs(self.scene, merged_brief)
-        if missing:
-            raise SceneBriefInvalid(missing)
+        _validate_scene_brief(self.scene, merged_brief)
         definition = scene_definition(self.scene)
         next_title = self.title if title is None else (title.strip() or definition.label)
         return replace(
