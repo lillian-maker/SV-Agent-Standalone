@@ -23,6 +23,111 @@ export interface OperationRecord {
 
 const STORAGE_KEY = "factframe.operation-recovery.v1";
 const MAX_RECORDS = 20;
+const STORAGE_PROBE_KEY = "__sv_storage_probe__";
+
+let storageDegraded = false;
+const storageListeners = new Set<() => void>();
+
+function markStorageDegraded() {
+  if (storageDegraded) return;
+  storageDegraded = true;
+  // Notify subscribers on a microtask so reads triggered during another
+  // component's render never call setState synchronously in render.
+  queueMicrotask(() => {
+    if (!storageDegraded) return;
+    for (const listener of storageListeners) listener();
+  });
+}
+
+export function isStorageDegraded(): boolean {
+  return storageDegraded;
+}
+
+export function subscribeStorageDegraded(listener: () => void): () => void {
+  storageListeners.add(listener);
+  return () => {
+    storageListeners.delete(listener);
+  };
+}
+
+export function resetStorageDegradedForTests(): void {
+  storageDegraded = false;
+  storageListeners.clear();
+}
+
+export function generateClientId(): string {
+  try {
+    if (typeof globalThis.crypto?.randomUUID === "function") {
+      return globalThis.crypto.randomUUID();
+    }
+  } catch {
+    // Non-secure context or restricted runtime: fall back to byte generation.
+  }
+  const bytes = new Uint8Array(16);
+  if (typeof globalThis.crypto?.getRandomValues === "function") {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    for (let index = 0; index < bytes.length; index += 1) {
+      bytes[index] = Math.floor(Math.random() * 256);
+    }
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+export function getSafeSessionStorage(): Storage | null {
+  try {
+    const store = globalThis.sessionStorage;
+    if (!store) {
+      markStorageDegraded();
+      return null;
+    }
+    // Read-only probe catches sandboxed/privacy runtimes that throw on access
+    // without polluting sessionStorage.length.
+    store.getItem(STORAGE_PROBE_KEY);
+    return store;
+  } catch {
+    markStorageDegraded();
+    return null;
+  }
+}
+
+export function safeSessionGetItem(key: string): string | null {
+  const store = getSafeSessionStorage();
+  if (!store) return null;
+  try {
+    return store.getItem(key);
+  } catch {
+    markStorageDegraded();
+    return null;
+  }
+}
+
+export function safeSessionSetItem(key: string, value: string): boolean {
+  const store = getSafeSessionStorage();
+  if (!store) return false;
+  try {
+    store.setItem(key, value);
+    return true;
+  } catch {
+    markStorageDegraded();
+    return false;
+  }
+}
+
+export function safeSessionRemoveItem(key: string): boolean {
+  const store = getSafeSessionStorage();
+  if (!store) return false;
+  try {
+    store.removeItem(key);
+    return true;
+  } catch {
+    markStorageDegraded();
+    return false;
+  }
+}
 
 function stableJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
@@ -42,21 +147,8 @@ function fingerprint(value: unknown): string {
   return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
-function storage(): Storage | null {
-  try {
-    return globalThis.sessionStorage;
-  } catch {
-    return null;
-  }
-}
-
 function readRecords(): OperationRecord[] {
-  let value: string | null | undefined;
-  try {
-    value = storage()?.getItem(STORAGE_KEY);
-  } catch {
-    return [];
-  }
+  const value = safeSessionGetItem(STORAGE_KEY);
   if (!value) return [];
   try {
     const records = JSON.parse(value) as unknown;
@@ -96,22 +188,13 @@ function evictOverflow(records: OperationRecord[]): OperationRecord[] {
 }
 
 function writeRecords(records: OperationRecord[]) {
-  try {
-    storage()?.setItem(STORAGE_KEY, JSON.stringify(evictOverflow(records)));
-  } catch {
-    // Recovery is fail-soft: losing the local ledger must never mask the real
-    // operation outcome in the caller's submit handler.
-  }
+  // Recovery is fail-soft: losing the local ledger must never mask the real
+  // operation outcome in the caller's submit handler.
+  safeSessionSetItem(STORAGE_KEY, JSON.stringify(evictOverflow(records)));
 }
 
 function newKey() {
-  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
-  const bytes = new Uint8Array(16);
-  for (let index = 0; index < bytes.length; index += 1) bytes[index] = Math.floor(Math.random() * 256);
-  bytes[6] = (bytes[6] & 0x0f) | 0x40;
-  bytes[8] = (bytes[8] & 0x3f) | 0x80;
-  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+  return generateClientId();
 }
 
 function updateRecord(idempotencyKey: string, change: (record: OperationRecord) => OperationRecord) {

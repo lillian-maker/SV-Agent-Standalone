@@ -7,6 +7,7 @@ import type {
   TaskInboxOrderingReason,
 } from "../api/client";
 import { api } from "../api/client";
+import { getSafeSessionStorage } from "../features/operationRecovery";
 import {
   clearUnreadableBrowserDrafts as clearUnreadableBrowserTaskDrafts,
   readBrowserTaskDraftsFrom,
@@ -56,10 +57,6 @@ function formatTime(value: string) {
   }).format(new Date(value));
 }
 
-function getSessionStorage(): Storage | null {
-  return typeof window === "undefined" ? null : window.sessionStorage;
-}
-
 export function TaskInboxPage() {
   const location = useLocation();
   const inbox = useQuery({
@@ -74,25 +71,25 @@ export function TaskInboxPage() {
   // rerun only when a local clear mutation bumps the tick, not on every render.
   const localDrafts = useMemo(() => {
     void draftTick;
-    return readBrowserTaskDraftsFrom(getSessionStorage);
+    return readBrowserTaskDraftsFrom(getSafeSessionStorage);
   }, [draftTick]);
   const newTaskDrafts = useMemo(() => {
     void draftTick;
-    return readBrowserNewTaskDraftsFrom(getSessionStorage);
+    return readBrowserNewTaskDraftsFrom(getSafeSessionStorage);
   }, [draftTick]);
   const localDraftInvalid =
     localDrafts.invalidDraftIgnored || newTaskDrafts.invalidDraftIgnored;
 
   function clearLegacyDraft(draftId: string) {
     if (!window.confirm("将删除这条旧版本地草稿，服务器 Task 不受影响。确定删除吗？")) return;
-    removeBrowserTaskDraft(getSessionStorage(), draftId);
+    removeBrowserTaskDraft(getSafeSessionStorage(), draftId);
     setDraftTick((tick) => tick + 1);
   }
 
   function clearUnreadableDrafts() {
     if (!window.confirm("将清除无法读取的本地草稿数据，服务器 Task 不受影响。确定清除吗？")) return;
-    clearUnreadableBrowserTaskDrafts(getSessionStorage());
-    clearUnreadableBrowserNewTaskDrafts(getSessionStorage());
+    clearUnreadableBrowserTaskDrafts(getSafeSessionStorage());
+    clearUnreadableBrowserNewTaskDrafts(getSafeSessionStorage());
     setDraftTick((tick) => tick + 1);
   }
   function toggleFilter(filter: SummaryFilter) {

@@ -3,6 +3,7 @@ import { FormEvent, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { ApiProblem, FactStatus, ProductFact, api } from "../api/client";
+import { generateClientId } from "../features/operationRecovery";
 
 const STATUS_LABEL: Record<FactStatus, string> = {
   proposed: "待确认事实",
@@ -67,7 +68,7 @@ function PromotionFactForm({ productId }: { productId: string }) {
         ? { schema_version: "promotion-v1", kind, percent, market: PROMOTION_SCOPE.market, channel: PROMOTION_SCOPE.channel, timezone: PROMOTION_SCOPE.timezone, effective_from: effectiveFrom, effective_to: effectiveTo }
         : { schema_version: "promotion-v1", kind, amount, currency: "USD", market: PROMOTION_SCOPE.market, channel: PROMOTION_SCOPE.channel, timezone: PROMOTION_SCOPE.timezone, effective_from: effectiveFrom, effective_to: effectiveTo },
       evidence_excerpt: evidence,
-    }, crypto.randomUUID()),
+    }, generateClientId()),
     onSuccess: async () => queryClient.invalidateQueries({ queryKey: ["product", productId] }),
   });
   function submit(event: FormEvent) {

@@ -2,6 +2,10 @@ import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import {
+  generateClientId,
+  getSafeSessionStorage,
+} from "../features/operationRecovery";
+import {
   readBrowserNewTaskDraftsFrom,
   saveBrowserNewTaskDraft,
   type DraftChildSafetyState,
@@ -14,10 +18,6 @@ import "../features/sv-agent/styles/new-task.css";
 
 const defaultStopCondition = "权利或儿童安全边界不闭合时停止";
 const leaveConfirmMessage = "当前草稿尚未保存，离开将丢失已填写内容。确定离开吗？";
-
-function getSessionStorage() {
-  return typeof window === "undefined" ? null : window.sessionStorage;
-}
 
 function isPublicHttpReference(value: string) {
   try {
@@ -51,7 +51,7 @@ export function NewTaskPage() {
   const initialDraft = useMemo(() => {
     if (!requestedDraftId) return null;
     return (
-      readBrowserNewTaskDraftsFrom(getSessionStorage).drafts.find(
+      readBrowserNewTaskDraftsFrom(getSafeSessionStorage).drafts.find(
         (draft) => draft.draft_id === requestedDraftId,
       ) ?? null
     );
@@ -252,15 +252,9 @@ export function NewTaskPage() {
     }
     const now = new Date().toISOString();
     const result = saveBrowserNewTaskDraft(
-      (() => {
-        try {
-          return getSessionStorage();
-        } catch {
-          return null;
-        }
-      })(),
+      getSafeSessionStorage(),
       {
-        draft_id: initialDraft?.draft_id ?? globalThis.crypto.randomUUID(),
+        draft_id: initialDraft?.draft_id ?? generateClientId(),
         created_at: initialDraft?.created_at ?? now,
         updated_at: now,
         goal_track: goalTrack,

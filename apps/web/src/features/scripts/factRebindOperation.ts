@@ -1,3 +1,9 @@
+import {
+  generateClientId,
+  safeSessionGetItem,
+  safeSessionSetItem,
+} from "../operationRecovery";
+
 export interface FactBinding {
   shot_index: number;
   fact_id: string;
@@ -13,14 +19,6 @@ interface FactRebindOperation {
 
 const STORAGE_KEY = "factframe.fact-rebind-operations.v1";
 const MAX_RECORDS = 20;
-
-function storage(): Storage | null {
-  try {
-    return globalThis.sessionStorage;
-  } catch {
-    return null;
-  }
-}
 
 function canonicalBindings(bindings: FactBinding[]) {
   return [...bindings]
@@ -42,7 +40,7 @@ function isOperation(value: unknown): value is FactRebindOperation {
 }
 
 function readOperations(): FactRebindOperation[] {
-  const raw = storage()?.getItem(STORAGE_KEY);
+  const raw = safeSessionGetItem(STORAGE_KEY);
   if (!raw) return [];
   try {
     const parsed = JSON.parse(raw) as unknown;
@@ -53,12 +51,11 @@ function readOperations(): FactRebindOperation[] {
 }
 
 function writeOperations(records: FactRebindOperation[]) {
-  storage()?.setItem(STORAGE_KEY, JSON.stringify(records.slice(-MAX_RECORDS)));
+  safeSessionSetItem(STORAGE_KEY, JSON.stringify(records.slice(-MAX_RECORDS)));
 }
 
 function newKey() {
-  if (globalThis.crypto?.randomUUID) return globalThis.crypto.randomUUID();
-  return `${Date.now()}-${Math.random()}`;
+  return generateClientId();
 }
 
 export function latestFactRebindOperation(scriptId: string, parentVersionId: string) {

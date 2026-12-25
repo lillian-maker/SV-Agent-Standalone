@@ -2,6 +2,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { ApiProblem, api } from "../api/client";
+import { generateClientId } from "../features/operationRecovery";
 import { ScriptTimeline } from "../features/scripts/ScriptTimeline";
 import { ValidationPanel } from "../features/scripts/ValidationPanel";
 
@@ -31,7 +32,7 @@ export function StoryboardPreflightPage() {
     enabled: Boolean(id && versionId),
   });
   const createStoryboard = useMutation({
-    mutationFn: () => api.createStoryboard(id, versionId, globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`),
+    mutationFn: () => api.createStoryboard(id, versionId, generateClientId()),
     onSuccess: (storyboard) => navigate(`/storyboards/${storyboard.id}`),
   });
   const createError = createStoryboard.error as ApiProblem | null;

@@ -1,5 +1,6 @@
 import { NavLink, Navigate, Route, Routes } from "react-router-dom";
 
+import { StorageDegradedBanner } from "./components/StorageDegradedBanner";
 import { BillingPage } from "./routes/BillingPage";
 import { NewProductPage } from "./routes/NewProductPage";
 import { NewTaskPage } from "./routes/NewTaskPage";
@@ -21,6 +22,8 @@ import { VideoProjectsPage } from "./routes/VideoProjectsPage";
 
 
 export function AppRoutes() {
+  const showLegacyFactoryLink =
+    import.meta.env.VITE_SHOW_LEGACY_FACTORY_LINK === "true";
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -34,9 +37,10 @@ export function AppRoutes() {
           <NavLink to="/products">商品事实</NavLink>
           <NavLink to="/billing">账单</NavLink>
           <NavLink to="/settings/providers">设置</NavLink>
-          <a href="/">短视频工厂</a>
+          {showLegacyFactoryLink && <a href="/">短视频工厂</a>}
         </nav>
       </header>
+      <StorageDegradedBanner />
       <main>
         <Routes>
           <Route path="/" element={<Navigate to="/video-projects" replace />} />

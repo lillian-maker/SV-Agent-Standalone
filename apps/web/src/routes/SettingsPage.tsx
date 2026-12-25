@@ -7,6 +7,11 @@ import {
   type ProviderKind,
   type ProviderSetting,
 } from "../api/client";
+import {
+  safeSessionGetItem,
+  safeSessionRemoveItem,
+  safeSessionSetItem,
+} from "../features/operationRecovery";
 
 const KIND_LABELS: Record<ProviderKind, string> = {
   text: "文本",
@@ -19,8 +24,7 @@ const KIND_LABELS: Record<ProviderKind, string> = {
 const TOKEN_STORAGE_KEY = "settings-write-token";
 
 function readWriteToken(): string {
-  if (typeof window === "undefined") return "";
-  return window.sessionStorage.getItem(TOKEN_STORAGE_KEY) ?? "";
+  return safeSessionGetItem(TOKEN_STORAGE_KEY) ?? "";
 }
 
 function problemMessage(error: unknown): string | null {
@@ -241,10 +245,8 @@ export function SettingsPage() {
 
   const updateToken = (value: string) => {
     setWriteToken(value);
-    if (typeof window !== "undefined") {
-      if (value) window.sessionStorage.setItem(TOKEN_STORAGE_KEY, value);
-      else window.sessionStorage.removeItem(TOKEN_STORAGE_KEY);
-    }
+    if (value) safeSessionSetItem(TOKEN_STORAGE_KEY, value);
+    else safeSessionRemoveItem(TOKEN_STORAGE_KEY);
   };
 
   const canWrite = !settings.data?.write_protected || writeToken.trim().length > 0;

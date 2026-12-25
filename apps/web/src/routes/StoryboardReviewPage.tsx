@@ -3,19 +3,19 @@ import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { ApiProblem, api } from "../api/client";
+import {
+  generateClientId,
+  safeSessionGetItem,
+  safeSessionSetItem,
+} from "../features/operationRecovery";
 import { ScriptTimeline } from "../features/scripts/ScriptTimeline";
 
 function operationKey(storyboardId: string, decision: "approved" | "rejected", reason: string) {
   const storageKey = `storyboard-approval:${storyboardId}:${decision}:${reason.trim()}`;
-  const created = globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random()}`;
-  try {
-    const existing = sessionStorage.getItem(storageKey);
-    if (existing) return existing;
-    sessionStorage.setItem(storageKey, created);
-  } catch {
-    // Storage denied (private mode / disabled): degrade to a per-call key so
-    // the human review action itself still goes through, fail-soft.
-  }
+  const existing = safeSessionGetItem(storageKey);
+  if (existing) return existing;
+  const created = generateClientId();
+  safeSessionSetItem(storageKey, created);
   return created;
 }
 
