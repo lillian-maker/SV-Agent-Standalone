@@ -1,5 +1,5 @@
-# Attach the SV-Agent web container to the existing luteos edge network so the
-# shared ai_video_nginx can proxy /console/ without publishing a host port.
+# Attach the web container to an existing external edge network so the host
+# reverse proxy can route traffic without publishing a host port.
 services:
   web:
     networks:
@@ -11,4 +11,4 @@ services:
 networks:
   edge:
     external: true
-    name: ${SV_AGENT_EDGE_NETWORK:-lighthouse_ai_video_net}
+    name: ${SV_AGENT_EDGE_NETWORK:-edge_net}

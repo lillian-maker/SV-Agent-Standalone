@@ -1,7 +1,7 @@
 # 生产架构规划
 
 > 更新日期：2026-11-09  
-> 状态：目标架构未全部实施；Phase 1（COS 双写与 motion-references）已实现（见下文 §11）。本文把 `video.luteos.com` 双工作区视为当前主产品生产面：`/` 保留 Short Video Factory，`/console/` 提供 SV-Agent。
+> 状态：目标架构未全部实施；Phase 1（COS 双写与 motion-references）已实现（见下文 §11）。本文把 `<PUBLIC_DOMAIN>` 双工作区视为当前主产品生产面：`/` 保留 Short Video Factory，`/console/` 提供工作台。
 
 ## 1. 目标
 
