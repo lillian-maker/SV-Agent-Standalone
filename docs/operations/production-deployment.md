@@ -34,7 +34,9 @@
 - 运维死信重放命令必须显式指定 `--tenant-id`：`python -m app.worker.reconciler retry-dead-letter --job-id <uuid> --tenant-id <uuid> --confirm DEAD_LETTER_RETRY`（视频项目将 `--job-id` 换为 `--project-id`）。
 - 外层网关/VPN 层仍应保持：
   - 服务器安全组只放行必要管理端口（限制来源）及 80/443，不直接暴露 8080/5432/6379/8000；
-  - 优先叠加 VPN、IP allowlist 或反向代理 Basic Auth，并保留 `limit_req` 限流与 `no_query` 日志格式；
+  - 优先叠加 VPN、IP allowlist 或反向代理 Basic Auth，并保留 `limit_req` 限流与 `sage_no_query` 日志格式；
+  - 边缘网关遵循 `DEC-M2-15`：`server` 级默认剥离 `Authorization`，仅对 `/api/desktop/`、`/mcp/v1`、`/mcp/v1/` 恢复（并剥离 `Cookie`），`/api/v1/*` 边缘请求默认剥离 `Authorization`；所有安全头与 `Cache-Control` 均在 `server` 级定义，`location` 块禁写 `add_header`。
+  - M2-4 边缘适配新增可选配置：`REM_MCP_API_KEY_MAP`、`REM_SAGEPACK_SIGNING_KEY_ID`、`REM_SAGEPACK_SIGNING_PRIVATE_KEY_FILE`、`REM_SAGEPACK_PUBLIC_KEY_RING_FILE`、`REM_OAUTH_PROTECTED_RESOURCE_ISSUER`（私钥仅通过外部只读挂载注入，严禁入仓）。
   - 监控创建/运行频率和付费用量。
 
 ### 2.1 生成与轮换凭据
