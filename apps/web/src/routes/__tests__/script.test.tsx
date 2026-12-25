@@ -135,6 +135,23 @@ describe("script versions", () => {
     expect(reads).toBe(1);
   });
 
+  it("reads canonical control and variant query params directly", async () => {
+    server.use(
+      http.get("/api/v1/scripts/script-1/creative-comparison", ({ request }) => {
+        const url = new URL(request.url);
+        expect(url.searchParams.get("control")).toBe("version-1");
+        expect(url.searchParams.get("variant")).toBe("version-2");
+        return HttpResponse.json(creativeComparisonFixture());
+      }),
+    );
+    render(<TestApp initialEntries={["/scripts/script-1/compare?control=version-1&variant=version-2"]} />);
+
+    expect(await screen.findByRole("heading", { name: "创意对比实验台" })).toBeVisible();
+    expect(await screen.findByText("version-1")).toBeVisible();
+    expect(screen.getByText("version-2")).toBeVisible();
+    expect(await screen.findByText("titles[0]")).toBeVisible();
+  });
+
   it("switches comparison lenses without another API request", async () => {
     let reads = 0;
     server.use(

@@ -215,8 +215,10 @@ function CreativeComparison({ id, control, variant }: { id: string; control: str
 export function CompareVersionsPage() {
   const { id = "" } = useParams();
   const [params] = useSearchParams();
-  const control = params.get("left") ?? "";
-  const variant = params.get("right") ?? "";
+  // Canonical query params are `control` and `variant`.
+  // Fall back to `left` and `right` for transitional compatibility with legacy links.
+  const control = params.get("control") ?? params.get("left") ?? "";
+  const variant = params.get("variant") ?? params.get("right") ?? "";
   const labEnabled = import.meta.env.VITE_CREATIVE_COMPARISON_LAB !== "false";
   return labEnabled ? <CreativeComparison id={id} control={control} variant={variant} /> : <LegacyVersionComparison id={id} left={control} right={variant} />;
 }

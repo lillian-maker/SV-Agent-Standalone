@@ -383,4 +383,112 @@ describe("SV-Agent Evidence and Artifacts", () => {
     expect(screen.getByText("事实绑定图 · v1")).toBeVisible();
     expect(attempts).toBe(2);
   });
+
+  it("opens the compare page with control and variant params and renders differences", async () => {
+    const scriptRef = "script-compare-1";
+    const controlRef = "version-control-1";
+    const variantRef = "version-variant-2";
+    server.use(
+      http.get("/api/v1/sv-agent/tasks/:taskId/artifacts", () =>
+        HttpResponse.json({
+          ...workspace,
+          comparison: {
+            state: "available",
+            public_code: "COMPARISON_AVAILABLE",
+            script_ref: scriptRef,
+            control_version_ref: controlRef,
+            variant_version_ref: variantRef,
+            limitations: [],
+          },
+        }),
+      ),
+      http.get(`/api/v1/scripts/${scriptRef}/creative-comparison`, ({ request }) => {
+        const url = new URL(request.url);
+        expect(url.searchParams.get("control")).toBe(controlRef);
+        expect(url.searchParams.get("variant")).toBe(variantRef);
+        return HttpResponse.json({
+          schema_version: "creative-comparison-v1",
+          script_id: scriptRef,
+          control: {
+            version_id: controlRef,
+            storyboard_readiness: "ready",
+            draft: {
+              target_duration_seconds: 15,
+              language: "en",
+              audience: "general",
+              snapshot_id: "snapshot-1",
+              phases: [],
+              shots: [],
+              titles: ["Original hook"],
+              tags: [],
+              shooting_list: [],
+            },
+            live_validation_report: { acceptable: true, findings: [], blocking: [] },
+          },
+          variant: {
+            version_id: variantRef,
+            storyboard_readiness: "ready",
+            draft: {
+              target_duration_seconds: 15,
+              language: "en",
+              audience: "general",
+              snapshot_id: "snapshot-1",
+              phases: [],
+              shots: [],
+              titles: ["Revised hook"],
+              tags: [],
+              shooting_list: [],
+            },
+            live_validation_report: { acceptable: true, findings: [], blocking: [] },
+          },
+          readiness: {
+            state: "ready",
+            single_variable_status: "unverified",
+            disposition: "review_required",
+            blockers: [],
+            evidence_needs: [],
+          },
+          product_truth_gate: {
+            status: "pass",
+            snapshot_id: "snapshot-1",
+            selected_facts: [],
+            excluded_facts: [],
+          },
+          differences: [
+            {
+              section: "script",
+              path: "titles[0]",
+              change: "changed",
+              kind: "copy_change",
+              control_present: true,
+              variant_present: true,
+              control: "Original hook",
+              variant: "Revised hook",
+            },
+          ],
+          performance_evidence: { availability: "unavailable", limitation: "none", source_reference: "n/a" },
+          experiment_evidence: { availability: "unavailable", limitation: "none", source_reference: "n/a" },
+          asset_evidence: { availability: "unavailable", limitation: "none", source_reference: "n/a" },
+          limitations: [],
+          projection_digest: "d".repeat(64),
+        });
+      }),
+    );
+
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={[`/sv-agent/tasks/${taskId}/evidence`]} />);
+
+    const link = await screen.findByRole("link", { name: "打开 Control / Variant 对比" });
+    expect(link).toHaveAttribute(
+      "href",
+      `/scripts/${scriptRef}/compare?control=${controlRef}&variant=${variantRef}`,
+    );
+    await user.click(link);
+
+    expect(await screen.findByRole("heading", { name: "创意对比实验台" })).toBeVisible();
+    const ledger = screen.getByRole("region", { name: "Difference Ledger" });
+    expect(within(ledger).getByText("titles[0]")).toBeVisible();
+    expect(within(ledger).getByText("Original hook")).toBeVisible();
+    expect(within(ledger).getByText("Revised hook")).toBeVisible();
+  });
 });
