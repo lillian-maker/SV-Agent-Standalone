@@ -36,6 +36,7 @@ ALLOWED_LEGACY_UUID_PATHS = {
 }
 _AUTH_TOKEN = "no-default-access-token"
 _WRITE_TOKEN = "no-default-write-token"
+_HASH_KEY = "no-default-identity-hash-key-32bytes!"
 _FERNET_KEY = "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
 _TENANT_A = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
 _TENANT_B = UUID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
@@ -43,6 +44,18 @@ _TENANT_B = UUID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
 
 def _cookie_name(path: str) -> str:
     return f"sv_rt_{hashlib.sha256(path.encode('utf-8')).hexdigest()[:8]}"
+
+
+def _forge_v3_ticket(path: str, *, secret: str, tenant_id: UUID, exp: int) -> str:
+    key = hmac.new(
+        secret.encode("utf-8"),
+        b"sv-agent:resource-ticket:v3",
+        hashlib.sha256,
+    ).digest()
+    path_digest = hashlib.sha256(path.encode("utf-8")).hexdigest()
+    payload = f"v3.{exp}.{exp - 120}.nonce1.{tenant_id}.-.-.{path_digest}"
+    sig = hmac.new(key, payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"{payload}.{sig}"
 
 
 def _forge_v2_ticket(path: str, *, access_token: str, tenant_id: UUID, exp: int) -> str:
@@ -112,6 +125,9 @@ def test_production_startup_rejects_missing_or_invalid_tenant_mapping(
     bad_map: SecretStr | None,
 ) -> None:
     monkeypatch.setattr(settings, "environment", "production")
+    monkeypatch.setattr(settings, "break_glass_access_enabled", True)
+    monkeypatch.setattr(settings, "identity_hash_key", SecretStr(_HASH_KEY))
+    monkeypatch.setattr(settings, "resource_ticket_secret", SecretStr(_AUTH_TOKEN))
     monkeypatch.setattr(
         settings,
         "database_url",
@@ -131,6 +147,8 @@ async def test_request_with_valid_token_but_no_tenant_mapping_returns_400(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(settings, "environment", "test")
+    monkeypatch.setattr(settings, "break_glass_access_enabled", True)
+    monkeypatch.setattr(settings, "identity_hash_key", SecretStr(_HASH_KEY))
     monkeypatch.setattr(settings, "access_token", SecretStr(_AUTH_TOKEN))
     monkeypatch.setattr(settings, "access_token_previous", None)
     monkeypatch.setattr(settings, "access_token_tenant_id", None)
@@ -154,10 +172,14 @@ async def test_request_with_valid_token_but_no_tenant_mapping_returns_400(
     assert resp.json()["code"] == "ACCOUNT_CONTEXT_REQUIRED"
 
 
-async def test_v1_ticket_rejected_and_v2_ticket_binds_tenant(
+async def test_v1_and_v2_tickets_rejected_and_v3_ticket_binds_tenant(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(settings, "environment", "test")
+    monkeypatch.setattr(settings, "break_glass_access_enabled", True)
+    monkeypatch.setattr(settings, "identity_hash_key", SecretStr(_HASH_KEY))
+    monkeypatch.setattr(settings, "resource_ticket_secret", SecretStr(_AUTH_TOKEN))
+    monkeypatch.setattr(settings, "resource_ticket_secret_previous", None)
     monkeypatch.setattr(settings, "access_token", SecretStr(_AUTH_TOKEN))
     monkeypatch.setattr(
         settings,
@@ -169,8 +191,9 @@ async def test_v1_ticket_rejected_and_v2_ticket_binds_tenant(
     exp = int(time.time()) + 120
 
     v1 = _forge_v1_ticket(path, access_token="token-a", exp=exp)
-    v2_tampered_tenant = _forge_v2_ticket(
-        path, access_token="token-a", tenant_id=_TENANT_A, exp=exp
+    v2 = _forge_v2_ticket(path, access_token="token-a", tenant_id=_TENANT_A, exp=exp)
+    v3_tampered_tenant = _forge_v3_ticket(
+        path, secret=_AUTH_TOKEN, tenant_id=_TENANT_A, exp=exp
     ).replace(str(_TENANT_A), str(_TENANT_B))
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
@@ -178,8 +201,12 @@ async def test_v1_ticket_rejected_and_v2_ticket_binds_tenant(
         assert r_v1.status_code == 401
         assert r_v1.json()["code"] == "RESOURCE_TICKET_INVALID"
 
+        r_v2 = await client.get(path, headers={"Cookie": f"{_cookie_name(path)}={v2}"})
+        assert r_v2.status_code == 401
+        assert r_v2.json()["code"] == "RESOURCE_TICKET_INVALID"
+
         r_tampered = await client.get(
-            path, headers={"Cookie": f"{_cookie_name(path)}={v2_tampered_tenant}"}
+            path, headers={"Cookie": f"{_cookie_name(path)}={v3_tampered_tenant}"}
         )
         assert r_tampered.status_code == 401
         assert r_tampered.json()["code"] == "RESOURCE_TICKET_INVALID"

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import hashlib
-import json
 from collections.abc import AsyncIterator
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -10,7 +9,7 @@ from uuid import UUID, uuid4
 import pytest
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
-from sqlalchemy import select, text
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.adapters.db.models import JobRecord, OutboxEventRecord
@@ -30,17 +29,30 @@ from app.adapters.db.video_project_outbox_repository import (
     VideoProjectOutboxRepository,
     WorkerDeadLetterRepository,
 )
+from app.adapters.identity.rate_limiter import InMemoryProvisioningRateLimiter
 from app.domain.common.canonical import canonical_digest
 from app.domain.jobs.entities import JobState, JobType
 from app.main import create_app
 from app.settings import settings
+from tests.helpers.local_oidc import LocalTestOidcIssuer
+from tests.integration.api.conftest import (
+    TEST_IDENTITY_HASH_KEY,
+    TEST_RESOURCE_TICKET_SECRET,
+    seed_bearer_identity,
+)
 
 pytestmark = pytest.mark.no_test_tenant_scope
 
 TENANT_A = UUID("aaaa0000-0000-4000-8000-00000000000a")
 TENANT_B = UUID("bbbb0000-0000-4000-8000-00000000000b")
-TOKEN_A = "iso-token-tenant-a"
-TOKEN_B = "iso-token-tenant-b"
+BILLING_ACCOUNT_A = UUID("aaaa0000-0000-4000-8000-00000000001a")
+BILLING_ACCOUNT_B = UUID("bbbb0000-0000-4000-8000-00000000001b")
+USER_A = "usr-iso-tenant-a"
+USER_B = "usr-iso-tenant-b"
+SUB_A = "sub-iso-tenant-a"
+SUB_B = "sub-iso-tenant-b"
+EMAIL_A = "iso-a@example.test"
+EMAIL_B = "iso-b@example.test"
 WRITE_TOKEN = "iso-settings-write-token"
 
 
@@ -48,17 +60,23 @@ def _cookie_name(path: str) -> str:
     return f"sv_rt_{hashlib.sha256(path.encode('utf-8')).hexdigest()[:8]}"
 
 
-async def _seed_two_tenants(session: AsyncSession) -> None:
-    for tid, name in ((TENANT_A, "Isolation Tenant A"), (TENANT_B, "Isolation Tenant B")):
-        await session.execute(
-            text(
-                """
-                INSERT INTO tenants (id, kind, name, status)
-                VALUES (:tid, 'organization', :name, 'active')
-                ON CONFLICT (id) DO NOTHING
-                """
-            ),
-            {"tid": tid, "name": name},
+async def _seed_two_tenants(session: AsyncSession, oidc_issuer: LocalTestOidcIssuer) -> None:
+    hash_key = TEST_IDENTITY_HASH_KEY.encode("utf-8")
+    for tid, bid, uid, sub, email, name in (
+        (TENANT_A, BILLING_ACCOUNT_A, USER_A, SUB_A, EMAIL_A, "Isolation Tenant A"),
+        (TENANT_B, BILLING_ACCOUNT_B, USER_B, SUB_B, EMAIL_B, "Isolation Tenant B"),
+    ):
+        await seed_bearer_identity(
+            session,
+            tenant_id=tid,
+            billing_account_id=bid,
+            user_id=uid,
+            issuer=oidc_issuer.issuer,
+            subject=sub,
+            email=email,
+            role="owner",
+            hash_key=hash_key,
+            tenant_name=name,
         )
     await session.flush()
 
@@ -67,21 +85,38 @@ async def _build_client(
     db_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
+    oidc_issuer: LocalTestOidcIssuer,
 ) -> AsyncClient:
     monkeypatch.setattr(settings, "environment", "test")
-    monkeypatch.setattr(settings, "access_token", SecretStr("unused-primary-token"))
-    monkeypatch.setattr(settings, "access_token_previous", None)
-    monkeypatch.setattr(settings, "access_token_tenant_id", None)
+    monkeypatch.setattr(settings, "break_glass_access_enabled", False)
+    monkeypatch.setattr(settings, "sage_desktop_oidc_issuer", oidc_issuer.issuer)
+    monkeypatch.setattr(settings, "sage_desktop_oidc_jwks_uri", oidc_issuer.jwks_uri)
+    monkeypatch.setattr(settings, "sage_desktop_oidc_audience", oidc_issuer.audience)
+    monkeypatch.setattr(settings, "sage_desktop_oidc_client_id", None)
+    monkeypatch.setattr(settings, "sage_governance_write_transition_enabled", False)
+    monkeypatch.setattr(settings, "identity_hash_key", SecretStr(TEST_IDENTITY_HASH_KEY))
     monkeypatch.setattr(
         settings,
-        "access_token_tenant_map",
-        SecretStr(json.dumps({TOKEN_A: str(TENANT_A), TOKEN_B: str(TENANT_B)})),
+        "resource_ticket_secret",
+        SecretStr(TEST_RESOURCE_TICKET_SECRET),
     )
+    monkeypatch.setattr(settings, "resource_ticket_secret_previous", None)
+    monkeypatch.setattr(settings, "access_token", None)
+    monkeypatch.setattr(settings, "access_token_previous", None)
+    monkeypatch.setattr(settings, "access_token_tenant_id", None)
+    monkeypatch.setattr(settings, "access_token_tenant_map", None)
     monkeypatch.setattr(settings, "settings_write_token", SecretStr(WRITE_TOKEN))
     monkeypatch.setattr(settings, "settings_write_token_previous", None)
+    monkeypatch.setattr(
+        settings,
+        "credential_encryption_key",
+        SecretStr("MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="),
+    )
     monkeypatch.setattr(settings, "video_project_output_dir", str(tmp_path))
 
     app = create_app()
+    app.state.jwks_client = oidc_issuer.build_jwks_client()
+    app.state.provisioning_rate_limiter = InMemoryProvisioningRateLimiter()
     request_session_factory = async_sessionmaker(
         bind=db_session.bind,
         expire_on_commit=False,
@@ -109,12 +144,21 @@ async def test_two_tenant_full_resource_isolation_and_no_existence_oracle(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    await _seed_two_tenants(db_session)
-    headers_a = {"X-Access-Token": TOKEN_A}
-    headers_b = {"X-Access-Token": TOKEN_B}
+    oidc_issuer = LocalTestOidcIssuer()
+    await _seed_two_tenants(db_session, oidc_issuer)
+    jwt_a = oidc_issuer.sign(sub=SUB_A, email=EMAIL_A, email_verified=True)
+    jwt_b = oidc_issuer.sign(sub=SUB_B, email=EMAIL_B, email_verified=True)
+    headers_a = {
+        "Authorization": f"Bearer {jwt_a}",
+        "X-Billing-Account": str(BILLING_ACCOUNT_A),
+    }
+    headers_b = {
+        "Authorization": f"Bearer {jwt_b}",
+        "X-Billing-Account": str(BILLING_ACCOUNT_B),
+    }
     missing_id = str(uuid4())
 
-    async with await _build_client(db_session, monkeypatch, tmp_path) as client:
+    async with await _build_client(db_session, monkeypatch, tmp_path, oidc_issuer) as client:
         # 1. Product sources / snapshots / facts
         prod_a = await client.post(
             "/api/v1/products",
@@ -204,7 +248,7 @@ async def test_two_tenant_full_resource_isolation_and_no_existence_oracle(
         )
         _assert_no_existence_oracle(rev_cross, rev_missing)
 
-        # Cross-tenant motion-reference download via v2 ticket returns 404.
+        # Cross-tenant motion-reference download via v3 ticket returns 404.
         motion_a_dir = tmp_path / "tenants" / str(TENANT_A) / "motion-references"
         motion_a_dir.mkdir(parents=True, exist_ok=True)
         (motion_a_dir / "shared.mp4").write_bytes(b"tenant-a-motion-bytes")

@@ -144,7 +144,7 @@ async def test_review_projection_and_human_decision(
 
     assert decided.status_code == 200
     assert decided.json()["human_review"]["decision"] == "pass"
-    assert decided.json()["human_review"]["reviewer"] == "local-reviewer"
+    assert decided.json()["human_review"]["reviewer"] == "usr-synthetic-api-test"
 
     fetched = await client.get(f"/api/v1/video-projects/{project_id}/review")
     assert fetched.json()["human_review"]["decision"] == "pass"

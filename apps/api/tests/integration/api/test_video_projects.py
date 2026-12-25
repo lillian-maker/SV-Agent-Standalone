@@ -1277,18 +1277,18 @@ async def test_m1_5_new_routes_require_access_token(
 
     unauth_dup = await client.post(
         f"/api/v1/video-projects/{project_id}/duplicate",
-        headers={"X-Access-Token": ""},
+        headers={"Authorization": ""},
     )
     assert unauth_dup.status_code == 401
-    assert unauth_dup.json()["code"] == "ACCESS_TOKEN_REQUIRED"
+    assert unauth_dup.json()["code"] == "desktop-bearer-required"
 
     unauth_brief = await client.patch(
         f"/api/v1/video-projects/{project_id}/brief",
         json={"brief": {"prompt": "unauthorized"}},
-        headers={"X-Access-Token": ""},
+        headers={"Authorization": ""},
     )
     assert unauth_brief.status_code == 401
-    assert unauth_brief.json()["code"] == "ACCESS_TOKEN_REQUIRED"
+    assert unauth_brief.json()["code"] == "desktop-bearer-required"
 
     auth_dup = await client.post(f"/api/v1/video-projects/{project_id}/duplicate")
     assert auth_dup.status_code == 201

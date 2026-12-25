@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.adapters.db.provider_credential_models import ProviderCredentialRecord
 from app.adapters.providers.tencent_mps_tts import TencentMpsTtsProvider
 from app.settings import settings
+from tests.helpers.local_oidc import LocalTestOidcIssuer
 
 _PROVIDER_ENV_NAMES = (
     "REM_TOKENHUB_API_KEY",
@@ -132,16 +133,26 @@ async def test_update_without_a_key_preserves_the_stored_secret(
 
 
 async def test_optional_write_token_protects_mutations_but_not_reads(
-    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    oidc_issuer: LocalTestOidcIssuer,
 ) -> None:
+    from tests.integration.api.conftest import TEST_BILLING_ACCOUNT_ID, TEST_SUB
+
     monkeypatch.setattr(settings, "settings_write_token", SecretStr("write-token"))
 
     listed = await client.get("/api/v1/settings/providers")
     assert listed.status_code == 200
     assert listed.json()["write_protected"] is True
 
-    denied = await client.put(
+    # OIDC Bearer without desktop.governance.write scope is denied 403.
+    read_only_jwt = oidc_issuer.sign(sub=TEST_SUB, scope="desktop.commerce.read")
+    denied_scope = await client.put(
         "/api/v1/settings/providers/openai",
+        headers={
+            "Authorization": f"Bearer {read_only_jwt}",
+            "X-Billing-Account": str(TEST_BILLING_ACCOUNT_ID),
+        },
         json={
             "base_url": "https://api.openai.com/v1",
             "model": "gpt-4o",
@@ -149,10 +160,11 @@ async def test_optional_write_token_protects_mutations_but_not_reads(
             "enabled": True,
         },
     )
-    assert denied.status_code == 403
-    assert denied.json()["code"] == "SETTINGS_WRITE_FORBIDDEN"
+    assert denied_scope.status_code == 403
+    assert denied_scope.json()["code"] == "desktop-token-scope-denied"
 
-    allowed = await client.put(
+    # OIDC Bearer with desktop.governance.write + owner role succeeds.
+    allowed_bearer = await client.put(
         "/api/v1/settings/providers/openai",
         json={
             "base_url": "https://api.openai.com/v1",
@@ -160,9 +172,43 @@ async def test_optional_write_token_protects_mutations_but_not_reads(
             "api_key": "sk-secret-1234",
             "enabled": True,
         },
-        headers={"X-Settings-Token": "write-token"},
     )
-    assert allowed.status_code == 200
+    assert allowed_bearer.status_code == 200
+
+    # Break-glass X-Access-Token still requires X-Settings-Token (fail-closed 403).
+    monkeypatch.setattr(settings, "break_glass_access_enabled", True)
+    saved_auth_header = client.headers.pop("Authorization", None)
+    try:
+        denied_bg = await client.put(
+            "/api/v1/settings/providers/openai",
+            headers={"X-Access-Token": "test-access-token"},
+            json={
+                "base_url": "https://api.openai.com/v1",
+                "model": "gpt-4o",
+                "api_key": "sk-secret-1234",
+                "enabled": True,
+            },
+        )
+        assert denied_bg.status_code == 403
+        assert denied_bg.json()["code"] == "SETTINGS_WRITE_FORBIDDEN"
+
+        allowed_bg = await client.put(
+            "/api/v1/settings/providers/openai",
+            headers={
+                "X-Access-Token": "test-access-token",
+                "X-Settings-Token": "write-token",
+            },
+            json={
+                "base_url": "https://api.openai.com/v1",
+                "model": "gpt-4o",
+                "api_key": "sk-secret-1234",
+                "enabled": True,
+            },
+        )
+        assert allowed_bg.status_code == 200
+    finally:
+        if saved_auth_header is not None:
+            client.headers["Authorization"] = saved_auth_header
 
 
 async def test_environment_key_is_reported_as_a_fallback(

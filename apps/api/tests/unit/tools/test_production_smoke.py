@@ -127,7 +127,52 @@ def test_missing_token_on_401_reports_actionable_hint(
         assert "401" in detail
         assert "REM_ACCESS_TOKEN" in detail
     assert "REM_ACCESS_TOKEN" in captured.err
-    assert "X-Access-Token" in captured.err
+    assert "REM_BEARER_TOKEN" in captured.err
+
+
+def test_sends_bearer_token_and_billing_account_header_when_configured(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    bearer = "eyJhbGciOiJSUzI1NiJ9.synthetic.bearer"
+    billing_id = str(uuid.uuid4())
+    recorded_headers: list[dict[str, str]] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        recorded_headers.append(dict(request.headers))
+        if request.url.path == "/health/ready":
+            return httpx.Response(200, json={"status": "ok"})
+        if request.headers.get("authorization") != f"Bearer {bearer}":
+            return httpx.Response(401, json={"code": "desktop-bearer-required"})
+        if request.headers.get("x-billing-account") != billing_id:
+            return httpx.Response(400, json={"code": "ACCOUNT_CONTEXT_REQUIRED"})
+        if request.url.path == "/api/v1/video-scenes":
+            return httpx.Response(200, json=EXPECTED_SCENES)
+        if request.url.path == "/api/v1/settings/providers":
+            return httpx.Response(
+                200,
+                json={"providers": [{"provider_key": "openai", "masked_key": "****abcd"}]},
+            )
+        if request.url.path == "/api/v1/billing/summary":
+            return httpx.Response(200, json={"source": "tencent_billing"})
+        if request.url.path == "/api/v1/video-projects":
+            return httpx.Response(200, json=[])
+        return httpx.Response(404)
+
+    monkeypatch.setenv("REM_BEARER_TOKEN", bearer)
+    monkeypatch.setenv("REM_BILLING_ACCOUNT_ID", billing_id)
+    monkeypatch.delenv("REM_ACCESS_TOKEN", raising=False)
+
+    code = production_smoke.main(
+        ["--base-url", "https://smoke.example", "--month", "2026-12"],
+        transport=httpx.MockTransport(handler),
+    )
+    captured = capsys.readouterr()
+    assert code == 0
+    assert all(h.get("authorization") == f"Bearer {bearer}" for h in recorded_headers)
+    assert all(h.get("x-billing-account") == billing_id for h in recorded_headers)
+    assert bearer not in captured.out
+    assert bearer not in captured.err
 
 
 def test_custom_access_token_env_reads_token_and_names_var_when_missing(

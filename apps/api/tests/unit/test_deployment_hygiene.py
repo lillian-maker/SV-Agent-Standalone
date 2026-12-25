@@ -24,9 +24,8 @@ TUNING_VARS = {
 
 FULL_PROD_ENV = {
     "REM_CREDENTIAL_ENCRYPTION_KEY": "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=",
-    "REM_SETTINGS_WRITE_TOKEN": "prod-settings-write-token-placeholder",
-    "REM_ACCESS_TOKEN": "prod-access-token-placeholder",
-    "REM_ACCESS_TOKEN_TENANT_ID": "11111111-1111-4111-8111-111111111111",
+    "REM_IDENTITY_HASH_KEY": "prod-identity-hash-key-placeholder",
+    "REM_RESOURCE_TICKET_SECRET": "prod-resource-ticket-secret-placeholder",
     "REM_POSTGRES_PASSWORD": "prod-postgres-password-placeholder",
 }
 
@@ -71,9 +70,8 @@ def test_prod_compose_config_succeeds_with_all_required_secrets() -> None:
     "missing_key",
     [
         "REM_CREDENTIAL_ENCRYPTION_KEY",
-        "REM_SETTINGS_WRITE_TOKEN",
-        "REM_ACCESS_TOKEN",
-        "REM_ACCESS_TOKEN_TENANT_ID",
+        "REM_IDENTITY_HASH_KEY",
+        "REM_RESOURCE_TICKET_SECRET",
         "REM_POSTGRES_PASSWORD",
     ],
 )
@@ -85,6 +83,55 @@ def test_prod_compose_rejects_missing_or_empty_secret(missing_key: str) -> None:
     env_empty = {**FULL_PROD_ENV, missing_key: ""}
     res_empty = _run_compose_config(env_empty, profile="local-db")
     assert res_empty.returncode != 0, f"Expected failure when {missing_key} empty"
+
+
+def test_prod_compose_forbids_dev_oidc_and_forwards_lease_seconds() -> None:
+    text = PROD_COMPOSE.read_text(encoding="utf-8")
+    assert "dev-oidc" not in text
+    assert "/dev/token" not in text
+    assert "local_oidc_dev_issuer" not in text
+    assert "REM_SAGE_DESKTOP_JWKS_ALLOW_PRIVATE_URLS" not in text
+
+    compose_data = yaml.safe_load(text)
+    api_env = compose_data["x-api-environment"]
+    assert "REM_VIDEO_PROJECT_EXECUTION_LEASE_SECONDS" in api_env
+    assert "REM_VIDEO_PROJECT_EXECUTION_LEASE_SECONDS" in _parse_env_keys(ENV_EXAMPLE)
+
+
+def test_production_startup_rejects_insecure_or_dev_oidc_jwks_uri(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pydantic import SecretStr
+
+    from app.api.auth import validate_startup_security
+    from app.settings import settings
+
+    monkeypatch.setattr(settings, "environment", "production")
+    monkeypatch.setattr(
+        settings,
+        "database_url",
+        "postgresql+asyncpg://app:strong-prod-secret@db:5432/rem",
+    )
+    monkeypatch.setattr(
+        settings,
+        "credential_encryption_key",
+        SecretStr("MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="),
+    )
+    monkeypatch.setattr(settings, "identity_hash_key", SecretStr("strong-hash-key"))
+    monkeypatch.setattr(settings, "resource_ticket_secret", SecretStr("strong-ticket-secret"))
+    monkeypatch.setattr(settings, "break_glass_access_enabled", False)
+    monkeypatch.setattr(settings, "sage_desktop_oidc_issuer", "https://auth.example.com/oidc")
+    monkeypatch.setattr(settings, "sage_desktop_oidc_audience", "sv-agent")
+
+    for bad_uri in (
+        "http://auth.example.com/.well-known/jwks.json",
+        "https://dev-oidc/.well-known/jwks.json",
+        "https://dev-oidc:8090/.well-known/jwks.json",
+        "https://sub.dev-oidc/.well-known/jwks.json",
+    ):
+        monkeypatch.setattr(settings, "sage_desktop_oidc_jwks_uri", bad_uri)
+        with pytest.raises(RuntimeError):
+            validate_startup_security(settings)
 
 
 def test_prod_compose_has_no_local_development_default_password() -> None:

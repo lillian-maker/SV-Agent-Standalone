@@ -312,7 +312,7 @@ async def test_manual_fact_requires_access_token(client: AsyncClient) -> None:
             "value": {"text": "Unauthenticated fact"},
             "evidence_excerpt": "Label",
         },
-        headers={"X-Access-Token": ""},
+        headers={"Authorization": ""},
     )
     assert unauthorized.status_code == 401
-    assert unauthorized.json()["code"] == "ACCESS_TOKEN_REQUIRED"
+    assert unauthorized.json()["code"] == "desktop-bearer-required"

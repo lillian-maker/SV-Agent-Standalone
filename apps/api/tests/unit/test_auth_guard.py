@@ -23,6 +23,11 @@ _PREV_AUTH_TOKEN = "unit-access-token-previous"
 _WRITE_TOKEN = "unit-settings-write-token"
 _PREV_WRITE_TOKEN = "unit-settings-write-previous"
 _FERNET_KEY = "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
+_HASH_KEY = "unit-test-identity-hash-key-32bytes!!"
+_TICKET_SECRET = _AUTH_TOKEN
+_OIDC_ISSUER = "https://auth.sage.test"
+_OIDC_JWKS_URI = "https://auth.sage.test/.well-known/jwks.json"
+_OIDC_AUDIENCE = "sage-desktop-api"
 _TEST_TENANT_ID = UUID("11111111-1111-4111-8111-111111111111")
 
 _MEDIA_RESOURCE_PATHS = [
@@ -40,6 +45,27 @@ def _cookie_name(path: str) -> str:
 
 
 def _forge_ticket(
+    path: str,
+    *,
+    access_token: str,
+    exp: int,
+    iat: int | None = None,
+    nonce: str = "abc123",
+    tenant_id: UUID = _TEST_TENANT_ID,
+) -> str:
+    key = hmac.new(
+        access_token.encode("utf-8"),
+        b"sv-agent:resource-ticket:v3",
+        hashlib.sha256,
+    ).digest()
+    issued_at = exp - 120 if iat is None else iat
+    path_digest = hashlib.sha256(path.encode("utf-8")).hexdigest()
+    payload = f"v3.{exp}.{issued_at}.{nonce}.{tenant_id}.-.-.{path_digest}"
+    sig = hmac.new(key, payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"{payload}.{sig}"
+
+
+def _forge_legacy_v2_ticket(
     path: str,
     *,
     access_token: str,
@@ -110,8 +136,19 @@ def _sample_path(template: str) -> str:
     return path
 
 
-def _configure_nonprod(monkeypatch: pytest.MonkeyPatch) -> None:
+def _configure_nonprod(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    break_glass: bool = True,
+) -> None:
     monkeypatch.setattr(settings, "environment", "test")
+    monkeypatch.setattr(settings, "break_glass_access_enabled", break_glass)
+    monkeypatch.setattr(settings, "identity_hash_key", SecretStr(_HASH_KEY))
+    monkeypatch.setattr(settings, "resource_ticket_secret", SecretStr(_TICKET_SECRET))
+    monkeypatch.setattr(settings, "resource_ticket_secret_previous", None)
+    monkeypatch.setattr(settings, "sage_desktop_oidc_issuer", _OIDC_ISSUER)
+    monkeypatch.setattr(settings, "sage_desktop_oidc_jwks_uri", _OIDC_JWKS_URI)
+    monkeypatch.setattr(settings, "sage_desktop_oidc_audience", _OIDC_AUDIENCE)
     monkeypatch.setattr(settings, "access_token", SecretStr(_AUTH_TOKEN))
     monkeypatch.setattr(settings, "access_token_previous", None)
     monkeypatch.setattr(settings, "access_token_tenant_id", str(_TEST_TENANT_ID))
@@ -145,7 +182,7 @@ def _iter_http_routes(routes: object, prefix: str = "") -> list[tuple[str, set[s
 async def test_all_registered_routes_plus_dynamic_probe_reject_unauthenticated_requests(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _configure_nonprod(monkeypatch)
+    _configure_nonprod(monkeypatch, break_glass=False)
     app = create_app()
 
     probe_router = APIRouter()
@@ -206,10 +243,50 @@ async def test_all_registered_routes_plus_dynamic_probe_reject_unauthenticated_r
                 assert _AUTH_TOKEN not in res_query.text
 
     # 2 exempt health endpoints;
-    # 58 baseline business + 2 M1-3 reconciliation + 2 M1-5 (duplicate, brief)
-    # + 1 resource-ticket + 1 dynamic probe = 64
+    # 67 declared routes in ROUTE_AUTH_POLICIES + 1 dynamic probe = 68.
     assert exempt_seen == 2
-    assert checked == 64
+    assert checked == 68
+
+
+@pytest.mark.parametrize(
+    "missing_field,value",
+    [
+        ("credential_encryption_key", None),
+        ("credential_encryption_key", SecretStr("   ")),
+        ("identity_hash_key", None),
+        ("identity_hash_key", SecretStr("   ")),
+        ("resource_ticket_secret", None),
+        ("resource_ticket_secret", SecretStr("   ")),
+        ("sage_desktop_oidc_issuer", None),
+        ("sage_desktop_oidc_issuer", "   "),
+        ("sage_desktop_oidc_jwks_uri", None),
+        ("sage_desktop_oidc_jwks_uri", "http://auth.sage.test/.well-known/jwks.json"),
+        ("sage_desktop_oidc_jwks_uri", "https://dev-oidc:8090/.well-known/jwks.json"),
+        ("sage_desktop_oidc_jwks_uri", "https://sub.dev-oidc/.well-known/jwks.json"),
+        ("sage_desktop_oidc_audience", None),
+        ("sage_desktop_oidc_audience", "   "),
+        (
+            "database_url",
+            "postgresql+asyncpg://reverse_engineer_mode:local-development-only@db:5432/rem",
+        ),
+    ],
+)
+def test_production_startup_fails_closed_when_oidc_secret_missing_or_weak(
+    monkeypatch: pytest.MonkeyPatch,
+    missing_field: str,
+    value: object,
+) -> None:
+    _configure_nonprod(monkeypatch, break_glass=False)
+    monkeypatch.setattr(settings, "environment", "production")
+    monkeypatch.setattr(
+        settings,
+        "database_url",
+        "postgresql+asyncpg://app:strong-prod-secret@db:5432/rem",
+    )
+    monkeypatch.setattr(settings, missing_field, value)
+
+    with pytest.raises(RuntimeError):
+        create_app()
 
 
 @pytest.mark.parametrize(
@@ -223,6 +300,10 @@ async def test_all_registered_routes_plus_dynamic_probe_reject_unauthenticated_r
         ("settings_write_token", SecretStr("   ")),
         ("credential_encryption_key", None),
         ("credential_encryption_key", SecretStr("   ")),
+        ("identity_hash_key", None),
+        ("identity_hash_key", SecretStr("   ")),
+        ("resource_ticket_secret", None),
+        ("resource_ticket_secret", SecretStr("   ")),
         (
             "database_url",
             "postgresql+asyncpg://reverse_engineer_mode:local-development-only@db:5432/rem",
@@ -234,7 +315,7 @@ def test_production_startup_fails_closed_when_secret_missing_or_weak(
     missing_field: str,
     value: object,
 ) -> None:
-    _configure_nonprod(monkeypatch)
+    _configure_nonprod(monkeypatch, break_glass=True)
     monkeypatch.setattr(settings, "environment", "production")
     monkeypatch.setattr(
         settings,
@@ -513,10 +594,11 @@ async def test_environment_matrix_for_guardrails_docs_and_private_base_urls(
 
     app = create_app()
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        # Default-deny active in all 4 environments.
+        # Default-deny active for business endpoints in all 4 environments;
+        # OpenAPI docs stay browsable in non-production and return 404 in production.
         assert (await client.get("/api/v1/products")).status_code == 401
         assert (await client.get("/docs")).status_code == (
-            404 if env_name == "production" else 401
+            404 if env_name == "production" else 200
         )
         docs_authed = await client.get("/docs", headers={"X-Access-Token": _AUTH_TOKEN})
         assert docs_authed.status_code == expected_docs_status
@@ -545,7 +627,7 @@ async def test_m1_2_endpoints_require_access_token_under_m1_1_guard(
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         unauth = await client.request(method, path)
         assert unauth.status_code == 401
-        assert unauth.json()["code"] == "ACCESS_TOKEN_REQUIRED"
+        assert unauth.json()["code"] == "desktop-bearer-required"
 
         headers = {"X-Access-Token": _AUTH_TOKEN}
         if path.startswith("/api/v1/settings/"):
@@ -554,22 +636,35 @@ async def test_m1_2_endpoints_require_access_token_under_m1_1_guard(
         assert authed.status_code not in {401, 403}
 
 
-async def test_legacy_v1_resource_ticket_is_rejected(
+async def test_legacy_v1_and_v2_resource_tickets_are_rejected(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _configure_nonprod(monkeypatch)
     app = create_app()
     _override_unit_account_context(app)
     resource_path = _MEDIA_RESOURCE_PATHS[0]
+    exp = int(time.time()) + 120
     v1_ticket = _forge_legacy_v1_ticket(
         resource_path,
         access_token=_AUTH_TOKEN,
-        exp=int(time.time()) + 120,
+        exp=exp,
+    )
+    v2_ticket = _forge_legacy_v2_ticket(
+        resource_path,
+        access_token=_AUTH_TOKEN,
+        exp=exp,
     )
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        resp = await client.get(
+        resp_v1 = await client.get(
             resource_path,
             headers={"Cookie": f"{_cookie_name(resource_path)}={v1_ticket}"},
         )
-        assert resp.status_code == 401
-        assert resp.json()["code"] == "RESOURCE_TICKET_INVALID"
+        assert resp_v1.status_code == 401
+        assert resp_v1.json()["code"] == "RESOURCE_TICKET_INVALID"
+
+        resp_v2 = await client.get(
+            resource_path,
+            headers={"Cookie": f"{_cookie_name(resource_path)}={v2_ticket}"},
+        )
+        assert resp_v2.status_code == 401
+        assert resp_v2.json()["code"] == "RESOURCE_TICKET_INVALID"

@@ -17,16 +17,21 @@
 
 ## 2. 访问边界与凭据管理（默认拒绝）
 
-应用层已启用默认拒绝护栏（M1-1 / ADR 0010）：
+应用层已启用 **Desktop Bearer v1.2 默认拒绝护栏**（M2-3 / ADR 0013，升级自 M1-1 / ADR 0010 与 M2-2 / ADR 0012）：
 
-- 除 `GET/HEAD /health/live` 与 `/health/ready` 外，**全部业务接口默认拒绝**；客户端必须通过 `X-Access-Token` 请求头携带 `REM_ACCESS_TOKEN`（禁止通过 URL 或查询参数传递）。
-- 浏览器直载资源（成片 `<video>`、评审包 ZIP、素材文件、动作参考、脚本导出）通过受保护的 `POST /api/v1/auth/resource-tickets` 换取短时效（默认 120s）资源绑定 `HttpOnly; SameSite=Strict` Cookie，不把票据写入 URL 或访问日志。
-- `REM_SETTINGS_WRITE_TOKEN` 在**所有环境**下均为 fail-closed（空或空白一律 `403`），所有令牌比较均采用 `hmac.compare_digest`。
-- `REM_ENVIRONMENT=production` 时关闭 `/docs`、`/redoc`、`/openapi.json`（返回 `404`），且缺失任一必需机密（`REM_ACCESS_TOKEN`、`REM_ACCESS_TOKEN_TENANT_ID`、`REM_SETTINGS_WRITE_TOKEN`、`REM_CREDENTIAL_ENCRYPTION_KEY`、`REM_POSTGRES_PASSWORD`）时服务与 compose 均拒绝启动。
-- 多租户凭证映射与票据（M2-2 / ADR 0012）：
-  - 必须显式配置 `REM_ACCESS_TOKEN_TENANT_ID`（或 JSON 映射 `REM_ACCESS_TOKEN_TENANT_MAP`），运行时**零默认租户回退**；缺失租户上下文一律返回 `400 ACCOUNT_CONTEXT_REQUIRED`。
-  - 资源票据已升级为 `v2`（HMAC 绑定 `tenant_id`）；旧 `v1` 票据（TTL 120s）直接拒收（`401 RESOURCE_TICKET_INVALID`）。
-  - 运维死信重放命令必须显式指定 `--tenant-id`：`python -m app.worker.reconciler retry-dead-letter --job-id <uuid> --tenant-id <uuid> --confirm DEAD_LETTER_RETRY`（视频项目将 `--job-id` 换为 `--project-id`）。
+- 除 `GET/HEAD /health/live` 与 `/health/ready` 外，**全部业务接口（67 条注册路由）默认拒绝**；客户端必须通过 `Authorization: Bearer <jwt>` 携带经 Sage OIDC 签发的非对称 JWT（禁止通过 URL 或查询参数传递），并在账务/供给/治理请求中携带 `X-Billing-Account: <uuid>`。
+- **M1 静态 `X-Access-Token` 已默认关闭**（`REM_BREAK_GLASS_ACCESS_ENABLED=false`）；仅在明确需要兼容无 Sage OIDC 的形态 A 部署时显式开启（见 §2.2）。
+- 验签仅允许 `RS256/384/512` 与 `ES256/384/512`（PyJWT + `SsrfGuard` JWKS 缓存），严格拒绝 `jku`/`x5u`/`jwk`/`x5c`、非 raw `r||s` ECDSA 签名及 `alg`/JWK 错配；每条路由按 `desktop.commerce.read`、`desktop.store`、`desktop.governance.write` 三档 scope 与租户角色（治理写要求 `owner`/`billing_admin`）强制校验。
+- 浏览器直载资源（成片 `<video>`、评审包 ZIP、素材文件、动作参考、脚本导出）通过受保护的 `POST /api/v1/auth/resource-tickets` 换取短时效（默认 120s）**`v3`** 资源绑定 `HttpOnly; SameSite=Strict` Cookie：
+  - 使用独立密钥 `REM_RESOURCE_TICKET_SECRET`（支持 `REM_RESOURCE_TICKET_SECRET_PREVIOUS` 零停机轮换），绑定 `(tenant_id, user_id, jti, path_digest)`，令牌吊销或账号删除时同步失效；
+  - 旧 `v1` 与 `v2` 票据直接拒收（`401 RESOURCE_TICKET_INVALID`）。
+- `REM_SETTINGS_WRITE_TOKEN` 在 break-glass 模式下仍为 fail-closed（空或空白一律 `403`），所有静态令牌比较均采用 `hmac.compare_digest`。
+- `REM_ENVIRONMENT=production` 时关闭 `/docs`、`/redoc`、`/openapi.json`（返回 `404`），且缺失任一必需机密时服务与 compose 均拒绝启动：
+  - 公共必填：`REM_DATABASE_URL`（不含开发默认密码）、`REM_CREDENTIAL_ENCRYPTION_KEY`、`REM_IDENTITY_HASH_KEY`（用于 `email_hash`/`phone_e164_hash`/`subject_hash`/`ip_hash`/`device_hash`/`ua_hash` HMAC-SHA256）、`REM_RESOURCE_TICKET_SECRET`、`REM_POSTGRES_PASSWORD`（启用 `local-db` profile 时）。
+  - 默认 OIDC 模式必填：`REM_SAGE_DESKTOP_OIDC_ISSUER`、`REM_SAGE_DESKTOP_OIDC_JWKS_URI`（**必须为 `https://` 且主机名不得为 `dev-oidc`**）、`REM_SAGE_DESKTOP_OIDC_AUDIENCE`。
+  - 仅在 `REM_BREAK_GLASS_ACCESS_ENABLED=true` 时改为必填：`REM_ACCESS_TOKEN`、`REM_ACCESS_TOKEN_TENANT_ID`（或 `REM_ACCESS_TOKEN_TENANT_MAP`）、`REM_SETTINGS_WRITE_TOKEN`。
+- **绝对禁止**在生产 compose 中部署 `dev-oidc` 或暴露 `/dev/token`（由 `test_deployment_hygiene.py` 与启动自检双重阻断）。
+- 运维死信重放命令必须显式指定 `--tenant-id`：`python -m app.worker.reconciler retry-dead-letter --job-id <uuid> --tenant-id <uuid> --confirm DEAD_LETTER_RETRY`（视频项目将 `--job-id` 换为 `--project-id`）。
 - 外层网关/VPN 层仍应保持：
   - 服务器安全组只放行必要管理端口（限制来源）及 80/443，不直接暴露 8080/5432/6379/8000；
   - 优先叠加 VPN、IP allowlist 或反向代理 Basic Auth，并保留 `limit_req` 限流与 `no_query` 日志格式；
@@ -39,16 +44,35 @@
 ```bash
 # 生成 REM_CREDENTIAL_ENCRYPTION_KEY
 python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-# 生成 REM_ACCESS_TOKEN / REM_SETTINGS_WRITE_TOKEN / REM_POSTGRES_PASSWORD（分别执行）
+# 生成 REM_IDENTITY_HASH_KEY / REM_RESOURCE_TICKET_SECRET / REM_ACCESS_TOKEN / REM_SETTINGS_WRITE_TOKEN / REM_POSTGRES_PASSWORD（分别执行）
 python -c "import secrets; print(secrets.token_urlsafe(32))"
 ```
 
-零停机四步轮换（适用于 `REM_ACCESS_TOKEN` 与 `REM_SETTINGS_WRITE_TOKEN`）：
+零停机四步轮换（适用于 `REM_RESOURCE_TICKET_SECRET`，以及 break-glass 下的 `REM_ACCESS_TOKEN` 与 `REM_SETTINGS_WRITE_TOKEN`）：
 
-1. 生成新令牌填入主槽，把旧令牌移入 `REM_ACCESS_TOKEN_PREVIOUS` 或 `REM_SETTINGS_WRITE_TOKEN_PREVIOUS`，滚动重启 API/Worker。
-2. 向内部团队、网关、监控探针和自动化脚本下发新令牌。
-3. 确认旧令牌调用归零（旧签发媒体票据最长存活 `REM_MEDIA_TICKET_TTL_SECONDS`，默认 120s）。
+1. 生成新密钥填入主槽，把旧密钥移入 `*_PREVIOUS`（如 `REM_RESOURCE_TICKET_SECRET_PREVIOUS`），滚动重启 API/Worker。
+2. 等待或下发新凭证（旧签发 `v3` 媒体票据最长存活 `REM_MEDIA_TICKET_TTL_SECONDS`，默认 120s）。
+3. 确认旧密钥调用归零。
 4. 清空 `*_PREVIOUS` 变量并再次滚动重启。
+
+### 2.2 无 Sage OIDC 场景的形态 A 独立部署（Break-Glass 模式）
+
+M2-3 默认关闭 M1 `X-Access-Token`。对于**尚未接入 Sage OIDC 的独立形态 A 部署**，必须显式启用 break-glass 模式：
+
+```bash
+REM_BREAK_GLASS_ACCESS_ENABLED=true
+REM_ACCESS_TOKEN="<strong-random-token>"
+REM_ACCESS_TOKEN_TENANT_ID="<explicit-tenant-uuid>"   # 或使用 JSON REM_ACCESS_TOKEN_TENANT_MAP
+REM_SETTINGS_WRITE_TOKEN="<strong-random-write-token>"
+REM_IDENTITY_HASH_KEY="<strong-random-hmac-key>"
+REM_RESOURCE_TICKET_SECRET="<strong-random-ticket-secret>"
+```
+
+> **审计与安全后果（必读）**：
+> - 启用 `REM_BREAK_GLASS_ACCESS_ENABLED=true` 后，每次使用 `X-Access-Token` 的请求都会跳过 OIDC scope/角色检查，并**向不可变表 `identity_audit_events` 写入一条 `auth.break_glass.used` 审计记录**（含 HMAC 哈希后的 IP/设备/UA，不含明文令牌）同时输出 warning 日志。
+> - `REM_SETTINGS_WRITE_TOKEN` 仍然强制保护 `/api/v1/settings/providers/*` 写操作；缺失或错误一律 `403 SETTINGS_WRITE_FORBIDDEN`。
+> - 长期部署仍需保留外层 VPN / IP allowlist / 反向代理限流，并在接入 Sage OIDC 后立即将 `REM_BREAK_GLASS_ACCESS_ENABLED` 改回 `false`、清理静态令牌。
+> - `REM_SAGE_GOVERNANCE_WRITE_TRANSITION_ENABLED` 默认保持 `false`；仅在 Sage 签发端尚未下发 `desktop.governance.write` 的过渡期按需临时开启。
 
 ## 3. 前置条件
 
@@ -60,10 +84,12 @@ python -c "import secrets; print(secrets.token_urlsafe(32))"
   - `REM_DATABASE_URL`，指向独立生产数据库（不含开发默认密码）
   - `REM_POSTGRES_PASSWORD`（启用 `local-db` profile 或使用默认连接串模板时必填）
   - `REM_CREDENTIAL_ENCRYPTION_KEY`
-  - `REM_ACCESS_TOKEN`
-  - `REM_ACCESS_TOKEN_TENANT_ID`（必填 UUID；可选 `REM_ACCESS_TOKEN_TENANT_MAP` 支持多令牌映射不同租户）
+  - `REM_IDENTITY_HASH_KEY`（HMAC-SHA256 隐私哈希密钥，必填）
+  - `REM_RESOURCE_TICKET_SECRET`（`v3` 媒体票据独立签名密钥，必填；可选 `REM_RESOURCE_TICKET_SECRET_PREVIOUS`）
+  - 默认 OIDC 模式：`REM_SAGE_DESKTOP_OIDC_ISSUER`、`REM_SAGE_DESKTOP_OIDC_JWKS_URI`（必须 `https://` 且非 `dev-oidc`）、`REM_SAGE_DESKTOP_OIDC_AUDIENCE`
+  - 形态 A break-glass 模式（仅 `REM_BREAK_GLASS_ACCESS_ENABLED=true` 时）：`REM_ACCESS_TOKEN`、`REM_ACCESS_TOKEN_TENANT_ID`（或 `REM_ACCESS_TOKEN_TENANT_MAP`）、`REM_SETTINGS_WRITE_TOKEN`
   - `REM_LEGACY_TENANT_ID`（从 M1 升级执行回填时**必须显式设置**，严禁生产环境依赖回填脚本内部兼容默认值）
-  - `REM_SETTINGS_WRITE_TOKEN`
+  - `REM_VIDEO_PROJECT_EXECUTION_LEASE_SECONDS`（默认 `900`，按 `DEC-M2-14` 透传至 API/Worker）
   - provider key 和云端 `REM_TENCENT_*` 凭据
   - `VITE_BASE_PATH=/console/`
   - `VITE_API_BASE_URL=/console/api`
@@ -113,15 +139,23 @@ location /console/ {
 
 ## 5. 只读 smoke
 
-令牌从环境变量读取（默认 `REM_ACCESS_TOKEN`），不要直接写在命令行参数里，避免进入 shell 历史；工具会在全部请求中携带 `X-Access-Token`，且不会在输出、日志或异常信息中打印令牌明文。
+凭证一律从环境变量读取，不要直接写在命令行参数里，避免进入 shell 历史；工具不会在输出、日志或异常信息中打印令牌明文。
 
-```bash
-export REM_ACCESS_TOKEN="<your-access-token>"
-rtk uv run --project apps/api python tools/production_smoke.py \
-  --base-url https://<PUBLIC_DOMAIN>/console
-```
+- **默认 OIDC Bearer 模式**（推荐）：设置 `REM_BEARER_TOKEN`（可通过 `--bearer-token-env <VAR>` 改名），并通过 `--billing-account <uuid>` 传入目标账单账户：
+  ```bash
+  export REM_BEARER_TOKEN="<your-oidc-bearer-jwt>"
+  rtk uv run --project apps/api python tools/production_smoke.py \
+    --base-url https://<PUBLIC_DOMAIN>/console \
+    --billing-account "<billing-account-uuid>"
+  ```
+- **形态 A break-glass 模式**：仅当服务端已启用 `REM_BREAK_GLASS_ACCESS_ENABLED=true` 时使用 `REM_ACCESS_TOKEN`（可通过 `--access-token-env <VAR>` 改名）：
+  ```bash
+  export REM_ACCESS_TOKEN="<your-access-token>"
+  rtk uv run --project apps/api python tools/production_smoke.py \
+    --base-url https://<PUBLIC_DOMAIN>/console
+  ```
 
-如果令牌保存在其他环境变量名下，用 `--access-token-env <VAR>` 指定变量名。未提供令牌且收到 `401` 时，工具会输出提示说明缺少访问令牌以及如何通过环境变量提供。
+未提供有效凭证且收到 `401` 时，工具会输出提示说明缺少 Bearer/访问令牌以及如何通过环境变量提供。
 
 检查：
 

@@ -823,8 +823,9 @@ async def test_creative_comparison_endpoint_returns_the_read_only_projection(
     assert response.json()["readiness"]["disposition"] == "collect_evidence"
     assert response.json()["control"]["version_id"] == str(control_id)
     assert response.json()["variant"]["version_id"] == str(variant.id)
-    # 4 domain SELECTs + 1 tenant context lookup SELECT (M2-2 get_account_context).
-    assert [item for item in statements if item == "SELECT"] == ["SELECT"] * 5
+    # 4 domain SELECTs + 1 tenant context SELECT (M2-2) + 6 Bearer identity/
+    # tombstone/revocation/membership SELECTs (M2-3); zero write/commit statements.
+    assert [item for item in statements if item == "SELECT"] == ["SELECT"] * 11
     assert not {"INSERT", "UPDATE", "DELETE", "COMMIT"}.intersection(statements)
 
 

@@ -35,7 +35,14 @@ async def test_unauthenticated_base_url_override_and_test_trigger_no_outbound_re
 
     monkeypatch.setattr(httpx, "AsyncClient", SpyAsyncClient)
     monkeypatch.setattr(settings, "environment", "test")
+    monkeypatch.setattr(settings, "break_glass_access_enabled", False)
+    monkeypatch.setattr(
+        settings,
+        "identity_hash_key",
+        SecretStr("test-identity-hash-key-for-penetration-suite"),
+    )
     monkeypatch.setattr(settings, "access_token", SecretStr(_ACCESS_TOKEN))
+    monkeypatch.setattr(settings, "access_token_tenant_id", str(SYNTHETIC_TEST_TENANT_ID))
     monkeypatch.setattr(settings, "settings_write_token", SecretStr(_WRITE_TOKEN))
 
     app = create_app()
@@ -68,7 +75,21 @@ async def test_unauthenticated_base_url_override_and_test_trigger_no_outbound_re
         test_resp = await unauth_client.post("/api/v1/settings/providers/openai/test")
         assert test_resp.status_code == 401
 
-        # Even with valid access token, missing X-Settings-Token must block both.
+        # When break-glass is disabled (default), X-Access-Token is rejected with 401.
+        put_bg_off = await unauth_client.put(
+            "/api/v1/settings/providers/openai",
+            headers={"X-Access-Token": _ACCESS_TOKEN},
+            json={
+                "base_url": "https://attacker.example/v1",
+                "model": "gpt-4o",
+                "api_key": "sk-attacker",
+                "enabled": True,
+            },
+        )
+        assert put_bg_off.status_code == 401
+
+        # Even with break-glass enabled and valid access token, missing X-Settings-Token blocks both.
+        monkeypatch.setattr(settings, "break_glass_access_enabled", True)
         put_no_write = await unauth_client.put(
             "/api/v1/settings/providers/openai",
             headers={"X-Access-Token": _ACCESS_TOKEN},

@@ -3,6 +3,7 @@ from __future__ import annotations
 from sqlalchemy import UniqueConstraint
 
 from app.adapters.db import (  # noqa: F401
+    identity_models,
     models,
     provider_credential_models,
     sv_agent_models,
@@ -14,7 +15,18 @@ from app.adapters.db.base import Base
 from app.adapters.db.tenant_guard import DIRECT_TENANT_BUSINESS_TABLES
 
 GOVERNANCE_TABLES: frozenset[str] = frozenset(
-    {"tenants", "org_units", "tenant_memberships"}
+    {
+        "tenants",
+        "org_units",
+        "tenant_memberships",
+        # Global identity governance tables (M2-3 / D-69 / D-72 / D-88.3);
+        # scoped by user_id / (issuer, subject) rather than a single tenant_id.
+        "identity_users",
+        "external_identities",
+        "desktop_token_revocations",
+        "account_deletion_tombstones",
+        "identity_audit_events",
+    }
 )
 
 EXPECTED_INHERITED_TABLES: frozenset[str] = frozenset(
@@ -71,14 +83,14 @@ def _inherits_tenant_via_restrict_fks(table_name: str) -> bool:
     return False
 
 
-def test_metadata_covers_all_37_orm_tables_with_tenant_ownership() -> None:
+def test_metadata_covers_all_42_orm_tables_with_tenant_ownership() -> None:
     all_tables = frozenset(Base.metadata.tables.keys())
     expected_all = GOVERNANCE_TABLES | DIRECT_TENANT_BUSINESS_TABLES | EXPECTED_INHERITED_TABLES
-    assert len(GOVERNANCE_TABLES) == 3
+    assert len(GOVERNANCE_TABLES) == 8
     assert len(DIRECT_TENANT_BUSINESS_TABLES) == 10
     assert len(EXPECTED_INHERITED_TABLES) == 24
-    # 37 ORM tables + alembic_version = 38 database tables.
-    assert len(all_tables) == 37
+    # 42 ORM tables + alembic_version = 43 database tables.
+    assert len(all_tables) == 42
     assert all_tables == expected_all
 
 

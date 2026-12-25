@@ -249,6 +249,12 @@ _TEST_ACCESS_TOKEN = "test-access-token"
 @pytest.fixture(autouse=True)
 def _access_guard_token(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "environment", "test")
+    monkeypatch.setattr(settings, "break_glass_access_enabled", True)
+    monkeypatch.setattr(
+        settings,
+        "identity_hash_key",
+        SecretStr("conc-test-identity-hash-key-32bytes!"),
+    )
     monkeypatch.setattr(settings, "access_token", SecretStr(_TEST_ACCESS_TOKEN))
     monkeypatch.setattr(settings, "access_token_previous", None)
 
