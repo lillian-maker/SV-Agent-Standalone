@@ -134,11 +134,11 @@ class ProductService:
         )
 
     async def add_fact(self, product_id: UUID, command: FactCommand) -> ProductFact:
-        snapshot = await self.repository.get_latest_snapshot(product_id)
-        if snapshot is None:
-            raise ProductNotFoundError(str(product_id))
-        fact = self._new_fact(snapshot.id, command)
         async with self.session.begin():
+            snapshot = await self.repository.get_latest_snapshot(product_id)
+            if snapshot is None:
+                raise ProductNotFoundError(str(product_id))
+            fact = self._new_fact(snapshot.id, command)
             await self.repository.add_fact(fact)
         return fact
 

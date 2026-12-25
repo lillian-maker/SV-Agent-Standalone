@@ -247,3 +247,36 @@ async def test_list_products_limit_is_optional_and_bounded(client: AsyncClient) 
 
     rejected = await client.get("/api/v1/products", params={"limit": 0})
     assert rejected.status_code == 422
+
+
+async def test_manual_fact_enforces_server_owned_provenance(client: AsyncClient) -> None:
+    body = await _create_product(client)
+    product_id = body["product_id"]
+
+    created = await client.post(
+        f"/api/v1/products/{product_id}/facts",
+        json={
+            "claim_type": "feature",
+            "claim": "Top-rack dishwasher safe",
+            "value": {"text": "Top-rack dishwasher safe"},
+            "evidence_excerpt": "Packaging care label",
+        },
+    )
+    assert created.status_code == 201
+    fact = created.json()
+    assert fact["status"] == "proposed"
+    assert fact["evidence_kind"] == "user_assertion"
+    assert fact["evidence_locator"] == "manual-form"
+
+    spoofed = await client.post(
+        f"/api/v1/products/{product_id}/facts",
+        json={
+            "claim_type": "feature",
+            "claim": "Spoofed source",
+            "value": {"text": "Spoofed source"},
+            "evidence_excerpt": "Attempted override",
+            "evidence_kind": "source_field",
+            "evidence_locator": "trusted-connector",
+        },
+    )
+    assert spoofed.status_code == 422

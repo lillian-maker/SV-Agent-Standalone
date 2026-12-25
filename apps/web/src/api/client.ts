@@ -1224,6 +1224,19 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify({ status }),
     }),
+  createFact: (
+    productId: string,
+    input: {
+      claim_type: string;
+      claim: string;
+      value: Record<string, unknown>;
+      evidence_excerpt: string;
+    },
+  ) =>
+    request<ProductFact>(`/api/v1/products/${productId}/facts`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
   createPromotionFact: (
     productId: string,
     input: { value: Record<string, unknown>; evidence_excerpt: string },
