@@ -170,7 +170,7 @@ P1.7 把技术质量事实和人工决策分开：
 
 P1.4 在真实 provider 调用前限制项目级用量：
 
-- 默认每项目 4 张图、30 秒视频、2000 TTS 字符、6 次付费提交；0 表示关闭该上限。
+- 默认每项目 4 张图、30 秒视频、2000 TTS 字符、6 次付费提交；设为 0 表示严格禁止对应类别的付费调用（而非不设上限），未设置或空字符串回落默认值。
 - 用量从 append-only `video_project_events` 汇总，恢复执行不重复计数。
 - 图像、视频和 TTS 在记录新的 submit attempt 之前检查预算；命中返回 `BUDGET_*` 稳定错误码，不调用 provider。
 - `GET /api/v1/video-projects/{id}/budget` 返回 usage、limits、remaining 和 exhausted；项目页显示四项计数。

@@ -734,7 +734,7 @@ rtk env TEST_DATABASE_URL=postgresql+asyncpg://reverse_engineer_mode:local-devel
 rtk npm --prefix apps/web test -- --run src/routes/__tests__/video-project.test.tsx
 ```
 
-`usage_from_events` sums `provider_completed` units and `*_submit_attempted` counts from PostgreSQL. Image, video and TTS steps call the budget guard after the unreconciled-attempt check and before recording a new paid submit. A cap hit raises `BUDGET_IMAGE_LIMIT`, `BUDGET_VIDEO_SECONDS_LIMIT`, `BUDGET_TTS_CHARACTERS_LIMIT` or `BUDGET_PAID_SUBMIT_LIMIT` without calling the provider. Resumed image/video tasks bypass the new-submit guard. `GET /api/v1/video-projects/{id}/budget` returns usage, limits, remaining and exhausted; the project page shows the four counters. A zero limit disables that cap. Costs remain unpriced; the guard limits usage units, not currency.
+`usage_from_events` sums `provider_completed` units and `*_submit_attempted` counts from PostgreSQL. Image, video and TTS steps call the budget guard after the unreconciled-attempt check and before recording a new paid submit. A cap hit raises `BUDGET_IMAGE_LIMIT`, `BUDGET_VIDEO_SECONDS_LIMIT`, `BUDGET_TTS_CHARACTERS_LIMIT` or `BUDGET_PAID_SUBMIT_LIMIT` without calling the provider. Resumed image/video tasks bypass the new-submit guard. `GET /api/v1/video-projects/{id}/budget` returns usage, limits, remaining and exhausted; the project page shows the four counters. Setting a limit to 0 forbids that category of paid call (rather than disabling the cap); unset or empty values fall back to the defaults. Costs remain unpriced; the guard limits usage units, not currency.
 
 Production deployment gates:
 
