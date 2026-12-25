@@ -13,6 +13,7 @@ import httpx
 from app.ports.object_store import ObjectStore, ObjectStoreError, StoredObject
 
 _CHUNK_SIZE = 1024 * 1024
+DEFAULT_PRESIGN_TTL_SECONDS = 900
 
 
 def _clean_relative_path(relative_path: str, root: Path) -> Path:
@@ -150,7 +151,7 @@ class LocalObjectStore:
         self,
         relative_path: str,
         *,
-        ttl_seconds: int = 86400,
+        ttl_seconds: int | None = None,
     ) -> str | None:
         del relative_path, ttl_seconds
         return None
@@ -165,6 +166,7 @@ class CosHttpObjectStore:
         secret_id: str,
         secret_key: str,
         prefix: str = "sv-agent/prod/media",
+        default_presign_ttl_seconds: int = DEFAULT_PRESIGN_TTL_SECONDS,
         client: httpx.AsyncClient | None = None,
     ) -> None:
         self._bucket = bucket.strip()
@@ -172,6 +174,7 @@ class CosHttpObjectStore:
         self._secret_id = secret_id.strip()
         self._secret_key = secret_key.strip()
         self._prefix = prefix.strip().strip("/")
+        self._default_presign_ttl_seconds = max(60, default_presign_ttl_seconds)
         self._client = client
 
     @property
@@ -369,12 +372,15 @@ class CosHttpObjectStore:
         self,
         relative_path: str,
         *,
-        ttl_seconds: int = 86400,
+        ttl_seconds: int | None = None,
         raw_key: bool = False,
     ) -> str:
+        effective_ttl = (
+            self._default_presign_ttl_seconds if ttl_seconds is None else ttl_seconds
+        )
         key = self.object_key(relative_path, raw_key=raw_key)
         uri_path = "/" + quote(key, safe="/-_.~")
-        _, key_time = self._sign("get", uri_path, ttl_seconds=ttl_seconds)
+        _, key_time = self._sign("get", uri_path, ttl_seconds=effective_ttl)
         sign_key = hmac.new(
             self._secret_key.encode("utf-8"),
             key_time.encode("ascii"),
@@ -478,7 +484,7 @@ class DualWriteObjectStore(ObjectStore):
         self,
         relative_path: str,
         *,
-        ttl_seconds: int = 86400,
+        ttl_seconds: int | None = None,
     ) -> str | None:
         if self._remote is None:
             return None
@@ -488,7 +494,7 @@ class DualWriteObjectStore(ObjectStore):
         self,
         raw_key: str,
         *,
-        ttl_seconds: int = 86400,
+        ttl_seconds: int | None = None,
     ) -> str | None:
         if self._remote is None:
             return None
@@ -507,6 +513,7 @@ def build_object_store(
     secret_id: str = "",
     secret_key: str = "",
     prefix: str = "sv-agent/prod/media",
+    default_presign_ttl_seconds: int = DEFAULT_PRESIGN_TTL_SECONDS,
     client: httpx.AsyncClient | None = None,
 ) -> DualWriteObjectStore:
     """Build the dual-write store.
@@ -522,6 +529,7 @@ def build_object_store(
             secret_id=secret_id,
             secret_key=secret_key,
             prefix=prefix,
+            default_presign_ttl_seconds=default_presign_ttl_seconds,
             client=client,
         )
     return DualWriteObjectStore(output_root.resolve(), remote=remote)

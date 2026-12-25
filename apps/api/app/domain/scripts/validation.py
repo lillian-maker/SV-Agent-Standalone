@@ -172,26 +172,13 @@ def _validate_factuality(
 
 def _validate_prohibited_claims(draft: ScriptDraft) -> list[ValidationFinding]:
     findings: list[ValidationFinding] = []
-    for index, shot in enumerate(draft.shots):
-        for field in ("voiceover", "visual", "action", "caption", "acceptance_shot"):
-            text = getattr(shot, field)
-            for rule_id, pattern in _PROHIBITED_RULES:
-                match = pattern.search(text)
-                if match:
-                    findings.append(_finding(rule_id, f"shots[{index}].{field}", "prohibited claim detected", match.group(0)))
-    for field in ("titles", "tags", "shooting_list"):
-        for index, text in enumerate(getattr(draft, field)):
-            for rule_id, pattern in _PROHIBITED_RULES:
-                match = pattern.search(text)
-                if match:
-                    findings.append(
-                        _finding(
-                            rule_id,
-                            f"{field}[{index}]",
-                            "prohibited claim detected",
-                            match.group(0),
-                        )
-                    )
+    for path, text in _visible_text_fields(draft):
+        for rule_id, pattern in _PROHIBITED_RULES:
+            match = pattern.search(text)
+            if match:
+                findings.append(
+                    _finding(rule_id, path, "prohibited claim detected", match.group(0))
+                )
     return findings
 
 
