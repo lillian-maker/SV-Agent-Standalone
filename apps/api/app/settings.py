@@ -56,6 +56,8 @@ class Settings(BaseSettings):
     cos_secret_id: SecretStr | None = None
     cos_secret_key: SecretStr | None = None
     cos_prefix: str = "sv-agent/prod/media"
+    cos_presign_ttl_seconds: int = Field(default=900, ge=60, le=86400)
+    cos_motion_reference_presign_ttl_seconds: int = Field(default=3600, ge=60, le=86400)
     outbox_max_delivery_attempts: int = Field(default=10, ge=1, le=1_000)
     outbox_max_delivery_age_seconds: int = Field(default=3_600, ge=60, le=604_800)
     outbox_retry_base_seconds: int = Field(default=5, ge=1, le=3_600)

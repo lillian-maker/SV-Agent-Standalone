@@ -110,6 +110,7 @@ def _object_store(output_root: Path) -> DualWriteObjectStore:
             else ""
         ),
         prefix=settings.cos_prefix,
+        default_presign_ttl_seconds=settings.cos_presign_ttl_seconds,
     )
 
 
@@ -154,7 +155,13 @@ async def list_video_scenes() -> list[VideoSceneOutput]:
 async def list_motion_reference_presets() -> list[MotionReferencePresetOutput]:
     output_root = Path(settings.video_project_output_dir).resolve()
     store = _object_store(output_root)
-    signed = store.presign_raw_key(_M5_OFFICIAL_MOTION_RAW_KEY, ttl_seconds=86400)
+    # Exception to 900s default: S3 motion-control URLs are stored in brief at setup
+    # and pulled asynchronously by external video providers after upstream LLM steps
+    # and the human script gate (3600s default, configurable).
+    signed = store.presign_raw_key(
+        _M5_OFFICIAL_MOTION_RAW_KEY,
+        ttl_seconds=settings.cos_motion_reference_presign_ttl_seconds,
+    )
     return [
         MotionReferencePresetOutput(
             key="m5_day_in_life_10s",
@@ -236,7 +243,13 @@ async def upload_motion_reference(
         relative_path = f"motion-references/{filename}"
         store = _object_store(output_root)
         await store.put_file(relative_path, final_path, content_type=mime_type)
-        presigned = store.presign_get(relative_path, ttl_seconds=86400)
+        # Exception to 900s default: S3 motion-control URLs are stored in brief at setup
+        # and pulled asynchronously by external video providers after upstream LLM steps
+        # and the human script gate (3600s default, configurable).
+        presigned = store.presign_get(
+            relative_path,
+            ttl_seconds=settings.cos_motion_reference_presign_ttl_seconds,
+        )
         fallback_url = str(request.url_for("download_motion_reference", filename=filename))
         return MotionReferenceUploadOutput(
             filename=filename,

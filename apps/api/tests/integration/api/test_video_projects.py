@@ -687,3 +687,91 @@ async def test_revise_without_rationale_is_unprocessable(
     )
 
     assert response.status_code == 422
+
+
+async def test_motion_reference_presign_uses_configured_ttl_not_86400(
+    client: AsyncClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pydantic import SecretStr
+
+    from app.adapters.storage.object_store import DualWriteObjectStore
+    from app.ports.object_store import StoredObject
+
+    monkeypatch.setattr(video_project_routes.settings, "video_project_output_dir", str(tmp_path))
+    monkeypatch.setattr(video_project_routes.settings, "cos_bucket", "demo-1250000000")
+    monkeypatch.setattr(video_project_routes.settings, "cos_region", "ap-singapore")
+    monkeypatch.setattr(video_project_routes.settings, "cos_secret_id", SecretStr("AKIDtest"))
+    monkeypatch.setattr(video_project_routes.settings, "cos_secret_key", SecretStr("secret-key"))
+    monkeypatch.setattr(
+        video_project_routes.settings,
+        "cos_motion_reference_presign_ttl_seconds",
+        1800,
+    )
+
+    recorded_ttls: list[tuple[str, int | None]] = []
+    orig_presign_raw = DualWriteObjectStore.presign_raw_key
+    orig_presign_get = DualWriteObjectStore.presign_get
+
+    def spy_presign_raw(
+        self: DualWriteObjectStore,
+        raw_key: str,
+        *,
+        ttl_seconds: int | None = None,
+    ) -> str | None:
+        recorded_ttls.append(("raw", ttl_seconds))
+        return orig_presign_raw(self, raw_key, ttl_seconds=ttl_seconds)
+
+    def spy_presign_get(
+        self: DualWriteObjectStore,
+        relative_path: str,
+        *,
+        ttl_seconds: int | None = None,
+    ) -> str | None:
+        recorded_ttls.append(("get", ttl_seconds))
+        return orig_presign_get(self, relative_path, ttl_seconds=ttl_seconds)
+
+    async def fake_put_file(
+        self: DualWriteObjectStore,
+        relative_path: str,
+        source_path: Path,
+        *,
+        content_type: str = "application/octet-stream",
+    ) -> StoredObject:
+        return StoredObject(
+            key=relative_path,
+            sha256="a" * 64,
+            size_bytes=source_path.stat().st_size,
+            content_type=content_type,
+        )
+
+    async def fake_probe(
+        self: FfprobeMediaProbe,
+        media: DownloadedMedia,
+    ) -> MediaProbeResult:
+        return MediaProbeResult(
+            duration_seconds=8.0,
+            width=720,
+            height=1280,
+            video_codec="h264",
+            has_audio=True,
+        )
+
+    monkeypatch.setattr(DualWriteObjectStore, "presign_raw_key", spy_presign_raw)
+    monkeypatch.setattr(DualWriteObjectStore, "presign_get", spy_presign_get)
+    monkeypatch.setattr(DualWriteObjectStore, "put_file", fake_put_file)
+    monkeypatch.setattr(FfprobeMediaProbe, "probe", fake_probe)
+
+    presets = await client.get("/api/v1/video-projects/motion-references/presets")
+    assert presets.status_code == 200
+    assert "q-signature=" in presets.json()[0]["motion_video_url"]
+
+    uploaded = await client.post(
+        "/api/v1/video-projects/motion-references",
+        files={"file": ("motion.mp4", b"motion-video", "video/mp4")},
+    )
+    assert uploaded.status_code == 201
+    assert uploaded.json()["storage_backend"] == "cos"
+    assert "q-signature=" in uploaded.json()["motion_video_url"]
+    assert recorded_ttls == [("raw", 1800), ("get", 1800)]

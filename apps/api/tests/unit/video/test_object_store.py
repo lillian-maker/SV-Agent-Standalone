@@ -210,3 +210,58 @@ async def test_cos_get_to_file_missing_object_leaves_no_temp_file(tmp_path: Path
     assert stored is None
     assert not destination.exists()
     assert list(destination.parent.glob(".tmp-*")) == []
+
+
+def test_presign_default_ttl_is_900_seconds_and_configurable(tmp_path: Path) -> None:
+    from app.adapters.storage.object_store import build_object_store
+    from app.settings import settings
+
+    assert settings.cos_presign_ttl_seconds == 900
+    assert settings.cos_motion_reference_presign_ttl_seconds == 3600
+
+    cos = CosHttpObjectStore(
+        bucket="demo-1250000000",
+        region="ap-singapore",
+        secret_id="AKIDtest",
+        secret_key="secret-key",
+    )
+    signed = cos.presign_get("project-1/final.mp4")
+    query = parse_qs(urlparse(signed).query)
+    start_s, end_s = (int(part) for part in query["q-sign-time"][0].split(";"))
+    assert end_s - start_s == 960  # (now - 60) to (now + 900)
+    assert query["q-key-time"][0] == query["q-sign-time"][0]
+
+    store = build_object_store(
+        tmp_path,
+        bucket="demo-1250000000",
+        region="ap-singapore",
+        secret_id="AKIDtest",
+        secret_key="secret-key",
+        default_presign_ttl_seconds=900,
+    )
+    dual_signed = store.presign_get("project-1/final.mp4")
+    assert dual_signed is not None
+    dual_query = parse_qs(urlparse(dual_signed).query)
+    d_start, d_end = (int(part) for part in dual_query["q-sign-time"][0].split(";"))
+    assert d_end - d_start == 960
+
+    raw_signed = store.presign_raw_key("raw/motion.mp4")
+    assert raw_signed is not None
+    raw_query = parse_qs(urlparse(raw_signed).query)
+    r_start, r_end = (int(part) for part in raw_query["q-sign-time"][0].split(";"))
+    assert r_end - r_start == 960
+
+    custom_store = build_object_store(
+        tmp_path,
+        bucket="demo-1250000000",
+        region="ap-singapore",
+        secret_id="AKIDtest",
+        secret_key="secret-key",
+        default_presign_ttl_seconds=1200,
+    )
+    custom_signed = custom_store.presign_get("project-1/final.mp4")
+    assert custom_signed is not None
+    c_start, c_end = (
+        int(part) for part in parse_qs(urlparse(custom_signed).query)["q-sign-time"][0].split(";")
+    )
+    assert c_end - c_start == 1260
