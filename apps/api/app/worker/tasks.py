@@ -10,6 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from app.adapters.connectors.import_errors import import_error_detail_for_code
 from app.adapters.connectors.schema_org import (
     ProductDataMissing,
     SchemaOrgProductConnector,
@@ -19,7 +20,7 @@ from app.adapters.connectors.schema_org import (
     SourceTooLarge,
     SourceUnavailable,
 )
-from app.adapters.connectors.ssrf import SourceFetchBlocked
+from app.adapters.connectors.ssrf import SourceFetchBlocked, SourceTooManyRedirects
 from app.adapters.db.models import ProductSourceRecord
 from app.adapters.db.repositories import (
     ImportAttemptRepository,
@@ -147,6 +148,7 @@ class ProductImportWorker:
             raise
         except (
             SourceFetchBlocked,
+            SourceTooManyRedirects,
             SourceFetchTimeout,
             SourceHttpError,
             SourceTooLarge,
@@ -234,7 +236,7 @@ class ProductImportWorker:
                 job.transition_to(
                     JobState.FAILED,
                     error_code=code,
-                    error_detail="Product import failed safely.",
+                    error_detail=import_error_detail_for_code(code),
                 )
             )
             if job.result_id is not None:
@@ -313,7 +315,10 @@ async def _run_generation(job_id: UUID, *, allow_retry: bool = False) -> str | N
     factory = async_sessionmaker(engine, expire_on_commit=False)
     try:
         if settings.script_provider == "openai_compatible":
-            async with httpx.AsyncClient() as client:
+            async with httpx.AsyncClient(
+                trust_env=False,
+                timeout=httpx.Timeout(120, connect=10),
+            ) as client:
                 try:
                     providers, labels = await _script_provider_chain(factory, client)
                 except CREDENTIAL_RESOLUTION_ERRORS as exc:
@@ -353,7 +358,10 @@ async def _run_import(job_id: UUID, *, allow_retry: bool = False) -> str | None:
     engine = create_async_engine(settings.database_url, poolclass=NullPool)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     try:
-        async with httpx.AsyncClient(trust_env=False) as client:
+        async with httpx.AsyncClient(
+            trust_env=False,
+            timeout=httpx.Timeout(15, connect=5),
+        ) as client:
             result = await ProductImportWorker(factory, SchemaOrgProductConnector(client)).run(
                 job_id, allow_retry=allow_retry
             )
@@ -463,7 +471,10 @@ async def _run_video_generation(generation_id: UUID) -> str | None:
                 },
             )
             return str(generation.id)
-        async with httpx.AsyncClient(trust_env=False) as client:
+        async with httpx.AsyncClient(
+            trust_env=False,
+            timeout=httpx.Timeout(120, connect=10),
+        ) as client:
             adapter = TokenHubVideoProvider(
                 client=client,
                 base_url=credential.base_url,
@@ -481,7 +492,7 @@ async def _run_video_generation(generation_id: UUID) -> str | None:
             await run_video_generation(
                 generation,
                 provider=provider,
-                intake=HttpMediaIntake(client),
+                intake=HttpMediaIntake(client, max_bytes=settings.media_download_max_bytes),
                 probe=FfprobeMediaProbe(),
                 output_root=Path(settings.video_output_dir).resolve(),
                 persister=persister,
@@ -554,7 +565,10 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
                         {"error_code": "PROVIDER_MISCONFIGURED"},
                     )
             return str(project_id)
-        async with httpx.AsyncClient(trust_env=False) as client:
+        async with httpx.AsyncClient(
+            trust_env=False,
+            timeout=httpx.Timeout(180, connect=10),
+        ) as client:
             text_providers = [
                 (
                     TokenHubTextProvider(
@@ -595,6 +609,7 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
                     client=client,
                     base_url=tts_credential.base_url,
                     secret=tts_credential.api_key,
+                    max_audio_bytes=settings.tts_max_audio_bytes,
                 )
                 tts_model = tts_credential.model
             output_root = Path(settings.video_project_output_dir).resolve()
@@ -625,7 +640,7 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
                 tts_provider=tts_provider,
                 tts_model=tts_model,
                 default_voice_id=settings.tencent_mps_voice_id,
-                intake=HttpMediaIntake(client),
+                intake=HttpMediaIntake(client, max_bytes=settings.media_download_max_bytes),
                 probe=FfprobeMediaProbe(),
                 assembler=FfmpegMediaAssembler(),
                 frame_extractor=FfmpegFrameExtractor(),

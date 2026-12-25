@@ -5,11 +5,15 @@ from decimal import Decimal, InvalidOperation
 from html import unescape
 from html.parser import HTMLParser
 from typing import Any
-from urllib.parse import SplitResult, urlsplit, urlunsplit
 
 import httpx
 
-from app.adapters.connectors.ssrf import SourceFetchBlocked, SsrfGuard
+from app.adapters.connectors.ssrf import (
+    SourceFetchBlocked,
+    SourceTooManyRedirects,
+    SsrfGuard,
+    open_public_stream,
+)
 from app.domain.common.canonical import canonical_digest
 from app.ports.product_connector import ParsedProduct
 
@@ -199,10 +203,12 @@ class SchemaOrgProductConnector:
         guard: SsrfGuard | None = None,
         *,
         total_timeout_seconds: float = 12,
+        max_redirects: int = 3,
     ) -> None:
         self.client = client
         self.guard = guard or SsrfGuard()
         self.total_timeout_seconds = total_timeout_seconds
+        self.max_redirects = max_redirects
 
     async def fetch(self, url: str) -> ParsedProduct:
         try:
@@ -212,84 +218,54 @@ class SchemaOrgProductConnector:
             raise SourceFetchTimeout("Product source exceeded its total deadline") from exc
 
     async def _fetch(self, url: str) -> ParsedProduct:
-        validated = await self.guard.validate(url)
-        parsed_url = urlsplit(validated.url)
-        last_network_error: httpx.RequestError | None = None
-        for address in validated.resolved_ips:
-            try:
-                document = await self._download(
-                    parsed_url=parsed_url,
-                    address=address,
-                    hostname=validated.hostname,
-                    port=validated.port,
-                )
-            except httpx.HTTPStatusError as exc:
-                raise SourceHttpError("Product source returned an HTTP error") from exc
-            except httpx.RequestError as exc:
-                last_network_error = exc
-                continue
-            product = parse_schema_org_product(document)
-            product = await self._filter_public_images(product)
-            return replace(
-                product,
-                resolution_digest=canonical_digest(
-                    {
-                        "hostname": validated.hostname,
-                        "resolved_ips": list(validated.resolved_ips),
-                    }
-                ),
-            )
-
-        if isinstance(last_network_error, httpx.TimeoutException):
-            raise SourceFetchTimeout("Product source timed out") from last_network_error
-        raise SourceUnavailable("Product source could not be reached") from last_network_error
-
-    async def _download(
-        self,
-        *,
-        parsed_url: SplitResult,
-        address: str,
-        hostname: str,
-        port: int,
-    ) -> str:
-        pinned_host = f"[{address}]" if ":" in address else address
-        pinned_url = urlunsplit(
-            (
-                parsed_url.scheme,
-                f"{pinned_host}:{port}",
-                parsed_url.path,
-                parsed_url.query,
-                "",
-            )
-        )
-        original_host = f"[{hostname}]" if ":" in hostname else hostname
         timeout = httpx.Timeout(10, connect=3, read=5)
-        async with self.client.stream(
-            "GET",
-            pinned_url,
-            headers={"Host": original_host},
-            extensions={"sni_hostname": hostname},
-            follow_redirects=False,
-            timeout=timeout,
-        ) as response:
-            response.raise_for_status()
-            content_type = (
-                response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-            )
-            if content_type not in ALLOWED_CONTENT_TYPES:
-                raise SourceContentTypeUnsupported(content_type)
-            content = bytearray()
-            async for chunk in response.aiter_bytes():
-                content.extend(chunk)
-                if len(content) > MAX_RESPONSE_BYTES:
-                    raise SourceTooLarge("Product response exceeds 1 MiB")
-            encoding = response.encoding or "utf-8"
-        return bytes(content).decode(encoding, "replace")
+        try:
+            async with open_public_stream(
+                self.client,
+                self.guard,
+                url,
+                max_redirects=self.max_redirects,
+                timeout=timeout,
+                strip_tracking=True,
+            ) as (response, validated):
+                response.raise_for_status()
+                content_type = (
+                    response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+                )
+                if content_type not in ALLOWED_CONTENT_TYPES:
+                    raise SourceContentTypeUnsupported(content_type)
+                content = bytearray()
+                async for chunk in response.aiter_bytes(chunk_size=16384):
+                    content.extend(chunk)
+                    if len(content) > MAX_RESPONSE_BYTES:
+                        raise SourceTooLarge("Product response exceeds 1 MiB")
+                encoding = response.encoding or "utf-8"
+                document = bytes(content).decode(encoding, "replace")
+        except (SourceFetchBlocked, SourceTooManyRedirects):
+            raise
+        except httpx.HTTPStatusError as exc:
+            raise SourceHttpError("Product source returned an HTTP error") from exc
+        except httpx.TimeoutException as exc:
+            raise SourceFetchTimeout("Product source timed out") from exc
+        except httpx.RequestError as exc:
+            raise SourceUnavailable("Product source could not be reached") from exc
+
+        product = parse_schema_org_product(document)
+        product = await self._filter_public_images(product)
+        return replace(
+            product,
+            resolution_digest=canonical_digest(
+                {
+                    "hostname": validated.hostname,
+                    "resolved_ips": list(validated.resolved_ips),
+                }
+            ),
+        )
 
     async def _filter_public_images(self, product: ParsedProduct) -> ParsedProduct:
         async def validate_image(image_url: str) -> str | None:
             try:
-                return (await self.guard.validate(image_url)).url
+                return (await self.guard.validate(image_url, strip_tracking=True)).url
             except SourceFetchBlocked:
                 return None
 

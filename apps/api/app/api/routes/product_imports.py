@@ -3,10 +3,11 @@ from typing import Annotated, Literal, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Response, status
-from pydantic import BaseModel, HttpUrl
+from pydantic import BaseModel, Field
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.connectors.import_errors import classify_import_error
 from app.adapters.connectors.ssrf import SourceFetchBlocked, SsrfGuard
 from app.adapters.db.models import ImportAttemptRecord
 from app.adapters.db.repositories import ImportAttemptRepository, JobRepository
@@ -29,7 +30,7 @@ def get_ssrf_guard() -> SsrfGuard:
 
 
 class ProductImportInput(BaseModel):
-    url: HttpUrl
+    url: str = Field(min_length=1, max_length=2048)
 
 
 class ProductImportOutput(BaseModel):
@@ -67,16 +68,17 @@ async def create_product_import(
     ],
 ) -> ProductImportOutput:
     try:
-        validated = await guard.validate(str(payload.url))
+        validated = await guard.validate(payload.url.strip(), strip_tracking=True)
         job = await ProductImportService(session).queue(
             url=validated.url, idempotency_key=idempotency_key
         )
     except SourceFetchBlocked as exc:
+        info = classify_import_error(exc)
         raise ApiProblem(
             status=422,
-            code=exc.code,
-            title="Product URL blocked",
-            detail="The product URL did not pass the public-network safety policy.",
+            code=info.code,
+            title=info.title,
+            detail=info.detail,
         ) from exc
     except ImportIdempotencyConflictError as exc:
         raise ApiProblem(

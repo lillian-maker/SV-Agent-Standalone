@@ -5,7 +5,14 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.adapters.connectors.schema_org import SourceUnavailable
+from app.adapters.connectors.schema_org import (
+    ProductDataMissing,
+    SourceFetchTimeout,
+    SourceHttpError,
+    SourceTooLarge,
+    SourceUnavailable,
+)
+from app.adapters.connectors.ssrf import SourceTooManyRedirects
 from app.adapters.db.models import ProductSourceRecord
 from app.adapters.db.repositories import JobRepository
 from app.application.product_imports import ProductImportService
@@ -125,3 +132,86 @@ async def test_import_redelivery_fences_stale_worker_terminal_write(
     assert during_redelivery.state is JobState.FETCHING
     assert current_source_id == queued.source_id
     assert completed is not None and completed.state is JobState.SUCCEEDED
+
+
+@pytest.mark.parametrize(
+    ("url", "expected_code", "expected_text"),
+    [
+        ("https://example.com/product#frag", "SOURCE_URL_INVALID", "格式不合法"),
+        ("http://169.254.169.254/latest/meta-data/", "SOURCE_FETCH_BLOCKED", "内网"),
+        ("https://user:pass@example.com/product", "SOURCE_URL_INVALID", "格式不合法"),
+    ],
+)
+async def test_product_import_returns_classified_chinese_errors(
+    client: AsyncClient,
+    url: str,
+    expected_code: str,
+    expected_text: str,
+) -> None:
+    response = await client.post(
+        "/api/v1/product-imports",
+        headers={"Idempotency-Key": f"bad-{uuid4()}"},
+        json={"url": url},
+    )
+
+    assert response.status_code == 422
+    assert response.headers["content-type"] == "application/problem+json"
+    body = response.json()
+    assert body["code"] == expected_code
+    assert expected_text in body["detail"]
+
+
+async def test_product_import_allows_business_query_and_strips_tracking(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("app.worker.tasks.import_product.delay", lambda _job_id: None)
+    response = await client.post(
+        "/api/v1/product-imports",
+        headers={"Idempotency-Key": f"query-{uuid4()}"},
+        json={"url": "https://example.com/p?variant=red&utm_source=ads&fbclid=1"},
+    )
+
+    assert response.status_code == 202
+    source = await db_session.get(ProductSourceRecord, response.json()["source_id"])
+    assert source is not None
+    assert source.source_url == "https://example.com/p?variant=red"
+
+
+@pytest.mark.parametrize(
+    ("exc", "expected_code", "expected_text"),
+    [
+        (SourceTooManyRedirects("too many"), "SOURCE_TOO_MANY_REDIRECTS", "跳转次数超过上限"),
+        (ProductDataMissing("missing"), "PRODUCT_DATA_MISSING", "Schema.org"),
+        (SourceFetchTimeout("timeout"), "SOURCE_FETCH_TIMEOUT", "超时"),
+        (SourceHttpError("http"), "SOURCE_HTTP_ERROR", "拒绝访问"),
+        (SourceTooLarge("large"), "SOURCE_TOO_LARGE", "大小上限"),
+    ],
+)
+async def test_import_worker_persists_classified_chinese_error_detail(
+    db_session: AsyncSession,
+    exc: Exception,
+    expected_code: str,
+    expected_text: str,
+) -> None:
+    class FailingConnector:
+        async def fetch(self, _url: str) -> ParsedProduct:
+            raise exc
+
+    queued = await ProductImportService(db_session).queue(
+        url=f"https://example.com/fail-{uuid4()}",
+        idempotency_key=f"fail-{uuid4()}",
+    )
+    factory = async_sessionmaker(
+        bind=db_session.bind,
+        expire_on_commit=False,
+        join_transaction_mode="create_savepoint",
+    )
+    await ProductImportWorker(factory, FailingConnector()).run(queued.id)
+    job = await JobRepository(db_session).get(queued.id)
+    assert job is not None
+    assert job.state is JobState.FAILED
+    assert job.error_code == expected_code
+    assert job.error_detail is not None
+    assert expected_text in job.error_detail
