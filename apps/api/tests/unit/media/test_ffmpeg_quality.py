@@ -88,13 +88,16 @@ async def test_quality_probe_reads_audio_and_black_facts(tmp_path: Path) -> None
         )
     proc = Path("/proc")
     if proc.is_dir():
-        leftover = [
-            entry.name
-            for entry in proc.iterdir()
-            if entry.name.isdigit()
-            and "ffmpeg" in (entry / "cmdline").read_text(encoding="utf-8", errors="ignore")
-            and "pytest" not in (entry / "cmdline").read_text(encoding="utf-8", errors="ignore")
-        ]
+        leftover: list[str] = []
+        for entry in proc.iterdir():
+            if not entry.name.isdigit():
+                continue
+            try:
+                cmdline = (entry / "cmdline").read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            if "ffmpeg" in cmdline and "pytest" not in cmdline:
+                leftover.append(entry.name)
         assert leftover == []
 
 
