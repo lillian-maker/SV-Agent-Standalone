@@ -91,7 +91,7 @@ function FactRow({
           </>
         ) : (
           <>
-            <span className="provider-hint">已锁定，不可原地修改。</span>
+            <span className="provider-hint">锁定状态不可原地修改。</span>
             <button
               type="button"
               onClick={() => onCreateReplacement(fact)}
