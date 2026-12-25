@@ -254,3 +254,32 @@ async def test_review_bundle_contains_artifact_captions_and_facts(
             "receipts.json",
             "project.json",
         }
+
+
+async def test_review_bundle_caches_contact_sheet_per_artifact_digest(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project_id = await _review_project(client, db_session, tmp_path, monkeypatch)
+    calls = 0
+
+    async def counting_contact_sheet(
+        self: FfmpegContactSheet,
+        video: Path,
+        output_path: Path,
+    ) -> Path:
+        nonlocal calls
+        calls += 1
+        output_path.parent.mkdir(parents=True, exist_ok=True)
+        output_path.write_bytes(b"jpeg-cached")
+        return output_path
+
+    monkeypatch.setattr(FfmpegContactSheet, "create", counting_contact_sheet)
+    first = await client.get(f"/api/v1/video-projects/{project_id}/review/bundle")
+    second = await client.get(f"/api/v1/video-projects/{project_id}/review/bundle")
+
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert calls == 1

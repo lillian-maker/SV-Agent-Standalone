@@ -181,11 +181,23 @@ class VideoProjectReviewService:
         if artifact is None:
             raise ReviewBundleUnavailable("The assembled artifact is unavailable.")
         subtitle = await self._resolve_path(data.get("subtitle_path"))
+        artifact_digest = _sha256(artifact)
+        cached_contact = artifact.parent / f".contact-sheet-{artifact_digest[:16]}.jpg"
         with tempfile.TemporaryDirectory(prefix=".review-") as work_dir:
-            contact = await self._contact_sheet.create(
-                artifact,
-                Path(work_dir) / "contact-sheet.jpg",
-            )
+            if cached_contact.is_file() and cached_contact.stat().st_size > 0:
+                contact = cached_contact
+            else:
+                generated = await self._contact_sheet.create(
+                    artifact,
+                    Path(work_dir) / "contact-sheet.jpg",
+                )
+                try:
+                    temp_cache = artifact.parent / f".contact-sheet-{os.getpid()}-{id(generated)}.tmp"
+                    temp_cache.write_bytes(generated.read_bytes())
+                    temp_cache.replace(cached_contact)
+                    contact = cached_contact
+                except OSError:
+                    contact = generated
             descriptor, zip_path = tempfile.mkstemp(
                 prefix=f"review-{project_id}-",
                 suffix=".zip",

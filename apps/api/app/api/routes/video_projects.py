@@ -9,13 +9,20 @@ from fastapi.responses import FileResponse
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.background import BackgroundTask
 
+from app.adapters.connectors.ssrf import (
+    SourceFetchBlocked,
+    SsrfGuard,
+    validate_motion_video_url,
+)
 from app.adapters.db.session import get_db_session
 from app.adapters.db.video_project_models import VideoProjectEventRecord
 from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.adapters.media.ffmpeg_contact_sheet import FfmpegContactSheet
 from app.adapters.media.ffprobe import FfprobeMediaProbe
+from app.adapters.media.magic import validate_video_dimensions, validate_video_magic
 from app.adapters.storage.object_store import DualWriteObjectStore, build_object_store
 from app.api.problems import ApiProblem
+from app.api.routes.product_imports import get_ssrf_guard
 from app.api.schemas.video_project_reviews import (
     VideoProjectReviewInput,
     VideoProjectReviewOutput,
@@ -189,6 +196,7 @@ async def upload_motion_reference(
     motion_dir.mkdir(parents=True, exist_ok=True)
     temp_path = motion_dir / f".motion-{uuid4().hex}{suffix}"
     hasher = hashlib.sha256()
+    header = b""
     size_bytes = 0
     try:
         with temp_path.open("wb") as handle:
@@ -196,6 +204,8 @@ async def upload_motion_reference(
                 chunk = await file.read(1024 * 1024)
                 if not chunk:
                     break
+                if len(header) < 64:
+                    header += chunk[: 64 - len(header)]
                 size_bytes += len(chunk)
                 if size_bytes > settings.video_project_asset_max_bytes:
                     raise ApiProblem(
@@ -213,6 +223,15 @@ async def upload_motion_reference(
                 title="Media asset invalid",
                 detail="The uploaded motion reference is empty.",
             )
+        try:
+            validate_video_magic(suffix, header)
+        except ValueError as exc:
+            raise ApiProblem(
+                status=422,
+                code="MEDIA_ASSET_INVALID",
+                title="Media asset invalid",
+                detail="The uploaded file content does not match its declared video format.",
+            ) from exc
         sha256 = hasher.hexdigest()
         try:
             probed = await FfprobeMediaProbe().probe(
@@ -229,6 +248,15 @@ async def upload_motion_reference(
                 code="MEDIA_ASSET_INVALID",
                 title="Media asset invalid",
                 detail="The uploaded file is not a readable video.",
+            ) from exc
+        try:
+            validate_video_dimensions(width=probed.width, height=probed.height)
+        except ValueError as exc:
+            raise ApiProblem(
+                status=422,
+                code="MEDIA_ASSET_INVALID",
+                title="Media asset invalid",
+                detail=str(exc),
             ) from exc
         filename = f"{sha256}{suffix}"
         final_path = motion_dir / filename
@@ -288,7 +316,26 @@ async def download_motion_reference(filename: str) -> FileResponse:
 async def create_video_project(
     payload: VideoProjectInput,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    guard: Annotated[SsrfGuard, Depends(get_ssrf_guard)],
 ) -> VideoProjectOutput:
+    motion_video_url = payload.brief.get("motion_video_url")
+    if motion_video_url is not None:
+        if not isinstance(motion_video_url, str) or not motion_video_url.strip():
+            raise ApiProblem(
+                status=422,
+                code="MOTION_URL_INVALID",
+                title="Motion video URL invalid",
+                detail="brief.motion_video_url must be a public https URL.",
+            )
+        try:
+            await validate_motion_video_url(motion_video_url.strip(), guard)
+        except SourceFetchBlocked as exc:
+            raise ApiProblem(
+                status=422,
+                code="MOTION_URL_INVALID",
+                title="Motion video URL invalid",
+                detail="brief.motion_video_url must be a public https URL.",
+            ) from exc
     try:
         async with session.begin():
             project = await VideoProjectService(session).create(
@@ -717,7 +764,9 @@ def _review_service(session: AsyncSession) -> VideoProjectReviewService:
             max_black_seconds=settings.review_max_black_seconds,
             min_subtitle_cues=settings.review_min_subtitle_cues,
         ),
-        contact_sheet=FfmpegContactSheet(),
+        contact_sheet=FfmpegContactSheet(
+            timeout_seconds=settings.media_contact_sheet_timeout_seconds
+        ),
         object_store=_object_store(output_root),
     )
 

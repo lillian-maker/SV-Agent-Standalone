@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db.video_project_repository import VideoProjectRepository
+from app.adapters.media.magic import validate_video_dimensions, validate_video_magic
 from app.domain.video.assets import AssetKind, VideoProjectAsset
 from app.ports.media_intake import (
     DownloadedMedia,
@@ -82,6 +83,7 @@ class VideoProjectAssetService:
         source_dir.mkdir(parents=True, exist_ok=True)
         temporary = source_dir / f".upload-{uuid4().hex}"
         hasher = hashlib.sha256()
+        header = b""
         size_bytes = 0
         try:
             with temporary.open("wb") as handle:
@@ -89,6 +91,8 @@ class VideoProjectAssetService:
                     chunk = await upload.read(_READ_CHUNK)
                     if not chunk:
                         break
+                    if len(header) < 64:
+                        header += chunk[: 64 - len(header)]
                     size_bytes += len(chunk)
                     if size_bytes > self._max_bytes:
                         raise VideoProjectAssetTooLarge(
@@ -98,6 +102,12 @@ class VideoProjectAssetService:
                     handle.write(chunk)
             if size_bytes == 0:
                 raise VideoProjectAssetInvalid("The uploaded media asset is empty.")
+            try:
+                validate_video_magic(suffix, header)
+            except ValueError as exc:
+                raise VideoProjectAssetInvalid(
+                    "The uploaded file content does not match its declared video format."
+                ) from exc
             sha256 = hasher.hexdigest()
             existing = await self._repository.find_asset_by_digest(
                 project_id,
@@ -119,6 +129,10 @@ class VideoProjectAssetService:
                 raise VideoProjectAssetInvalid(
                     "The uploaded file is not a readable video."
                 ) from exc
+            try:
+                validate_video_dimensions(width=probe.width, height=probe.height)
+            except ValueError as exc:
+                raise VideoProjectAssetInvalid(str(exc)) from exc
             asset_id = uuid4()
             final_path = source_dir / f"{asset_id}{suffix}"
             temporary.replace(final_path)

@@ -393,6 +393,7 @@ async def test_asset_upload_probes_persists_and_serves(
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
+    mp4_bytes = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2source-video"
     monkeypatch.setattr(
         video_project_routes.settings,
         "video_project_output_dir",
@@ -403,7 +404,7 @@ async def test_asset_upload_probes_persists_and_serves(
         self: FfprobeMediaProbe,
         media: DownloadedMedia,
     ) -> MediaProbeResult:
-        assert media.path.read_bytes() == b"source-video"
+        assert media.path.read_bytes() == mp4_bytes
         return MediaProbeResult(
             duration_seconds=3.5,
             width=720,
@@ -431,7 +432,7 @@ async def test_asset_upload_probes_persists_and_serves(
     uploaded = await client.post(
         f"/api/v1/video-projects/{project_id}/assets",
         data={"kind": "source_video"},
-        files={"file": ("source.mp4", b"source-video", "video/mp4")},
+        files={"file": ("source.mp4", mp4_bytes, "video/mp4")},
     )
 
     assert uploaded.status_code == 201
@@ -447,14 +448,14 @@ async def test_asset_upload_probes_persists_and_serves(
     duplicate = await client.post(
         f"/api/v1/video-projects/{project_id}/assets",
         data={"kind": "source_video"},
-        files={"file": ("source.mp4", b"source-video", "video/mp4")},
+        files={"file": ("source.mp4", mp4_bytes, "video/mp4")},
     )
     assert duplicate.status_code == 201
     assert duplicate.json()["id"] == asset["id"]
 
     downloaded = await client.get(f"/api/v1/video-projects/{project_id}/assets/{asset['id']}/file")
     assert downloaded.status_code == 200
-    assert downloaded.content == b"source-video"
+    assert downloaded.content == mp4_bytes
 
 
 async def test_asset_upload_rejects_non_video_files(
@@ -484,6 +485,7 @@ async def test_motion_reference_presets_and_upload_round_trip(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    mp4_bytes = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2motion-video"
     monkeypatch.setattr(
         video_project_routes.settings,
         "video_project_output_dir",
@@ -494,7 +496,7 @@ async def test_motion_reference_presets_and_upload_round_trip(
         self: FfprobeMediaProbe,
         media: DownloadedMedia,
     ) -> MediaProbeResult:
-        assert media.path.read_bytes() == b"motion-video"
+        assert media.path.read_bytes() == mp4_bytes
         return MediaProbeResult(
             duration_seconds=8.0,
             width=720,
@@ -513,7 +515,7 @@ async def test_motion_reference_presets_and_upload_round_trip(
 
     uploaded = await client.post(
         "/api/v1/video-projects/motion-references",
-        files={"file": ("motion.mp4", b"motion-video", "video/mp4")},
+        files={"file": ("motion.mp4", mp4_bytes, "video/mp4")},
     )
     assert uploaded.status_code == 201
     payload = uploaded.json()
@@ -523,7 +525,80 @@ async def test_motion_reference_presets_and_upload_round_trip(
 
     downloaded = await client.get(f"/api/v1/video-projects/motion-references/{payload['filename']}")
     assert downloaded.status_code == 200
-    assert downloaded.content == b"motion-video"
+    assert downloaded.content == mp4_bytes
+
+
+async def test_upload_rejects_disguised_hls_before_ffprobe(
+    client: AsyncClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        video_project_routes.settings,
+        "video_project_output_dir",
+        str(tmp_path),
+    )
+    probe_called = False
+
+    async def fail_if_called(
+        self: FfprobeMediaProbe,
+        media: DownloadedMedia,
+    ) -> MediaProbeResult:
+        nonlocal probe_called
+        probe_called = True
+        raise AssertionError("ffprobe must not run on spoofed HLS payload")
+
+    monkeypatch.setattr(FfprobeMediaProbe, "probe", fail_if_called)
+    hls = b"#EXTM3U\n#EXT-X-VERSION:3\n#EXTINF:10.0,\nhttp://169.254.169.254/latest/meta-data/\n"
+    created = await _create_project(client)
+
+    asset_resp = await client.post(
+        f"/api/v1/video-projects/{created['id']}/assets",
+        data={"kind": "source_video"},
+        files={"file": ("evil.mp4", hls, "video/mp4")},
+    )
+    motion_resp = await client.post(
+        "/api/v1/video-projects/motion-references",
+        files={"file": ("evil.mp4", hls, "video/mp4")},
+    )
+
+    assert asset_resp.status_code == 422
+    assert asset_resp.json()["code"] == "MEDIA_ASSET_INVALID"
+    assert motion_resp.status_code == 422
+    assert motion_resp.json()["code"] == "MEDIA_ASSET_INVALID"
+    assert probe_called is False
+
+
+@pytest.mark.parametrize(
+    "bad_url",
+    [
+        "http://example.com/motion.mp4",
+        "https://127.0.0.1/motion.mp4",
+        "https://169.254.169.254/latest/meta-data/",
+        "https://user:pass@example.com/motion.mp4",
+    ],
+)
+async def test_create_project_rejects_non_public_motion_video_url(
+    client: AsyncClient,
+    bad_url: str,
+) -> None:
+    response = await client.post(
+        "/api/v1/video-projects",
+        json={
+            "scene_key": "influencer_remix",
+            "title": "Unsafe motion URL",
+            "brief": {
+                "product_to_feature": "Bottle warmer",
+                "influencer_name": "Creator",
+                "product_url": "https://example.com/bottle-warmer",
+                "cta_text": "Shop now",
+                "motion_video_url": bad_url,
+            },
+        },
+    )
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "MOTION_URL_INVALID"
 
 
 class _FailingDispatcher:
