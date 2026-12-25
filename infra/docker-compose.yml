@@ -19,6 +19,13 @@ x-api-environment: &api-environment
   REM_SETTINGS_WRITE_TOKEN: ${REM_SETTINGS_WRITE_TOKEN:-local-dev-settings-write-token}
   REM_SETTINGS_WRITE_TOKEN_PREVIOUS: ${REM_SETTINGS_WRITE_TOKEN_PREVIOUS:-}
   REM_MEDIA_TICKET_TTL_SECONDS: ${REM_MEDIA_TICKET_TTL_SECONDS:-120}
+  REM_SAGE_DESKTOP_OIDC_ISSUER: ${REM_SAGE_DESKTOP_OIDC_ISSUER:-http://dev-oidc:8090}
+  REM_SAGE_DESKTOP_OIDC_JWKS_URI: ${REM_SAGE_DESKTOP_OIDC_JWKS_URI:-http://dev-oidc:8090/.well-known/jwks.json}
+  REM_SAGE_DESKTOP_OIDC_AUDIENCE: ${REM_SAGE_DESKTOP_OIDC_AUDIENCE:-sv-agent-local}
+  REM_SAGE_DESKTOP_JWKS_ALLOW_PRIVATE_URLS: ${REM_SAGE_DESKTOP_JWKS_ALLOW_PRIVATE_URLS:-true}
+  REM_IDENTITY_HASH_KEY: ${REM_IDENTITY_HASH_KEY:-local-dev-identity-hash-key-not-for-prod}
+  REM_RESOURCE_TICKET_SECRET: ${REM_RESOURCE_TICKET_SECRET:-local-dev-resource-ticket-secret-not-for-prod}
+  REM_BREAK_GLASS_ACCESS_ENABLED: ${REM_BREAK_GLASS_ACCESS_ENABLED:-false}
   REM_TOKENHUB_API_KEY: ${REM_TOKENHUB_API_KEY:-}
   REM_VOD_API_KEY: ${REM_VOD_API_KEY:-}
   REM_DEEPSEEK_API_KEY: ${REM_DEEPSEEK_API_KEY:-}
@@ -76,6 +83,24 @@ services:
       timeout: 3s
       retries: 20
 
+  dev-oidc:
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    image: reverse-engineer-mode-api:local
+    command: ["python", "-m", "tools.ops.local_oidc_dev_issuer"]
+    environment:
+      DEV_OIDC_ISSUER: ${REM_SAGE_DESKTOP_OIDC_ISSUER:-http://dev-oidc:8090}
+      DEV_OIDC_AUDIENCE: ${REM_SAGE_DESKTOP_OIDC_AUDIENCE:-sv-agent-local}
+      DEV_OIDC_PORT: "8090"
+    ports:
+      - "127.0.0.1:${DEV_OIDC_PORT:-8090}:8090"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=2)"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
   migrate:
     build:
       context: ..
@@ -86,6 +111,8 @@ services:
       REM_DATABASE_URL: postgresql+asyncpg://reverse_engineer_mode:local-development-only@postgres:5432/reverse_engineer_mode
       REM_REDIS_URL: redis://redis:6379/0
       REM_ACCESS_TOKEN_TENANT_ID: ${REM_ACCESS_TOKEN_TENANT_ID:-22222222-2222-4222-8222-222222222222}
+      REM_SAGE_DESKTOP_OIDC_ISSUER: ${REM_SAGE_DESKTOP_OIDC_ISSUER:-http://dev-oidc:8090}
+      REM_IDENTITY_HASH_KEY: ${REM_IDENTITY_HASH_KEY:-local-dev-identity-hash-key-not-for-prod}
     depends_on:
       postgres:
         condition: service_healthy
@@ -113,6 +140,8 @@ services:
       migrate:
         condition: service_completed_successfully
       redis:
+        condition: service_healthy
+      dev-oidc:
         condition: service_healthy
 
   worker:

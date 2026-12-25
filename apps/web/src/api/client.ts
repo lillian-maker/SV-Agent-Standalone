@@ -1,7 +1,7 @@
 import {
   clearUnauthorized,
-  getAccessToken,
-  notifyUnauthorized,
+  getAuthHeaders,
+  notifyAuthFailure,
 } from "../features/auth/accessGuard";
 
 export type FactStatus = "proposed" | "confirmed" | "rejected" | "locked";
@@ -784,11 +784,9 @@ function safeJobPathFromLocation(location: string | null): string | null {
   }
 }
 
-// Single credential injection point. M2 will swap X-Access-Token for
-// Authorization: Bearer <jwt> in this function only.
+// Single credential injection point (Desktop Bearer v1.2 + X-Billing-Account + version headers).
 function accessAuthHeaders(): Record<string, string> {
-  const token = getAccessToken();
-  return token ? { "X-Access-Token": token } : {};
+  return getAuthHeaders();
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -816,14 +814,21 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       code: "HTTP_ERROR",
       request_id: "unknown",
     };
-    let problem = fallback;
+    let problem = fallback as ProblemDetails & { reason?: string };
     try {
-      problem = { ...fallback, ...(await response.json()) } as ProblemDetails;
+      problem = { ...fallback, ...(await response.json()) } as ProblemDetails & {
+        reason?: string;
+      };
     } catch {
       // Keep a stable fallback when a proxy returns non-JSON.
     }
-    if (response.status === 401) {
-      notifyUnauthorized({ code: problem.code, detail: problem.detail });
+    if (response.status === 401 || response.status === 403 || response.status === 426) {
+      notifyAuthFailure({
+        status: response.status,
+        code: problem.code,
+        detail: problem.detail,
+        reason: problem.reason,
+      });
     }
     throw new ApiProblem(problem);
   }

@@ -307,20 +307,20 @@ describe("legacy factory link toggle (SUP-007)", () => {
 });
 
 describe("M1-5 x M1-1 auth & resilience integration", () => {
-  it("sends X-Access-Token through the shared transport for duplicate, brief, and fact APIs", async () => {
+  it("sends Authorization Bearer through the shared transport for duplicate, brief, and fact APIs", async () => {
     const seen: Record<string, string | null> = {};
     setAccessToken("shared-token");
     server.use(
       http.post("/api/v1/video-projects/p1/duplicate", ({ request }) => {
-        seen.duplicate = request.headers.get("x-access-token");
+        seen.duplicate = request.headers.get("authorization");
         return HttpResponse.json({ id: "p2" }, { status: 201 });
       }),
       http.patch("/api/v1/video-projects/p1/brief", ({ request }) => {
-        seen.brief = request.headers.get("x-access-token");
+        seen.brief = request.headers.get("authorization");
         return HttpResponse.json({ id: "p1" });
       }),
       http.post("/api/v1/products/prod-1/facts", ({ request }) => {
-        seen.fact = request.headers.get("x-access-token");
+        seen.fact = request.headers.get("authorization");
         return HttpResponse.json({ id: "fact-1" }, { status: 201 });
       }),
     );
@@ -335,9 +335,9 @@ describe("M1-5 x M1-1 auth & resilience integration", () => {
     });
 
     expect(seen).toEqual({
-      duplicate: "shared-token",
-      brief: "shared-token",
-      fact: "shared-token",
+      duplicate: "Bearer shared-token",
+      brief: "Bearer shared-token",
+      fact: "Bearer shared-token",
     });
   });
 
@@ -351,7 +351,7 @@ describe("M1-5 x M1-1 auth & resilience integration", () => {
     let seenToken: string | null = null;
     server.use(
       http.get("/api/v1/products", ({ request }) => {
-        seenToken = request.headers.get("x-access-token");
+        seenToken = request.headers.get("authorization");
         return HttpResponse.json([]);
       }),
     );
@@ -359,7 +359,7 @@ describe("M1-5 x M1-1 auth & resilience integration", () => {
     setAccessToken("memory-fallback-token");
     render(<TestApp initialEntries={["/products"]} />);
 
-    await waitFor(() => expect(seenToken).toBe("memory-fallback-token"));
+    await waitFor(() => expect(seenToken).toBe("Bearer memory-fallback-token"));
     expect(
       await screen.findByText(/当前环境无法访问浏览器本地存储/),
     ).toBeVisible();

@@ -1,8 +1,17 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
 
-import { E2E_ACCESS_TOKEN, injectAccessToken } from "./auth";
+import {
+  E2E_BILLING_ACCOUNT_ID,
+  getE2eAuthHeaders,
+  injectAccessToken,
+  mintE2eBearerToken,
+} from "./auth";
 
-const AUTH_HEADERS = { "X-Access-Token": E2E_ACCESS_TOKEN };
+let AUTH_HEADERS: Record<string, string> = {};
+
+test.beforeAll(async () => {
+  AUTH_HEADERS = await getE2eAuthHeaders();
+});
 
 test.beforeEach(async ({ page }) => {
   page.on("dialog", (dialog) => dialog.accept());
@@ -225,7 +234,9 @@ test("DoD #4: degrades gracefully without uncaught errors when sessionStorage th
   await expect(page.getByText(/当前环境无法访问浏览器本地存储/)).toBeVisible();
   await expect(page.getByText(/页面遇到未预期错误/)).toHaveCount(0);
 
-  await page.getByLabel("访问凭据").fill(E2E_ACCESS_TOKEN);
+  const bearerToken = await mintE2eBearerToken();
+  await page.getByLabel("访问凭据").fill(bearerToken);
+  await page.getByLabel("计费账户 UUID").fill(E2E_BILLING_ACCOUNT_ID);
   await page.getByRole("button", { name: "保存并重试" }).click();
 
   await page.getByRole("button", { name: "纳入" }).click();
@@ -299,7 +310,9 @@ test("DoD #4: renders SettingsPage inside a sandboxed iframe without allow-same-
     timeout: 15_000,
   });
   await expect(frame.getByText(/当前环境无法访问浏览器本地存储/)).toBeVisible();
-  await frame.getByLabel("访问凭据").fill(E2E_ACCESS_TOKEN);
+  const bearerToken = await mintE2eBearerToken();
+  await frame.getByLabel("访问凭据").fill(bearerToken);
+  await frame.getByLabel("计费账户 UUID").fill(E2E_BILLING_ACCOUNT_ID);
   await frame.getByRole("button", { name: "保存并重试" }).click();
   await expect(frame.getByRole("heading", { name: "API Key 设置" })).toBeVisible({
     timeout: 15_000,
