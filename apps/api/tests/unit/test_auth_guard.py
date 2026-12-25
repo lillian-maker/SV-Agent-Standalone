@@ -198,6 +198,14 @@ async def test_all_registered_routes_plus_dynamic_probe_reject_unauthenticated_r
         ("HEAD", "/health/live"),
         ("GET", "/health/ready"),
         ("HEAD", "/health/ready"),
+        ("GET", "/.well-known/oauth-protected-resource"),
+        ("HEAD", "/.well-known/oauth-protected-resource"),
+        ("GET", "/.well-known/oauth-protected-resource/{subpath:path}"),
+        ("HEAD", "/.well-known/oauth-protected-resource/{subpath:path}"),
+    }
+    sage_envelope_routes = {
+        ("POST", "/mcp/v1"),
+        ("POST", "/mcp/v1/"),
     }
     framework_docs = {"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"}
 
@@ -220,7 +228,12 @@ async def test_all_registered_routes_plus_dynamic_probe_reject_unauthenticated_r
                 assert res_missing.status_code in {401, 403}, (
                     f"{method} {path} accepted missing auth: {res_missing.status_code}"
                 )
-                assert res_missing.headers.get("content-type") == "application/problem+json"
+                expected_ct = (
+                    "application/json"
+                    if (method, path) in sage_envelope_routes
+                    else "application/problem+json"
+                )
+                assert res_missing.headers.get("content-type") == expected_ct
                 assert _AUTH_TOKEN not in res_missing.text
 
                 wrong = "wrong-secret-token-value"
@@ -242,10 +255,11 @@ async def test_all_registered_routes_plus_dynamic_probe_reject_unauthenticated_r
                 )
                 assert _AUTH_TOKEN not in res_query.text
 
-    # 2 exempt health endpoints;
-    # 67 declared routes in ROUTE_AUTH_POLICIES + 1 dynamic probe = 68.
-    assert exempt_seen == 2
-    assert checked == 68
+    # 2 exempt health endpoints + 4 public RFC 9728 /.well-known/oauth-protected-resource probes (GET/HEAD x 2);
+    # 68 declared routes in ROUTE_AUTH_POLICIES (67 M2-3 + 1 /review/sagepack)
+    # + 2 /mcp/v1 (no-slash + slash) + 1 dynamic probe = 71.
+    assert exempt_seen == 6
+    assert checked == 71
 
 
 @pytest.mark.parametrize(

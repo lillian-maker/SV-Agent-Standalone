@@ -22,9 +22,11 @@ from app.api.problems import (
 )
 from app.api.routes.billing import router as billing_router
 from app.api.routes.jobs import router as jobs_router
+from app.api.routes.mcp import router as mcp_router
 from app.api.routes.product_imports import router as product_imports_router
 from app.api.routes.products import router as products_router
 from app.api.routes.provider_settings import router as provider_settings_router
+from app.api.routes.sagepack import router as sagepack_router
 from app.api.routes.scripts import router as scripts_router
 from app.api.routes.sv_agent import router as sv_agent_router
 from app.api.routes.video_generations import router as video_generations_router
@@ -64,6 +66,7 @@ def create_app() -> FastAPI:
     tenant_deps = [Depends(get_account_context)]
     application.include_router(health_router)
     application.include_router(auth_router)
+    application.include_router(mcp_router)
     application.include_router(products_router, dependencies=tenant_deps)
     application.include_router(product_imports_router, dependencies=tenant_deps)
     application.include_router(provider_settings_router, dependencies=tenant_deps)
@@ -73,6 +76,7 @@ def create_app() -> FastAPI:
     application.include_router(sv_agent_router, dependencies=tenant_deps)
     application.include_router(video_generations_router, dependencies=tenant_deps)
     application.include_router(video_projects_router, dependencies=tenant_deps)
+    application.include_router(sagepack_router, dependencies=tenant_deps)
     return application
 
 

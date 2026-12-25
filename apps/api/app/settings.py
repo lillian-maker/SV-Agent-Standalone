@@ -117,6 +117,11 @@ class Settings(BaseSettings):
     celery_worker_max_tasks_per_child: int = Field(default=100, ge=1, le=10_000)
     celery_visibility_timeout: int = Field(default=1_800, ge=60, le=86_400)
     video_polls_per_invocation: int = Field(default=1, ge=1, le=240)
+    mcp_api_key_map: SecretStr | None = None
+    sagepack_signing_key_id: str = ""
+    sagepack_signing_private_key_file: str = ""
+    sagepack_public_key_ring_file: str = ""
+    oauth_protected_resource_issuer: str = ""
 
     @model_validator(mode="after")
     def _validate_celery_time_limits(self) -> "Settings":

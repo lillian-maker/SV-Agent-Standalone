@@ -102,6 +102,31 @@ EXEMPT_ROUTES: frozenset[tuple[str, str]] = frozenset(
     }
 )
 
+PUBLIC_OAUTH_METADATA_ROUTES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("GET", "/.well-known/oauth-protected-resource"),
+        ("HEAD", "/.well-known/oauth-protected-resource"),
+        ("GET", "/.well-known/oauth-protected-resource/{subpath:path}"),
+        ("HEAD", "/.well-known/oauth-protected-resource/{subpath:path}"),
+    }
+)
+
+MCP_SELF_GUARDED_ROUTES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("POST", "/mcp/v1"),
+        ("POST", "/mcp/v1/"),
+        ("OPTIONS", "/mcp/v1"),
+        ("OPTIONS", "/mcp/v1/"),
+    }
+)
+
+
+def is_public_oauth_metadata_route(method: str, path: str) -> bool:
+    return method in {"GET", "HEAD"} and (
+        path == "/.well-known/oauth-protected-resource"
+        or path.startswith("/.well-known/oauth-protected-resource/")
+    )
+
 PRODUCTION_DISABLED_DOCS_PATHS: frozenset[str] = frozenset(
     {
         "/docs",
@@ -115,6 +140,7 @@ _TICKET_RESOURCE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"^/api/v1/scripts/[0-9a-fA-F-]+/versions/[0-9a-fA-F-]+/export$"),
     re.compile(r"^/api/v1/video-projects/[0-9a-fA-F-]+/artifact$"),
     re.compile(r"^/api/v1/video-projects/[0-9a-fA-F-]+/review/bundle$"),
+    re.compile(r"^/api/v1/video-projects/[0-9a-fA-F-]+/review/sagepack$"),
     re.compile(r"^/api/v1/video-projects/[0-9a-fA-F-]+/assets/[0-9a-fA-F-]+/file$"),
     re.compile(r"^/api/v1/video-projects/motion-references/(?!\.)[^/\\?#]+$"),
     re.compile(r"^/api/v1/video-generations/[0-9a-fA-F-]+/artifact$"),
@@ -259,6 +285,9 @@ ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
         "desktop.commerce.read", "required_fail_closed"
     ),
     ("GET", "/api/v1/video-projects/{project_id}/review/bundle"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/video-projects/{project_id}/review/sagepack"): RouteAuthPolicy(
         "desktop.commerce.read", "required_fail_closed"
     ),
     ("GET", "/api/v1/video-scenes"): RouteAuthPolicy(
@@ -1297,6 +1326,16 @@ class AccessGuardMiddleware:
             return
 
         if (method, path) in EXEMPT_ROUTES:
+            await self._app(scope, receive, send)
+            return
+
+        if is_public_oauth_metadata_route(method, path):
+            await self._app(scope, receive, send)
+            return
+
+        # `/mcp/v1` and `/mcp/v1/` enforce dedicated fail-closed Bearer-only
+        # `store-mcp-api-key` auth (and CORS OPTIONS preflight) inside mcp router.
+        if (method, path) in MCP_SELF_GUARDED_ROUTES:
             await self._app(scope, receive, send)
             return
 
