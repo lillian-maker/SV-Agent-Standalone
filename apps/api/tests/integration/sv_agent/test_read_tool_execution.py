@@ -78,6 +78,7 @@ from app.domain.sv_agent.runtime_records import (
 )
 from app.domain.sv_agent.tool_runs import ToolRun
 from app.ports.script_provider import ScriptGenerationRequest, SupportedFact
+from tests.integration.conftest import SYNTHETIC_TEST_TENANT_ID
 
 TASK_ID = UUID("33000000-0000-0000-0000-000000000001")
 RUN_ID = UUID("33000000-0000-0000-0000-000000000002")
@@ -195,6 +196,7 @@ async def _seed_found_subjects(db_session: AsyncSession) -> FoundSubjects:
         [
             JobRecord(
                 id=job_id,
+                tenant_id=SYNTHETIC_TEST_TENANT_ID,
                 job_type=JobType.PRODUCT_IMPORT.value,
                 idempotency_key="sv-103-found-job",
                 state=JobState.SUCCEEDED.value,

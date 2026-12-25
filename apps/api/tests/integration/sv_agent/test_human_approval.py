@@ -56,6 +56,7 @@ from app.domain.sv_agent.runtime_records import (
     DecisionEventType,
     TaskEventType,
 )
+from tests.integration.conftest import SYNTHETIC_TEST_TENANT_ID
 
 TASK_ID = UUID("41000000-0000-0000-0000-000000000001")
 RUN_ID = UUID("41000000-0000-0000-0000-000000000002")
@@ -262,6 +263,7 @@ async def _seed_pending_approval(
     session.add(
         SvTaskRecord(
             id=task_id,
+            tenant_id=SYNTHETIC_TEST_TENANT_ID,
             current_revision=1,
             active_run_id=run_id,
             summary={"subject": "Momcozy baby reaction story"},
@@ -1347,6 +1349,7 @@ async def test_receipt_replay_rejects_an_invalid_decision_event_binding(
     db_session.add(
         SvCommandReceiptRecord(
             id=uuid4(),
+            tenant_id=SYNTHETIC_TEST_TENANT_ID,
             task_id=TASK_ID,
             idempotency_scope=scope,
             idempotency_key=command.idempotency_key,

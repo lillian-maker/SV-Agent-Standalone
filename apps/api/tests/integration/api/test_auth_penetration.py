@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.adapters.db.session import get_db_session
 from app.main import create_app
 from app.settings import settings
+from tests.integration.conftest import SYNTHETIC_TEST_TENANT_ID
 
 _ACCESS_TOKEN = "test-access-token"
 _WRITE_TOKEN = "test-settings-write-token"
@@ -95,7 +96,7 @@ async def test_resource_ticket_allows_real_motion_reference_download_and_blocks_
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(settings, "video_project_output_dir", str(tmp_path))
-    motion_dir = tmp_path / "motion-references"
+    motion_dir = tmp_path / "tenants" / str(SYNTHETIC_TEST_TENANT_ID) / "motion-references"
     motion_dir.mkdir(parents=True)
     file_a = motion_dir / "alpha.mp4"
     file_b = motion_dir / "beta.mp4"

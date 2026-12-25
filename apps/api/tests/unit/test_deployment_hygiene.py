@@ -26,6 +26,7 @@ FULL_PROD_ENV = {
     "REM_CREDENTIAL_ENCRYPTION_KEY": "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA=",
     "REM_SETTINGS_WRITE_TOKEN": "prod-settings-write-token-placeholder",
     "REM_ACCESS_TOKEN": "prod-access-token-placeholder",
+    "REM_ACCESS_TOKEN_TENANT_ID": "11111111-1111-4111-8111-111111111111",
     "REM_POSTGRES_PASSWORD": "prod-postgres-password-placeholder",
 }
 
@@ -72,6 +73,7 @@ def test_prod_compose_config_succeeds_with_all_required_secrets() -> None:
         "REM_CREDENTIAL_ENCRYPTION_KEY",
         "REM_SETTINGS_WRITE_TOKEN",
         "REM_ACCESS_TOKEN",
+        "REM_ACCESS_TOKEN_TENANT_ID",
         "REM_POSTGRES_PASSWORD",
     ],
 )

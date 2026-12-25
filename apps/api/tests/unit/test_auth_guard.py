@@ -3,14 +3,18 @@ import hashlib
 import hmac
 import importlib
 import time
+from collections.abc import AsyncIterator
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi import APIRouter
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
 
+from app.adapters.db.tenant_guard import tenant_scope
+from app.api.account_context import get_account_context
+from app.domain.tenancy import AccountContext
 from app.main import create_app
 from app.settings import settings
 
@@ -19,6 +23,7 @@ _PREV_AUTH_TOKEN = "unit-access-token-previous"
 _WRITE_TOKEN = "unit-settings-write-token"
 _PREV_WRITE_TOKEN = "unit-settings-write-previous"
 _FERNET_KEY = "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
+_TEST_TENANT_ID = UUID("11111111-1111-4111-8111-111111111111")
 
 _MEDIA_RESOURCE_PATHS = [
     f"/api/v1/scripts/{uuid4()}/versions/{uuid4()}/export",
@@ -34,7 +39,32 @@ def _cookie_name(path: str) -> str:
     return f"sv_rt_{hashlib.sha256(path.encode('utf-8')).hexdigest()[:8]}"
 
 
-def _forge_ticket(path: str, *, access_token: str, exp: int, nonce: str = "abc123") -> str:
+def _forge_ticket(
+    path: str,
+    *,
+    access_token: str,
+    exp: int,
+    nonce: str = "abc123",
+    tenant_id: UUID = _TEST_TENANT_ID,
+) -> str:
+    key = hmac.new(
+        access_token.encode("utf-8"),
+        b"sv-agent:resource-ticket:v2",
+        hashlib.sha256,
+    ).digest()
+    path_digest = hashlib.sha256(path.encode("utf-8")).hexdigest()
+    payload = f"v2.{exp}.{nonce}.{tenant_id}.{path_digest}"
+    sig = hmac.new(key, payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"{payload}.{sig}"
+
+
+def _forge_legacy_v1_ticket(
+    path: str,
+    *,
+    access_token: str,
+    exp: int,
+    nonce: str = "abc123",
+) -> str:
     key = hmac.new(
         access_token.encode("utf-8"),
         b"sv-agent:resource-ticket:v1",
@@ -44,6 +74,23 @@ def _forge_ticket(path: str, *, access_token: str, exp: int, nonce: str = "abc12
     payload = f"v1.{exp}.{nonce}.{path_digest}"
     sig = hmac.new(key, payload.encode("utf-8"), hashlib.sha256).hexdigest()
     return f"{payload}.{sig}"
+
+
+def _override_unit_account_context(app: object, tenant_id: UUID = _TEST_TENANT_ID) -> None:
+    async def _fake_account_context() -> AsyncIterator[AccountContext]:
+        ctx = AccountContext(
+            tenant_id=tenant_id,
+            tenant_kind="organization",
+            tenant_name="Unit Test Tenant",
+            role="owner",
+            account_id=None,
+            user_id=None,
+            auth_source="access_token_map",
+        )
+        with tenant_scope(tenant_id):
+            yield ctx
+
+    app.dependency_overrides[get_account_context] = _fake_account_context  # type: ignore[attr-defined]
 
 
 def _sample_path(template: str) -> str:
@@ -67,6 +114,8 @@ def _configure_nonprod(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(settings, "environment", "test")
     monkeypatch.setattr(settings, "access_token", SecretStr(_AUTH_TOKEN))
     monkeypatch.setattr(settings, "access_token_previous", None)
+    monkeypatch.setattr(settings, "access_token_tenant_id", str(_TEST_TENANT_ID))
+    monkeypatch.setattr(settings, "access_token_tenant_map", None)
     monkeypatch.setattr(settings, "settings_write_token", SecretStr(_WRITE_TOKEN))
     monkeypatch.setattr(settings, "settings_write_token_previous", None)
     monkeypatch.setattr(settings, "credential_encryption_key", SecretStr(_FERNET_KEY))
@@ -168,6 +217,8 @@ async def test_all_registered_routes_plus_dynamic_probe_reject_unauthenticated_r
     [
         ("access_token", None),
         ("access_token", SecretStr("   ")),
+        ("access_token_tenant_id", None),
+        ("access_token_tenant_id", "   "),
         ("settings_write_token", None),
         ("settings_write_token", SecretStr("   ")),
         ("credential_encryption_key", None),
@@ -207,6 +258,7 @@ async def test_settings_write_endpoints_fail_closed_when_token_blank(
     monkeypatch.setattr(settings, "environment", env_name)
     monkeypatch.setattr(settings, "settings_write_token", blank_token)
     app = create_app()
+    _override_unit_account_context(app)
 
     async with AsyncClient(
         transport=ASGITransport(app=app),
@@ -303,6 +355,7 @@ async def test_media_resource_ticket_enforcement_for_all_six_endpoints(
 ) -> None:
     _configure_nonprod(monkeypatch)
     app = create_app()
+    _override_unit_account_context(app)
     now = int(time.time())
     other_path = _MEDIA_RESOURCE_PATHS[
         (_MEDIA_RESOURCE_PATHS.index(resource_path) + 1) % len(_MEDIA_RESOURCE_PATHS)
@@ -416,6 +469,7 @@ async def test_reconciliation_routes_require_access_token(
 ) -> None:
     _configure_nonprod(monkeypatch)
     app = create_app()
+    _override_unit_account_context(app)
     target = f"/api/v1/video-projects/{uuid4()}/reconciliations"
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         unauth = await client.request(method, target)
@@ -487,6 +541,7 @@ async def test_m1_2_endpoints_require_access_token_under_m1_1_guard(
 ) -> None:
     _configure_nonprod(monkeypatch)
     app = create_app()
+    _override_unit_account_context(app)
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         unauth = await client.request(method, path)
         assert unauth.status_code == 401
@@ -497,3 +552,24 @@ async def test_m1_2_endpoints_require_access_token_under_m1_1_guard(
             headers["X-Settings-Token"] = _WRITE_TOKEN
         authed = await client.request(method, path, headers=headers)
         assert authed.status_code not in {401, 403}
+
+
+async def test_legacy_v1_resource_ticket_is_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _configure_nonprod(monkeypatch)
+    app = create_app()
+    _override_unit_account_context(app)
+    resource_path = _MEDIA_RESOURCE_PATHS[0]
+    v1_ticket = _forge_legacy_v1_ticket(
+        resource_path,
+        access_token=_AUTH_TOKEN,
+        exp=int(time.time()) + 120,
+    )
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        resp = await client.get(
+            resource_path,
+            headers={"Cookie": f"{_cookie_name(resource_path)}={v1_ticket}"},
+        )
+        assert resp.status_code == 401
+        assert resp.json()["code"] == "RESOURCE_TICKET_INVALID"

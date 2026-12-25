@@ -30,6 +30,7 @@ from app.domain.sv_agent.entities import (
     TaskBrief,
 )
 from app.domain.sv_agent.errors import JournalIntegrityError
+from tests.integration.conftest import SYNTHETIC_TEST_TENANT_ID
 
 TASK_ID = UUID("41000000-0000-0000-0000-000000000001")
 
@@ -115,6 +116,7 @@ async def _persist_task(
     session.add(
         SvTaskRecord(
             id=task.id,
+            tenant_id=SYNTHETIC_TEST_TENANT_ID,
             current_revision=task.revision,
             active_run_id=active_run.id if active_run is not None else None,
             summary={"subject": task.brief.subject},
@@ -742,6 +744,7 @@ async def test_product_claims_fact_map_without_contract_keeps_product_truth_unav
     db_session.add(
         ProductSourceRecord(
             id=source_id,
+            tenant_id=SYNTHETIC_TEST_TENANT_ID,
             source_type="manual",
             source_url=None,
             retrieved_at=now,
@@ -937,6 +940,7 @@ async def test_workspace_exposes_product_truth_only_for_an_exact_eligible_bindin
     db_session.add(
         ProductSourceRecord(
             id=source_id,
+            tenant_id=SYNTHETIC_TEST_TENANT_ID,
             source_type="manual",
             source_url=None,
             retrieved_at=now,

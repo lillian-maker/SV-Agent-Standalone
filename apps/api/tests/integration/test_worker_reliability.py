@@ -21,6 +21,7 @@ from app.domain.jobs.entities import JobState, JobType
 from app.domain.video.projects import VideoProject
 from app.domain.video.scenes import SceneKey
 from app.worker import tasks as worker_tasks
+from tests.integration.conftest import SYNTHETIC_TEST_TENANT_ID
 
 
 def _fake_task(
@@ -65,6 +66,7 @@ async def _seed_queued_job(database_url: str) -> UUID:
             session.add(
                 JobRecord(
                     id=job_id,
+                    tenant_id=SYNTHETIC_TEST_TENANT_ID,
                     job_type=JobType.SCRIPT_GENERATION.value,
                     idempotency_key=f"timeout-{uuid4()}",
                     state=JobState.QUEUED.value,
@@ -135,6 +137,7 @@ def test_poison_pill_dead_letters_after_max_retries_and_worker_continues(
         task_name="app.worker.tasks.run_video_project_step",
         entity_type="video_project",
         entity_id=project_exhausted.id,
+        tenant_id=str(SYNTHETIC_TEST_TENANT_ID),
         runner=boom_transient,
     )
     assert res is None
@@ -150,6 +153,7 @@ def test_poison_pill_dead_letters_after_max_retries_and_worker_continues(
         task_name="app.worker.tasks.run_video_project_step",
         entity_type="video_project",
         entity_id=project_poison.id,
+        tenant_id=str(SYNTHETIC_TEST_TENANT_ID),
         runner=boom_poison,
     )
     assert res_poison is None
@@ -166,6 +170,7 @@ def test_poison_pill_dead_letters_after_max_retries_and_worker_continues(
             task_name="app.worker.tasks.run_video_project_step",
             entity_type="video_project",
             entity_id=project_ok.id,
+            tenant_id=str(SYNTHETIC_TEST_TENANT_ID),
             runner=healthy,
         )
         == str(project_ok.id)
@@ -202,6 +207,7 @@ def test_soft_time_limit_dead_letters_video_project_and_job_without_retry(
             task_name="app.worker.tasks.run_video_project_step",
             entity_type="video_project",
             entity_id=project.id,
+            tenant_id=str(SYNTHETIC_TEST_TENANT_ID),
             runner=hang,
         )
         is None
@@ -212,6 +218,7 @@ def test_soft_time_limit_dead_letters_video_project_and_job_without_retry(
             task_name="app.worker.tasks.generate_script",
             entity_type="job",
             entity_id=job_id,
+            tenant_id=str(SYNTHETIC_TEST_TENANT_ID),
             runner=hang,
         )
         is None
@@ -256,6 +263,7 @@ def test_unreconciled_paid_submit_stays_failed_without_celery_retry(
         task_name="app.worker.tasks.run_video_project_step",
         entity_type="video_project",
         entity_id=project.id,
+        tenant_id=str(SYNTHETIC_TEST_TENANT_ID),
         runner=run_step,
     )
     assert result == str(project.id)

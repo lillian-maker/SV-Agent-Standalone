@@ -77,7 +77,7 @@ async def test_migration_0020_round_trip_and_reconciliation_immutability() -> No
         res = _run_alembic(temp_async_url, "upgrade", "0019_video_project_assets")
         assert res.returncode == 0, res.stderr + res.stdout
 
-        res = _run_alembic(temp_async_url, "upgrade", "head")
+        res = _run_alembic(temp_async_url, "upgrade", "0020_paid_submit_safety")
         assert res.returncode == 0, res.stderr + res.stdout
 
         # Verify video_project_reconciliations append-only trigger rejects UPDATE and DELETE.

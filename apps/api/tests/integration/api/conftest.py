@@ -11,6 +11,7 @@ from app.adapters.db.session import get_db_session
 from app.api.routes.product_imports import get_ssrf_guard
 from app.main import create_app
 from app.settings import settings
+from tests.integration.conftest import SYNTHETIC_TEST_TENANT_ID
 
 TEST_ACCESS_TOKEN = "test-access-token"
 TEST_SETTINGS_WRITE_TOKEN = "test-settings-write-token"
@@ -24,6 +25,8 @@ async def client(
     monkeypatch.setattr(settings, "environment", "test")
     monkeypatch.setattr(settings, "access_token", SecretStr(TEST_ACCESS_TOKEN))
     monkeypatch.setattr(settings, "access_token_previous", None)
+    monkeypatch.setattr(settings, "access_token_tenant_id", str(SYNTHETIC_TEST_TENANT_ID))
+    monkeypatch.setattr(settings, "access_token_tenant_map", None)
     if settings.settings_write_token is None:
         monkeypatch.setattr(settings, "settings_write_token", SecretStr(TEST_SETTINGS_WRITE_TOKEN))
     monkeypatch.setattr(settings, "settings_write_token_previous", None)

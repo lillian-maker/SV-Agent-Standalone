@@ -35,6 +35,7 @@ from app.domain.sv_agent.runtime_records import (
     TaskEventType,
     ToolRunEventType,
 )
+from tests.integration.conftest import SYNTHETIC_TEST_TENANT_ID
 
 TASK_ID = UUID("31000000-0000-0000-0000-000000000001")
 RUN_ID = UUID("31000000-0000-0000-0000-000000000002")
@@ -99,6 +100,7 @@ async def _seed_reviewable_run(
     session.add(
         SvTaskRecord(
             id=task.id,
+            tenant_id=SYNTHETIC_TEST_TENANT_ID,
             current_revision=1,
             active_run_id=run.id,
             summary={"subject": task.brief.subject},

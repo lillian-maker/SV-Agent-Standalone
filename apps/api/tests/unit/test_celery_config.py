@@ -90,9 +90,15 @@ def test_database_failure_before_worker_start_is_autoretried(
         raise Retry()
 
     monkeypatch.setattr(tasks, "_run_generation", fail_before_start)
+    tid = uuid4()
+
+    async def _allow_tenant(**_kwargs: object) -> tuple[bool, object]:
+        return True, tid
+
+    monkeypatch.setattr(tasks, "_validate_worker_entity_tenant", _allow_tenant)
     monkeypatch.setattr(generate_script, "retry", retry)
 
     with pytest.raises(Retry):
-        generate_script.run(str(uuid4()))
+        generate_script.run(str(uuid4()), str(tid))
 
     assert retried == [failure]

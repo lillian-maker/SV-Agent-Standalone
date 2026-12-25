@@ -29,6 +29,7 @@ from app.domain.sv_agent.entities import (
     TaskBrief,
 )
 from app.domain.sv_agent.errors import JournalIntegrityError
+from tests.integration.conftest import SYNTHETIC_TEST_TENANT_ID
 
 
 def _task(*, task_id: str, subject: str, created_at: datetime) -> Task:
@@ -90,6 +91,7 @@ async def _persist_task(
     session.add(
         SvTaskRecord(
             id=task.id,
+            tenant_id=SYNTHETIC_TEST_TENANT_ID,
             current_revision=task.revision,
             active_run_id=run_id,
             summary={"subject": task.brief.subject},
@@ -142,6 +144,7 @@ async def test_inbox_fails_closed_when_active_run_belongs_to_an_old_task_revisio
     db_session.add(
         SvTaskRecord(
             id=task.id,
+            tenant_id=SYNTHETIC_TEST_TENANT_ID,
             current_revision=2,
             active_run_id=run_id,
             summary={"subject": task.brief.subject},

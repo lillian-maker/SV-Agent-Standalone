@@ -26,6 +26,7 @@ from app.domain.providers.errors import (
 from app.domain.video.projects import VideoProject
 from app.domain.video.scenes import SceneKey
 from app.worker import tasks as worker_tasks
+from tests.integration.conftest import SYNTHETIC_TEST_TENANT_ID
 
 
 @pytest.fixture
@@ -72,6 +73,7 @@ async def test_script_job_fails_closed_on_credential_resolution_error(
             await session.execute(
                 insert(JobRecord).values(
                     id=job_id,
+                    tenant_id=SYNTHETIC_TEST_TENANT_ID,
                     job_type="script_generation",
                     idempotency_key=f"cred-fail-{uuid4()}",
                     state="queued",
@@ -119,6 +121,7 @@ async def test_video_project_step_fails_closed_on_credential_resolution_error(
             await session.execute(
                 insert(VideoProjectRecord).values(
                     id=project.id,
+                    tenant_id=SYNTHETIC_TEST_TENANT_ID,
                     scene_key=project.scene.value,
                     title=project.title,
                     brief=project.brief,

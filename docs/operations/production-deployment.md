@@ -22,7 +22,11 @@
 - 除 `GET/HEAD /health/live` 与 `/health/ready` 外，**全部业务接口默认拒绝**；客户端必须通过 `X-Access-Token` 请求头携带 `REM_ACCESS_TOKEN`（禁止通过 URL 或查询参数传递）。
 - 浏览器直载资源（成片 `<video>`、评审包 ZIP、素材文件、动作参考、脚本导出）通过受保护的 `POST /api/v1/auth/resource-tickets` 换取短时效（默认 120s）资源绑定 `HttpOnly; SameSite=Strict` Cookie，不把票据写入 URL 或访问日志。
 - `REM_SETTINGS_WRITE_TOKEN` 在**所有环境**下均为 fail-closed（空或空白一律 `403`），所有令牌比较均采用 `hmac.compare_digest`。
-- `REM_ENVIRONMENT=production` 时关闭 `/docs`、`/redoc`、`/openapi.json`（返回 `404`），且缺失任一必需机密（`REM_ACCESS_TOKEN`、`REM_SETTINGS_WRITE_TOKEN`、`REM_CREDENTIAL_ENCRYPTION_KEY`、`REM_POSTGRES_PASSWORD`）时服务与 compose 均拒绝启动。
+- `REM_ENVIRONMENT=production` 时关闭 `/docs`、`/redoc`、`/openapi.json`（返回 `404`），且缺失任一必需机密（`REM_ACCESS_TOKEN`、`REM_ACCESS_TOKEN_TENANT_ID`、`REM_SETTINGS_WRITE_TOKEN`、`REM_CREDENTIAL_ENCRYPTION_KEY`、`REM_POSTGRES_PASSWORD`）时服务与 compose 均拒绝启动。
+- 多租户凭证映射与票据（M2-2 / ADR 0012）：
+  - 必须显式配置 `REM_ACCESS_TOKEN_TENANT_ID`（或 JSON 映射 `REM_ACCESS_TOKEN_TENANT_MAP`），运行时**零默认租户回退**；缺失租户上下文一律返回 `400 ACCOUNT_CONTEXT_REQUIRED`。
+  - 资源票据已升级为 `v2`（HMAC 绑定 `tenant_id`）；旧 `v1` 票据（TTL 120s）直接拒收（`401 RESOURCE_TICKET_INVALID`）。
+  - 运维死信重放命令必须显式指定 `--tenant-id`：`python -m app.worker.reconciler retry-dead-letter --job-id <uuid> --tenant-id <uuid> --confirm DEAD_LETTER_RETRY`（视频项目将 `--job-id` 换为 `--project-id`）。
 - 外层网关/VPN 层仍应保持：
   - 服务器安全组只放行必要管理端口（限制来源）及 80/443，不直接暴露 8080/5432/6379/8000；
   - 优先叠加 VPN、IP allowlist 或反向代理 Basic Auth，并保留 `limit_req` 限流与 `no_query` 日志格式；
@@ -57,6 +61,8 @@ python -c "import secrets; print(secrets.token_urlsafe(32))"
   - `REM_POSTGRES_PASSWORD`（启用 `local-db` profile 或使用默认连接串模板时必填）
   - `REM_CREDENTIAL_ENCRYPTION_KEY`
   - `REM_ACCESS_TOKEN`
+  - `REM_ACCESS_TOKEN_TENANT_ID`（必填 UUID；可选 `REM_ACCESS_TOKEN_TENANT_MAP` 支持多令牌映射不同租户）
+  - `REM_LEGACY_TENANT_ID`（从 M1 升级执行回填时**必须显式设置**，严禁生产环境依赖回填脚本内部兼容默认值）
   - `REM_SETTINGS_WRITE_TOKEN`
   - provider key 和云端 `REM_TENCENT_*` 凭据
   - `VITE_BASE_PATH=/console/`
@@ -176,6 +182,25 @@ docker run --rm -v sv-agent-prod_outputs-data:/data -v "$PWD":/backup \
 保留上一版镜像 tag 和本次 `.env`。回滚时恢复数据库和输出卷，再启动上一版镜像。
 
 不要删除 `outputs-data` 或远程 `sv_agent` 数据库作为“清理”。
+
+### 7.1 存量单租户升级到 M2-2（三步回填 SOP）
+
+1. 完成数据库备份与输出卷备份。
+2. 显式设置目标存量租户 UUID（生产环境必须显式指定）：
+   ```bash
+   export REM_LEGACY_TENANT_ID="<explicit-legacy-tenant-uuid>"
+   ```
+3. 执行 expand 迁移并做只读演练（dry-run 输出包含各表行数、NULL 数、内容摘要及 `tenant_id_source`，确认值为 `explicit_config` 而非 `fixed_fallback`）：
+   ```bash
+   uv run --project apps/api alembic -c apps/api/alembic.ini upgrade 0022_tenant_foundation_expand
+   uv run --project apps/api python -m tools.ops.backfill_legacy_tenant --dry-run
+   ```
+4. 执行幂等回填并收敛约束（`0023` 与 CLI 复用同一核心函数；事务内对受保护根表启用/禁用触发器持有 `SHARE ROW EXCLUSIVE` 表锁，中途失败会回滚并保持触发器启用）：
+   ```bash
+   uv run --project apps/api python -m tools.ops.backfill_legacy_tenant --execute --tenant-id "$REM_LEGACY_TENANT_ID"
+   uv run --project apps/api alembic -c apps/api/alembic.ini upgrade head
+   ```
+5. 核对回填报告前后行计数与非租户摘要一致，且 `tenants` 中存在 `$REM_LEGACY_TENANT_ID`，随后再把 `REM_ACCESS_TOKEN_TENANT_ID` 指向该租户并滚动重启服务。
 
 ## 8. 当前阻塞
 

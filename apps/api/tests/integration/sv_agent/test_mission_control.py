@@ -45,6 +45,7 @@ from app.domain.sv_agent.runtime_records import (
     EvidenceLevel,
     ProofLevel,
 )
+from tests.integration.conftest import SYNTHETIC_TEST_TENANT_ID
 
 TASK_ID = UUID("25000000-0000-0000-0000-000000000001")
 
@@ -80,6 +81,7 @@ async def _persist_task(
     session.add(
         SvTaskRecord(
             id=task.id,
+            tenant_id=SYNTHETIC_TEST_TENANT_ID,
             current_revision=task.revision,
             active_run_id=active_run.id if active_run is not None else None,
             summary={"subject": task.brief.subject},
