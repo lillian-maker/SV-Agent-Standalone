@@ -1,8 +1,11 @@
 import { expect, test } from "@playwright/test";
 
+import { injectAccessToken } from "./auth";
+
 // The irreversible-action guards (lock fact, delete draft) open confirm dialogs;
 // the e2e happy paths always take the affirmative branch.
 test.beforeEach(async ({ page }) => {
+  await injectAccessToken(page);
   page.on("dialog", (dialog) => dialog.accept());
 });
 

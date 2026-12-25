@@ -1,5 +1,11 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { injectAccessToken } from "./auth";
+
+test.beforeEach(async ({ page }) => {
+  await injectAccessToken(page);
+});
+
 async function openReadyGeneration(page: Page, title: string) {
   await page.goto("/products/new");
   await page.getByLabel("商品名称").fill(title);

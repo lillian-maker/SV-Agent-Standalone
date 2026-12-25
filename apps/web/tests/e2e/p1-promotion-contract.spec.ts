@@ -1,8 +1,11 @@
 import { expect, test } from "@playwright/test";
 
+import { injectAccessToken } from "./auth";
+
 // Fact confirmation and locking open confirm dialogs; the e2e path always
 // takes the affirmative branch.
 test.beforeEach(async ({ page }) => {
+  await injectAccessToken(page);
   page.on("dialog", (dialog) => dialog.accept());
 });
 

@@ -9,6 +9,7 @@ class Settings(BaseSettings):
 
     app_name: str = "Reverse Engineer Mode API"
     app_version: str = "0.1.0"
+    environment: Literal["development", "test", "production"] = "development"
     database_url: str = (
         "postgresql+asyncpg://reverse_engineer_mode:local-development-only@"
         "localhost:55432/reverse_engineer_mode"
@@ -17,7 +18,11 @@ class Settings(BaseSettings):
     script_provider: Literal["deterministic", "openai_compatible"] = "deterministic"
     script_provider_key: str = "openai"
     credential_encryption_key: SecretStr | None = None
+    access_token: SecretStr | None = None
+    access_token_previous: SecretStr | None = None
     settings_write_token: SecretStr | None = None
+    settings_write_token_previous: SecretStr | None = None
+    media_ticket_ttl_seconds: int = Field(default=120, ge=10, le=900)
     provider_test_timeout_seconds: float = Field(default=10, ge=1, le=60)
     video_output_dir: str = "outputs/video-generations"
     video_project_output_dir: str = "outputs/video-projects"

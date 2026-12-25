@@ -40,6 +40,7 @@
 - [Public synthetic CI / private asset validation boundary](adr/0006-separate-public-synthetic-ci-from-private-asset-validation.md)：真实素材不进入公开 runner 的长期安全决策。
 - [SV-Agent Task runtime and authorization decision](adr/0007-sv-agent-task-runtime-and-authorization.md)：已接受的 Task/Run、Human Approval、actor、迁移、回滚与恢复边界；SV-101 领域内核、SV-102 本地持久化/事实回放、SV-103 内部只读工具审计、SV-104A/B 纯规划/评估契约、SV-105 纯独立审查、SV-201 只读 Task Inbox、SV-202 浏览器本地 New Task brief、SV-203 只读 Mission Control、SV-204 只读 Evidence and Artifact workspace 与 SV-205 只读 Approval and Replay workspace 已实现，持久化执行、公开写入与授权运行时仍关闭。
 - [Video generation runtime](adr/0008-video-generation-runtime.md)：已接受的 TokenHub 视频异步任务、五模型路由、append-only 事件账本、受控媒体接收与 submit_attempted 防重复付费边界。
+- [Default-deny access guard and resource tickets](adr/0009-default-deny-access-guard-and-resource-tickets.md)：默认拒绝 ASGI 鉴权护栏、fail-closed 写令牌、生产文档关闭、短时效资源绑定 HttpOnly 票据与 M2 Bearer 替换边界。
 - [Implemented decisions](decisions/)：P0/P1/P2 已实施合同与回归边界，保留原日期。
 
 ## Research and evidence

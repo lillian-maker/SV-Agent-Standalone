@@ -36,18 +36,20 @@ def provider_settings_environment(
         "credential_encryption_key",
         SecretStr(Fernet.generate_key().decode()),
     )
-    monkeypatch.setattr(settings, "settings_write_token", None)
+    monkeypatch.setattr(settings, "settings_write_token", SecretStr("write-token"))
     monkeypatch.setattr(settings, "script_provider_key", "openai")
     yield
 
 
-async def test_list_returns_the_catalog_without_login(client: AsyncClient) -> None:
+async def test_list_returns_the_catalog_with_access_token_and_reports_write_protection(
+    client: AsyncClient,
+) -> None:
     response = await client.get("/api/v1/settings/providers")
 
     assert response.status_code == 200
     body = response.json()
     assert body["encryption_configured"] is True
-    assert body["write_protected"] is False
+    assert body["write_protected"] is True
     assert {item["provider_key"] for item in body["providers"]} == {
         "tokenhub",
         "vod",
@@ -75,6 +77,7 @@ async def test_put_encrypts_the_key_and_only_returns_a_mask(
             "api_key": "sk-secret-1234",
             "enabled": True,
         },
+        headers={"X-Settings-Token": "write-token"},
     )
 
     assert response.status_code == 200
@@ -109,6 +112,7 @@ async def test_update_without_a_key_preserves_the_stored_secret(
             "api_key": "sk-deepseek-9876",
             "enabled": True,
         },
+        headers={"X-Settings-Token": "write-token"},
     )
     assert first.status_code == 200
 
@@ -119,6 +123,7 @@ async def test_update_without_a_key_preserves_the_stored_secret(
             "model": "deepseek-v4-flash",
             "enabled": True,
         },
+        headers={"X-Settings-Token": "write-token"},
     )
 
     assert second.status_code == 200
@@ -184,9 +189,13 @@ async def test_delete_removes_a_database_credential(client: AsyncClient) -> None
             "api_key": "sk-seedance-4321",
             "enabled": True,
         },
+        headers={"X-Settings-Token": "write-token"},
     )
 
-    deleted = await client.delete("/api/v1/settings/providers/seedance")
+    deleted = await client.delete(
+        "/api/v1/settings/providers/seedance",
+        headers={"X-Settings-Token": "write-token"},
+    )
 
     assert deleted.status_code == 200
     assert deleted.json() == {"provider_key": "seedance", "deleted": True}
@@ -209,6 +218,7 @@ async def test_lists_tencent_mps_voices_with_the_verified_default(
             "api_key": "AKIDtest:test-secret",
             "enabled": True,
         },
+        headers={"X-Settings-Token": "write-token"},
     )
 
     async def fake_describe(

@@ -1,3 +1,9 @@
+import {
+  clearUnauthorized,
+  getAccessToken,
+  notifyUnauthorized,
+} from "../features/auth/accessGuard";
+
 export type FactStatus = "proposed" | "confirmed" | "rejected" | "locked";
 
 export interface ProductFact {
@@ -778,14 +784,23 @@ function safeJobPathFromLocation(location: string | null): string | null {
   }
 }
 
+// Single credential injection point. M2 will swap X-Access-Token for
+// Authorization: Bearer <jwt> in this function only.
+function accessAuthHeaders(): Record<string, string> {
+  const token = getAccessToken();
+  return token ? { "X-Access-Token": token } : {};
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
     const isFormData = init?.body instanceof FormData;
     response = await fetch(apiUrl(path), {
+      credentials: "same-origin",
       ...init,
       headers: {
         ...(isFormData ? {} : { "Content-Type": "application/json" }),
+        ...accessAuthHeaders(),
         ...init?.headers,
       },
     });
@@ -807,8 +822,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       // Keep a stable fallback when a proxy returns non-JSON.
     }
+    if (response.status === 401) {
+      notifyUnauthorized({ code: problem.code, detail: problem.detail });
+    }
     throw new ApiProblem(problem);
   }
+  clearUnauthorized();
   try {
     return (await response.json()) as T;
   } catch {
@@ -1071,6 +1090,11 @@ function settingsHeaders(token: string | undefined): Record<string, string> {
 }
 
 export const api = {
+  issueResourceTicket: (resourcePath: string) =>
+    request<{ resource_path: string; expires_in_seconds: number }>(
+      "/api/v1/auth/resource-tickets",
+      { method: "POST", body: JSON.stringify({ resource_path: resourcePath }) },
+    ),
   listVideoScenes: () =>
     request<VideoScene[]>("/api/v1/video-scenes"),
   listMotionReferencePresets: () =>
