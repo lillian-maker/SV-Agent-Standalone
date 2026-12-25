@@ -28,16 +28,23 @@ class ProductSourceRecord(Base):
     __tablename__ = "product_sources"
     __table_args__ = (
         Index(
-            "uq_product_sources_schema_org_url",
+            "uq_product_sources_tenant_schema_org_url",
+            "tenant_id",
             "source_url",
             unique=True,
             postgresql_where=text(
                 "source_type = 'schema_org_url' AND source_url IS NOT NULL"
             ),
         ),
+        Index("ix_product_sources_tenant_retrieved", "tenant_id", "retrieved_at"),
     )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    tenant_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="RESTRICT", name="fk_product_sources_tenant_id"),
+        nullable=False,
+    )
     source_type: Mapped[str] = mapped_column(String(32), nullable=False)
     source_url: Mapped[str | None] = mapped_column(Text)
     retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -92,9 +99,22 @@ class ProductFactRecord(Base):
 
 class JobRecord(Base):
     __tablename__ = "jobs"
-    __table_args__ = (UniqueConstraint("job_type", "idempotency_key", name="uq_job_idempotency"),)
+    __table_args__ = (
+        UniqueConstraint(
+            "tenant_id",
+            "job_type",
+            "idempotency_key",
+            name="uq_job_tenant_idempotency",
+        ),
+        Index("ix_jobs_tenant_created", "tenant_id", "created_at"),
+    )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    tenant_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="RESTRICT", name="fk_jobs_tenant_id"),
+        nullable=False,
+    )
     job_type: Mapped[str] = mapped_column(String(32), nullable=False)
     idempotency_key: Mapped[str] = mapped_column(String(255), nullable=False)
     state: Mapped[str] = mapped_column(String(32), nullable=False)
@@ -114,9 +134,15 @@ class OutboxEventRecord(Base):
     __tablename__ = "outbox_events"
     __table_args__ = (
         UniqueConstraint("job_id", "event_type", name="uq_outbox_events_job_type"),
+        Index("ix_outbox_events_tenant_id", "tenant_id"),
     )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    tenant_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="RESTRICT", name="fk_outbox_events_tenant_id"),
+        nullable=False,
+    )
     event_type: Mapped[str] = mapped_column(String(64), nullable=False)
     job_id: Mapped[UUID] = mapped_column(
         PGUUID(as_uuid=True), ForeignKey("jobs.id", ondelete="RESTRICT"), nullable=False

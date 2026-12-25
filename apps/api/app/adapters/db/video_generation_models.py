@@ -35,7 +35,12 @@ _MODELS = (
 class VideoGenerationRecord(Base):
     __tablename__ = "video_generations"
     __table_args__ = (
-        UniqueConstraint("idempotency_key", name="uq_video_generations_idempotency"),
+        UniqueConstraint(
+            "tenant_id",
+            "idempotency_key",
+            name="uq_video_generations_tenant_idempotency",
+        ),
+        Index("ix_video_generations_tenant_created", "tenant_id", "created_at"),
         CheckConstraint(f"scene_key IN ({_SCENE_KEYS})", name="ck_video_generations_scene"),
         CheckConstraint(f"status IN ({_STATUSES})", name="ck_video_generations_status"),
         CheckConstraint(f"model IN ({_MODELS})", name="ck_video_generations_model"),
@@ -52,6 +57,11 @@ class VideoGenerationRecord(Base):
     )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    tenant_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="RESTRICT", name="fk_video_generations_tenant_id"),
+        nullable=False,
+    )
     idempotency_key: Mapped[str] = mapped_column(String(255), nullable=False)
     input_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     scene_key: Mapped[str] = mapped_column(String(48), nullable=False)

@@ -1,6 +1,8 @@
 from datetime import datetime
+from uuid import UUID
 
-from sqlalchemy import Boolean, CheckConstraint, DateTime, Integer, String, Text, text
+from sqlalchemy import Boolean, CheckConstraint, DateTime, ForeignKey, Integer, String, Text, text
+from sqlalchemy.dialects.postgresql import UUID as PGUUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.adapters.db.base import Base
@@ -38,6 +40,15 @@ class ProviderCredentialRecord(Base):
         ),
     )
 
+    tenant_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey(
+            "tenants.id",
+            ondelete="RESTRICT",
+            name="fk_provider_credentials_tenant_id",
+        ),
+        primary_key=True,
+    )
     provider_key: Mapped[str] = mapped_column(String(32), primary_key=True)
     base_url: Mapped[str] = mapped_column(Text, nullable=False)
     model: Mapped[str] = mapped_column(String(200), nullable=False)

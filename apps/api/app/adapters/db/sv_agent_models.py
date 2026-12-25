@@ -54,9 +54,15 @@ class SvTaskRecord(Base):
             initially="DEFERRED",
             use_alter=True,
         ),
+        Index("ix_sv_tasks_tenant_updated", "tenant_id", "updated_at"),
     )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    tenant_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="RESTRICT", name="fk_sv_tasks_tenant_id"),
+        nullable=False,
+    )
     current_revision: Mapped[int] = mapped_column(Integer, nullable=False)
     active_run_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True))
     summary: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
@@ -179,9 +185,10 @@ class SvCommandReceiptRecord(Base):
     __tablename__ = "sv_command_receipts"
     __table_args__ = (
         UniqueConstraint(
+            "tenant_id",
             "idempotency_scope",
             "idempotency_key",
-            name="uq_sv_command_receipts_scope_key",
+            name="uq_sv_command_receipts_tenant_scope_key",
         ),
         CheckConstraint(
             "expected_task_revision IS NULL OR expected_task_revision >= 1",
@@ -199,9 +206,15 @@ class SvCommandReceiptRecord(Base):
             "octet_length(result_payload::text) <= 16384",
             name="ck_sv_command_receipts_result_size",
         ),
+        Index("ix_sv_command_receipts_tenant_id", "tenant_id"),
     )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    tenant_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="RESTRICT", name="fk_sv_command_receipts_tenant_id"),
+        nullable=False,
+    )
     task_id: Mapped[UUID] = mapped_column(
         PGUUID(as_uuid=True),
         ForeignKey("sv_tasks.id", ondelete="RESTRICT"),
@@ -424,6 +437,7 @@ class SvRuntimeLineageLinkRecord(Base):
             name="ck_sv_runtime_lineage_payload_size",
         ),
         UniqueConstraint(
+            "task_id",
             "source_ref_type",
             "source_ref_id",
             "source_version",

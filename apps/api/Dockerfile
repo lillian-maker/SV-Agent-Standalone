@@ -12,6 +12,7 @@ COPY apps/api/pyproject.toml apps/api/uv.lock apps/api/
 RUN uv sync --project apps/api --frozen --no-dev --no-install-project
 COPY apps/api apps/api
 COPY migrations migrations
+COPY tools/ops tools/ops
 RUN uv sync --project apps/api --frozen --no-dev
 COPY --from=ffmpeg /ffmpeg /usr/local/bin/ffmpeg
 COPY --from=ffmpeg /ffprobe /usr/local/bin/ffprobe

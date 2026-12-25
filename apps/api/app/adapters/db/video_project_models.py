@@ -45,9 +45,15 @@ class VideoProjectRecord(Base):
             "execution_attempt_no >= 0",
             name="ck_video_projects_execution_attempt_no",
         ),
+        Index("ix_video_projects_tenant_created", "tenant_id", "created_at"),
     )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    tenant_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="RESTRICT", name="fk_video_projects_tenant_id"),
+        nullable=False,
+    )
     scene_key: Mapped[str] = mapped_column(String(48), nullable=False)
     title: Mapped[str] = mapped_column(Text, nullable=False)
     brief: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
@@ -321,9 +327,19 @@ class VideoProjectOutboxEventRecord(Base):
             "project_id",
             "created_at",
         ),
+        Index("ix_vpoe_tenant_id", "tenant_id"),
     )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    tenant_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey(
+            "tenants.id",
+            ondelete="RESTRICT",
+            name="fk_video_project_outbox_events_tenant_id",
+        ),
+        nullable=False,
+    )
     event_type: Mapped[str] = mapped_column(String(64), nullable=False)
     project_id: Mapped[UUID] = mapped_column(
         PGUUID(as_uuid=True),
@@ -385,9 +401,15 @@ class WorkerDeadLetterRecord(Base):
             "task_name",
             "dead_lettered_at",
         ),
+        Index("ix_wdl_tenant_id", "tenant_id"),
     )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    tenant_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="RESTRICT", name="fk_worker_dead_letters_tenant_id"),
+        nullable=False,
+    )
     task_name: Mapped[str] = mapped_column(String(128), nullable=False)
     entity_type: Mapped[str] = mapped_column(String(32), nullable=False)
     entity_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)

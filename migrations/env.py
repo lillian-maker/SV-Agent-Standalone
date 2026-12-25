@@ -5,6 +5,7 @@ from app.adapters.db import (  # noqa: F401
     models,
     provider_credential_models,
     sv_agent_models,
+    tenant_models,
     video_generation_models,
     video_project_models,
 )
