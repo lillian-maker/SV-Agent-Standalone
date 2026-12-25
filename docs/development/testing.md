@@ -741,9 +741,13 @@ Production deployment gates:
 ```bash
 rtk env REM_POSTGRES_PASSWORD=test-only REM_CREDENTIAL_ENCRYPTION_KEY=test-only \
   docker compose -p sv-agent-prod -f infra/docker-compose.prod.yml config
+rtk uv run --project apps/api python -m pytest apps/api/tests/unit/tools/test_production_smoke.py -q
+export REM_ACCESS_TOKEN=...
 rtk uv run --project apps/api python tools/production_smoke.py \
   --base-url https://video.luteos.com
 ```
+
+Pass the access token through `REM_ACCESS_TOKEN` (or specify another environment variable name with `--access-token-env <VAR>`) rather than as a raw CLI flag; `production_smoke.py` attaches `X-Access-Token` to every request and never prints the token plaintext. When no token is supplied and an endpoint returns `401`, it prints an actionable hint naming the expected environment variable.
 
 Console base path gate:
 

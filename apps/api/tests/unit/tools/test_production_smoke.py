@@ -1,0 +1,255 @@
+from __future__ import annotations
+
+import json
+import uuid
+
+import httpx
+import production_smoke
+import pytest
+
+EXPECTED_SCENES = [
+    {"key": key}
+    for key in (
+        "product_direct",
+        "brand_campaign",
+        "influencer_remix",
+        "live_shoot_to_video",
+        "brand_vlog",
+        "fast_mode",
+    )
+]
+
+
+def _happy_handler(
+    *,
+    expected_token: str | None,
+    recorded_headers: list[dict[str, str]],
+    recorded_paths: list[str],
+    project_id: str | None = None,
+) -> httpx.MockTransport:
+    def handler(request: httpx.Request) -> httpx.Response:
+        recorded_headers.append(dict(request.headers))
+        recorded_paths.append(request.url.path)
+
+        if request.url.path == "/health/ready":
+            return httpx.Response(200, json={"status": "ok"})
+
+        if expected_token is not None and request.headers.get("x-access-token") != expected_token:
+            return httpx.Response(401, json={"detail": "Unauthorized"})
+
+        if request.url.path == "/api/v1/video-scenes":
+            return httpx.Response(200, json=EXPECTED_SCENES)
+        if request.url.path == "/api/v1/settings/providers":
+            return httpx.Response(
+                200,
+                json={"providers": [{"provider_key": "openai", "masked_key": "****abcd"}]},
+            )
+        if request.url.path == "/api/v1/billing/summary":
+            return httpx.Response(200, json={"source": "tencent_billing"})
+        if request.url.path == "/api/v1/video-projects":
+            return httpx.Response(200, json=[])
+        if project_id:
+            if request.url.path == f"/api/v1/video-projects/{project_id}":
+                return httpx.Response(200, json={"id": project_id})
+            if request.url.path == f"/api/v1/video-projects/{project_id}/budget":
+                return httpx.Response(200, json={"limits": {}})
+            if request.url.path == f"/api/v1/video-projects/{project_id}/review":
+                return httpx.Response(200, json={"verdict": "pass"})
+            if request.url.path == f"/api/v1/video-projects/{project_id}/receipts":
+                return httpx.Response(200, json=[{"payload": {}}])
+        return httpx.Response(404, json={"detail": "Not found"})
+
+    return httpx.MockTransport(handler)
+
+
+def test_sends_access_token_header_on_all_requests_and_never_leaks_secret(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    secret = "super-secret-smoke-token-value-12345"
+    project_id = str(uuid.uuid4())
+    recorded_headers: list[dict[str, str]] = []
+    recorded_paths: list[str] = []
+    transport = _happy_handler(
+        expected_token=secret,
+        recorded_headers=recorded_headers,
+        recorded_paths=recorded_paths,
+        project_id=project_id,
+    )
+    monkeypatch.setenv("REM_ACCESS_TOKEN", secret)
+
+    exit_code = production_smoke.main(
+        [
+            "--base-url",
+            "https://smoke.example",
+            "--project-id",
+            project_id,
+            "--month",
+            "2026-12",
+        ],
+        transport=transport,
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert len(recorded_paths) == 9
+    assert all(headers.get("x-access-token") == secret for headers in recorded_headers)
+    assert secret not in captured.out
+    assert secret not in captured.err
+
+
+def test_missing_token_on_401_reports_actionable_hint(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    recorded_headers: list[dict[str, str]] = []
+    recorded_paths: list[str] = []
+    transport = _happy_handler(
+        expected_token="required-token",
+        recorded_headers=recorded_headers,
+        recorded_paths=recorded_paths,
+    )
+    monkeypatch.delenv("REM_ACCESS_TOKEN", raising=False)
+
+    exit_code = production_smoke.main(
+        ["--base-url", "https://smoke.example", "--month", "2026-12"],
+        transport=transport,
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert all("x-access-token" not in headers for headers in recorded_headers)
+    lines = [json.loads(line) for line in captured.out.strip().splitlines()]
+    unauthorized = [line for line in lines[:-1] if not line["ok"]]
+    assert len(unauthorized) == 4
+    for item in unauthorized:
+        detail = str(item["detail"])
+        assert "401" in detail
+        assert "REM_ACCESS_TOKEN" in detail
+    assert "REM_ACCESS_TOKEN" in captured.err
+    assert "X-Access-Token" in captured.err
+
+
+def test_custom_access_token_env_reads_token_and_names_var_when_missing(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    secret = "custom-env-smoke-secret-67890"
+    recorded_headers: list[dict[str, str]] = []
+    recorded_paths: list[str] = []
+    transport = _happy_handler(
+        expected_token=secret,
+        recorded_headers=recorded_headers,
+        recorded_paths=recorded_paths,
+    )
+    monkeypatch.delenv("REM_ACCESS_TOKEN", raising=False)
+    monkeypatch.setenv("CUSTOM_SMOKE_TOKEN", secret)
+
+    exit_code = production_smoke.main(
+        [
+            "--base-url",
+            "https://smoke.example",
+            "--month",
+            "2026-12",
+            "--access-token-env",
+            "CUSTOM_SMOKE_TOKEN",
+        ],
+        transport=transport,
+    )
+    captured = capsys.readouterr()
+    assert exit_code == 0
+    assert all(headers.get("x-access-token") == secret for headers in recorded_headers)
+    assert secret not in captured.out
+    assert secret not in captured.err
+
+    monkeypatch.delenv("CUSTOM_SMOKE_TOKEN", raising=False)
+    missing_code = production_smoke.main(
+        [
+            "--base-url",
+            "https://smoke.example",
+            "--month",
+            "2026-12",
+            "--access-token-env",
+            "CUSTOM_SMOKE_TOKEN",
+        ],
+        transport=transport,
+    )
+    missing_captured = capsys.readouterr()
+    assert missing_code == 1
+    assert "CUSTOM_SMOKE_TOKEN" in missing_captured.out
+    assert "CUSTOM_SMOKE_TOKEN" in missing_captured.err
+
+
+def test_rejected_token_does_not_leak_plaintext(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    wrong_secret = "wrong-secret-token-never-print-me"
+    recorded_headers: list[dict[str, str]] = []
+    recorded_paths: list[str] = []
+    transport = _happy_handler(
+        expected_token="different-expected-token",
+        recorded_headers=recorded_headers,
+        recorded_paths=recorded_paths,
+    )
+    monkeypatch.setenv("REM_ACCESS_TOKEN", wrong_secret)
+
+    exit_code = production_smoke.main(
+        ["--base-url", "https://smoke.example", "--month", "2026-12"],
+        transport=transport,
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert wrong_secret not in captured.out
+    assert wrong_secret not in captured.err
+    assert "REM_ACCESS_TOKEN" in captured.out
+
+
+def test_transport_error_redacts_secret_token(
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    secret = "leak-probe-secret-token-99999"
+
+    def failing_handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ConnectError(
+            f"failed request with header {request.headers.get('x-access-token')}",
+            request=request,
+        )
+
+    monkeypatch.setenv("REM_ACCESS_TOKEN", secret)
+    exit_code = production_smoke.main(
+        ["--base-url", "https://smoke.example", "--month", "2026-12"],
+        transport=httpx.MockTransport(failing_handler),
+    )
+
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    assert secret not in captured.out
+    assert secret not in captured.err
+    assert "[REDACTED]" in captured.err
+
+    with pytest.raises(httpx.HTTPError) as exc_info:
+        production_smoke.run(
+            "https://smoke.example",
+            None,
+            "2026-12",
+            access_token=secret,
+            transport=httpx.MockTransport(failing_handler),
+        )
+    assert secret not in str(exc_info.value)
+    assert "[REDACTED]" in str(exc_info.value)
+
+
+def test_cli_does_not_accept_raw_access_token_flag() -> None:
+    with pytest.raises(SystemExit) as exc_info:
+        production_smoke.main(
+            [
+                "--base-url",
+                "https://smoke.example",
+                "--access-token",
+                "should-be-rejected",
+            ]
+        )
+    assert exc_info.value.code == 2

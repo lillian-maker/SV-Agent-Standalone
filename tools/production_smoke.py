@@ -1,8 +1,14 @@
 import argparse
 import json
+import os
+import sys
+from collections.abc import Mapping
 from datetime import UTC, datetime
 
 import httpx
+
+DEFAULT_ACCESS_TOKEN_ENV = "REM_ACCESS_TOKEN"
+ACCESS_TOKEN_HEADER = "X-Access-Token"
 
 EXPECTED_SCENES = {
     "product_direct",
@@ -14,12 +20,51 @@ EXPECTED_SCENES = {
 }
 
 
-def _result(name: str, ok: bool, detail: str) -> dict[str, object]:
-    return {"check": name, "ok": ok, "detail": detail}
+def resolve_access_token(
+    env_var: str = DEFAULT_ACCESS_TOKEN_ENV,
+    environ: Mapping[str, str] | None = None,
+) -> str | None:
+    source = os.environ if environ is None else environ
+    raw = source.get(env_var, "").strip()
+    return raw or None
 
 
-def _get(client: httpx.Client, path: str) -> httpx.Response:
-    return client.get(path, timeout=30)
+def _redact_secret(text: str, secret: str) -> str:
+    if not secret:
+        return text
+    return text.replace(secret, "[REDACTED]")
+
+
+def _status_detail(
+    status_code: int,
+    *,
+    has_token: bool,
+    access_token_env: str,
+    extra: str | None = None,
+) -> str:
+    detail = f"HTTP {status_code}"
+    if extra:
+        detail = f"{detail}, {extra}"
+    if status_code == 401:
+        if has_token:
+            detail = f"{detail} (access token from {access_token_env} was rejected)"
+        else:
+            detail = (
+                f"{detail} (missing access token; set {access_token_env} in the "
+                "environment or pass --access-token-env <VAR>)"
+            )
+    return detail
+
+
+def _result(name: str, ok: bool, detail: str, *, secret: str = "") -> dict[str, object]:
+    return {"check": name, "ok": ok, "detail": _redact_secret(detail, secret)}
+
+
+def _get(client: httpx.Client, path: str, *, secret: str = "") -> httpx.Response:
+    try:
+        return client.get(path, timeout=30)
+    except httpx.HTTPError as exc:
+        raise httpx.HTTPError(_redact_secret(str(exc), secret)) from None
 
 
 def run(
@@ -28,30 +73,54 @@ def run(
     month: str,
     *,
     allow_missing_billing_credential: bool = False,
+    access_token: str | None = None,
+    access_token_env: str = DEFAULT_ACCESS_TOKEN_ENV,
+    transport: httpx.BaseTransport | None = None,
 ) -> list[dict[str, object]]:
+    token = access_token.strip() if access_token else ""
+    has_token = bool(token)
+    headers = {ACCESS_TOKEN_HEADER: token} if has_token else {}
     results: list[dict[str, object]] = []
-    with httpx.Client(base_url=base_url.rstrip("/"), trust_env=False) as client:
-        response = _get(client, "/health/ready")
+    with httpx.Client(
+        base_url=base_url.rstrip("/"),
+        headers=headers,
+        transport=transport,
+        trust_env=False,
+    ) as client:
+        response = _get(client, "/health/ready", secret=token)
+        ready_ok = response.status_code == 200 and response.json().get("status") == "ok"
         results.append(
             _result(
                 "health_ready",
-                response.status_code == 200 and response.json().get("status") == "ok",
-                f"HTTP {response.status_code}",
+                ready_ok,
+                _status_detail(
+                    response.status_code,
+                    has_token=has_token,
+                    access_token_env=access_token_env,
+                ),
+                secret=token,
             )
         )
 
-        response = _get(client, "/api/v1/video-scenes")
+        response = _get(client, "/api/v1/video-scenes", secret=token)
         scenes = response.json() if response.status_code == 200 else []
         keys = {scene.get("key") for scene in scenes if isinstance(scene, dict)}
+        extra = f"scenes={len(keys)}" if response.status_code == 200 else None
         results.append(
             _result(
                 "scene_catalog",
                 response.status_code == 200 and EXPECTED_SCENES <= keys,
-                f"HTTP {response.status_code}, scenes={len(keys)}",
+                _status_detail(
+                    response.status_code,
+                    has_token=has_token,
+                    access_token_env=access_token_env,
+                    extra=extra,
+                ),
+                secret=token,
             )
         )
 
-        response = _get(client, "/api/v1/settings/providers")
+        response = _get(client, "/api/v1/settings/providers", secret=token)
         providers = (
             response.json().get("providers", []) if response.status_code == 200 else []
         )
@@ -65,92 +134,158 @@ def run(
             )
             for provider in providers
         )
+        extra = f"providers={len(providers)}" if response.status_code == 200 else None
         results.append(
             _result(
                 "provider_secrets_masked",
                 response.status_code == 200 and not plaintext and masked_ok,
-                f"HTTP {response.status_code}, providers={len(providers)}",
+                _status_detail(
+                    response.status_code,
+                    has_token=has_token,
+                    access_token_env=access_token_env,
+                    extra=extra,
+                ),
+                secret=token,
             )
         )
 
-        response = _get(client, f"/api/v1/billing/summary?month={month}")
+        response = _get(client, f"/api/v1/billing/summary?month={month}", secret=token)
         if response.status_code == 200:
             body = response.json()
             billing_ok = body.get("source") == "tencent_billing"
-            detail = "HTTP 200, tencent_billing"
+            detail = _status_detail(
+                response.status_code,
+                has_token=has_token,
+                access_token_env=access_token_env,
+                extra="tencent_billing",
+            )
         elif response.status_code == 403:
             body = response.json()
             billing_ok = body.get("code") == "BILLING_PERMISSION_REQUIRED"
-            detail = "HTTP 403, CAM permission required"
+            detail = _status_detail(
+                response.status_code,
+                has_token=has_token,
+                access_token_env=access_token_env,
+                extra="CAM permission required",
+            )
         elif (
             response.status_code == 422
             and allow_missing_billing_credential
             and response.json().get("code") == "TENCENT_BILLING_CREDENTIAL_MISSING"
         ):
             billing_ok = True
-            detail = "HTTP 422, missing credential (allowed local smoke)"
+            detail = _status_detail(
+                response.status_code,
+                has_token=has_token,
+                access_token_env=access_token_env,
+                extra="missing credential (allowed local smoke)",
+            )
         else:
             billing_ok = False
-            detail = f"HTTP {response.status_code}"
-        results.append(_result("billing_gate", billing_ok, detail))
+            detail = _status_detail(
+                response.status_code,
+                has_token=has_token,
+                access_token_env=access_token_env,
+            )
+        results.append(_result("billing_gate", billing_ok, detail, secret=token))
 
-        response = _get(client, "/api/v1/video-projects?limit=1")
+        response = _get(client, "/api/v1/video-projects?limit=1", secret=token)
         results.append(
             _result(
                 "video_projects_read",
                 response.status_code == 200 and isinstance(response.json(), list),
-                f"HTTP {response.status_code}",
+                _status_detail(
+                    response.status_code,
+                    has_token=has_token,
+                    access_token_env=access_token_env,
+                ),
+                secret=token,
             )
         )
 
         if project_id:
-            response = _get(client, f"/api/v1/video-projects/{project_id}")
+            response = _get(
+                client, f"/api/v1/video-projects/{project_id}", secret=token
+            )
             project_ok = response.status_code == 200
             results.append(
                 _result(
                     "project_read",
                     project_ok,
-                    f"HTTP {response.status_code}",
+                    _status_detail(
+                        response.status_code,
+                        has_token=has_token,
+                        access_token_env=access_token_env,
+                    ),
+                    secret=token,
                 )
             )
-            response = _get(client, f"/api/v1/video-projects/{project_id}/budget")
+            response = _get(
+                client, f"/api/v1/video-projects/{project_id}/budget", secret=token
+            )
             budget_ok = response.status_code == 200 and "limits" in response.json()
             results.append(
                 _result(
                     "project_budget",
                     budget_ok,
-                    f"HTTP {response.status_code}",
+                    _status_detail(
+                        response.status_code,
+                        has_token=has_token,
+                        access_token_env=access_token_env,
+                    ),
+                    secret=token,
                 )
             )
-            response = _get(client, f"/api/v1/video-projects/{project_id}/review")
+            response = _get(
+                client, f"/api/v1/video-projects/{project_id}/review", secret=token
+            )
             review_ok = response.status_code == 200 and "verdict" in response.json()
             results.append(
                 _result(
                     "project_review",
                     review_ok,
-                    f"HTTP {response.status_code}",
+                    _status_detail(
+                        response.status_code,
+                        has_token=has_token,
+                        access_token_env=access_token_env,
+                    ),
+                    secret=token,
                 )
             )
-            response = _get(client, f"/api/v1/video-projects/{project_id}/receipts")
+            response = _get(
+                client, f"/api/v1/video-projects/{project_id}/receipts", secret=token
+            )
             receipts = response.json() if response.status_code == 200 else []
             leaked = any(
                 "task_id" in item.get("payload", {})
                 for item in receipts
                 if isinstance(item, dict)
             )
+            extra = f"receipts={len(receipts)}" if response.status_code == 200 else None
             results.append(
                 _result(
                     "receipts_redacted",
                     response.status_code == 200 and not leaked,
-                    f"HTTP {response.status_code}, receipts={len(receipts)}",
+                    _status_detail(
+                        response.status_code,
+                        has_token=has_token,
+                        access_token_env=access_token_env,
+                        extra=extra,
+                    ),
+                    secret=token,
                 )
             )
     return results
 
 
-def main() -> int:
+def main(
+    argv: list[str] | None = None,
+    *,
+    transport: httpx.BaseTransport | None = None,
+) -> int:
     parser = argparse.ArgumentParser(
-        description="Read-only production acceptance checks."
+        description="Read-only production acceptance checks.",
+        allow_abbrev=False,
     )
     parser.add_argument("--base-url", required=True)
     parser.add_argument("--project-id", default=None)
@@ -159,20 +294,51 @@ def main() -> int:
         default=datetime.now(UTC).strftime("%Y-%m"),
     )
     parser.add_argument(
+        "--access-token-env",
+        default=DEFAULT_ACCESS_TOKEN_ENV,
+        help=(
+            f"Environment variable holding the {ACCESS_TOKEN_HEADER} value "
+            f"(default: {DEFAULT_ACCESS_TOKEN_ENV})."
+        ),
+    )
+    parser.add_argument(
         "--allow-missing-billing-credential",
         action="store_true",
         help="Accept TENCENT_BILLING_CREDENTIAL_MISSING for a local production-like smoke.",
     )
-    args = parser.parse_args()
-    results = run(
-        args.base_url,
-        args.project_id,
-        args.month,
-        allow_missing_billing_credential=args.allow_missing_billing_credential,
-    )
+    args = parser.parse_args(argv)
+    token = resolve_access_token(args.access_token_env)
+    try:
+        results = run(
+            args.base_url,
+            args.project_id,
+            args.month,
+            allow_missing_billing_credential=args.allow_missing_billing_credential,
+            access_token=token,
+            access_token_env=args.access_token_env,
+            transport=transport,
+        )
+    except httpx.HTTPError as exc:
+        print(
+            f"Smoke request failed: {_redact_secret(str(exc), token or '')}",
+            file=sys.stderr,
+        )
+        return 1
+
     for result in results:
         print(json.dumps(result, ensure_ascii=False))
     failed = [result for result in results if not result["ok"]]
+    missing_token_401 = token is None and any(
+        not result["ok"] and str(result["detail"]).startswith("HTTP 401")
+        for result in failed
+    )
+    if missing_token_401:
+        print(
+            f"Hint: received HTTP 401 without {ACCESS_TOKEN_HEADER}. "
+            f"Export {args.access_token_env} before running this command "
+            f"(or pass --access-token-env <VAR> to use a different variable name).",
+            file=sys.stderr,
+        )
     print(
         json.dumps(
             {"checks": len(results), "failed": len(failed)},

@@ -107,10 +107,15 @@ location /console/ {
 
 ## 5. 只读 smoke
 
+令牌从环境变量读取（默认 `REM_ACCESS_TOKEN`），不要直接写在命令行参数里，避免进入 shell 历史；工具会在全部请求中携带 `X-Access-Token`，且不会在输出、日志或异常信息中打印令牌明文。
+
 ```bash
+export REM_ACCESS_TOKEN="<your-access-token>"
 rtk uv run --project apps/api python tools/production_smoke.py \
   --base-url https://<PUBLIC_DOMAIN>/console
 ```
+
+如果令牌保存在其他环境变量名下，用 `--access-token-env <VAR>` 指定变量名。未提供令牌且收到 `401` 时，工具会输出提示说明缺少访问令牌以及如何通过环境变量提供。
 
 检查：
 
