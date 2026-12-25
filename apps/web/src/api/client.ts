@@ -934,6 +934,67 @@ export interface VideoProjectAsset {
   created_at: string;
 }
 
+export type FactBindingMode = "bound" | "exempt" | "legacy_unbound";
+
+export interface FactGateFinding {
+  stage: "preflight" | "script" | "voiceover" | "subtitle";
+  path: string;
+  rule_id: string;
+  message: string;
+  offending_text: string | null;
+  missing_fact_id: string | null;
+  missing_fact_claim: string | null;
+  missing_fact_status: string | null;
+  confirm_path: string | null;
+}
+
+export interface FactGateClaim {
+  claim_index?: number;
+  stage: "preflight" | "script" | "voiceover" | "subtitle";
+  step_key: string;
+  location: string;
+  claim_text: string;
+  fact_id: string;
+  fact_snapshot_id: string;
+  fact_claim_type: string;
+  fact_status: string;
+  evidence: {
+    kind?: string;
+    locator?: string;
+    excerpt?: string;
+  };
+}
+
+export interface FactGateReport {
+  passed: boolean;
+  stage: "preflight" | "script" | "voiceover" | "subtitle";
+  binding_mode: FactBindingMode;
+  product_id: string | null;
+  fact_snapshot_id: string | null;
+  confirm_path: string | null;
+  claims: FactGateClaim[];
+  findings: FactGateFinding[];
+}
+
+export interface FactTraceability {
+  binding_mode: FactBindingMode;
+  product_id: string | null;
+  fact_snapshot_id: string | null;
+  snapshot_digest: string | null;
+  selected_fact_ids: string[];
+  excluded_fact_ids: string[];
+  all_bound_facts_valid: boolean | null;
+  claims: FactGateClaim[];
+}
+
+export interface ProductSnapshotWithFacts {
+  snapshot: ProductSnapshot;
+  facts: ProductFact[];
+  confirmed_fact_count: number;
+  locked_fact_count: number;
+  eligible_fact_count: number;
+}
+
 export interface VideoProject {
   id: string;
   scene_key: string;
@@ -946,6 +1007,11 @@ export interface VideoProject {
   created_at: string;
   updated_at: string;
   assets: VideoProjectAsset[];
+  product_id?: string | null;
+  fact_snapshot_id?: string | null;
+  fact_binding_mode?: FactBindingMode;
+  selected_fact_ids?: string[];
+  excluded_fact_ids?: string[];
 }
 
 export type SceneInputKind = "text" | "list" | "asset";
@@ -972,6 +1038,7 @@ export interface VideoScene {
   description: string;
   inputs: SceneInput[];
   steps: SceneStepDefinition[];
+  fact_binding_required?: boolean;
 }
 
 export interface VideoProjectReceipt {
@@ -1061,6 +1128,9 @@ export interface ReviewFacts {
   receipts_redacted: boolean;
   artifact_present: boolean;
   artifact_sha256_matches: boolean;
+  fact_binding_mode?: FactBindingMode;
+  fact_traceability_valid?: boolean | null;
+  fact_claim_count?: number;
 }
 
 export interface HumanReview {
@@ -1079,6 +1149,9 @@ export interface VideoProjectReview {
   human_review: HumanReview | null;
   artifact_present: boolean;
   subtitle_present: boolean;
+  fact_snapshot_id?: string | null;
+  fact_binding_mode?: FactBindingMode;
+  fact_traceability?: FactTraceability;
   created_at: string;
 }
 
@@ -1228,6 +1301,10 @@ export const api = {
     scene_key: string;
     title: string;
     brief: Record<string, unknown>;
+    product_id?: string | null;
+    fact_snapshot_id?: string | null;
+    selected_fact_ids?: string[] | null;
+    excluded_fact_ids?: string[];
   }) =>
     request<VideoProject>("/api/v1/video-projects", {
       method: "POST",
@@ -1293,7 +1370,16 @@ export const api = {
       method: "POST",
       body: JSON.stringify(input),
     }),
-  duplicateVideoProject: (id: string, input?: { title?: string }) =>
+  duplicateVideoProject: (
+    id: string,
+    input?: {
+      title?: string;
+      product_id?: string | null;
+      fact_snapshot_id?: string | null;
+      selected_fact_ids?: string[] | null;
+      excluded_fact_ids?: string[];
+    },
+  ) =>
     request<VideoProject>(`/api/v1/video-projects/${id}/duplicate`, {
       method: "POST",
       ...(input ? { body: JSON.stringify(input) } : {}),
@@ -1350,7 +1436,11 @@ export const api = {
       `/api/v1/sv-agent/tasks/${encodeURIComponent(taskId)}/replay`,
     ),
   listProducts: () => request<Product[]>("/api/v1/products"),
-  getProduct: (id: string) => request<Product>(`/api/v1/products/${id}`),
+  getProduct: (id: string) => request<Product>(`/api/v1/products/${encodeURIComponent(id)}`),
+  listProductSnapshots: (id: string) =>
+    request<ProductSnapshotWithFacts[]>(
+      `/api/v1/products/${encodeURIComponent(id)}/snapshots`,
+    ),
   createProduct: (input: {
     title: string;
     description: string;

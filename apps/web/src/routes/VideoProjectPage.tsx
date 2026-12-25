@@ -7,6 +7,7 @@ import {
   ApiProblem,
   api,
   apiUrl,
+  type FactGateReport,
   type VideoGateDecision,
   type VideoProject,
   type VideoProjectReceipt,
@@ -187,6 +188,29 @@ function receiptTotals(receipts: VideoProjectReceipt[]) {
         ttsSeconds: 0,
       },
     );
+}
+
+const FACT_STAGE_LABELS: Record<string, string> = {
+  preflight: "执行前事实复验",
+  script: "脚本",
+  voiceover: "配音",
+  subtitle: "字幕",
+};
+
+const BINDING_MODE_LABELS: Record<string, string> = {
+  bound: "已绑定商品事实快照",
+  exempt: "快速模式豁免（未绑定商品事实）",
+  legacy_unbound: "存量未绑定项目",
+};
+
+function stepFactGate(step: VideoProjectStep): FactGateReport | null {
+  const raw = step.output?.fact_gate;
+  if (!raw || typeof raw !== "object") return null;
+  const candidate = raw as Partial<FactGateReport>;
+  if (typeof candidate.passed !== "boolean" || !Array.isArray(candidate.findings)) {
+    return null;
+  }
+  return candidate as FactGateReport;
 }
 
 export function VideoProjectPage() {
@@ -526,6 +550,25 @@ export function VideoProjectPage() {
           <p>
             场景 {scene.code} · {scene.label} · 项目状态：{statusDisplay}
           </p>
+          <p className="project-fact-binding-badge">
+            {BINDING_MODE_LABELS[data.fact_binding_mode ?? "legacy_unbound"] ??
+              "存量未绑定项目"}
+            {data.fact_snapshot_id ? (
+              <>
+                {" "}
+                · 快照 <code>{data.fact_snapshot_id.slice(0, 8)}</code>
+              </>
+            ) : null}
+            {data.product_id ? (
+              <>
+                {" "}
+                ·{" "}
+                <Link to={`/products/${data.product_id}`}>
+                  查看并确认商品事实
+                </Link>
+              </>
+            ) : null}
+          </p>
         </div>
         <Link className="button button-secondary" to="/video-projects">
           返回场景
@@ -780,6 +823,43 @@ export function VideoProjectPage() {
               ))}
             </ul>
           </details>
+          {review.data.fact_traceability && (
+            <div className="review-fact-traceability">
+              <h3>商品事实追溯链</h3>
+              <p>
+                绑定模式：
+                <strong>
+                  {BINDING_MODE_LABELS[
+                    review.data.fact_traceability.binding_mode
+                  ] ?? review.data.fact_traceability.binding_mode}
+                </strong>
+                {review.data.fact_snapshot_id ? (
+                  <>
+                    {" "}
+                    · 快照 ID：<code>{review.data.fact_snapshot_id}</code>
+                  </>
+                ) : null}
+              </p>
+              {review.data.fact_traceability.claims.length > 0 ? (
+                <ul>
+                  {review.data.fact_traceability.claims.map((claim, idx) => (
+                    <li key={`${claim.fact_id}-${claim.stage}-${idx}`}>
+                      <span>
+                        [{FACT_STAGE_LABELS[claim.stage] ?? claim.stage}]{" "}
+                        {claim.claim_text}
+                      </span>{" "}
+                      <small>
+                        → 事实 <code>{claim.fact_id.slice(0, 8)}</code>（
+                        {claim.fact_status} · {claim.evidence.locator ?? "—"}）
+                      </small>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <small>暂无可追溯的商品声明记录。</small>
+              )}
+            </div>
+          )}
           <form
             className="review-form"
             onSubmit={(event) => {
@@ -875,6 +955,51 @@ export function VideoProjectPage() {
                   {formatStartedAt(step.started_at)}
                 </p>
               )}
+              {(() => {
+                const factGate = stepFactGate(step);
+                if (!factGate || factGate.passed) return null;
+                return (
+                  <div className="fact-gate-alert state-error" role="alert">
+                    <strong>
+                      事实门禁已拦截（
+                      {FACT_STAGE_LABELS[factGate.stage] ?? factGate.stage}）
+                    </strong>
+                    <ul>
+                      {factGate.findings.map((finding, fIdx) => (
+                        <li key={`${finding.rule_id}-${finding.path}-${fIdx}`}>
+                          {finding.offending_text ? (
+                            <p>
+                              问题文本：<mark>{finding.offending_text}</mark>
+                            </p>
+                          ) : null}
+                          <p>
+                            {finding.missing_fact_id ? (
+                              <>
+                                关联未确认/降级事实：
+                                <strong>
+                                  {finding.missing_fact_claim ??
+                                    finding.missing_fact_id}
+                                </strong>
+                                （状态：{finding.missing_fact_status ?? "unknown"}）
+                              </>
+                            ) : (
+                              "快照中无对应的已确认或已锁定事实。"
+                            )}
+                          </p>
+                          <small>{finding.message}</small>
+                          {finding.confirm_path && (
+                            <p>
+                              <Link to={finding.confirm_path}>
+                                前往商品事实页确认
+                              </Link>
+                            </p>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                );
+              })()}
               {step.output && (
                 <details>
                   <summary>查看输出</summary>

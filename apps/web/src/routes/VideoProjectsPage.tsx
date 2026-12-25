@@ -123,6 +123,9 @@ export function VideoProjectsPage({
     null,
   );
   const [motionFile, setMotionFile] = useState<File | null>(null);
+  const [selectedProductId, setSelectedProductId] = useState("");
+  const [selectedSnapshotId, setSelectedSnapshotId] = useState("");
+  const [selectedFactIds, setSelectedFactIds] = useState<string[] | null>(null);
   if (appliedSceneKey !== sceneKey) {
     // Scene routes keep this page mounted; reset per-scene inputs only when the
     // resolved scene actually changes, so same-scene clicks and reloads keep values.
@@ -154,6 +157,15 @@ export function VideoProjectsPage({
     queryFn: api.listMotionReferencePresets,
     enabled: sceneKey === "influencer_remix",
   });
+  const products = useQuery({
+    queryKey: ["products"],
+    queryFn: api.listProducts,
+  });
+  const snapshots = useQuery({
+    queryKey: ["product-snapshots", selectedProductId],
+    queryFn: () => api.listProductSnapshots(selectedProductId),
+    enabled: Boolean(selectedProductId),
+  });
   const uploadMotion = useMutation({
     mutationFn: (file: File) => api.uploadMotionReference(file),
     onSuccess: (result) => {
@@ -164,11 +176,29 @@ export function VideoProjectsPage({
       setMotionFile(null);
     },
   });
+  const activeSnapshot = snapshots.data?.find(
+    (item) => item.snapshot.id === selectedSnapshotId,
+  );
+  const eligibleSnapshotFacts =
+    activeSnapshot?.facts.filter(
+      (fact) =>
+        fact.claim_type !== "promotion" &&
+        (fact.status === "confirmed" || fact.status === "locked"),
+    ) ?? [];
+  const effectiveSelectedFactIds =
+    selectedFactIds ?? eligibleSnapshotFacts.map((fact) => fact.id);
   const create = useMutation({
     mutationFn: () =>
       api.createVideoProject({
         scene_key: sceneKey,
         title: title.trim(),
+        ...(selectedProductId && selectedSnapshotId
+          ? {
+              product_id: selectedProductId,
+              fact_snapshot_id: selectedSnapshotId,
+              selected_fact_ids: effectiveSelectedFactIds,
+            }
+          : {}),
         brief: {
           ...Object.fromEntries(
             (selectedScene?.inputs ?? [])
@@ -248,6 +278,16 @@ export function VideoProjectsPage({
   const missingInputs = textInputs.filter(
     (input) => input.required && !(values[input.key] ?? "").trim(),
   );
+  const factBindingRequired = selectedScene?.fact_binding_required !== false;
+  const hasPartialBinding =
+    Boolean(selectedProductId) !== Boolean(selectedSnapshotId);
+  const hasValidBinding =
+    Boolean(selectedProductId) &&
+    Boolean(selectedSnapshotId) &&
+    Boolean(activeSnapshot && activeSnapshot.eligible_fact_count > 0) &&
+    effectiveSelectedFactIds.length > 0;
+  const factBindingMissing =
+    (factBindingRequired && !hasValidBinding) || hasPartialBinding;
   const sceneByKey = new Map(
     (scenes.data ?? []).map((scene) => [scene.key, scene]),
   );
@@ -310,6 +350,12 @@ export function VideoProjectsPage({
             setFormValidationError(`请先填写必填项：${labels}`);
             return;
           }
+          if (factBindingMissing) {
+            setFormValidationError(
+              "请先选择商品和至少含 1 条已确认/已锁定事实的快照后再创建项目。",
+            );
+            return;
+          }
           setFormValidationError(null);
           create.mutate();
         }}
@@ -317,6 +363,131 @@ export function VideoProjectsPage({
         <div>
           <h2>建立创作项目</h2>
         </div>
+        <fieldset className="fact-binding-fieldset">
+          <legend>
+            关联商品与已确认事实快照
+            {factBindingRequired ? "（必选）" : "（快速模式可选）"}
+          </legend>
+          <label>
+            关联商品
+            <select
+              aria-label="关联商品"
+              value={selectedProductId}
+              onChange={(event) => {
+                setSelectedProductId(event.target.value);
+                setSelectedSnapshotId("");
+                setSelectedFactIds(null);
+              }}
+            >
+              <option value="">
+                {factBindingRequired ? "请选择商品" : "不绑定商品（纯视觉快速试验）"}
+              </option>
+              {(products.data ?? []).map((product) => {
+                const confirmedCount = product.facts.filter(
+                  (fact) =>
+                    fact.claim_type !== "promotion" &&
+                    (fact.status === "confirmed" || fact.status === "locked"),
+                ).length;
+                return (
+                  <option key={product.product_id} value={product.product_id}>
+                    {product.snapshot.title}（{confirmedCount} 条可用事实）
+                  </option>
+                );
+              })}
+            </select>
+          </label>
+          {products.isError && (
+            <p className="provider-error">
+              商品列表读取失败：{problemMessage(products.error)}
+            </p>
+          )}
+          {products.data?.length === 0 && (
+            <p className="provider-notice" role="status">
+              还没有可用商品。
+              <Link to="/products/new">前往录入商品与事实</Link>
+            </p>
+          )}
+          {selectedProductId && (
+            <label>
+              已确认事实快照
+              <select
+                aria-label="已确认事实快照"
+                value={selectedSnapshotId}
+                onChange={(event) => {
+                  setSelectedSnapshotId(event.target.value);
+                  setSelectedFactIds(null);
+                }}
+              >
+                <option value="">请选择快照</option>
+                {(snapshots.data ?? []).map((item) => {
+                  const disabled = item.eligible_fact_count === 0;
+                  const shortDigest = item.snapshot.canonical_digest.slice(0, 8);
+                  return (
+                    <option
+                      key={item.snapshot.id}
+                      value={item.snapshot.id}
+                      disabled={disabled}
+                    >
+                      {shortDigest} · 已确认 {item.confirmed_fact_count} / 已锁定{" "}
+                      {item.locked_fact_count}
+                      {disabled ? "（无可用事实）" : ""}
+                    </option>
+                  );
+                })}
+              </select>
+            </label>
+          )}
+          {snapshots.isError && (
+            <p className="provider-error">
+              快照列表读取失败：{problemMessage(snapshots.error)}
+            </p>
+          )}
+          {selectedProductId &&
+            snapshots.data &&
+            snapshots.data.every((item) => item.eligible_fact_count === 0) && (
+              <p className="provider-notice" role="status">
+                该商品当前没有含已确认或已锁定事实的快照。
+                <Link to={`/products/${selectedProductId}`}>
+                  前往商品事实页确认事实
+                </Link>
+              </p>
+            )}
+          {activeSnapshot && eligibleSnapshotFacts.length > 0 && (
+            <div className="fact-binding-preview">
+              <small>将冻结并校验以下已确认/已锁定事实：</small>
+              <ul>
+                {eligibleSnapshotFacts.map((fact) => {
+                  const checked = effectiveSelectedFactIds.includes(fact.id);
+                  return (
+                    <li key={fact.id}>
+                      <label>
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={(event) => {
+                            const next = event.target.checked
+                              ? [...effectiveSelectedFactIds, fact.id]
+                              : effectiveSelectedFactIds.filter(
+                                  (id) => id !== fact.id,
+                                );
+                            setSelectedFactIds(next);
+                          }}
+                        />
+                        <span>{fact.claim}</span>
+                        <small>（{fact.status === "locked" ? "已锁定" : "已确认"}）</small>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+          {factBindingRequired && !hasValidBinding && (
+            <p className="provider-notice" role="status">
+              S1–S5 场景必须绑定含已确认或已锁定事实的商品快照，未确认事实不能进入出片声明。
+            </p>
+          )}
+        </fieldset>
         <label>
           项目标题
           <input
@@ -512,6 +683,7 @@ export function VideoProjectsPage({
             disabled={
               !title.trim() ||
               missingInputs.length > 0 ||
+              factBindingMissing ||
               !selectedScene ||
               create.isPending
             }
