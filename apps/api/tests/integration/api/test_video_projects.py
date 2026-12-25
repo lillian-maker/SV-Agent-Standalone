@@ -762,3 +762,285 @@ async def test_revise_without_rationale_is_unprocessable(
     )
 
     assert response.status_code == 422
+
+
+async def test_motion_reference_presign_uses_configured_ttl(
+    client: AsyncClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from pydantic import SecretStr
+
+    from app.adapters.storage.object_store import DualWriteObjectStore
+    from app.ports.object_store import StoredObject
+
+    monkeypatch.setattr(video_project_routes.settings, "video_project_output_dir", str(tmp_path))
+    monkeypatch.setattr(video_project_routes.settings, "cos_bucket", "demo-1250000000")
+    monkeypatch.setattr(video_project_routes.settings, "cos_region", "ap-singapore")
+    monkeypatch.setattr(video_project_routes.settings, "cos_secret_id", SecretStr("AKIDtest"))
+    monkeypatch.setattr(video_project_routes.settings, "cos_secret_key", SecretStr("secret-key"))
+    assert video_project_routes.settings.cos_motion_reference_presign_ttl_seconds == 86400
+
+    recorded_ttls: list[tuple[str, int | None]] = []
+    orig_presign_raw = DualWriteObjectStore.presign_raw_key
+    orig_presign_get = DualWriteObjectStore.presign_get
+
+    def spy_presign_raw(
+        self: DualWriteObjectStore,
+        raw_key: str,
+        *,
+        ttl_seconds: int | None = None,
+    ) -> str | None:
+        recorded_ttls.append(("raw", ttl_seconds))
+        return orig_presign_raw(self, raw_key, ttl_seconds=ttl_seconds)
+
+    def spy_presign_get(
+        self: DualWriteObjectStore,
+        relative_path: str,
+        *,
+        ttl_seconds: int | None = None,
+    ) -> str | None:
+        recorded_ttls.append(("get", ttl_seconds))
+        return orig_presign_get(self, relative_path, ttl_seconds=ttl_seconds)
+
+    async def fake_put_file(
+        self: DualWriteObjectStore,
+        relative_path: str,
+        source_path: Path,
+        *,
+        content_type: str = "application/octet-stream",
+    ) -> StoredObject:
+        return StoredObject(
+            key=relative_path,
+            sha256="a" * 64,
+            size_bytes=source_path.stat().st_size,
+            content_type=content_type,
+        )
+
+    async def fake_probe(
+        self: FfprobeMediaProbe,
+        media: DownloadedMedia,
+    ) -> MediaProbeResult:
+        return MediaProbeResult(
+            duration_seconds=8.0,
+            width=720,
+            height=1280,
+            video_codec="h264",
+            has_audio=True,
+        )
+
+    monkeypatch.setattr(DualWriteObjectStore, "presign_raw_key", spy_presign_raw)
+    monkeypatch.setattr(DualWriteObjectStore, "presign_get", spy_presign_get)
+    monkeypatch.setattr(DualWriteObjectStore, "put_file", fake_put_file)
+    monkeypatch.setattr(FfprobeMediaProbe, "probe", fake_probe)
+
+    presets = await client.get("/api/v1/video-projects/motion-references/presets")
+    assert presets.status_code == 200
+    assert "q-signature=" in presets.json()[0]["motion_video_url"]
+
+    mp4_bytes = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2motion-video"
+    uploaded = await client.post(
+        "/api/v1/video-projects/motion-references",
+        files={"file": ("motion.mp4", mp4_bytes, "video/mp4")},
+    )
+    assert uploaded.status_code == 201
+    assert uploaded.json()["storage_backend"] == "cos"
+    assert "q-signature=" in uploaded.json()["motion_video_url"]
+    assert recorded_ttls == [("raw", 86400), ("get", 86400)]
+
+    # Cross-behavior (d): the 86400s COS presigned URL passes M1-2 public URL validation.
+    from app.adapters.connectors.ssrf import SsrfGuard, validate_motion_video_url
+    from app.api.routes.product_imports import get_ssrf_guard
+    from app.main import app
+
+    class _PublicResolver:
+        async def resolve(self, host: str) -> tuple[str, ...]:
+            return ("93.184.216.34",)
+
+    presigned_motion_url = uploaded.json()["motion_video_url"]
+    validated_url = await validate_motion_video_url(
+        presigned_motion_url,
+        SsrfGuard(_PublicResolver()),
+    )
+    assert validated_url == presigned_motion_url
+    app.dependency_overrides[get_ssrf_guard] = lambda: SsrfGuard(_PublicResolver())
+    try:
+        created = await client.post(
+            "/api/v1/video-projects",
+            json={
+                "scene_key": "product_direct",
+                "title": "Presigned motion URL project",
+                "brief": {
+                    "product_name": "Bottle warmer",
+                    "selling_points": ["fast heating"],
+                    "usage_scene": "night feed",
+                    "tone": "warm",
+                    "duration_seconds": 4,
+                    "motion_video_url": presigned_motion_url,
+                },
+            },
+        )
+    finally:
+        app.dependency_overrides.pop(get_ssrf_guard, None)
+    assert created.status_code == 201
+
+    recorded_ttls.clear()
+    monkeypatch.setattr(
+        video_project_routes.settings,
+        "cos_motion_reference_presign_ttl_seconds",
+        1800,
+    )
+    presets_override = await client.get("/api/v1/video-projects/motion-references/presets")
+    assert presets_override.status_code == 200
+    assert "q-signature=" in presets_override.json()[0]["motion_video_url"]
+
+    uploaded_override = await client.post(
+        "/api/v1/video-projects/motion-references",
+        files={"file": ("motion.mp4", mp4_bytes, "video/mp4")},
+    )
+    assert uploaded_override.status_code == 201
+    assert "q-signature=" in uploaded_override.json()["motion_video_url"]
+    assert recorded_ttls == [("raw", 1800), ("get", 1800)]
+
+
+async def test_private_motion_url_rejected_before_lease_or_submit_attempt(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    from sqlalchemy import select
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    from app.adapters.connectors.ssrf import SsrfGuard
+    from app.adapters.db.video_project_models import (
+        VideoProjectEventRecord,
+        VideoProjectRecord,
+        VideoProjectSubmitAttemptRecord,
+    )
+    from app.adapters.db.video_project_repository import VideoProjectRepository
+    from app.api.routes.product_imports import get_ssrf_guard
+    from app.application.video_project_executor import VideoProjectStepExecutor
+    from app.application.video_project_journal import DbVideoProjectStepJournal
+    from app.application.video_projects import VideoProjectRunner, VideoProjectWorker
+    from app.domain.video.budget import BudgetLimits
+    from app.domain.video.projects import VideoProjectStep, VideoStepStatus
+    from app.domain.video.scenes import SceneKey, StepKey
+    from app.main import app
+
+    class _PrivateResolver:
+        async def resolve(self, host: str) -> tuple[str, ...]:
+            return ("169.254.169.254",) if host == "169.254.169.254" else ("93.184.216.34",)
+
+    # 1. API ingress blocks private motion_video_url before creating any project/lease/submit.
+    app.dependency_overrides[get_ssrf_guard] = lambda: SsrfGuard(_PrivateResolver())
+    try:
+        rejected = await client.post(
+            "/api/v1/video-projects",
+            json={
+                "scene_key": "influencer_remix",
+                "title": "Blocked motion URL",
+                "brief": {
+                    "motion_video_url": "https://169.254.169.254/latest/meta-data/",
+                },
+            },
+        )
+    finally:
+        app.dependency_overrides.pop(get_ssrf_guard, None)
+    assert rejected.status_code == 422
+    assert rejected.json()["code"] == "MOTION_URL_INVALID"
+
+    # 2. Even if a project row already holds a private URL in DB, execution rejects it
+    # strictly before reserve_video_submit (no paid_submits, no submit_attempted, lease cleared).
+    from datetime import UTC, datetime
+
+    from app.domain.video.projects import VideoProject, VideoProjectStatus
+
+    now = datetime.now(UTC)
+    project = VideoProject(
+        id=UUID("00000000-0000-4000-8000-000000000212"),
+        scene=SceneKey.S3_INFLUENCER_REMIX,
+        title="Existing bad motion URL",
+        brief={"motion_video_url": "https://169.254.169.254/latest/meta-data/"},
+        status=VideoProjectStatus.RUNNING,
+        steps=(
+            VideoProjectStep(
+                key=StepKey.SEEDANCE_CLIPS,
+                label="Clips",
+                gate_after=None,
+                status=VideoStepStatus.RUNNING,
+            ),
+        ),
+        current_step_index=0,
+        revision=2,
+        created_at=now,
+        updated_at=now,
+    )
+    repo = VideoProjectRepository(db_session)
+    await repo.add(project)
+    await db_session.flush()
+
+    conn = await db_session.connection()
+    session_factory = async_sessionmaker(
+        bind=conn,
+        expire_on_commit=False,
+        join_transaction_mode="create_savepoint",
+    )
+
+    class _ExplodingProvider:
+        provider_label = "tokenhub"
+
+        async def submit(self, request: object) -> object:
+            raise AssertionError("Paid provider submit must never be called")
+
+        async def get_status(self, submission: object) -> object:
+            raise AssertionError("Paid provider poll must never be called")
+
+    from pathlib import Path
+    from unittest.mock import MagicMock
+
+    executor = VideoProjectStepExecutor(
+        text_provider=MagicMock(),
+        video_provider=_ExplodingProvider(),  # type: ignore[arg-type]
+        intake=MagicMock(),
+        probe=MagicMock(),
+        assembler=MagicMock(),
+        journal=DbVideoProjectStepJournal(session_factory),
+        output_root=Path("/tmp/m1-2-motion-fence"),
+        budget_limits=BudgetLimits(
+            max_images=4,
+            max_video_seconds=30.0,
+            max_tts_characters=2000,
+            max_paid_submits=6,
+        ),
+        ssrf_guard=SsrfGuard(_PrivateResolver()),
+    )
+    failed_project = await VideoProjectWorker(session_factory, executor).execute_current(
+        project.id
+    )
+    assert failed_project.status is VideoProjectStatus.FAILED
+    assert failed_project.current_step is not None
+    assert failed_project.current_step.error_code == "MOTION_URL_INVALID"
+
+    async with session_factory() as verify_session:
+        row = await verify_session.get(VideoProjectRecord, project.id)
+        assert row is not None
+        assert row.execution_lease_token is None
+        assert row.execution_lease_expires_at is None
+        attempts = list(
+            await verify_session.scalars(
+                select(VideoProjectSubmitAttemptRecord).where(
+                    VideoProjectSubmitAttemptRecord.project_id == project.id
+                )
+            )
+        )
+        assert attempts == []
+        events = list(
+            await verify_session.scalars(
+                select(VideoProjectEventRecord).where(
+                    VideoProjectEventRecord.project_id == project.id
+                )
+            )
+        )
+        assert not any("submit_attempted" in e.event_type for e in events)
+    async with session_factory() as retry_session, retry_session.begin():
+        retried = await VideoProjectRunner(retry_session).retry_failed(project.id)
+        assert retried.status is VideoProjectStatus.RUNNING

@@ -1,3 +1,9 @@
+import {
+  clearUnauthorized,
+  getAccessToken,
+  notifyUnauthorized,
+} from "../features/auth/accessGuard";
+
 export type FactStatus = "proposed" | "confirmed" | "rejected" | "locked";
 
 export interface ProductFact {
@@ -778,14 +784,23 @@ function safeJobPathFromLocation(location: string | null): string | null {
   }
 }
 
+// Single credential injection point. M2 will swap X-Access-Token for
+// Authorization: Bearer <jwt> in this function only.
+function accessAuthHeaders(): Record<string, string> {
+  const token = getAccessToken();
+  return token ? { "X-Access-Token": token } : {};
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
     const isFormData = init?.body instanceof FormData;
     response = await fetch(apiUrl(path), {
+      credentials: "same-origin",
       ...init,
       headers: {
         ...(isFormData ? {} : { "Content-Type": "application/json" }),
+        ...accessAuthHeaders(),
         ...init?.headers,
       },
     });
@@ -807,8 +822,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     } catch {
       // Keep a stable fallback when a proxy returns non-JSON.
     }
+    if (response.status === 401) {
+      notifyUnauthorized({ code: problem.code, detail: problem.detail });
+    }
     throw new ApiProblem(problem);
   }
+  clearUnauthorized();
   try {
     return (await response.json()) as T;
   } catch {
@@ -903,6 +922,53 @@ export interface VideoProjectReceipt {
   event_type: string;
   payload: Record<string, unknown>;
   created_at: string;
+}
+
+export type ReconciliationOperation = "video" | "image" | "tts";
+export type ReconciliationResolution = "attach_task_id" | "confirm_not_charged";
+
+export interface PendingReconciliationItem {
+  operation: ReconciliationOperation;
+  step_key: string;
+  attempt_id: string | null;
+  legacy_attempt_sequence: number | null;
+  provider: string | null;
+  model: string | null;
+  status: string;
+  error_code: string | null;
+  error_detail: string | null;
+}
+
+export interface ReconciliationRecord {
+  id: string;
+  project_id: string;
+  step_key: string;
+  operation: ReconciliationOperation;
+  attempt_id: string | null;
+  legacy_attempt_sequence: number | null;
+  resolution: ReconciliationResolution;
+  has_external_task_id: boolean;
+  operator: string;
+  evidence: string;
+  created_at: string;
+}
+
+export interface ReconciliationState {
+  project_id: string;
+  pending: PendingReconciliationItem[];
+  records: ReconciliationRecord[];
+}
+
+export interface ReconcileStepInput {
+  attempt_id?: string | null;
+  legacy_attempt_sequence?: number | null;
+  resolution: ReconciliationResolution;
+  external_task_id?: string | null;
+  operator: string;
+  evidence: string;
+  provider?: string | null;
+  model?: string | null;
+  idempotency_key?: string | null;
 }
 
 export interface VideoProjectBudget {
@@ -1071,6 +1137,11 @@ function settingsHeaders(token: string | undefined): Record<string, string> {
 }
 
 export const api = {
+  issueResourceTicket: (resourcePath: string) =>
+    request<{ resource_path: string; expires_in_seconds: number }>(
+      "/api/v1/auth/resource-tickets",
+      { method: "POST", body: JSON.stringify({ resource_path: resourcePath }) },
+    ),
   listVideoScenes: () =>
     request<VideoScene[]>("/api/v1/video-scenes"),
   listMotionReferencePresets: () =>
@@ -1113,6 +1184,23 @@ export const api = {
     ),
   getVideoProjectBudget: (id: string) =>
     request<VideoProjectBudget>(`/api/v1/video-projects/${id}/budget`),
+  getVideoProjectReconciliations: (id: string) =>
+    request<ReconciliationState>(`/api/v1/video-projects/${id}/reconciliations`),
+  reconcileVideoProjectStep: (
+    id: string,
+    input: ReconcileStepInput,
+    idempotencyKey?: string,
+  ) =>
+    request<ReconciliationRecord>(
+      `/api/v1/video-projects/${id}/reconciliations`,
+      {
+        method: "POST",
+        headers: idempotencyKey
+          ? { "Idempotency-Key": idempotencyKey }
+          : undefined,
+        body: JSON.stringify(input),
+      },
+    ),
   getVideoProjectReview: (id: string) =>
     request<VideoProjectReview>(`/api/v1/video-projects/${id}/review`),
   recordVideoProjectReview: (

@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.adapters.connectors.ssrf import SsrfGuard
 from app.adapters.db.session import get_db_session
 from app.adapters.providers.tencent_mps_tts import TencentMpsTtsProvider
+from app.api.auth import constant_time_token_matches
 from app.api.problems import ApiProblem
 from app.api.routes.product_imports import get_ssrf_guard
 from app.api.schemas.provider_settings import (
@@ -36,17 +37,17 @@ router = APIRouter(tags=["settings"])
 
 
 def _write_protected() -> bool:
-    configured = settings.settings_write_token
-    return configured is not None and bool(configured.get_secret_value().strip())
+    return True
 
 
 async def require_settings_write_access(
     x_settings_token: Annotated[str | None, Header(alias="X-Settings-Token")] = None,
 ) -> None:
-    configured = settings.settings_write_token
-    if configured is None or not configured.get_secret_value().strip():
-        return
-    if x_settings_token != configured.get_secret_value():
+    if not constant_time_token_matches(
+        x_settings_token,
+        settings.settings_write_token,
+        settings.settings_write_token_previous,
+    ):
         raise ApiProblem(
             status=403,
             code="SETTINGS_WRITE_FORBIDDEN",

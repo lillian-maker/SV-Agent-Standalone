@@ -1,5 +1,6 @@
 import { NavLink, Navigate, Route, Routes } from "react-router-dom";
 
+import { AccessTokenGate } from "./features/auth/AccessTokenGate";
 import { BillingPage } from "./routes/BillingPage";
 import { NewProductPage } from "./routes/NewProductPage";
 import { NewTaskPage } from "./routes/NewTaskPage";
@@ -37,6 +38,7 @@ export function AppRoutes() {
           <a href="/">短视频工厂</a>
         </nav>
       </header>
+      <AccessTokenGate />
       <main>
         <Routes>
           <Route path="/" element={<Navigate to="/video-projects" replace />} />

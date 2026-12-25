@@ -211,3 +211,33 @@ export function recordJobObservation(jobPath: string, state: string) {
   });
   if (changed) writeRecords(next);
 }
+
+const memoryStorageFallback = new Map<string, string>();
+
+export function readSessionStorageItem(key: string): string | null {
+  try {
+    const store = storage();
+    if (store) return store.getItem(key);
+  } catch {
+    // Fall back to in-memory storage when sessionStorage is blocked or throws.
+  }
+  return memoryStorageFallback.get(key) ?? null;
+}
+
+export function writeSessionStorageItem(key: string, value: string): void {
+  memoryStorageFallback.set(key, value);
+  try {
+    storage()?.setItem(key, value);
+  } catch {
+    // Fail-soft: keep the value in memory for the current tab when storage fails.
+  }
+}
+
+export function removeSessionStorageItem(key: string): void {
+  memoryStorageFallback.delete(key);
+  try {
+    storage()?.removeItem(key);
+  } catch {
+    // Fail-soft: memory fallback is already cleared.
+  }
+}

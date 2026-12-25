@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useParams } from "react-router-dom";
 
+import { AuthorizedVideo } from "../features/auth/AuthorizedVideo";
 import {
   ApiProblem,
   api,
@@ -11,6 +12,7 @@ import {
   type VideoProjectReceipt,
   type VideoProjectStep,
 } from "../api/client";
+import { VideoStepReconciliationPanel } from "../components/VideoStepReconciliationPanel";
 
 const SCENES: Record<string, { code: string; label: string }> = {
   product_direct: { code: "S1", label: "商品直拍" },
@@ -493,10 +495,7 @@ export function VideoProjectPage() {
           <div>
             <h2>成片预览</h2>
           </div>
-          <video
-            controls
-            src={apiUrl(`/api/v1/video-projects/${data.id}/artifact`)}
-          />
+          <AuthorizedVideo path={`/api/v1/video-projects/${data.id}/artifact`} />
         </div>
       )}
 
@@ -623,6 +622,15 @@ export function VideoProjectPage() {
           <a
             className="button button-secondary"
             href={apiUrl(`/api/v1/video-projects/${data.id}/review/bundle`)}
+            onClick={(event) => {
+              event.preventDefault();
+              const path = `/api/v1/video-projects/${data.id}/review/bundle`;
+              void api.issueResourceTicket(path).then(() => {
+                const link = document.createElement("a");
+                link.href = apiUrl(path);
+                link.click();
+              });
+            }}
           >
             下载评审包
           </a>
@@ -764,6 +772,13 @@ export function VideoProjectPage() {
                       href={apiUrl(`/api/v1/video-projects/${data.id}/assets/${asset.id}/file`)}
                       target="_blank"
                       rel="noreferrer"
+                      onClick={(event) => {
+                        event.preventDefault();
+                        const path = `/api/v1/video-projects/${data.id}/assets/${asset.id}/file`;
+                        void api.issueResourceTicket(path).then(() => {
+                          window.open(apiUrl(path), "_blank", "noreferrer");
+                        });
+                      }}
                     >
                       查看
                     </a>
@@ -938,15 +953,24 @@ export function VideoProjectPage() {
               </p>
               {current.error_code && <p>错误码：{current.error_code}</p>}
               {(() => {
+                const unreconciledCodes = new Set([
+                  "VIDEO_SUBMIT_UNRECONCILED",
+                  "IMAGE_SUBMIT_UNRECONCILED",
+                  "TTS_SUBMIT_UNRECONCILED",
+                ]);
                 const unreconciled =
                   (retry.error instanceof ApiProblem &&
-                    retry.error.problem.code === "VIDEO_SUBMIT_UNRECONCILED") ||
-                  current.error_code === "VIDEO_SUBMIT_UNRECONCILED";
+                    unreconciledCodes.has(retry.error.problem.code)) ||
+                  (current.error_code !== null &&
+                    unreconciledCodes.has(current.error_code));
                 if (unreconciled) {
                   return (
-                    <p className="provider-notice">
-                      上一次提交可能已到达 provider，需人工对账后才能重试。
-                    </p>
+                    <>
+                      <p className="provider-notice">
+                        上一次提交可能已到达 provider，需人工对账后才能重试。
+                      </p>
+                      <VideoStepReconciliationPanel projectId={data.id} />
+                    </>
                   );
                 }
                 if (current.status === "failed") {
@@ -968,7 +992,11 @@ export function VideoProjectPage() {
                 );
               })()}
               {retry.error instanceof ApiProblem &&
-                retry.error.problem.code !== "VIDEO_SUBMIT_UNRECONCILED" && (
+                ![
+                  "VIDEO_SUBMIT_UNRECONCILED",
+                  "IMAGE_SUBMIT_UNRECONCILED",
+                  "TTS_SUBMIT_UNRECONCILED",
+                ].includes(retry.error.problem.code) && (
                   <p className="provider-error">
                     {problemMessage(retry.error)}
                   </p>

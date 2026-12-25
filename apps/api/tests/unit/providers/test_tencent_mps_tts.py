@@ -9,8 +9,10 @@ import pytest
 from app.adapters.connectors.ssrf import SsrfGuard
 from app.adapters.providers.tencent_mps_tts import TencentMpsTtsProvider
 from app.ports.tts_provider import (
+    TtsBudgetExceeded,
     TtsInputUnsupported,
     TtsOutputInvalid,
+    TtsProviderAuthError,
     TtsProviderRateLimited,
     TtsProviderUnavailable,
     TtsRequest,
@@ -141,15 +143,24 @@ async def test_tts_rejects_speed_outside_the_mps_range() -> None:
 
 
 @pytest.mark.parametrize(
-    ("status_code", "expected"),
+    ("status_code", "expected", "expected_outcome"),
     [
-        (400, TtsInputUnsupported),
-        (403, TtsProviderUnavailable),
-        (429, TtsProviderRateLimited),
-        (500, TtsProviderUnavailable),
+        (400, TtsInputUnsupported, "not_accepted"),
+        (401, TtsProviderAuthError, "not_accepted"),
+        (402, TtsBudgetExceeded, "not_accepted"),
+        (403, TtsProviderAuthError, "not_accepted"),
+        (408, TtsProviderUnavailable, "unknown"),
+        (409, TtsProviderUnavailable, "unknown"),
+        (422, TtsInputUnsupported, "not_accepted"),
+        (429, TtsProviderRateLimited, "not_accepted"),
+        (500, TtsProviderUnavailable, "unknown"),
     ],
 )
-async def test_tts_http_errors_are_mapped(status_code: int, expected: type[Exception]) -> None:
+async def test_tts_http_errors_are_mapped(
+    status_code: int,
+    expected: type[Exception],
+    expected_outcome: str,
+) -> None:
     provider = _provider(
         lambda _request: httpx.Response(
             status_code,
@@ -157,8 +168,10 @@ async def test_tts_http_errors_are_mapped(status_code: int, expected: type[Excep
         )
     )
 
-    with pytest.raises(expected):
+    with pytest.raises(expected) as failure:
         await provider.synthesize(_request())
+
+    assert failure.value.submit_outcome == expected_outcome
 
 
 async def test_tts_provider_error_envelope_is_mapped() -> None:
@@ -279,9 +292,10 @@ async def test_tts_streams_audio_and_aborts_above_limit() -> None:
             json={"Response": {"ErrorCode": 0, "AudioUrl": "https://example.test/big.mp3"}},
         )
 
-    with pytest.raises(TtsOutputInvalid, match="size limit"):
+    with pytest.raises(TtsOutputInvalid, match="size limit") as failure:
         await _provider(handler, max_audio_bytes=max_audio_bytes).synthesize(_request())
 
+    assert failure.value.submit_outcome == "unknown"
     assert stream.bytes_yielded <= max_audio_bytes + chunk_size
 
 
@@ -302,9 +316,10 @@ async def test_tts_blocks_audio_url_redirect_to_metadata_without_second_connecti
             )
         raise AssertionError("Metadata redirect must never connect")
 
-    with pytest.raises(TtsOutputInvalid, match="blocked"):
+    with pytest.raises(TtsOutputInvalid, match="blocked") as failure:
         await _provider(handler).synthesize(_request())
 
+    assert failure.value.submit_outcome == "unknown"
     assert connections == ["93.184.216.34/a.mp3"]
 
 
@@ -317,5 +332,37 @@ async def test_tts_blocks_private_audio_url() -> None:
             )
         raise AssertionError("Private AudioUrl must never be fetched")
 
-    with pytest.raises(TtsOutputInvalid, match="blocked"):
+    with pytest.raises(TtsOutputInvalid, match="blocked") as failure:
         await _provider(handler).synthesize(_request())
+
+    assert failure.value.submit_outcome == "unknown"
+
+
+async def test_tts_audio_url_download_failure_after_200_is_unknown() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(502, content=b"bad gateway")
+        return httpx.Response(
+            200,
+            json={
+                "Response": {
+                    "ErrorCode": 0,
+                    "AudioUrl": "https://example.test/speech.mp3",
+                }
+            },
+        )
+
+    with pytest.raises(TtsProviderUnavailable) as failure:
+        await _provider(handler).synthesize(_request())
+
+    assert failure.value.submit_outcome == "unknown"
+
+
+async def test_tts_timeout_is_unknown() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("timeout", request=request)
+
+    with pytest.raises(TtsProviderUnavailable) as failure:
+        await _provider(handler).synthesize(_request())
+
+    assert failure.value.submit_outcome == "unknown"

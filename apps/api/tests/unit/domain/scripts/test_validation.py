@@ -52,6 +52,7 @@ def test_validator_blocks_claim_without_supported_fact() -> None:
 
     assert report.acceptable is False
     assert [(item.rule_id, item.path) for item in report.blocking] == [
+        ("CLAIM_GUARANTEE", "shots[0].product_claims[0]"),
         ("FACT_UNSUPPORTED", "shots[0].product_claims[0]"),
         ("CLAIM_GUARANTEE", "shots[0].voiceover"),
     ]
@@ -544,3 +545,43 @@ def test_validator_rejects_fact_from_another_snapshot() -> None:
     assert [(item.rule_id, item.path) for item in report.blocking] == [
         ("FACT_WRONG_SNAPSHOT", "shots[0].product_claims[0]")
     ]
+
+
+def test_validator_scans_phase_purpose_promotion_text_and_product_claims() -> None:
+    from app.domain.products.promotion import PromotionRender
+
+    shot = _valid_draft().shots[0].model_copy(
+        update={
+            "product_claims": ["The pouch is resealable", "全网最低价"],
+            "promotion": PromotionRender(
+                fact_id=FACT_ID,
+                text="最后机会，cheapest guaranteed",
+            ),
+        }
+    )
+    draft = _valid_draft(shots=[shot]).model_copy(
+        update={
+            "phases": [
+                ScriptPhase(
+                    key="demo",
+                    purpose="保证治愈所有问题",
+                    start_seconds=0,
+                    end_seconds=15,
+                )
+            ]
+        }
+    )
+
+    report = validate_script(draft, facts={FACT_ID: _confirmed_fact()})
+
+    claim_findings = [
+        (item.rule_id, item.path)
+        for item in report.blocking
+        if item.rule_id.startswith("CLAIM_")
+    ]
+    assert ("CLAIM_GUARANTEE", "phases[0].purpose") in claim_findings
+    assert ("CLAIM_MEDICAL", "phases[0].purpose") in claim_findings
+    assert ("CLAIM_PRICE", "shots[0].product_claims[1]") in claim_findings
+    assert ("CLAIM_SCARCITY", "shots[0].promotion.text") in claim_findings
+    assert ("CLAIM_PRICE", "shots[0].promotion.text") in claim_findings
+    assert ("CLAIM_GUARANTEE", "shots[0].promotion.text") in claim_findings

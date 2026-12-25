@@ -1,19 +1,23 @@
 import hashlib
 import json
 import os
+import re
 import tempfile
 import zipfile
+from collections.abc import Mapping
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
+from urllib.parse import urlsplit
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.application.video_project_executor import target_video_duration
-from app.domain.video.projects import VideoProject
+from app.domain.common.safe_projection import assert_safe_projection_value
+from app.domain.video.projects import VideoProject, VideoProjectStep
 from app.domain.video.review import (
     ReviewCheck,
     ReviewFacts,
@@ -25,6 +29,214 @@ from app.ports.media_review import MediaContactSheet
 from app.ports.object_store import ObjectStore
 
 _HUMAN_REVIEW_EVENT = "video.project.human_reviewed"
+_URL_PATTERN = re.compile(r"https?://[^\s<>\"']+", re.IGNORECASE)
+_ABS_PATH_PATTERN = re.compile(r"(/(?:Users|private|tmp|var|home)/\S+|[A-Za-z]:[\\/]\S+)")
+_REDACTED_MEDIA_REF = "<redacted-media>"
+_REDACTED_URL = "[redacted-url]"
+_REDACTED_PATH = "[redacted-path]"
+
+REVIEW_BUNDLE_PROJECT_KEYS: frozenset[str] = frozenset(
+    {"id", "scene_key", "title", "status", "brief", "steps"}
+)
+REVIEW_BUNDLE_BRIEF_KEYS: frozenset[str] = frozenset(
+    {
+        "product_name",
+        "selling_points",
+        "usage_scene",
+        "tone",
+        "brand_package",
+        "campaign_theme",
+        "key_message",
+        "target_audience",
+        "product_to_feature",
+        "influencer_name",
+        "cta_text",
+        "brand_name",
+        "product_sku",
+        "model_identity",
+        "scene",
+        "story_direction",
+        "prompt",
+        "duration_seconds",
+        "resolution",
+        "aspect_ratio",
+        "width",
+        "height",
+        "fps",
+        "language",
+        "image_count",
+        "image_size",
+        "tts_format",
+        "tts_speed",
+        "motion_reference_ref",
+        "product_ref",
+        "reference_image_refs",
+    }
+)
+REVIEW_BUNDLE_BRAND_PACKAGE_KEYS: frozenset[str] = frozenset(
+    {"name", "tone", "tagline", "positioning", "visual_style", "logo_ref"}
+)
+REVIEW_BUNDLE_STEP_KEYS: frozenset[str] = frozenset(
+    {
+        "key",
+        "label",
+        "gate_after",
+        "status",
+        "output",
+        "error_code",
+        "started_at",
+        "finished_at",
+    }
+)
+REVIEW_BUNDLE_STEP_OUTPUT_KEYS: frozenset[str] = frozenset(
+    {
+        "step",
+        "provider",
+        "model",
+        "gate_decision",
+        "gate_rationale",
+        "skipped",
+        "reason",
+        "data",
+    }
+)
+REVIEW_BUNDLE_STEP_DATA_KEYS: frozenset[str] = frozenset(
+    {
+        "artifact_ref",
+        "subtitle_ref",
+        "media_ref",
+        "sha256",
+        "duration_seconds",
+        "width",
+        "height",
+        "has_audio",
+        "voiceover_duration_seconds",
+        "video_duration_seconds",
+        "audio_truncated",
+        "has_subtitles",
+        "subtitle_cue_count",
+        "size",
+        "quality",
+        "images",
+    }
+)
+REVIEW_BUNDLE_QUALITY_KEYS: frozenset[str] = frozenset(
+    {
+        "available",
+        "mean_volume_db",
+        "max_volume_db",
+        "silence_seconds",
+        "black_seconds",
+        "has_audio",
+        "error_code",
+    }
+)
+REVIEW_BUNDLE_IMAGE_KEYS: frozenset[str] = frozenset(
+    {"media_ref", "sha256", "width", "height"}
+)
+REVIEW_BUNDLE_RECEIPT_KEYS: frozenset[str] = frozenset(
+    {
+        "step",
+        "operation",
+        "provider",
+        "model",
+        "status",
+        "units",
+        "resumed",
+        "sha256",
+        "media_ref",
+        "media_refs",
+        "estimated_cost",
+        "cost_basis",
+        "error_code",
+    }
+)
+REVIEW_BUNDLE_RECEIPT_UNIT_KEYS: frozenset[str] = frozenset(
+    {"images", "seconds", "characters"}
+)
+REVIEW_BUNDLE_REVIEW_KEYS: frozenset[str] = frozenset(
+    {
+        "project_id",
+        "scene_key",
+        "verdict",
+        "checks",
+        "facts",
+        "human_review",
+        "artifact_present",
+        "subtitle_present",
+        "created_at",
+    }
+)
+REVIEW_BUNDLE_HUMAN_REVIEW_KEYS: frozenset[str] = frozenset(
+    {"reviewer", "decision", "notes", "technical_verdict"}
+)
+
+_BRIEF_SCALAR_KEYS: frozenset[str] = frozenset(
+    {
+        "product_name",
+        "usage_scene",
+        "tone",
+        "campaign_theme",
+        "key_message",
+        "target_audience",
+        "product_to_feature",
+        "influencer_name",
+        "cta_text",
+        "brand_name",
+        "product_sku",
+        "model_identity",
+        "scene",
+        "story_direction",
+        "prompt",
+        "duration_seconds",
+        "resolution",
+        "aspect_ratio",
+        "width",
+        "height",
+        "fps",
+        "language",
+        "image_count",
+        "image_size",
+        "tts_format",
+        "tts_speed",
+    }
+)
+_BRAND_TEXT_KEYS: frozenset[str] = frozenset(
+    {"name", "tone", "tagline", "positioning", "visual_style"}
+)
+_STEP_OUTPUT_TEXT_KEYS: frozenset[str] = frozenset(
+    {"step", "provider", "model", "gate_decision", "gate_rationale", "reason"}
+)
+_STEP_DATA_SCALAR_KEYS: frozenset[str] = frozenset(
+    {
+        "sha256",
+        "duration_seconds",
+        "width",
+        "height",
+        "has_audio",
+        "voiceover_duration_seconds",
+        "video_duration_seconds",
+        "audio_truncated",
+        "has_subtitles",
+        "subtitle_cue_count",
+        "size",
+    }
+)
+_RECEIPT_SCALAR_KEYS: frozenset[str] = frozenset(
+    {
+        "step",
+        "operation",
+        "provider",
+        "model",
+        "status",
+        "resumed",
+        "sha256",
+        "estimated_cost",
+        "cost_basis",
+        "error_code",
+    }
+)
+_OS_ROOT_PREFIXES: tuple[str, ...] = ("Users/", "private/", "tmp/", "var/", "home/")
 
 
 class VideoProjectReviewNotFound(Exception):
@@ -83,19 +295,16 @@ class VideoProjectReviewService:
             raise VideoProjectReviewNotFound("The video project does not exist.")
         receipts = await self._repository.list_provider_events(project_id)
         receipt_payloads = tuple(
-            {
-                key: value
-                for key, value in record.payload.items()
-                if key not in {"task_id", "input_digest"}
-            }
-            for record in receipts
+            _project_receipt(record.payload) for record in receipts
         )
         review_events = await self._repository.list_events(
             project_id,
             event_types=(_HUMAN_REVIEW_EVENT,),
             limit=1,
         )
-        human_review = dict(review_events[-1].payload) if review_events else None
+        human_review = (
+            _project_human_review(review_events[-1].payload) if review_events else None
+        )
         data = _assemble_data(project)
         artifact = await self._resolve_path(data.get("storage_path"))
         subtitle = await self._resolve_path(data.get("subtitle_path"))
@@ -183,6 +392,34 @@ class VideoProjectReviewService:
         subtitle = await self._resolve_path(data.get("subtitle_path"))
         artifact_digest = _sha256(artifact)
         cached_contact = artifact.parent / f".contact-sheet-{artifact_digest[:16]}.jpg"
+        review_payload = _review_payload(review)
+        receipts_payload = [_project_receipt(item) for item in review.receipts]
+        project_payload = _project_review_bundle_project(
+            project,
+            subtitle_included=subtitle is not None,
+        )
+        captions_text = (
+            _redact_urls_in_text(subtitle.read_text(encoding="utf-8", errors="replace"))
+            if subtitle is not None
+            else None
+        )
+        assert_safe_projection_value(
+            review_payload,
+            message="review.json contains a sensitive value",
+        )
+        assert_safe_projection_value(
+            receipts_payload,
+            message="receipts.json contains a sensitive value",
+        )
+        assert_safe_projection_value(
+            project_payload,
+            message="project.json contains a sensitive value",
+        )
+        if captions_text is not None:
+            assert_safe_projection_value(
+                captions_text,
+                message="captions.srt contains a sensitive value",
+            )
         with tempfile.TemporaryDirectory(prefix=".review-") as work_dir:
             if cached_contact.is_file() and cached_contact.stat().st_size > 0:
                 contact = cached_contact
@@ -205,33 +442,289 @@ class VideoProjectReviewService:
             os.close(descriptor)
             with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
                 archive.write(artifact, "final.mp4")
-                if subtitle is not None:
-                    archive.write(subtitle, "captions.srt")
+                if captions_text is not None:
+                    archive.writestr("captions.srt", captions_text)
                 archive.write(contact, "contact-sheet.jpg")
                 archive.writestr(
                     "review.json",
-                    json.dumps(_review_payload(review), ensure_ascii=False, indent=2),
+                    json.dumps(review_payload, ensure_ascii=False, indent=2),
                 )
                 archive.writestr(
                     "receipts.json",
-                    json.dumps(list(review.receipts), ensure_ascii=False, indent=2),
+                    json.dumps(receipts_payload, ensure_ascii=False, indent=2),
                 )
                 archive.writestr(
                     "project.json",
-                    json.dumps(
-                        {
-                            "id": str(project.id),
-                            "scene_key": project.scene.value,
-                            "title": project.title,
-                            "brief": project.brief,
-                            "status": project.status.value,
-                            "steps": [step.to_dict() for step in project.steps],
-                        },
-                        ensure_ascii=False,
-                        indent=2,
-                    ),
+                    json.dumps(project_payload, ensure_ascii=False, indent=2),
                 )
             return Path(zip_path)
+
+
+def _redact_urls_in_text(text: str) -> str:
+    redacted = _URL_PATTERN.sub(_REDACTED_URL, text)
+    return _ABS_PATH_PATTERN.sub(_REDACTED_PATH, redacted)
+
+
+def _sanitize_scalar(value: object) -> str | int | float | bool | None:
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    if isinstance(value, str):
+        return _redact_urls_in_text(value)
+    return None
+
+
+def _safe_media_ref(raw: object) -> str | None:
+    if not isinstance(raw, str):
+        return None
+    stripped = raw.strip()
+    if not stripped:
+        return None
+    lowered = stripped.casefold()
+    if lowered.startswith(("http://", "https://")):
+        name = PurePosixPath(urlsplit(stripped).path).name
+        return name if name and name not in {".", ".."} else _REDACTED_MEDIA_REF
+    path_only = urlsplit(stripped).path
+    normalized = path_only.lstrip("/")
+    if not normalized:
+        return _REDACTED_MEDIA_REF
+    is_os_abs = (
+        path_only.startswith("/")
+        or normalized.startswith(_OS_ROOT_PREFIXES)
+        or (len(normalized) >= 2 and normalized[1] == ":" and normalized[0].isalpha())
+    )
+    if is_os_abs or ".." in PurePosixPath(normalized).parts:
+        name = PurePosixPath(normalized).name
+        return name if name and name not in {".", ".."} else _REDACTED_MEDIA_REF
+    return normalized
+
+
+def _project_brand_package(value: object) -> str | dict[str, Any] | None:
+    if isinstance(value, str):
+        return _redact_urls_in_text(value)
+    if not isinstance(value, Mapping):
+        return None
+    projected: dict[str, Any] = {}
+    for key in sorted(_BRAND_TEXT_KEYS):
+        if key in value:
+            sanitized = _sanitize_scalar(value[key])
+            if sanitized is not None:
+                projected[key] = sanitized
+    if "logo_ref" in value:
+        logo_ref = _safe_media_ref(value["logo_ref"])
+        if logo_ref is not None:
+            projected["logo_ref"] = logo_ref
+    elif "logo_url" in value:
+        logo_ref = _safe_media_ref(value["logo_url"])
+        if logo_ref is not None:
+            projected["logo_ref"] = logo_ref
+    return projected
+
+
+def _project_brief(brief: Mapping[str, Any]) -> dict[str, Any]:
+    projected: dict[str, Any] = {}
+    for key in sorted(_BRIEF_SCALAR_KEYS):
+        if key in brief:
+            sanitized = _sanitize_scalar(brief[key])
+            if sanitized is not None:
+                projected[key] = sanitized
+    selling_points = brief.get("selling_points")
+    if isinstance(selling_points, list):
+        projected["selling_points"] = [
+            _redact_urls_in_text(item) for item in selling_points if isinstance(item, str)
+        ]
+    if "brand_package" in brief:
+        brand = _project_brand_package(brief["brand_package"])
+        if brand is not None:
+            projected["brand_package"] = brand
+    motion_ref = _safe_media_ref(brief.get("motion_reference_ref") or brief.get("motion_video_url"))
+    if motion_ref is not None:
+        projected["motion_reference_ref"] = motion_ref
+    product_ref = _safe_media_ref(brief.get("product_ref") or brief.get("product_url"))
+    if product_ref is not None:
+        projected["product_ref"] = product_ref
+    image_refs: list[str] = []
+    raw_refs = brief.get("reference_image_refs")
+    if isinstance(raw_refs, list):
+        for item in raw_refs:
+            ref = _safe_media_ref(item)
+            if ref is not None:
+                image_refs.append(ref)
+    raw_images = brief.get("reference_images")
+    if isinstance(raw_images, list):
+        for item in raw_images:
+            ref = _safe_media_ref(item)
+            if ref is not None:
+                image_refs.append(ref)
+    for key in ("reference_image_url", "product_image_url", "source_image_url"):
+        ref = _safe_media_ref(brief.get(key))
+        if ref is not None:
+            image_refs.append(ref)
+    if image_refs:
+        projected["reference_image_refs"] = image_refs
+    return projected
+
+
+def _project_quality(raw: object) -> dict[str, Any] | None:
+    if not isinstance(raw, Mapping):
+        return None
+    projected: dict[str, Any] = {}
+    for key in sorted(REVIEW_BUNDLE_QUALITY_KEYS):
+        if key in raw:
+            projected[key] = _sanitize_scalar(raw[key])
+    return projected
+
+
+def _project_step_images(raw: object) -> list[dict[str, Any]] | None:
+    if not isinstance(raw, list):
+        return None
+    projected: list[dict[str, Any]] = []
+    for item in raw:
+        if not isinstance(item, Mapping):
+            continue
+        entry: dict[str, Any] = {}
+        media_ref = _safe_media_ref(item.get("media_ref") or item.get("storage_path"))
+        if media_ref is not None:
+            entry["media_ref"] = media_ref
+        for key in ("sha256", "width", "height"):
+            if key in item:
+                entry[key] = _sanitize_scalar(item[key])
+        if entry:
+            projected.append(entry)
+    return projected
+
+
+def _project_step_data(
+    step: VideoProjectStep,
+    raw: object,
+    *,
+    subtitle_included: bool,
+) -> dict[str, Any] | None:
+    if not isinstance(raw, Mapping):
+        return None
+    projected: dict[str, Any] = {}
+    for key in sorted(_STEP_DATA_SCALAR_KEYS):
+        if key in raw:
+            projected[key] = _sanitize_scalar(raw[key])
+    if step.key.value == "assemble_final":
+        projected["artifact_ref"] = "final.mp4"
+        projected["subtitle_ref"] = "captions.srt" if subtitle_included else None
+        if "media_ref" in raw:
+            media_ref = _safe_media_ref(raw["media_ref"])
+            if media_ref is not None:
+                projected["media_ref"] = media_ref
+    else:
+        media_ref = _safe_media_ref(raw.get("media_ref") or raw.get("storage_path"))
+        if media_ref is not None:
+            projected["media_ref"] = media_ref
+    if "quality" in raw:
+        quality = _project_quality(raw["quality"])
+        if quality is not None:
+            projected["quality"] = quality
+    if "images" in raw:
+        images = _project_step_images(raw["images"])
+        if images is not None:
+            projected["images"] = images
+    return projected
+
+
+def _project_step_output(
+    step: VideoProjectStep,
+    *,
+    subtitle_included: bool,
+) -> dict[str, Any] | None:
+    raw = step.output
+    if not isinstance(raw, Mapping):
+        return None
+    projected: dict[str, Any] = {}
+    for key in sorted(_STEP_OUTPUT_TEXT_KEYS):
+        if key in raw:
+            sanitized = _sanitize_scalar(raw[key])
+            if sanitized is not None:
+                projected[key] = sanitized
+    if "skipped" in raw and isinstance(raw["skipped"], bool):
+        projected["skipped"] = raw["skipped"]
+    if "data" in raw:
+        data = _project_step_data(step, raw["data"], subtitle_included=subtitle_included)
+        if data is not None:
+            projected["data"] = data
+    return projected
+
+
+def _project_step(
+    step: VideoProjectStep,
+    *,
+    subtitle_included: bool,
+) -> dict[str, Any]:
+    return {
+        "key": step.key.value,
+        "label": _redact_urls_in_text(step.label),
+        "gate_after": step.gate_after.value if step.gate_after else None,
+        "status": step.status.value,
+        "output": _project_step_output(step, subtitle_included=subtitle_included),
+        "error_code": _sanitize_scalar(step.error_code),
+        "started_at": step.started_at.isoformat() if step.started_at else None,
+        "finished_at": step.finished_at.isoformat() if step.finished_at else None,
+    }
+
+
+def _project_receipt(payload: Mapping[str, Any]) -> dict[str, Any]:
+    projected: dict[str, Any] = {}
+    for key in sorted(_RECEIPT_SCALAR_KEYS):
+        if key in payload:
+            projected[key] = _sanitize_scalar(payload[key])
+    units = payload.get("units")
+    if isinstance(units, Mapping):
+        projected_units = {
+            key: _sanitize_scalar(units[key])
+            for key in sorted(REVIEW_BUNDLE_RECEIPT_UNIT_KEYS)
+            if key in units
+        }
+        if projected_units:
+            projected["units"] = projected_units
+    media_ref = _safe_media_ref(payload.get("media_ref") or payload.get("storage_path"))
+    if media_ref is not None:
+        projected["media_ref"] = media_ref
+    raw_refs = payload.get("media_refs")
+    raw_paths = payload.get("storage_paths")
+    source_list = raw_refs if isinstance(raw_refs, list) else raw_paths
+    if isinstance(source_list, list):
+        media_refs = [
+            ref for item in source_list if (ref := _safe_media_ref(item)) is not None
+        ]
+        if media_refs:
+            projected["media_refs"] = media_refs
+    return projected
+
+
+def _project_human_review(
+    human_review: Mapping[str, Any] | None,
+) -> dict[str, Any] | None:
+    if not isinstance(human_review, Mapping):
+        return None
+    return {
+        "reviewer": _sanitize_scalar(human_review.get("reviewer")),
+        "decision": _sanitize_scalar(human_review.get("decision")),
+        "notes": _sanitize_scalar(human_review.get("notes")),
+        "technical_verdict": _sanitize_scalar(human_review.get("technical_verdict")),
+    }
+
+
+def _project_review_bundle_project(
+    project: VideoProject,
+    *,
+    subtitle_included: bool,
+) -> dict[str, Any]:
+    return {
+        "id": str(project.id),
+        "scene_key": project.scene.value,
+        "title": _redact_urls_in_text(project.title),
+        "status": project.status.value,
+        "brief": _project_brief(project.brief),
+        "steps": [
+            _project_step(step, subtitle_included=subtitle_included)
+            for step in project.steps
+        ],
+    }
 
 
 def _review_payload(review: VideoProjectReview) -> dict[str, Any]:
@@ -241,7 +734,7 @@ def _review_payload(review: VideoProjectReview) -> dict[str, Any]:
         "verdict": review.verdict,
         "checks": [asdict(check) for check in review.checks],
         "facts": asdict(review.facts),
-        "human_review": review.human_review,
+        "human_review": _project_human_review(review.human_review),
         "artifact_present": review.artifact_present,
         "subtitle_present": review.subtitle_present,
         "created_at": review.created_at.isoformat(),

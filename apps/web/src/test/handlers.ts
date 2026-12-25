@@ -85,6 +85,13 @@ function problemSolutionContract(
 }
 
 export const handlers = [
+  http.post("/api/v1/auth/resource-tickets", async ({ request }) => {
+    const body = (await request.json()) as { resource_path: string };
+    return HttpResponse.json({
+      resource_path: body.resource_path,
+      expires_in_seconds: 120,
+    });
+  }),
   http.get("/api/v1/products", () => HttpResponse.json(product ? [product] : [])),
   http.post("/api/v1/products", async ({ request }) => {
     const body = (await request.json()) as { title: string; description: string };

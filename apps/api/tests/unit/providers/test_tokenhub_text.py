@@ -8,7 +8,9 @@ from app.adapters.providers.tokenhub_text import TokenHubTextProvider
 from app.ports.text_provider import (
     TextBudgetExceeded,
     TextGenerationRequest,
+    TextInputUnsupported,
     TextOutputInvalid,
+    TextProviderAuthError,
     TextProviderRateLimited,
     TextProviderUnavailable,
 )
@@ -94,20 +96,30 @@ async def test_text_provider_strips_a_markdown_fence() -> None:
 
 
 @pytest.mark.parametrize(
-    ("status_code", "expected"),
+    ("status_code", "expected", "expected_fallback"),
     [
-        (402, TextBudgetExceeded),
-        (429, TextProviderRateLimited),
-        (500, TextProviderUnavailable),
+        (400, TextInputUnsupported, False),
+        (401, TextProviderAuthError, False),
+        (402, TextBudgetExceeded, False),
+        (403, TextProviderAuthError, False),
+        (422, TextInputUnsupported, False),
+        (429, TextProviderRateLimited, True),
+        (500, TextProviderUnavailable, True),
     ],
 )
-async def test_text_errors_are_mapped(status_code: int, expected: type[Exception]) -> None:
+async def test_text_errors_are_mapped(
+    status_code: int,
+    expected: type[Exception],
+    expected_fallback: bool,
+) -> None:
     provider = _provider(
         lambda _request: httpx.Response(status_code, json={"error": {"message": "nope"}})
     )
 
-    with pytest.raises(expected):
+    with pytest.raises(expected) as failure:
         await provider.generate(_request())
+
+    assert failure.value.allow_fallback is expected_fallback
 
 
 async def test_empty_content_is_invalid() -> None:
@@ -117,3 +129,53 @@ async def test_empty_content_is_invalid() -> None:
 
     with pytest.raises(TextOutputInvalid):
         await provider.generate(_request())
+
+
+async def test_text_provider_plain_json_mode_max_tokens_and_temperature() -> None:
+    captured: dict[str, Any] = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": '{"summary":"ok"}'}}]},
+        )
+
+    provider = TokenHubTextProvider(
+        client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        base_url="https://tokenhub.example/v1",
+        api_key="test-secret",
+        json_mode="plain",
+        max_tokens=4096,
+        temperature=None,
+    )
+    await provider.generate(_request())
+
+    assert captured["body"]["max_tokens"] == 4096
+    assert "temperature" not in captured["body"]
+    assert "response_format" not in captured["body"]
+
+
+async def test_text_provider_uses_configured_temperature() -> None:
+    captured: dict[str, Any] = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        captured["body"] = json.loads(request.content)
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": '{"summary":"ok"}'}}]},
+        )
+
+    provider = TokenHubTextProvider(
+        client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
+        base_url="https://tokenhub.example/v1",
+        api_key="test-secret",
+        json_mode="strict",
+        max_tokens=1500,
+        temperature=0.7,
+    )
+    await provider.generate(_request())
+
+    assert captured["body"]["max_tokens"] == 1500
+    assert captured["body"]["temperature"] == 0.7
+    assert captured["body"]["response_format"]["json_schema"]["strict"] is True

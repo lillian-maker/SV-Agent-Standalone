@@ -1,7 +1,7 @@
 # 付费调用护栏
 
-> 更新日期：2026-11-08  
-> 状态：项目级用量上限、提交前 fail closed、预算查询 API 和前端用量面板已实现。
+> 更新日期：2026-12-25  
+> 状态：项目级用量上限、单事务原子预占、`0` 严格禁止语义、明确拒绝/未扣费对账返还、预算查询 API 和前端用量面板已实现（见 [ADR 0009](../adr/0009-paid-submit-fencing-and-reconciliation.md)）。
 
 ## 1. 目标
 
@@ -17,21 +17,21 @@
 
 | 配置 | 默认值 | 0 的含义 |
 | --- | --- | --- |
-| `REM_VIDEO_PROJECT_BUDGET_MAX_IMAGES` | 4 张 | 关闭图像上限 |
-| `REM_VIDEO_PROJECT_BUDGET_MAX_VIDEO_SECONDS` | 30 秒 | 关闭视频秒数上限 |
-| `REM_VIDEO_PROJECT_BUDGET_MAX_TTS_CHARACTERS` | 2000 字符 | 关闭 TTS 字符上限 |
-| `REM_VIDEO_PROJECT_BUDGET_MAX_PAID_SUBMITS` | 6 次 | 关闭付费提交次数上限 |
+| `REM_VIDEO_PROJECT_BUDGET_MAX_IMAGES` | 4 张 | 严格禁止图像付费调用 |
+| `REM_VIDEO_PROJECT_BUDGET_MAX_VIDEO_SECONDS` | 30 秒 | 严格禁止视频付费调用 |
+| `REM_VIDEO_PROJECT_BUDGET_MAX_TTS_CHARACTERS` | 2000 字符 | 严格禁止 TTS 付费调用 |
+| `REM_VIDEO_PROJECT_BUDGET_MAX_PAID_SUBMITS` | 6 次 | 严格禁止任何付费提交 |
 
-上限在 `Settings` 中校验为非负数。Docker Compose 和 `.env.example` 已暴露同名 `REM_*` 变量。
+未设置或空字符串时使用默认值；显式设置 `0` 会被保留并严格阻断对应调用。上限在 `Settings` 中校验为非负数。Docker Compose 和 `.env.example` 已暴露同名 `REM_*` 变量。
 
 ## 3. 检查点与错误码
 
-预算检查发生在付费调用之前：
+预算检查与 attempt 预占通过 `reserve_{video,image,tts}_submit` 在**同一数据库事务**（`FOR UPDATE` 行锁 + 部分唯一索引）内完成：
 
-- 图像任务：`image_submit_attempted` 检查之后、`record_image_submit_attempted` 之前。
-- 视频任务：`video_submit_attempted` 检查之后、`record_submit_attempted` 之前。
-- TTS：`tts_attempted` 检查之后、`record_tts_attempted` 之前。
-- 同步图像 provider：调用 `generate` 之前；该路径没有任务 id，不新增提交次数。
+- 图像任务：先查 `image_submitted`（resume），再查未对账 attempt/legacy 事件，再全量计算 `usage_from_events` 并校验预算，最后原子写入 attempt 与 `video.project.image_submit_attempted`。
+- 视频任务：先查 `video_submitted`（resume），再查未对账 attempt/legacy 事件，再全量计算 `usage_from_events` 并校验预算，最后原子写入 attempt 与 `video.project.video_submit_attempted`。
+- TTS：先查 `tts_completed`（cache），再按 `input_digest` 查未对账 attempt/legacy 事件，再全量计算 `usage_from_events` 并校验预算，最后原子写入 attempt 与 `video.project.tts_submit_attempted`。
+- 同步图像 provider：调用 `generate` 之前校验预算。
 
 稳定错误码：
 
@@ -50,6 +50,7 @@ BUDGET_PAID_SUBMIT_LIMIT
 
 - `provider_completed` 的 `units.images`、`units.seconds`、`units.characters`。
 - `*_submit_attempted` 事件计数为付费提交次数。
+- `video.project.submit_rejected`（`charged: false`，明确未受理的 4xx/业务拒绝）以及 `video.project.submit_reconciled`（`resolution: "confirm_not_charged"`，人工确认未扣费）各自返还 1 次 `paid_submits`（下限为 0）。
 - 恢复执行的图像回执 `resumed=true` 且 `units` 为空，不重复计图像张数。
 - `image_submitted`、`video_submitted` 和 `tts_completed` 不作为用量来源，避免与 `provider_completed` 双计。
 
@@ -70,17 +71,17 @@ GET /api/v1/video-projects/{id}/budget
 }
 ```
 
-`remaining=null` 表示该上限关闭。`exhausted=true` 表示至少一项剩余为 0。项目页显示四项用量和上限，并在耗尽时提示新付费调用会被拒绝。
+`remaining` 中 `0.0` 表示额度已用尽或配置上限为 `0`（严格禁止）。`exhausted=true` 表示至少一项剩余为 0。项目页显示四项用量和上限，并在耗尽时提示新付费调用会被拒绝。
 
 ## 6. 验证
 
 单元测试覆盖：
 
-- 事件汇总、恢复执行不重复计数。
+- 事件汇总、恢复执行不重复计数、未受理/人工确认未扣费返还 `paid_submits`（下限 0）。
 - 图像、视频、TTS 和付费提交上限。
-- 0 值关闭上限。
+- `0` 值严格禁止对应付费调用；未设置或空字符串回落默认值。
 - 恢复图像任务不因预算被阻塞。
 
-PostgreSQL 集成测试覆盖 `/budget` 对真实事件的汇总、limits 和 exhausted。
+PostgreSQL 集成与并发测试覆盖 `/budget` 对真实事件的汇总、`reserve_*` 原子互斥与 10 并发 worker 防双提。
 
 护栏只限制用量，不证明 provider 实际扣费；费用仍以腾讯云账单为准。账单是月度产品汇总，不是项目级归因。

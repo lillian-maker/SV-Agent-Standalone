@@ -1,6 +1,10 @@
 import pytest
 
 from app.domain.video.budget import (
+    DEFAULT_MAX_IMAGES,
+    DEFAULT_MAX_PAID_SUBMITS,
+    DEFAULT_MAX_TTS_CHARACTERS,
+    DEFAULT_MAX_VIDEO_SECONDS,
     BudgetExceeded,
     BudgetLimits,
     ProjectUsage,
@@ -8,6 +12,7 @@ from app.domain.video.budget import (
     budget_snapshot,
     usage_from_events,
 )
+from app.settings import Settings
 
 
 def test_usage_comes_from_completed_units_and_attempts() -> None:
@@ -54,6 +59,32 @@ def test_resumed_image_with_empty_units_is_not_double_counted() -> None:
     assert usage.paid_submits == 1
 
 
+def test_uncharged_rejection_and_reconciliation_credit_back_paid_submit() -> None:
+    usage = usage_from_events(
+        [
+            ("video.project.video_submit_attempted", {}),
+            ("video.project.submit_rejected", {"charged": False}),
+            ("video.project.image_submit_attempted", {}),
+            ("video.project.submit_reconciled", {"resolution": "confirm_not_charged"}),
+            ("video.project.tts_submit_attempted", {}),
+            ("video.project.submit_reconciled", {"resolution": "attach_task_id"}),
+        ]
+    )
+
+    assert usage.paid_submits == 1
+
+
+def test_credit_back_never_goes_negative() -> None:
+    usage = usage_from_events(
+        [
+            ("video.project.submit_rejected", {"charged": False}),
+            ("video.project.submit_reconciled", {"resolution": "confirm_not_charged"}),
+        ]
+    )
+
+    assert usage.paid_submits == 0
+
+
 @pytest.mark.parametrize(
     ("limits", "usage", "kwargs", "code"),
     [
@@ -95,13 +126,97 @@ def test_budget_blocks_projected_usage(
     assert failure.value.code == code
 
 
-def test_zero_limit_disables_the_cap() -> None:
-    assert_budget(
-        BudgetLimits(),
-        ProjectUsage(images=100, video_seconds=100, tts_characters=100),
-        images=1,
-        video_seconds=1,
-        tts_characters=1,
+@pytest.mark.parametrize(
+    ("limits", "kwargs", "expected_code"),
+    [
+        (
+            BudgetLimits(max_images=0),
+            {"images": 1, "submit": False},
+            "BUDGET_IMAGE_LIMIT",
+        ),
+        (
+            BudgetLimits(max_video_seconds=0.0),
+            {"video_seconds": 5.0, "submit": False},
+            "BUDGET_VIDEO_SECONDS_LIMIT",
+        ),
+        (
+            BudgetLimits(max_tts_characters=0),
+            {"tts_characters": 10, "submit": False},
+            "BUDGET_TTS_CHARACTERS_LIMIT",
+        ),
+        (
+            BudgetLimits(max_paid_submits=0),
+            {"submit": True},
+            "BUDGET_PAID_SUBMIT_LIMIT",
+        ),
+    ],
+)
+def test_zero_limit_blocks_paid_calls(
+    limits: BudgetLimits,
+    kwargs: dict[str, object],
+    expected_code: str,
+) -> None:
+    with pytest.raises(BudgetExceeded) as failure:
+        assert_budget(limits, ProjectUsage(), **kwargs)  # type: ignore[arg-type]
+
+    assert failure.value.code == expected_code
+
+
+def test_zero_limit_snapshot_reports_zero_remaining_not_none() -> None:
+    snapshot = budget_snapshot(
+        BudgetLimits(
+            max_images=0,
+            max_video_seconds=0.0,
+            max_tts_characters=0,
+            max_paid_submits=0,
+        ),
+        ProjectUsage(),
+    )
+
+    assert snapshot["remaining"] == {
+        "images": 0.0,
+        "video_seconds": 0.0,
+        "tts_characters": 0.0,
+        "paid_submits": 0.0,
+    }
+
+
+def test_budget_limits_default_when_unset_and_preserve_explicit_zero(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for name in (
+        "REM_VIDEO_PROJECT_BUDGET_MAX_IMAGES",
+        "REM_VIDEO_PROJECT_BUDGET_MAX_VIDEO_SECONDS",
+        "REM_VIDEO_PROJECT_BUDGET_MAX_TTS_CHARACTERS",
+        "REM_VIDEO_PROJECT_BUDGET_MAX_PAID_SUBMITS",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
+    defaults = Settings(_env_file=None)  # type: ignore[call-arg]
+    assert defaults.video_project_budget_limits() == BudgetLimits(
+        max_images=DEFAULT_MAX_IMAGES,
+        max_video_seconds=DEFAULT_MAX_VIDEO_SECONDS,
+        max_tts_characters=DEFAULT_MAX_TTS_CHARACTERS,
+        max_paid_submits=DEFAULT_MAX_PAID_SUBMITS,
+    )
+
+    monkeypatch.setenv("REM_VIDEO_PROJECT_BUDGET_MAX_IMAGES", "")
+    monkeypatch.setenv("REM_VIDEO_PROJECT_BUDGET_MAX_VIDEO_SECONDS", "   ")
+    monkeypatch.setenv("REM_VIDEO_PROJECT_BUDGET_MAX_TTS_CHARACTERS", "")
+    monkeypatch.setenv("REM_VIDEO_PROJECT_BUDGET_MAX_PAID_SUBMITS", "")
+    blank = Settings(_env_file=None)  # type: ignore[call-arg]
+    assert blank.video_project_budget_limits() == BudgetLimits()
+
+    monkeypatch.setenv("REM_VIDEO_PROJECT_BUDGET_MAX_IMAGES", "0")
+    monkeypatch.setenv("REM_VIDEO_PROJECT_BUDGET_MAX_VIDEO_SECONDS", "0")
+    monkeypatch.setenv("REM_VIDEO_PROJECT_BUDGET_MAX_TTS_CHARACTERS", "0")
+    monkeypatch.setenv("REM_VIDEO_PROJECT_BUDGET_MAX_PAID_SUBMITS", "0")
+    zeros = Settings(_env_file=None)  # type: ignore[call-arg]
+    assert zeros.video_project_budget_limits() == BudgetLimits(
+        max_images=0,
+        max_video_seconds=0.0,
+        max_tts_characters=0,
+        max_paid_submits=0,
     )
 
 

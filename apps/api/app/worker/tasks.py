@@ -65,7 +65,6 @@ from app.domain.providers.errors import (
     ProviderCredentialInvalid,
 )
 from app.domain.providers.model_routes import model_route
-from app.domain.video.budget import BudgetLimits
 from app.domain.video.contracts import video_route
 from app.domain.video.generation import TERMINAL_STATUSES
 from app.ports.product_connector import ProductConnector
@@ -575,6 +574,9 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
                         client=client,
                         base_url=credential.base_url,
                         api_key=credential.api_key,
+                        json_mode=candidate.json_mode.value,
+                        max_tokens=candidate.max_tokens,
+                        temperature=candidate.temperature,
                     ),
                     candidate.model,
                 )
@@ -645,19 +647,18 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
                 assembler=FfmpegMediaAssembler(),
                 frame_extractor=FfmpegFrameExtractor(),
                 quality_probe=FfmpegQualityProbe(),
-                budget_limits=BudgetLimits(
-                    max_images=settings.video_project_budget_max_images,
-                    max_video_seconds=settings.video_project_budget_max_video_seconds,
-                    max_tts_characters=settings.video_project_budget_max_tts_characters,
-                    max_paid_submits=settings.video_project_budget_max_paid_submits,
-                ),
+                budget_limits=settings.video_project_budget_limits(),
                 journal=DbVideoProjectStepJournal(factory),
                 output_root=output_root,
                 object_store=object_store,
                 poll_interval_seconds=settings.video_poll_interval_seconds,
                 max_polls=settings.video_max_polls,
             )
-            await VideoProjectWorker(factory, executor).execute_current(project_id)
+            await VideoProjectWorker(
+                factory,
+                executor,
+                lease_ttl_seconds=settings.video_project_execution_lease_seconds,
+            ).execute_current(project_id)
         return str(project_id)
     finally:
         await engine.dispose()

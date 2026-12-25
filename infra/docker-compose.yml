@@ -2,6 +2,7 @@
 # x-api-environment; prod additionally sets REM_VIDEO_PROJECT_OUTPUT_DIR,
 # REM_REVIEW_* and REM_COS_*.
 x-api-environment: &api-environment
+  REM_ENVIRONMENT: ${REM_ENVIRONMENT:-development}
   REM_DATABASE_URL: postgresql+asyncpg://reverse_engineer_mode:local-development-only@postgres:5432/reverse_engineer_mode
   REM_REDIS_URL: redis://redis:6379/0
   REM_SCRIPT_PROVIDER: ${REM_SCRIPT_PROVIDER:-deterministic}
@@ -10,7 +11,11 @@ x-api-environment: &api-environment
   REM_PROVIDER_API_KEY: ${REM_PROVIDER_API_KEY:-}
   REM_SCRIPT_PROVIDER_KEY: ${REM_SCRIPT_PROVIDER_KEY:-openai}
   REM_CREDENTIAL_ENCRYPTION_KEY: ${REM_CREDENTIAL_ENCRYPTION_KEY:-}
-  REM_SETTINGS_WRITE_TOKEN: ${REM_SETTINGS_WRITE_TOKEN:-}
+  REM_ACCESS_TOKEN: ${REM_ACCESS_TOKEN:-local-dev-access-token}
+  REM_ACCESS_TOKEN_PREVIOUS: ${REM_ACCESS_TOKEN_PREVIOUS:-}
+  REM_SETTINGS_WRITE_TOKEN: ${REM_SETTINGS_WRITE_TOKEN:-local-dev-settings-write-token}
+  REM_SETTINGS_WRITE_TOKEN_PREVIOUS: ${REM_SETTINGS_WRITE_TOKEN_PREVIOUS:-}
+  REM_MEDIA_TICKET_TTL_SECONDS: ${REM_MEDIA_TICKET_TTL_SECONDS:-120}
   REM_TOKENHUB_API_KEY: ${REM_TOKENHUB_API_KEY:-}
   REM_VOD_API_KEY: ${REM_VOD_API_KEY:-}
   REM_DEEPSEEK_API_KEY: ${REM_DEEPSEEK_API_KEY:-}
@@ -136,7 +141,7 @@ services:
       dockerfile: apps/web/Dockerfile
     image: reverse-engineer-mode-web:local
     ports:
-      - "5173:80"
+      - "5173:8080"
     depends_on:
       api:
         condition: service_healthy
