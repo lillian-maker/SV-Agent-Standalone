@@ -1421,4 +1421,179 @@ describe("video project workspace", () => {
     expect(patches[0]).toEqual({ brief: { prompt: "Sharper opening hook" } });
     expect(await screen.findByText("已保存补充说明，可继续运行当前步骤。")).toBeVisible();
   });
+
+  it("auto-expands checks on fail/warn, sorts failed items first, and resets stale pass selection", async () => {
+    const assembled = project({
+      status: "completed",
+      current_step_index: 1,
+      steps: [
+        step("assemble_final", "合成最终成片", {
+          status: "completed",
+          gate_after: "final",
+          output: { data: { storage_path: "project-1/final.mp4" } },
+        }),
+      ],
+    });
+    let currentReview: {
+      project_id: string;
+      scene_key: string;
+      verdict: "pass" | "warn" | "fail";
+      checks: Array<{
+        key: string;
+        label: string;
+        status: "pass" | "warn" | "fail";
+        observed: unknown;
+        threshold: unknown;
+        detail: string;
+      }>;
+      facts: Record<string, unknown>;
+      human_review: null;
+      artifact_present: boolean;
+      subtitle_present: boolean;
+      created_at: string;
+    } = {
+      project_id: "project-1",
+      scene_key: "product_direct",
+      verdict: "pass",
+      checks: [
+        {
+          key: "artifact_present",
+          label: "成片存在",
+          status: "pass",
+          observed: true,
+          threshold: true,
+          detail: "ok",
+        },
+      ],
+      facts: {},
+      human_review: null,
+      artifact_present: true,
+      subtitle_present: true,
+      created_at: "2026-11-07T12:00:00Z",
+    };
+    const submittedReviews: Array<Record<string, unknown>> = [];
+    server.use(
+      http.get("/api/v1/video-projects/project-1", () => HttpResponse.json(assembled)),
+      http.get("/api/v1/video-projects/project-1/receipts", () => HttpResponse.json([])),
+      http.get("/api/v1/video-projects/project-1/review", () => HttpResponse.json(currentReview)),
+      http.post("/api/v1/video-projects/project-1/review", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        submittedReviews.push(body);
+        return HttpResponse.json(currentReview);
+      }),
+    );
+
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/video-projects/project-1"]} />);
+
+    await screen.findByText("技术检查通过");
+    const detailsBefore = document.querySelector(".project-review details");
+    expect(detailsBefore).not.toHaveAttribute("open");
+    await user.selectOptions(screen.getByLabelText("人工结论"), "pass");
+    expect(screen.getByLabelText("人工结论")).toHaveValue("pass");
+
+    currentReview = {
+      ...currentReview,
+      verdict: "fail",
+      created_at: "2026-11-07T12:05:00Z",
+      checks: [
+        {
+          key: "artifact_present",
+          label: "成片存在",
+          status: "pass",
+          observed: true,
+          threshold: true,
+          detail: "ok",
+        },
+        {
+          key: "silence_ratio",
+          label: "静音比例",
+          status: "warn",
+          observed: 0.5,
+          threshold: 0.4,
+          detail: "warn",
+        },
+        {
+          key: "black_frames",
+          label: "黑帧",
+          status: "fail",
+          observed: 1.2,
+          threshold: 0,
+          detail: "too much black",
+        },
+      ],
+    };
+    await user.type(screen.getByLabelText("评审人"), "QA");
+    await user.click(screen.getByRole("button", { name: "记录人工结论" }));
+
+    expect(await screen.findByText("技术检查失败")).toBeVisible();
+    const detailsAfter = document.querySelector(".project-review details");
+    expect(detailsAfter).toHaveAttribute("open");
+    const items = Array.from(document.querySelectorAll(".review-checks li strong")).map(
+      (node) => node.textContent,
+    );
+    expect(items).toEqual(["黑帧", "静音比例", "成片存在"]);
+    expect(screen.getByLabelText("人工结论")).toHaveValue("revise");
+    expect(screen.getByRole("option", { name: "通过" })).toBeDisabled();
+    expect(submittedReviews).toHaveLength(1);
+    expect(submittedReviews[0].decision).toBe("pass");
+  });
+
+  it("auto-expands checks on warn and blocks pass when any check has status fail", async () => {
+    const assembled = project({
+      status: "completed",
+      current_step_index: 1,
+      steps: [
+        step("assemble_final", "合成最终成片", {
+          status: "completed",
+          gate_after: "final",
+          output: { data: { storage_path: "project-1/final.mp4" } },
+        }),
+      ],
+    });
+    server.use(
+      http.get("/api/v1/video-projects/project-1", () => HttpResponse.json(assembled)),
+      http.get("/api/v1/video-projects/project-1/receipts", () => HttpResponse.json([])),
+      http.get("/api/v1/video-projects/project-1/review", () =>
+        HttpResponse.json({
+          project_id: "project-1",
+          scene_key: "product_direct",
+          verdict: "warn",
+          checks: [
+            {
+              key: "artifact_present",
+              label: "成片存在",
+              status: "pass",
+              observed: true,
+              threshold: true,
+              detail: "ok",
+            },
+            {
+              key: "audio_present",
+              label: "音轨存在",
+              status: "fail",
+              observed: false,
+              threshold: true,
+              detail: "missing audio",
+            },
+          ],
+          facts: {},
+          human_review: null,
+          artifact_present: true,
+          subtitle_present: true,
+          created_at: NOW,
+        }),
+      ),
+    );
+
+    render(<TestApp initialEntries={["/video-projects/project-1"]} />);
+
+    expect(await screen.findByText("有警告")).toBeVisible();
+    expect(document.querySelector(".project-review details")).toHaveAttribute("open");
+    expect(screen.getByRole("option", { name: "通过" })).toBeDisabled();
+    const items = Array.from(document.querySelectorAll(".review-checks li strong")).map(
+      (node) => node.textContent,
+    );
+    expect(items).toEqual(["音轨存在", "成片存在"]);
+  });
 });

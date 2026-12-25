@@ -66,6 +66,12 @@ const CHECK_STATUS: Record<string, string> = {
   fail: "失败",
 };
 
+const CHECK_STATUS_RANK: Record<string, number> = {
+  fail: 0,
+  warn: 1,
+  pass: 2,
+};
+
 const RECEIPT_OPERATIONS: Record<string, string> = {
   image: "图像",
   video: "视频",
@@ -186,9 +192,14 @@ export function VideoProjectPage() {
   const [assetFile, setAssetFile] = useState<File | null>(null);
   const [autoAdvance, setAutoAdvance] = useState(false);
   const [reviewer, setReviewer] = useState("");
-  const [reviewDecision, setReviewDecision] = useState<
-    "pass" | "revise" | "reject"
-  >("revise");
+  const [reviewDecisionChoice, setReviewDecisionChoice] = useState<{
+    signature: string;
+    decision: "pass" | "revise" | "reject";
+  } | null>(null);
+  const [checksToggle, setChecksToggle] = useState<{
+    signature: string;
+    open: boolean;
+  } | null>(null);
   const [reviewNotes, setReviewNotes] = useState("");
   const project = useQuery({
     queryKey: ["video-project", projectId],
@@ -224,6 +235,38 @@ export function VideoProjectPage() {
     queryFn: () => api.getVideoProjectReview(projectId),
     enabled: Boolean(projectId) && hasArtifact,
   });
+  const reviewData = review.data;
+  const hasFailedChecks = Boolean(
+    reviewData &&
+      (reviewData.verdict === "fail" ||
+        reviewData.checks.some((check) => check.status === "fail")),
+  );
+  const reviewSignature = reviewData
+    ? `${reviewData.created_at}:${reviewData.verdict}:${reviewData.checks
+        .map((check) => `${check.key}:${check.status}`)
+        .join(",")}`
+    : "";
+  const rawReviewDecision =
+    reviewDecisionChoice && reviewDecisionChoice.signature === reviewSignature
+      ? reviewDecisionChoice.decision
+      : "revise";
+  const effectiveReviewDecision: "pass" | "revise" | "reject" =
+    hasFailedChecks && rawReviewDecision === "pass" ? "revise" : rawReviewDecision;
+  const defaultChecksExpanded = Boolean(
+    reviewData &&
+      (reviewData.verdict === "fail" || reviewData.verdict === "warn"),
+  );
+  const checksExpanded =
+    checksToggle && checksToggle.signature === reviewSignature
+      ? checksToggle.open
+      : defaultChecksExpanded;
+  const sortedReviewChecks = reviewData
+    ? [...reviewData.checks].sort(
+        (left, right) =>
+          (CHECK_STATUS_RANK[left.status] ?? 9) -
+          (CHECK_STATUS_RANK[right.status] ?? 9),
+      )
+    : [];
   const budget = useQuery({
     queryKey: ["video-project-budget", projectId],
     queryFn: () => api.getVideoProjectBudget(projectId),
@@ -313,7 +356,7 @@ export function VideoProjectPage() {
     mutationFn: () =>
       api.recordVideoProjectReview(projectId, {
         reviewer: reviewer.trim(),
-        decision: reviewDecision,
+        decision: effectiveReviewDecision,
         ...(reviewNotes.trim() ? { notes: reviewNotes.trim() } : {}),
       }),
     onSuccess: (data) => {
@@ -685,10 +728,18 @@ export function VideoProjectPage() {
           >
             下载评审包
           </a>
-          <details>
+          <details
+            open={checksExpanded}
+            onToggle={(event) =>
+              setChecksToggle({
+                signature: reviewSignature,
+                open: event.currentTarget.open,
+              })
+            }
+          >
             <summary>查看检查项</summary>
             <ul className="review-checks">
-              {review.data.checks.map((check) => (
+              {sortedReviewChecks.map((check) => (
                 <li key={check.key} className={`review-check-${check.status}`}>
                   <strong>{check.label}</strong>
                   <span>{enumLabel(CHECK_STATUS, check.status)}</span>
@@ -701,6 +752,7 @@ export function VideoProjectPage() {
             className="review-form"
             onSubmit={(event) => {
               event.preventDefault();
+              if (hasFailedChecks && effectiveReviewDecision === "pass") return;
               submitReview.mutate();
             }}
           >
@@ -715,21 +767,22 @@ export function VideoProjectPage() {
             <label>
               人工结论
               <select
-                value={reviewDecision}
+                value={effectiveReviewDecision}
                 onChange={(event) =>
-                  setReviewDecision(
-                    event.target.value as "pass" | "revise" | "reject",
-                  )
+                  setReviewDecisionChoice({
+                    signature: reviewSignature,
+                    decision: event.target.value as "pass" | "revise" | "reject",
+                  })
                 }
               >
-                <option value="pass" disabled={review.data.verdict === "fail"}>
+                <option value="pass" disabled={hasFailedChecks}>
                   通过
                 </option>
                 <option value="revise">需要修改</option>
                 <option value="reject">拒绝</option>
               </select>
             </label>
-            {review.data.verdict === "fail" && (
+            {hasFailedChecks && (
               <p className="provider-notice">技术检查未通过，不能选择通过</p>
             )}
             <label>
@@ -743,7 +796,11 @@ export function VideoProjectPage() {
             <button
               className="button button-primary"
               type="submit"
-              disabled={!reviewer.trim() || submitReview.isPending}
+              disabled={
+                !reviewer.trim() ||
+                submitReview.isPending ||
+                (hasFailedChecks && effectiveReviewDecision === "pass")
+              }
             >
               {submitReview.isPending ? "记录中…" : "记录人工结论"}
             </button>
