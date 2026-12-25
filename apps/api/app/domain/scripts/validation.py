@@ -1,5 +1,5 @@
 import re
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from uuid import UUID
 
 from app.domain.products.entities import FactStatus, ProductFact
@@ -66,8 +66,149 @@ def _spoken_units(text: str, language: str) -> int:
     return len(re.findall(r"\b[\w'-]+\b", text))
 
 
-def _normalize_claim(value: str) -> str:
+def normalize_claim(value: str) -> str:
     return " ".join(value.casefold().split())
+
+
+_normalize_claim = normalize_claim
+
+
+def validate_bound_claim_unit(
+    *,
+    rendered_fields: Mapping[str, str],
+    product_claims: Sequence[str],
+    supported_fact_ids: Sequence[UUID],
+    facts: Mapping[UUID, ProductFact],
+    snapshot_id: UUID | None,
+    path_prefix: str,
+) -> list[ValidationFinding]:
+    """Validate one unit's rendered text against declared claims and bound facts.
+
+    Shared by the script validator and the video pipeline fact gate so both
+    enforce identical claim-to-fact semantics without diverging rules.
+    """
+    findings: list[ValidationFinding] = []
+    if not product_claims:
+        findings.append(
+            _finding(
+                "FACT_DECLARATION_REQUIRED",
+                f"{path_prefix}.product_claims",
+                "each shot must declare its rendered product claim",
+            )
+        )
+        return findings
+
+    normalized_claims = {normalize_claim(item) for item in product_claims}
+    for field, value in rendered_fields.items():
+        rendered = value.strip()
+        if rendered and normalize_claim(rendered) not in normalized_claims:
+            findings.append(
+                _finding(
+                    "FACT_RENDER_MISMATCH",
+                    f"{path_prefix}.{field}",
+                    f"{field} must exactly match a declared product claim",
+                    rendered,
+                )
+            )
+
+    for claim_index, claim in enumerate(product_claims):
+        claim_path = f"{path_prefix}.product_claims[{claim_index}]"
+        if not supported_fact_ids:
+            findings.append(
+                _finding(
+                    "FACT_UNSUPPORTED",
+                    claim_path,
+                    "product claim requires a supported fact",
+                    claim,
+                )
+            )
+            continue
+        for fact_id in supported_fact_ids:
+            fact = facts.get(fact_id)
+            if fact is None:
+                findings.append(
+                    _finding(
+                        "FACT_NOT_FOUND",
+                        claim_path,
+                        "supported fact does not exist",
+                        str(fact_id),
+                    )
+                )
+            elif snapshot_id is not None and fact.snapshot_id != snapshot_id:
+                findings.append(
+                    _finding(
+                        "FACT_WRONG_SNAPSHOT",
+                        claim_path,
+                        "fact belongs to a different snapshot",
+                        str(fact_id),
+                    )
+                )
+            elif fact.status not in {FactStatus.CONFIRMED, FactStatus.LOCKED}:
+                findings.append(
+                    _finding(
+                        "FACT_UNCONFIRMED",
+                        claim_path,
+                        "fact must be confirmed or locked",
+                        str(fact_id),
+                    )
+                )
+        referenced_facts = [
+            fact for fact_id in supported_fact_ids if (fact := facts.get(fact_id)) is not None
+        ]
+        if referenced_facts and all(
+            normalize_claim(fact.claim) != normalize_claim(claim)
+            for fact in referenced_facts
+        ):
+            findings.append(
+                _finding(
+                    "FACT_CLAIM_MISMATCH",
+                    claim_path,
+                    "declared product claim must exactly match a referenced fact",
+                    claim,
+                )
+            )
+    return findings
+
+
+def validate_excluded_text(
+    fields: Sequence[tuple[str, str]],
+    excluded_facts: Mapping[UUID, ProductFact],
+) -> list[ValidationFinding]:
+    findings: list[ValidationFinding] = []
+    normalized_claims = {
+        normalize_claim(fact.claim): fact.claim
+        for fact in excluded_facts.values()
+        if normalize_claim(fact.claim)
+    }
+    if not normalized_claims:
+        return findings
+    for path, value in fields:
+        normalized_value = normalize_claim(value)
+        for normalized_claim, claim in normalized_claims.items():
+            if normalized_claim in normalized_value:
+                findings.append(
+                    _finding(
+                        "FACT_EXCLUDED",
+                        path,
+                        "visible script text must not render an excluded fact",
+                        claim,
+                    )
+                )
+    return findings
+
+
+def validate_prohibited_text(
+    fields: Sequence[tuple[str, str]],
+) -> list[ValidationFinding]:
+    findings: list[ValidationFinding] = []
+    for path, text in fields:
+        for rule_id, pattern in _PROHIBITED_RULES:
+            match = pattern.search(text)
+            if match:
+                findings.append(
+                    _finding(rule_id, path, "prohibited claim detected", match.group(0))
+                )
+    return findings
 
 
 def _validate_timeline(
@@ -116,70 +257,24 @@ def _validate_factuality(
 ) -> list[ValidationFinding]:
     findings: list[ValidationFinding] = []
     for shot_index, shot in enumerate(draft.shots):
-        if not shot.product_claims:
-            findings.append(
-                _finding(
-                    "FACT_DECLARATION_REQUIRED",
-                    f"shots[{shot_index}].product_claims",
-                    "each shot must declare its rendered product claim",
-                )
+        findings.extend(
+            validate_bound_claim_unit(
+                rendered_fields={
+                    "voiceover": shot.voiceover,
+                    "caption": shot.caption,
+                },
+                product_claims=shot.product_claims,
+                supported_fact_ids=shot.supported_fact_ids,
+                facts=facts,
+                snapshot_id=draft.snapshot_id,
+                path_prefix=f"shots[{shot_index}]",
             )
-            continue
-
-        normalized_claims = {_normalize_claim(item) for item in shot.product_claims}
-        for field in ("voiceover", "caption"):
-            rendered = getattr(shot, field).strip()
-            if rendered and _normalize_claim(rendered) not in normalized_claims:
-                findings.append(
-                    _finding(
-                        "FACT_RENDER_MISMATCH",
-                        f"shots[{shot_index}].{field}",
-                        f"{field} must exactly match a declared product claim",
-                        rendered,
-                    )
-                )
-
-        for claim_index, claim in enumerate(shot.product_claims):
-            claim_path = f"shots[{shot_index}].product_claims[{claim_index}]"
-            if not shot.supported_fact_ids:
-                findings.append(_finding("FACT_UNSUPPORTED", claim_path, "product claim requires a supported fact", claim))
-                continue
-            for fact_id in shot.supported_fact_ids:
-                fact = facts.get(fact_id)
-                if fact is None:
-                    findings.append(_finding("FACT_NOT_FOUND", claim_path, "supported fact does not exist", str(fact_id)))
-                elif draft.snapshot_id is not None and fact.snapshot_id != draft.snapshot_id:
-                    findings.append(_finding("FACT_WRONG_SNAPSHOT", claim_path, "fact belongs to a different snapshot", str(fact_id)))
-                elif fact.status not in {FactStatus.CONFIRMED, FactStatus.LOCKED}:
-                    findings.append(_finding("FACT_UNCONFIRMED", claim_path, "fact must be confirmed or locked", str(fact_id)))
-            referenced_facts = [
-                fact for fact_id in shot.supported_fact_ids if (fact := facts.get(fact_id)) is not None
-            ]
-            if referenced_facts and all(
-                _normalize_claim(fact.claim) != _normalize_claim(claim)
-                for fact in referenced_facts
-            ):
-                findings.append(
-                    _finding(
-                        "FACT_CLAIM_MISMATCH",
-                        claim_path,
-                        "declared product claim must exactly match a referenced fact",
-                        claim,
-                    )
-                )
+        )
     return findings
 
 
 def _validate_prohibited_claims(draft: ScriptDraft) -> list[ValidationFinding]:
-    findings: list[ValidationFinding] = []
-    for path, text in _visible_text_fields(draft):
-        for rule_id, pattern in _PROHIBITED_RULES:
-            match = pattern.search(text)
-            if match:
-                findings.append(
-                    _finding(rule_id, path, "prohibited claim detected", match.group(0))
-                )
-    return findings
+    return validate_prohibited_text(_visible_text_fields(draft))
 
 
 def _visible_text_fields(draft: ScriptDraft) -> list[tuple[str, str]]:
@@ -239,27 +334,7 @@ def _validate_promotion_slot(
 def _validate_excluded_facts(
     draft: ScriptDraft, excluded_facts: Mapping[UUID, ProductFact]
 ) -> list[ValidationFinding]:
-    findings: list[ValidationFinding] = []
-    normalized_claims = {
-        _normalize_claim(fact.claim): fact.claim
-        for fact in excluded_facts.values()
-        if _normalize_claim(fact.claim)
-    }
-    if not normalized_claims:
-        return findings
-    for path, value in _visible_text_fields(draft):
-        normalized_value = _normalize_claim(value)
-        for normalized_claim, claim in normalized_claims.items():
-            if normalized_claim in normalized_value:
-                findings.append(
-                    _finding(
-                        "FACT_EXCLUDED",
-                        path,
-                        "visible script text must not render an excluded fact",
-                        claim,
-                    )
-                )
-    return findings
+    return validate_excluded_text(_visible_text_fields(draft), excluded_facts)
 
 
 def _validate_creative_contract(

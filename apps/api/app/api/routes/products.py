@@ -18,6 +18,7 @@ from app.api.schemas.products import (
     ProductFactOutput,
     ProductOutput,
     ProductSnapshotOutput,
+    ProductSnapshotWithFactsOutput,
     PromotionFactInput,
 )
 from app.application.products import (
@@ -134,6 +135,41 @@ async def get_product(product_id: UUID, session: SessionDependency) -> ProductOu
         return _product_output(await ProductService(session).get_product(product_id))
     except ProductNotFoundError as exc:
         raise _not_found("The requested product does not exist.") from exc
+
+
+@router.get(
+    "/{product_id}/snapshots",
+    response_model=list[ProductSnapshotWithFactsOutput],
+)
+async def list_product_snapshots(
+    product_id: UUID,
+    session: SessionDependency,
+) -> list[ProductSnapshotWithFactsOutput]:
+    try:
+        summaries = await ProductService(session).list_snapshots(product_id)
+    except ProductNotFoundError as exc:
+        raise _not_found("The requested product does not exist.") from exc
+    return [
+        ProductSnapshotWithFactsOutput(
+            snapshot=ProductSnapshotOutput(
+                id=item.snapshot.id,
+                source_id=item.snapshot.source_id,
+                title=item.snapshot.title,
+                description=item.snapshot.description,
+                category_path=list(item.snapshot.category_path),
+                images=list(item.snapshot.images),
+                price_amount=item.snapshot.price_amount,
+                price_currency=item.snapshot.price_currency,
+                canonical_digest=item.snapshot.canonical_digest,
+                created_at=item.snapshot.created_at,
+            ),
+            facts=[_fact_output(fact) for fact in item.facts],
+            confirmed_fact_count=item.confirmed_fact_count,
+            locked_fact_count=item.locked_fact_count,
+            eligible_fact_count=item.eligible_fact_count,
+        )
+        for item in summaries
+    ]
 
 
 @router.post(

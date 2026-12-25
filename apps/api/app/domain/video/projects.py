@@ -32,12 +32,55 @@ class VideoStepStatus(StrEnum):
     FAILED = "failed"
 
 
+class FactBindingMode(StrEnum):
+    BOUND = "bound"
+    EXEMPT = "exempt"
+    LEGACY_UNBOUND = "legacy_unbound"
+
+
 class InvalidVideoProjectTransition(Exception):
     code = "INVALID_VIDEO_PROJECT_TRANSITION"
 
 
 class VideoProjectRevisionConflict(Exception):
     code = "VIDEO_PROJECT_REVISION_CONFLICT"
+
+
+class FactBindingRequired(Exception):
+    code = "FACT_BINDING_REQUIRED"
+
+
+class FactSnapshotNotReady(Exception):
+    def __init__(self, message: str, *, product_id: UUID | None = None) -> None:
+        super().__init__(message)
+        self.code = "FACT_SNAPSHOT_NOT_READY"
+        self.product_id = product_id
+        self.confirm_path = f"/products/{product_id}" if product_id is not None else None
+
+
+class FactSnapshotMismatch(Exception):
+    code = "FACT_SNAPSHOT_MISMATCH"
+
+
+class FactSelectionInvalid(Exception):
+    code = "FACT_SELECTION_INVALID"
+
+
+class FactStateDegraded(Exception):
+    def __init__(
+        self,
+        message: str,
+        *,
+        product_id: UUID,
+        fact_snapshot_id: UUID,
+        degraded_facts: tuple[dict[str, Any], ...],
+    ) -> None:
+        super().__init__(message)
+        self.code = "FACT_STATE_DEGRADED"
+        self.product_id = product_id
+        self.fact_snapshot_id = fact_snapshot_id
+        self.degraded_facts = degraded_facts
+        self.confirm_path = f"/products/{product_id}"
 
 
 class SceneBriefInvalid(Exception):
@@ -128,6 +171,11 @@ class VideoProject:
     created_at: datetime
     updated_at: datetime
     assets: tuple[VideoProjectAsset, ...] = ()
+    product_id: UUID | None = None
+    fact_snapshot_id: UUID | None = None
+    fact_binding_mode: FactBindingMode = FactBindingMode.LEGACY_UNBOUND
+    selected_fact_ids: tuple[UUID, ...] = ()
+    excluded_fact_ids: tuple[UUID, ...] = ()
 
     @classmethod
     def create(
@@ -137,9 +185,24 @@ class VideoProject:
         title: str,
         brief: dict[str, Any],
         now: datetime | None = None,
+        product_id: UUID | None = None,
+        fact_snapshot_id: UUID | None = None,
+        fact_binding_mode: FactBindingMode = FactBindingMode.LEGACY_UNBOUND,
+        selected_fact_ids: tuple[UUID, ...] = (),
+        excluded_fact_ids: tuple[UUID, ...] = (),
     ) -> "VideoProject":
         definition = scene_definition(scene)
         _validate_scene_brief(scene, brief)
+        if fact_binding_mode is FactBindingMode.BOUND:
+            if product_id is None or fact_snapshot_id is None or not selected_fact_ids:
+                raise FactBindingRequired(
+                    "Bound video projects require product_id, fact_snapshot_id, "
+                    "and at least one confirmed or locked fact."
+                )
+        elif product_id is not None or fact_snapshot_id is not None:
+            raise FactSelectionInvalid(
+                "Unbound video projects must not set product_id or fact_snapshot_id."
+            )
         timestamp = now or datetime.now(UTC)
         return cls(
             id=uuid4(),
@@ -159,6 +222,11 @@ class VideoProject:
             revision=1,
             created_at=timestamp,
             updated_at=timestamp,
+            product_id=product_id,
+            fact_snapshot_id=fact_snapshot_id,
+            fact_binding_mode=fact_binding_mode,
+            selected_fact_ids=selected_fact_ids,
+            excluded_fact_ids=excluded_fact_ids,
         )
 
     @property
@@ -255,6 +323,7 @@ class VideoProject:
         *,
         error_code: str,
         error_message: str,
+        output: dict[str, Any] | None = None,
         now: datetime | None = None,
     ) -> "VideoProject":
         if self.status is not VideoProjectStatus.RUNNING:
@@ -266,6 +335,7 @@ class VideoProject:
         failed = replace(
             step,
             status=VideoStepStatus.FAILED,
+            output=output if output is not None else step.output,
             error_code=error_code,
             error_message=error_message[:2000],
             finished_at=timestamp,
@@ -408,17 +478,38 @@ class VideoProject:
         *,
         title: str | None = None,
         now: datetime | None = None,
+        product_id: UUID | None = None,
+        fact_snapshot_id: UUID | None = None,
+        fact_binding_mode: FactBindingMode | None = None,
+        selected_fact_ids: tuple[UUID, ...] | None = None,
+        excluded_fact_ids: tuple[UUID, ...] | None = None,
     ) -> "VideoProject":
         next_title = (
             title.strip()
             if title is not None and title.strip()
             else f"{self.title[:490]}（副本）"
         )
+        target_mode = self.fact_binding_mode if fact_binding_mode is None else fact_binding_mode
+        target_product_id = self.product_id if fact_binding_mode is None else product_id
+        target_snapshot_id = (
+            self.fact_snapshot_id if fact_binding_mode is None else fact_snapshot_id
+        )
+        target_selected = (
+            self.selected_fact_ids if selected_fact_ids is None else selected_fact_ids
+        )
+        target_excluded = (
+            self.excluded_fact_ids if excluded_fact_ids is None else excluded_fact_ids
+        )
         return VideoProject.create(
             scene=self.scene,
             title=next_title,
             brief=deepcopy(self.brief),
             now=now,
+            product_id=target_product_id,
+            fact_snapshot_id=target_snapshot_id,
+            fact_binding_mode=target_mode,
+            selected_fact_ids=target_selected,
+            excluded_fact_ids=target_excluded,
         )
 
     def _advance(self, step: VideoProjectStep, timestamp: datetime) -> "VideoProject":

@@ -53,6 +53,15 @@ class ProductView:
     facts: Sequence[ProductFact]
 
 
+@dataclass(frozen=True, slots=True)
+class ProductSnapshotSummary:
+    snapshot: ProductSnapshot
+    facts: Sequence[ProductFact]
+    confirmed_fact_count: int
+    locked_fact_count: int
+    eligible_fact_count: int
+
+
 class ProductService:
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
@@ -132,6 +141,31 @@ class ProductService:
             snapshot=snapshot,
             facts=await self.repository.list_facts(snapshot.id),
         )
+
+    async def list_snapshots(self, product_id: UUID) -> Sequence[ProductSnapshotSummary]:
+        snapshots = list(await self.repository.list_snapshots(product_id))
+        if not snapshots:
+            raise ProductNotFoundError(str(product_id))
+        snapshots.sort(key=lambda item: (item.created_at, item.id), reverse=True)
+        facts_by_snapshot = await self.repository.list_facts_for_snapshots(
+            [snapshot.id for snapshot in snapshots]
+        )
+        summaries: list[ProductSnapshotSummary] = []
+        for snapshot in snapshots:
+            facts = facts_by_snapshot.get(snapshot.id, [])
+            non_promo = [item for item in facts if item.claim_type != "promotion"]
+            confirmed_count = sum(1 for item in non_promo if item.status is FactStatus.CONFIRMED)
+            locked_count = sum(1 for item in non_promo if item.status is FactStatus.LOCKED)
+            summaries.append(
+                ProductSnapshotSummary(
+                    snapshot=snapshot,
+                    facts=facts,
+                    confirmed_fact_count=confirmed_count,
+                    locked_fact_count=locked_count,
+                    eligible_fact_count=confirmed_count + locked_count,
+                )
+            )
+        return summaries
 
     async def add_fact(self, product_id: UUID, command: FactCommand) -> ProductFact:
         async with self.session.begin():

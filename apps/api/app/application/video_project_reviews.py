@@ -14,12 +14,14 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.db.repositories import ProductRepository
 from app.adapters.db.tenant_guard import resolve_session_tenant
 from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.adapters.storage.tenant_paths import validate_project_storage_path
 from app.application.video_project_executor import target_video_duration
 from app.domain.common.safe_projection import assert_safe_projection_value
-from app.domain.video.projects import VideoProject, VideoProjectStep
+from app.domain.products.entities import FactStatus
+from app.domain.video.projects import FactBindingMode, VideoProject, VideoProjectStep
 from app.domain.video.review import (
     ReviewCheck,
     ReviewFacts,
@@ -38,7 +40,19 @@ _REDACTED_URL = "[redacted-url]"
 _REDACTED_PATH = "[redacted-path]"
 
 REVIEW_BUNDLE_PROJECT_KEYS: frozenset[str] = frozenset(
-    {"id", "scene_key", "title", "status", "brief", "steps"}
+    {
+        "id",
+        "scene_key",
+        "title",
+        "status",
+        "product_id",
+        "fact_snapshot_id",
+        "fact_binding_mode",
+        "selected_fact_ids",
+        "excluded_fact_ids",
+        "brief",
+        "steps",
+    }
 )
 REVIEW_BUNDLE_BRIEF_KEYS: frozenset[str] = frozenset(
     {
@@ -100,6 +114,61 @@ REVIEW_BUNDLE_STEP_OUTPUT_KEYS: frozenset[str] = frozenset(
         "skipped",
         "reason",
         "data",
+        "fact_gate",
+    }
+)
+REVIEW_BUNDLE_FACT_EVIDENCE_KEYS: frozenset[str] = frozenset(
+    {"kind", "locator", "excerpt"}
+)
+REVIEW_BUNDLE_FACT_CLAIM_KEYS: frozenset[str] = frozenset(
+    {
+        "claim_index",
+        "stage",
+        "step_key",
+        "location",
+        "claim_text",
+        "fact_id",
+        "fact_snapshot_id",
+        "fact_claim_type",
+        "fact_status",
+        "evidence",
+    }
+)
+REVIEW_BUNDLE_FACT_TRACEABILITY_KEYS: frozenset[str] = frozenset(
+    {
+        "binding_mode",
+        "product_id",
+        "fact_snapshot_id",
+        "snapshot_digest",
+        "selected_fact_ids",
+        "excluded_fact_ids",
+        "all_bound_facts_valid",
+        "claims",
+    }
+)
+REVIEW_BUNDLE_FACT_GATE_KEYS: frozenset[str] = frozenset(
+    {
+        "passed",
+        "stage",
+        "binding_mode",
+        "product_id",
+        "fact_snapshot_id",
+        "confirm_path",
+        "claims",
+        "findings",
+    }
+)
+REVIEW_BUNDLE_FACT_FINDING_KEYS: frozenset[str] = frozenset(
+    {
+        "stage",
+        "path",
+        "rule_id",
+        "message",
+        "offending_text",
+        "missing_fact_id",
+        "missing_fact_claim",
+        "missing_fact_status",
+        "confirm_path",
     }
 )
 REVIEW_BUNDLE_STEP_DATA_KEYS: frozenset[str] = frozenset(
@@ -166,6 +235,9 @@ REVIEW_BUNDLE_REVIEW_KEYS: frozenset[str] = frozenset(
         "human_review",
         "artifact_present",
         "subtitle_present",
+        "fact_snapshot_id",
+        "fact_binding_mode",
+        "fact_traceability",
         "created_at",
     }
 )
@@ -265,6 +337,9 @@ class VideoProjectReview:
     artifact_present: bool
     subtitle_present: bool
     created_at: datetime
+    fact_snapshot_id: UUID | None = None
+    fact_binding_mode: str = "legacy_unbound"
+    fact_traceability: dict[str, Any] | None = None
 
 
 class VideoProjectReviewService:
@@ -337,6 +412,7 @@ class VideoProjectReviewService:
             artifact_sha256_matches = isinstance(recorded, str) and _sha256(artifact) == recorded
         quality = data.get("quality")
         quality = quality if isinstance(quality, dict) else {}
+        traceability = await _build_fact_traceability(self._session, project)
         duration = _number(data.get("duration_seconds"))
         facts = ReviewFacts(
             target_duration_seconds=target_video_duration(project),
@@ -358,6 +434,9 @@ class VideoProjectReviewService:
             ),
             artifact_present=artifact_present,
             artifact_sha256_matches=artifact_sha256_matches,
+            fact_binding_mode=project.fact_binding_mode.value,
+            fact_traceability_valid=traceability["all_bound_facts_valid"],
+            fact_claim_count=len(traceability["claims"]),
         )
         evaluation = evaluate_review(
             facts,
@@ -375,6 +454,9 @@ class VideoProjectReviewService:
             artifact_present=artifact_present,
             subtitle_present=subtitle is not None,
             created_at=datetime.now(UTC),
+            fact_snapshot_id=project.fact_snapshot_id,
+            fact_binding_mode=project.fact_binding_mode.value,
+            fact_traceability=traceability,
         )
 
     async def record_human_review(
@@ -669,6 +751,10 @@ def _project_step_output(
         data = _project_step_data(step, raw["data"], subtitle_included=subtitle_included)
         if data is not None:
             projected["data"] = data
+    if "fact_gate" in raw:
+        gate = _project_fact_gate(raw["fact_gate"])
+        if gate is not None:
+            projected["fact_gate"] = gate
     return projected
 
 
@@ -731,6 +817,171 @@ def _project_human_review(
     }
 
 
+def _project_fact_claim(raw: Mapping[str, Any], *, index: int) -> dict[str, Any]:
+    raw_evidence = raw.get("evidence")
+    evidence: dict[str, Any] = {}
+    if isinstance(raw_evidence, Mapping):
+        for key in ("kind", "locator", "excerpt"):
+            if key in raw_evidence:
+                evidence[key] = _sanitize_scalar(raw_evidence[key])
+    return {
+        "claim_index": _integer(raw.get("claim_index"))
+        if raw.get("claim_index") is not None
+        else index,
+        "stage": _sanitize_scalar(raw.get("stage")),
+        "step_key": _sanitize_scalar(raw.get("step_key")),
+        "location": _sanitize_scalar(raw.get("location")),
+        "claim_text": _sanitize_scalar(raw.get("claim_text")),
+        "fact_id": _sanitize_scalar(raw.get("fact_id")),
+        "fact_snapshot_id": _sanitize_scalar(raw.get("fact_snapshot_id")),
+        "fact_claim_type": _sanitize_scalar(raw.get("fact_claim_type")),
+        "fact_status": _sanitize_scalar(raw.get("fact_status")),
+        "evidence": evidence,
+    }
+
+
+def _project_fact_finding(raw: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        "stage": _sanitize_scalar(raw.get("stage")),
+        "path": _sanitize_scalar(raw.get("path")),
+        "rule_id": _sanitize_scalar(raw.get("rule_id")),
+        "message": _sanitize_scalar(raw.get("message")),
+        "offending_text": _sanitize_scalar(raw.get("offending_text")),
+        "missing_fact_id": _sanitize_scalar(raw.get("missing_fact_id")),
+        "missing_fact_claim": _sanitize_scalar(raw.get("missing_fact_claim")),
+        "missing_fact_status": _sanitize_scalar(raw.get("missing_fact_status")),
+        "confirm_path": _sanitize_scalar(raw.get("confirm_path")),
+    }
+
+
+def _project_fact_gate(raw: object) -> dict[str, Any] | None:
+    if not isinstance(raw, Mapping):
+        return None
+    raw_claims = raw.get("claims")
+    claims = [
+        _project_fact_claim(item, index=idx)
+        for idx, item in enumerate(raw_claims if isinstance(raw_claims, list) else [])
+        if isinstance(item, Mapping)
+    ]
+    raw_findings = raw.get("findings")
+    findings = [
+        _project_fact_finding(item)
+        for item in (raw_findings if isinstance(raw_findings, list) else [])
+        if isinstance(item, Mapping)
+    ]
+    return {
+        "passed": _boolean(raw.get("passed")),
+        "stage": _sanitize_scalar(raw.get("stage")),
+        "binding_mode": _sanitize_scalar(raw.get("binding_mode")),
+        "product_id": _sanitize_scalar(raw.get("product_id")),
+        "fact_snapshot_id": _sanitize_scalar(raw.get("fact_snapshot_id")),
+        "confirm_path": _sanitize_scalar(raw.get("confirm_path")),
+        "claims": claims,
+        "findings": findings,
+    }
+
+
+def _project_fact_traceability(
+    raw: Mapping[str, Any] | None,
+    *,
+    binding_mode: str,
+    product_id: UUID | None = None,
+    fact_snapshot_id: UUID | None = None,
+    selected_fact_ids: tuple[UUID, ...] = (),
+    excluded_fact_ids: tuple[UUID, ...] = (),
+) -> dict[str, Any]:
+    if not isinstance(raw, Mapping):
+        return {
+            "binding_mode": binding_mode,
+            "product_id": str(product_id) if product_id is not None else None,
+            "fact_snapshot_id": str(fact_snapshot_id) if fact_snapshot_id is not None else None,
+            "snapshot_digest": None,
+            "selected_fact_ids": [str(item) for item in selected_fact_ids],
+            "excluded_fact_ids": [str(item) for item in excluded_fact_ids],
+            "all_bound_facts_valid": None,
+            "claims": [],
+        }
+    raw_claims = raw.get("claims")
+    claims = [
+        _project_fact_claim(item, index=idx)
+        for idx, item in enumerate(raw_claims if isinstance(raw_claims, list) else [])
+        if isinstance(item, Mapping)
+    ]
+    selected = raw.get("selected_fact_ids")
+    excluded = raw.get("excluded_fact_ids")
+    return {
+        "binding_mode": _sanitize_scalar(raw.get("binding_mode")) or binding_mode,
+        "product_id": _sanitize_scalar(raw.get("product_id")),
+        "fact_snapshot_id": _sanitize_scalar(raw.get("fact_snapshot_id")),
+        "snapshot_digest": _sanitize_scalar(raw.get("snapshot_digest")),
+        "selected_fact_ids": [
+            str(item) for item in (selected if isinstance(selected, list) else [])
+        ],
+        "excluded_fact_ids": [
+            str(item) for item in (excluded if isinstance(excluded, list) else [])
+        ],
+        "all_bound_facts_valid": _boolean(raw.get("all_bound_facts_valid")),
+        "claims": claims,
+    }
+
+
+async def _build_fact_traceability(
+    session: AsyncSession,
+    project: VideoProject,
+) -> dict[str, Any]:
+    if project.fact_binding_mode is not FactBindingMode.BOUND:
+        return _project_fact_traceability(
+            None,
+            binding_mode=project.fact_binding_mode.value,
+        )
+    products = ProductRepository(session)
+    snapshot = (
+        await products.get_snapshot(project.fact_snapshot_id)
+        if project.fact_snapshot_id is not None
+        else None
+    )
+    facts_by_id = (
+        await products.get_facts(list(project.selected_fact_ids))
+        if project.selected_fact_ids
+        else {}
+    )
+    all_valid = snapshot is not None and all(
+        (fact := facts_by_id.get(fid)) is not None
+        and fact.snapshot_id == project.fact_snapshot_id
+        and fact.status in {FactStatus.CONFIRMED, FactStatus.LOCKED}
+        for fid in project.selected_fact_ids
+    )
+    raw_claims: list[dict[str, Any]] = []
+    for step in project.steps:
+        output = step.output
+        if not isinstance(output, Mapping):
+            continue
+        gate = output.get("fact_gate")
+        if not isinstance(gate, Mapping) or not isinstance(gate.get("claims"), list):
+            continue
+        for item in gate["claims"]:
+            if not isinstance(item, Mapping):
+                continue
+            entry = dict(item)
+            entry["claim_index"] = len(raw_claims)
+            raw_claims.append(entry)
+    return _project_fact_traceability(
+        {
+            "binding_mode": project.fact_binding_mode.value,
+            "product_id": str(project.product_id) if project.product_id is not None else None,
+            "fact_snapshot_id": (
+                str(project.fact_snapshot_id) if project.fact_snapshot_id is not None else None
+            ),
+            "snapshot_digest": snapshot.canonical_digest if snapshot is not None else None,
+            "selected_fact_ids": [str(item) for item in project.selected_fact_ids],
+            "excluded_fact_ids": [str(item) for item in project.excluded_fact_ids],
+            "all_bound_facts_valid": all_valid,
+            "claims": raw_claims,
+        },
+        binding_mode=project.fact_binding_mode.value,
+    )
+
+
 def _project_review_bundle_project(
     project: VideoProject,
     *,
@@ -741,6 +992,13 @@ def _project_review_bundle_project(
         "scene_key": project.scene.value,
         "title": _redact_urls_in_text(project.title),
         "status": project.status.value,
+        "product_id": str(project.product_id) if project.product_id is not None else None,
+        "fact_snapshot_id": (
+            str(project.fact_snapshot_id) if project.fact_snapshot_id is not None else None
+        ),
+        "fact_binding_mode": project.fact_binding_mode.value,
+        "selected_fact_ids": [str(item) for item in project.selected_fact_ids],
+        "excluded_fact_ids": [str(item) for item in project.excluded_fact_ids],
         "brief": _project_brief(project.brief),
         "steps": [
             _project_step(step, subtitle_included=subtitle_included)
@@ -759,6 +1017,15 @@ def _review_payload(review: VideoProjectReview) -> dict[str, Any]:
         "human_review": _project_human_review(review.human_review),
         "artifact_present": review.artifact_present,
         "subtitle_present": review.subtitle_present,
+        "fact_snapshot_id": (
+            str(review.fact_snapshot_id) if review.fact_snapshot_id is not None else None
+        ),
+        "fact_binding_mode": review.fact_binding_mode,
+        "fact_traceability": _project_fact_traceability(
+            review.fact_traceability,
+            binding_mode=review.fact_binding_mode,
+            fact_snapshot_id=review.fact_snapshot_id,
+        ),
         "created_at": review.created_at.isoformat(),
     }
 

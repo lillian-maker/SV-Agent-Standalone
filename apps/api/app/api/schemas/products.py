@@ -79,3 +79,11 @@ class ProductOutput(BaseModel):
     product_id: UUID
     snapshot: ProductSnapshotOutput
     facts: list[ProductFactOutput]
+
+
+class ProductSnapshotWithFactsOutput(BaseModel):
+    snapshot: ProductSnapshotOutput
+    facts: list[ProductFactOutput]
+    confirmed_fact_count: int
+    locked_fact_count: int
+    eligible_fact_count: int

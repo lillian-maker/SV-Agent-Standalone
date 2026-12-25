@@ -64,6 +64,7 @@ from app.application.generations import GenerationWorker
 from app.application.outbox import TASK_NAME_BY_JOB_TYPE, VIDEO_PROJECT_TASK_NAME
 from app.application.provider_credential_factory import build_provider_credential_service
 from app.application.video_project_executor import VideoProjectStepExecutor
+from app.application.video_project_facts import verify_bound_facts_for_update
 from app.application.video_project_journal import DbVideoProjectStepJournal
 from app.application.video_projects import VideoProjectWorker
 from app.domain.common.canonical import canonical_digest
@@ -994,6 +995,13 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
                 # connection pool instead of a fresh TLS handshake each time.
                 client=client,
             )
+            async def _load_project_facts(target_project: object) -> object:
+                from app.domain.video.projects import VideoProject
+
+                assert isinstance(target_project, VideoProject)
+                async with factory() as fact_session, fact_session.begin():
+                    return await verify_bound_facts_for_update(fact_session, target_project)
+
             executor = VideoProjectStepExecutor(
                 text_provider=text_provider,
                 video_provider=video_provider,
@@ -1017,6 +1025,7 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
                 max_polls_per_invocation=settings.video_polls_per_invocation,
                 tenant_id=get_active_tenant_id(),
                 require_tenant_for_paths=True,
+                fact_loader=_load_project_facts,  # type: ignore[arg-type]
             )
             await VideoProjectWorker(
                 factory,

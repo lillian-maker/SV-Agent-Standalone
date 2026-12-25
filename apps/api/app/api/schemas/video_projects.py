@@ -2,7 +2,7 @@ from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.domain.video.assets import StorageSyncState, VideoProjectAsset
 from app.domain.video.contracts import scene_requires_motion_video
@@ -32,19 +32,30 @@ class VideoSceneOutput(BaseModel):
     description: str
     inputs: list[SceneInputOutput]
     steps: list[SceneStepOutput]
+    fact_binding_required: bool = True
 
 
 class VideoProjectInput(BaseModel):
     scene_key: SceneKey
     title: str = Field(min_length=1, max_length=500)
     brief: dict[str, Any] = Field(default_factory=dict)
+    product_id: UUID | None = None
+    fact_snapshot_id: UUID | None = None
+    selected_fact_ids: list[UUID] | None = None
+    excluded_fact_ids: list[UUID] = Field(default_factory=list)
 
 
 class VideoProjectDuplicateInput(BaseModel):
     title: str | None = Field(default=None, min_length=1, max_length=500)
+    product_id: UUID | None = None
+    fact_snapshot_id: UUID | None = None
+    selected_fact_ids: list[UUID] | None = None
+    excluded_fact_ids: list[UUID] | None = None
 
 
 class VideoProjectBriefUpdateInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     title: str | None = Field(default=None, min_length=1, max_length=500)
     brief: dict[str, Any] = Field(default_factory=dict)
 
@@ -95,6 +106,11 @@ class VideoProjectOutput(BaseModel):
     created_at: datetime
     updated_at: datetime
     assets: list[VideoProjectAssetOutput] = Field(default_factory=list)
+    product_id: UUID | None = None
+    fact_snapshot_id: UUID | None = None
+    fact_binding_mode: Literal["bound", "exempt", "legacy_unbound"] = "legacy_unbound"
+    selected_fact_ids: list[UUID] = Field(default_factory=list)
+    excluded_fact_ids: list[UUID] = Field(default_factory=list)
 
 
 class VideoProjectReceiptOutput(BaseModel):
@@ -169,6 +185,7 @@ def video_scene_output(scene: SceneDefinition) -> VideoSceneOutput:
             )
             for step in scene.steps
         ],
+        fact_binding_required=scene.fact_binding_required,
     )
 
 
@@ -198,6 +215,11 @@ def video_project_output(project: VideoProject) -> VideoProjectOutput:
         created_at=project.created_at,
         updated_at=project.updated_at,
         assets=[video_project_asset_output(asset) for asset in project.assets],
+        product_id=project.product_id,
+        fact_snapshot_id=project.fact_snapshot_id,
+        fact_binding_mode=project.fact_binding_mode.value,
+        selected_fact_ids=list(project.selected_fact_ids),
+        excluded_fact_ids=list(project.excluded_fact_ids),
     )
 
 

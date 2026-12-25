@@ -73,6 +73,7 @@ class SceneDefinition:
     description: str
     inputs: tuple[SceneInputSpec, ...]
     steps: tuple[SceneStep, ...]
+    fact_binding_required: bool = True
 
     @property
     def required_inputs(self) -> tuple[str, ...]:
@@ -291,6 +292,7 @@ SCENE_CATALOG: tuple[SceneDefinition, ...] = (
             _ASSEMBLE,
             _AUDIT,
         ),
+        fact_binding_required=False,
     ),
 )
 

@@ -1,0 +1,827 @@
+"""Fact-ledger gate for the S1-S5+FAST video pipeline.
+
+Reuses the shared pure validators from ``app.domain.scripts.validation`` so the
+script workflow and video pipeline enforce identical claim-to-fact, deny-set,
+and prohibited-claim rules.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from typing import Any, Literal
+from uuid import UUID
+
+from app.domain.products.entities import FactStatus, ProductFact, ProductSnapshot
+from app.domain.scripts.models import ValidationFinding
+from app.domain.scripts.validation import (
+    normalize_claim,
+    validate_bound_claim_unit,
+    validate_excluded_text,
+    validate_prohibited_text,
+)
+from app.domain.video.scenes import StepKey
+
+FactGateStage = Literal["preflight", "script", "voiceover", "subtitle"]
+
+
+@dataclass(frozen=True, slots=True)
+class FactSnapshotBundle:
+    product_id: UUID
+    snapshot: ProductSnapshot
+    selected_facts: Mapping[UUID, ProductFact]
+    excluded_facts: Mapping[UUID, ProductFact]
+    all_snapshot_facts: Mapping[UUID, ProductFact]
+
+    @property
+    def confirm_path(self) -> str:
+        return f"/products/{self.product_id}"
+
+
+@dataclass(frozen=True, slots=True)
+class FactGateFinding:
+    stage: FactGateStage
+    path: str
+    rule_id: str
+    message: str
+    offending_text: str | None
+    missing_fact_id: str | None
+    missing_fact_claim: str | None
+    missing_fact_status: str | None
+    confirm_path: str | None
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "stage": self.stage,
+            "path": self.path,
+            "rule_id": self.rule_id,
+            "message": self.message,
+            "offending_text": self.offending_text,
+            "missing_fact_id": self.missing_fact_id,
+            "missing_fact_claim": self.missing_fact_claim,
+            "missing_fact_status": self.missing_fact_status,
+            "confirm_path": self.confirm_path,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class FactGateClaim:
+    stage: FactGateStage
+    step_key: str
+    location: str
+    claim_text: str
+    fact_id: str
+    fact_snapshot_id: str
+    fact_claim_type: str
+    fact_status: str
+    evidence_kind: str
+    evidence_locator: str
+    evidence_excerpt: str
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "stage": self.stage,
+            "step_key": self.step_key,
+            "location": self.location,
+            "claim_text": self.claim_text,
+            "fact_id": self.fact_id,
+            "fact_snapshot_id": self.fact_snapshot_id,
+            "fact_claim_type": self.fact_claim_type,
+            "fact_status": self.fact_status,
+            "evidence": {
+                "kind": self.evidence_kind,
+                "locator": self.evidence_locator,
+                "excerpt": self.evidence_excerpt,
+            },
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class FactGateResult:
+    passed: bool
+    stage: FactGateStage
+    fact_snapshot_id: str | None
+    product_id: str | None
+    confirm_path: str | None
+    claims: tuple[FactGateClaim, ...]
+    findings: tuple[FactGateFinding, ...]
+    binding_mode: str = "bound"
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "passed": self.passed,
+            "stage": self.stage,
+            "binding_mode": self.binding_mode,
+            "product_id": self.product_id,
+            "fact_snapshot_id": self.fact_snapshot_id,
+            "confirm_path": self.confirm_path,
+            "claims": [claim.to_dict() for claim in self.claims],
+            "findings": [finding.to_dict() for finding in self.findings],
+        }
+
+
+def _claim_record(
+    *,
+    stage: FactGateStage,
+    step_key: str,
+    location: str,
+    claim_text: str,
+    fact: ProductFact,
+) -> FactGateClaim:
+    return FactGateClaim(
+        stage=stage,
+        step_key=step_key,
+        location=location,
+        claim_text=claim_text,
+        fact_id=str(fact.id),
+        fact_snapshot_id=str(fact.snapshot_id),
+        fact_claim_type=fact.claim_type,
+        fact_status=fact.status.value,
+        evidence_kind=fact.evidence_kind,
+        evidence_locator=fact.evidence_locator,
+        evidence_excerpt=fact.evidence_excerpt,
+    )
+
+
+def _match_snapshot_fact_by_text(
+    offending_text: str | None,
+    all_facts: Mapping[UUID, ProductFact],
+) -> ProductFact | None:
+    if not offending_text:
+        return None
+    normalized = normalize_claim(offending_text)
+    if not normalized:
+        return None
+    # Prefer exact claim matches, then substring matches against unconfirmed facts.
+    for fact in all_facts.values():
+        if normalize_claim(fact.claim) == normalized:
+            return fact
+    for fact in all_facts.values():
+        fact_norm = normalize_claim(fact.claim)
+        if fact_norm and (fact_norm in normalized or normalized in fact_norm):
+            return fact
+    return None
+
+
+def _enrich_finding(
+    finding: ValidationFinding,
+    *,
+    stage: FactGateStage,
+    bundle: FactSnapshotBundle,
+    fallback_text: str | None = None,
+) -> FactGateFinding:
+    offending = fallback_text if fallback_text is not None else finding.evidence
+    matched: ProductFact | None = None
+
+    if finding.rule_id in {"FACT_UNCONFIRMED", "FACT_WRONG_SNAPSHOT"} and finding.evidence:
+        try:
+            matched = bundle.all_snapshot_facts.get(UUID(finding.evidence))
+        except ValueError:
+            matched = None
+    if matched is None:
+        matched = _match_snapshot_fact_by_text(offending, bundle.all_snapshot_facts)
+
+    message = finding.message
+    if matched is not None and matched.status not in {FactStatus.CONFIRMED, FactStatus.LOCKED}:
+        message = (
+            f"{finding.message} (fact status is '{matched.status.value}'; "
+            f"confirm it at {bundle.confirm_path})"
+        )
+    elif matched is None and finding.rule_id.startswith("FACT_"):
+        message = (
+            f"{finding.message} (no matching confirmed fact in snapshot; "
+            f"add and confirm it at {bundle.confirm_path})"
+        )
+
+    return FactGateFinding(
+        stage=stage,
+        path=finding.path,
+        rule_id=finding.rule_id,
+        message=message,
+        offending_text=offending,
+        missing_fact_id=str(matched.id) if matched is not None else None,
+        missing_fact_claim=matched.claim if matched is not None else None,
+        missing_fact_status=matched.status.value if matched is not None else None,
+        confirm_path=bundle.confirm_path,
+    )
+
+
+def _parse_fact_ids(
+    raw_ids: object,
+    *,
+    stage: FactGateStage,
+    path_prefix: str,
+    bundle: FactSnapshotBundle,
+    fallback_text: str | None,
+) -> tuple[list[UUID], list[FactGateFinding]]:
+    if not isinstance(raw_ids, list):
+        return [], [
+            FactGateFinding(
+                stage=stage,
+                path=f"{path_prefix}.supported_fact_ids",
+                rule_id="FACT_UNSUPPORTED",
+                message="supported_fact_ids must be a list of fact UUIDs",
+                offending_text=fallback_text,
+                missing_fact_id=None,
+                missing_fact_claim=None,
+                missing_fact_status=None,
+                confirm_path=bundle.confirm_path,
+            )
+        ]
+    parsed: list[UUID] = []
+    findings: list[FactGateFinding] = []
+    for raw_id in raw_ids:
+        if not isinstance(raw_id, str):
+            findings.append(
+                FactGateFinding(
+                    stage=stage,
+                    path=f"{path_prefix}.supported_fact_ids",
+                    rule_id="FACT_NOT_FOUND",
+                    message="supported fact id must be a UUID string",
+                    offending_text=str(raw_id),
+                    missing_fact_id=None,
+                    missing_fact_claim=None,
+                    missing_fact_status=None,
+                    confirm_path=bundle.confirm_path,
+                )
+            )
+            continue
+        try:
+            parsed.append(UUID(raw_id))
+        except ValueError:
+            findings.append(
+                FactGateFinding(
+                    stage=stage,
+                    path=f"{path_prefix}.supported_fact_ids",
+                    rule_id="FACT_NOT_FOUND",
+                    message="supported fact id is not a valid UUID",
+                    offending_text=raw_id,
+                    missing_fact_id=None,
+                    missing_fact_claim=None,
+                    missing_fact_status=None,
+                    confirm_path=bundle.confirm_path,
+                )
+            )
+    return parsed, findings
+
+
+def _collect_text_fields_for_script(data: Mapping[str, Any]) -> list[tuple[str, str]]:
+    fields: list[tuple[str, str]] = []
+    for key in ("voiceover", "prompt", "summary", "notes"):
+        val = data.get(key)
+        if isinstance(val, str) and val.strip():
+            fields.append((key, val))
+    items = data.get("items")
+    if isinstance(items, list):
+        for idx, item in enumerate(items):
+            if isinstance(item, str) and item.strip():
+                fields.append((f"items[{idx}]", item))
+    shots = data.get("shots")
+    if isinstance(shots, list):
+        for idx, shot in enumerate(shots):
+            if not isinstance(shot, Mapping):
+                continue
+            for key in ("voiceover", "visual", "on_screen_text"):
+                val = shot.get(key)
+                if isinstance(val, str) and val.strip():
+                    fields.append((f"shots[{idx}].{key}", val))
+            claims = shot.get("product_claims")
+            if isinstance(claims, list):
+                for cidx, claim in enumerate(claims):
+                    if isinstance(claim, str) and claim.strip():
+                        fields.append((f"shots[{idx}].product_claims[{cidx}]", claim))
+    top_claims = data.get("product_claims")
+    if isinstance(top_claims, list):
+        for cidx, claim in enumerate(top_claims):
+            if isinstance(claim, str) and claim.strip():
+                fields.append((f"product_claims[{cidx}]", claim))
+    return fields
+
+
+def _matching_fact_for_claim(
+    claim_text: str,
+    candidate_fact_ids: Sequence[UUID],
+    selected_facts: Mapping[UUID, ProductFact],
+) -> ProductFact | None:
+    target = normalize_claim(claim_text)
+    for fact_id in candidate_fact_ids:
+        fact = selected_facts.get(fact_id)
+        if fact is not None and normalize_claim(fact.claim) == target:
+            return fact
+    return None
+
+
+def validate_script_step_output(
+    *,
+    step_key: StepKey,
+    data: Mapping[str, Any],
+    bundle: FactSnapshotBundle,
+    upstream_shots: Sequence[Mapping[str, Any]] | None = None,
+) -> FactGateResult:
+    """Validate script, remix_script, storyboards, or bound fast_draft outputs."""
+    stage: FactGateStage = "script"
+    findings: list[FactGateFinding] = []
+    claims: list[FactGateClaim] = []
+
+    if step_key is StepKey.FAST_DRAFT:
+        rendered_fields: dict[str, str] = {}
+        prompt_val = data.get("prompt")
+        if isinstance(prompt_val, str) and prompt_val.strip():
+            rendered_fields["prompt"] = prompt_val
+        raw_claims = data.get("product_claims")
+        product_claims = (
+            [item for item in raw_claims if isinstance(item, str) and item.strip()]
+            if isinstance(raw_claims, list)
+            else []
+        )
+        supported_ids, parse_errors = _parse_fact_ids(
+            data.get("supported_fact_ids"),
+            stage=stage,
+            path_prefix="fast_draft",
+            bundle=bundle,
+            fallback_text=prompt_val if isinstance(prompt_val, str) else None,
+        )
+        findings.extend(parse_errors)
+        raw_findings = validate_bound_claim_unit(
+            rendered_fields=rendered_fields,
+            product_claims=product_claims,
+            supported_fact_ids=supported_ids,
+            facts=bundle.all_snapshot_facts,
+            snapshot_id=bundle.snapshot.id,
+            path_prefix="fast_draft",
+        )
+        for item in raw_findings:
+            findings.append(
+                _enrich_finding(
+                    item,
+                    stage=stage,
+                    bundle=bundle,
+                    fallback_text=item.evidence
+                    or (prompt_val if isinstance(prompt_val, str) else None),
+                )
+            )
+        for fid in supported_ids:
+            if fid in bundle.all_snapshot_facts and fid not in bundle.selected_facts:
+                fact = bundle.all_snapshot_facts[fid]
+                findings.append(
+                    FactGateFinding(
+                        stage=stage,
+                        path="fast_draft.supported_fact_ids",
+                        rule_id="FACT_UNSUPPORTED",
+                        message=(
+                            "fact is not in the project's bound selected_fact_ids "
+                            f"(confirm or adjust binding at {bundle.confirm_path})"
+                        ),
+                        offending_text=fact.claim,
+                        missing_fact_id=str(fact.id),
+                        missing_fact_claim=fact.claim,
+                        missing_fact_status=fact.status.value,
+                        confirm_path=bundle.confirm_path,
+                    )
+                )
+        for claim_text in product_claims:
+            matched_fact = _matching_fact_for_claim(
+                claim_text, supported_ids, bundle.selected_facts
+            )
+            if matched_fact is not None:
+                claims.append(
+                    _claim_record(
+                        stage=stage,
+                        step_key=step_key.value,
+                        location="fast_draft.prompt",
+                        claim_text=claim_text,
+                        fact=matched_fact,
+                    )
+                )
+    else:
+        shots = data.get("shots")
+        if not isinstance(shots, list) or not shots:
+            findings.append(
+                FactGateFinding(
+                    stage=stage,
+                    path="shots",
+                    rule_id="FACT_DECLARATION_REQUIRED",
+                    message="script output must include at least one shot with bound facts",
+                    offending_text=None,
+                    missing_fact_id=None,
+                    missing_fact_claim=None,
+                    missing_fact_status=None,
+                    confirm_path=bundle.confirm_path,
+                )
+            )
+        else:
+            shot_voiceovers: list[str] = []
+            for idx, shot in enumerate(shots):
+                if not isinstance(shot, Mapping):
+                    continue
+                path_prefix = f"shots[{idx}]"
+                rendered_fields = {}
+                vo = shot.get("voiceover")
+                if isinstance(vo, str):
+                    rendered_fields["voiceover"] = vo
+                    if vo.strip():
+                        shot_voiceovers.append(vo.strip())
+                if step_key is StepKey.STORYBOARDS:
+                    ost = shot.get("on_screen_text")
+                    if isinstance(ost, str):
+                        rendered_fields["on_screen_text"] = ost
+                raw_claims = shot.get("product_claims")
+                product_claims = (
+                    [item for item in raw_claims if isinstance(item, str) and item.strip()]
+                    if isinstance(raw_claims, list)
+                    else []
+                )
+                supported_ids, parse_errors = _parse_fact_ids(
+                    shot.get("supported_fact_ids"),
+                    stage=stage,
+                    path_prefix=path_prefix,
+                    bundle=bundle,
+                    fallback_text=vo if isinstance(vo, str) else None,
+                )
+                findings.extend(parse_errors)
+                raw_findings = validate_bound_claim_unit(
+                    rendered_fields=rendered_fields,
+                    product_claims=product_claims,
+                    supported_fact_ids=supported_ids,
+                    facts=bundle.all_snapshot_facts,
+                    snapshot_id=bundle.snapshot.id,
+                    path_prefix=path_prefix,
+                )
+                for item in raw_findings:
+                    findings.append(
+                        _enrich_finding(
+                            item,
+                            stage=stage,
+                            bundle=bundle,
+                            fallback_text=item.evidence or (vo if isinstance(vo, str) else None),
+                        )
+                    )
+                for fid in supported_ids:
+                    if fid in bundle.all_snapshot_facts and fid not in bundle.selected_facts:
+                        fact = bundle.all_snapshot_facts[fid]
+                        findings.append(
+                            FactGateFinding(
+                                stage=stage,
+                                path=f"{path_prefix}.supported_fact_ids",
+                                rule_id="FACT_UNSUPPORTED",
+                                message=(
+                                    "fact is not in the project's bound selected_fact_ids "
+                                    f"(confirm or adjust binding at {bundle.confirm_path})"
+                                ),
+                                offending_text=fact.claim,
+                                missing_fact_id=str(fact.id),
+                                missing_fact_claim=fact.claim,
+                                missing_fact_status=fact.status.value,
+                                confirm_path=bundle.confirm_path,
+                            )
+                        )
+                if upstream_shots is not None and idx < len(upstream_shots):
+                    upstream_vo = upstream_shots[idx].get("voiceover")
+                    if (
+                        isinstance(upstream_vo, str)
+                        and isinstance(vo, str)
+                        and normalize_claim(vo) != normalize_claim(upstream_vo)
+                    ):
+                        findings.append(
+                            FactGateFinding(
+                                stage=stage,
+                                path=f"{path_prefix}.voiceover",
+                                rule_id="FACT_RENDER_MISMATCH",
+                                message=(
+                                    "storyboard voiceover must preserve the approved script "
+                                    "voiceover verbatim"
+                                ),
+                                offending_text=vo,
+                                missing_fact_id=None,
+                                missing_fact_claim=None,
+                                missing_fact_status=None,
+                                confirm_path=bundle.confirm_path,
+                            )
+                        )
+                for claim_text in product_claims:
+                    matched_fact = _matching_fact_for_claim(
+                        claim_text, supported_ids, bundle.selected_facts
+                    )
+                    if matched_fact is not None:
+                        claims.append(
+                            _claim_record(
+                                stage=stage,
+                                step_key=step_key.value,
+                                location=f"{path_prefix}.voiceover",
+                                claim_text=claim_text,
+                                fact=matched_fact,
+                            )
+                        )
+
+            if step_key in {StepKey.SCRIPTS, StepKey.REMIX_SCRIPT}:
+                top_vo = data.get("voiceover")
+                joined_vo = " ".join(shot_voiceovers)
+                if isinstance(top_vo, str) and normalize_claim(top_vo) != normalize_claim(
+                    joined_vo
+                ):
+                    findings.append(
+                        FactGateFinding(
+                            stage=stage,
+                            path="voiceover",
+                            rule_id="FACT_RENDER_MISMATCH",
+                            message=(
+                                "top-level voiceover must equal the concatenation of bound "
+                                "shot voiceovers"
+                            ),
+                            offending_text=top_vo,
+                            missing_fact_id=None,
+                            missing_fact_claim=None,
+                            missing_fact_status=None,
+                            confirm_path=bundle.confirm_path,
+                        )
+                    )
+
+    visible_fields = _collect_text_fields_for_script(data)
+    for item in validate_excluded_text(visible_fields, bundle.excluded_facts):
+        findings.append(_enrich_finding(item, stage=stage, bundle=bundle))
+    for item in validate_prohibited_text(visible_fields):
+        findings.append(_enrich_finding(item, stage=stage, bundle=bundle))
+
+    return FactGateResult(
+        passed=not findings,
+        stage=stage,
+        product_id=str(bundle.product_id),
+        fact_snapshot_id=str(bundle.snapshot.id),
+        confirm_path=bundle.confirm_path,
+        claims=() if findings else tuple(claims),
+        findings=tuple(findings),
+    )
+
+
+def validate_exempt_text_output(
+    *,
+    step_key: StepKey,
+    data: Mapping[str, Any],
+) -> FactGateResult:
+    """Validate FAST exempt output against prohibited claims only."""
+    visible_fields = _collect_text_fields_for_script(data)
+    raw_findings = validate_prohibited_text(visible_fields)
+    findings = tuple(
+        FactGateFinding(
+            stage="script",
+            path=item.path,
+            rule_id=item.rule_id,
+            message=item.message,
+            offending_text=item.evidence,
+            missing_fact_id=None,
+            missing_fact_claim=None,
+            missing_fact_status=None,
+            confirm_path=None,
+        )
+        for item in raw_findings
+    )
+    return FactGateResult(
+        passed=not findings,
+        stage="script",
+        product_id=None,
+        fact_snapshot_id=None,
+        confirm_path=None,
+        claims=(),
+        findings=findings,
+        binding_mode="exempt",
+    )
+
+
+def validate_voiceover_for_tts(
+    *,
+    voiceover_text: str,
+    upstream_claims: Sequence[Mapping[str, Any]],
+    bundle: FactSnapshotBundle,
+    echoed_text: str | None = None,
+) -> FactGateResult:
+    """Validate the exact text submitted to TTS against approved bound claims."""
+    stage: FactGateStage = "voiceover"
+    findings: list[FactGateFinding] = []
+    claims: list[FactGateClaim] = []
+
+    text = voiceover_text.strip()
+    if not text:
+        findings.append(
+            FactGateFinding(
+                stage=stage,
+                path="tts_request.text",
+                rule_id="FACT_DECLARATION_REQUIRED",
+                message="voiceover text is empty",
+                offending_text=None,
+                missing_fact_id=None,
+                missing_fact_claim=None,
+                missing_fact_status=None,
+                confirm_path=bundle.confirm_path,
+            )
+        )
+    else:
+        fields = [("tts_request.text", text)]
+        for item in validate_excluded_text(fields, bundle.excluded_facts):
+            findings.append(_enrich_finding(item, stage=stage, bundle=bundle))
+        for item in validate_prohibited_text(fields):
+            findings.append(_enrich_finding(item, stage=stage, bundle=bundle))
+
+        valid_claims: list[tuple[str, ProductFact]] = []
+        for raw_claim in upstream_claims:
+            raw_fact_id = raw_claim.get("fact_id")
+            raw_text = raw_claim.get("claim_text")
+            if not isinstance(raw_fact_id, str) or not isinstance(raw_text, str):
+                continue
+            try:
+                fact_id = UUID(raw_fact_id)
+            except ValueError:
+                continue
+            fact = bundle.selected_facts.get(fact_id)
+            if (
+                fact is not None
+                and fact.status in {FactStatus.CONFIRMED, FactStatus.LOCKED}
+                and normalize_claim(fact.claim) == normalize_claim(raw_text)
+            ):
+                valid_claims.append((raw_text, fact))
+
+        expected_joined = " ".join(claim_text for claim_text, _ in valid_claims)
+        if not valid_claims or normalize_claim(text) != normalize_claim(expected_joined):
+            matched = _match_snapshot_fact_by_text(text, bundle.all_snapshot_facts)
+            if matched is not None and matched.status not in {
+                FactStatus.CONFIRMED,
+                FactStatus.LOCKED,
+            }:
+                message = (
+                    "voiceover text uses an unconfirmed product fact "
+                    f"(status='{matched.status.value}'); confirm it at {bundle.confirm_path}"
+                )
+            else:
+                message = (
+                    "voiceover text does not exactly match the approved bound script claims "
+                    f"(review or add confirmed facts at {bundle.confirm_path})"
+                )
+            findings.append(
+                FactGateFinding(
+                    stage=stage,
+                    path="tts_request.text",
+                    rule_id="FACT_RENDER_MISMATCH",
+                    message=message,
+                    offending_text=text,
+                    missing_fact_id=str(matched.id) if matched is not None else None,
+                    missing_fact_claim=matched.claim if matched is not None else None,
+                    missing_fact_status=matched.status.value if matched is not None else None,
+                    confirm_path=bundle.confirm_path,
+                )
+            )
+        else:
+            for claim_text, fact in valid_claims:
+                claims.append(
+                    _claim_record(
+                        stage=stage,
+                        step_key=StepKey.TTS_AUDIO.value,
+                        location="tts_request.text",
+                        claim_text=claim_text,
+                        fact=fact,
+                    )
+                )
+
+    if echoed_text is not None and normalize_claim(echoed_text) != normalize_claim(text):
+        matched = _match_snapshot_fact_by_text(echoed_text, bundle.all_snapshot_facts)
+        findings.append(
+            FactGateFinding(
+                stage=stage,
+                path="tts_output.text",
+                rule_id="FACT_RENDER_MISMATCH",
+                message="TTS receipt text drifted from the fact-checked voiceover text",
+                offending_text=echoed_text,
+                missing_fact_id=str(matched.id) if matched is not None else None,
+                missing_fact_claim=matched.claim if matched is not None else None,
+                missing_fact_status=matched.status.value if matched is not None else None,
+                confirm_path=bundle.confirm_path,
+            )
+        )
+
+    return FactGateResult(
+        passed=not findings,
+        stage=stage,
+        product_id=str(bundle.product_id),
+        fact_snapshot_id=str(bundle.snapshot.id),
+        confirm_path=bundle.confirm_path,
+        claims=() if findings else tuple(claims),
+        findings=tuple(findings),
+    )
+
+
+def validate_subtitle_cues(
+    *,
+    cues: Sequence[tuple[float, float, str]],
+    has_cta_cue: bool,
+    bundle: FactSnapshotBundle,
+) -> FactGateResult:
+    """Validate subtitle cues before writing assemble_final.srt and running FFmpeg."""
+    stage: FactGateStage = "subtitle"
+    findings: list[FactGateFinding] = []
+    claims: list[FactGateClaim] = []
+
+    fact_by_norm: dict[str, ProductFact] = {
+        normalize_claim(fact.claim): fact
+        for fact in bundle.selected_facts.values()
+        if fact.status in {FactStatus.CONFIRMED, FactStatus.LOCKED}
+        and normalize_claim(fact.claim)
+    }
+
+    last_idx = len(cues) - 1
+    for idx, (_start, _end, cue_text) in enumerate(cues):
+        path = f"cues[{idx}]"
+        is_cta = has_cta_cue and idx == last_idx
+        fields = [(path, cue_text)]
+        for item in validate_excluded_text(fields, bundle.excluded_facts):
+            findings.append(_enrich_finding(item, stage=stage, bundle=bundle))
+        for item in validate_prohibited_text(fields):
+            findings.append(_enrich_finding(item, stage=stage, bundle=bundle))
+        if is_cta:
+            continue
+
+        matched_fact = fact_by_norm.get(normalize_claim(cue_text))
+        if matched_fact is None:
+            candidate = _match_snapshot_fact_by_text(cue_text, bundle.all_snapshot_facts)
+            if candidate is not None and candidate.status not in {
+                FactStatus.CONFIRMED,
+                FactStatus.LOCKED,
+            }:
+                message = (
+                    "subtitle cue references an unconfirmed product fact "
+                    f"(status='{candidate.status.value}'); confirm it at {bundle.confirm_path}"
+                )
+            else:
+                message = (
+                    "subtitle cue does not exactly match any bound confirmed or locked fact "
+                    f"(add and confirm it at {bundle.confirm_path})"
+                )
+            findings.append(
+                FactGateFinding(
+                    stage=stage,
+                    path=path,
+                    rule_id="FACT_RENDER_MISMATCH",
+                    message=message,
+                    offending_text=cue_text,
+                    missing_fact_id=str(candidate.id) if candidate is not None else None,
+                    missing_fact_claim=candidate.claim if candidate is not None else None,
+                    missing_fact_status=(
+                        candidate.status.value if candidate is not None else None
+                    ),
+                    confirm_path=bundle.confirm_path,
+                )
+            )
+            continue
+
+        claims.append(
+            _claim_record(
+                stage=stage,
+                step_key=StepKey.ASSEMBLE_FINAL.value,
+                location=path,
+                claim_text=cue_text,
+                fact=matched_fact,
+            )
+        )
+
+    return FactGateResult(
+        passed=not findings,
+        stage=stage,
+        product_id=str(bundle.product_id),
+        fact_snapshot_id=str(bundle.snapshot.id),
+        confirm_path=bundle.confirm_path,
+        claims=() if findings else tuple(claims),
+        findings=tuple(findings),
+    )
+
+
+def build_degraded_fact_gate(
+    *,
+    product_id: UUID,
+    fact_snapshot_id: UUID,
+    degraded_facts: Sequence[Mapping[str, Any]],
+) -> dict[str, Any]:
+    confirm_path = f"/products/{product_id}"
+    findings = [
+        FactGateFinding(
+            stage="preflight",
+            path="selected_fact_ids",
+            rule_id="FACT_STATE_DEGRADED",
+            message=(
+                f"Bound fact {item.get('fact_id')} is no longer confirmed or locked "
+                f"(status='{item.get('status')}'). Confirm it at {confirm_path}."
+            ),
+            offending_text=str(item.get("claim") or ""),
+            missing_fact_id=str(item.get("fact_id")) if item.get("fact_id") else None,
+            missing_fact_claim=str(item.get("claim")) if item.get("claim") else None,
+            missing_fact_status=str(item.get("status")) if item.get("status") else None,
+            confirm_path=confirm_path,
+        ).to_dict()
+        for item in degraded_facts
+    ]
+    return {
+        "passed": False,
+        "stage": "preflight",
+        "binding_mode": "bound",
+        "product_id": str(product_id),
+        "fact_snapshot_id": str(fact_snapshot_id),
+        "confirm_path": confirm_path,
+        "claims": [],
+        "findings": findings,
+    }

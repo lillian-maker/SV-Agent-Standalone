@@ -34,6 +34,9 @@ class ReviewFactsOutput(BaseModel):
     receipts_redacted: bool
     artifact_present: bool
     artifact_sha256_matches: bool
+    fact_binding_mode: str = "legacy_unbound"
+    fact_traceability_valid: bool | None = None
+    fact_claim_count: int = 0
 
 
 class VideoProjectReviewOutput(BaseModel):
@@ -45,6 +48,9 @@ class VideoProjectReviewOutput(BaseModel):
     human_review: dict[str, Any] | None
     artifact_present: bool
     subtitle_present: bool
+    fact_snapshot_id: UUID | None = None
+    fact_binding_mode: Literal["bound", "exempt", "legacy_unbound"] = "legacy_unbound"
+    fact_traceability: dict[str, Any] = Field(default_factory=dict)
     created_at: datetime
 
 
@@ -83,6 +89,9 @@ def _facts_output(facts: ReviewFacts) -> ReviewFactsOutput:
         receipts_redacted=facts.receipts_redacted,
         artifact_present=facts.artifact_present,
         artifact_sha256_matches=facts.artifact_sha256_matches,
+        fact_binding_mode=facts.fact_binding_mode,
+        fact_traceability_valid=facts.fact_traceability_valid,
+        fact_claim_count=facts.fact_claim_count,
     )
 
 
@@ -98,5 +107,10 @@ def video_project_review_output(
         human_review=review.human_review,
         artifact_present=review.artifact_present,
         subtitle_present=review.subtitle_present,
+        fact_snapshot_id=review.fact_snapshot_id,
+        fact_binding_mode=cast(
+            Literal["bound", "exempt", "legacy_unbound"], review.fact_binding_mode
+        ),
+        fact_traceability=review.fact_traceability or {},
         created_at=review.created_at,
     )

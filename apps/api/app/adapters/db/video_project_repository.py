@@ -13,6 +13,7 @@ from app.adapters.db.video_project_models import (
 )
 from app.domain.video.assets import AssetKind, VideoProjectAsset
 from app.domain.video.projects import (
+    FactBindingMode,
     VideoProject,
     VideoProjectRevisionConflict,
     VideoProjectStatus,
@@ -362,6 +363,11 @@ def _record(project: VideoProject, *, tenant_id: UUID) -> VideoProjectRecord:
     return VideoProjectRecord(
         id=project.id,
         tenant_id=tenant_id,
+        product_id=project.product_id,
+        fact_snapshot_id=project.fact_snapshot_id,
+        fact_binding_mode=project.fact_binding_mode.value,
+        selected_fact_ids=[str(item) for item in project.selected_fact_ids],
+        excluded_fact_ids=[str(item) for item in project.excluded_fact_ids],
         scene_key=project.scene.value,
         title=project.title,
         brief=project.brief,
@@ -390,6 +396,11 @@ def _entity(
         created_at=record.created_at,
         updated_at=record.updated_at,
         assets=assets,
+        product_id=record.product_id,
+        fact_snapshot_id=record.fact_snapshot_id,
+        fact_binding_mode=FactBindingMode(record.fact_binding_mode),
+        selected_fact_ids=tuple(UUID(str(item)) for item in (record.selected_fact_ids or ())),
+        excluded_fact_ids=tuple(UUID(str(item)) for item in (record.excluded_fact_ids or ())),
     )
 
 

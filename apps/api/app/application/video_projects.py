@@ -13,8 +13,13 @@ from app.application.video_project_executor import (
     StepPollPending,
     compute_tts_input_digest,
 )
+from app.application.video_project_facts import (
+    resolve_and_validate_binding,
+    verify_bound_facts_for_update,
+)
 from app.application.video_project_journal import find_unreconciled_for_step
 from app.domain.video.projects import (
+    FactBindingMode,
     VideoProject,
     VideoProjectStatus,
     VideoProjectStep,
@@ -66,23 +71,50 @@ class VideoProjectCommand:
     scene: SceneKey
     title: str
     brief: dict[str, Any]
+    product_id: UUID | None = None
+    fact_snapshot_id: UUID | None = None
+    selected_fact_ids: tuple[UUID, ...] | None = None
+    excluded_fact_ids: tuple[UUID, ...] = ()
 
 
 class VideoProjectService:
     def __init__(self, session: AsyncSession) -> None:
+        self._session = session
         self._repository = VideoProjectRepository(session)
 
     async def create(self, command: VideoProjectCommand) -> VideoProject:
+        binding = await resolve_and_validate_binding(
+            self._session,
+            scene=command.scene,
+            product_id=command.product_id,
+            fact_snapshot_id=command.fact_snapshot_id,
+            selected_fact_ids=command.selected_fact_ids,
+            excluded_fact_ids=command.excluded_fact_ids,
+        )
         project = VideoProject.create(
             scene=command.scene,
             title=command.title,
             brief=command.brief,
+            product_id=binding.product_id,
+            fact_snapshot_id=binding.fact_snapshot_id,
+            fact_binding_mode=binding.mode,
+            selected_fact_ids=binding.selected_fact_ids,
+            excluded_fact_ids=binding.excluded_fact_ids,
         )
         await self._repository.add(project)
         await self._repository.append_event(
             project.id,
             "video.project.created",
-            {"scene": project.scene.value, "title": project.title},
+            {
+                "scene": project.scene.value,
+                "title": project.title,
+                "fact_binding_mode": project.fact_binding_mode.value,
+                "fact_snapshot_id": (
+                    str(project.fact_snapshot_id)
+                    if project.fact_snapshot_id is not None
+                    else None
+                ),
+            },
         )
         return project
 
@@ -100,9 +132,48 @@ class VideoProjectService:
         project_id: UUID,
         *,
         title: str | None = None,
+        product_id: UUID | None = None,
+        fact_snapshot_id: UUID | None = None,
+        selected_fact_ids: tuple[UUID, ...] | None = None,
+        excluded_fact_ids: tuple[UUID, ...] | None = None,
     ) -> VideoProject:
         source = await self.get(project_id)
-        duplicated = source.duplicate(title=title)
+        if product_id is not None or fact_snapshot_id is not None:
+            binding = await resolve_and_validate_binding(
+                self._session,
+                scene=source.scene,
+                product_id=product_id,
+                fact_snapshot_id=fact_snapshot_id,
+                selected_fact_ids=selected_fact_ids,
+                excluded_fact_ids=excluded_fact_ids or (),
+            )
+        elif source.fact_binding_mode is FactBindingMode.BOUND:
+            await verify_bound_facts_for_update(self._session, source)
+            binding = await resolve_and_validate_binding(
+                self._session,
+                scene=source.scene,
+                product_id=source.product_id,
+                fact_snapshot_id=source.fact_snapshot_id,
+                selected_fact_ids=source.selected_fact_ids,
+                excluded_fact_ids=source.excluded_fact_ids,
+            )
+        else:
+            binding = await resolve_and_validate_binding(
+                self._session,
+                scene=source.scene,
+                product_id=None,
+                fact_snapshot_id=None,
+                selected_fact_ids=selected_fact_ids,
+                excluded_fact_ids=excluded_fact_ids or (),
+            )
+        duplicated = source.duplicate(
+            title=title,
+            product_id=binding.product_id,
+            fact_snapshot_id=binding.fact_snapshot_id,
+            fact_binding_mode=binding.mode,
+            selected_fact_ids=binding.selected_fact_ids,
+            excluded_fact_ids=binding.excluded_fact_ids,
+        )
         await self._repository.add(duplicated)
         await self._repository.append_event(
             duplicated.id,
@@ -111,6 +182,12 @@ class VideoProjectService:
                 "scene": duplicated.scene.value,
                 "title": duplicated.title,
                 "duplicated_from": str(source.id),
+                "fact_binding_mode": duplicated.fact_binding_mode.value,
+                "fact_snapshot_id": (
+                    str(duplicated.fact_snapshot_id)
+                    if duplicated.fact_snapshot_id is not None
+                    else None
+                ),
             },
         )
         return duplicated
@@ -134,6 +211,7 @@ class VideoProjectRunner:
         project = await self._repository.get_for_update(project_id)
         if project is None:
             raise VideoProjectNotFound(str(project_id))
+        await verify_bound_facts_for_update(self._session, project)
         started = project.start_current_step()
         step = started.current_step
         if step is None:
@@ -333,7 +411,13 @@ class VideoProjectWorker:
         except StepPollPending as pending:
             return await self._defer_poll(project_id, pending, lease_token=lease_token)
         except (StepBlocked, StepExecutionFailed) as exc:
-            return await self._fail(project_id, exc.code, str(exc), lease_token=lease_token)
+            return await self._fail(
+                project_id,
+                exc.code,
+                str(exc),
+                output=getattr(exc, "output", None),
+                lease_token=lease_token,
+            )
         except Exception:
             await self._release_lease(project_id, lease_token=lease_token)
             raise
@@ -370,6 +454,7 @@ class VideoProjectWorker:
         error_code: str,
         error_message: str,
         *,
+        output: dict[str, Any] | None = None,
         lease_token: UUID,
     ) -> VideoProject:
         async with self._session_factory() as session, session.begin():
@@ -384,6 +469,7 @@ class VideoProjectWorker:
             failed = current.fail_current_step(
                 error_code=error_code,
                 error_message=error_message,
+                output=output,
             )
             if not await repository.save_with_lease(failed, lease_token=lease_token):
                 return current

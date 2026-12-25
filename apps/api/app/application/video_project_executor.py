@@ -4,6 +4,7 @@ import hashlib
 import json
 import logging
 import shutil
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any, Literal, cast
 from urllib.parse import urlparse
@@ -29,7 +30,20 @@ from app.domain.tenancy.errors import TenantContextRequiredError
 from app.domain.video.assets import AssetKind, StorageSyncState, VideoProjectAsset
 from app.domain.video.budget import BudgetExceeded, BudgetLimits, assert_budget
 from app.domain.video.contracts import video_model, video_route
-from app.domain.video.projects import VideoProject, VideoProjectStep
+from app.domain.video.fact_gate import (
+    FactSnapshotBundle,
+    build_degraded_fact_gate,
+    validate_exempt_text_output,
+    validate_script_step_output,
+    validate_subtitle_cues,
+    validate_voiceover_for_tts,
+)
+from app.domain.video.projects import (
+    FactBindingMode,
+    FactStateDegraded,
+    VideoProject,
+    VideoProjectStep,
+)
 from app.domain.video.scenes import (
     SceneKey,
     StepKey,
@@ -72,15 +86,29 @@ from app.ports.video_provider import (
 
 
 class StepBlocked(Exception):
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        *,
+        output: dict[str, Any] | None = None,
+    ) -> None:
         super().__init__(message)
         self.code = code
+        self.output = output
 
 
 class StepExecutionFailed(Exception):
-    def __init__(self, code: str, message: str) -> None:
+    def __init__(
+        self,
+        code: str,
+        message: str,
+        *,
+        output: dict[str, Any] | None = None,
+    ) -> None:
         super().__init__(message)
         self.code = code
+        self.output = output
 
 
 class StepPollPending(Exception):
@@ -284,6 +312,95 @@ _FAST_SCHEMA = {
     "required": ["prompt", "duration_seconds", "resolution", "aspect_ratio"],
     "additionalProperties": False,
 }
+_BOUND_SCRIPT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "voiceover": {"type": "string"},
+        "shots": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "index": {"type": "integer"},
+                    "duration_seconds": {"type": "number"},
+                    "visual": {"type": "string"},
+                    "voiceover": {"type": "string"},
+                    "product_claims": {"type": "array", "items": {"type": "string"}},
+                    "supported_fact_ids": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": [
+                    "index",
+                    "duration_seconds",
+                    "visual",
+                    "voiceover",
+                    "product_claims",
+                    "supported_fact_ids",
+                ],
+                "additionalProperties": False,
+            },
+        },
+        "summary": {"type": "string"},
+        "items": {"type": "array", "items": {"type": "string"}},
+        "notes": {"type": "string"},
+    },
+    "required": ["voiceover", "shots", "summary", "items", "notes"],
+    "additionalProperties": False,
+}
+_BOUND_STORYBOARD_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "shots": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "index": {"type": "integer"},
+                    "duration_seconds": {"type": "number"},
+                    "visual": {"type": "string"},
+                    "voiceover": {"type": "string"},
+                    "camera": {"type": "string"},
+                    "on_screen_text": {"type": "string"},
+                    "product_claims": {"type": "array", "items": {"type": "string"}},
+                    "supported_fact_ids": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": [
+                    "index",
+                    "duration_seconds",
+                    "visual",
+                    "voiceover",
+                    "camera",
+                    "on_screen_text",
+                    "product_claims",
+                    "supported_fact_ids",
+                ],
+                "additionalProperties": False,
+            },
+        },
+        "notes": {"type": "string"},
+    },
+    "required": ["shots", "notes"],
+    "additionalProperties": False,
+}
+_BOUND_FAST_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "prompt": {"type": "string"},
+        "duration_seconds": {"type": "integer"},
+        "resolution": {"type": "string"},
+        "aspect_ratio": {"type": "string"},
+        "product_claims": {"type": "array", "items": {"type": "string"}},
+        "supported_fact_ids": {"type": "array", "items": {"type": "string"}},
+    },
+    "required": [
+        "prompt",
+        "duration_seconds",
+        "resolution",
+        "aspect_ratio",
+        "product_claims",
+        "supported_fact_ids",
+    ],
+    "additionalProperties": False,
+}
 _VIDEO_PROMPT_SCHEMA = {
     "type": "object",
     "properties": {
@@ -325,6 +442,7 @@ class VideoProjectStepExecutor:
         ssrf_guard: SsrfGuard | None = None,
         tenant_id: UUID | None = None,
         require_tenant_for_paths: bool = False,
+        fact_loader: Callable[[VideoProject], Awaitable[FactSnapshotBundle | None]] | None = None,
     ) -> None:
         self.text_provider = text_provider
         self.video_provider = video_provider
@@ -352,6 +470,7 @@ class VideoProjectStepExecutor:
         self.ssrf_guard = ssrf_guard or SsrfGuard()
         self.tenant_id = tenant_id
         self.require_tenant_for_paths = require_tenant_for_paths
+        self.fact_loader = fact_loader
 
     def _effective_tenant_id(self) -> UUID | None:
         return self.tenant_id if self.tenant_id is not None else get_active_tenant_id()
@@ -553,6 +672,36 @@ class VideoProjectStepExecutor:
     async def execute(self, project: VideoProject, step: VideoProjectStep) -> dict[str, Any]:
         return await self.execute_with_lease(project, step, lease_token=None)
 
+    async def _load_bound_fact_bundle(
+        self, project: VideoProject
+    ) -> FactSnapshotBundle | None:
+        if project.fact_binding_mode is not FactBindingMode.BOUND:
+            return None
+        if self.fact_loader is None:
+            raise StepBlocked(
+                "FACT_VERIFIER_UNAVAILABLE",
+                "Fact verifier is required for bound video projects.",
+            )
+        try:
+            bundle = await self.fact_loader(project)
+        except FactStateDegraded as exc:
+            gate = build_degraded_fact_gate(
+                product_id=exc.product_id,
+                fact_snapshot_id=exc.fact_snapshot_id,
+                degraded_facts=exc.degraded_facts,
+            )
+            raise StepBlocked(
+                exc.code,
+                str(exc),
+                output={"fact_gate": gate},
+            ) from exc
+        if bundle is None:
+            raise StepBlocked(
+                "FACT_VERIFIER_UNAVAILABLE",
+                "Bound fact snapshot could not be verified.",
+            )
+        return bundle
+
     async def execute_with_lease(
         self,
         project: VideoProject,
@@ -560,6 +709,9 @@ class VideoProjectStepExecutor:
         *,
         lease_token: UUID | None = None,
     ) -> dict[str, Any]:
+        # Re-verify bound facts under row lock BEFORE any paid provider call,
+        # submit reservation, or media assembly step.
+        fact_bundle = await self._load_bound_fact_bundle(project)
         if step.key in _IMAGE_STEPS:
             if self.image_provider is None and self.image_task_provider is None:
                 raise StepBlocked(
@@ -573,15 +725,23 @@ class VideoProjectStepExecutor:
                     "TTS_PROVIDER_NOT_CONFIGURED",
                     "Configure a Tencent Cloud MPS TTS credential in Settings.",
                 )
-            return await self._tts(project, lease_token=lease_token)
+            return await self._tts(
+                project, lease_token=lease_token, fact_bundle=fact_bundle
+            )
         if step.key is StepKey.ASSEMBLE_FINAL:
             await self._require_step_asset(project, step)
-            return await self._assemble(project)
+            return await self._assemble(project, fact_bundle=fact_bundle)
         if step.key is StepKey.SEEDANCE_CLIPS:
             return await self._video(project, step, lease_token=lease_token)
-        return await self._text(project, step)
+        return await self._text(project, step, fact_bundle=fact_bundle)
 
-    async def _text(self, project: VideoProject, step: VideoProjectStep) -> dict[str, Any]:
+    async def _text(
+        self,
+        project: VideoProject,
+        step: VideoProjectStep,
+        *,
+        fact_bundle: FactSnapshotBundle | None = None,
+    ) -> dict[str, Any]:
         asset = await self._require_step_asset(project, step)
         image_data_uris = (
             await self._analysis_image_data_uris(project, step, asset)
@@ -596,8 +756,8 @@ class VideoProjectStepExecutor:
                         "Return only JSON matching the schema. Use only the supplied brief "
                         "and previous step outputs. Do not invent product claims."
                     ),
-                    user_prompt=_text_prompt(project, step),
-                    json_schema=_schema_for(step.key),
+                    user_prompt=_text_prompt(project, step, fact_bundle=fact_bundle),
+                    json_schema=_schema_for(step.key, fact_bound=fact_bundle is not None),
                     max_tokens=2500,
                     image_data_uris=image_data_uris,
                 )
@@ -616,12 +776,55 @@ class VideoProjectStepExecutor:
                 "STEP_OUTPUT_INVALID",
                 f"{step.key.value} returned a non-object JSON value.",
             )
-        return {
+        output: dict[str, Any] = {
             "step": step.key.value,
             "model": result.model,
             "analysis_image_count": len(image_data_uris),
             "data": parsed,
         }
+        if fact_bundle is not None and step.key in {
+            StepKey.SCRIPTS,
+            StepKey.REMIX_SCRIPT,
+            StepKey.STORYBOARDS,
+            StepKey.FAST_DRAFT,
+        }:
+            upstream_shots: list[dict[str, Any]] | None = None
+            if step.key is StepKey.STORYBOARDS:
+                prior_script = _prior_step_data(project, StepKey.SCRIPTS) or _prior_step_data(
+                    project, StepKey.REMIX_SCRIPT
+                )
+                if prior_script is not None and isinstance(prior_script.get("shots"), list):
+                    upstream_shots = [
+                        shot for shot in prior_script["shots"] if isinstance(shot, dict)
+                    ]
+            gate = validate_script_step_output(
+                step_key=step.key,
+                data=parsed,
+                bundle=fact_bundle,
+                upstream_shots=upstream_shots,
+            )
+            if not gate.passed:
+                detail = "; ".join(item.message for item in gate.findings[:3])
+                raise StepBlocked(
+                    "FACT_GATE_BLOCKED",
+                    f"Fact gate blocked {step.key.value}: {detail}",
+                    output={"fact_gate": gate.to_dict()},
+                )
+            output["fact_gate"] = gate.to_dict()
+        elif (
+            project.fact_binding_mode is FactBindingMode.EXEMPT
+            and step.key is StepKey.FAST_DRAFT
+        ):
+            gate = validate_exempt_text_output(step_key=step.key, data=parsed)
+            if not gate.passed:
+                detail = "; ".join(item.message for item in gate.findings[:3])
+                raise StepBlocked(
+                    "FACT_GATE_BLOCKED",
+                    f"Fact gate blocked {step.key.value}: {detail}",
+                    output={"fact_gate": gate.to_dict()},
+                )
+            output["fact_gate"] = gate.to_dict()
+        return output
 
     async def _check_budget(
         self,
@@ -1262,6 +1465,7 @@ class VideoProjectStepExecutor:
         project: VideoProject,
         *,
         lease_token: UUID | None = None,
+        fact_bundle: FactSnapshotBundle | None = None,
     ) -> dict[str, Any]:
         assert self.tts_provider is not None
         tts_request = _build_tts_request(
@@ -1270,6 +1474,22 @@ class VideoProjectStepExecutor:
             default_voice_id=self.default_voice_id,
         )
         text = tts_request.text
+        tts_fact_gate_dict: dict[str, Any] | None = None
+        if fact_bundle is not None:
+            upstream_claims = _prior_script_fact_claims(project)
+            tts_gate = validate_voiceover_for_tts(
+                voiceover_text=text,
+                upstream_claims=upstream_claims,
+                bundle=fact_bundle,
+            )
+            if not tts_gate.passed:
+                detail = "; ".join(item.message for item in tts_gate.findings[:3])
+                raise StepBlocked(
+                    "FACT_GATE_BLOCKED",
+                    f"Fact gate blocked tts_audio: {detail}",
+                    output={"fact_gate": tts_gate.to_dict()},
+                )
+            tts_fact_gate_dict = tts_gate.to_dict()
         voice_id = tts_request.voice
         response_format = tts_request.response_format
         input_digest = canonical_digest(tts_request.model_dump(mode="json"))
@@ -1302,6 +1522,27 @@ class VideoProjectStepExecutor:
                     "TTS_OUTPUT_MISSING",
                     "A completed TTS receipt exists but its audio is unavailable.",
                 )
+            if fact_bundle is not None:
+                echoed = (
+                    str(restored.get("data", {}).get("text"))
+                    if isinstance(restored.get("data"), dict)
+                    and restored["data"].get("text") is not None
+                    else None
+                )
+                recheck = validate_voiceover_for_tts(
+                    voiceover_text=text,
+                    upstream_claims=_prior_script_fact_claims(project),
+                    bundle=fact_bundle,
+                    echoed_text=echoed,
+                )
+                if not recheck.passed:
+                    detail = "; ".join(item.message for item in recheck.findings[:3])
+                    raise StepBlocked(
+                        "FACT_GATE_BLOCKED",
+                        f"Fact gate blocked cached tts_audio receipt: {detail}",
+                        output={"fact_gate": recheck.to_dict()},
+                    )
+                restored["fact_gate"] = recheck.to_dict()
             return restored
         attempt_id = reservation.attempt_id
         target_duration = target_video_duration(project)
@@ -1420,14 +1661,22 @@ class VideoProjectStepExecutor:
                 **_unpriced_cost(),
             },
         )
-        return {
+        output: dict[str, Any] = {
             "step": StepKey.TTS_AUDIO.value,
             "provider": provider_label,
             "model": result.model,
             "data": data,
         }
+        if tts_fact_gate_dict is not None:
+            output["fact_gate"] = tts_fact_gate_dict
+        return output
 
-    async def _assemble(self, project: VideoProject) -> dict[str, Any]:
+    async def _assemble(
+        self,
+        project: VideoProject,
+        *,
+        fact_bundle: FactSnapshotBundle | None = None,
+    ) -> dict[str, Any]:
         clips = await self._resolve_clip_paths(project)
         if not clips:
             footage = _asset_for(project, AssetKind.LIVE_FOOTAGE) or _asset_for(
@@ -1450,6 +1699,23 @@ class VideoProjectStepExecutor:
         fps = _brief_int(project.brief, "fps", 30)
         output_path = self._project_root(project.id) / "final.mp4"
         expected_duration = _expected_video_duration(project)
+        subtitle_fact_gate_dict: dict[str, Any] | None = None
+        if fact_bundle is not None:
+            cues = _subtitle_cues(project, expected_duration)
+            cta_lines = _cta_lines(project)
+            sub_gate = validate_subtitle_cues(
+                cues=cues,
+                has_cta_cue=bool(cta_lines),
+                bundle=fact_bundle,
+            )
+            if not sub_gate.passed:
+                detail = "; ".join(item.message for item in sub_gate.findings[:3])
+                raise StepBlocked(
+                    "FACT_GATE_BLOCKED",
+                    f"Fact gate blocked assemble_final subtitles: {detail}",
+                    output={"fact_gate": sub_gate.to_dict()},
+                )
+            subtitle_fact_gate_dict = sub_gate.to_dict()
         subtitle_path, subtitle_cue_count = _write_subtitles(
             project,
             self.output_root,
@@ -1521,7 +1787,7 @@ class VideoProjectStepExecutor:
                 )
             )
         storage_sync = _aggregate_storage_sync(sync_states)
-        return {
+        output: dict[str, Any] = {
             "step": StepKey.ASSEMBLE_FINAL.value,
             "data": {
                 "storage_path": final_storage_path,
@@ -1540,6 +1806,9 @@ class VideoProjectStepExecutor:
                 "storage_sync": storage_sync,
             },
         }
+        if subtitle_fact_gate_dict is not None:
+            output["fact_gate"] = subtitle_fact_gate_dict
+        return output
 
 
 _VOICE_KEYS = ("voiceover", "narration", "script", "text")
@@ -2092,13 +2361,24 @@ def _first_image_data_uri(
     return None
 
 
-def _schema_for(step_key: StepKey) -> dict[str, Any]:
+def _prior_script_fact_claims(project: VideoProject) -> list[dict[str, Any]]:
+    for source in (StepKey.STORYBOARDS, StepKey.SCRIPTS, StepKey.REMIX_SCRIPT, StepKey.FAST_DRAFT):
+        for item in reversed(project.steps[: project.current_step_index]):
+            if item.key is not source or not isinstance(item.output, dict):
+                continue
+            gate = item.output.get("fact_gate")
+            if isinstance(gate, dict) and isinstance(gate.get("claims"), list):
+                return [c for c in gate["claims"] if isinstance(c, dict)]
+    return []
+
+
+def _schema_for(step_key: StepKey, *, fact_bound: bool = False) -> dict[str, Any]:
     if step_key is StepKey.FAST_DRAFT:
-        return _FAST_SCHEMA
+        return _BOUND_FAST_SCHEMA if fact_bound else _FAST_SCHEMA
     if step_key is StepKey.SCRIPTS or step_key is StepKey.REMIX_SCRIPT:
-        return _SCRIPT_SCHEMA
+        return _BOUND_SCRIPT_SCHEMA if fact_bound else _SCRIPT_SCHEMA
     if step_key is StepKey.STORYBOARDS:
-        return _STORYBOARD_SCHEMA
+        return _BOUND_STORYBOARD_SCHEMA if fact_bound else _STORYBOARD_SCHEMA
     if step_key is StepKey.VIDEO_ANALYSIS:
         return _VIDEO_ANALYSIS_SCHEMA
     if step_key is StepKey.CHARACTER_IDENTITY:
@@ -2197,7 +2477,12 @@ def _asset_context(project: VideoProject) -> list[dict[str, Any]]:
     ]
 
 
-def _text_prompt(project: VideoProject, step: VideoProjectStep) -> str:
+def _text_prompt(
+    project: VideoProject,
+    step: VideoProjectStep,
+    *,
+    fact_bundle: FactSnapshotBundle | None = None,
+) -> str:
     previous = [
         {"step": item.key.value, "output": item.output}
         for item in project.steps[: project.current_step_index]
@@ -2214,6 +2499,27 @@ def _text_prompt(project: VideoProject, step: VideoProjectStep) -> str:
         f"Uploaded assets: {json.dumps(_asset_context(project), ensure_ascii=False)}\n"
         f"Previous outputs: {json.dumps(previous, ensure_ascii=False)[:6000]}\n"
     )
+    if fact_bundle is not None:
+        confirmed_facts = [
+            {
+                "id": str(fact.id),
+                "claim_type": fact.claim_type,
+                "claim": fact.claim,
+                "status": fact.status.value,
+            }
+            for fact in fact_bundle.selected_facts.values()
+        ]
+        excluded_facts = [
+            {"id": str(fact.id), "claim": fact.claim}
+            for fact in fact_bundle.excluded_facts.values()
+        ]
+        prompt += (
+            f"Bound fact snapshot: {fact_bundle.snapshot.id}\n"
+            f"Allowed confirmed/locked facts (exact claim text only): "
+            f"{json.dumps(confirmed_facts, ensure_ascii=False)}\n"
+            f"Excluded facts (forbidden in all output fields): "
+            f"{json.dumps(excluded_facts, ensure_ascii=False)}\n"
+        )
     if step.key is StepKey.SCRIPTS or step.key is StepKey.REMIX_SCRIPT:
         target = target_video_duration(project)
         max_words = max(6, int(target * 2.5))

@@ -45,7 +45,23 @@ class VideoProjectRecord(Base):
             "execution_attempt_no >= 0",
             name="ck_video_projects_execution_attempt_no",
         ),
+        CheckConstraint(
+            "fact_binding_mode IN ('bound', 'exempt', 'legacy_unbound')",
+            name="ck_video_projects_fact_binding_mode",
+        ),
+        CheckConstraint(
+            "jsonb_typeof(selected_fact_ids) = 'array' AND jsonb_typeof(excluded_fact_ids) = 'array'",
+            name="ck_video_projects_fact_ids_arrays",
+        ),
+        CheckConstraint(
+            "(fact_binding_mode = 'bound' AND product_id IS NOT NULL "
+            "AND fact_snapshot_id IS NOT NULL AND jsonb_array_length(selected_fact_ids) >= 1) "
+            "OR (fact_binding_mode IN ('exempt', 'legacy_unbound') "
+            "AND product_id IS NULL AND fact_snapshot_id IS NULL)",
+            name="ck_video_projects_fact_binding_consistency",
+        ),
         Index("ix_video_projects_tenant_created", "tenant_id", "created_at"),
+        Index("ix_video_projects_tenant_snapshot", "tenant_id", "fact_snapshot_id"),
     )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
@@ -53,6 +69,35 @@ class VideoProjectRecord(Base):
         PGUUID(as_uuid=True),
         ForeignKey("tenants.id", ondelete="RESTRICT", name="fk_video_projects_tenant_id"),
         nullable=False,
+    )
+    product_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("product_sources.id", ondelete="RESTRICT", name="fk_video_projects_product_id"),
+        nullable=True,
+    )
+    fact_snapshot_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey(
+            "product_snapshots.id",
+            ondelete="RESTRICT",
+            name="fk_video_projects_fact_snapshot_id",
+        ),
+        nullable=True,
+    )
+    fact_binding_mode: Mapped[str] = mapped_column(
+        String(24),
+        nullable=False,
+        server_default=text("'legacy_unbound'"),
+    )
+    selected_fact_ids: Mapped[list[str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        server_default=text("'[]'::jsonb"),
+    )
+    excluded_fact_ids: Mapped[list[str]] = mapped_column(
+        JSONB,
+        nullable=False,
+        server_default=text("'[]'::jsonb"),
     )
     scene_key: Mapped[str] = mapped_column(String(48), nullable=False)
     title: Mapped[str] = mapped_column(Text, nullable=False)

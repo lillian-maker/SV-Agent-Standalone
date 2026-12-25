@@ -57,6 +57,7 @@ from app.api.schemas.video_projects import (
     video_scene_output,
 )
 from app.application.outbox import publish_video_project_outbox
+from app.application.products import ProductNotFoundError
 from app.application.video_project_assets import (
     VideoProjectAssetInvalid,
     VideoProjectAssetNotFound,
@@ -84,6 +85,11 @@ from app.domain.video.budget import (
 )
 from app.domain.video.contracts import scene_requires_motion_video
 from app.domain.video.projects import (
+    FactBindingRequired,
+    FactSelectionInvalid,
+    FactSnapshotMismatch,
+    FactSnapshotNotReady,
+    FactStateDegraded,
     InvalidVideoProjectTransition,
     SceneBriefInvalid,
     VideoProject,
@@ -408,6 +414,31 @@ async def _validate_brief_motion_url(
         ) from exc
 
 
+def _product_not_found() -> ApiProblem:
+    return ApiProblem(
+        status=404,
+        code="PRODUCT_NOT_FOUND",
+        title="Product not found",
+        detail="The requested product does not exist.",
+    )
+
+
+def _fact_binding_problem(exc: Exception) -> ApiProblem:
+    if isinstance(exc, FactStateDegraded):
+        return ApiProblem(
+            status=409,
+            code=exc.code,
+            title="Bound facts degraded",
+            detail=str(exc),
+        )
+    return ApiProblem(
+        status=422,
+        code=getattr(exc, "code", "FACT_BINDING_INVALID"),
+        title="Fact binding invalid",
+        detail=str(exc),
+    )
+
+
 @router.post(
     "/api/v1/video-projects",
     response_model=VideoProjectOutput,
@@ -431,8 +462,25 @@ async def create_video_project(
                     scene=payload.scene_key,
                     title=payload.title,
                     brief=payload.brief,
+                    product_id=payload.product_id,
+                    fact_snapshot_id=payload.fact_snapshot_id,
+                    selected_fact_ids=(
+                        tuple(payload.selected_fact_ids)
+                        if payload.selected_fact_ids is not None
+                        else None
+                    ),
+                    excluded_fact_ids=tuple(payload.excluded_fact_ids),
                 )
             )
+    except ProductNotFoundError as exc:
+        raise _product_not_found() from exc
+    except (
+        FactBindingRequired,
+        FactSnapshotNotReady,
+        FactSnapshotMismatch,
+        FactSelectionInvalid,
+    ) as exc:
+        raise _fact_binding_problem(exc) from exc
     except SceneBriefInvalid as exc:
         raise ApiProblem(
             status=422,
@@ -711,6 +759,8 @@ async def run_next_step(
             )
     except VideoProjectNotFound as exc:
         raise _not_found(exc) from exc
+    except FactStateDegraded as exc:
+        raise _fact_binding_problem(exc) from exc
     except (InvalidVideoProjectTransition, VideoProjectRevisionConflict) as exc:
         raise _conflict(exc) from exc
     try:
@@ -787,9 +837,31 @@ async def duplicate_video_project(
             project = await VideoProjectService(session).duplicate(
                 project_id,
                 title=payload.title if payload is not None else None,
+                product_id=payload.product_id if payload is not None else None,
+                fact_snapshot_id=payload.fact_snapshot_id if payload is not None else None,
+                selected_fact_ids=(
+                    tuple(payload.selected_fact_ids)
+                    if payload is not None and payload.selected_fact_ids is not None
+                    else None
+                ),
+                excluded_fact_ids=(
+                    tuple(payload.excluded_fact_ids)
+                    if payload is not None and payload.excluded_fact_ids is not None
+                    else None
+                ),
             )
     except VideoProjectNotFound as exc:
         raise _not_found(exc) from exc
+    except ProductNotFoundError as exc:
+        raise _product_not_found() from exc
+    except (
+        FactBindingRequired,
+        FactSnapshotNotReady,
+        FactSnapshotMismatch,
+        FactSelectionInvalid,
+        FactStateDegraded,
+    ) as exc:
+        raise _fact_binding_problem(exc) from exc
     except SceneBriefInvalid as exc:
         raise ApiProblem(
             status=422,

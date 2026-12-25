@@ -29,6 +29,9 @@ class ReviewFacts:
     receipts_redacted: bool
     artifact_present: bool
     artifact_sha256_matches: bool
+    fact_binding_mode: str = "legacy_unbound"
+    fact_traceability_valid: bool | None = None
+    fact_claim_count: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -245,6 +248,23 @@ def evaluate_review(
             ),
         ]
     )
+    if facts.fact_binding_mode == "bound":
+        checks.append(
+            _check(
+                key="fact_traceability",
+                label="事实追溯",
+                passed=facts.fact_traceability_valid is True,
+                observed={
+                    "valid": facts.fact_traceability_valid,
+                    "claim_count": facts.fact_claim_count,
+                },
+                threshold={"valid": True},
+                detail=(
+                    "Bound video projects must keep all bound facts confirmed/locked "
+                    "and trace product claims to their source fact IDs."
+                ),
+            )
+        )
     if any(check.status == "fail" for check in checks):
         verdict = "fail"
     elif any(check.status == "warn" for check in checks):
