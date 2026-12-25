@@ -20,6 +20,33 @@ REQUIRED_TUNING_VARS: tuple[str, ...] = (
     "REM_OUTBOX_RETRY_MAX_SECONDS",
 )
 
+# Explicit exemptions for .env.example keys that must NOT be forwarded into
+# infra/docker-compose.prod.yml x-api-environment. Keep reasons non-empty.
+PROD_API_ENV_EXEMPTIONS: dict[str, str] = {
+    "REM_POSTGRES_PASSWORD": (
+        "Consumed by the postgres service and interpolated into REM_DATABASE_URL; "
+        "the API process reads REM_DATABASE_URL."
+    ),
+    "REM_WEB_BIND_PORT": (
+        "Host port binding for the web container; not read by the API/worker process."
+    ),
+    "VITE_BASE_PATH": (
+        "Frontend Vite build-time argument (web.build.args); not read by the API/worker process."
+    ),
+    "VITE_API_BASE_URL": (
+        "Frontend Vite build-time argument (web.build.args); not read by the API/worker process."
+    ),
+    "SV_AGENT_EDGE_NETWORK": (
+        "External Docker network name used in infra/docker-compose.prod.edge.yml; "
+        "not read by the API/worker process."
+    ),
+    "REM_ALLOW_PRIVATE_PROVIDER_BASE_URLS": (
+        "Intentionally omitted in production compose; "
+        "Settings.private_provider_base_urls_allowed forces private provider URLs off "
+        "when REM_ENVIRONMENT=production."
+    ),
+}
+
 COMPOSE_VAR_RE = re.compile(r"\$\{([A-Z0-9_]+)")
 
 
@@ -88,6 +115,31 @@ def check_parity(env_example_path: Path, prod_compose_path: Path) -> list[str]:
         errors.append(
             f"Keys in {prod_compose_path.name} x-api-environment missing from "
             f"{env_example_path.name}: {', '.join(undocumented_api_env)}"
+        )
+
+    empty_exemption_reasons = sorted(
+        key for key, reason in PROD_API_ENV_EXEMPTIONS.items() if not reason.strip()
+    )
+    if empty_exemption_reasons:
+        errors.append(
+            "PROD_API_ENV_EXEMPTIONS entries missing reason: "
+            f"{', '.join(empty_exemption_reasons)}"
+        )
+
+    exempted_keys = set(PROD_API_ENV_EXEMPTIONS)
+    missing_from_api_env = sorted((seen - exempted_keys) - api_env_keys)
+    if missing_from_api_env:
+        errors.append(
+            f"Keys in {env_example_path.name} not forwarded in "
+            f"{prod_compose_path.name} x-api-environment: "
+            f"{', '.join(missing_from_api_env)}"
+        )
+
+    exempted_but_forwarded = sorted(exempted_keys & api_env_keys)
+    if exempted_but_forwarded:
+        errors.append(
+            f"Exempted keys must not be forwarded in {prod_compose_path.name} "
+            f"x-api-environment: {', '.join(exempted_but_forwarded)}"
         )
 
     interpolated_vars = set(COMPOSE_VAR_RE.findall(raw_compose))

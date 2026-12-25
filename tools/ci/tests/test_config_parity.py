@@ -6,7 +6,25 @@ import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 
-from tools.ci.check_config_parity import REQUIRED_TUNING_VARS, main
+from tools.ci.check_config_parity import (
+    DEFAULT_ENV_EXAMPLE,
+    DEFAULT_PROD_COMPOSE,
+    PROD_API_ENV_EXEMPTIONS,
+    REQUIRED_TUNING_VARS,
+    main,
+)
+
+ACC_002_FORWARDED_VARS: dict[str, str] = {
+    "REM_COS_PRESIGN_TTL_SECONDS": "${REM_COS_PRESIGN_TTL_SECONDS:-900}",
+    "REM_COS_MOTION_REFERENCE_PRESIGN_TTL_SECONDS": (
+        "${REM_COS_MOTION_REFERENCE_PRESIGN_TTL_SECONDS:-86400}"
+    ),
+    "REM_MEDIA_DOWNLOAD_MAX_BYTES": "${REM_MEDIA_DOWNLOAD_MAX_BYTES:-536870912}",
+    "REM_TTS_MAX_AUDIO_BYTES": "${REM_TTS_MAX_AUDIO_BYTES:-20971520}",
+    "REM_MEDIA_CONTACT_SHEET_TIMEOUT_SECONDS": (
+        "${REM_MEDIA_CONTACT_SHEET_TIMEOUT_SECONDS:-15}"
+    ),
+}
 
 
 def _write_valid_pair(root: Path) -> tuple[Path, Path]:
@@ -126,6 +144,81 @@ class ConfigParityTests(unittest.TestCase):
             code, _, err = _run_cli(env_path, compose_path)
             self.assertEqual(code, 1)
             self.assertIn("REM_UNKNOWN_PORT", err)
+
+    def test_removing_any_acc002_var_from_real_prod_compose_fails(self) -> None:
+        compose_lines = DEFAULT_PROD_COMPOSE.read_text(encoding="utf-8").splitlines()
+        for target in ACC_002_FORWARDED_VARS:
+            with self.subTest(target=target), tempfile.TemporaryDirectory() as tmp:
+                filtered = [
+                    line
+                    for line in compose_lines
+                    if not line.strip().startswith(f"{target}:")
+                ]
+                self.assertEqual(
+                    len(compose_lines) - len(filtered),
+                    1,
+                    f"Expected {target} to appear exactly once in prod compose",
+                )
+                temp_compose = Path(tmp) / "docker-compose.prod.yml"
+                temp_compose.write_text("\n".join(filtered) + "\n", encoding="utf-8")
+                code, _, err = _run_cli(DEFAULT_ENV_EXAMPLE, temp_compose)
+                self.assertEqual(code, 1)
+                self.assertIn("not forwarded", err)
+                self.assertIn(target, err)
+
+    def test_acc002_vars_forwarded_once_with_expected_defaults(self) -> None:
+        compose_lines = DEFAULT_PROD_COMPOSE.read_text(encoding="utf-8").splitlines()
+        for target, expected_expr in ACC_002_FORWARDED_VARS.items():
+            matches = [
+                line.strip()
+                for line in compose_lines
+                if line.strip().startswith(f"{target}:")
+            ]
+            self.assertEqual(matches, [f"{target}: {expected_expr}"])
+
+    def test_exemptions_have_reasons_and_do_not_fail(self) -> None:
+        for key, reason in PROD_API_ENV_EXEMPTIONS.items():
+            self.assertTrue(reason.strip(), f"Empty exemption reason for {key}")
+        with tempfile.TemporaryDirectory() as tmp:
+            env_path, compose_path = _write_valid_pair(Path(tmp))
+            env_path.write_text(
+                env_path.read_text(encoding="utf-8")
+                + "REM_ALLOW_PRIVATE_PROVIDER_BASE_URLS=false\n",
+                encoding="utf-8",
+            )
+            code, _, err = _run_cli(env_path, compose_path)
+            self.assertEqual(code, 0, err)
+
+    def test_non_exempt_env_example_key_missing_from_compose_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            env_path, compose_path = _write_valid_pair(Path(tmp))
+            env_path.write_text(
+                env_path.read_text(encoding="utf-8") + "REM_UNFORWARDED_TEST_VAR=42\n",
+                encoding="utf-8",
+            )
+            code, _, err = _run_cli(env_path, compose_path)
+            self.assertEqual(code, 1)
+            self.assertIn("not forwarded", err)
+            self.assertIn("REM_UNFORWARDED_TEST_VAR", err)
+
+    def test_exempted_key_forwarded_in_compose_fails(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            env_path, compose_path = _write_valid_pair(Path(tmp))
+            env_path.write_text(
+                env_path.read_text(encoding="utf-8")
+                + "REM_ALLOW_PRIVATE_PROVIDER_BASE_URLS=false\n",
+                encoding="utf-8",
+            )
+            compose_text = compose_path.read_text(encoding="utf-8").replace(
+                "services:",
+                "  REM_ALLOW_PRIVATE_PROVIDER_BASE_URLS: "
+                "${REM_ALLOW_PRIVATE_PROVIDER_BASE_URLS:-false}\nservices:",
+            )
+            compose_path.write_text(compose_text, encoding="utf-8")
+            code, _, err = _run_cli(env_path, compose_path)
+            self.assertEqual(code, 1)
+            self.assertIn("Exempted keys must not be forwarded", err)
+            self.assertIn("REM_ALLOW_PRIVATE_PROVIDER_BASE_URLS", err)
 
 
 if __name__ == "__main__":
