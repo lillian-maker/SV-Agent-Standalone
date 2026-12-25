@@ -9,4 +9,8 @@ async def test_liveness_reports_service_identity() -> None:
         response = await client.get("/health/live")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ok", "service": "reverse-engineer-mode-api"}
+    body = response.json()
+    assert body["status"] == "ok"
+    assert body["service"] == "reverse-engineer-mode-api"
+    assert body["request_id"]
+    assert response.headers["x-request-id"] == body["request_id"]

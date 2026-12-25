@@ -1,12 +1,13 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db.session import get_db_session
+from app.api.problems import get_request_id, problem_response
 from app.application.provider_credential_factory import build_provider_credential_service
 from app.domain.providers.errors import CredentialEncryptionUnavailable
 from app.domain.providers.model_routes import model_route
@@ -16,27 +17,32 @@ router = APIRouter(tags=["health"])
 
 
 @router.get("/health/live")
-async def liveness() -> dict[str, str]:
-    return {"status": "ok", "service": "reverse-engineer-mode-api"}
+async def liveness(request: Request, response: Response) -> dict[str, str]:
+    req_id = get_request_id(request)
+    response.headers["X-Request-Id"] = req_id
+    return {
+        "status": "ok",
+        "service": "reverse-engineer-mode-api",
+        "request_id": req_id,
+    }
 
 
 @router.get("/health/ready", response_model=None)
 async def readiness(
+    request: Request,
+    response: Response,
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> dict[str, str] | JSONResponse:
+    req_id = get_request_id(request)
     try:
         await session.execute(text("SELECT 1"))
     except SQLAlchemyError:
-        return JSONResponse(
-            status_code=503,
-            media_type="application/problem+json",
-            content={
-                "type": "about:blank",
-                "title": "Service Unavailable",
-                "status": 503,
-                "detail": "PostgreSQL dependency is unavailable.",
-                "code": "DEPENDENCY_UNAVAILABLE",
-            },
+        return problem_response(
+            request,
+            status=503,
+            code="DEPENDENCY_UNAVAILABLE",
+            title="Service Unavailable",
+            detail="PostgreSQL dependency is unavailable.",
         )
     if settings.script_provider == "openai_compatible":
         try:
@@ -46,15 +52,12 @@ async def readiness(
         except CredentialEncryptionUnavailable:
             resolved = []
         if not resolved:
-            return JSONResponse(
-                status_code=503,
-                media_type="application/problem+json",
-                content={
-                    "type": "about:blank",
-                    "title": "Service Misconfigured",
-                    "status": 503,
-                    "detail": "No script provider route has a configured API key.",
-                    "code": "PROVIDER_MISCONFIGURED",
-                },
+            return problem_response(
+                request,
+                status=503,
+                code="PROVIDER_MISCONFIGURED",
+                title="Service Misconfigured",
+                detail="No script provider route has a configured API key.",
             )
-    return {"status": "ok"}
+    response.headers["X-Request-Id"] = req_id
+    return {"status": "ok", "request_id": req_id}

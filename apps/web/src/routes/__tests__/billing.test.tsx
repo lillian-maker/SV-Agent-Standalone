@@ -103,7 +103,7 @@ describe("billing reconciliation", () => {
       http.get("/api/desktop/v1/billing/summary", () =>
         HttpResponse.json(
           {
-            type: "https://reverse-engineer-mode.dev/problems/billing_permission_required",
+            type: "/problems/billing_permission_required",
             title: "Billing permission required",
             status: 403,
             detail:

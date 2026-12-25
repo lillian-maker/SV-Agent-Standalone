@@ -21,7 +21,10 @@ async def test_readiness_reports_postgres_available(db_session: AsyncSession) ->
         response = await client.get("/health/ready")
 
     assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    body = response.json()
+    assert body["status"] == "ok"
+    assert body["request_id"]
+    assert response.headers["x-request-id"] == body["request_id"]
 
 
 async def test_readiness_reports_dependency_failure() -> None:
@@ -40,7 +43,10 @@ async def test_readiness_reports_dependency_failure() -> None:
 
     assert response.status_code == 503
     assert response.headers["content-type"] == "application/problem+json"
-    assert response.json()["code"] == "DEPENDENCY_UNAVAILABLE"
+    body = response.json()
+    assert body["code"] == "DEPENDENCY_UNAVAILABLE"
+    assert body["request_id"]
+    assert response.headers["x-request-id"] == body["request_id"]
 
 
 async def test_readiness_reports_missing_provider_key(
