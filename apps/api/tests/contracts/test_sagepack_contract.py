@@ -296,6 +296,7 @@ async def test_review_sagepack_endpoint_wraps_redacted_bundle_and_verifies(
     from app.domain.tenancy import AccountContext
     from app.main import create_app
     from app.settings import settings
+    from tests.helpers.local_oidc import TEST_CLIENT_ID, LocalTestOidcIssuer
 
     priv_pem, pub_pem = _ephemeral_keypair()
     key_file = tmp_path / "ephemeral_ed25519.key"
@@ -305,10 +306,16 @@ async def test_review_sagepack_endpoint_wraps_redacted_bundle_and_verifies(
     tenant_id = UUID("11111111-1111-4111-8111-111111111111")
     project_id = uuid4()
     fake_token = "test-sagepack-access-token"
+    issuer = LocalTestOidcIssuer()
 
     monkeypatch.setattr(settings, "environment", "test")
+    monkeypatch.setattr(settings, "break_glass_access_enabled", False)
     monkeypatch.setattr(settings, "access_token", SecretStr(fake_token))
     monkeypatch.setattr(settings, "access_token_tenant_id", str(tenant_id))
+    monkeypatch.setattr(settings, "sage_desktop_oidc_issuer", issuer.issuer)
+    monkeypatch.setattr(settings, "sage_desktop_oidc_jwks_uri", issuer.jwks_uri)
+    monkeypatch.setattr(settings, "sage_desktop_oidc_audience", issuer.audience)
+    monkeypatch.setattr(settings, "sage_desktop_oidc_client_id", TEST_CLIENT_ID)
     monkeypatch.setattr(settings, "sagepack_signing_key_id", "ephemeral-api-01")
     monkeypatch.setattr(settings, "sagepack_signing_private_key_file", str(key_file))
 
@@ -321,6 +328,7 @@ async def test_review_sagepack_endpoint_wraps_redacted_bundle_and_verifies(
         bundle = AsyncMock(return_value=redacted_zip)
 
     app = create_app()
+    app.state.jwks_client = issuer.build_jwks_client()
 
     async def _fake_session() -> AsyncIterator[object]:
         yield object()
@@ -333,17 +341,32 @@ async def test_review_sagepack_endpoint_wraps_redacted_bundle_and_verifies(
             role="owner",
             account_id=None,
             user_id="test-user",
-            auth_source="access_token_map",
+            auth_source="oidc_bearer",
         )
 
     app.dependency_overrides[get_db_session] = _fake_session
     app.dependency_overrides[get_account_context] = _fake_ctx
 
+    bearer = issuer.sign(
+        sub="sagepack-test-sub",
+        scope="desktop.commerce.read",
+        client_id=TEST_CLIENT_ID,
+    )
+
     with patch.object(sagepack_route, "_review_service", return_value=_FakeReviewService()):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            resp = await client.get(
+            # Break-glass X-Access-Token is disabled by default under M2-3.
+            denied = await client.get(
                 f"/api/v1/video-projects/{project_id}/review/sagepack",
                 headers={"X-Access-Token": fake_token},
+            )
+            assert denied.status_code == 401
+            assert denied.json()["code"] == "desktop-bearer-required"
+
+            # Valid Desktop Bearer succeeds.
+            resp = await client.get(
+                f"/api/v1/video-projects/{project_id}/review/sagepack",
+                headers={"Authorization": f"Bearer {bearer}"},
             )
 
     assert resp.status_code == 200

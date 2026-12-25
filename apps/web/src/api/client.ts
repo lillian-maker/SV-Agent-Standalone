@@ -832,9 +832,45 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     };
     let problem = fallback as ProblemDetails & { reason?: string };
     try {
-      problem = { ...fallback, ...(await response.json()) } as ProblemDetails & {
-        reason?: string;
-      };
+      const raw = (await response.json()) as Record<string, unknown>;
+      const reasonHeader = response.headers.get("X-Sage-Auth-Reason") ?? undefined;
+      if (raw && typeof raw === "object") {
+        if (raw.state === "refused" && typeof raw.code === "string") {
+          // Soul RefusedEnvelope: { state: "refused", code: "..." }
+          problem = {
+            ...fallback,
+            code: raw.code,
+            request_id: response.headers.get("X-Request-Id") ?? fallback.request_id,
+            reason: reasonHeader,
+          };
+        } else if (
+          raw.error &&
+          typeof raw.error === "object" &&
+          typeof (raw.error as Record<string, unknown>).code === "string"
+        ) {
+          // Soul ErrorEnvelope: { error: { code, message, reason_code?, reason? }, request_id }
+          const err = raw.error as Record<string, unknown>;
+          const code =
+            typeof err.reason_code === "string" && err.reason_code
+              ? err.reason_code
+              : (err.code as string);
+          const detail =
+            typeof err.message === "string" && err.message ? err.message : fallback.detail;
+          problem = {
+            ...fallback,
+            code,
+            detail,
+            request_id:
+              typeof raw.request_id === "string" && raw.request_id
+                ? raw.request_id
+                : (response.headers.get("X-Request-Id") ?? fallback.request_id),
+            reason: reasonHeader,
+          };
+        } else {
+          // RFC 9457 Problem Details
+          problem = { ...fallback, ...raw } as ProblemDetails & { reason?: string };
+        }
+      }
     } catch {
       // Keep a stable fallback when a proxy returns non-JSON.
     }

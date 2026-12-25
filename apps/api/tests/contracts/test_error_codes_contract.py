@@ -141,9 +141,9 @@ def test_error_code_mapping_covers_all_app_codes() -> None:
     mapped = set(ERROR_CODE_MAPPINGS.keys())
     missing = sorted(discovered - mapped)
     assert missing == [], f"Unmapped error codes in apps/api/app: {missing}"
-    assert len(MAPPED_ERROR_CODES) == 166
+    assert len(MAPPED_ERROR_CODES) == 188
     assert len(GAP_ERROR_CODES) == 60
-    assert len(mapped) == 226
+    assert len(mapped) == 248
 
 
 def test_soul_envelope_code_field_is_open_string_supporting_d2_path_2() -> None:
@@ -232,7 +232,11 @@ def test_no_legacy_domain_in_app_or_web_src() -> None:
 
 
 async def test_dual_track_error_envelope_negotiation_and_desktop_alias() -> None:
-    err_validator, _ref_validator = _load_envelope_validators()
+    from starlette.requests import Request as StarletteRequest
+
+    from app.api.problems import problem_response
+
+    err_validator, ref_validator = _load_envelope_validators()
     app = create_app()
     probe = APIRouter()
 
@@ -256,88 +260,136 @@ async def test_dual_track_error_envelope_negotiation_and_desktop_alias() -> None
 
     app.include_router(probe)
 
-    # Inject a fake authenticated bypass only for this local probe via auth middleware check
-    from starlette.types import ASGIApp, Receive, Scope, Send
-
-    class _FakeDesktopAliasMiddleware:
-        def __init__(self, inner: ASGIApp) -> None:
-            self._inner = inner
-
-        async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-            if scope["type"] == "http" and scope["path"].startswith("/api/desktop/v1/"):
-                scope.setdefault("state", {})["desktop_original_prefix"] = "/api/desktop/v1"
-                scope["state"]["is_desktop_alias"] = True
-                scope["path"] = "/api/v1/" + scope["path"][len("/api/desktop/v1/") :]
-            await self._inner(scope, receive, send)
-
-    wrapped = _FakeDesktopAliasMiddleware(app)
-
-    async with AsyncClient(transport=ASGITransport(app=wrapped), base_url="http://test") as client:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         # 1. Direct /api/v1/* unauthenticated returns RFC 9457 with relative URI (no legacy domain)
-        res_rfc = await client.get("/api/v1/_probe_mapped")
+        res_rfc = await client.get("/api/v1/products")
         assert res_rfc.status_code == 401
         assert res_rfc.headers["content-type"] == "application/problem+json"
         body_rfc = res_rfc.json()
-        assert body_rfc["type"] == "/problems/access_token_required"
+        assert body_rfc["type"] == "/problems/desktop-bearer-required"
+        assert body_rfc["code"] == "desktop-bearer-required"
         assert "reverse-engineer-mode.dev" not in json.dumps(body_rfc)
         assert res_rfc.headers["x-request-id"] == body_rfc["request_id"]
 
         # 2. Explicit opt-in header switches to Sage envelope
         res_opt = await client.get(
-            "/api/v1/_probe_mapped",
+            "/api/v1/products",
             headers={"X-Sage-Error-Envelope": "1"},
         )
         assert res_opt.status_code == 401
         assert res_opt.headers["content-type"] == "application/json"
         assert res_opt.json() == {"state": "refused", "code": "desktop-bearer-required"}
+        assert list(ref_validator.iter_errors(res_opt.json())) == []
 
         # 3. Accept media type opt-in
         res_accept = await client.get(
-            "/api/v1/_probe_mapped",
+            "/api/v1/products",
             headers={"Accept": "application/vnd.sage.error+json"},
         )
         assert res_accept.status_code == 401
         assert res_accept.json() == {"state": "refused", "code": "desktop-bearer-required"}
 
-        # 4. /api/desktop/v1/* alias (DEC-M2-15 #6) outputs Sage envelope automatically
-        res_desktop = await client.get("/api/desktop/v1/_probe_mapped")
+        # 4. Real M2-3 DesktopPathAliasMiddleware (/api/desktop/v1/*) sets
+        #    original_path_prefix == "/api/desktop" -> Soul RefusedEnvelope.
+        res_desktop = await client.get("/api/desktop/v1/products")
         assert res_desktop.status_code == 401
+        assert res_desktop.headers["content-type"] == "application/json"
         assert res_desktop.json() == {"state": "refused", "code": "desktop-bearer-required"}
+        assert list(ref_validator.iter_errors(res_desktop.json())) == []
 
-        # 5. Health endpoints include request_id and X-Request-Id header
+        # 5. Same 426 HOST_VERSION_UNSUPPORTED error:
+        #    /api/desktop/v1/* -> Soul ErrorEnvelope; direct /api/v1/* -> RFC 9457.
+        old_ver = {"X-Sage-Desktop-Version": "0.0.1"}
+        res_ver_desktop = await client.get("/api/desktop/v1/products", headers=old_ver)
+        res_ver_direct = await client.get("/api/v1/products", headers=old_ver)
+        assert res_ver_desktop.status_code == 426
+        assert res_ver_direct.status_code == 426
+        assert res_ver_desktop.headers["content-type"] == "application/json"
+        assert list(err_validator.iter_errors(res_ver_desktop.json())) == []
+        assert res_ver_desktop.json()["error"]["code"] == "HOST_VERSION_UNSUPPORTED"
+        assert res_ver_desktop.json()["error"]["reason_code"] == "HOST_VERSION_UNSUPPORTED"
+        assert res_ver_direct.headers["content-type"] == "application/problem+json"
+        assert res_ver_direct.json()["type"] == "/problems/host_version_unsupported"
+        assert res_ver_direct.json()["code"] == "HOST_VERSION_UNSUPPORTED"
+
+        # 6. Pre-rewrite invalid traversal path keeps RFC 9457 404 (no original_path_prefix set).
+        res_trav = await client.get("/api/desktop/v1/%2e%2e/health/live")
+        assert res_trav.status_code == 404
+        assert res_trav.json().get("code") == "NOT_FOUND"
+
+        # 7. Health endpoints include request_id and X-Request-Id header
         live = await client.get("/health/live", headers={"X-Request-Id": "custom-req-42"})
         assert live.status_code == 200
         assert live.json()["request_id"] == "custom-req-42"
         assert live.headers["x-request-id"] == "custom-req-42"
 
-    # Also verify gap code through FastAPI exception handler with Sage opt-in
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        # Directly exercise the problem_response helper for gap code HTTP status preservation
-        from starlette.requests import Request
-
-        from app.api.problems import problem_response
-
-        scope = {
+    # 8. Auth `reason` (e.g. account_deleted) uses X-Sage-Auth-Reason header on Soul
+    #    RefusedEnvelope (strict additionalProperties: false) and body field on RFC 9457.
+    desktop_req = StarletteRequest(
+        {
             "type": "http",
             "method": "GET",
-            "path": "/api/desktop/v1/provider-settings/voices",
-            "headers": [(b"x-request-id", b"req-gap-http")],
-            "query_string": b"",
-            "scheme": "http",
-            "server": ("test", 80),
+            "path": "/api/v1/auth/me",
+            "headers": [],
+            "state": {"original_path_prefix": "/api/desktop"},
         }
-        req = Request(scope)
-        resp = problem_response(
-            req,
-            status=502,
-            code="TTS_VOICES_UNAVAILABLE",
-            title="TTS voices unavailable",
-            detail="Upstream failed.",
-        )
-        assert resp.status_code == 502
-        payload = json.loads(resp.body.decode("utf-8"))
-        assert list(err_validator.iter_errors(payload)) == []
-        assert payload["error"]["code"] == "TTS_VOICES_UNAVAILABLE"
-        assert payload["error"]["reason_code"] == "TTS_VOICES_UNAVAILABLE"
-        assert payload["error"]["reason"] == GAP_REASON_MARKER
-        assert payload["request_id"] == "req-gap-http"
+    )
+    direct_req = StarletteRequest(
+        {
+            "type": "http",
+            "method": "GET",
+            "path": "/api/v1/auth/me",
+            "headers": [],
+            "state": {},
+        }
+    )
+    resp_desktop = problem_response(
+        desktop_req,
+        status=401,
+        code="desktop-token-revoked",
+        title="Token revoked",
+        detail="Account deleted.",
+        reason="account_deleted",
+    )
+    resp_direct = problem_response(
+        direct_req,
+        status=401,
+        code="desktop-token-revoked",
+        title="Token revoked",
+        detail="Account deleted.",
+        reason="account_deleted",
+    )
+    assert resp_desktop.headers["x-sage-auth-reason"] == "account_deleted"
+    desktop_body = json.loads(bytes(resp_desktop.body))
+    assert desktop_body == {"state": "refused", "code": "desktop-token-revoked"}
+    assert list(ref_validator.iter_errors(desktop_body)) == []
+    direct_body = json.loads(bytes(resp_direct.body))
+    assert direct_body["code"] == "desktop-token-revoked"
+    assert direct_body["reason"] == "account_deleted"
+
+    # Also verify gap code through problem_response with M2-3 original_path_prefix state
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/api/v1/provider-settings/voices",
+        "headers": [(b"x-request-id", b"req-gap-http")],
+        "query_string": b"",
+        "scheme": "http",
+        "server": ("test", 80),
+        "state": {"original_path_prefix": "/api/desktop"},
+    }
+    req = StarletteRequest(scope)
+    resp = problem_response(
+        req,
+        status=502,
+        code="TTS_VOICES_UNAVAILABLE",
+        title="TTS voices unavailable",
+        detail="Upstream failed.",
+    )
+    assert resp.status_code == 502
+    payload = json.loads(resp.body.decode("utf-8"))
+    assert list(err_validator.iter_errors(payload)) == []
+    assert payload["error"]["code"] == "TTS_VOICES_UNAVAILABLE"
+    assert payload["error"]["reason_code"] == "TTS_VOICES_UNAVAILABLE"
+    assert payload["error"]["reason"] == GAP_REASON_MARKER
+    assert payload["request_id"] == "req-gap-http"

@@ -13,7 +13,13 @@ from starlette.types import Message, Receive, Scope, Send
 
 from app.adapters.db.session import get_db_session
 from app.adapters.identity.rate_limiter import InMemoryProvisioningRateLimiter
-from app.api.auth import EXEMPT_ROUTES, ROUTE_AUTH_POLICIES, _iter_app_routes
+from app.api.auth import (
+    EXEMPT_ROUTES,
+    MCP_SELF_GUARDED_ROUTES,
+    PUBLIC_OAUTH_METADATA_ROUTES,
+    ROUTE_AUTH_POLICIES,
+    _iter_app_routes,
+)
 from app.main import create_app
 from app.settings import settings
 from tests.helpers.local_oidc import LocalTestOidcIssuer
@@ -134,7 +140,7 @@ async def test_desktop_alias_returns_200_matches_direct_v1_and_records_prefix(
     issuer = LocalTestOidcIssuer()
     app, headers = await _configure_app(db_session, monkeypatch, issuer)
 
-    # Confirm OpenAPI & route registry remain strictly single-mounted (69 routes, no /api/desktop).
+    # Confirm OpenAPI & route registry remain strictly single-mounted (no /api/desktop).
     openapi_paths = app.openapi()["paths"]
     assert not any(path.startswith("/api/desktop") for path in openapi_paths)
     docs_paths = {"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"}
@@ -145,12 +151,18 @@ async def test_desktop_alias_returns_200_matches_direct_v1_and_records_prefix(
         for method in getattr(route, "methods", ()):
             if method != "OPTIONS":
                 route_keys.add((method, full_path))
-    assert len(route_keys) == len(ROUTE_AUTH_POLICIES) + 2 == 69
-    assert route_keys - set(ROUTE_AUTH_POLICIES) == {
+    expected_non_policy = {
         ("GET", "/health/live"),
         ("GET", "/health/ready"),
+        *PUBLIC_OAUTH_METADATA_ROUTES,
+        ("POST", "/mcp/v1"),
+        ("POST", "/mcp/v1/"),
     }
+    assert len(ROUTE_AUTH_POLICIES) == 68
+    assert route_keys - set(ROUTE_AUTH_POLICIES) == expected_non_policy
+    assert len(route_keys) == len(ROUTE_AUTH_POLICIES) + len(expected_non_policy) == 76
     assert {("GET", "/health/live"), ("GET", "/health/ready")} <= EXEMPT_ROUTES
+    assert {("POST", "/mcp/v1"), ("POST", "/mcp/v1/")} <= MCP_SELF_GUARDED_ROUTES
 
     # Record scope["state"] observed inside the route layer for both alias and direct paths.
     observed_states: list[tuple[str, str | None, str | None]] = []

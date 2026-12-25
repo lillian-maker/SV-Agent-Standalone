@@ -406,8 +406,12 @@ test("DoD #9: blocks S3 creation without motion_video_url in UI and returns 422 
     },
   });
   expect(direct.status()).toBe(422);
-  const problem = (await direct.json()) as { code: string };
-  expect(problem.code).toBe("MOTION_INPUT_REQUIRED");
+  const problem = (await direct.json()) as {
+    error: { code: string; reason_code: string };
+    request_id: string;
+  };
+  expect(problem.error.reason_code).toBe("MOTION_INPUT_REQUIRED");
+  expect(problem.request_id).toBeTruthy();
 
   const privateMotion = await request.post("/api/desktop/v1/video-projects", {
     headers: AUTH_HEADERS,
@@ -424,8 +428,12 @@ test("DoD #9: blocks S3 creation without motion_video_url in UI and returns 422 
     },
   });
   expect(privateMotion.status()).toBe(422);
-  const privateProblem = (await privateMotion.json()) as { code: string };
-  expect(privateProblem.code).toBe("MOTION_URL_INVALID");
+  const privateProblem = (await privateMotion.json()) as {
+    error: { code: string; reason_code: string };
+    request_id: string;
+  };
+  expect(privateProblem.error.reason_code).toBe("MOTION_URL_INVALID");
+  expect(privateProblem.request_id).toBeTruthy();
 
   // Public IPv4 literal avoids any real DNS lookup while passing M1-2 SSRF validation.
   await page.getByLabel(/动作参考视频 URL/).fill("https://93.184.216.34/motion.mp4");

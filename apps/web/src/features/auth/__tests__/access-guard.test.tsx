@@ -156,6 +156,61 @@ describe("access guard", () => {
     expect(window.sessionStorage.getItem("sv-agent.bearer-token")).toBeNull();
   });
 
+  it("parses Soul RefusedEnvelope with X-Sage-Auth-Reason header on /api/desktop/v1/*", async () => {
+    setAccessToken("revoked-jwt");
+    server.use(
+      http.get("/api/desktop/v1/products", () =>
+        HttpResponse.json(
+          {
+            state: "refused",
+            code: "desktop-token-revoked",
+          },
+          {
+            status: 401,
+            headers: {
+              "Content-Type": "application/json",
+              "X-Sage-Auth-Reason": "account_deleted",
+              "X-Request-Id": "req-soul-refused",
+            },
+          },
+        ),
+      ),
+    );
+
+    render(<TestApp initialEntries={["/products"]} />);
+
+    expect(await screen.findByText("账号已注销，令牌已永久失效")).toBeVisible();
+    expect(window.sessionStorage.getItem("sv-agent.bearer-token")).toBeNull();
+  });
+
+  it("parses Soul ErrorEnvelope on /api/desktop/v1/*", async () => {
+    setAccessToken("still-valid-jwt");
+    server.use(
+      http.get("/api/desktop/v1/products", () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: "HOST_VERSION_UNSUPPORTED",
+              message: "请升级桌面应用到最新版本后继续使用。",
+              reason_code: "HOST_VERSION_UNSUPPORTED",
+            },
+            request_id: "req-soul-426",
+          },
+          {
+            status: 426,
+            headers: { "Content-Type": "application/json" },
+          },
+        ),
+      ),
+    );
+
+    render(<TestApp initialEntries={["/products"]} />);
+
+    expect(await screen.findByText(/当前客户端版本过低，请升级后继续/)).toBeVisible();
+    expect(screen.getByText("HOST_VERSION_UNSUPPORTED")).toBeVisible();
+    expect(window.sessionStorage.getItem("sv-agent.bearer-token")).toBe("still-valid-jwt");
+  });
+
   it("shows non-destructive guidance on 403 without clearing valid token", async () => {
     setAccessToken("still-valid-jwt");
     server.use(

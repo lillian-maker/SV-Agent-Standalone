@@ -12,7 +12,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.adapters.db.session import get_db_session
 from app.adapters.identity.rate_limiter import InMemoryProvisioningRateLimiter
-from app.api.auth import EXEMPT_ROUTES, ROUTE_AUTH_POLICIES
+from app.api.auth import (
+    EXEMPT_ROUTES,
+    MCP_SELF_GUARDED_ROUTES,
+    PUBLIC_OAUTH_METADATA_ROUTES,
+    ROUTE_AUTH_POLICIES,
+)
 from app.main import create_app
 from app.settings import settings
 from tests.helpers.local_oidc import LocalTestOidcIssuer
@@ -110,17 +115,31 @@ async def test_all_69_routes_declare_scope_and_enforce_contract_rejection_codes(
     app.dependency_overrides[get_db_session] = override_session
 
     routes = _iter_routes(app)
-    assert len(routes) == 69
+    non_desktop_oidc = EXEMPT_ROUTES | PUBLIC_OAUTH_METADATA_ROUTES | MCP_SELF_GUARDED_ROUTES
+    # 68 ROUTE_AUTH_POLICIES (67 M2-3 + 1 /review/sagepack)
+    # + 2 health GET + 2 /.well-known/oauth-protected-resource GET + 2 /mcp/v1 POST = 74
+    assert len(routes) == 74
     exempt_seen = 0
+    public_oauth_seen = 0
+    mcp_self_guarded_seen = 0
     for method, path in routes:
         if (method, path) in EXEMPT_ROUTES:
             exempt_seen += 1
+            continue
+        if (method, path) in PUBLIC_OAUTH_METADATA_ROUTES:
+            public_oauth_seen += 1
+            continue
+        if (method, path) in MCP_SELF_GUARDED_ROUTES:
+            mcp_self_guarded_seen += 1
             continue
         assert (method, path) in ROUTE_AUTH_POLICIES, (
             f"Route missing Desktop scope declaration: {method} {path}"
         )
     assert exempt_seen == 2
-    assert len(ROUTE_AUTH_POLICIES) == 67
+    assert public_oauth_seen == 2
+    assert mcp_self_guarded_seen == 2
+    assert len(ROUTE_AUTH_POLICIES) == 68
+    assert ("GET", "/api/v1/video-projects/{project_id}/review/sagepack") in ROUTE_AUTH_POLICIES
 
     # Mount a dynamic undeclared probe route to verify default-deny on missing scope metadata.
     probe_router = APIRouter()
@@ -151,7 +170,7 @@ async def test_all_69_routes_declare_scope_and_enforce_contract_rejection_codes(
         assert probe_res.json()["code"] == "desktop-token-scope-denied"
 
         for method, path in routes:
-            if (method, path) in EXEMPT_ROUTES:
+            if (method, path) in non_desktop_oidc:
                 continue
             target = _sample_path(path)
             policy = ROUTE_AUTH_POLICIES[(method, path)]
