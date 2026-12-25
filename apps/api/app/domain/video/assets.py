@@ -1,7 +1,10 @@
 from dataclasses import dataclass
 from datetime import datetime
 from enum import StrEnum
+from typing import Literal
 from uuid import UUID
+
+StorageSyncState = Literal["synced", "local_only", "local_only_degraded"]
 
 
 class AssetKind(StrEnum):
@@ -24,3 +27,4 @@ class VideoProjectAsset:
     video_codec: str | None
     has_audio: bool | None
     created_at: datetime
+    storage_sync: StorageSyncState = "local_only"

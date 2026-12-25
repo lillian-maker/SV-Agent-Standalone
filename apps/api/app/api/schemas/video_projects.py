@@ -4,7 +4,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.domain.video.assets import VideoProjectAsset
+from app.domain.video.assets import StorageSyncState, VideoProjectAsset
 from app.domain.video.contracts import scene_requires_motion_video
 from app.domain.video.projects import VideoProject
 from app.domain.video.scenes import SceneDefinition, SceneKey
@@ -80,6 +80,7 @@ class VideoProjectAssetOutput(BaseModel):
     video_codec: str | None
     has_audio: bool | None
     created_at: datetime
+    storage_sync: StorageSyncState = "local_only"
 
 
 class VideoProjectOutput(BaseModel):
@@ -136,7 +137,7 @@ class MotionReferenceUploadOutput(BaseModel):
     width: int | None
     height: int | None
     motion_video_url: str
-    storage_backend: Literal["cos", "local"]
+    storage_backend: Literal["cos", "local", "local_only_degraded"]
 
 
 def video_scene_output(scene: SceneDefinition) -> VideoSceneOutput:
@@ -215,4 +216,5 @@ def video_project_asset_output(
         video_codec=asset.video_codec,
         has_audio=asset.has_audio,
         created_at=asset.created_at,
+        storage_sync=asset.storage_sync,
     )

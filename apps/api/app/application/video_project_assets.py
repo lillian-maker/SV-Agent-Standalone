@@ -1,4 +1,5 @@
 import hashlib
+import logging
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Protocol
@@ -8,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.adapters.media.magic import validate_video_dimensions, validate_video_magic
-from app.domain.video.assets import AssetKind, VideoProjectAsset
+from app.domain.video.assets import AssetKind, StorageSyncState, VideoProjectAsset
 from app.ports.media_intake import (
     DownloadedMedia,
     MediaProbe,
@@ -17,6 +18,7 @@ from app.ports.media_intake import (
 from app.ports.object_store import ObjectStore, ObjectStoreError
 
 _READ_CHUNK = 1024 * 1024
+LOGGER = logging.getLogger(__name__)
 _SUFFIX_MIME = {
     ".mp4": "video/mp4",
     ".mov": "video/quicktime",
@@ -137,6 +139,7 @@ class VideoProjectAssetService:
             final_path = source_dir / f"{asset_id}{suffix}"
             temporary.replace(final_path)
             relative_storage_path = str(final_path.relative_to(self._output_root))
+            storage_sync: StorageSyncState = "local_only"
             if self._object_store is not None:
                 try:
                     await self._object_store.put_file(
@@ -144,8 +147,36 @@ class VideoProjectAssetService:
                         final_path,
                         content_type=mime_type,
                     )
-                except ObjectStoreError:
-                    pass
+                    storage_sync = (
+                        "synced"
+                        if getattr(self._object_store, "remote_enabled", True)
+                        else "local_only"
+                    )
+                except ObjectStoreError as exc:
+                    storage_sync = "local_only_degraded"
+                    LOGGER.warning(
+                        "asset object store sync failed; storage_sync=local_only_degraded",
+                        extra={
+                            "event": "object_store_sync_degraded",
+                            "storage_sync": "local_only_degraded",
+                            "project_id": str(project_id),
+                            "asset_id": str(asset_id),
+                            "relative_path": relative_storage_path,
+                            "error_code": exc.code,
+                            "error_detail": str(exc)[:500],
+                        },
+                    )
+                    await self._repository.append_event(
+                        project_id,
+                        "video.project.storage_degraded",
+                        {
+                            "asset_id": str(asset_id),
+                            "relative_path": relative_storage_path,
+                            "storage_sync": "local_only_degraded",
+                            "error_code": exc.code,
+                            "error_detail": str(exc)[:500],
+                        },
+                    )
             asset = VideoProjectAsset(
                 id=asset_id,
                 project_id=project_id,
@@ -160,6 +191,7 @@ class VideoProjectAssetService:
                 video_codec=probe.video_codec,
                 has_audio=probe.has_audio,
                 created_at=datetime.now(UTC),
+                storage_sync=storage_sync,
             )
             await self._repository.add_asset(asset)
             await self._repository.append_event(
@@ -172,6 +204,7 @@ class VideoProjectAssetService:
                     "width": asset.width,
                     "height": asset.height,
                     "has_audio": asset.has_audio,
+                    "storage_sync": storage_sync,
                 },
             )
             return asset

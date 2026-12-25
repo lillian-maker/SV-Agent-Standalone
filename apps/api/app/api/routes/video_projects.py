@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import os
 from pathlib import Path
 from typing import Annotated
@@ -84,11 +85,13 @@ from app.domain.video.review import ReviewThresholds
 from app.domain.video.scenes import SCENE_CATALOG
 from app.ports.media_intake import DownloadedMedia, MediaProbeError
 from app.ports.media_review import MediaContactSheetError
+from app.ports.object_store import ObjectStoreError
 from app.settings import settings
 from app.worker.tasks import run_video_project_step
 
 router = APIRouter(tags=["video-projects"])
 router.include_router(reconciliation_router)
+LOGGER = logging.getLogger(__name__)
 
 _M5_OFFICIAL_MOTION_RAW_KEY = (
     "sv-agent/prod/motion-references/m5-day-in-life-70-80/"
@@ -268,15 +271,33 @@ async def upload_motion_reference(
         temp_path.replace(final_path)
         relative_path = f"motion-references/{filename}"
         store = _object_store(output_root)
-        await store.put_file(relative_path, final_path, content_type=mime_type)
+        storage_degraded = False
+        try:
+            await store.put_file(relative_path, final_path, content_type=mime_type)
+        except ObjectStoreError as exc:
+            storage_degraded = True
+            LOGGER.warning(
+                "motion reference object store sync failed; storage_sync=local_only_degraded",
+                extra={
+                    "event": "object_store_sync_degraded",
+                    "storage_sync": "local_only_degraded",
+                    "relative_path": relative_path,
+                    "error_code": exc.code,
+                    "error_detail": str(exc)[:500],
+                },
+            )
         # Exception to 900s default: S3 motion-control URLs are signed when listing presets
         # or uploading and stored in brief.motion_video_url; the executor reads that URL
         # directly without re-signing after upstream LLM steps and the human Script Gate.
         # Default stays 86400s (configurable, 60..86400) to avoid regressions while the
         # review bundle whitelist projection closes the primary leak surface.
-        presigned = store.presign_get(
-            relative_path,
-            ttl_seconds=settings.cos_motion_reference_presign_ttl_seconds,
+        presigned = (
+            None
+            if storage_degraded
+            else store.presign_get(
+                relative_path,
+                ttl_seconds=settings.cos_motion_reference_presign_ttl_seconds,
+            )
         )
         fallback_url = str(request.url_for("download_motion_reference", filename=filename))
         return MotionReferenceUploadOutput(
@@ -287,7 +308,11 @@ async def upload_motion_reference(
             width=probed.width,
             height=probed.height,
             motion_video_url=presigned or fallback_url,
-            storage_backend="cos" if presigned else "local",
+            storage_backend=(
+                "local_only_degraded"
+                if storage_degraded
+                else ("cos" if presigned else "local")
+            ),
         )
     finally:
         if temp_path.exists():

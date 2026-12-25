@@ -2,6 +2,7 @@ import base64
 import binascii
 import hashlib
 import json
+import logging
 import shutil
 from pathlib import Path
 from typing import Any, Literal, cast
@@ -19,7 +20,7 @@ from app.application.video_poll_service import (
     VideoPollTimeout,
 )
 from app.domain.common.canonical import canonical_digest
-from app.domain.video.assets import AssetKind, VideoProjectAsset
+from app.domain.video.assets import AssetKind, StorageSyncState, VideoProjectAsset
 from app.domain.video.budget import BudgetExceeded, BudgetLimits, assert_budget
 from app.domain.video.contracts import video_model, video_route
 from app.domain.video.projects import VideoProject, VideoProjectStep
@@ -78,6 +79,7 @@ class StepExecutionFailed(Exception):
 
 _IMAGE_STEPS = {StepKey.KEYFRAME_IMAGES, StepKey.THUMBNAIL_IMAGES}
 _TTS_DURATION_TOLERANCE_SECONDS = 1.0
+LOGGER = logging.getLogger(__name__)
 _GENERIC_SCHEMA = {
     "type": "object",
     "properties": {
@@ -317,28 +319,165 @@ class VideoProjectStepExecutor:
         local_path: Path,
         *,
         content_type: str,
-    ) -> None:
+        project_id: UUID | None = None,
+        step_key: str | None = None,
+    ) -> StorageSyncState:
         if self.object_store is None:
-            return
+            return "local_only"
         try:
             await self.object_store.put_file(
                 relative_path,
                 local_path,
                 content_type=content_type,
             )
-        except ObjectStoreError:
-            pass
+            return (
+                "synced"
+                if getattr(self.object_store, "remote_enabled", True)
+                else "local_only"
+            )
+        except ObjectStoreError as exc:
+            LOGGER.warning(
+                "object store sync failed; storage_sync=local_only_degraded",
+                extra={
+                    "event": "object_store_sync_degraded",
+                    "storage_sync": "local_only_degraded",
+                    "project_id": str(project_id) if project_id is not None else None,
+                    "step": step_key,
+                    "relative_path": relative_path,
+                    "error_code": exc.code,
+                    "error_detail": str(exc)[:500],
+                },
+            )
+            if project_id is not None and step_key is not None:
+                record_degraded = getattr(self.journal, "record_storage_degraded", None)
+                if callable(record_degraded):
+                    await record_degraded(
+                        project_id,
+                        step_key,
+                        {
+                            "relative_path": relative_path,
+                            "storage_sync": "local_only_degraded",
+                            "error_code": exc.code,
+                            "error_detail": str(exc)[:500],
+                        },
+                    )
+            return "local_only_degraded"
+
+    async def _materialize_path(self, storage_path: str) -> Path | None:
+        root = self.output_root.resolve()
+        candidate = (root / storage_path).resolve()
+        if candidate.is_file() and candidate.is_relative_to(root):
+            return candidate
+        if self.object_store is None:
+            return None
+        materialized = await self.object_store.materialize(storage_path)
+        if materialized is None:
+            return None
+        resolved = materialized.resolve()
+        if resolved.is_file() and resolved.is_relative_to(root):
+            return resolved
+        return None
 
     async def _resolve_asset_path(
         self,
         asset: VideoProjectAsset,
     ) -> Path | None:
-        local = _asset_path(asset, self.output_root)
-        if local is not None:
-            return local
-        if self.object_store is not None:
-            return await self.object_store.materialize(asset.storage_path)
+        return await self._materialize_path(asset.storage_path)
+
+    async def _resolve_clip_paths(self, project: VideoProject) -> list[Path]:
+        paths: list[Path] = []
+        for item in project.steps:
+            output = item.output
+            if not isinstance(output, dict):
+                continue
+            data = output.get("data")
+            if not isinstance(data, dict):
+                continue
+            storage_path = data.get("storage_path")
+            if not isinstance(storage_path, str) or "clips/" not in storage_path:
+                continue
+            candidate = await self._materialize_path(storage_path)
+            if candidate is not None:
+                paths.append(candidate)
+        return paths
+
+    async def _resolve_voiceover_path(self, project: VideoProject) -> Path | None:
+        for item in reversed(project.steps):
+            output = item.output
+            if not isinstance(output, dict):
+                continue
+            data = output.get("data")
+            if not isinstance(data, dict):
+                continue
+            storage_path = data.get("storage_path")
+            if not isinstance(storage_path, str) or "audio/" not in storage_path:
+                continue
+            candidate = await self._materialize_path(storage_path)
+            if candidate is not None:
+                return candidate
         return None
+
+    async def _resolve_first_image_data_uri(self, project: VideoProject) -> str | None:
+        for item in reversed(project.steps[: project.current_step_index]):
+            output = item.output
+            if not isinstance(output, dict):
+                continue
+            data = output.get("data")
+            if not isinstance(data, dict):
+                continue
+            images = data.get("images")
+            if not isinstance(images, list):
+                continue
+            for image in images:
+                if not isinstance(image, dict):
+                    continue
+                storage_path = image.get("storage_path")
+                if not isinstance(storage_path, str):
+                    continue
+                candidate = await self._materialize_path(storage_path)
+                if candidate is None:
+                    continue
+                payload = candidate.read_bytes()
+                if len(payload) > 10 * 1024 * 1024:
+                    continue
+                mime_type = str(image.get("mime_type") or _sniff_image_mime(payload))
+                encoded = base64.b64encode(payload).decode("ascii")
+                return f"data:{mime_type};base64,{encoded}"
+        return None
+
+    async def _resolve_tts_output_from_receipt(
+        self,
+        receipt: dict[str, Any],
+        *,
+        fallback_text: str,
+        fallback_voice_id: str,
+        fallback_model: str,
+    ) -> dict[str, Any] | None:
+        storage_path = receipt.get("storage_path")
+        sha256 = receipt.get("sha256")
+        if not isinstance(storage_path, str) or not isinstance(sha256, str):
+            return None
+        path = await self._materialize_path(storage_path)
+        if path is None:
+            return None
+        if hashlib.sha256(path.read_bytes()).hexdigest() != sha256:
+            return None
+        data = {
+            "text": receipt.get("text", fallback_text),
+            "voice_id": receipt.get("voice_id", fallback_voice_id),
+            "storage_path": storage_path,
+            "sha256": sha256,
+            "size_bytes": receipt.get("size_bytes"),
+            "mime_type": receipt.get("mime_type"),
+            "duration_seconds": receipt.get("duration_seconds"),
+            "target_duration_seconds": receipt.get("target_duration_seconds"),
+        }
+        return {
+            "step": StepKey.TTS_AUDIO.value,
+            "provider": receipt.get("provider", "tts"),
+            "model": receipt.get("model", fallback_model),
+            "data": data,
+        }
 
     async def execute(self, project: VideoProject, step: VideoProjectStep) -> dict[str, Any]:
         return await self.execute_with_lease(project, step, lease_token=None)
@@ -537,7 +676,7 @@ class VideoProjectStepExecutor:
             if spec.motion_control
             else None
         )
-        first_frame_url = _first_image_data_uri(project, self.output_root)
+        first_frame_url = await self._resolve_first_image_data_uri(project)
         if spec.motion_control:
             if motion_video_url is None:
                 raise StepBlocked(
@@ -655,10 +794,12 @@ class VideoProjectStepExecutor:
         stable_path = clips_dir / f"{StepKey.SEEDANCE_CLIPS.value}.mp4"
         shutil.copyfile(result.artifact.path, stable_path)
         clip_storage_path = str(stable_path.relative_to(self.output_root))
-        await self._sync_to_object_store(
+        storage_sync = await self._sync_to_object_store(
             clip_storage_path,
             stable_path,
             content_type="video/mp4",
+            project_id=project.id,
+            step_key=step.key.value,
         )
         await self.journal.record_provider_completed(
             project.id,
@@ -671,6 +812,7 @@ class VideoProjectStepExecutor:
                 "units": {"seconds": result.artifact.duration_seconds},
                 "storage_path": clip_storage_path,
                 "sha256": result.artifact.sha256,
+                "storage_sync": storage_sync,
                 "status": "succeeded",
                 **_unpriced_cost(),
             },
@@ -687,6 +829,7 @@ class VideoProjectStepExecutor:
                 "width": result.artifact.width,
                 "height": result.artifact.height,
                 "has_audio": result.artifact.has_audio,
+                "storage_sync": storage_sync,
             },
         }
 
@@ -761,6 +904,7 @@ class VideoProjectStepExecutor:
             except ImageProviderError as exc:
                 raise StepExecutionFailed(exc.code, str(exc)) from exc
         images = await self._persist_images(project, step, result)
+        storage_sync = _aggregate_storage_sync([image["storage_sync"] for image in images])
         provider_label = (
             submission.provider
             if submission is not None
@@ -779,6 +923,7 @@ class VideoProjectStepExecutor:
                 "units": {"images": len(images)} if not resumed else {},
                 "resumed": resumed,
                 "storage_paths": [image["storage_path"] for image in images],
+                "storage_sync": storage_sync,
                 "status": "succeeded",
                 **_unpriced_cost(),
             },
@@ -791,6 +936,7 @@ class VideoProjectStepExecutor:
                 "prompt": prompt,
                 "size": size,
                 "images": images,
+                "storage_sync": storage_sync,
             },
         }
 
@@ -941,10 +1087,12 @@ class VideoProjectStepExecutor:
             else:
                 continue
             image_storage_path = str(stable_path.relative_to(self.output_root))
-            await self._sync_to_object_store(
+            storage_sync = await self._sync_to_object_store(
                 image_storage_path,
                 stable_path,
                 content_type=mime_type,
+                project_id=project.id,
+                step_key=step.key.value,
             )
             images.append(
                 {
@@ -952,6 +1100,7 @@ class VideoProjectStepExecutor:
                     "sha256": sha256,
                     "size_bytes": size_bytes,
                     "mime_type": mime_type,
+                    "storage_sync": storage_sync,
                 }
             )
         if not images:
@@ -995,9 +1144,8 @@ class VideoProjectStepExecutor:
             raise StepBlocked(exc.code, str(exc)) from exc
         if reservation.kind == "cached":
             assert reservation.receipt is not None
-            restored = _tts_output_from_receipt(
+            restored = await self._resolve_tts_output_from_receipt(
                 reservation.receipt,
-                self.output_root,
                 fallback_text=text,
                 fallback_voice_id=voice_id,
                 fallback_model=self.tts_model,
@@ -1076,10 +1224,12 @@ class VideoProjectStepExecutor:
         stable_path = audio_dir / f"tts_audio.{response_format}"
         stable_path.write_bytes(result.audio)
         audio_storage_path = str(stable_path.relative_to(self.output_root))
-        await self._sync_to_object_store(
+        storage_sync = await self._sync_to_object_store(
             audio_storage_path,
             stable_path,
             content_type=result.mime_type,
+            project_id=project.id,
+            step_key=StepKey.TTS_AUDIO.value,
         )
         data = {
             "text": text,
@@ -1090,6 +1240,7 @@ class VideoProjectStepExecutor:
             "mime_type": result.mime_type,
             "duration_seconds": result.duration_seconds,
             "target_duration_seconds": target_duration,
+            "storage_sync": storage_sync,
         }
         units = {
             "characters": len(text),
@@ -1117,6 +1268,7 @@ class VideoProjectStepExecutor:
                 "units": units,
                 "storage_path": data["storage_path"],
                 "sha256": data["sha256"],
+                "storage_sync": storage_sync,
                 "status": "succeeded",
                 **_unpriced_cost(),
             },
@@ -1129,7 +1281,7 @@ class VideoProjectStepExecutor:
         }
 
     async def _assemble(self, project: VideoProject) -> dict[str, Any]:
-        clips = _clip_paths(project, self.output_root)
+        clips = await self._resolve_clip_paths(project)
         if not clips:
             footage = _asset_for(project, AssetKind.LIVE_FOOTAGE) or _asset_for(
                 project,
@@ -1160,7 +1312,7 @@ class VideoProjectStepExecutor:
                     width=width,
                     height=height,
                     fps=fps,
-                    voiceover_path=_voiceover_path(project, self.output_root),
+                    voiceover_path=await self._resolve_voiceover_path(project),
                     subtitles_path=subtitle_path,
                 )
             )
@@ -1194,20 +1346,29 @@ class VideoProjectStepExecutor:
                     "has_audio": measured.has_audio,
                 }
         final_storage_path = str(result.path.relative_to(self.output_root))
-        await self._sync_to_object_store(
-            final_storage_path,
-            result.path,
-            content_type="video/mp4",
-        )
+        sync_states: list[StorageSyncState] = [
+            await self._sync_to_object_store(
+                final_storage_path,
+                result.path,
+                content_type="video/mp4",
+                project_id=project.id,
+                step_key=StepKey.ASSEMBLE_FINAL.value,
+            )
+        ]
         subtitle_storage_path = (
             str(subtitle_path.relative_to(self.output_root)) if subtitle_path is not None else None
         )
         if subtitle_path is not None and subtitle_storage_path is not None:
-            await self._sync_to_object_store(
-                subtitle_storage_path,
-                subtitle_path,
-                content_type="application/x-subrip",
+            sync_states.append(
+                await self._sync_to_object_store(
+                    subtitle_storage_path,
+                    subtitle_path,
+                    content_type="application/x-subrip",
+                    project_id=project.id,
+                    step_key=StepKey.ASSEMBLE_FINAL.value,
+                )
             )
+        storage_sync = _aggregate_storage_sync(sync_states)
         return {
             "step": StepKey.ASSEMBLE_FINAL.value,
             "data": {
@@ -1224,6 +1385,7 @@ class VideoProjectStepExecutor:
                 "subtitle_path": subtitle_storage_path,
                 "subtitle_cue_count": subtitle_cue_count,
                 "quality": quality,
+                "storage_sync": storage_sync,
             },
         }
 
@@ -1328,6 +1490,14 @@ def _tts_output_from_receipt(
         "model": receipt.get("model", fallback_model),
         "data": data,
     }
+
+
+def _aggregate_storage_sync(states: list[StorageSyncState]) -> StorageSyncState:
+    if any(state == "local_only_degraded" for state in states):
+        return "local_only_degraded"
+    if states and all(state == "synced" for state in states):
+        return "synced"
+    return "local_only"
 
 
 def _unpriced_cost() -> dict[str, Any]:
