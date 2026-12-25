@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 
 import { api } from "../api/client";
+import { resolveImportErrorMessage } from "../features/products/importErrors";
 import { readOperationRecords, recordJobObservation } from "../features/operationRecovery";
 import type { OperationRecord } from "../features/operationRecovery";
 import {
@@ -105,7 +106,13 @@ export function JobPage() {
           <p>任务尚未开始执行。消息投递已停止，部署运维可在受控环境恢复同一任务。</p>
         </div>
       ) : !terminal && <p className="lede">任务状态来自 PostgreSQL。关闭页面后再次打开，也能从这里恢复。</p>}
-      {data.error_detail && <div className="state-card state-error">{data.error_detail}</div>}
+      {(data.error_detail || (data.job_type === "product_import" && data.error_code)) && (
+        <div className="state-card state-error">
+          {data.job_type === "product_import"
+            ? resolveImportErrorMessage(data.error_code, data.error_detail)
+            : data.error_detail}
+        </div>
+      )}
       {data.state === "failed" && (() => {
         const back = failureReturn(data.job_type, id);
         return <Link className="button button-secondary" to={back.to}>{back.label}</Link>;

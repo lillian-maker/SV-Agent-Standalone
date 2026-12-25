@@ -1,6 +1,9 @@
 import asyncio
 import json
+import threading
 from decimal import Decimal
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any
 
 import httpx
 import pytest
@@ -12,7 +15,11 @@ from app.adapters.connectors.schema_org import (
     SourceHttpError,
     parse_schema_org_product,
 )
-from app.adapters.connectors.ssrf import SsrfGuard
+from app.adapters.connectors.ssrf import (
+    SourceTooManyRedirects,
+    SsrfGuard,
+    ValidatedPublicUrl,
+)
 from tests.fixtures.product_page import PRODUCT_HTML_FIXTURE
 
 
@@ -176,3 +183,84 @@ async def test_connector_maps_http_failure_without_exposing_url() -> None:
             await connector.fetch("https://example.com/product")
 
     assert "example.com" not in str(failure.value)
+
+
+class _LoopbackResolver:
+    async def resolve(self, host: str) -> tuple[str, ...]:
+        if host == "127.0.0.1":
+            return ("127.0.0.1",)
+        return ("93.184.216.34",)
+
+
+class _LoopbackFixtureGuard(SsrfGuard):
+    def __init__(self) -> None:
+        super().__init__(resolver=_LoopbackResolver())
+
+    async def validate(self, url: str, **kwargs: Any) -> ValidatedPublicUrl:
+        kwargs["allow_private"] = True
+        kwargs["allow_custom_port"] = True
+        return await super().validate(url, **kwargs)
+
+
+async def test_connector_imports_query_params_strips_tracking_and_follows_3_redirects() -> None:
+    document = json.dumps(
+        {
+            "@type": "Product",
+            "name": "Fixture Bottle",
+            "image": [
+                "https://cdn.example.com/img.png?width=800&v=2&utm_source=ig&gclid=dropme"
+            ],
+        }
+    )
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, _format: str, *_args: object) -> None:
+            return
+
+        def do_GET(self) -> None:
+            if self.path.startswith("/hop/"):
+                step = int(self.path.split("/hop/", 1)[1].split("?", 1)[0])
+                if step > 1:
+                    self.send_response(301)
+                    self.send_header("Location", f"/hop/{step - 1}?variant=blue&utm_medium=cpc")
+                    self.end_headers()
+                    return
+                self.send_response(200)
+                self.send_header("Content-Type", "application/ld+json")
+                body = document.encode("utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self.send_response(200)
+            self.send_header("Content-Type", "application/ld+json")
+            body = document.encode("utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        async with httpx.AsyncClient(trust_env=False) as client:
+            connector = SchemaOrgProductConnector(client, guard=_LoopbackFixtureGuard())
+            direct = await connector.fetch(
+                f"http://127.0.0.1:{port}/product?variant=blue&utm_source=x&fbclid=1"
+            )
+            assert direct.title == "Fixture Bottle"
+            assert direct.images == ("https://cdn.example.com/img.png?width=800&v=2",)
+
+            for hops in (1, 2, 3):
+                # /hop/{hops+1} performs exactly `hops` redirects before 200
+                product = await connector.fetch(
+                    f"http://127.0.0.1:{port}/hop/{hops + 1}?variant=blue&utm_campaign=c"
+                )
+                assert product.title == "Fixture Bottle"
+
+            with pytest.raises(SourceTooManyRedirects):
+                await connector.fetch(f"http://127.0.0.1:{port}/hop/5?variant=blue")
+    finally:
+        server.shutdown()
+        server.server_close()

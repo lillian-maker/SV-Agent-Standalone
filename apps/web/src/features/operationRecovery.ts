@@ -27,6 +27,7 @@ const STORAGE_PROBE_KEY = "__sv_storage_probe__";
 
 let storageDegraded = false;
 const storageListeners = new Set<() => void>();
+const memoryStorageFallback = new Map<string, string>();
 
 function markStorageDegraded() {
   if (storageDegraded) return;
@@ -53,6 +54,7 @@ export function subscribeStorageDegraded(listener: () => void): () => void {
 export function resetStorageDegradedForTests(): void {
   storageDegraded = false;
   storageListeners.clear();
+  memoryStorageFallback.clear();
 }
 
 export function generateClientId(): string {
@@ -96,16 +98,17 @@ export function getSafeSessionStorage(): Storage | null {
 
 export function safeSessionGetItem(key: string): string | null {
   const store = getSafeSessionStorage();
-  if (!store) return null;
+  if (!store) return memoryStorageFallback.get(key) ?? null;
   try {
     return store.getItem(key);
   } catch {
     markStorageDegraded();
-    return null;
+    return memoryStorageFallback.get(key) ?? null;
   }
 }
 
 export function safeSessionSetItem(key: string, value: string): boolean {
+  memoryStorageFallback.set(key, value);
   const store = getSafeSessionStorage();
   if (!store) return false;
   try {
@@ -118,6 +121,7 @@ export function safeSessionSetItem(key: string, value: string): boolean {
 }
 
 export function safeSessionRemoveItem(key: string): boolean {
+  memoryStorageFallback.delete(key);
   const store = getSafeSessionStorage();
   if (!store) return false;
   try {

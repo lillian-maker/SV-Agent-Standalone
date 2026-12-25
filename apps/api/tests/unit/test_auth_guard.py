@@ -1,0 +1,499 @@
+import ast
+import hashlib
+import hmac
+import importlib
+import time
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+from fastapi import APIRouter
+from httpx import ASGITransport, AsyncClient
+from pydantic import SecretStr
+
+from app.main import create_app
+from app.settings import settings
+
+_AUTH_TOKEN = "unit-access-token-primary"
+_PREV_AUTH_TOKEN = "unit-access-token-previous"
+_WRITE_TOKEN = "unit-settings-write-token"
+_PREV_WRITE_TOKEN = "unit-settings-write-previous"
+_FERNET_KEY = "MDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDAwMDA="
+
+_MEDIA_RESOURCE_PATHS = [
+    f"/api/v1/scripts/{uuid4()}/versions/{uuid4()}/export",
+    f"/api/v1/video-projects/{uuid4()}/artifact",
+    f"/api/v1/video-projects/{uuid4()}/review/bundle",
+    f"/api/v1/video-projects/{uuid4()}/assets/{uuid4()}/file",
+    "/api/v1/video-projects/motion-references/sample-ref.mp4",
+    f"/api/v1/video-generations/{uuid4()}/artifact",
+]
+
+
+def _cookie_name(path: str) -> str:
+    return f"sv_rt_{hashlib.sha256(path.encode('utf-8')).hexdigest()[:8]}"
+
+
+def _forge_ticket(path: str, *, access_token: str, exp: int, nonce: str = "abc123") -> str:
+    key = hmac.new(
+        access_token.encode("utf-8"),
+        b"sv-agent:resource-ticket:v1",
+        hashlib.sha256,
+    ).digest()
+    path_digest = hashlib.sha256(path.encode("utf-8")).hexdigest()
+    payload = f"v1.{exp}.{nonce}.{path_digest}"
+    sig = hmac.new(key, payload.encode("utf-8"), hashlib.sha256).hexdigest()
+    return f"{payload}.{sig}"
+
+
+def _sample_path(template: str) -> str:
+    path = template
+    path = path.replace("{product_id}", str(uuid4()))
+    path = path.replace("{fact_id}", str(uuid4()))
+    path = path.replace("{job_id}", str(uuid4()))
+    path = path.replace("{script_id}", str(uuid4()))
+    path = path.replace("{version_id}", str(uuid4()))
+    path = path.replace("{storyboard_id}", str(uuid4()))
+    path = path.replace("{task_id}", str(uuid4()))
+    path = path.replace("{generation_id}", str(uuid4()))
+    path = path.replace("{project_id}", str(uuid4()))
+    path = path.replace("{asset_id}", str(uuid4()))
+    path = path.replace("{provider_key}", "openai")
+    path = path.replace("{filename}", "sample.mp4")
+    return path
+
+
+def _configure_nonprod(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "environment", "test")
+    monkeypatch.setattr(settings, "access_token", SecretStr(_AUTH_TOKEN))
+    monkeypatch.setattr(settings, "access_token_previous", None)
+    monkeypatch.setattr(settings, "settings_write_token", SecretStr(_WRITE_TOKEN))
+    monkeypatch.setattr(settings, "settings_write_token_previous", None)
+    monkeypatch.setattr(settings, "credential_encryption_key", SecretStr(_FERNET_KEY))
+    monkeypatch.setattr(settings, "media_ticket_ttl_seconds", 120)
+
+
+def _iter_http_routes(routes: object, prefix: str = "") -> list[tuple[str, set[str]]]:
+    collected: list[tuple[str, set[str]]] = []
+    for route in routes:  # type: ignore[attr-defined]
+        original_router = getattr(route, "original_router", None)
+        if original_router is not None:
+            include_ctx = getattr(route, "include_context", None)
+            nested_prefix = prefix + (getattr(include_ctx, "prefix", "") or "")
+            collected.extend(_iter_http_routes(original_router.routes, nested_prefix))
+            continue
+        nested = getattr(route, "routes", None)
+        if nested is not None:
+            collected.extend(_iter_http_routes(nested, prefix))
+            continue
+        path = getattr(route, "path", None)
+        methods = getattr(route, "methods", None)
+        if path and methods:
+            collected.append((prefix + path, set(methods)))
+    return collected
+
+
+async def test_all_registered_routes_plus_dynamic_probe_reject_unauthenticated_requests(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _configure_nonprod(monkeypatch)
+    app = create_app()
+
+    probe_router = APIRouter()
+
+    @probe_router.get("/api/v1/_test_unprotected_probe")
+    async def _probe() -> dict[str, bool]:
+        return {"exposed": True}
+
+    app.include_router(probe_router)
+
+    exempt = {
+        ("GET", "/health/live"),
+        ("HEAD", "/health/live"),
+        ("GET", "/health/ready"),
+        ("HEAD", "/health/ready"),
+    }
+    framework_docs = {"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"}
+
+    checked = 0
+    all_routes = _iter_http_routes(app.routes)
+    exempt_seen = 0
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        for path, methods in all_routes:
+            if path in framework_docs:
+                continue
+            target = _sample_path(path)
+            for method in sorted(methods):
+                if method == "OPTIONS":
+                    continue
+                if (method, path) in exempt:
+                    exempt_seen += 1
+                    continue
+                checked += 1
+                res_missing = await client.request(method, target)
+                assert res_missing.status_code in {401, 403}, (
+                    f"{method} {path} accepted missing auth: {res_missing.status_code}"
+                )
+                assert res_missing.headers.get("content-type") == "application/problem+json"
+                assert _AUTH_TOKEN not in res_missing.text
+
+                wrong = "wrong-secret-token-value"
+                res_wrong = await client.request(
+                    method, target, headers={"X-Access-Token": wrong}
+                )
+                assert res_wrong.status_code in {401, 403}, (
+                    f"{method} {path} accepted wrong token: {res_wrong.status_code}"
+                )
+                assert wrong not in res_wrong.text
+                assert _AUTH_TOKEN not in res_wrong.text
+
+                res_query = await client.request(
+                    method,
+                    f"{target}?access_token={_AUTH_TOKEN}&token={_AUTH_TOKEN}",
+                )
+                assert res_query.status_code in {401, 403}, (
+                    f"{method} {path} accepted query token: {res_query.status_code}"
+                )
+                assert _AUTH_TOKEN not in res_query.text
+
+    # 2 exempt health endpoints;
+    # 58 baseline business + 2 M1-3 reconciliation + 2 M1-5 (duplicate, brief)
+    # + 1 resource-ticket + 1 dynamic probe = 64
+    assert exempt_seen == 2
+    assert checked == 64
+
+
+@pytest.mark.parametrize(
+    "missing_field,value",
+    [
+        ("access_token", None),
+        ("access_token", SecretStr("   ")),
+        ("settings_write_token", None),
+        ("settings_write_token", SecretStr("   ")),
+        ("credential_encryption_key", None),
+        ("credential_encryption_key", SecretStr("   ")),
+        (
+            "database_url",
+            "postgresql+asyncpg://reverse_engineer_mode:local-development-only@db:5432/rem",
+        ),
+    ],
+)
+def test_production_startup_fails_closed_when_secret_missing_or_weak(
+    monkeypatch: pytest.MonkeyPatch,
+    missing_field: str,
+    value: object,
+) -> None:
+    _configure_nonprod(monkeypatch)
+    monkeypatch.setattr(settings, "environment", "production")
+    monkeypatch.setattr(
+        settings,
+        "database_url",
+        "postgresql+asyncpg://app:strong-prod-secret@db:5432/rem",
+    )
+    monkeypatch.setattr(settings, missing_field, value)
+
+    with pytest.raises(RuntimeError):
+        create_app()
+
+
+@pytest.mark.parametrize("env_name", ["development", "test"])
+@pytest.mark.parametrize("blank_token", [None, SecretStr(""), SecretStr("   ")])
+async def test_settings_write_endpoints_fail_closed_when_token_blank(
+    monkeypatch: pytest.MonkeyPatch,
+    env_name: str,
+    blank_token: SecretStr | None,
+) -> None:
+    _configure_nonprod(monkeypatch)
+    monkeypatch.setattr(settings, "environment", env_name)
+    monkeypatch.setattr(settings, "settings_write_token", blank_token)
+    app = create_app()
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+        headers={"X-Access-Token": _AUTH_TOKEN},
+    ) as client:
+        for method, path in [
+            ("PUT", "/api/v1/settings/providers/openai"),
+            ("DELETE", "/api/v1/settings/providers/openai"),
+            ("POST", "/api/v1/settings/providers/openai/test"),
+        ]:
+            resp = await client.request(method, path, headers={"X-Settings-Token": ""})
+            assert resp.status_code == 403
+            assert resp.json()["code"] == "SETTINGS_WRITE_FORBIDDEN"
+
+
+async def test_previous_token_slot_allows_zero_downtime_rotation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _configure_nonprod(monkeypatch)
+    monkeypatch.setattr(settings, "access_token_previous", SecretStr(_PREV_AUTH_TOKEN))
+    monkeypatch.setattr(
+        settings, "settings_write_token_previous", SecretStr(_PREV_WRITE_TOKEN)
+    )
+    app = create_app()
+    probe = APIRouter()
+
+    @probe.get("/api/v1/_rotation_probe")
+    async def _rotation_probe() -> dict[str, bool]:
+        return {"ok": True}
+
+    app.include_router(probe)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        r_new = await client.get(
+            "/api/v1/_rotation_probe", headers={"X-Access-Token": _AUTH_TOKEN}
+        )
+        r_old = await client.get(
+            "/api/v1/_rotation_probe", headers={"X-Access-Token": _PREV_AUTH_TOKEN}
+        )
+        r_bad = await client.get(
+            "/api/v1/_rotation_probe", headers={"X-Access-Token": "invalid"}
+        )
+        assert r_new.status_code == 200
+        assert r_old.status_code == 200
+        assert r_bad.status_code == 401
+
+
+def test_token_comparisons_use_hmac_compare_digest_only() -> None:
+    api_dir = Path(__file__).parents[2] / "app" / "api"
+    targets = [api_dir / "auth.py", api_dir / "routes" / "provider_settings.py"]
+    found_compare_digest = False
+    for path in targets:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "compare_digest"
+            ):
+                found_compare_digest = True
+            if isinstance(node, ast.Compare):
+                src = ast.unparse(node)
+                if any(
+                    name in src
+                    for name in ("settings_token", "access_token", "write_token")
+                ) and any(isinstance(op, (ast.Eq, ast.NotEq)) for op in node.ops):
+                    raise AssertionError(f"Non-constant-time token compare in {path}: {src}")
+    assert found_compare_digest is True
+
+
+async def test_production_disables_docs_and_openapi(monkeypatch: pytest.MonkeyPatch) -> None:
+    _configure_nonprod(monkeypatch)
+    monkeypatch.setattr(settings, "environment", "production")
+    monkeypatch.setattr(
+        settings,
+        "database_url",
+        "postgresql+asyncpg://app:strong-prod-secret@db:5432/rem",
+    )
+    app = create_app()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        for path in ("/docs", "/redoc", "/openapi.json"):
+            assert (await client.get(path)).status_code == 404
+            assert (
+                await client.get(path, headers={"X-Access-Token": _AUTH_TOKEN})
+            ).status_code == 404
+
+
+@pytest.mark.parametrize("resource_path", _MEDIA_RESOURCE_PATHS)
+async def test_media_resource_ticket_enforcement_for_all_six_endpoints(
+    monkeypatch: pytest.MonkeyPatch,
+    resource_path: str,
+) -> None:
+    _configure_nonprod(monkeypatch)
+    app = create_app()
+    now = int(time.time())
+    other_path = _MEDIA_RESOURCE_PATHS[
+        (_MEDIA_RESOURCE_PATHS.index(resource_path) + 1) % len(_MEDIA_RESOURCE_PATHS)
+    ]
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        # 1. Missing ticket -> 401
+        r_missing = await client.get(resource_path)
+        assert r_missing.status_code == 401
+
+        # 2. Expired ticket -> 401 RESOURCE_TICKET_EXPIRED
+        expired = _forge_ticket(resource_path, access_token=_AUTH_TOKEN, exp=now - 10)
+        r_exp = await client.get(
+            resource_path,
+            headers={"Cookie": f"{_cookie_name(resource_path)}={expired}"},
+        )
+        assert r_exp.status_code == 401
+        assert r_exp.json()["code"] == "RESOURCE_TICKET_EXPIRED"
+
+        # 3. Tampered ticket -> 401 RESOURCE_TICKET_INVALID
+        tampered = expired[:-2] + ("00" if not expired.endswith("00") else "11")
+        r_bad = await client.get(
+            resource_path,
+            headers={"Cookie": f"{_cookie_name(resource_path)}={tampered}"},
+        )
+        assert r_bad.status_code == 401
+        assert r_bad.json()["code"] == "RESOURCE_TICKET_INVALID"
+
+        # 4. Cross-resource ticket sent under its original cookie name -> 403
+        other_ticket = _forge_ticket(other_path, access_token=_AUTH_TOKEN, exp=now + 120)
+        r_cross_orig = await client.get(
+            resource_path,
+            headers={"Cookie": f"{_cookie_name(other_path)}={other_ticket}"},
+        )
+        assert r_cross_orig.status_code == 403
+        assert r_cross_orig.json()["code"] == "RESOURCE_TICKET_SCOPE_MISMATCH"
+
+        # 5. Cross-resource ticket renamed to target cookie name -> 403
+        r_cross_renamed = await client.get(
+            resource_path,
+            headers={"Cookie": f"{_cookie_name(resource_path)}={other_ticket}"},
+        )
+        assert r_cross_renamed.status_code == 403
+        assert r_cross_renamed.json()["code"] == "RESOURCE_TICKET_SCOPE_MISMATCH"
+
+        # 6. Valid ticket via endpoint passes auth guard (reaches route, not 401/403)
+        mint = await client.post(
+            "/api/v1/auth/resource-tickets",
+            headers={"X-Access-Token": _AUTH_TOKEN},
+            json={"resource_path": resource_path},
+        )
+        assert mint.status_code == 200
+        set_cookie = mint.headers.get("set-cookie", "").lower()
+        assert "httponly" in set_cookie
+        assert "samesite=strict" in set_cookie
+        assert "path=/" in set_cookie
+
+        cookie_val = mint.cookies.get(_cookie_name(resource_path))
+        assert cookie_val
+        r_valid = await client.get(
+            resource_path,
+            headers={"Cookie": f"{_cookie_name(resource_path)}={cookie_val}"},
+        )
+        assert r_valid.status_code not in {401, 403}
+
+        # 7. Resource ticket cannot access regular business endpoints -> 401
+        r_biz = await client.get(
+            "/api/v1/products",
+            headers={"Cookie": f"{_cookie_name(resource_path)}={cookie_val}"},
+        )
+        assert r_biz.status_code == 401
+
+
+@pytest.mark.parametrize(
+    "bad_path",
+    [
+        "/api/v1/products",
+        "/api/v1/video-projects/../products",
+        f"/api/v1/video-projects/{uuid4()}/artifact?foo=bar",
+        "/api/v1/video-projects/motion-references/.hidden.mp4",
+        "https://evil.example/api/v1/video-projects/x/artifact",
+    ],
+)
+async def test_resource_ticket_rejects_disallowed_paths(
+    monkeypatch: pytest.MonkeyPatch,
+    bad_path: str,
+) -> None:
+    _configure_nonprod(monkeypatch)
+    app = create_app()
+    async with AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+        headers={"X-Access-Token": _AUTH_TOKEN},
+    ) as client:
+        resp = await client.post(
+            "/api/v1/auth/resource-tickets",
+            json={"resource_path": bad_path},
+        )
+        assert resp.status_code == 400
+        assert resp.json()["code"] == "RESOURCE_TICKET_PATH_NOT_ALLOWED"
+
+
+def test_auth_module_exists() -> None:
+    assert importlib.import_module("app.api.auth") is not None
+
+
+@pytest.mark.parametrize("method", ["GET", "POST"])
+async def test_reconciliation_routes_require_access_token(
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
+) -> None:
+    _configure_nonprod(monkeypatch)
+    app = create_app()
+    target = f"/api/v1/video-projects/{uuid4()}/reconciliations"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        unauth = await client.request(method, target)
+        assert unauth.status_code == 401
+        assert unauth.headers.get("content-type") == "application/problem+json"
+
+        authed = await client.request(
+            method,
+            target,
+            headers={"X-Access-Token": _AUTH_TOKEN},
+            json={} if method == "POST" else None,
+        )
+        assert authed.status_code not in {401, 403}
+
+
+@pytest.mark.parametrize(
+    ("env_name", "expected_private_allowed", "expected_docs_status"),
+    [
+        ("development", True, 200),
+        ("test", True, 200),
+        ("staging", True, 200),
+        ("production", False, 404),
+    ],
+)
+async def test_environment_matrix_for_guardrails_docs_and_private_base_urls(
+    monkeypatch: pytest.MonkeyPatch,
+    env_name: str,
+    expected_private_allowed: bool,
+    expected_docs_status: int,
+) -> None:
+    _configure_nonprod(monkeypatch)
+    monkeypatch.setattr(settings, "environment", env_name)
+    monkeypatch.setattr(settings, "allow_private_provider_base_urls", True)
+    monkeypatch.setattr(
+        settings,
+        "database_url",
+        "postgresql+asyncpg://app:strong-prod-secret@db:5432/rem",
+    )
+
+    assert settings.private_provider_base_urls_allowed is expected_private_allowed
+
+    app = create_app()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        # Default-deny active in all 4 environments.
+        assert (await client.get("/api/v1/products")).status_code == 401
+        assert (await client.get("/docs")).status_code == (
+            404 if env_name == "production" else 401
+        )
+        docs_authed = await client.get("/docs", headers={"X-Access-Token": _AUTH_TOKEN})
+        assert docs_authed.status_code == expected_docs_status
+
+
+@pytest.mark.parametrize(
+    ("method", "path"),
+    [
+        ("POST", "/api/v1/product-imports"),
+        ("GET", "/api/v1/products"),
+        ("PUT", "/api/v1/settings/providers/openai"),
+        ("POST", "/api/v1/video-projects"),
+        ("POST", "/api/v1/video-projects/motion-references"),
+        ("POST", f"/api/v1/video-projects/{uuid4()}/assets"),
+        ("GET", f"/api/v1/video-projects/{uuid4()}/review/bundle"),
+    ],
+)
+async def test_m1_2_endpoints_require_access_token_under_m1_1_guard(
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
+    path: str,
+) -> None:
+    _configure_nonprod(monkeypatch)
+    app = create_app()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        unauth = await client.request(method, path)
+        assert unauth.status_code == 401
+        assert unauth.json()["code"] == "ACCESS_TOKEN_REQUIRED"
+
+        headers = {"X-Access-Token": _AUTH_TOKEN}
+        if path.startswith("/api/v1/settings/"):
+            headers["X-Settings-Token"] = _WRITE_TOKEN
+        authed = await client.request(method, path, headers=headers)
+        assert authed.status_code not in {401, 403}

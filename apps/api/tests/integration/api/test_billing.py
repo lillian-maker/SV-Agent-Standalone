@@ -20,6 +20,7 @@ async def _save_tencent_credential(client: AsyncClient) -> None:
             "api_key": "1234567890:AKIDtest:test-secret",
             "enabled": True,
         },
+        headers={"X-Settings-Token": "test-settings-write-token"},
     )
     assert response.status_code == 200
 

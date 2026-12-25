@@ -1,8 +1,11 @@
 import { expect, test } from "@playwright/test";
 
+import { injectAccessToken } from "./auth";
+
 // Locking an unsupported-guarantee fact goes through the same confirm dialog
 // as every irreversible action; the e2e path always accepts it.
 test.beforeEach(async ({ page }) => {
+  await injectAccessToken(page);
   page.on("dialog", (dialog) => dialog.accept());
 });
 

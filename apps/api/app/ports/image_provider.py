@@ -2,6 +2,8 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
+SubmitOutcome = Literal["not_accepted", "unknown"]
+
 
 class ImageGenerationRequest(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -43,34 +45,55 @@ class ImageSubmission(BaseModel):
 
 class ImageProviderError(Exception):
     code = "IMAGE_PROVIDER_ERROR"
+    default_submit_outcome: SubmitOutcome = "unknown"
 
-    def __init__(self, message: str, *, attempt_count: int = 1) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        attempt_count: int = 1,
+        submit_outcome: SubmitOutcome | None = None,
+    ) -> None:
         super().__init__(message)
         self.attempt_count = attempt_count
+        self.submit_outcome: SubmitOutcome = (
+            self.default_submit_outcome if submit_outcome is None else submit_outcome
+        )
 
 
 class ImageProviderRateLimited(ImageProviderError):
     code = "IMAGE_PROVIDER_RATE_LIMITED"
+    default_submit_outcome: SubmitOutcome = "not_accepted"
 
 
 class ImageProviderUnavailable(ImageProviderError):
     code = "IMAGE_PROVIDER_UNAVAILABLE"
+    default_submit_outcome: SubmitOutcome = "unknown"
+
+
+class ImageProviderAuthError(ImageProviderUnavailable):
+    code = "IMAGE_PROVIDER_AUTH_FAILED"
+    default_submit_outcome: SubmitOutcome = "not_accepted"
 
 
 class ImageProviderNetworkError(ImageProviderUnavailable):
     code = "IMAGE_PROVIDER_NETWORK_ERROR"
+    default_submit_outcome: SubmitOutcome = "unknown"
 
 
 class ImageInputUnsupported(ImageProviderError):
     code = "IMAGE_INPUT_UNSUPPORTED"
+    default_submit_outcome: SubmitOutcome = "not_accepted"
 
 
 class ImageBudgetExceeded(ImageProviderError):
     code = "IMAGE_BUDGET_EXCEEDED"
+    default_submit_outcome: SubmitOutcome = "not_accepted"
 
 
 class ImageOutputInvalid(ImageProviderError):
     code = "IMAGE_OUTPUT_INVALID"
+    default_submit_outcome: SubmitOutcome = "unknown"
 
 
 class ImageProvider(Protocol):

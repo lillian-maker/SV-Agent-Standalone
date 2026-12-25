@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
+import { AuthorizedVideo } from "../features/auth/AuthorizedVideo";
 import {
   ApiProblem,
   api,
@@ -11,6 +12,7 @@ import {
   type VideoProjectReceipt,
   type VideoProjectStep,
 } from "../api/client";
+import { VideoStepReconciliationPanel } from "../components/VideoStepReconciliationPanel";
 
 const SCENES: Record<string, { code: string; label: string }> = {
   product_direct: { code: "S1", label: "商品直拍" },
@@ -94,6 +96,12 @@ const RECEIPT_COST_BASIS: Record<string, string> = {
 };
 
 const COMPLIANCE_STEP_KEY = "compliance";
+
+const UNRECONCILED_ERROR_CODES = new Set([
+  "VIDEO_SUBMIT_UNRECONCILED",
+  "IMAGE_SUBMIT_UNRECONCILED",
+  "TTS_SUBMIT_UNRECONCILED",
+]);
 
 const PAID_PROVIDER_KINDS = new Set(["image", "video", "voice", "music"]);
 
@@ -272,6 +280,18 @@ export function VideoProjectPage() {
     queryFn: () => api.getVideoProjectBudget(projectId),
     enabled: Boolean(projectId),
     refetchInterval: anyStepRunning ? 3000 : false,
+  });
+  const currentForQuery = project.data?.steps[project.data.current_step_index];
+  const isGateRejectedForQuery = Boolean(
+    project.data &&
+      project.data.status === "failed" &&
+      currentForQuery?.status === "completed" &&
+      currentForQuery.output?.["gate_decision"] === "rejected",
+  );
+  const reconciliations = useQuery({
+    queryKey: ["video-project-reconciliations", projectId],
+    queryFn: () => api.getVideoProjectReconciliations(projectId),
+    enabled: Boolean(projectId) && isGateRejectedForQuery,
   });
   const [clockNowMs, setClockNowMs] = useState(() => Date.now());
   useEffect(() => {
@@ -460,12 +480,16 @@ export function VideoProjectPage() {
     data.status === "failed" &&
     current?.status === "completed" &&
     current.output?.["gate_decision"] === "rejected";
+  const archivedPendingReconciliation =
+    isGateRejected && (reconciliations.data?.pending.length ?? 0) > 0;
   const isStepUnreconciled =
     data.status === "failed" &&
     !isGateRejected &&
     ((retry.error instanceof ApiProblem &&
-      retry.error.problem.code === "VIDEO_SUBMIT_UNRECONCILED") ||
-      current?.error_code === "VIDEO_SUBMIT_UNRECONCILED");
+      UNRECONCILED_ERROR_CODES.has(retry.error.problem.code)) ||
+      (current?.error_code !== undefined &&
+        current?.error_code !== null &&
+        UNRECONCILED_ERROR_CODES.has(current.error_code)));
   const currentBriefPrompt =
     typeof data.brief?.["prompt"] === "string" ? data.brief["prompt"] : "";
   const effectivePrompt = promptDraft ?? currentBriefPrompt;
@@ -549,7 +573,9 @@ export function VideoProjectPage() {
             {isGate
               ? "请在右侧审批区选择“审批通过”、“退回修改”或“终止归档”。"
               : isGateRejected
-                ? "该项目为终态且不可恢复，可在右侧点击“复制为新项目”重新开始。"
+                ? archivedPendingReconciliation
+                  ? "该项目已终止归档（不可恢复），但仍有待对账的付费提交；请先在右侧完成人工对账，如需重新开始可复制为新项目。"
+                  : "该项目为终态且不可恢复，可在右侧点击“复制为新项目”重新开始。"
                 : data.status === "failed"
                   ? isStepUnreconciled
                     ? "请先完成右侧提示的人工对账，再决定后续操作。"
@@ -595,10 +621,7 @@ export function VideoProjectPage() {
           <div>
             <h2>成片预览</h2>
           </div>
-          <video
-            controls
-            src={apiUrl(`/api/v1/video-projects/${data.id}/artifact`)}
-          />
+          <AuthorizedVideo path={`/api/v1/video-projects/${data.id}/artifact`} />
         </div>
       )}
 
@@ -725,6 +748,15 @@ export function VideoProjectPage() {
           <a
             className="button button-secondary"
             href={apiUrl(`/api/v1/video-projects/${data.id}/review/bundle`)}
+            onClick={(event) => {
+              event.preventDefault();
+              const path = `/api/v1/video-projects/${data.id}/review/bundle`;
+              void api.issueResourceTicket(path).then(() => {
+                const link = document.createElement("a");
+                link.href = apiUrl(path);
+                link.click();
+              });
+            }}
           >
             下载评审包
           </a>
@@ -880,6 +912,13 @@ export function VideoProjectPage() {
                       href={apiUrl(`/api/v1/video-projects/${data.id}/assets/${asset.id}/file`)}
                       target="_blank"
                       rel="noreferrer"
+                      onClick={(event) => {
+                        event.preventDefault();
+                        const path = `/api/v1/video-projects/${data.id}/assets/${asset.id}/file`;
+                        void api.issueResourceTicket(path).then(() => {
+                          window.open(apiUrl(path), "_blank", "noreferrer");
+                        });
+                      }}
                     >
                       查看
                     </a>
@@ -1103,6 +1142,14 @@ export function VideoProjectPage() {
               >
                 {duplicate.isPending ? "正在复制…" : "复制为新项目"}
               </button>
+              {archivedPendingReconciliation && (
+                <>
+                  <p className="provider-notice">
+                    归档项目不可恢复运行，但仍需完成以下待对账记录的账务核销。
+                  </p>
+                  <VideoStepReconciliationPanel projectId={data.id} />
+                </>
+              )}
             </div>
           )}
 
@@ -1116,9 +1163,12 @@ export function VideoProjectPage() {
               {(() => {
                 if (isStepUnreconciled) {
                   return (
-                    <p className="provider-notice">
-                      上一次提交可能已到达 provider，需人工对账后才能重试。
-                    </p>
+                    <>
+                      <p className="provider-notice">
+                        上一次提交可能已到达 provider，需人工对账后才能重试。
+                      </p>
+                      <VideoStepReconciliationPanel projectId={data.id} />
+                    </>
                   );
                 }
                 if (current.status === "failed") {
@@ -1140,7 +1190,7 @@ export function VideoProjectPage() {
                 );
               })()}
               {retry.error instanceof ApiProblem &&
-                retry.error.problem.code !== "VIDEO_SUBMIT_UNRECONCILED" && (
+                !UNRECONCILED_ERROR_CODES.has(retry.error.problem.code) && (
                   <p className="provider-error">
                     {problemMessage(retry.error)}
                   </p>

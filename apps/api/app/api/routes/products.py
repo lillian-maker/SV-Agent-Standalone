@@ -6,6 +6,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.connectors.import_errors import classify_import_error
 from app.adapters.connectors.ssrf import SourceFetchBlocked, SsrfGuard
 from app.adapters.db.session import get_db_session
 from app.api.problems import ApiProblem
@@ -94,17 +95,15 @@ async def create_product(
 ) -> ProductOutput:
     try:
         images = await asyncio.gather(
-            *(guard.validate(str(image)) for image in payload.images)
+            *(guard.validate(str(image), strip_tracking=True) for image in payload.images)
         )
     except SourceFetchBlocked as exc:
-        # Same stable code the import route answers with for the shared
-        # public-network policy; the title/detail carry the product-image
-        # context.
+        info = classify_import_error(exc)
         raise ApiProblem(
             status=422,
-            code=exc.code,
-            title="Product image URL blocked",
-            detail="Every product image must pass the public-network safety policy.",
+            code=info.code,
+            title=info.title,
+            detail=info.detail,
         ) from exc
     view = await ProductService(session).create_manual_product(
         title=payload.title,

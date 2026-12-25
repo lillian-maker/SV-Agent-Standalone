@@ -164,15 +164,15 @@ async def test_promotion_fact_uses_a_dedicated_idempotent_contract(
 
 
 @pytest.mark.parametrize(
-    "image_url",
+    ("image_url", "expected_code"),
     [
-        "http://169.254.169.254/latest/meta-data",
-        "https://user:secret@example.com/private.png",
-        "https://example.com:444/wrong-port.png",
+        ("http://169.254.169.254/latest/meta-data", "SOURCE_FETCH_BLOCKED"),
+        ("https://user:secret@example.com/private.png", "SOURCE_URL_INVALID"),
+        ("https://example.com:444/wrong-port.png", "SOURCE_URL_INVALID"),
     ],
 )
 async def test_manual_product_rejects_non_public_image_urls(
-    client: AsyncClient, image_url: str
+    client: AsyncClient, image_url: str, expected_code: str
 ) -> None:
     response = await client.post(
         "/api/v1/products",
@@ -180,7 +180,25 @@ async def test_manual_product_rejects_non_public_image_urls(
     )
 
     assert response.status_code == 422
-    assert response.json()["code"] == "SOURCE_FETCH_BLOCKED"
+    assert response.json()["code"] == expected_code
+
+
+async def test_manual_product_allows_business_query_and_strips_tracking_params(
+    client: AsyncClient,
+) -> None:
+    response = await client.post(
+        "/api/v1/products",
+        json={
+            "title": "Query image product",
+            "images": ["https://cdn.example.com/pulse.png?width=800&v=2&utm_source=ig&fbclid=abc"],
+            "facts": [],
+        },
+    )
+
+    assert response.status_code == 201
+    assert response.json()["snapshot"]["images"] == [
+        "https://cdn.example.com/pulse.png?width=800&v=2"
+    ]
 
 
 async def test_fact_evidence_is_database_immutable(
@@ -280,3 +298,21 @@ async def test_manual_fact_enforces_server_owned_provenance(client: AsyncClient)
         },
     )
     assert spoofed.status_code == 422
+
+
+async def test_manual_fact_requires_access_token(client: AsyncClient) -> None:
+    body = await _create_product(client)
+    product_id = body["product_id"]
+
+    unauthorized = await client.post(
+        f"/api/v1/products/{product_id}/facts",
+        json={
+            "claim_type": "feature",
+            "claim": "Unauthenticated fact",
+            "value": {"text": "Unauthenticated fact"},
+            "evidence_excerpt": "Label",
+        },
+        headers={"X-Access-Token": ""},
+    )
+    assert unauthorized.status_code == 401
+    assert unauthorized.json()["code"] == "ACCESS_TOKEN_REQUIRED"

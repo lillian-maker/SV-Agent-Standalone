@@ -1,7 +1,7 @@
 # 视频项目失败恢复设计（D-1）
 
-> 日期：2026-11-10
-> 状态：阶段一/二已实施（2026-11-10，提交 42d20b5：`POST /retry-failed`、`revise` 非终态驳回、失败项目 UI 恢复闭环）；运维 attempt 对账工具单独排期（见下文第 82 行），不阻塞本设计
+> 日期：2026-12-25
+> 状态：阶段一/二/三已实施（阶段一/二：`POST /retry-failed`、`revise` 非终态驳回、失败项目 UI 恢复闭环；阶段三 / M1-3：0020 迁移、`retry-failed` 单事务检查 video/image/TTS、`GET/POST /reconciliations` 不可变人工对账 API 与 `VideoStepReconciliationPanel` 前端面板，见 [ADR 0009](../adr/0009-paid-submit-fencing-and-reconciliation.md)）
 > 范围：`POST /retry-failed` 失败步骤重试、`revise` 非终态驳回、失败项目 UI 恢复闭环
 > 代码事实来源：`apps/api/app/domain/video/projects.py`、`apps/api/app/application/video_project_executor.py`、`apps/api/app/application/video_project_journal.py`、`apps/api/app/api/routes/video_projects.py`、`apps/api/app/worker/tasks.py`
 
@@ -41,7 +41,7 @@
 执行器（`video_project_executor.py`）已具备幂等恢复能力，设计不新建机制，只把现有分支语义化：
 
 - **journal 有提交记录（`submitted_task` 非空）**：重跑进入现有的 resume 分支，拿已有 `submission` 直接 `service.complete(...)`，不重新提交、不二次扣预算。覆盖"提交成功但轮询超时/落盘失败/服务重启"的场景。
-- **journal 只有 attempt 标记（`submit_attempted` 为真、`submitted_task` 为空）**：现有行为是 raise `VIDEO_SUBMIT_UNRECONCILED`（StepBlocked）。本设计保持 fail closed，把该错误升级为**一等恢复状态**：步骤 FAILED 且 error_code 为 `VIDEO_SUBMIT_UNRECONCILED` 时，`/retry-failed` 返回 409 与说明文案（"上一次提交可能已到达 provider，需人工对账后由运维清除 attempt 标记"），不允许自动重试。对账工具（journal attempt 清除）是运维侧后续项，不在本批。
+- **journal 只有 attempt 标记（`submit_attempted` 为真、`submitted_task` 为空）**：现有行为是 raise `VIDEO_SUBMIT_UNRECONCILED`（或 `IMAGE_SUBMIT_UNRECONCILED` / `TTS_SUBMIT_UNRECONCILED`）。`retry-failed` 在 `FOR UPDATE` 事务内统一检查视频、图像与 TTS（按 `input_digest` 隔离）的未对账状态，命中时返回 409 并引导通过人工对账 API/面板处置。
 - **无 attempt 记录（提交前失败）**：凭证缺失、预算拒绝、输入校验失败等，直接安全重试。重试前重新执行 `_check_budget` 与凭证解析（worker 现有路径），fail closed 语义不变。
 
 图像（`image_submit_attempted`）与 TTS（`tts_submit_attempted`）步骤遵循同一三分支语义。
@@ -79,7 +79,7 @@
 
 1. 阶段一：领域 + 事件 + API + 测试（无 UI）。
 2. 阶段二：前端恢复区与 revise 入口 + 测试 + 浏览器复验（用本地 mid-pipeline 项目制造真实失败）。
-3. 运维对账工具（attempt 清除）单独排期，不阻塞本设计。
+3. 阶段三（M1-3，已完成）：`video_project_submit_attempts`、`video_project_reconciliations`（append-only 触发器）、`GET/POST /api/v1/video-projects/{project_id}/reconciliations` 与独立前端组件 `VideoStepReconciliationPanel`（支持 `attach_task_id` 恢复轮询与 `confirm_not_charged` 解冻并返还 `paid_submits`；对外响应脱敏仅返回 `has_external_task_id`）。
 
 ## 明确不做
 

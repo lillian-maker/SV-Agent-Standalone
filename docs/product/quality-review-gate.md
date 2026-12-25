@@ -79,7 +79,7 @@ receipts.json
 project.json
 ```
 
-评审包中的回执已移除 `task_id` 和 `input_digest`。ZIP 是临时文件，响应完成后删除。
+评审包中的 `project.json`、`receipts.json`、`review.json` 均通过白名单投影输出（媒体引用改为包内相对路径或剥离协议/域名/查询串的标识），并对 `captions.srt` 与自由文本执行敏感 URL/绝对路径脱敏及 `safe_projection` 二次拦截；回执不含 `task_id` 和 `input_digest`。ZIP 是临时文件，响应完成后删除。
 
 ## 4. 前端
 

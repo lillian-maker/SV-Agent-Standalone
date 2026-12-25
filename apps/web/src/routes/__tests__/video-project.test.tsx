@@ -1596,4 +1596,181 @@ describe("video project workspace", () => {
     );
     expect(items).toEqual(["音轨存在", "成片存在"]);
   });
+
+  it.each([
+    ["VIDEO_SUBMIT_UNRECONCILED", "seedance_clips", "video"],
+    ["IMAGE_SUBMIT_UNRECONCILED", "keyframe_images", "image"],
+    ["TTS_SUBMIT_UNRECONCILED", "tts_audio", "tts"],
+  ] as const)(
+    "mounts the reconciliation panel when step failed with %s",
+    async (errorCode, stepKey, operation) => {
+      server.use(
+        http.get("/api/v1/video-projects/project-1", () =>
+          HttpResponse.json(
+            project({
+              status: "failed",
+              current_step_index: 0,
+              steps: [
+                step(stepKey, stepKey, {
+                  status: "failed",
+                  error_code: errorCode,
+                  error_message: "Unknown outcome",
+                }),
+              ],
+            }),
+          ),
+        ),
+        http.get("/api/v1/video-projects/project-1/receipts", () =>
+          HttpResponse.json([]),
+        ),
+        http.get("/api/v1/video-projects/project-1/reconciliations", () =>
+          HttpResponse.json({
+            project_id: "project-1",
+            pending: [
+              {
+                operation,
+                step_key: stepKey,
+                attempt_id: `att-${operation}`,
+                legacy_attempt_sequence: null,
+                provider: "provider",
+                model: "model",
+                status: "unreconciled",
+                error_code: errorCode,
+                error_detail: "Unknown outcome",
+              },
+            ],
+            records: [],
+          }),
+        ),
+      );
+
+      render(<TestApp initialEntries={["/video-projects/project-1"]} />);
+
+      expect(
+        await screen.findByRole("region", { name: "人工对账面板" }),
+      ).toBeVisible();
+      expect(await screen.findByText("提交人工对账")).toBeVisible();
+    },
+  );
+
+  it("keeps the reconciliation panel available on an archived project with pending submits without contradictory copy", async () => {
+    const archived = project({
+      status: "failed",
+      current_step_index: 1,
+      steps: [
+        step("seedance_clips", "生成视频片段", { status: "completed" }),
+        step("scripts", "撰写视频脚本", {
+          gate_after: "script",
+          status: "completed",
+          output: { gate_decision: "rejected", gate_rationale: "archive" },
+        }),
+      ],
+    });
+    server.use(
+      http.get("/api/v1/video-projects/project-1", () =>
+        HttpResponse.json(archived),
+      ),
+      http.get("/api/v1/video-projects/project-1/receipts", () =>
+        HttpResponse.json([]),
+      ),
+      http.get("/api/v1/video-projects/project-1/reconciliations", () =>
+        HttpResponse.json({
+          project_id: "project-1",
+          pending: [
+            {
+              operation: "video",
+              step_key: "seedance_clips",
+              attempt_id: "att-archived",
+              legacy_attempt_sequence: null,
+              provider: "tokenhub",
+              model: "seedance-2.0",
+              status: "unreconciled",
+              error_code: "VIDEO_SUBMIT_UNRECONCILED",
+              error_detail: "Timeout during submit",
+            },
+          ],
+          records: [],
+        }),
+      ),
+    );
+
+    render(<TestApp initialEntries={["/video-projects/project-1"]} />);
+
+    expect(await screen.findByText("项目已终止归档")).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "复制为新项目" }),
+    ).toBeVisible();
+    expect(
+      await screen.findByRole("region", { name: "人工对账面板" }),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        "归档项目不可恢复运行，但仍需完成以下待对账记录的账务核销。",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByRole("button", { name: "重试失败步骤" })).toBeNull();
+    expect(screen.queryByText(/退回修改/)).toBeNull();
+  });
+
+  it("combines protected video preview, review auto-expand, and stale decision reset on a completed project", async () => {
+    const completedProject = project({
+      status: "completed",
+      current_step_index: 0,
+      steps: [
+        step("assemble_final", "合成成片", {
+          status: "completed",
+          output: { data: { storage_path: "outputs/final.mp4" } },
+        }),
+      ],
+    });
+    let reviewVersion = 0;
+    server.use(
+      http.get("/api/v1/video-projects/project-1", () =>
+        HttpResponse.json(completedProject),
+      ),
+      http.get("/api/v1/video-projects/project-1/receipts", () =>
+        HttpResponse.json([]),
+      ),
+      http.get("/api/v1/video-projects/project-1/review", () => {
+        reviewVersion += 1;
+        return HttpResponse.json({
+          project_id: "project-1",
+          verdict: "fail",
+          checks: [
+            {
+              key: "artifact_exists",
+              label: "成片存在",
+              status: "pass",
+              observed: true,
+              threshold: true,
+              detail: "ok",
+            },
+            {
+              key: "audio_present",
+              label: "音轨存在",
+              status: "fail",
+              observed: false,
+              threshold: true,
+              detail: "missing audio",
+            },
+          ],
+          human_review: null,
+          created_at: `2026-12-25T00:00:0${reviewVersion}Z`,
+        });
+      }),
+    );
+
+    render(<TestApp initialEntries={["/video-projects/project-1"]} />);
+
+    expect(await screen.findByText("成片预览")).toBeVisible();
+    expect(await screen.findByText("技术检查失败")).toBeVisible();
+    expect(document.querySelector(".project-review details")).toHaveAttribute(
+      "open",
+    );
+    expect(screen.getByRole("option", { name: "通过" })).toBeDisabled();
+    const labels = Array.from(
+      document.querySelectorAll(".review-checks li strong"),
+    ).map((node) => node.textContent);
+    expect(labels).toEqual(["音轨存在", "成片存在"]);
+  });
 });

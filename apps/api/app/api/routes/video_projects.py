@@ -6,16 +6,26 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile, status
 from fastapi.responses import FileResponse
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 
+from app.adapters.connectors.ssrf import (
+    SourceFetchBlocked,
+    SsrfGuard,
+    validate_motion_video_url,
+)
 from app.adapters.db.session import get_db_session
 from app.adapters.db.video_project_models import VideoProjectEventRecord
 from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.adapters.media.ffmpeg_contact_sheet import FfmpegContactSheet
 from app.adapters.media.ffprobe import FfprobeMediaProbe
+from app.adapters.media.magic import validate_video_dimensions, validate_video_magic
 from app.adapters.storage.object_store import DualWriteObjectStore, build_object_store
 from app.api.problems import ApiProblem
+from app.api.routes.product_imports import get_ssrf_guard
+from app.api.routes.video_project_reconciliation import (
+    router as reconciliation_router,
+)
 from app.api.schemas.video_project_reviews import (
     VideoProjectReviewInput,
     VideoProjectReviewOutput,
@@ -45,7 +55,6 @@ from app.application.video_project_assets import (
     VideoProjectAssetTooLarge,
     VideoProjectAssetTypeUnsupported,
 )
-from app.application.video_project_journal import DbVideoProjectStepJournal
 from app.application.video_project_reviews import (
     ReviewBundleUnavailable,
     ReviewGateBlocked,
@@ -53,6 +62,7 @@ from app.application.video_project_reviews import (
     VideoProjectReviewService,
 )
 from app.application.video_projects import (
+    StepSubmitUnreconciled,
     VideoProjectCommand,
     VideoProjectNotFound,
     VideoProjectRunner,
@@ -60,17 +70,15 @@ from app.application.video_projects import (
 )
 from app.domain.video.assets import AssetKind
 from app.domain.video.budget import (
-    BudgetLimits,
     budget_snapshot,
     usage_from_events,
 )
+from app.domain.video.contracts import scene_requires_motion_video
 from app.domain.video.projects import (
     InvalidVideoProjectTransition,
     SceneBriefInvalid,
     VideoProject,
     VideoProjectRevisionConflict,
-    VideoProjectStatus,
-    VideoStepStatus,
 )
 from app.domain.video.review import ReviewThresholds
 from app.domain.video.scenes import SCENE_CATALOG
@@ -80,6 +88,7 @@ from app.settings import settings
 from app.worker.tasks import run_video_project_step
 
 router = APIRouter(tags=["video-projects"])
+router.include_router(reconciliation_router)
 
 _M5_OFFICIAL_MOTION_RAW_KEY = (
     "sv-agent/prod/motion-references/m5-day-in-life-70-80/"
@@ -112,6 +121,7 @@ def _object_store(output_root: Path) -> DualWriteObjectStore:
             else ""
         ),
         prefix=settings.cos_prefix,
+        default_presign_ttl_seconds=settings.cos_presign_ttl_seconds,
     )
 
 
@@ -133,14 +143,6 @@ def _conflict(exc: Exception) -> ApiProblem:
     )
 
 
-def _step_journal_factory(session: AsyncSession) -> async_sessionmaker[AsyncSession]:
-    return async_sessionmaker(
-        bind=session.bind,
-        expire_on_commit=False,
-        join_transaction_mode="create_savepoint",
-    )
-
-
 @router.get(
     "/api/v1/video-scenes",
     response_model=list[VideoSceneOutput],
@@ -156,7 +158,15 @@ async def list_video_scenes() -> list[VideoSceneOutput]:
 async def list_motion_reference_presets() -> list[MotionReferencePresetOutput]:
     output_root = Path(settings.video_project_output_dir).resolve()
     store = _object_store(output_root)
-    signed = store.presign_raw_key(_M5_OFFICIAL_MOTION_RAW_KEY, ttl_seconds=86400)
+    # Exception to 900s default: S3 motion-control URLs are signed when listing presets
+    # or uploading and stored in brief.motion_video_url; the executor reads that URL
+    # directly without re-signing after upstream LLM steps and the human Script Gate.
+    # Default stays 86400s (configurable, 60..86400) to avoid regressions while the
+    # review bundle whitelist projection closes the primary leak surface.
+    signed = store.presign_raw_key(
+        _M5_OFFICIAL_MOTION_RAW_KEY,
+        ttl_seconds=settings.cos_motion_reference_presign_ttl_seconds,
+    )
     return [
         MotionReferencePresetOutput(
             key="m5_day_in_life_10s",
@@ -191,6 +201,7 @@ async def upload_motion_reference(
     motion_dir.mkdir(parents=True, exist_ok=True)
     temp_path = motion_dir / f".motion-{uuid4().hex}{suffix}"
     hasher = hashlib.sha256()
+    header = b""
     size_bytes = 0
     try:
         with temp_path.open("wb") as handle:
@@ -198,6 +209,8 @@ async def upload_motion_reference(
                 chunk = await file.read(1024 * 1024)
                 if not chunk:
                     break
+                if len(header) < 64:
+                    header += chunk[: 64 - len(header)]
                 size_bytes += len(chunk)
                 if size_bytes > settings.video_project_asset_max_bytes:
                     raise ApiProblem(
@@ -215,6 +228,15 @@ async def upload_motion_reference(
                 title="Media asset invalid",
                 detail="The uploaded motion reference is empty.",
             )
+        try:
+            validate_video_magic(suffix, header)
+        except ValueError as exc:
+            raise ApiProblem(
+                status=422,
+                code="MEDIA_ASSET_INVALID",
+                title="Media asset invalid",
+                detail="The uploaded file content does not match its declared video format.",
+            ) from exc
         sha256 = hasher.hexdigest()
         try:
             probed = await FfprobeMediaProbe().probe(
@@ -232,13 +254,30 @@ async def upload_motion_reference(
                 title="Media asset invalid",
                 detail="The uploaded file is not a readable video.",
             ) from exc
+        try:
+            validate_video_dimensions(width=probed.width, height=probed.height)
+        except ValueError as exc:
+            raise ApiProblem(
+                status=422,
+                code="MEDIA_ASSET_INVALID",
+                title="Media asset invalid",
+                detail=str(exc),
+            ) from exc
         filename = f"{sha256}{suffix}"
         final_path = motion_dir / filename
         temp_path.replace(final_path)
         relative_path = f"motion-references/{filename}"
         store = _object_store(output_root)
         await store.put_file(relative_path, final_path, content_type=mime_type)
-        presigned = store.presign_get(relative_path, ttl_seconds=86400)
+        # Exception to 900s default: S3 motion-control URLs are signed when listing presets
+        # or uploading and stored in brief.motion_video_url; the executor reads that URL
+        # directly without re-signing after upstream LLM steps and the human Script Gate.
+        # Default stays 86400s (configurable, 60..86400) to avoid regressions while the
+        # review bundle whitelist projection closes the primary leak surface.
+        presigned = store.presign_get(
+            relative_path,
+            ttl_seconds=settings.cos_motion_reference_presign_ttl_seconds,
+        )
         fallback_url = str(request.url_for("download_motion_reference", filename=filename))
         return MotionReferenceUploadOutput(
             filename=filename,
@@ -282,6 +321,44 @@ async def download_motion_reference(filename: str) -> FileResponse:
     return FileResponse(path, media_type=media_type, filename=filename)
 
 
+async def _validate_brief_motion_url(
+    scene_key: str,
+    brief: dict[str, object],
+    guard: SsrfGuard,
+    *,
+    allow_blank_when_required: bool,
+) -> None:
+    motion_video_url = brief.get("motion_video_url")
+    if motion_video_url is None:
+        return
+    if not isinstance(motion_video_url, str):
+        raise ApiProblem(
+            status=422,
+            code="MOTION_URL_INVALID",
+            title="Motion video URL invalid",
+            detail="brief.motion_video_url must be a public https URL.",
+        )
+    stripped = motion_video_url.strip()
+    if not stripped:
+        if allow_blank_when_required:
+            return
+        raise ApiProblem(
+            status=422,
+            code="MOTION_URL_INVALID",
+            title="Motion video URL invalid",
+            detail="brief.motion_video_url must be a public https URL.",
+        )
+    try:
+        await validate_motion_video_url(stripped, guard)
+    except SourceFetchBlocked as exc:
+        raise ApiProblem(
+            status=422,
+            code="MOTION_URL_INVALID",
+            title="Motion video URL invalid",
+            detail="brief.motion_video_url must be a public https URL.",
+        ) from exc
+
+
 @router.post(
     "/api/v1/video-projects",
     response_model=VideoProjectOutput,
@@ -290,7 +367,14 @@ async def download_motion_reference(filename: str) -> FileResponse:
 async def create_video_project(
     payload: VideoProjectInput,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    guard: Annotated[SsrfGuard, Depends(get_ssrf_guard)],
 ) -> VideoProjectOutput:
+    await _validate_brief_motion_url(
+        payload.scene_key.value,
+        payload.brief,
+        guard,
+        allow_blank_when_required=scene_requires_motion_video(payload.scene_key),
+    )
     try:
         async with session.begin():
             project = await VideoProjectService(session).create(
@@ -433,18 +517,10 @@ async def get_project_budget(
         await VideoProjectService(session).get(project_id)
     except VideoProjectNotFound as exc:
         raise _not_found(exc) from exc
-    records = await VideoProjectRepository(session).list_provider_events(
-        project_id,
-        limit=1000,
-    )
+    records = await VideoProjectRepository(session).list_budget_events(project_id)
     usage = usage_from_events((record.event_type, record.payload) for record in records)
     snapshot = budget_snapshot(
-        BudgetLimits(
-            max_images=settings.video_project_budget_max_images,
-            max_video_seconds=settings.video_project_budget_max_video_seconds,
-            max_tts_characters=settings.video_project_budget_max_tts_characters,
-            max_paid_submits=settings.video_project_budget_max_paid_submits,
-        ),
+        settings.video_project_budget_limits(),
         usage,
     )
     remaining = snapshot["remaining"]
@@ -602,30 +678,19 @@ async def retry_failed_step(
 ) -> VideoProjectOutput:
     try:
         async with session.begin():
-            project = await VideoProjectService(session).get(project_id)
-            step = project.current_step
-            if (
-                project.status is VideoProjectStatus.FAILED
-                and step is not None
-                and step.status is VideoStepStatus.FAILED
-            ):
-                journal = DbVideoProjectStepJournal(_step_journal_factory(session))
-                unreconciled = await journal.submit_attempted(
-                    project_id, step.key.value
-                ) and await journal.submitted_task(project_id, step.key.value) is None
-                if unreconciled:
-                    raise ApiProblem(
-                        status=409,
-                        code="VIDEO_SUBMIT_UNRECONCILED",
-                        title="Video submit unreconciled",
-                        detail=(
-                            "A previous submit may have reached the provider and was not "
-                            "recorded. Manual reconciliation is required before retrying."
-                        ),
-                    )
-            recovered = await VideoProjectRunner(session).retry_failed(project_id)
+            recovered = await VideoProjectRunner(session).retry_failed(
+                project_id,
+                default_voice_id=settings.tencent_mps_voice_id,
+            )
     except VideoProjectNotFound as exc:
         raise _not_found(exc) from exc
+    except StepSubmitUnreconciled as exc:
+        raise ApiProblem(
+            status=409,
+            code=exc.code,
+            title="Submit unreconciled",
+            detail=str(exc),
+        ) from exc
     except (InvalidVideoProjectTransition, VideoProjectRevisionConflict) as exc:
         raise _conflict(exc) from exc
     return video_project_output(recovered)
@@ -686,7 +751,14 @@ async def update_video_project_brief(
     project_id: UUID,
     payload: VideoProjectBriefUpdateInput,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    guard: Annotated[SsrfGuard, Depends(get_ssrf_guard)],
 ) -> VideoProjectOutput:
+    await _validate_brief_motion_url(
+        "",
+        payload.brief,
+        guard,
+        allow_blank_when_required=False,
+    )
     try:
         async with session.begin():
             project = await VideoProjectRunner(session).update_brief(
@@ -777,7 +849,9 @@ def _review_service(session: AsyncSession) -> VideoProjectReviewService:
             max_black_seconds=settings.review_max_black_seconds,
             min_subtitle_cues=settings.review_min_subtitle_cues,
         ),
-        contact_sheet=FfmpegContactSheet(),
+        contact_sheet=FfmpegContactSheet(
+            timeout_seconds=settings.media_contact_sheet_timeout_seconds
+        ),
         object_store=_object_store(output_root),
     )
 
@@ -787,6 +861,7 @@ def _receipt_output(
 ) -> VideoProjectReceiptOutput:
     payload = dict(record.payload)
     payload.pop("task_id", None)
+    payload.pop("external_task_id", None)
     payload.pop("input_digest", None)
     return VideoProjectReceiptOutput(
         sequence=record.sequence,

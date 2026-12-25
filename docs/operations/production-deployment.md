@@ -2,53 +2,69 @@
 
 > 更新日期：2026-11-09
 >
-> 状态：已于 2026-11-08 部署到 `video.luteos.com/console/`；只读 smoke 5/5，S1-S6 六个场景均已记录人工 pass。目标架构见 [production-architecture.md](production-architecture.md)。
+> 状态：已于 2026-11-08 部署到 `<PUBLIC_DOMAIN>/console/`；只读 smoke 5/5，S1-S6 六个场景均已记录人工 pass。目标架构见 [production-architecture.md](production-architecture.md)。
 
 ## 1. 入口与控制台
 
-正式形态是同一域名双工作区（免 `X-API-Key` 弹窗）：
+正式形态是同一域名双工作区：
 
-- `https://video.luteos.com/` 与 `/s1`~`/s5`、`/fast`、`/works`、`/library`（含 `Materials` / `Brand Kit` / `Influencers` 三标签）、`/toolbox`、`/settings` 保持粉红色 Root Innovation Video Creation Platform（Short Video Factory），由 Nginx 自动下发 `ai_video_api_key=public-studio` Cookie 并由后端默认放行，打开即用、不再弹出 `X-API-Key` 遮罩；顶栏带 `SV-Agent` 一键切换至 `/console/video-projects`。
-- `https://video.luteos.com/console/` 提供 SV-Agent 与 S1-S6 审计工作台（同时支持 `/console/s1`~`/console/s6`），顶栏带“短视频工厂”一键切回 `/`。
-- 粉红色控制台的 `/api/media/sign` 签名 URL 已补齐 `&tenant=default&purpose=view|download`，`/api/health` 增加 30 秒内存缓存（缓存命中 < 20ms），`/api/upload` 已接入专用 COS 桶 `sv-agent-prod-1258252677/sv-agent/prod/uploads/pink-uploads/...` 同步双写，`BRAND_PACKAGE_USE_PG=true` 已启用，且 SV-Agent 已通过人工验收的 S1-S6 成片与封面海报已同步至粉红色 `My Works`。
+- `https://<PUBLIC_DOMAIN>/` 与 `/s1`~`/s5`、`/fast`、`/works`、`/library`（含 `Materials` / `Brand Kit` / `Influencers` 三标签）、`/toolbox`、`/settings` 保持粉红色 Root Innovation Video Creation Platform（Short Video Factory）；顶栏带 `SV-Agent` 一键切换至 `/console/video-projects`。
+- `https://<PUBLIC_DOMAIN>/console/` 提供工作台与 S1-S6 审计页面（同时支持 `/console/s1`~`/console/s6`），顶栏带“短视频工厂”一键切回 `/`。
+- 粉红色控制台的 `/api/media/sign` 签名 URL 已补齐 `&tenant=default&purpose=view|download`，`/api/health` 增加 30 秒内存缓存（缓存命中 < 20ms），`/api/upload` 已接入专用私有 COS 桶 `<COS_BUCKET>/<COS_PREFIX>/pink-uploads/...` 同步双写，`BRAND_PACKAGE_USE_PG=true` 已启用，且已通过人工验收的 S1-S6 成片与封面海报已同步至粉红色 `My Works`。
 - 两套工作台独立发布、独立回滚。
 
-新工作台构建时使用 `VITE_BASE_PATH=/console/`、`VITE_API_BASE_URL=/console/api`，前端 `apiUrl()` 会自动归一化 `/console/api` 与 `/api/v1/...`，避免双 `/api` 前缀。共享 `ai_video_nginx` 将 `/console/api/` 转发到 `sv-agent-web:80/api/`，将 `/console/` 转发到 `sv-agent-web:80/`。
+新工作台构建时使用 `VITE_BASE_PATH=/console/`、`VITE_API_BASE_URL=/console/api`，前端 `apiUrl()` 会自动归一化 `/console/api` 与 `/api/v1/...`，避免双 `/api` 前缀。共享反向代理将 `/console/api/` 转发到 `sv-agent-web:8080/api/`，将 `/console/` 转发到 `sv-agent-web:8080/`（Web 容器使用非特权 Nginx，监听 `8080` 且以非 root UID 运行）。
 
-## 2. 访问边界
+## 2. 访问边界与凭据管理（默认拒绝）
 
-**当前决策是公开访问。** 这有明确风险：SV-Agent 没有登录，任何人都可以创建项目、上传素材、触发 Gate 和付费 provider 调用；每项目预算上限不能阻止无限创建项目。
+应用层已启用默认拒绝护栏（M1-1 / ADR 0010）：
 
-公开部署必须至少保留：
+- 除 `GET/HEAD /health/live` 与 `/health/ready` 外，**全部业务接口默认拒绝**；客户端必须通过 `X-Access-Token` 请求头携带 `REM_ACCESS_TOKEN`（禁止通过 URL 或查询参数传递）。
+- 浏览器直载资源（成片 `<video>`、评审包 ZIP、素材文件、动作参考、脚本导出）通过受保护的 `POST /api/v1/auth/resource-tickets` 换取短时效（默认 120s）资源绑定 `HttpOnly; SameSite=Strict` Cookie，不把票据写入 URL 或访问日志。
+- `REM_SETTINGS_WRITE_TOKEN` 在**所有环境**下均为 fail-closed（空或空白一律 `403`），所有令牌比较均采用 `hmac.compare_digest`。
+- `REM_ENVIRONMENT=production` 时关闭 `/docs`、`/redoc`、`/openapi.json`（返回 `404`），且缺失任一必需机密（`REM_ACCESS_TOKEN`、`REM_SETTINGS_WRITE_TOKEN`、`REM_CREDENTIAL_ENCRYPTION_KEY`、`REM_POSTGRES_PASSWORD`）时服务与 compose 均拒绝启动。
+- 外层网关/VPN 层仍应保持：
+  - 服务器安全组只放行必要管理端口（限制来源）及 80/443，不直接暴露 8080/5432/6379/8000；
+  - 优先叠加 VPN、IP allowlist 或反向代理 Basic Auth，并保留 `limit_req` 限流与 `no_query` 日志格式；
+  - 监控创建/运行频率和付费用量。
 
-- `REM_SETTINGS_WRITE_TOKEN` 保护 provider 设置写入；
-- nginx 对 `/console/api/` 的 `limit_req` 限流；
-- 服务器安全组只放行 22/80/443，不直接暴露 8080；
-- 监控创建/运行频率和付费用量。
+### 2.1 生成与轮换凭据
 
-如果之后要收紧，优先加 Nginx Basic Auth 或 IP allowlist，不需要改应用代码。
+生成新凭据（结果只写入私密 `.env` 或密钥管理服务，严禁提交 Git 或写入日志）：
+
+```bash
+# 生成 REM_CREDENTIAL_ENCRYPTION_KEY
+python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+# 生成 REM_ACCESS_TOKEN / REM_SETTINGS_WRITE_TOKEN / REM_POSTGRES_PASSWORD（分别执行）
+python -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
+零停机四步轮换（适用于 `REM_ACCESS_TOKEN` 与 `REM_SETTINGS_WRITE_TOKEN`）：
+
+1. 生成新令牌填入主槽，把旧令牌移入 `REM_ACCESS_TOKEN_PREVIOUS` 或 `REM_SETTINGS_WRITE_TOKEN_PREVIOUS`，滚动重启 API/Worker。
+2. 向内部团队、网关、监控探针和自动化脚本下发新令牌。
+3. 确认旧令牌调用归零（旧签发媒体票据最长存活 `REM_MEDIA_TICKET_TTL_SECONDS`，默认 120s）。
+4. 清空 `*_PREVIOUS` 变量并再次滚动重启。
 
 ## 3. 前置条件
 
 - 一台安装 Docker Engine 和 Compose v2 的服务器。
-- `video.luteos.com` 的 DNS 指向服务器。
+- `<PUBLIC_DOMAIN>` 的 DNS 指向服务器。
 - TLS 证书和主机反向代理，例如 Caddy、Nginx 或现有网关。
-- 腾讯云 PostgreSQL 上已创建独立 `sv_agent` 数据库和应用账号；当前 `zhoujian` 账号没有 `CREATEDB`，需要 DBA 创建。
-- 服务器 `.env`，至少包含：
-  - `REM_DATABASE_URL`，指向 `sv_agent` 数据库
+- 托管 PostgreSQL 上已创建独立 `<SV_AGENT_DB>` 数据库和应用账号；若 `<DB_ADMIN_USER>` 账号没有 `CREATEDB`，需要 DBA 创建。
+- 服务器 `.env`（权限 `0600`），至少包含：
+  - `REM_DATABASE_URL`，指向独立生产数据库（不含开发默认密码）
+  - `REM_POSTGRES_PASSWORD`（启用 `local-db` profile 或使用默认连接串模板时必填）
   - `REM_CREDENTIAL_ENCRYPTION_KEY`
-  - provider key 和腾讯云 `REM_TENCENT_*` 凭据
-  - `REM_SETTINGS_WRITE_TOKEN`，公开访问时必须设置
+  - `REM_ACCESS_TOKEN`
+  - `REM_SETTINGS_WRITE_TOKEN`
+  - provider key 和云端 `REM_TENCENT_*` 凭据
   - `VITE_BASE_PATH=/console/`
   - `VITE_API_BASE_URL=/console/api`
 - 数据库和输出卷的备份位置。
 - 一次受控付费运行窗口。
 
-`.env` 不进入 Git。生成加密密钥：
-
-```bash
-python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-```
+`.env` 不进入 Git。
 
 ## 4. 部署
 
@@ -65,7 +81,7 @@ docker compose -p sv-agent-prod --env-file .env \
 
 生产 compose 只把 web 绑定到 `127.0.0.1:${REM_WEB_BIND_PORT:-8080}`；PostgreSQL、Redis 和 API 不发布主机端口。`migrate` 服务在启动时执行 Alembic 到 `head`。使用外部数据库时不启用 `local-db` profile；本地演练可加 `--profile local-db` 和 `REM_POSTGRES_PASSWORD`。
 
-主机 `ai_video_nginx` 需要加入 `/console/` 路由，并在 `location /` 下发 `ai_video_api_key=public-studio` Cookie。`sv-agent-web` 通过 `lighthouse_ai_video_net` 边缘网络暴露给 nginx：
+主机反向代理需要加入 `/console/` 路由，确保 `sv-agent-web` 通过 `<EDGE_NETWORK>` 边缘网络暴露给 nginx（非特权端口 `8080`）：
 
 ```nginx
 location = /console {
@@ -74,26 +90,26 @@ location = /console {
 location /console/api/ {
     limit_req zone=api_limit burst=20 nodelay;
     client_max_body_size 250m;
-    proxy_pass http://sv-agent-web/api/;
+    proxy_pass http://sv-agent-web:8080/api/;
     include /etc/nginx/proxy_params.conf;
     proxy_read_timeout 600s;
     proxy_send_timeout 600s;
 }
 location /console/ {
     client_max_body_size 250m;
-    proxy_pass http://sv-agent-web/;
+    proxy_pass http://sv-agent-web:8080/;
     include /etc/nginx/proxy_params.conf;
     proxy_read_timeout 60s;
 }
 ```
 
-把上述片段加入 `ai_video_locations.conf`，先 `nginx -t`，再 `nginx -s reload`。粉红色主站 `location /` 保持不变。
+把上述片段加入主机 Nginx location 配置，先 `nginx -t`，再 `nginx -s reload`。主站 `location /` 保持不变。
 
 ## 5. 只读 smoke
 
 ```bash
 rtk uv run --project apps/api python tools/production_smoke.py \
-  --base-url https://video.luteos.com/console
+  --base-url https://<PUBLIC_DOMAIN>/console
 ```
 
 检查：
@@ -108,7 +124,7 @@ rtk uv run --project apps/api python tools/production_smoke.py \
 
 ```bash
 rtk uv run --project apps/api python tools/production_smoke.py \
-  --base-url https://video.luteos.com/console \
+  --base-url https://<PUBLIC_DOMAIN>/console \
   --project-id <project-id>
 ```
 
@@ -161,14 +177,14 @@ docker run --rm -v sv-agent-prod_outputs-data:/data -v "$PWD":/backup \
 - 账单对账按 2026-11-09 决策暂缓；不申请 `QcloudFinanceReadOnlyAccess`，不把 403 作为当前场景验收阻塞。
 - S1 产品直出已跑生产技术验收，技术 verdict `pass`，无 warning，人工评审已记录 `pass`。S5/S4 技术 verdict 均为 `warn`，仅 `silence_ratio`，人工评审已记录 `pass`。S6 静音门已部署，技术 verdict 重算为 `pass`，人工评审已记录 `pass`。S3 动作迁移已跑，技术 verdict 为 `pass`，人工评审已记录 `pass`，客户接受 3.733 秒成片。
 - 生产 web 上传修复已部署，`sv-agent-prod-web-1` 的 nginx 配置包含 `client_max_body_size 250m` 和 600 秒代理超时；原始 1.05 MB S4 素材的 413 限制已解除。
-- 生产 SSH 已通过 22222 端口和 `zhoujian_pachong.pem` 恢复；S6、S3、web 已重新构建并部署。
-- 公开访问按决策保留，但匿名创建、上传和付费滥用风险仍在；P1.9 全局限额暂缓，nginx 限流和 `REM_SETTINGS_WRITE_TOKEN` 必须保留。
+- 生产 SSH 已通过 `<SSH_PORT>` 端口和 `<SSH_KEY_FILE>` 恢复；S6、S3、web 已重新构建并部署。
+- 历史公开访问风险已由 M1-1 默认拒绝护栏（`REM_ACCESS_TOKEN`）收口；外层 nginx 限流、VPN/IP allowlist 与 `REM_SETTINGS_WRITE_TOKEN` 必须保留。
 - Provider 费用仍为 `estimated_cost=null`、`cost_basis=unpriced`；没有项目级成本归因。
 S1-S6 六个场景均已完成技术门和人工验收；技术 warn、人工结论和 provider 行为仍分别保留。
 
 ## 9. 2026-11-08 生产验收记录
 
-- `https://video.luteos.com/` 旧站返回 200，`/console/` 返回 200，旧站未被替换。
+- `https://<PUBLIC_DOMAIN>/` 旧站返回 200，`/console/` 返回 200，旧站未被替换。
 - `sv-agent-prod` 的 API、worker、reconciler、Redis、web 五个服务运行；数据库使用腾讯云 PG 的独立 `sv_agent` 库，迁移到 `0019_video_project_assets`。
 - 4 个 provider 凭据从本地加密库复制，沿用同一加密密钥，接口只返回掩码。
 - 只读 production smoke 5/5：健康、六个场景、provider 脱敏、账单 403 CAM 指引、项目列表。

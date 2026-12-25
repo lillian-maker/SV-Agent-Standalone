@@ -1,7 +1,7 @@
-import asyncio
 import re
 from pathlib import Path
 
+from app.adapters.media._subprocess import MediaSubprocessTimeout, run_media_subprocess
 from app.adapters.media.ffprobe import FfprobeMediaProbe
 from app.ports.media_intake import (
     DownloadedMedia,
@@ -25,9 +25,11 @@ class FfmpegQualityProbe:
         *,
         ffmpeg_path: str = "ffmpeg",
         probe: MediaProbe | None = None,
+        timeout_seconds: float = 60.0,
     ) -> None:
         self.ffmpeg_path = ffmpeg_path
         self.probe = probe or FfprobeMediaProbe()
+        self.timeout_seconds = timeout_seconds
 
     async def measure(self, path: Path) -> MediaQualityResult:
         try:
@@ -61,6 +63,8 @@ class FfmpegQualityProbe:
         output = await self._run(
             [
                 "-hide_banner",
+                "-protocol_whitelist",
+                "file",
                 "-i",
                 str(path.resolve()),
                 "-vf",
@@ -68,6 +72,7 @@ class FfmpegQualityProbe:
                 "-an",
                 "-f",
                 "null",
+                "--",
                 "-",
             ]
         )
@@ -77,12 +82,15 @@ class FfmpegQualityProbe:
         output = await self._run(
             [
                 "-hide_banner",
+                "-protocol_whitelist",
+                "file",
                 "-i",
                 str(path.resolve()),
                 "-af",
                 "volumedetect,silencedetect=noise=-35dB:d=0.5",
                 "-f",
                 "null",
+                "--",
                 "-",
             ]
         )
@@ -97,15 +105,15 @@ class FfmpegQualityProbe:
 
     async def _run(self, args: list[str]) -> str:
         try:
-            process = await asyncio.create_subprocess_exec(
+            returncode, _stdout, stderr = await run_media_subprocess(
                 self.ffmpeg_path,
-                *args,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
+                args,
+                timeout_seconds=self.timeout_seconds,
             )
         except FileNotFoundError as exc:
             raise MediaQualityError("ffmpeg is not installed.") from exc
-        _stdout, stderr = await process.communicate()
-        if process.returncode != 0:
+        except MediaSubprocessTimeout as exc:
+            raise MediaQualityError("ffmpeg timed out while measuring the final artifact.") from exc
+        if returncode != 0:
             raise MediaQualityError("ffmpeg could not measure the final artifact.")
         return stderr.decode("utf-8", "ignore")

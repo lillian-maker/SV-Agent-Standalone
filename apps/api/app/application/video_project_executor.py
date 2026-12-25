@@ -6,7 +6,13 @@ import shutil
 from pathlib import Path
 from typing import Any, Literal, cast
 from urllib.parse import urlparse
+from uuid import UUID
 
+from app.adapters.connectors.ssrf import (
+    SourceFetchBlocked,
+    SsrfGuard,
+    validate_motion_video_url,
+)
 from app.application.video_generation import (
     VideoGenerationFailed,
     VideoGenerationService,
@@ -47,7 +53,10 @@ from app.ports.text_provider import (
     TextProviderError,
 )
 from app.ports.tts_provider import TtsProvider, TtsProviderError, TtsRequest
-from app.ports.video_project_journal import VideoProjectStepJournal
+from app.ports.video_project_journal import (
+    JournalSubmitBlocked,
+    VideoProjectStepJournal,
+)
 from app.ports.video_provider import (
     VideoGenerationRequest,
     VideoProvider,
@@ -279,6 +288,7 @@ class VideoProjectStepExecutor:
         object_store: ObjectStore | None = None,
         poll_interval_seconds: float = 5.0,
         max_polls: int = 120,
+        ssrf_guard: SsrfGuard | None = None,
     ) -> None:
         self.text_provider = text_provider
         self.video_provider = video_provider
@@ -299,6 +309,7 @@ class VideoProjectStepExecutor:
         self.object_store = object_store
         self.poll_interval_seconds = poll_interval_seconds
         self.max_polls = max_polls
+        self.ssrf_guard = ssrf_guard or SsrfGuard()
 
     async def _sync_to_object_store(
         self,
@@ -330,25 +341,34 @@ class VideoProjectStepExecutor:
         return None
 
     async def execute(self, project: VideoProject, step: VideoProjectStep) -> dict[str, Any]:
+        return await self.execute_with_lease(project, step, lease_token=None)
+
+    async def execute_with_lease(
+        self,
+        project: VideoProject,
+        step: VideoProjectStep,
+        *,
+        lease_token: UUID | None = None,
+    ) -> dict[str, Any]:
         if step.key in _IMAGE_STEPS:
             if self.image_provider is None and self.image_task_provider is None:
                 raise StepBlocked(
                     "IMAGE_PROVIDER_NOT_ENABLED",
                     "Configure a Tencent Cloud VOD AIGC credential in Settings.",
                 )
-            return await self._image(project, step)
+            return await self._image(project, step, lease_token=lease_token)
         if step.key is StepKey.TTS_AUDIO:
             if self.tts_provider is None:
                 raise StepBlocked(
                     "TTS_PROVIDER_NOT_CONFIGURED",
                     "Configure a Tencent Cloud MPS TTS credential in Settings.",
                 )
-            return await self._tts(project)
+            return await self._tts(project, lease_token=lease_token)
         if step.key is StepKey.ASSEMBLE_FINAL:
             await self._require_step_asset(project, step)
             return await self._assemble(project)
         if step.key is StepKey.SEEDANCE_CLIPS:
-            return await self._video(project, step)
+            return await self._video(project, step, lease_token=lease_token)
         return await self._text(project, step)
 
     async def _text(self, project: VideoProject, step: VideoProjectStep) -> dict[str, Any]:
@@ -503,10 +523,20 @@ class VideoProjectStepExecutor:
         encoded = base64.b64encode(payload).decode("ascii")
         return f"data:{mime_type};base64,{encoded}"
 
-    async def _video(self, project: VideoProject, step: VideoProjectStep) -> dict[str, Any]:
+    async def _video(
+        self,
+        project: VideoProject,
+        step: VideoProjectStep,
+        *,
+        lease_token: UUID | None = None,
+    ) -> dict[str, Any]:
         route = video_route(project.scene)
         spec = video_model(route.primary)
-        motion_video_url = _motion_video_url(project) if spec.motion_control else None
+        motion_video_url = (
+            await _validated_motion_video_url(project, self.ssrf_guard)
+            if spec.motion_control
+            else None
+        )
         first_frame_url = _first_image_data_uri(project, self.output_root)
         if spec.motion_control:
             if motion_video_url is None:
@@ -523,6 +553,17 @@ class VideoProjectStepExecutor:
                 )
         duration, resolution, aspect_ratio = _video_defaults(project, spec.model_id)
         prompt = _video_prompt(project)
+        digest_payload = {
+            "model": spec.model_id,
+            "prompt": prompt,
+            "duration_seconds": duration,
+            "resolution": resolution,
+            "aspect_ratio": aspect_ratio,
+            "has_first_frame": first_frame_url is not None,
+            "motion_video_url": motion_video_url,
+        }
+        input_digest = canonical_digest(digest_payload)
+        idempotency_key = _short_idempotency_key(project.id, StepKey.SEEDANCE_CLIPS.value, input_digest)
         request = VideoGenerationRequest(
             model=spec.model_id,
             prompt=prompt,
@@ -531,7 +572,7 @@ class VideoProjectStepExecutor:
             aspect_ratio=aspect_ratio,
             first_frame_url=first_frame_url,
             motion_video_url=motion_video_url,
-            idempotency_key=f"project-{project.id}-{StepKey.SEEDANCE_CLIPS.value}",
+            idempotency_key=idempotency_key,
         )
         clips_dir = self.output_root / str(project.id) / "clips"
         service = VideoGenerationService(
@@ -541,26 +582,64 @@ class VideoProjectStepExecutor:
             poll_interval_seconds=self.poll_interval_seconds,
             max_polls=self.max_polls,
         )
-        existing = await self.journal.submitted_task(project.id, step.key.value)
-        if existing is None:
-            if await self.journal.submit_attempted(project.id, step.key.value):
-                raise StepBlocked(
-                    "VIDEO_SUBMIT_UNRECONCILED",
-                    "A previous submit may have reached the provider. "
-                    "Reconcile the provider task before retrying.",
-                )
-            await self._check_budget(
-                project,
-                video_seconds=float(duration),
+        provider_label = getattr(self.video_provider, "provider_label", "tokenhub")
+        try:
+            reservation = await self.journal.reserve_video_submit(
+                project.id,
+                step.key.value,
+                input_digest=input_digest,
+                idempotency_key=idempotency_key,
+                provider=provider_label,
+                model=spec.model_id,
+                duration_seconds=float(duration),
+                limits=self.budget_limits,
+                lease_token=lease_token,
             )
-            await self.journal.record_submit_attempted(project.id, step.key.value)
+        except JournalSubmitBlocked as exc:
+            raise StepBlocked(exc.code, str(exc)) from exc
+        if reservation.kind == "resume":
+            assert reservation.submission is not None
+            submission = reservation.submission
+        else:
+            attempt_id = reservation.attempt_id
             try:
                 submission = await service.submit(request)
             except VideoProviderError as exc:
-                raise StepExecutionFailed(exc.code, str(exc)) from exc
+                if exc.submit_outcome == "not_accepted":
+                    if attempt_id is not None:
+                        await self.journal.mark_submit_rejected(
+                            attempt_id,
+                            project_id=project.id,
+                            step_key=step.key.value,
+                            operation="video",
+                            error_code=exc.code,
+                            error_detail=str(exc),
+                        )
+                    raise StepExecutionFailed(exc.code, str(exc)) from exc
+                if attempt_id is not None:
+                    await self.journal.mark_submit_unreconciled(
+                        attempt_id,
+                        error_code=exc.code,
+                        error_detail=str(exc),
+                    )
+                raise StepBlocked(
+                    "VIDEO_SUBMIT_UNRECONCILED",
+                    "Video submit outcome is unknown. Reconcile the provider task before retrying.",
+                ) from exc
+            except Exception as exc:
+                if attempt_id is not None:
+                    await self.journal.mark_submit_unreconciled(
+                        attempt_id,
+                        error_code="VIDEO_SUBMIT_UNRECONCILED",
+                        error_detail=str(exc),
+                    )
+                raise
+            if attempt_id is not None:
+                await self.journal.mark_submit_accepted(
+                    attempt_id,
+                    external_task_id=submission.task_id,
+                )
             await self.journal.record_submitted(project.id, step.key.value, submission)
-        else:
-            submission = existing
         try:
             result = await service.complete(submission, clips_dir)
         except VideoProviderError as exc:
@@ -615,6 +694,8 @@ class VideoProjectStepExecutor:
         self,
         project: VideoProject,
         step: VideoProjectStep,
+        *,
+        lease_token: UUID | None = None,
     ) -> dict[str, Any]:
         assert self.image_provider is not None or self.image_task_provider is not None
         prompt = _image_prompt(project, step)
@@ -637,15 +718,26 @@ class VideoProjectStepExecutor:
             )
         model = str(project.brief.get("image_model") or self.image_model).strip()
         size = _image_size(project)
-        request = ImageGenerationRequest(
+        seed = _optional_int(project.brief.get("image_seed"))
+        reference_images = _reference_images(project)
+        base_request = ImageGenerationRequest(
             model=model,
             prompt=prompt,
             size=size,
             n=count,
             response_format="url",
-            seed=_optional_int(project.brief.get("image_seed")),
-            reference_images=_reference_images(project),
-            idempotency_key=(f"project-{project.id}-{step.key.value}"[:50]),
+            seed=seed,
+            reference_images=reference_images,
+        )
+        canonical_payload = base_request.model_dump(mode="json")
+        canonical_payload.pop("idempotency_key", None)
+        input_digest = canonical_digest(canonical_payload)
+        request = base_request.model_copy(
+            update={
+                "idempotency_key": _short_idempotency_key(
+                    project.id, step.key.value, input_digest
+                )
+            }
         )
         submission: ImageSubmission | None = None
         resumed = False
@@ -654,6 +746,8 @@ class VideoProjectStepExecutor:
                 project,
                 step,
                 request,
+                input_digest=input_digest,
+                lease_token=lease_token,
             )
         else:
             assert self.image_provider is not None
@@ -705,55 +799,76 @@ class VideoProjectStepExecutor:
         project: VideoProject,
         step: VideoProjectStep,
         request: ImageGenerationRequest,
+        *,
+        input_digest: str,
+        lease_token: UUID | None = None,
     ) -> tuple[ImageGenerationResult, ImageSubmission, bool]:
         assert self.image_task_provider is not None
-        input_digest = canonical_digest(request.model_dump(mode="json"))
-        submission = await self.journal.image_submitted_task(
-            project.id,
-            step.key.value,
+        provider_label = getattr(
+            self.image_task_provider,
+            "provider_label",
+            "image",
         )
-        resumed = submission is not None
-        if submission is None:
-            if await self.journal.image_submit_attempted(
-                project.id,
-                step.key.value,
-            ):
-                raise StepBlocked(
-                    "IMAGE_SUBMIT_UNRECONCILED",
-                    "A previous image submit may have reached the provider. "
-                    "Reconcile the provider task before retrying.",
-                )
-            await self._check_budget(project, images=request.n)
-            provider_label = getattr(
-                self.image_task_provider,
-                "provider_label",
-                "image",
-            )
-            await self.journal.record_image_submit_attempted(
+        idempotency_key = request.idempotency_key or _short_idempotency_key(
+            project.id, step.key.value, input_digest
+        )
+        try:
+            reservation = await self.journal.reserve_image_submit(
                 project.id,
                 step.key.value,
                 input_digest=input_digest,
+                idempotency_key=idempotency_key,
                 provider=provider_label,
                 model=request.model,
+                image_count=request.n,
+                limits=self.budget_limits,
+                lease_token=lease_token,
             )
+        except JournalSubmitBlocked as exc:
+            raise StepBlocked(exc.code, str(exc)) from exc
+        resumed = reservation.kind == "resume"
+        if resumed:
+            assert reservation.submission is not None
+            submission = reservation.submission
+        else:
+            attempt_id = reservation.attempt_id
             try:
                 submission = await self.image_task_provider.submit(request)
             except ImageProviderError as exc:
-                await self.journal.record_provider_completed(
-                    project.id,
-                    step.key.value,
-                    {
-                        "operation": "image",
-                        "provider": provider_label,
-                        "model": request.model,
-                        "task_id": None,
-                        "units": {"images": request.n},
-                        "status": "failed",
-                        "error_code": exc.code,
-                        **_unpriced_cost(),
-                    },
+                if exc.submit_outcome == "not_accepted":
+                    if attempt_id is not None:
+                        await self.journal.mark_submit_rejected(
+                            attempt_id,
+                            project_id=project.id,
+                            step_key=step.key.value,
+                            operation="image",
+                            error_code=exc.code,
+                            error_detail=str(exc),
+                        )
+                    raise StepExecutionFailed(exc.code, str(exc)) from exc
+                if attempt_id is not None:
+                    await self.journal.mark_submit_unreconciled(
+                        attempt_id,
+                        error_code=exc.code,
+                        error_detail=str(exc),
+                    )
+                raise StepBlocked(
+                    "IMAGE_SUBMIT_UNRECONCILED",
+                    "Image submit outcome is unknown. Reconcile the provider task before retrying.",
+                ) from exc
+            except Exception as exc:
+                if attempt_id is not None:
+                    await self.journal.mark_submit_unreconciled(
+                        attempt_id,
+                        error_code="IMAGE_SUBMIT_UNRECONCILED",
+                        error_detail=str(exc),
+                    )
+                raise
+            if attempt_id is not None:
+                await self.journal.mark_submit_accepted(
+                    attempt_id,
+                    external_task_id=submission.task_id,
                 )
-                raise StepExecutionFailed(exc.code, str(exc)) from exc
             await self.journal.record_image_submitted(
                 project.id,
                 step.key.value,
@@ -846,54 +961,42 @@ class VideoProjectStepExecutor:
             )
         return images
 
-    async def _tts(self, project: VideoProject) -> dict[str, Any]:
+    async def _tts(
+        self,
+        project: VideoProject,
+        *,
+        lease_token: UUID | None = None,
+    ) -> dict[str, Any]:
         assert self.tts_provider is not None
-        text = _voiceover_text(project)
-        if not text:
-            raise StepBlocked(
-                "TTS_TEXT_MISSING",
-                "No voiceover, narration, script or text is available for TTS.",
-            )
-        voice_id = _voice_id(project) or self.default_voice_id.strip()
-        if not voice_id:
-            raise StepBlocked(
-                "TTS_VOICE_REQUIRED",
-                "Set brief.voice_id or REM_TENCENT_MPS_VOICE_ID.",
-            )
-        response_format_value = str(project.brief.get("tts_format") or "mp3").lower()
-        if response_format_value not in {"mp3", "wav", "opus"}:
-            raise StepExecutionFailed(
-                "TTS_INPUT_INVALID",
-                "tts_format must be mp3, wav or opus.",
-            )
-        response_format = cast(
-            Literal["mp3", "wav", "opus"],
-            response_format_value,
+        tts_request = _build_tts_request(
+            project,
+            tts_model=self.tts_model,
+            default_voice_id=self.default_voice_id,
         )
-        try:
-            speed = float(project.brief.get("tts_speed") or 1.0)
-        except (TypeError, ValueError) as exc:
-            raise StepExecutionFailed(
-                "TTS_INPUT_INVALID",
-                "tts_speed must be a number.",
-            ) from exc
-        tts_request = TtsRequest(
-            model=self.tts_model,
-            text=text,
-            voice=voice_id,
-            response_format=response_format,
-            speed=speed,
-        )
+        text = tts_request.text
+        voice_id = tts_request.voice
+        response_format = tts_request.response_format
         input_digest = canonical_digest(tts_request.model_dump(mode="json"))
+        idempotency_key = _short_idempotency_key(project.id, StepKey.TTS_AUDIO.value, input_digest)
         provider_label = getattr(self.tts_provider, "provider_label", "tts")
-        completed = await self.journal.tts_completed(
-            project.id,
-            StepKey.TTS_AUDIO.value,
-            input_digest,
-        )
-        if completed is not None:
+        try:
+            reservation = await self.journal.reserve_tts_submit(
+                project.id,
+                StepKey.TTS_AUDIO.value,
+                input_digest=input_digest,
+                idempotency_key=idempotency_key,
+                provider=provider_label,
+                model=self.tts_model,
+                tts_characters=len(text),
+                limits=self.budget_limits,
+                lease_token=lease_token,
+            )
+        except JournalSubmitBlocked as exc:
+            raise StepBlocked(exc.code, str(exc)) from exc
+        if reservation.kind == "cached":
+            assert reservation.receipt is not None
             restored = _tts_output_from_receipt(
-                completed,
+                reservation.receipt,
                 self.output_root,
                 fallback_text=text,
                 fallback_voice_id=voice_id,
@@ -905,41 +1008,42 @@ class VideoProjectStepExecutor:
                     "A completed TTS receipt exists but its audio is unavailable.",
                 )
             return restored
-        if await self.journal.tts_attempted(
-            project.id,
-            StepKey.TTS_AUDIO.value,
-        ):
-            raise StepBlocked(
-                "TTS_SUBMIT_UNRECONCILED",
-                "A previous TTS attempt may have been charged. Reconcile it before retrying.",
-            )
-        await self._check_budget(project, tts_characters=len(text))
-        await self.journal.record_tts_attempted(
-            project.id,
-            StepKey.TTS_AUDIO.value,
-            input_digest=input_digest,
-            provider=provider_label,
-            model=self.tts_model,
-        )
+        attempt_id = reservation.attempt_id
         target_duration = target_video_duration(project)
         try:
             result = await self.tts_provider.synthesize(tts_request)
         except TtsProviderError as exc:
-            await self.journal.record_provider_completed(
-                project.id,
-                StepKey.TTS_AUDIO.value,
-                {
-                    "operation": "tts",
-                    "provider": provider_label,
-                    "model": self.tts_model,
-                    "task_id": None,
-                    "units": {"characters": len(text)},
-                    "status": "failed",
-                    "error_code": exc.code,
-                    **_unpriced_cost(),
-                },
-            )
-            raise StepExecutionFailed(exc.code, str(exc)) from exc
+            if exc.submit_outcome == "not_accepted":
+                if attempt_id is not None:
+                    await self.journal.mark_submit_rejected(
+                        attempt_id,
+                        project_id=project.id,
+                        step_key=StepKey.TTS_AUDIO.value,
+                        operation="tts",
+                        error_code=exc.code,
+                        error_detail=str(exc),
+                    )
+                raise StepExecutionFailed(exc.code, str(exc)) from exc
+            if attempt_id is not None:
+                await self.journal.mark_submit_unreconciled(
+                    attempt_id,
+                    error_code=exc.code,
+                    error_detail=str(exc),
+                )
+            raise StepBlocked(
+                "TTS_SUBMIT_UNRECONCILED",
+                "TTS submit outcome is unknown. Reconcile it before retrying.",
+            ) from exc
+        except Exception as exc:
+            if attempt_id is not None:
+                await self.journal.mark_submit_unreconciled(
+                    attempt_id,
+                    error_code="TTS_SUBMIT_UNRECONCILED",
+                    error_detail=str(exc),
+                )
+            raise
+        if attempt_id is not None:
+            await self.journal.mark_submit_accepted(attempt_id)
         if (
             result.duration_seconds is not None
             and result.duration_seconds > target_duration + _TTS_DURATION_TOLERANCE_SECONDS
@@ -1125,6 +1229,69 @@ class VideoProjectStepExecutor:
 
 
 _VOICE_KEYS = ("voiceover", "narration", "script", "text")
+
+
+def _short_idempotency_key(project_id: UUID, step_key: str, input_digest: str) -> str:
+    raw = f"{project_id}:{step_key}:{input_digest}".encode()
+    return hashlib.sha256(raw).hexdigest()[:48]
+
+
+def _build_tts_request(
+    project: VideoProject,
+    *,
+    tts_model: str = "tts-l1-v3",
+    default_voice_id: str = "",
+) -> TtsRequest:
+    text = _voiceover_text(project)
+    if not text:
+        raise StepBlocked(
+            "TTS_TEXT_MISSING",
+            "No voiceover, narration, script or text is available for TTS.",
+        )
+    voice_id = _voice_id(project) or default_voice_id.strip()
+    if not voice_id:
+        raise StepBlocked(
+            "TTS_VOICE_REQUIRED",
+            "Set brief.voice_id or REM_TENCENT_MPS_VOICE_ID.",
+        )
+    response_format_value = str(project.brief.get("tts_format") or "mp3").lower()
+    if response_format_value not in {"mp3", "wav", "opus"}:
+        raise StepExecutionFailed(
+            "TTS_INPUT_INVALID",
+            "tts_format must be mp3, wav or opus.",
+        )
+    response_format = cast(Literal["mp3", "wav", "opus"], response_format_value)
+    try:
+        speed = float(project.brief.get("tts_speed") or 1.0)
+    except (TypeError, ValueError) as exc:
+        raise StepExecutionFailed(
+            "TTS_INPUT_INVALID",
+            "tts_speed must be a number.",
+        ) from exc
+    return TtsRequest(
+        model=tts_model,
+        text=text,
+        voice=voice_id,
+        response_format=response_format,
+        speed=speed,
+    )
+
+
+def compute_tts_input_digest(
+    project: VideoProject,
+    *,
+    tts_model: str = "tts-l1-v3",
+    default_voice_id: str = "",
+) -> str | None:
+    try:
+        request = _build_tts_request(
+            project,
+            tts_model=tts_model,
+            default_voice_id=default_voice_id,
+        )
+    except (StepBlocked, StepExecutionFailed):
+        return None
+    return canonical_digest(request.model_dump(mode="json"))
 
 
 def _tts_output_from_receipt(
@@ -1779,6 +1946,19 @@ def _text_prompt(project: VideoProject, step: VideoProjectStep) -> str:
             "facts do not support. Return pass, warn or fail.\n"
         )
     return prompt + "Produce this step's output as JSON."
+
+
+async def _validated_motion_video_url(project: VideoProject, guard: SsrfGuard) -> str | None:
+    url = _motion_video_url(project)
+    if url is None:
+        return None
+    try:
+        return await validate_motion_video_url(url, guard)
+    except SourceFetchBlocked as exc:
+        raise StepBlocked(
+            "MOTION_URL_INVALID",
+            "brief.motion_video_url must be a public https URL.",
+        ) from exc
 
 
 def _motion_video_url(project: VideoProject) -> str | None:

@@ -4,9 +4,12 @@ import httpx
 from fastapi import APIRouter, Depends, Header
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.connectors.ssrf import SsrfGuard
 from app.adapters.db.session import get_db_session
 from app.adapters.providers.tencent_mps_tts import TencentMpsTtsProvider
+from app.api.auth import constant_time_token_matches
 from app.api.problems import ApiProblem
+from app.api.routes.product_imports import get_ssrf_guard
 from app.api.schemas.provider_settings import (
     ProviderDeleteOutput,
     ProviderSettingListOutput,
@@ -34,17 +37,17 @@ router = APIRouter(tags=["settings"])
 
 
 def _write_protected() -> bool:
-    configured = settings.settings_write_token
-    return configured is not None and bool(configured.get_secret_value().strip())
+    return True
 
 
 async def require_settings_write_access(
     x_settings_token: Annotated[str | None, Header(alias="X-Settings-Token")] = None,
 ) -> None:
-    configured = settings.settings_write_token
-    if configured is None or not configured.get_secret_value().strip():
-        return
-    if x_settings_token != configured.get_secret_value():
+    if not constant_time_token_matches(
+        x_settings_token,
+        settings.settings_write_token,
+        settings.settings_write_token_previous,
+    ):
         raise ApiProblem(
             status=403,
             code="SETTINGS_WRITE_FORBIDDEN",
@@ -128,8 +131,9 @@ async def upsert_provider_setting(
     provider_key: ProviderKey,
     payload: ProviderSettingUpdateInput,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    guard: Annotated[SsrfGuard, Depends(get_ssrf_guard)],
 ) -> ProviderSettingOutput:
-    service = build_provider_credential_service(session)
+    service = build_provider_credential_service(session, ssrf_guard=guard)
     try:
         async with session.begin():
             view = await service.upsert(
@@ -166,8 +170,9 @@ async def delete_provider_setting(
 async def test_provider_setting(
     provider_key: ProviderKey,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    guard: Annotated[SsrfGuard, Depends(get_ssrf_guard)],
 ) -> ProviderTestOutput:
-    service = build_provider_credential_service(session)
+    service = build_provider_credential_service(session, ssrf_guard=guard)
     try:
         async with httpx.AsyncClient(
             timeout=settings.provider_test_timeout_seconds, trust_env=False
@@ -178,11 +183,14 @@ async def test_provider_setting(
                     raise ProviderCredentialInvalid(
                         "This provider has no stored or environment key."
                     )
+                validated_base_url = await service.validate_base_url(credential.base_url)
                 provider = TencentMpsTtsProvider(
                     client=client,
-                    base_url=credential.base_url,
+                    base_url=validated_base_url,
                     secret=credential.api_key,
                     timeout_seconds=settings.provider_test_timeout_seconds,
+                    max_audio_bytes=settings.tts_max_audio_bytes,
+                    guard=guard,
                 )
                 try:
                     voices = await provider.describe_voices(page_size=1)
@@ -220,10 +228,13 @@ async def test_provider_setting(
 )
 async def list_tencent_mps_voices(
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    guard: Annotated[SsrfGuard, Depends(get_ssrf_guard)],
 ) -> TtsVoiceListOutput:
-    service = build_provider_credential_service(session)
+    service = build_provider_credential_service(session, ssrf_guard=guard)
     try:
         credential = await service.resolve(ProviderKey.TENCENT_MPS)
+        if credential is not None:
+            await service.validate_base_url(credential.base_url)
     except (CredentialEncryptionUnavailable, ProviderCredentialInvalid) as exc:
         raise _problem(exc) from exc
     if credential is None:
@@ -239,6 +250,8 @@ async def list_tencent_mps_voices(
             base_url=credential.base_url,
             secret=credential.api_key,
             timeout_seconds=settings.provider_test_timeout_seconds,
+            max_audio_bytes=settings.tts_max_audio_bytes,
+            guard=guard,
         )
         try:
             raw_voices = await provider.describe_voices(page_size=50)

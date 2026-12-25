@@ -1,6 +1,7 @@
 import { NavLink, Navigate, Route, Routes } from "react-router-dom";
 
 import { StorageDegradedBanner } from "./components/StorageDegradedBanner";
+import { AccessTokenGate } from "./features/auth/AccessTokenGate";
 import { BillingPage } from "./routes/BillingPage";
 import { NewProductPage } from "./routes/NewProductPage";
 import { NewTaskPage } from "./routes/NewTaskPage";
@@ -41,6 +42,7 @@ export function AppRoutes() {
         </nav>
       </header>
       <StorageDegradedBanner />
+      <AccessTokenGate />
       <main>
         <Routes>
           <Route path="/" element={<Navigate to="/video-projects" replace />} />

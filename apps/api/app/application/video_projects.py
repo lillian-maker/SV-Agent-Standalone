@@ -1,22 +1,42 @@
 from dataclasses import dataclass
 from typing import Any, Protocol
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.adapters.db.video_project_repository import VideoProjectRepository
-from app.application.video_project_executor import StepBlocked, StepExecutionFailed
+from app.application.video_project_executor import (
+    StepBlocked,
+    StepExecutionFailed,
+    compute_tts_input_digest,
+)
+from app.application.video_project_journal import find_unreconciled_for_step
 from app.domain.video.projects import (
     VideoProject,
     VideoProjectStatus,
     VideoProjectStep,
     VideoStepStatus,
 )
-from app.domain.video.scenes import SceneKey
+from app.domain.video.scenes import SceneKey, StepKey
 
 
 class VideoProjectNotFound(Exception):
     code = "VIDEO_PROJECT_NOT_FOUND"
+
+
+class StepSubmitUnreconciled(Exception):
+    def __init__(
+        self,
+        *,
+        code: str,
+        step_key: str,
+        operation: str,
+        detail: str,
+    ) -> None:
+        super().__init__(detail)
+        self.code = code
+        self.step_key = step_key
+        self.operation = operation
 
 
 class StepExecutor(Protocol):
@@ -99,6 +119,7 @@ class VideoProjectRunner:
         session: AsyncSession,
         executor: StepExecutor | None = None,
     ) -> None:
+        self._session = session
         self._repository = VideoProjectRepository(session)
         self._executor = executor or DeterministicStepExecutor()
 
@@ -153,19 +174,57 @@ class VideoProjectRunner:
         )
         return skipped
 
-    async def retry_failed(self, project_id: UUID) -> VideoProject:
+    async def retry_failed(
+        self,
+        project_id: UUID,
+        *,
+        default_voice_id: str = "",
+        tts_model: str = "tts-l1-v3",
+    ) -> VideoProject:
         project = await self._repository.get_for_update(project_id)
         if project is None:
             raise VideoProjectNotFound(str(project_id))
+        step = project.current_step
+        if (
+            project.status is VideoProjectStatus.FAILED
+            and step is not None
+            and step.status is VideoStepStatus.FAILED
+        ):
+            tts_digest = (
+                compute_tts_input_digest(
+                    project,
+                    tts_model=tts_model,
+                    default_voice_id=default_voice_id,
+                )
+                if step.key is StepKey.TTS_AUDIO
+                else None
+            )
+            unreconciled = await find_unreconciled_for_step(
+                self._session,
+                project_id,
+                step.key.value,
+                tts_input_digest=tts_digest,
+            )
+            if unreconciled is not None:
+                raise StepSubmitUnreconciled(
+                    code=unreconciled.error_code_for_block,
+                    step_key=step.key.value,
+                    operation=unreconciled.operation,
+                    detail=(
+                        f"A previous {unreconciled.operation} submit may have reached the "
+                        "provider and is unreconciled. Reconcile it via "
+                        f"/api/v1/video-projects/{project_id}/reconciliations before retrying."
+                    ),
+                )
         recovered = project.retry_failed_step()
-        step = recovered.current_step
-        if step is None:
+        recovered_step = recovered.current_step
+        if recovered_step is None:
             raise VideoProjectNotFound("project has no current step")
         await self._repository.save(recovered)
         await self._repository.append_event(
             project_id,
             "video.project.step_retry_requested",
-            {"step": step.key.value},
+            {"step": recovered_step.key.value},
         )
         return recovered
 
@@ -226,26 +285,42 @@ class VideoProjectWorker:
         self,
         session_factory: async_sessionmaker[AsyncSession],
         executor: StepExecutor,
+        *,
+        lease_ttl_seconds: int = 900,
     ) -> None:
         self._session_factory = session_factory
         self._executor = executor
+        self._lease_ttl_seconds = lease_ttl_seconds
 
     async def execute_current(self, project_id: UUID) -> VideoProject:
-        async with self._session_factory() as session:
-            project = await VideoProjectRepository(session).get(project_id)
+        lease_token = uuid4()
+        async with self._session_factory() as session, session.begin():
+            project, acquired = await VideoProjectRepository(session).acquire_execution_lease(
+                project_id,
+                lease_token=lease_token,
+                ttl_seconds=self._lease_ttl_seconds,
+            )
         if project is None:
             raise VideoProjectNotFound(str(project_id))
         step = project.current_step
         if (
-            project.status is not VideoProjectStatus.RUNNING
+            not acquired
+            or project.status is not VideoProjectStatus.RUNNING
             or step is None
             or step.status is not VideoStepStatus.RUNNING
         ):
             return project
         try:
-            output = await self._executor.execute(project, step)
+            execute_with_lease = getattr(self._executor, "execute_with_lease", None)
+            if callable(execute_with_lease):
+                output = await execute_with_lease(project, step, lease_token=lease_token)
+            else:
+                output = await self._executor.execute(project, step)
         except (StepBlocked, StepExecutionFailed) as exc:
-            return await self._fail(project_id, exc.code, str(exc))
+            return await self._fail(project_id, exc.code, str(exc), lease_token=lease_token)
+        except Exception:
+            await self._release_lease(project_id, lease_token=lease_token)
+            raise
 
         async with self._session_factory() as session, session.begin():
             repository = VideoProjectRepository(session)
@@ -258,9 +333,11 @@ class VideoProjectWorker:
                 or current_step is None
                 or current_step.status is not VideoStepStatus.RUNNING
             ):
+                await repository.release_execution_lease(project_id, lease_token=lease_token)
                 return current
             completed = current.complete_current_step(output)
-            await repository.save(completed)
+            if not await repository.save_with_lease(completed, lease_token=lease_token):
+                return current
             await repository.append_event(
                 project_id,
                 "video.project.step_completed",
@@ -272,7 +349,12 @@ class VideoProjectWorker:
             return completed
 
     async def _fail(
-        self, project_id: UUID, error_code: str, error_message: str
+        self,
+        project_id: UUID,
+        error_code: str,
+        error_message: str,
+        *,
+        lease_token: UUID,
     ) -> VideoProject:
         async with self._session_factory() as session, session.begin():
             repository = VideoProjectRepository(session)
@@ -280,16 +362,15 @@ class VideoProjectWorker:
             if current is None:
                 raise VideoProjectNotFound(str(project_id))
             current_step = current.current_step
-            if (
-                current_step is None
-                or current_step.status is not VideoStepStatus.RUNNING
-            ):
+            if current_step is None or current_step.status is not VideoStepStatus.RUNNING:
+                await repository.release_execution_lease(project_id, lease_token=lease_token)
                 return current
             failed = current.fail_current_step(
                 error_code=error_code,
                 error_message=error_message,
             )
-            await repository.save(failed)
+            if not await repository.save_with_lease(failed, lease_token=lease_token):
+                return current
             await repository.append_event(
                 project_id,
                 "video.project.step_failed",
@@ -299,3 +380,10 @@ class VideoProjectWorker:
                 },
             )
             return failed
+
+    async def _release_lease(self, project_id: UUID, *, lease_token: UUID) -> None:
+        async with self._session_factory() as session, session.begin():
+            await VideoProjectRepository(session).release_execution_lease(
+                project_id,
+                lease_token=lease_token,
+            )

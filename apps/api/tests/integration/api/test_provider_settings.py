@@ -36,18 +36,20 @@ def provider_settings_environment(
         "credential_encryption_key",
         SecretStr(Fernet.generate_key().decode()),
     )
-    monkeypatch.setattr(settings, "settings_write_token", None)
+    monkeypatch.setattr(settings, "settings_write_token", SecretStr("write-token"))
     monkeypatch.setattr(settings, "script_provider_key", "openai")
     yield
 
 
-async def test_list_returns_the_catalog_without_login(client: AsyncClient) -> None:
+async def test_list_returns_the_catalog_with_access_token_and_reports_write_protection(
+    client: AsyncClient,
+) -> None:
     response = await client.get("/api/v1/settings/providers")
 
     assert response.status_code == 200
     body = response.json()
     assert body["encryption_configured"] is True
-    assert body["write_protected"] is False
+    assert body["write_protected"] is True
     assert {item["provider_key"] for item in body["providers"]} == {
         "tokenhub",
         "vod",
@@ -75,6 +77,7 @@ async def test_put_encrypts_the_key_and_only_returns_a_mask(
             "api_key": "sk-secret-1234",
             "enabled": True,
         },
+        headers={"X-Settings-Token": "write-token"},
     )
 
     assert response.status_code == 200
@@ -109,6 +112,7 @@ async def test_update_without_a_key_preserves_the_stored_secret(
             "api_key": "sk-deepseek-9876",
             "enabled": True,
         },
+        headers={"X-Settings-Token": "write-token"},
     )
     assert first.status_code == 200
 
@@ -119,6 +123,7 @@ async def test_update_without_a_key_preserves_the_stored_secret(
             "model": "deepseek-v4-flash",
             "enabled": True,
         },
+        headers={"X-Settings-Token": "write-token"},
     )
 
     assert second.status_code == 200
@@ -184,9 +189,13 @@ async def test_delete_removes_a_database_credential(client: AsyncClient) -> None
             "api_key": "sk-seedance-4321",
             "enabled": True,
         },
+        headers={"X-Settings-Token": "write-token"},
     )
 
-    deleted = await client.delete("/api/v1/settings/providers/seedance")
+    deleted = await client.delete(
+        "/api/v1/settings/providers/seedance",
+        headers={"X-Settings-Token": "write-token"},
+    )
 
     assert deleted.status_code == 200
     assert deleted.json() == {"provider_key": "seedance", "deleted": True}
@@ -209,6 +218,7 @@ async def test_lists_tencent_mps_voices_with_the_verified_default(
             "api_key": "AKIDtest:test-secret",
             "enabled": True,
         },
+        headers={"X-Settings-Token": "write-token"},
     )
 
     async def fake_describe(
@@ -240,3 +250,65 @@ async def test_lists_tencent_mps_voices_with_the_verified_default(
     assert body["verified_voice_id"] == "5mZxJZhSmJTjL7GoYfYI"
     assert body["voices"][0]["compatible"] is True
     assert any(voice["voice_id"] == "s1_test_voice" for voice in body["voices"])
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "http://127.0.0.1:8080/v1",
+        "http://127.0.0.1/v1",
+        "http://169.254.169.254/latest/meta-data",
+        "http://10.0.0.1/v1",
+        "http://[::1]/v1",
+    ],
+)
+async def test_put_rejects_private_base_urls_by_default(
+    client: AsyncClient,
+    base_url: str,
+) -> None:
+    response = await client.put(
+        "/api/v1/settings/providers/openai",
+        json={
+            "base_url": base_url,
+            "model": "gpt-4o",
+            "api_key": "sk-secret-1234",
+            "enabled": True,
+        },
+        headers={"X-Settings-Token": "write-token"},
+    )
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "PROVIDER_CREDENTIAL_INVALID"
+
+
+@pytest.mark.parametrize(
+    ("env_name", "expected_status"),
+    [
+        ("development", 200),
+        ("test", 200),
+        ("staging", 200),
+        ("production", 422),
+    ],
+)
+async def test_private_base_url_toggle_across_all_environments(
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+    env_name: str,
+    expected_status: int,
+) -> None:
+    monkeypatch.setattr(settings, "allow_private_provider_base_urls", True)
+    monkeypatch.setattr(settings, "environment", env_name)
+
+    response = await client.put(
+        "/api/v1/settings/providers/openai",
+        json={
+            "base_url": "http://127.0.0.1:8080/v1",
+            "model": "gpt-4o",
+            "api_key": "sk-env-1234",
+            "enabled": True,
+        },
+        headers={"X-Settings-Token": "write-token"},
+    )
+    assert response.status_code == expected_status
+    if expected_status == 422:
+        assert response.json()["code"] == "PROVIDER_CREDENTIAL_INVALID"

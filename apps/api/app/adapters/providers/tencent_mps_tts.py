@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import binascii
 import json
@@ -6,6 +7,12 @@ from urllib.parse import urlparse
 
 import httpx
 
+from app.adapters.connectors.ssrf import (
+    SourceFetchBlocked,
+    SourceTooManyRedirects,
+    SsrfGuard,
+    open_public_stream,
+)
 from app.adapters.providers.tencent_cloud import (
     TencentCloudCredentials,
     tencent_cloud_headers,
@@ -16,6 +23,7 @@ from app.ports.tts_provider import (
     TtsBudgetExceeded,
     TtsInputUnsupported,
     TtsOutputInvalid,
+    TtsProviderAuthError,
     TtsProviderRateLimited,
     TtsProviderUnavailable,
     TtsRequest,
@@ -25,6 +33,7 @@ from app.ports.tts_provider import (
 _SERVICE = "mps"
 _VERSION = "2019-06-12"
 _MAX_AUDIO_BYTES = 20 * 1024 * 1024
+_AUDIO_STREAM_CHUNK_BYTES = 65536
 _MIME_BY_FORMAT = {
     "mp3": "audio/mpeg",
     "wav": "audio/wav",
@@ -45,6 +54,7 @@ class TencentMpsTtsProvider:
         token: str | None = None,
         timeout_seconds: float = 180.0,
         max_audio_bytes: int = _MAX_AUDIO_BYTES,
+        guard: SsrfGuard | None = None,
     ) -> None:
         self.client = client
         self.base_url = base_url.rstrip("/")
@@ -53,6 +63,7 @@ class TencentMpsTtsProvider:
         self.token = token
         self.timeout_seconds = timeout_seconds
         self.max_audio_bytes = max_audio_bytes
+        self.guard = guard or SsrfGuard()
         parsed = urlparse(self.base_url)
         self._host = parsed.netloc
         self._canonical_uri = parsed.path or "/"
@@ -179,8 +190,9 @@ class TencentMpsTtsProvider:
         try:
             return parse_tencent_mps_secret(self.secret)
         except ProviderCredentialInvalid as exc:
-            raise TtsProviderUnavailable(
-                "The Tencent MPS credential is invalid. Store it as SecretId:SecretKey."
+            raise TtsProviderAuthError(
+                "The Tencent MPS credential is invalid. Store it as SecretId:SecretKey.",
+                submit_outcome="not_accepted",
             ) from exc
 
     async def _audio_bytes(self, response: dict[str, Any]) -> bytes:
@@ -194,20 +206,33 @@ class TencentMpsTtsProvider:
 
         audio_url = response.get("AudioUrl")
         if isinstance(audio_url, str) and audio_url.strip():
+            content = bytearray()
             try:
-                download = await self.client.get(
-                    audio_url,
-                    timeout=httpx.Timeout(self.timeout_seconds, connect=10),
-                )
-            except httpx.TimeoutException as exc:
+                async with asyncio.timeout(self.timeout_seconds):
+                    async with open_public_stream(
+                        self.client,
+                        self.guard,
+                        audio_url.strip(),
+                        max_redirects=3,
+                        timeout=httpx.Timeout(self.timeout_seconds, connect=10),
+                    ) as (download, _validated):
+                        if download.status_code >= 400:
+                            raise TtsProviderUnavailable(
+                                f"Downloading Tencent MPS audio returned HTTP {download.status_code}."
+                            )
+                        async for chunk in download.aiter_bytes(
+                            chunk_size=_AUDIO_STREAM_CHUNK_BYTES
+                        ):
+                            content.extend(chunk)
+                            if len(content) > self.max_audio_bytes:
+                                raise TtsOutputInvalid("Tencent MPS audio exceeded the size limit.")
+            except (SourceFetchBlocked, SourceTooManyRedirects) as exc:
+                raise TtsOutputInvalid(f"Tencent MPS audio URL blocked: {exc}") from exc
+            except (TimeoutError, httpx.TimeoutException) as exc:
                 raise TtsProviderUnavailable("Downloading Tencent MPS audio timed out.") from exc
             except httpx.RequestError as exc:
                 raise TtsProviderUnavailable("Downloading Tencent MPS audio failed.") from exc
-            if download.status_code >= 400:
-                raise TtsProviderUnavailable(
-                    f"Downloading Tencent MPS audio returned HTTP {download.status_code}."
-                )
-            return self._checked_audio(download.content)
+            return self._checked_audio(bytes(content))
 
         raise TtsOutputInvalid("Tencent MPS returned neither AudioData nor AudioUrl.")
 
@@ -241,43 +266,49 @@ def _raise_error_code(error_code: object, message: str | None) -> None:
     detail = message or f"Tencent MPS returned error {error_code}."
     normalized = detail.lower()
     if "rate limit" in normalized or "rpm" in normalized or "throttl" in normalized:
-        raise TtsProviderRateLimited(detail)
+        raise TtsProviderRateLimited(detail, submit_outcome="not_accepted")
     if "quota" in normalized or "insufficient" in normalized or "balance" in normalized:
-        raise TtsBudgetExceeded(detail)
+        raise TtsBudgetExceeded(detail, submit_outcome="not_accepted")
     if (
         "invalid params" in normalized
         or "not have model" in normalized
         or "invalid parameter" in normalized
     ):
-        raise TtsInputUnsupported(detail)
-    raise TtsProviderUnavailable(detail)
+        raise TtsInputUnsupported(detail, submit_outcome="not_accepted")
+    raise TtsProviderUnavailable(detail, submit_outcome="unknown")
 
 
 def _raise_for_status(response: httpx.Response) -> None:
     message = _provider_message(response)
     if response.status_code == 429:
-        raise TtsProviderRateLimited(message)
+        raise TtsProviderRateLimited(message, submit_outcome="not_accepted")
     if response.status_code == 402:
-        raise TtsBudgetExceeded(message)
-    if response.status_code == 400:
-        raise TtsInputUnsupported(message)
+        raise TtsBudgetExceeded(message, submit_outcome="not_accepted")
+    if response.status_code in (400, 422):
+        raise TtsInputUnsupported(message, submit_outcome="not_accepted")
     if response.status_code in (401, 403):
-        raise TtsProviderUnavailable("Tencent MPS authentication failed.")
-    raise TtsProviderUnavailable(message)
+        raise TtsProviderAuthError(
+            "Tencent MPS authentication failed.",
+            submit_outcome="not_accepted",
+        )
+    raise TtsProviderUnavailable(message, submit_outcome="unknown")
 
 
 def _raise_provider_error(code: str | None, message: str | None) -> None:
     detail = message or code or "Tencent MPS rejected the request."
     normalized = (code or "").lower()
     if "requestlimit" in normalized or "throttl" in normalized:
-        raise TtsProviderRateLimited(detail)
+        raise TtsProviderRateLimited(detail, submit_outcome="not_accepted")
     if "insufficient" in normalized or "balance" in normalized:
-        raise TtsBudgetExceeded(detail)
+        raise TtsBudgetExceeded(detail, submit_outcome="not_accepted")
     if "auth" in normalized or "unauthorized" in normalized or "forbidden" in normalized:
-        raise TtsProviderUnavailable("Tencent MPS authentication failed.")
+        raise TtsProviderAuthError(
+            "Tencent MPS authentication failed.",
+            submit_outcome="not_accepted",
+        )
     if "invalidparameter" in normalized or "missingparameter" in normalized:
-        raise TtsInputUnsupported(detail)
-    raise TtsProviderUnavailable(detail)
+        raise TtsInputUnsupported(detail, submit_outcome="not_accepted")
+    raise TtsProviderUnavailable(detail, submit_outcome="unknown")
 
 
 def _provider_message(response: httpx.Response) -> str:

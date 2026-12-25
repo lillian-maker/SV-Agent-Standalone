@@ -223,6 +223,57 @@ describe("product facts workspace", () => {
     expect(screen.queryByRole("button", { name: "恢复原请求" })).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["SOURCE_URL_INVALID", "Invalid URL", "商品链接格式不合法"],
+    ["SOURCE_FETCH_BLOCKED", "Blocked", "指向内网或受限网络"],
+    ["SOURCE_TOO_MANY_REDIRECTS", "Too many redirects", "跳转次数超过上限"],
+    ["PRODUCT_DATA_MISSING", "No product data", "Schema.org"],
+    ["SOURCE_FETCH_TIMEOUT", "Timed out", "响应超时"],
+    ["SOURCE_HTTP_ERROR", "HTTP error", "拒绝访问"],
+    ["SOURCE_TOO_LARGE", "Too large", "大小上限"],
+  ])(
+    "renders readable Chinese failure reason for %s in import form and job page",
+    async (code, englishDetail, expectedChinese) => {
+      server.use(
+        http.post("/api/v1/product-imports", () =>
+          HttpResponse.json(
+            {
+              type: "about:blank",
+              title: "Import failed",
+              status: 422,
+              detail: englishDetail,
+              code,
+              request_id: `req-${code}`,
+            },
+            { status: 422 },
+          ),
+        ),
+        http.get(`/api/v1/jobs/job-${code}`, () =>
+          HttpResponse.json({
+            id: `job-${code}`,
+            job_type: "product_import",
+            state: "failed",
+            attempt_count: 1,
+            error_code: code,
+            error_detail: englishDetail,
+            result_id: "source-1",
+          }),
+        ),
+        http.get(`/api/v1/jobs/job-${code}/events`, () => HttpResponse.json([])),
+      );
+      const user = userEvent.setup();
+      const formView = render(<TestApp initialEntries={["/products/new"]} />);
+      await user.click(screen.getByRole("button", { name: "公开 URL 导入" }));
+      await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures
+      await user.click(screen.getByRole("button", { name: "开始安全导入" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(expectedChinese);
+      formView.unmount();
+
+      render(<TestApp initialEntries={[`/jobs/job-${code}`]} />);
+      expect(await screen.findByText(new RegExp(expectedChinese))).toBeVisible();
+    },
+  );
+
   it("offers recovery after a URL import network failure", async () => {
     server.use(http.post("/api/v1/product-imports", () => HttpResponse.error()));
     const user = userEvent.setup();

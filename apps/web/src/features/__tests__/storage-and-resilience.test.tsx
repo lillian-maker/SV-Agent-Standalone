@@ -4,12 +4,17 @@ import { http, HttpResponse } from "msw";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter } from "react-router-dom";
+
+import { AppRoutes } from "../../App";
 import { api } from "../../api/client";
 import { ErrorBoundary } from "../../components/ErrorBoundary";
 import { installGlobalErrorHandlers } from "../../globalErrorHandlers";
 import { createAppQueryClient } from "../../queryClient";
 import { TestApp } from "../../test/TestApp";
 import { server } from "../../test/server";
+import { clearAccessToken, clearUnauthorized, setAccessToken } from "../auth/accessGuard";
 import {
   generateClientId,
   resetStorageDegradedForTests,
@@ -28,6 +33,8 @@ function restoreSessionStorage() {
 
 afterEach(() => {
   restoreSessionStorage();
+  clearAccessToken();
+  clearUnauthorized();
   resetStorageDegradedForTests();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
@@ -296,5 +303,109 @@ describe("legacy factory link toggle (SUP-007)", () => {
     render(<TestApp initialEntries={["/video-projects"]} />);
     await screen.findByRole("heading", { name: "视频创作场景" });
     expect(screen.getByRole("link", { name: "短视频工厂" })).toHaveAttribute("href", "/");
+  });
+});
+
+describe("M1-5 x M1-1 auth & resilience integration", () => {
+  it("sends X-Access-Token through the shared transport for duplicate, brief, and fact APIs", async () => {
+    const seen: Record<string, string | null> = {};
+    setAccessToken("shared-token");
+    server.use(
+      http.post("/api/v1/video-projects/p1/duplicate", ({ request }) => {
+        seen.duplicate = request.headers.get("x-access-token");
+        return HttpResponse.json({ id: "p2" }, { status: 201 });
+      }),
+      http.patch("/api/v1/video-projects/p1/brief", ({ request }) => {
+        seen.brief = request.headers.get("x-access-token");
+        return HttpResponse.json({ id: "p1" });
+      }),
+      http.post("/api/v1/products/prod-1/facts", ({ request }) => {
+        seen.fact = request.headers.get("x-access-token");
+        return HttpResponse.json({ id: "fact-1" }, { status: 201 });
+      }),
+    );
+
+    await api.duplicateVideoProject("p1");
+    await api.updateVideoProjectBrief("p1", { brief: { prompt: "updated" } });
+    await api.createFact("prod-1", {
+      claim_type: "feature",
+      claim: "BPA-free",
+      value: { text: "BPA-free" },
+      evidence_excerpt: "label",
+    });
+
+    expect(seen).toEqual({
+      duplicate: "shared-token",
+      brief: "shared-token",
+      fact: "shared-token",
+    });
+  });
+
+  it("keeps access token usable in memory and shows StorageDegradedBanner when sessionStorage throws", async () => {
+    Object.defineProperty(window, "sessionStorage", {
+      configurable: true,
+      get() {
+        throw new DOMException("Blocked", "SecurityError");
+      },
+    });
+    let seenToken: string | null = null;
+    server.use(
+      http.get("/api/v1/products", ({ request }) => {
+        seenToken = request.headers.get("x-access-token");
+        return HttpResponse.json([]);
+      }),
+    );
+
+    setAccessToken("memory-fallback-token");
+    render(<TestApp initialEntries={["/products"]} />);
+
+    await waitFor(() => expect(seenToken).toBe("memory-fallback-token"));
+    expect(
+      await screen.findByText(/当前环境无法访问浏览器本地存储/),
+    ).toBeVisible();
+  });
+
+  it("shows AccessTokenGate without retrying or triggering ErrorBoundary/unhandledrejection on 401", async () => {
+    let calls401 = 0;
+    const unhandled = vi.fn();
+    window.addEventListener("unhandledrejection", unhandled);
+    const uninstall = installGlobalErrorHandlers();
+    server.use(
+      http.get("/api/v1/products", () => {
+        calls401 += 1;
+        return HttpResponse.json(
+          {
+            type: "about:blank",
+            title: "Authentication required",
+            status: 401,
+            detail: "Token required",
+            code: "ACCESS_TOKEN_REQUIRED",
+            request_id: "r-401",
+          },
+          { status: 401, headers: { "Content-Type": "application/problem+json" } },
+        );
+      }),
+    );
+
+    try {
+      const client = createAppQueryClient();
+      render(
+        <ErrorBoundary>
+          <QueryClientProvider client={client}>
+            <MemoryRouter initialEntries={["/products"]}>
+              <AppRoutes />
+            </MemoryRouter>
+          </QueryClientProvider>
+        </ErrorBoundary>,
+      );
+
+      expect(await screen.findByText("需要访问凭据才能继续")).toBeVisible();
+      expect(screen.queryByText(/页面遇到未预期错误/)).toBeNull();
+      await waitFor(() => expect(calls401).toBe(1));
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      uninstall();
+      window.removeEventListener("unhandledrejection", unhandled);
+    }
   });
 });

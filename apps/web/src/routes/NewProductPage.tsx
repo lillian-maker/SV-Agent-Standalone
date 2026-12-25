@@ -3,6 +3,7 @@ import { FormEvent, useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 
 import { ApiResponseParseError, api } from "../api/client";
+import { formatProductImportError } from "../features/products/importErrors";
 import {
   beginOperation,
   findUnknownOperation,
@@ -146,7 +147,11 @@ export function NewProductPage() {
         ) : (
           <label>公开商品 URL<input required type="url" value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://example.com/product" />{/* taste-skill-ignore: RFC 2606 reserved domain is the correct format hint for a URL import field */}<small>仅支持公开 HTTP/HTTPS 页面中的 Schema.org Product，不执行 JavaScript。</small></label>
         )}
-        {error instanceof Error && <div className="inline-error" role="alert">{error.message}</div>}
+        {error instanceof Error && (
+          <div className="inline-error" role="alert">
+            {mode === "url" ? formatProductImportError(error) : error.message}
+          </div>
+        )}
         {mode === "url" && recoverableImport && (
           <div className="state-card recovery-card" role="status">
             <strong>请求状态未知</strong>

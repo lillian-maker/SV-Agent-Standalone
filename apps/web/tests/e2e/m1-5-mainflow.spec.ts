@@ -1,5 +1,9 @@
 import { expect, test, type APIRequestContext } from "@playwright/test";
 
+import { E2E_ACCESS_TOKEN, injectAccessToken } from "./auth";
+
+const AUTH_HEADERS = { "X-Access-Token": E2E_ACCESS_TOKEN };
+
 test.beforeEach(async ({ page }) => {
   page.on("dialog", (dialog) => dialog.accept());
 });
@@ -10,6 +14,7 @@ async function createScriptWithTwoVersions(
   title: string,
 ) {
   const createdProduct = await request.post("/api/v1/products", {
+    headers: AUTH_HEADERS,
     data: {
       title,
       description: "First verified pouch feature",
@@ -40,12 +45,12 @@ async function createScriptWithTwoVersions(
   for (const fact of product.facts) {
     const confirmed = await request.patch(
       `/api/v1/products/${product.product_id}/facts/${fact.id}`,
-      { data: { status: "confirmed" } },
+      { headers: AUTH_HEADERS, data: { status: "confirmed" } },
     );
     expect(confirmed.status()).toBe(200);
     const locked = await request.patch(
       `/api/v1/products/${product.product_id}/facts/${fact.id}`,
-      { data: { status: "locked" } },
+      { headers: AUTH_HEADERS, data: { status: "locked" } },
     );
     expect(locked.status()).toBe(200);
   }
@@ -62,7 +67,9 @@ async function createScriptWithTwoVersions(
   const scriptId = new URL(page.url()).pathname.split("/").at(-1) ?? "";
   expect(scriptId).not.toBe("");
 
-  const scriptRes = await request.get(`/api/v1/scripts/${scriptId}`);
+  const scriptRes = await request.get(`/api/v1/scripts/${scriptId}`, {
+    headers: AUTH_HEADERS,
+  });
   expect(scriptRes.status()).toBe(200);
   const script = (await scriptRes.json()) as {
     versions: Array<{
@@ -82,7 +89,10 @@ async function createScriptWithTwoVersions(
   const deriveRes = await request.post(
     `/api/v1/scripts/${scriptId}/versions/${v1.id}/derive`,
     {
-      headers: { "Idempotency-Key": `e2e-derive-${Date.now()}` },
+      headers: {
+        ...AUTH_HEADERS,
+        "Idempotency-Key": `e2e-derive-${Date.now()}`,
+      },
       data: { fact_bindings: alternateBindings },
     },
   );
@@ -95,6 +105,7 @@ test("DoD #3: opens compare from evidence artifacts using control/variant and st
   page,
   request,
 }) => {
+  await injectAccessToken(page);
   const { scriptId, v1, v2 } = await createScriptWithTwoVersions(
     page,
     request,
@@ -164,6 +175,7 @@ test("DoD #4: degrades gracefully without uncaught errors when sessionStorage th
   request,
 }) => {
   const createdProduct = await request.post("/api/v1/products", {
+    headers: AUTH_HEADERS,
     data: {
       title: "Storage Fault Script E2E",
       description: "The lid snaps shut tightly",
@@ -186,12 +198,12 @@ test("DoD #4: degrades gracefully without uncaught errors when sessionStorage th
   };
   const confirmed = await request.patch(
     `/api/v1/products/${product.product_id}/facts/${product.facts[0].id}`,
-    { data: { status: "confirmed" } },
+    { headers: AUTH_HEADERS, data: { status: "confirmed" } },
   );
   expect(confirmed.status()).toBe(200);
   const locked = await request.patch(
     `/api/v1/products/${product.product_id}/facts/${product.facts[0].id}`,
-    { data: { status: "locked" } },
+    { headers: AUTH_HEADERS, data: { status: "locked" } },
   );
   expect(locked.status()).toBe(200);
 
@@ -209,6 +221,13 @@ test("DoD #4: degrades gracefully without uncaught errors when sessionStorage th
   });
 
   await page.goto(`/products/${product.product_id}/generate`);
+  await expect(page.getByText("需要访问凭据才能继续")).toBeVisible();
+  await expect(page.getByText(/当前环境无法访问浏览器本地存储/)).toBeVisible();
+  await expect(page.getByText(/页面遇到未预期错误/)).toHaveCount(0);
+
+  await page.getByLabel("访问凭据").fill(E2E_ACCESS_TOKEN);
+  await page.getByRole("button", { name: "保存并重试" }).click();
+
   await page.getByRole("button", { name: "纳入" }).click();
   await page.getByRole("button", { name: "创建生成任务" }).click();
   await expect(page.locator("h1[role='status']")).toHaveText("任务完成", { timeout: 20_000 });
@@ -216,11 +235,11 @@ test("DoD #4: degrades gracefully without uncaught errors when sessionStorage th
   await expect(page.getByRole("heading", { name: "结构化脚本" })).toBeVisible();
   await expect(page.getByText(/当前环境无法访问浏览器本地存储/)).toBeVisible();
 
-  await page.goto("/settings/providers");
+  await page.getByRole("link", { name: "设置" }).click();
   await expect(page.getByRole("heading", { name: "API Key 设置" })).toBeVisible();
   await expect(page.getByText(/当前环境无法访问浏览器本地存储/)).toBeVisible();
 
-  await page.goto("/sv-agent/tasks");
+  await page.getByRole("link", { name: "SV-Agent", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Task 与决定收件箱" })).toBeVisible();
   await expect(page.getByText(/当前环境无法访问浏览器本地存储/)).toBeVisible();
 
@@ -246,10 +265,22 @@ test("DoD #4: renders SettingsPage inside a sandboxed iframe without allow-same-
   });
 
   await page.route("**/api/v1/settings/providers", async (route) => {
+    if (route.request().method() === "OPTIONS") {
+      await route.fulfill({
+        status: 204,
+        headers: {
+          "access-control-allow-origin": "*",
+          "access-control-allow-headers": "*",
+          "access-control-allow-methods": "GET, OPTIONS",
+        },
+      });
+      return;
+    }
     const response = await route.fetch();
     const headers = {
       ...response.headers(),
       "access-control-allow-origin": "*",
+      "access-control-allow-headers": "*",
     };
     await route.fulfill({ response, headers });
   });
@@ -264,10 +295,15 @@ test("DoD #4: renders SettingsPage inside a sandboxed iframe without allow-same-
 
   await page.goto(`${origin}/__e2e-sandbox-host`);
   const frame = page.frameLocator("#sandboxed");
-  await expect(frame.getByRole("heading", { name: "API Key 设置" })).toBeVisible({
+  await expect(frame.getByText("需要访问凭据才能继续")).toBeVisible({
     timeout: 15_000,
   });
   await expect(frame.getByText(/当前环境无法访问浏览器本地存储/)).toBeVisible();
+  await frame.getByLabel("访问凭据").fill(E2E_ACCESS_TOKEN);
+  await frame.getByRole("button", { name: "保存并重试" }).click();
+  await expect(frame.getByRole("heading", { name: "API Key 设置" })).toBeVisible({
+    timeout: 15_000,
+  });
   expect(pageErrors).toEqual([]);
 });
 
@@ -275,7 +311,9 @@ test("DoD #7: creates regular facts, confirms to enable generation, and replaces
   page,
   request,
 }) => {
+  await injectAccessToken(page);
   const createdProduct = await request.post("/api/v1/products", {
+    headers: AUTH_HEADERS,
     data: {
       title: "Manual Fact Lifecycle E2E",
       description: null,
@@ -328,6 +366,7 @@ test("DoD #9: blocks S3 creation without motion_video_url in UI and returns 422 
   page,
   request,
 }) => {
+  await injectAccessToken(page);
   await page.goto("/s3");
   await page.getByLabel("项目标题").fill("S3 Motion Guard E2E");
   await page.getByLabel("要植入的商品").fill("Bottle warmer");
@@ -341,6 +380,7 @@ test("DoD #9: blocks S3 creation without motion_video_url in UI and returns 422 
   await expect(page.getByRole("button", { name: "创建项目" })).toBeDisabled();
 
   const direct = await request.post("/api/v1/video-projects", {
+    headers: AUTH_HEADERS,
     data: {
       scene_key: "influencer_remix",
       title: "Direct API Missing Motion",
@@ -356,7 +396,26 @@ test("DoD #9: blocks S3 creation without motion_video_url in UI and returns 422 
   const problem = (await direct.json()) as { code: string };
   expect(problem.code).toBe("MOTION_INPUT_REQUIRED");
 
-  await page.getByLabel(/动作参考视频 URL/).fill("https://example.com/motion.mp4");
+  const privateMotion = await request.post("/api/v1/video-projects", {
+    headers: AUTH_HEADERS,
+    data: {
+      scene_key: "influencer_remix",
+      title: "Direct API Private Motion",
+      brief: {
+        product_to_feature: "Bottle warmer",
+        influencer_name: "Creator",
+        product_url: "https://example.com/product",
+        cta_text: "Shop now",
+        motion_video_url: "https://127.0.0.1/motion.mp4",
+      },
+    },
+  });
+  expect(privateMotion.status()).toBe(422);
+  const privateProblem = (await privateMotion.json()) as { code: string };
+  expect(privateProblem.code).toBe("MOTION_URL_INVALID");
+
+  // Public IPv4 literal avoids any real DNS lookup while passing M1-2 SSRF validation.
+  await page.getByLabel(/动作参考视频 URL/).fill("https://93.184.216.34/motion.mp4");
   await expect(page.getByRole("button", { name: "创建项目" })).toBeEnabled();
   await page.getByRole("button", { name: "创建项目" }).click();
   await expect(page.getByRole("heading", { name: "S3 Motion Guard E2E" })).toBeVisible();

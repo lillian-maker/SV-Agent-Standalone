@@ -4,12 +4,15 @@ from typing import Any
 import httpx
 import pytest
 
+from app.adapters.connectors.ssrf import SsrfGuard
 from app.adapters.providers.tokenhub_video import TokenHubVideoProvider
 from app.domain.video.contracts import VideoTaskState
 from app.ports.video_provider import (
     VideoBudgetExceeded,
     VideoGenerationRequest,
     VideoInputUnsupported,
+    VideoOutputInvalid,
+    VideoProviderAuthError,
     VideoProviderRateLimited,
     VideoProviderUnavailable,
 )
@@ -30,11 +33,19 @@ def _request(model: str, **overrides: Any) -> VideoGenerationRequest:
     return VideoGenerationRequest(**values)
 
 
+class _PublicResolver:
+    async def resolve(self, host: str) -> tuple[str, ...]:
+        if host in {"127.0.0.1", "169.254.169.254"}:
+            return (host,)
+        return ("93.184.216.34",)
+
+
 def _provider(handler: Any) -> TokenHubVideoProvider:
     return TokenHubVideoProvider(
         client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
         base_url=BASE_URL,
         api_key="test-secret",
+        ssrf_guard=SsrfGuard(_PublicResolver()),
     )
 
 
@@ -174,23 +185,35 @@ async def test_pixverse_moderation_failure_is_failed() -> None:
 
 
 @pytest.mark.parametrize(
-    ("status_code", "expected"),
+    ("status_code", "expected", "expected_outcome", "expected_fallback"),
     [
-        (402, VideoBudgetExceeded),
-        (429, VideoProviderRateLimited),
-        (400, VideoInputUnsupported),
-        (500, VideoProviderUnavailable),
+        (400, VideoInputUnsupported, "not_accepted", False),
+        (401, VideoProviderAuthError, "not_accepted", False),
+        (402, VideoBudgetExceeded, "not_accepted", False),
+        (403, VideoProviderAuthError, "not_accepted", False),
+        (408, VideoProviderUnavailable, "unknown", False),
+        (409, VideoProviderUnavailable, "unknown", False),
+        (422, VideoInputUnsupported, "not_accepted", False),
+        (429, VideoProviderRateLimited, "not_accepted", True),
+        (500, VideoProviderUnavailable, "unknown", False),
+        (503, VideoProviderUnavailable, "unknown", False),
     ],
 )
 async def test_submit_maps_provider_http_errors(
-    status_code: int, expected: type[Exception]
+    status_code: int,
+    expected: type[Exception],
+    expected_outcome: str,
+    expected_fallback: bool,
 ) -> None:
     provider = _provider(
         lambda _request: httpx.Response(status_code, json={"error": {"message": "nope"}})
     )
 
-    with pytest.raises(expected):
+    with pytest.raises(expected) as failure:
         await provider.submit(_request("pixverse-video-c1", duration_seconds=1, resolution="360p"))
+
+    assert failure.value.submit_outcome == expected_outcome
+    assert failure.value.allow_fallback is expected_fallback
 
 
 async def test_unsupported_resolution_is_rejected_before_a_paid_call() -> None:
@@ -360,3 +383,135 @@ async def test_motion_control_requires_a_motion_video() -> None:
                 first_frame_url="https://cdn.test/character.jpg",
             )
         )
+
+
+async def test_submit_rejects_private_motion_video_url() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        raise AssertionError("Provider must not be called with a private motion_video_url")
+
+    with pytest.raises(VideoInputUnsupported, match="public https URL") as failure:
+        await _provider(handler).submit(
+            _request(
+                "kling-video-motion-control-v3.0",
+                first_frame_url="https://cdn.test/first.jpg",
+                motion_video_url="https://169.254.169.254/latest/meta-data/",
+            )
+        )
+
+    assert failure.value.submit_outcome == "not_accepted"
+    assert failure.value.allow_fallback is False
+
+
+@pytest.mark.parametrize(
+    ("exc_factory"),
+    [
+        lambda req: httpx.ReadTimeout("timed out", request=req),
+        lambda req: httpx.ConnectError("connection reset", request=req),
+    ],
+)
+async def test_submit_network_errors_are_unknown_no_fallback(exc_factory: Any) -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        raise exc_factory(request)
+
+    with pytest.raises(VideoProviderUnavailable) as failure:
+        await _provider(handler).submit(
+            _request("pixverse-video-c1", duration_seconds=1, resolution="360p")
+        )
+
+    assert failure.value.submit_outcome == "unknown"
+    assert failure.value.allow_fallback is False
+
+
+@pytest.mark.parametrize(
+    "response_kwargs",
+    [
+        {"content": b"not-json", "headers": {"content-type": "text/plain"}},
+        {"json": {"code": 0, "data": {}}},
+        {"json": {"code": 0, "data": {"id": "../escape"}}},
+    ],
+)
+async def test_submit_unusable_or_invalid_task_id_is_unknown_no_fallback(
+    response_kwargs: dict[str, Any],
+) -> None:
+    provider = _provider(lambda _request: httpx.Response(200, **response_kwargs))
+
+    with pytest.raises(VideoOutputInvalid) as failure:
+        await provider.submit(_request("kling-video-v3"))
+
+    assert failure.value.submit_outcome == "unknown"
+    assert failure.value.allow_fallback is False
+
+
+@pytest.mark.parametrize(
+    "bad_task_id",
+    ["a/b", "a\\b", "a?b=1", "a#frag", "..", "has space"],
+)
+async def test_status_rejects_unsafe_task_ids(bad_task_id: str) -> None:
+    from app.ports.video_provider import VideoSubmission
+
+    called = False
+
+    async def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal called
+        called = True
+        return httpx.Response(200, json={})
+
+    provider = _provider(handler)
+    submission = VideoSubmission(
+        provider="tokenhub",
+        model="kling-video-v3",
+        task_id=bad_task_id,
+        state=VideoTaskState.QUEUED,
+    )
+
+    with pytest.raises(VideoInputUnsupported):
+        await provider.get_status(submission)
+
+    assert called is False
+
+
+async def test_idempotency_key_header_sent_on_all_video_families() -> None:
+    headers_by_path: dict[str, str | None] = {}
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        headers_by_path[request.url.path] = request.headers.get("Idempotency-Key")
+        if "kling" in request.url.path:
+            return httpx.Response(200, json={"code": 0, "data": {"id": "kling-1"}})
+        if "minimax" in request.url.path:
+            return httpx.Response(200, json={"task_id": "mm-1"})
+        return httpx.Response(200, json={"ErrCode": 0, "Resp": {"video_id": "pv-1"}})
+
+    provider = _provider(handler)
+    await provider.submit(_request("kling-video-v3", idempotency_key="idem-kling"))
+    await provider.submit(
+        _request(
+            "minimax-video-h3",
+            duration_seconds=6,
+            resolution="2K",
+            idempotency_key="idem-mm",
+        )
+    )
+    await provider.submit(
+        _request(
+            "pixverse-video-c1",
+            duration_seconds=1,
+            resolution="360p",
+            idempotency_key="idem-pv",
+        )
+    )
+
+    assert headers_by_path["/v1/wand/kling/text-to-video"] == "idem-kling"
+    assert headers_by_path["/v1/wand/minimax-video-v2/generation"] == "idem-mm"
+    assert headers_by_path["/v1/wand/pixverse/text-to-video"] == "idem-pv"
+
+
+async def test_pixverse_nonzero_errcode_is_not_accepted_no_fallback() -> None:
+    provider = _provider(
+        lambda _request: httpx.Response(200, json={"ErrCode": 40001, "ErrMsg": "invalid"})
+    )
+
+    with pytest.raises(VideoInputUnsupported) as failure:
+        await provider.submit(_request("pixverse-video-c1", duration_seconds=1, resolution="360p"))
+
+    assert failure.value.submit_outcome == "not_accepted"
+    assert failure.value.allow_fallback is False

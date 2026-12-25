@@ -2,6 +2,8 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
+SubmitOutcome = Literal["not_accepted", "unknown"]
+
 
 class TtsRequest(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -24,30 +26,50 @@ class TtsResult(BaseModel):
 
 class TtsProviderError(Exception):
     code = "TTS_PROVIDER_ERROR"
+    default_submit_outcome: SubmitOutcome = "unknown"
 
-    def __init__(self, message: str, *, attempt_count: int = 1) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        attempt_count: int = 1,
+        submit_outcome: SubmitOutcome | None = None,
+    ) -> None:
         super().__init__(message)
         self.attempt_count = attempt_count
+        self.submit_outcome: SubmitOutcome = (
+            self.default_submit_outcome if submit_outcome is None else submit_outcome
+        )
 
 
 class TtsProviderRateLimited(TtsProviderError):
     code = "TTS_PROVIDER_RATE_LIMITED"
+    default_submit_outcome: SubmitOutcome = "not_accepted"
 
 
 class TtsProviderUnavailable(TtsProviderError):
     code = "TTS_PROVIDER_UNAVAILABLE"
+    default_submit_outcome: SubmitOutcome = "unknown"
+
+
+class TtsProviderAuthError(TtsProviderUnavailable):
+    code = "TTS_PROVIDER_AUTH_FAILED"
+    default_submit_outcome: SubmitOutcome = "not_accepted"
 
 
 class TtsInputUnsupported(TtsProviderError):
     code = "TTS_INPUT_UNSUPPORTED"
+    default_submit_outcome: SubmitOutcome = "not_accepted"
 
 
 class TtsBudgetExceeded(TtsProviderError):
     code = "TTS_BUDGET_EXCEEDED"
+    default_submit_outcome: SubmitOutcome = "not_accepted"
 
 
 class TtsOutputInvalid(TtsProviderError):
     code = "TTS_OUTPUT_INVALID"
+    default_submit_outcome: SubmitOutcome = "unknown"
 
 
 class TtsProvider(Protocol):
