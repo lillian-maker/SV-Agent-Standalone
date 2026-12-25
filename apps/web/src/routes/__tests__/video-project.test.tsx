@@ -1773,4 +1773,250 @@ describe("video project workspace", () => {
     ).map((node) => node.textContent);
     expect(labels).toEqual(["音轨存在", "成片存在"]);
   });
+
+  it("highlights offending text, missing fact, and confirmation link when fact gate blocks a step", async () => {
+    const blocked = project({
+      status: "failed",
+      current_step_index: 1,
+      product_id: "prod-9",
+      fact_snapshot_id: "snap-98765432",
+      fact_binding_mode: "bound",
+      selected_fact_ids: ["fact-1"],
+      steps: [
+        step("strategy", "生成内容策略", { status: "completed" }),
+        step("scripts", "撰写视频脚本", {
+          gate_after: "script",
+          status: "failed",
+          error_code: "FACT_GATE_BLOCKED",
+          error_message: "Fact gate blocked scripts",
+          output: {
+            fact_gate: {
+              passed: false,
+              stage: "script",
+              binding_mode: "bound",
+              product_id: "prod-9",
+              fact_snapshot_id: "snap-98765432",
+              confirm_path: "/products/prod-9",
+              claims: [],
+              findings: [
+                {
+                  stage: "script",
+                  path: "shots[0].voiceover",
+                  rule_id: "FACT_UNCONFIRMED",
+                  message: "fact must be confirmed or locked",
+                  offending_text: "Battery lasts 14 days",
+                  missing_fact_id: "fact-pending-1",
+                  missing_fact_claim: "Battery lasts 14 days",
+                  missing_fact_status: "proposed",
+                  confirm_path: "/products/prod-9",
+                },
+              ],
+            },
+          },
+        }),
+        step("compliance", "合规检查"),
+      ],
+    });
+    server.use(
+      http.get("/api/desktop/v1/video-projects/project-1", () => HttpResponse.json(blocked)),
+      http.get("/api/desktop/v1/video-projects/project-1/receipts", () => HttpResponse.json([])),
+      http.get("/api/desktop/v1/video-projects/project-1/review", () =>
+        HttpResponse.json({
+          project_id: "project-1",
+          scene_key: "product_direct",
+          verdict: "pass",
+          artifact_present: false,
+          subtitle_present: false,
+          fact_snapshot_id: "snap-98765432",
+          fact_binding_mode: "bound",
+          fact_traceability: {
+            binding_mode: "bound",
+            product_id: "prod-9",
+            fact_snapshot_id: "snap-98765432",
+            snapshot_digest: "deadbeef",
+            selected_fact_ids: ["fact-1"],
+            excluded_fact_ids: [],
+            all_bound_facts_valid: true,
+            claims: [
+              {
+                stage: "script",
+                step_key: "scripts",
+                location: "shots[0].voiceover",
+                claim_text: "Heats water in 90 seconds",
+                fact_id: "fact-11112222",
+                fact_snapshot_id: "snap-98765432",
+                fact_claim_type: "feature",
+                fact_status: "confirmed",
+                evidence: {
+                  kind: "user_assertion",
+                  locator: "manual-form",
+                  excerpt: "Spec sheet",
+                },
+              },
+            ],
+          },
+          facts: {
+            target_duration_seconds: 4,
+            duration_seconds: 4,
+            has_audio: true,
+            has_subtitles: true,
+            subtitle_cue_count: 1,
+            audio_truncated: false,
+            quality_available: true,
+            mean_volume_db: -18,
+            max_volume_db: -1,
+            silence_seconds: 0.1,
+            black_seconds: 0,
+            failed_steps: 1,
+            receipt_count: 1,
+            receipts_redacted: true,
+            artifact_present: false,
+            artifact_sha256_matches: false,
+          },
+          checks: [],
+          human_review: null,
+          created_at: NOW,
+        }),
+      ),
+    );
+
+    render(<TestApp initialEntries={["/video-projects/project-1"]} />);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("事实门禁已拦截（脚本）");
+    expect(alert.querySelector("mark")).toHaveTextContent("Battery lasts 14 days");
+    expect(alert).toHaveTextContent("状态：proposed");
+    const confirmLink = screen.getByRole("link", { name: "前往商品事实页确认" });
+    expect(confirmLink).toHaveAttribute("href", "/products/prod-9");
+  });
+
+  it("renders fact_snapshot_id and claim traceability list in the review panel", async () => {
+    const completed = project({
+      status: "completed",
+      current_step_index: 3,
+      product_id: "prod-9",
+      fact_snapshot_id: "snap-98765432",
+      fact_binding_mode: "bound",
+      selected_fact_ids: ["fact-11112222"],
+      steps: [
+        step("strategy", "生成内容策略", { status: "completed" }),
+        step("scripts", "撰写视频脚本", { status: "completed" }),
+        step("assemble_final", "合成最终成片", {
+          gate_after: "final",
+          status: "completed",
+          output: {
+            step: "assemble_final",
+            data: { storage_path: "project-1/final.mp4", duration_seconds: 4 },
+          },
+        }),
+      ],
+    });
+    server.use(
+      http.get("/api/desktop/v1/video-projects/project-1", () => HttpResponse.json(completed)),
+      http.get("/api/desktop/v1/video-projects/project-1/receipts", () => HttpResponse.json([])),
+      http.get("/api/desktop/v1/video-projects/project-1/review", () =>
+        HttpResponse.json({
+          project_id: "project-1",
+          scene_key: "product_direct",
+          verdict: "pass",
+          artifact_present: true,
+          subtitle_present: true,
+          fact_snapshot_id: "snap-98765432",
+          fact_binding_mode: "bound",
+          fact_traceability: {
+            binding_mode: "bound",
+            product_id: "prod-9",
+            fact_snapshot_id: "snap-98765432",
+            snapshot_digest: "deadbeef",
+            selected_fact_ids: ["fact-11112222"],
+            excluded_fact_ids: [],
+            all_bound_facts_valid: true,
+            claims: [
+              {
+                stage: "script",
+                step_key: "scripts",
+                location: "shots[0].voiceover",
+                claim_text: "Heats water in 90 seconds",
+                fact_id: "fact-11112222",
+                fact_snapshot_id: "snap-98765432",
+                fact_claim_type: "feature",
+                fact_status: "confirmed",
+                evidence: {
+                  kind: "user_assertion",
+                  locator: "manual-form",
+                  excerpt: "Spec sheet",
+                },
+              },
+            ],
+          },
+          facts: {
+            target_duration_seconds: 4,
+            duration_seconds: 4,
+            has_audio: true,
+            has_subtitles: true,
+            subtitle_cue_count: 1,
+            audio_truncated: false,
+            quality_available: true,
+            mean_volume_db: -18,
+            max_volume_db: -1,
+            silence_seconds: 0.1,
+            black_seconds: 0,
+            failed_steps: 0,
+            receipt_count: 1,
+            receipts_redacted: true,
+            artifact_present: true,
+            artifact_sha256_matches: true,
+          },
+          checks: [],
+          human_review: null,
+          created_at: NOW,
+        }),
+      ),
+    );
+
+    render(<TestApp initialEntries={["/video-projects/project-1"]} />);
+
+    expect(await screen.findByText("商品事实追溯链")).toBeVisible();
+    expect(screen.getByText("snap-98765432")).toBeVisible();
+    expect(screen.getByText(/Heats water in 90 seconds/)).toBeVisible();
+    expect(screen.getByText(/fact-111/)).toBeVisible();
+  });
+
+  it("parses and displays reason_code and message from a Soul ErrorEnvelope on run-next", async () => {
+    const running = project({
+      status: "running",
+      current_step_index: 0,
+      product_id: "prod-9",
+      fact_snapshot_id: "snap-98765432",
+      fact_binding_mode: "bound",
+      selected_fact_ids: ["fact-11112222"],
+      steps: [step("strategy", "生成内容策略", { status: "pending" })],
+    });
+    server.use(
+      http.get("/api/desktop/v1/video-projects/project-1", () => HttpResponse.json(running)),
+      http.get("/api/desktop/v1/video-projects/project-1/receipts", () => HttpResponse.json([])),
+      http.post("/api/desktop/v1/video-projects/project-1/run-next", () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: "RUN_NOT_RETRYABLE",
+              reason_code: "FACT_STATE_DEGRADED",
+              message: "绑定事实已被降级或驳回，请重新确认后继续执行。",
+            },
+            request_id: "req-soul-409",
+          },
+          { status: 409 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/video-projects/project-1"]} />);
+
+    await user.click(await screen.findByRole("button", { name: "运行下一步" }));
+    expect(
+      await screen.findByText(
+        "FACT_STATE_DEGRADED：绑定事实已被降级或驳回，请重新确认后继续执行。",
+      ),
+    ).toBeVisible();
+  });
 });

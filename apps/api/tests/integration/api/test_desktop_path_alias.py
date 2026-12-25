@@ -140,7 +140,7 @@ async def test_desktop_alias_returns_200_matches_direct_v1_and_records_prefix(
     issuer = LocalTestOidcIssuer()
     app, headers = await _configure_app(db_session, monkeypatch, issuer)
 
-    # Confirm OpenAPI & route registry remain strictly single-mounted (no /api/desktop).
+    # Confirm OpenAPI & route registry remain strictly single-mounted (77 routes, no /api/desktop).
     openapi_paths = app.openapi()["paths"]
     assert not any(path.startswith("/api/desktop") for path in openapi_paths)
     docs_paths = {"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"}
@@ -158,9 +158,9 @@ async def test_desktop_alias_returns_200_matches_direct_v1_and_records_prefix(
         ("POST", "/mcp/v1"),
         ("POST", "/mcp/v1/"),
     }
-    assert len(ROUTE_AUTH_POLICIES) == 68
+    assert len(ROUTE_AUTH_POLICIES) == 69
     assert route_keys - set(ROUTE_AUTH_POLICIES) == expected_non_policy
-    assert len(route_keys) == len(ROUTE_AUTH_POLICIES) + len(expected_non_policy) == 76
+    assert len(route_keys) == len(ROUTE_AUTH_POLICIES) + len(expected_non_policy) == 77
     assert {("GET", "/health/live"), ("GET", "/health/ready")} <= EXEMPT_ROUTES
     assert {("POST", "/mcp/v1"), ("POST", "/mcp/v1/")} <= MCP_SELF_GUARDED_ROUTES
 

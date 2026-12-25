@@ -4,6 +4,11 @@ from uuid import uuid4
 from app.application.video_project_reviews import (
     REVIEW_BUNDLE_BRAND_PACKAGE_KEYS,
     REVIEW_BUNDLE_BRIEF_KEYS,
+    REVIEW_BUNDLE_FACT_CLAIM_KEYS,
+    REVIEW_BUNDLE_FACT_EVIDENCE_KEYS,
+    REVIEW_BUNDLE_FACT_FINDING_KEYS,
+    REVIEW_BUNDLE_FACT_GATE_KEYS,
+    REVIEW_BUNDLE_FACT_TRACEABILITY_KEYS,
     REVIEW_BUNDLE_HUMAN_REVIEW_KEYS,
     REVIEW_BUNDLE_IMAGE_KEYS,
     REVIEW_BUNDLE_PROJECT_KEYS,
@@ -13,6 +18,7 @@ from app.application.video_project_reviews import (
     REVIEW_BUNDLE_STEP_DATA_KEYS,
     REVIEW_BUNDLE_STEP_KEYS,
     REVIEW_BUNDLE_STEP_OUTPUT_KEYS,
+    _project_fact_traceability,
     _project_human_review,
     _project_receipt,
     _project_review_bundle_project,
@@ -168,7 +174,8 @@ def test_project_json_whitelist_exact_keys_and_drops_unknown_fields() -> None:
     step = projected["steps"][0]
     assert set(step.keys()) == REVIEW_BUNDLE_STEP_KEYS
     assert "error_message" not in step
-    assert set(step["output"].keys()) == REVIEW_BUNDLE_STEP_OUTPUT_KEYS
+    assert set(step["output"].keys()) <= REVIEW_BUNDLE_STEP_OUTPUT_KEYS
+    assert set(step["output"].keys()) == (REVIEW_BUNDLE_STEP_OUTPUT_KEYS - {"fact_gate"})
     assert set(step["output"]["data"].keys()) == REVIEW_BUNDLE_STEP_DATA_KEYS
     assert step["output"]["data"]["artifact_ref"] == "final.mp4"
     assert step["output"]["data"]["subtitle_ref"] == "captions.srt"
@@ -230,3 +237,136 @@ def test_receipt_and_human_review_whitelists_drop_extra_keys_and_urls() -> None:
     assert "AKIDSECRET" not in str(human)
     assert "SHOULD_NOT_APPEAR" not in str(human)
     assert_safe_projection_value(human)
+
+
+def test_fact_traceability_and_fact_gate_whitelists_redact_urls_and_drop_extras() -> None:
+    fact_id = str(uuid4())
+    snapshot_id = str(uuid4())
+    product_id = str(uuid4())
+    trace = _project_fact_traceability(
+        {
+            "binding_mode": "bound",
+            "product_id": product_id,
+            "fact_snapshot_id": snapshot_id,
+            "snapshot_digest": "d" * 64,
+            "selected_fact_ids": [fact_id],
+            "excluded_fact_ids": [],
+            "all_bound_facts_valid": True,
+            "extra_secret_top": "SHOULD_NOT_APPEAR",
+            "claims": [
+                {
+                    "stage": "script",
+                    "step_key": "scripts",
+                    "location": "shots[0].voiceover",
+                    "claim_text": f"Fast heat {COS_URL}",
+                    "fact_id": fact_id,
+                    "fact_snapshot_id": snapshot_id,
+                    "fact_claim_type": "feature",
+                    "fact_status": "confirmed",
+                    "extra_claim_secret": "SHOULD_NOT_APPEAR",
+                    "evidence": {
+                        "kind": "user_assertion",
+                        "locator": f"/Users/alice/private.txt {OSS_URL}",
+                        "excerpt": f"Spec sheet {COS_URL}",
+                        "extra_ev": "SHOULD_NOT_APPEAR",
+                    },
+                }
+            ],
+        },
+        binding_mode="bound",
+    )
+    assert set(trace.keys()) == REVIEW_BUNDLE_FACT_TRACEABILITY_KEYS
+    assert set(trace["claims"][0].keys()) == REVIEW_BUNDLE_FACT_CLAIM_KEYS
+    assert set(trace["claims"][0]["evidence"].keys()) == REVIEW_BUNDLE_FACT_EVIDENCE_KEYS
+    assert "SHOULD_NOT_APPEAR" not in str(trace)
+    assert "AKIDSECRET" not in str(trace)
+    assert "LTAISECRET" not in str(trace)
+    assert "/Users/alice" not in str(trace)
+    assert_safe_projection_value(trace)
+
+    legacy = _project_fact_traceability(None, binding_mode="legacy_unbound")
+    assert legacy["binding_mode"] == "legacy_unbound"
+    assert legacy["fact_snapshot_id"] is None
+    assert legacy["claims"] == []
+    assert legacy["all_bound_facts_valid"] is None
+
+    # Also verify fact_gate projection whitelist inside project.json step output
+    now = datetime.now(UTC)
+    gated_step = VideoProjectStep(
+        key=StepKey.SCRIPTS,
+        label="Scripts",
+        gate_after=GateKey.SCRIPT,
+        status=VideoStepStatus.FAILED,
+        output={
+            "step": "scripts",
+            "fact_gate": {
+                "passed": False,
+                "stage": "script",
+                "binding_mode": "bound",
+                "product_id": product_id,
+                "fact_snapshot_id": snapshot_id,
+                "confirm_path": f"/products/{product_id}",
+                "extra_gate": "SHOULD_NOT_APPEAR",
+                "claims": [],
+                "findings": [
+                    {
+                        "stage": "script",
+                        "path": "shots[0].voiceover",
+                        "rule_id": "FACT_UNCONFIRMED",
+                        "message": f"Check {COS_URL}",
+                        "offending_text": f"Claim {OSS_URL}",
+                        "missing_fact_id": fact_id,
+                        "missing_fact_claim": "Pending claim",
+                        "missing_fact_status": "proposed",
+                        "confirm_path": f"/products/{product_id}",
+                        "extra_finding": "SHOULD_NOT_APPEAR",
+                    }
+                ],
+            },
+        },
+        error_code="FACT_GATE_BLOCKED",
+        started_at=now,
+        finished_at=now,
+    )
+    project = VideoProject(
+        id=uuid4(),
+        scene=SceneKey.S1_PRODUCT_DIRECT,
+        title="Bound failure",
+        brief={},
+        status=VideoProjectStatus.FAILED,
+        steps=(gated_step,),
+        current_step_index=0,
+        revision=2,
+        created_at=now,
+        updated_at=now,
+        product_id=uuid4(),
+        fact_snapshot_id=uuid4(),
+        fact_binding_mode="bound",  # type: ignore[arg-type]
+    )
+    # Use proper FactBindingMode enum
+    from app.domain.video.projects import FactBindingMode
+
+    project = VideoProject(
+        id=project.id,
+        scene=project.scene,
+        title=project.title,
+        brief=project.brief,
+        status=project.status,
+        steps=project.steps,
+        current_step_index=project.current_step_index,
+        revision=project.revision,
+        created_at=project.created_at,
+        updated_at=project.updated_at,
+        product_id=project.product_id,
+        fact_snapshot_id=project.fact_snapshot_id,
+        fact_binding_mode=FactBindingMode.BOUND,
+        selected_fact_ids=(uuid4(),),
+    )
+    projected = _project_review_bundle_project(project, subtitle_included=False)
+    gate = projected["steps"][0]["output"]["fact_gate"]
+    assert set(gate.keys()) == REVIEW_BUNDLE_FACT_GATE_KEYS
+    assert set(gate["findings"][0].keys()) == REVIEW_BUNDLE_FACT_FINDING_KEYS
+    assert "SHOULD_NOT_APPEAR" not in str(projected)
+    assert "AKIDSECRET" not in str(projected)
+    assert "LTAISECRET" not in str(projected)
+    assert_safe_projection_value(projected)

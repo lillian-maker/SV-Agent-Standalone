@@ -1,7 +1,7 @@
 """Bind video projects to immutable product fact snapshots.
 
 Revision ID: 0026_video_project_fact_binding
-Revises: 0024_tenant_constraints_contract
+Revises: 0025_identity_bearer_governance
 Create Date: 2026-12-26
 """
 
@@ -10,10 +10,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "0026_video_project_fact_binding"
-# Temporarily targets 0024 during parallel development with M2-3 (0025_identity_bearer_governance).
-# After M2-3 merges into sv/M2-integration, rebase and repoint down_revision to
-# "0025_identity_bearer_governance", then re-run upgrade -> downgrade -> upgrade.
-down_revision = "0024_tenant_constraints_contract"
+down_revision = "0025_identity_bearer_governance"
 branch_labels = None
 depends_on = None
 

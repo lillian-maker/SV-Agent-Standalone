@@ -21,6 +21,7 @@ function scenes(): VideoScene[] {
       code: "S1",
       label: "商品直拍",
       description: "商品直拍描述",
+      fact_binding_required: true,
       inputs: [
         { key: "product_name", label: "商品名称", kind: "text", asset_kind: null, required: true },
         { key: "selling_points", label: "核心卖点", kind: "list", asset_kind: null, required: true },
@@ -130,6 +131,7 @@ function scenes(): VideoScene[] {
       code: "FAST",
       label: "快速模式",
       description: "快速模式描述",
+      fact_binding_required: false,
       inputs: [
         { key: "prompt", label: "一句话提示词", kind: "text", asset_kind: null, required: true },
       ],
@@ -138,9 +140,71 @@ function scenes(): VideoScene[] {
   ];
 }
 
+const DEMO_PRODUCT_ID = "prod-1";
+const DEMO_SNAPSHOT_ID = "snap-1";
+const DEMO_FACT_ID = "fact-1";
+
+function mockConfirmedProductHandlers() {
+  const fact = {
+    id: DEMO_FACT_ID,
+    snapshot_id: DEMO_SNAPSHOT_ID,
+    claim_type: "feature",
+    claim: "fast heating",
+    value: { seconds: 90 },
+    evidence_kind: "user_assertion",
+    evidence_locator: "manual-form",
+    evidence_excerpt: "Spec sheet",
+    confidence: "1.0",
+    status: "confirmed",
+    updated_at: NOW,
+  };
+  const snapshot = {
+    id: DEMO_SNAPSHOT_ID,
+    source_id: DEMO_PRODUCT_ID,
+    title: "Bottle warmer",
+    description: "Fast warmer",
+    category_path: [],
+    images: [],
+    price_amount: null,
+    price_currency: null,
+    canonical_digest: "abcdef1234567890",
+    created_at: NOW,
+  };
+  return [
+    http.get("/api/desktop/v1/products", () =>
+      HttpResponse.json([
+        { product_id: DEMO_PRODUCT_ID, snapshot, facts: [fact] },
+      ]),
+    ),
+    http.get(`/api/desktop/v1/products/${DEMO_PRODUCT_ID}/snapshots`, () =>
+      HttpResponse.json([
+        {
+          snapshot,
+          facts: [fact],
+          confirmed_fact_count: 1,
+          locked_fact_count: 0,
+          eligible_fact_count: 1,
+        },
+      ]),
+    ),
+  ];
+}
+
+async function selectDemoFactBinding(user: ReturnType<typeof userEvent.setup>) {
+  await user.selectOptions(
+    await screen.findByLabelText("关联商品"),
+    DEMO_PRODUCT_ID,
+  );
+  await user.selectOptions(
+    await screen.findByLabelText("已确认事实快照"),
+    DEMO_SNAPSHOT_ID,
+  );
+}
+
 beforeEach(() => {
   server.use(
     http.get("/api/desktop/v1/video-scenes", () => HttpResponse.json(scenes())),
+    ...mockConfirmedProductHandlers(),
   );
 });
 
@@ -304,6 +368,7 @@ describe("video projects workspace", () => {
     await user.type(screen.getByLabelText("核心卖点"), "fast heating");
     await user.type(screen.getByLabelText("使用场景"), "night feed");
     await user.type(screen.getByLabelText("语气"), "warm");
+    await selectDemoFactBinding(user);
     await user.click(screen.getByRole("button", { name: "创建项目" }));
 
     expect(
@@ -393,6 +458,7 @@ describe("video projects workspace", () => {
     const imageFile = new File(["fake-png"], "m5.png", { type: "image/png" });
     await user.upload(screen.getByLabelText("上传商品参考图"), imageFile);
     expect(await screen.findByText("m5.png")).toBeVisible();
+    await selectDemoFactBinding(user);
     await user.click(screen.getByRole("button", { name: "创建项目" }));
 
     expect(
@@ -565,6 +631,7 @@ describe("video projects workspace", () => {
     await user.type(screen.getByLabelText("活动主题"), "Winter launch");
     await user.type(screen.getByLabelText("核心信息"), "Warm feeding");
     await user.type(screen.getByLabelText("目标受众"), "New parents");
+    await selectDemoFactBinding(user);
     await user.click(screen.getByRole("button", { name: "创建项目" }));
 
     expect(
@@ -643,6 +710,7 @@ describe("video projects workspace", () => {
       screen.getByLabelText(/动作参考视频 URL/),
       "https://example.com/motion.mp4",
     );
+    await selectDemoFactBinding(user);
     expect(screen.getByRole("button", { name: "创建项目" })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "创建项目" }));
     expect(await screen.findByRole("heading", { name: "S3 launch" })).toBeVisible();
@@ -689,9 +757,120 @@ describe("video projects workspace", () => {
     expect(
       screen.queryByText(/当前 S3 主模型需要动作参考视频 URL（必填）/),
     ).not.toBeInTheDocument();
+    await selectDemoFactBinding(user);
     expect(screen.getByRole("button", { name: "创建项目" })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "创建项目" }));
     expect(await screen.findByRole("heading", { name: "S3 optional launch" })).toBeVisible();
     expect(posts).toBe(1);
+  });
+
+  it("blocks S1 creation without confirmed fact snapshot and links to product facts when ineligible", async () => {
+    server.use(
+      http.get("/api/desktop/v1/video-projects", () => HttpResponse.json([])),
+      http.get(`/api/desktop/v1/products/${DEMO_PRODUCT_ID}/snapshots`, () =>
+        HttpResponse.json([
+          {
+            snapshot: {
+              id: "snap-empty",
+              source_id: DEMO_PRODUCT_ID,
+              title: "Bottle warmer",
+              description: "Draft only",
+              category_path: [],
+              images: [],
+              price_amount: null,
+              price_currency: null,
+              canonical_digest: "0000111122223333",
+              created_at: NOW,
+            },
+            facts: [],
+            confirmed_fact_count: 0,
+            locked_fact_count: 0,
+            eligible_fact_count: 0,
+          },
+        ]),
+      ),
+    );
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/s1"]} />);
+
+    await user.type(await screen.findByLabelText("项目标题"), "Unbound S1");
+    await user.type(screen.getByLabelText("商品名称"), "Bottle warmer");
+    await user.type(screen.getByLabelText("核心卖点"), "fast heating");
+    await user.type(screen.getByLabelText("使用场景"), "night feed");
+    await user.type(screen.getByLabelText("语气"), "warm");
+
+    expect(screen.getByRole("button", { name: "创建项目" })).toBeDisabled();
+    expect(screen.getByText(/S1–S5 场景必须绑定含已确认或已锁定事实的商品快照/)).toBeVisible();
+
+    await user.selectOptions(screen.getByLabelText("关联商品"), DEMO_PRODUCT_ID);
+    const confirmLink = await screen.findByRole("link", { name: "前往商品事实页确认事实" });
+    expect(confirmLink).toHaveAttribute("href", `/products/${DEMO_PRODUCT_ID}`);
+    expect(screen.getByRole("button", { name: "创建项目" })).toBeDisabled();
+  });
+
+  it("allows FAST scene creation without binding product facts", async () => {
+    let payload: Record<string, unknown> | null = null;
+    const created = project({
+      id: "project-fast-exempt",
+      scene_key: "fast_mode",
+      title: "Fast visual test",
+      fact_binding_mode: "exempt",
+    });
+    server.use(
+      http.get("/api/desktop/v1/video-projects", () => HttpResponse.json([])),
+      http.post("/api/desktop/v1/video-projects", async ({ request }) => {
+        payload = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json(created, { status: 201 });
+      }),
+      http.get("/api/desktop/v1/video-projects/project-fast-exempt", () =>
+        HttpResponse.json(created),
+      ),
+    );
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/s6"]} />);
+
+    await user.type(await screen.findByLabelText("项目标题"), "Fast visual test");
+    await user.type(screen.getByLabelText("一句话提示词"), "Warm sunlit room");
+    expect(screen.getByRole("button", { name: "创建项目" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "创建项目" }));
+    expect(await screen.findByRole("heading", { name: "Fast visual test" })).toBeVisible();
+    expect(payload).not.toBeNull();
+    expect(payload).not.toHaveProperty("product_id");
+    expect(payload).not.toHaveProperty("fact_snapshot_id");
+  });
+
+  it("parses and displays reason_code and message from a Soul ErrorEnvelope on create", async () => {
+    server.use(
+      http.get("/api/desktop/v1/video-projects", () => HttpResponse.json([])),
+      http.post("/api/desktop/v1/video-projects", () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: "INVALID_REQUEST",
+              reason_code: "FACT_BINDING_REQUIRED",
+              message: "请先绑定包含已确认或已锁定事实的商品快照。",
+            },
+            request_id: "req-soul-422",
+          },
+          { status: 422 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/s1"]} />);
+
+    await user.type(await screen.findByLabelText("项目标题"), "Soul Envelope S1");
+    await user.type(screen.getByLabelText("商品名称"), "Bottle warmer");
+    await user.type(screen.getByLabelText("核心卖点"), "fast heating");
+    await user.type(screen.getByLabelText("使用场景"), "night feed");
+    await user.type(screen.getByLabelText("语气"), "warm");
+    await selectDemoFactBinding(user);
+
+    await user.click(screen.getByRole("button", { name: "创建项目" }));
+    expect(
+      await screen.findByText(
+        "FACT_BINDING_REQUIRED：请先绑定包含已确认或已锁定事实的商品快照。",
+      ),
+    ).toBeVisible();
   });
 });

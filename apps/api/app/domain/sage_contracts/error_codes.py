@@ -7,7 +7,7 @@ Schema basis for D2 Path 2:
 `reason_code`, and `reason`. `RefusedEnvelope.code` is likewise `{"type": "string"}`.
 
 Accordingly:
-- 188 mapped SV-Agent codes (32 exact + 156 semantic; incl. 22 M2-3 Bearer codes) translate to Soul 131 codes.
+- 192 mapped SV-Agent codes (32 exact + 160 semantic; incl. 22 M2-3 Bearer and 4 M2-7 fact-binding codes) translate to Soul 131 codes.
 - 60 gap codes (7 internal 500/integrity, 52 upstream/provider/media/fetch, 1 retired 410)
   preserve their original `code`, `reason_code`, and HTTP status with
   `reason = "soul_mapping_gap"` and accurate seller-safe messages (never falsely
@@ -604,6 +604,14 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
+    "FACT_BINDING_REQUIRED": ErrorCodeMapping(
+        internal_code="FACT_BINDING_REQUIRED",
+        soul_code="INVALID_REQUEST",
+        is_gap=False,
+        default_http_status=422,
+        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        category="validation",
+    ),
     "FACT_SELECTION_INVALID": ErrorCodeMapping(
         internal_code="FACT_SELECTION_INVALID",
         soul_code="INVALID_REQUEST",
@@ -620,8 +628,32 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
+    "FACT_SNAPSHOT_MISMATCH": ErrorCodeMapping(
+        internal_code="FACT_SNAPSHOT_MISMATCH",
+        soul_code="INVALID_REQUEST",
+        is_gap=False,
+        default_http_status=422,
+        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        category="validation",
+    ),
+    "FACT_SNAPSHOT_NOT_READY": ErrorCodeMapping(
+        internal_code="FACT_SNAPSHOT_NOT_READY",
+        soul_code="INVALID_REQUEST",
+        is_gap=False,
+        default_http_status=422,
+        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        category="validation",
+    ),
     "FACT_STATE_CONFLICT": ErrorCodeMapping(
         internal_code="FACT_STATE_CONFLICT",
+        soul_code="RUN_NOT_RETRYABLE",
+        is_gap=False,
+        default_http_status=409,
+        seller_message='Store 运行不满足重试条件。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        category="conflict",
+    ),
+    "FACT_STATE_DEGRADED": ErrorCodeMapping(
+        internal_code="FACT_STATE_DEGRADED",
         soul_code="RUN_NOT_RETRYABLE",
         is_gap=False,
         default_http_status=409,

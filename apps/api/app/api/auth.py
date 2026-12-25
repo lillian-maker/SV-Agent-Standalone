@@ -196,6 +196,9 @@ ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
     ("GET", "/api/v1/products/{product_id}"): RouteAuthPolicy(
         "desktop.commerce.read", "required_fail_closed"
     ),
+    ("GET", "/api/v1/products/{product_id}/snapshots"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
     ("GET", "/api/v1/scripts/{script_id}"): RouteAuthPolicy(
         "desktop.commerce.read", "required_fail_closed"
     ),

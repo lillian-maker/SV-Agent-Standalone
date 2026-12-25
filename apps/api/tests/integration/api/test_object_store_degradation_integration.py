@@ -70,9 +70,34 @@ async def test_asset_upload_surfaces_local_only_degraded_on_cos_error(
     monkeypatch.setattr(video_project_routes, "_object_store", lambda _root: _FailingObjectStore())
     monkeypatch.setattr(video_project_routes, "FfprobeMediaProbe", lambda: _FakeProbe())
 
+    prod = await client.post(
+        "/api/v1/products",
+        json={
+            "title": "Bottle",
+            "description": "Fast bottle warmer",
+            "facts": [
+                {
+                    "claim_type": "feature",
+                    "claim": "fast heating",
+                    "value": {"seconds": 90},
+                    "evidence_excerpt": "Spec sheet",
+                }
+            ],
+        },
+    )
+    assert prod.status_code == 201
+    prod_body = prod.json()
+    confirmed = await client.patch(
+        f"/api/v1/products/{prod_body['product_id']}/facts/{prod_body['facts'][0]['id']}",
+        json={"status": "confirmed"},
+    )
+    assert confirmed.status_code == 200
+
     created = await client.post(
         "/api/v1/video-projects",
         json={
+            "product_id": prod_body["product_id"],
+            "fact_snapshot_id": prod_body["snapshot"]["id"],
             "scene_key": "product_direct",
             "title": "Degraded upload test",
             "brief": {

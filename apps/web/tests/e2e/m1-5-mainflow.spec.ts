@@ -379,6 +379,33 @@ test("DoD #9: blocks S3 creation without motion_video_url in UI and returns 422 
   page,
   request,
 }) => {
+  const createdProduct = await request.post("/api/desktop/v1/products", {
+    headers: AUTH_HEADERS,
+    data: {
+      title: "S3 Fact Bound Warmer",
+      description: "Warmer for S3 E2E",
+      facts: [
+        {
+          claim_type: "feature",
+          claim: "Heats milk evenly",
+          value: { feature: "even_heating" },
+          evidence_excerpt: "Manual spec",
+        },
+      ],
+    },
+  });
+  expect(createdProduct.status()).toBe(201);
+  const product = (await createdProduct.json()) as {
+    product_id: string;
+    snapshot: { id: string };
+    facts: Array<{ id: string }>;
+  };
+  const confirmed = await request.patch(
+    `/api/desktop/v1/products/${product.product_id}/facts/${product.facts[0].id}`,
+    { headers: AUTH_HEADERS, data: { status: "confirmed" } },
+  );
+  expect(confirmed.status()).toBe(200);
+
   await injectAccessToken(page);
   await page.goto("/s3");
   await page.getByLabel("项目标题").fill("S3 Motion Guard E2E");
@@ -386,6 +413,8 @@ test("DoD #9: blocks S3 creation without motion_video_url in UI and returns 422 
   await page.getByLabel("网红名称").fill("Creator");
   await page.getByLabel("商品链接").fill("https://example.com/product");
   await page.getByLabel("行动引导文案").fill("Shop now");
+  await page.getByLabel("关联商品").selectOption(product.product_id);
+  await page.getByLabel("已确认事实快照").selectOption(product.snapshot.id);
 
   await expect(
     page.getByText(/当前 S3 主模型需要动作参考视频 URL（必填）/),
@@ -397,6 +426,8 @@ test("DoD #9: blocks S3 creation without motion_video_url in UI and returns 422 
     data: {
       scene_key: "influencer_remix",
       title: "Direct API Missing Motion",
+      product_id: product.product_id,
+      fact_snapshot_id: product.snapshot.id,
       brief: {
         product_to_feature: "Bottle warmer",
         influencer_name: "Creator",
@@ -418,6 +449,8 @@ test("DoD #9: blocks S3 creation without motion_video_url in UI and returns 422 
     data: {
       scene_key: "influencer_remix",
       title: "Direct API Private Motion",
+      product_id: product.product_id,
+      fact_snapshot_id: product.snapshot.id,
       brief: {
         product_to_feature: "Bottle warmer",
         influencer_name: "Creator",

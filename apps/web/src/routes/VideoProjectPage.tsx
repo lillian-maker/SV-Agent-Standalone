@@ -148,7 +148,12 @@ function formatStartedAt(startedAt: string): string {
 }
 
 function problemMessage(error: unknown): string | null {
-  if (error instanceof ApiProblem) return error.problem.detail;
+  if (error instanceof ApiProblem) {
+    if (error.problem.code.startsWith("FACT_")) {
+      return `${error.problem.code}：${error.problem.detail}`;
+    }
+    return error.problem.detail;
+  }
   if (error instanceof Error) return error.message;
   return null;
 }

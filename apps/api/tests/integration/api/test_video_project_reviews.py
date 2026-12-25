@@ -21,6 +21,37 @@ from app.domain.video.projects import (
 from app.domain.video.scenes import GateKey, StepKey
 
 
+async def _seed_bound_fact(client: AsyncClient) -> dict[str, str]:
+    created = await client.post(
+        "/api/v1/products",
+        json={
+            "title": "Bottle warmer",
+            "description": "Fast bottle warmer",
+            "facts": [
+                {
+                    "claim_type": "feature",
+                    "claim": "fast heating",
+                    "value": {"seconds": 90},
+                    "evidence_excerpt": "Product spec",
+                }
+            ],
+        },
+    )
+    assert created.status_code == 201
+    body = created.json()
+    product_id = body["product_id"]
+    fact_id = body["facts"][0]["id"]
+    confirmed = await client.patch(
+        f"/api/v1/products/{product_id}/facts/{fact_id}",
+        json={"status": "confirmed"},
+    )
+    assert confirmed.status_code == 200
+    return {
+        "product_id": product_id,
+        "fact_snapshot_id": body["snapshot"]["id"],
+    }
+
+
 async def _review_project(
     client: AsyncClient,
     session: AsyncSession,
@@ -35,9 +66,11 @@ async def _review_project(
         "video_project_output_dir",
         str(tmp_path),
     )
+    binding = await _seed_bound_fact(client)
     response = await client.post(
         "/api/v1/video-projects",
         json={
+            **binding,
             "scene_key": "product_direct",
             "title": "Review project",
             "brief": {
@@ -131,7 +164,10 @@ async def test_review_projection_and_human_decision(
     assert body["verdict"] == "pass"
     assert body["human_review"] is None
     assert body["facts"]["artifact_sha256_matches"] is True
-    assert len(body["checks"]) == 13
+    assert len(body["checks"]) == 14
+    assert body["fact_binding_mode"] == "bound"
+    assert body["fact_snapshot_id"] is not None
+    assert body["fact_traceability"]["all_bound_facts_valid"] is True
 
     decided = await client.post(
         f"/api/v1/video-projects/{project_id}/review",
@@ -334,10 +370,12 @@ async def test_review_bundle_redacts_all_cloud_presigned_params_and_enforces_whi
         str(tmp_path),
     )
     app.dependency_overrides[get_ssrf_guard] = lambda: SsrfGuard(_PublicResolver())
+    binding = await _seed_bound_fact(client)
     try:
         response = await client.post(
             "/api/v1/video-projects",
             json={
+                **binding,
                 "scene_key": "product_direct",
                 "title": f"Review {cos_url}",
                 "brief": {

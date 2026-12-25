@@ -35,10 +35,43 @@ def noop_dispatch(
     yield dispatcher
 
 
+async def _seed_bound_fact(client: AsyncClient) -> dict[str, str]:
+    created = await client.post(
+        "/api/v1/products",
+        json={
+            "title": "Bottle warmer",
+            "description": "Fast bottle warmer",
+            "facts": [
+                {
+                    "claim_type": "feature",
+                    "claim": "fast heating",
+                    "value": {"seconds": 90},
+                    "evidence_excerpt": "Product spec",
+                }
+            ],
+        },
+    )
+    assert created.status_code == 201
+    body = created.json()
+    product_id = body["product_id"]
+    fact_id = body["facts"][0]["id"]
+    confirmed = await client.patch(
+        f"/api/v1/products/{product_id}/facts/{fact_id}",
+        json={"status": "confirmed"},
+    )
+    assert confirmed.status_code == 200
+    return {
+        "product_id": product_id,
+        "fact_snapshot_id": body["snapshot"]["id"],
+    }
+
+
 async def _create_project(client: AsyncClient) -> dict[str, object]:
+    binding = await _seed_bound_fact(client)
     response = await client.post(
         "/api/v1/video-projects",
         json={
+            **binding,
             "scene_key": "product_direct",
             "title": "Bottle warmer launch",
             "brief": {
@@ -114,9 +147,11 @@ async def test_scene_catalog_exposes_required_inputs(client: AsyncClient) -> Non
 
 
 async def test_create_rejects_missing_scene_inputs(client: AsyncClient) -> None:
+    binding = await _seed_bound_fact(client)
     response = await client.post(
         "/api/v1/video-projects",
         json={
+            **binding,
             "scene_key": "brand_campaign",
             "title": "Campaign",
             "brief": {"brand_package": "Momcozy"},
@@ -436,9 +471,11 @@ async def test_asset_upload_probes_persists_and_serves(
         )
 
     monkeypatch.setattr(FfprobeMediaProbe, "probe", fake_probe)
+    binding = await _seed_bound_fact(client)
     created = await client.post(
         "/api/v1/video-projects",
         json={
+            **binding,
             "scene_key": "influencer_remix",
             "title": "Remix",
             "brief": {
@@ -788,9 +825,11 @@ async def test_revise_without_rationale_is_unprocessable(
 
 
 async def test_create_s3_returns_422_without_motion_video_url(client: AsyncClient) -> None:
+    binding = await _seed_bound_fact(client)
     response = await client.post(
         "/api/v1/video-projects",
         json={
+            **binding,
             "scene_key": "influencer_remix",
             "title": "Remix missing motion",
             "brief": {
@@ -825,9 +864,11 @@ async def test_create_s3_optional_motion_video_when_primary_model_does_not_requi
     motion_input = next(item for item in s3["inputs"] if item["key"] == "motion_video_url")
     assert motion_input["required"] is False
 
+    binding = await _seed_bound_fact(client)
     created = await client.post(
         "/api/v1/video-projects",
         json={
+            **binding,
             "scene_key": "influencer_remix",
             "title": "Remix without motion",
             "brief": {
@@ -1086,10 +1127,12 @@ async def test_motion_reference_presign_uses_configured_ttl(
     )
     assert validated_url == presigned_motion_url
     app.dependency_overrides[get_ssrf_guard] = lambda: SsrfGuard(_PublicResolver())
+    binding = await _seed_bound_fact(client)
     try:
         created = await client.post(
             "/api/v1/video-projects",
             json={
+                **binding,
                 "scene_key": "product_direct",
                 "title": "Presigned motion URL project",
                 "brief": {
@@ -1311,9 +1354,10 @@ async def test_s3_motion_url_error_ordering_and_patch_brief_ssrf_guard(
         "cta_text": "Shop now",
     }
 
+    binding = await _seed_bound_fact(client)
     missing = await client.post(
         "/api/v1/video-projects",
-        json={"scene_key": "influencer_remix", "title": "Missing", "brief": base_brief},
+        json={**binding, "scene_key": "influencer_remix", "title": "Missing", "brief": base_brief},
     )
     assert missing.status_code == 422
     assert missing.json()["code"] == "MOTION_INPUT_REQUIRED"
@@ -1321,6 +1365,7 @@ async def test_s3_motion_url_error_ordering_and_patch_brief_ssrf_guard(
     blank = await client.post(
         "/api/v1/video-projects",
         json={
+            **binding,
             "scene_key": "influencer_remix",
             "title": "Blank",
             "brief": {**base_brief, "motion_video_url": "   "},
@@ -1332,6 +1377,7 @@ async def test_s3_motion_url_error_ordering_and_patch_brief_ssrf_guard(
     private_ip = await client.post(
         "/api/v1/video-projects",
         json={
+            **binding,
             "scene_key": "influencer_remix",
             "title": "Private IP",
             "brief": {
@@ -1346,6 +1392,7 @@ async def test_s3_motion_url_error_ordering_and_patch_brief_ssrf_guard(
     valid = await client.post(
         "/api/v1/video-projects",
         json={
+            **binding,
             "scene_key": "influencer_remix",
             "title": "Public IP literal",
             "brief": {
