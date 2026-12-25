@@ -55,6 +55,14 @@ jobs:
           key=$(uv run --project apps/api python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
           echo "::add-mask::$key"
           echo "REM_CREDENTIAL_ENCRYPTION_KEY=$key" >> "$GITHUB_ENV"
+      - name: CI gate self-tests and config parity
+        timeout-minutes: 3
+        run: |
+          uv run --project apps/api python -m unittest discover -s tools/ci/tests -v
+          uv run --project apps/api ruff check tools/ci
+          uv run --project apps/api ruff format --check tools/ci
+          MYPYPATH=apps/api uv run --project apps/api python -m mypy --explicit-package-bases tools/ci
+          uv run --project apps/api python -m tools.ci.check_config_parity
       - name: "SV-Agent synthetic — artifact contracts and workflow oracle"
         timeout-minutes: 5
         run: |
