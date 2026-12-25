@@ -7,6 +7,7 @@ from uuid import uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from pydantic import SecretStr
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
@@ -55,6 +56,7 @@ from app.ports.video_provider import (
     VideoSubmission,
     VideoTaskStatus,
 )
+from app.settings import settings
 
 
 def _concurrency_db_url() -> str:
@@ -241,6 +243,16 @@ async def _insert_project(
         await VideoProjectRepository(session).add(project)
 
 
+_TEST_ACCESS_TOKEN = "test-access-token"
+
+
+@pytest.fixture(autouse=True)
+def _access_guard_token(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "environment", "test")
+    monkeypatch.setattr(settings, "access_token", SecretStr(_TEST_ACCESS_TOKEN))
+    monkeypatch.setattr(settings, "access_token_previous", None)
+
+
 async def _api_client(
     factory: async_sessionmaker[AsyncSession],
 ) -> AsyncClient:
@@ -251,7 +263,11 @@ async def _api_client(
             yield session
 
     app.dependency_overrides[get_db_session] = override_session
-    return AsyncClient(transport=ASGITransport(app=app), base_url="http://test")
+    return AsyncClient(
+        transport=ASGITransport(app=app),
+        base_url="http://test",
+        headers={"X-Access-Token": _TEST_ACCESS_TOKEN},
+    )
 
 
 def _executor(
