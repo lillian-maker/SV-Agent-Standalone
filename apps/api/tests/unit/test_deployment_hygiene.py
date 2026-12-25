@@ -108,6 +108,7 @@ def test_web_dockerfile_and_nginx_use_unprivileged_port_8080() -> None:
     dockerfile = WEB_DOCKERFILE.read_text(encoding="utf-8")
     nginx_conf = WEB_NGINX_CONF.read_text(encoding="utf-8")
 
+    assert "FROM nginx:1.29-alpine" in dockerfile
     assert "USER nginx" in dockerfile
     assert "pid /tmp/nginx.pid;" in dockerfile
     assert "EXPOSE 8080" in dockerfile
