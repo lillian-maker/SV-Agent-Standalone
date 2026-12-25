@@ -1,0 +1,397 @@
+from datetime import timedelta
+from typing import Any
+from uuid import UUID, uuid4
+
+from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.adapters.db.video_project_models import (
+    VideoProjectOutboxEventRecord,
+    VideoProjectRecord,
+    WorkerDeadLetterRecord,
+)
+from app.domain.common.canonical import canonical_digest
+from app.domain.video.projects import VideoProjectStatus
+
+
+class VideoProjectOutboxRepository:
+    """Commit-free repository for video_project_outbox_events."""
+
+    EVENT_TYPE = "video_project.step.dispatch.v1"
+
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    async def _database_now(self) -> Any:
+        now = await self.session.scalar(select(func.statement_timestamp()))
+        if now is None:
+            raise RuntimeError("PostgreSQL did not return statement_timestamp")
+        return now
+
+    async def next_dispatch_seq(self, project_id: UUID, project_revision: int) -> int:
+        current = await self.session.scalar(
+            select(func.max(VideoProjectOutboxEventRecord.dispatch_seq)).where(
+                VideoProjectOutboxEventRecord.project_id == project_id,
+                VideoProjectOutboxEventRecord.project_revision == project_revision,
+            )
+        )
+        return 0 if current is None else int(current) + 1
+
+    async def enqueue(
+        self,
+        project_id: UUID,
+        *,
+        step_key: str,
+        project_revision: int,
+        task_name: str,
+        dispatch_seq: int = 0,
+        delay_seconds: float = 0.0,
+        extra_payload: dict[str, Any] | None = None,
+    ) -> VideoProjectOutboxEventRecord:
+        now = await self._database_now()
+        payload: dict[str, Any] = {
+            "project_id": str(project_id),
+            "step_key": step_key,
+            "project_revision": project_revision,
+            "dispatch_seq": dispatch_seq,
+            "task_name": task_name,
+        }
+        if extra_payload:
+            payload.update(extra_payload)
+        record = VideoProjectOutboxEventRecord(
+            id=uuid4(),
+            event_type=self.EVENT_TYPE,
+            project_id=project_id,
+            step_key=step_key,
+            project_revision=project_revision,
+            dispatch_seq=dispatch_seq,
+            task_name=task_name,
+            payload=payload,
+            payload_digest=canonical_digest(payload),
+            delivery_state="pending",
+            delivery_attempt_count=0,
+            delivery_cycle_started_at=now,
+            manual_retry_count=0,
+            available_at=now + timedelta(seconds=max(0.0, delay_seconds)),
+        )
+        self.session.add(record)
+        await self.session.flush()
+        return record
+
+    async def get(
+        self, outbox_id: UUID, *, for_update: bool = False
+    ) -> VideoProjectOutboxEventRecord | None:
+        statement = select(VideoProjectOutboxEventRecord).where(
+            VideoProjectOutboxEventRecord.id == outbox_id
+        )
+        if for_update:
+            statement = statement.with_for_update()
+        return await self.session.scalar(statement)
+
+    async def latest_for_project(
+        self, project_id: UUID
+    ) -> VideoProjectOutboxEventRecord | None:
+        return await self.session.scalar(
+            select(VideoProjectOutboxEventRecord)
+            .where(VideoProjectOutboxEventRecord.project_id == project_id)
+            .order_by(
+                VideoProjectOutboxEventRecord.created_at.desc(),
+                VideoProjectOutboxEventRecord.project_revision.desc(),
+                VideoProjectOutboxEventRecord.dispatch_seq.desc(),
+            )
+            .limit(1)
+        )
+
+    async def dead_letter_due(
+        self,
+        *,
+        max_delivery_attempts: int,
+        max_delivery_age_seconds: int,
+        outbox_id: UUID | None = None,
+    ) -> VideoProjectOutboxEventRecord | None:
+        now = await self._database_now()
+        expired_cycle = (
+            VideoProjectOutboxEventRecord.delivery_cycle_started_at
+            <= now - timedelta(seconds=max_delivery_age_seconds)
+        )
+        eligible = or_(
+            VideoProjectOutboxEventRecord.delivery_state == "pending",
+            and_(
+                VideoProjectOutboxEventRecord.delivery_state == "leased",
+                VideoProjectOutboxEventRecord.lease_expires_at <= now,
+            ),
+        )
+        exhausted = or_(
+            VideoProjectOutboxEventRecord.delivery_attempt_count >= max_delivery_attempts,
+            expired_cycle,
+        )
+        conditions = [
+            eligible,
+            exhausted,
+            VideoProjectRecord.status == VideoProjectStatus.RUNNING.value,
+            VideoProjectRecord.revision == VideoProjectOutboxEventRecord.project_revision,
+        ]
+        if outbox_id is not None:
+            conditions.append(VideoProjectOutboxEventRecord.id == outbox_id)
+        record = await self.session.scalar(
+            select(VideoProjectOutboxEventRecord)
+            .join(
+                VideoProjectRecord,
+                VideoProjectRecord.id == VideoProjectOutboxEventRecord.project_id,
+            )
+            .where(*conditions)
+            .order_by(
+                VideoProjectOutboxEventRecord.delivery_cycle_started_at,
+                VideoProjectOutboxEventRecord.id,
+            )
+            .with_for_update(skip_locked=True)
+            .limit(1)
+        )
+        if record is None:
+            return None
+        record.delivery_state = "dead"
+        record.lease_token = None
+        record.lease_expires_at = None
+        record.available_at = now
+        record.dead_letter_code = (
+            "OUTBOX_MAX_DELIVERY_ATTEMPTS"
+            if record.delivery_attempt_count >= max_delivery_attempts
+            else "OUTBOX_MAX_DELIVERY_AGE"
+        )
+        record.dead_lettered_at = now
+        record.last_error_code = record.dead_letter_code
+        record.last_error_detail = "Video project task dispatch requires operator recovery."
+        await self.session.flush()
+        return record
+
+    async def retire_stale_due(self, *, outbox_id: UUID | None = None) -> int:
+        """Mark obsolete pending/expired-lease rows published without dispatching."""
+        now = await self._database_now()
+        eligible = or_(
+            and_(
+                VideoProjectOutboxEventRecord.delivery_state == "pending",
+                VideoProjectOutboxEventRecord.available_at <= now,
+            ),
+            and_(
+                VideoProjectOutboxEventRecord.delivery_state == "leased",
+                VideoProjectOutboxEventRecord.lease_expires_at <= now,
+            ),
+        )
+        conditions = [
+            eligible,
+            or_(
+                VideoProjectRecord.status != VideoProjectStatus.RUNNING.value,
+                VideoProjectRecord.revision != VideoProjectOutboxEventRecord.project_revision,
+            ),
+        ]
+        if outbox_id is not None:
+            conditions.append(VideoProjectOutboxEventRecord.id == outbox_id)
+        stale_ids = list(
+            await self.session.scalars(
+                select(VideoProjectOutboxEventRecord.id)
+                .join(
+                    VideoProjectRecord,
+                    VideoProjectRecord.id == VideoProjectOutboxEventRecord.project_id,
+                )
+                .where(*conditions)
+                .with_for_update(skip_locked=True)
+            )
+        )
+        if not stale_ids:
+            return 0
+        await self.session.execute(
+            update(VideoProjectOutboxEventRecord)
+            .where(VideoProjectOutboxEventRecord.id.in_(stale_ids))
+            .values(
+                delivery_state="published",
+                published_at=now,
+                lease_token=None,
+                lease_expires_at=None,
+                last_error_code="OUTBOX_SUPERSEDED",
+                last_error_detail="Project revision or status advanced before dispatch.",
+            )
+        )
+        await self.session.flush()
+        return len(stale_ids)
+
+    async def claim_due(
+        self,
+        *,
+        lease_seconds: int,
+        outbox_id: UUID | None = None,
+    ) -> VideoProjectOutboxEventRecord | None:
+        await self.retire_stale_due(outbox_id=outbox_id)
+        now = await self._database_now()
+        conditions = [
+            or_(
+                and_(
+                    VideoProjectOutboxEventRecord.delivery_state == "pending",
+                    VideoProjectOutboxEventRecord.available_at <= now,
+                ),
+                and_(
+                    VideoProjectOutboxEventRecord.delivery_state == "leased",
+                    VideoProjectOutboxEventRecord.lease_expires_at <= now,
+                ),
+            ),
+            VideoProjectRecord.status == VideoProjectStatus.RUNNING.value,
+            VideoProjectRecord.revision == VideoProjectOutboxEventRecord.project_revision,
+        ]
+        if outbox_id is not None:
+            conditions.append(VideoProjectOutboxEventRecord.id == outbox_id)
+        record = await self.session.scalar(
+            select(VideoProjectOutboxEventRecord)
+            .join(
+                VideoProjectRecord,
+                VideoProjectRecord.id == VideoProjectOutboxEventRecord.project_id,
+            )
+            .where(*conditions)
+            .order_by(
+                VideoProjectOutboxEventRecord.available_at,
+                VideoProjectOutboxEventRecord.id,
+            )
+            .with_for_update(skip_locked=True)
+            .limit(1)
+        )
+        if record is None:
+            return None
+        record.delivery_state = "leased"
+        record.delivery_attempt_count += 1
+        record.lease_token = uuid4()
+        record.lease_expires_at = now + timedelta(seconds=lease_seconds)
+        record.dead_letter_code = None
+        record.dead_lettered_at = None
+        record.last_error_code = None
+        record.last_error_detail = None
+        await self.session.flush()
+        return record
+
+    async def mark_published(self, *, event_id: UUID, lease_token: UUID) -> bool:
+        now = await self._database_now()
+        published_id = await self.session.scalar(
+            update(VideoProjectOutboxEventRecord)
+            .where(
+                VideoProjectOutboxEventRecord.id == event_id,
+                VideoProjectOutboxEventRecord.delivery_state == "leased",
+                VideoProjectOutboxEventRecord.lease_token == lease_token,
+                VideoProjectOutboxEventRecord.lease_expires_at > now,
+            )
+            .values(
+                delivery_state="published",
+                published_at=now,
+                lease_token=None,
+                lease_expires_at=None,
+            )
+            .returning(VideoProjectOutboxEventRecord.id)
+        )
+        return published_id is not None
+
+    async def release(
+        self,
+        *,
+        event_id: UUID,
+        lease_token: UUID,
+        error_code: str,
+        error_detail: str,
+        backoff_seconds: int,
+    ) -> bool:
+        now = await self._database_now()
+        released_id = await self.session.scalar(
+            update(VideoProjectOutboxEventRecord)
+            .where(
+                VideoProjectOutboxEventRecord.id == event_id,
+                VideoProjectOutboxEventRecord.delivery_state == "leased",
+                VideoProjectOutboxEventRecord.lease_token == lease_token,
+            )
+            .values(
+                delivery_state="pending",
+                available_at=now + timedelta(seconds=backoff_seconds),
+                lease_token=None,
+                lease_expires_at=None,
+                last_error_code=error_code,
+                last_error_detail=error_detail[:500],
+            )
+            .returning(VideoProjectOutboxEventRecord.id)
+        )
+        return released_id is not None
+
+    async def retry_dead(self, *, project_id: UUID) -> VideoProjectOutboxEventRecord | None:
+        now = await self._database_now()
+        record = await self.session.scalar(
+            select(VideoProjectOutboxEventRecord)
+            .join(
+                VideoProjectRecord,
+                VideoProjectRecord.id == VideoProjectOutboxEventRecord.project_id,
+            )
+            .where(
+                VideoProjectOutboxEventRecord.project_id == project_id,
+                VideoProjectOutboxEventRecord.delivery_state == "dead",
+                VideoProjectRecord.status == VideoProjectStatus.RUNNING.value,
+                VideoProjectRecord.revision == VideoProjectOutboxEventRecord.project_revision,
+            )
+            .order_by(VideoProjectOutboxEventRecord.created_at.desc())
+            .with_for_update()
+            .limit(1)
+        )
+        if record is None:
+            return None
+        record.delivery_state = "pending"
+        record.delivery_attempt_count = 0
+        record.delivery_cycle_started_at = now
+        record.manual_retry_count += 1
+        record.last_manual_retry_at = now
+        record.available_at = now
+        record.lease_token = None
+        record.lease_expires_at = None
+        record.dead_letter_code = None
+        record.dead_lettered_at = None
+        record.last_error_code = None
+        record.last_error_detail = None
+        await self.session.flush()
+        return record
+
+
+class WorkerDeadLetterRepository:
+    """Commit-free append-only repository for worker_dead_letters."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self.session = session
+
+    async def record(
+        self,
+        *,
+        task_name: str,
+        entity_type: str,
+        entity_id: UUID,
+        celery_task_id: str | None,
+        retries: int,
+        error_code: str,
+        error_detail: str,
+        payload: dict[str, Any] | None = None,
+    ) -> WorkerDeadLetterRecord:
+        entry = WorkerDeadLetterRecord(
+            id=uuid4(),
+            task_name=task_name,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            celery_task_id=celery_task_id,
+            retries=max(0, retries),
+            error_code=error_code[:64],
+            error_detail=error_detail[:4000],
+            payload=payload or {},
+        )
+        self.session.add(entry)
+        await self.session.flush()
+        return entry
+
+    async def list_by_entity(
+        self, *, entity_type: str, entity_id: UUID
+    ) -> list[WorkerDeadLetterRecord]:
+        rows = await self.session.scalars(
+            select(WorkerDeadLetterRecord)
+            .where(
+                WorkerDeadLetterRecord.entity_type == entity_type,
+                WorkerDeadLetterRecord.entity_id == entity_id,
+            )
+            .order_by(WorkerDeadLetterRecord.dead_lettered_at, WorkerDeadLetterRecord.id)
+        )
+        return list(rows)

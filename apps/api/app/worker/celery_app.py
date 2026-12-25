@@ -16,5 +16,12 @@ celery_app.conf.update(
     task_acks_on_failure_or_timeout=False,
     task_reject_on_worker_lost=True,
     task_track_started=True,
+    task_soft_time_limit=settings.celery_video_soft_time_limit,
+    task_time_limit=settings.celery_video_time_limit,
+    worker_prefetch_multiplier=settings.celery_worker_prefetch_multiplier,
+    worker_max_tasks_per_child=settings.celery_worker_max_tasks_per_child,
+    broker_transport_options={
+        "visibility_timeout": settings.celery_visibility_timeout,
+    },
     timezone="UTC",
 )

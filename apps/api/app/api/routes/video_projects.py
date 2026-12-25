@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile, status
 from fastapi.responses import FileResponse
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 
@@ -49,6 +50,7 @@ from app.api.schemas.video_projects import (
     video_project_output,
     video_scene_output,
 )
+from app.application.outbox import publish_video_project_outbox
 from app.application.video_project_assets import (
     VideoProjectAssetInvalid,
     VideoProjectAssetNotFound,
@@ -87,7 +89,7 @@ from app.ports.media_intake import DownloadedMedia, MediaProbeError
 from app.ports.media_review import MediaContactSheetError
 from app.ports.object_store import ObjectStoreError
 from app.settings import settings
-from app.worker.tasks import run_video_project_step
+from app.worker.tasks import dispatch_video_project_step
 
 router = APIRouter(tags=["video-projects"])
 router.include_router(reconciliation_router)
@@ -660,36 +662,22 @@ async def run_next_step(
 ) -> VideoProjectOutput:
     try:
         async with session.begin():
-            project = await VideoProjectRunner(session).start_next(project_id)
+            project, outbox_id = await VideoProjectRunner(session).start_next_with_outbox(
+                project_id
+            )
     except VideoProjectNotFound as exc:
         raise _not_found(exc) from exc
     except (InvalidVideoProjectTransition, VideoProjectRevisionConflict) as exc:
         raise _conflict(exc) from exc
     try:
-        run_video_project_step.delay(str(project.id))
-    except Exception as exc:
-        try:
-            async with session.begin():
-                await VideoProjectRunner(session).fail_current(
-                    project_id,
-                    error_code="VIDEO_PROJECT_DISPATCH_UNAVAILABLE",
-                    error_message="The worker could not be notified.",
-                )
-        except (
-            VideoProjectNotFound,
-            InvalidVideoProjectTransition,
-            VideoProjectRevisionConflict,
-        ):
-            pass
-        raise ApiProblem(
-            status=503,
-            code="VIDEO_PROJECT_DISPATCH_UNAVAILABLE",
-            title="Video project dispatch unavailable",
-            detail=(
-                "The step was started but the worker could not be notified. "
-                "The step is marked failed; retry after the worker is available."
-            ),
-        ) from exc
+        await publish_video_project_outbox(
+            session,
+            dispatch_video_project_step,
+            outbox_id=outbox_id,
+        )
+    except (OSError, SQLAlchemyError):
+        # The durable outbox event has already committed. The reconciler owns recovery.
+        LOGGER.warning("immediate video project outbox dispatch deferred", exc_info=True)
     return video_project_output(project)
 
 

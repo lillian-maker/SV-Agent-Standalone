@@ -8,11 +8,14 @@ from sqlalchemy.pool import NullPool
 
 from app.application.outbox import (
     publish_job_outbox,
+    publish_video_project_outbox,
     reconcile_pending_outbox,
+    reconcile_video_project_outbox,
     retry_dead_outbox,
+    retry_dead_video_project_outbox,
 )
 from app.settings import settings
-from app.worker.tasks import dispatch_job
+from app.worker.tasks import dispatch_job, dispatch_video_project_step
 
 LOGGER = logging.getLogger(__name__)
 RECONCILE_INTERVAL_SECONDS = 5
@@ -22,14 +25,26 @@ async def run_once() -> None:
     engine = create_async_engine(settings.database_url, poolclass=NullPool)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     try:
-        result = await reconcile_pending_outbox(factory, dispatch_job)
-        if result.claimed or result.dead_lettered:
+        job_result = await reconcile_pending_outbox(factory, dispatch_job)
+        if job_result.claimed or job_result.dead_lettered:
             LOGGER.info(
                 "reconciled outbox claimed=%s published=%s failed=%s dead_lettered=%s",
-                result.claimed,
-                result.published,
-                result.failed,
-                result.dead_lettered,
+                job_result.claimed,
+                job_result.published,
+                job_result.failed,
+                job_result.dead_lettered,
+            )
+        video_result = await reconcile_video_project_outbox(
+            factory, dispatch_video_project_step
+        )
+        if video_result.claimed or video_result.dead_lettered:
+            LOGGER.info(
+                "reconciled video_project_outbox claimed=%s published=%s "
+                "failed=%s dead_lettered=%s",
+                video_result.claimed,
+                video_result.published,
+                video_result.failed,
+                video_result.dead_lettered,
             )
     finally:
         await engine.dispose()
@@ -65,11 +80,38 @@ async def retry_dead_letter(job_id: UUID) -> None:
         await engine.dispose()
 
 
+async def retry_dead_letter_video_project(project_id: UUID) -> None:
+    """Run only through a deployment operator channel; no HTTP endpoint exists."""
+
+    engine = create_async_engine(settings.database_url, poolclass=NullPool)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        async with factory() as session:
+            outbox_id = await retry_dead_video_project_outbox(session, project_id=project_id)
+        async with factory() as session:
+            result = await publish_video_project_outbox(
+                session, dispatch_video_project_step, outbox_id=outbox_id
+            )
+        LOGGER.info(
+            "manual video project dead-letter retry scheduled project_id=%s outbox_id=%s "
+            "claimed=%s published=%s failed=%s",
+            project_id,
+            outbox_id,
+            result.claimed,
+            result.published,
+            result.failed,
+        )
+    finally:
+        await engine.dispose()
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Outbox reconciler operator commands")
     commands = parser.add_subparsers(dest="command")
     retry = commands.add_parser("retry-dead-letter")
-    retry.add_argument("--job-id", type=UUID, required=True)
+    target = retry.add_mutually_exclusive_group(required=True)
+    target.add_argument("--job-id", type=UUID)
+    target.add_argument("--project-id", type=UUID)
     retry.add_argument("--confirm", choices=["DEAD_LETTER_RETRY"], required=True)
     return parser.parse_args()
 
@@ -78,6 +120,9 @@ if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
     args = parse_args()
     if args.command == "retry-dead-letter":
-        asyncio.run(retry_dead_letter(args.job_id))
+        if args.job_id is not None:
+            asyncio.run(retry_dead_letter(args.job_id))
+        else:
+            asyncio.run(retry_dead_letter_video_project(args.project_id))
     else:
         asyncio.run(run_forever())

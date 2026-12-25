@@ -356,6 +356,29 @@ class DbVideoProjectStepJournal:
             {"step": step_key, **payload},
         )
 
+    async def count_poll_deferrals(
+        self,
+        project_id: UUID,
+        step_key: str,
+        operation: str,
+        task_id: str,
+    ) -> int:
+        async with self._session_factory() as session:
+            rows = await session.scalars(
+                select(VideoProjectEventRecord.payload).where(
+                    VideoProjectEventRecord.project_id == project_id,
+                    VideoProjectEventRecord.event_type == "video.project.poll_deferred",
+                )
+            )
+            return sum(
+                1
+                for payload in rows
+                if isinstance(payload, dict)
+                and payload.get("step") == step_key
+                and payload.get("operation") == operation
+                and payload.get("task_id") == task_id
+            )
+
     async def reserve_video_submit(
         self,
         project_id: UUID,

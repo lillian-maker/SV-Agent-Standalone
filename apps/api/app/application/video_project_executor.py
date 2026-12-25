@@ -77,6 +77,28 @@ class StepExecutionFailed(Exception):
         self.code = code
 
 
+class StepPollPending(Exception):
+    """Internal control signal telling VideoProjectWorker to re-enqueue a poll."""
+
+    def __init__(
+        self,
+        *,
+        step_key: str,
+        operation: Literal["video", "image"],
+        task_id: str,
+        poll_count: int,
+        next_delay_seconds: float,
+    ) -> None:
+        super().__init__(
+            f"{operation} task {task_id} is still running after poll {poll_count}"
+        )
+        self.step_key = step_key
+        self.operation = operation
+        self.task_id = task_id
+        self.poll_count = poll_count
+        self.next_delay_seconds = next_delay_seconds
+
+
 _IMAGE_STEPS = {StepKey.KEYFRAME_IMAGES, StepKey.THUMBNAIL_IMAGES}
 _TTS_DURATION_TOLERANCE_SECONDS = 1.0
 LOGGER = logging.getLogger(__name__)
@@ -290,6 +312,10 @@ class VideoProjectStepExecutor:
         object_store: ObjectStore | None = None,
         poll_interval_seconds: float = 5.0,
         max_polls: int = 120,
+        requeue_on_poll_pending: bool = False,
+        max_polls_per_invocation: int = 1,
+        image_poll_interval_seconds: float = 5.0,
+        image_max_polls: int = 120,
         ssrf_guard: SsrfGuard | None = None,
     ) -> None:
         self.text_provider = text_provider
@@ -311,6 +337,10 @@ class VideoProjectStepExecutor:
         self.object_store = object_store
         self.poll_interval_seconds = poll_interval_seconds
         self.max_polls = max_polls
+        self.requeue_on_poll_pending = requeue_on_poll_pending
+        self.max_polls_per_invocation = max(1, max_polls_per_invocation)
+        self.image_poll_interval_seconds = image_poll_interval_seconds
+        self.image_max_polls = max(1, image_max_polls)
         self.ssrf_guard = ssrf_guard or SsrfGuard()
 
     async def _sync_to_object_store(
@@ -780,7 +810,45 @@ class VideoProjectStepExecutor:
                 )
             await self.journal.record_submitted(project.id, step.key.value, submission)
         try:
-            result = await service.complete(submission, clips_dir)
+            if self.requeue_on_poll_pending:
+                count_deferrals = getattr(self.journal, "count_poll_deferrals", None)
+                prior_polls = (
+                    await count_deferrals(
+                        project.id, step.key.value, "video", submission.task_id
+                    )
+                    if callable(count_deferrals)
+                    else 0
+                )
+                remaining = max(1, self.max_polls - prior_polls)
+                batch = min(self.max_polls_per_invocation, remaining)
+                polled_result = None
+                for offset in range(1, batch + 1):
+                    polled_result = await service.poll_once(submission, clips_dir)
+                    if polled_result is not None:
+                        break
+                    total_polls = prior_polls + offset
+                    if total_polls >= self.max_polls:
+                        raise VideoPollTimeout(
+                            f"Video task {submission.task_id} did not finish "
+                            f"within {self.max_polls} polls."
+                        )
+                    if offset == batch:
+                        raise StepPollPending(
+                            step_key=step.key.value,
+                            operation="video",
+                            task_id=submission.task_id,
+                            poll_count=total_polls,
+                            next_delay_seconds=self.poll_interval_seconds,
+                        )
+                    await service.sleep(self.poll_interval_seconds)
+                if polled_result is None:
+                    raise VideoPollTimeout(
+                        f"Video task {submission.task_id} did not finish "
+                        f"within {self.max_polls} polls."
+                    )
+                result = polled_result
+            else:
+                result = await service.complete(submission, clips_dir)
         except VideoProviderError as exc:
             raise StepExecutionFailed(exc.code, str(exc)) from exc
         except MediaIntakeError as exc:
@@ -1023,10 +1091,48 @@ class VideoProjectStepExecutor:
                 units={"images": request.n},
             )
         try:
-            result = await self.image_task_provider.complete(
-                submission,
-                request,
-            )
+            poll_once = getattr(self.image_task_provider, "poll_once", None)
+            if self.requeue_on_poll_pending and callable(poll_once):
+                count_deferrals = getattr(self.journal, "count_poll_deferrals", None)
+                prior_polls = (
+                    await count_deferrals(
+                        project.id, step.key.value, "image", submission.task_id
+                    )
+                    if callable(count_deferrals)
+                    else 0
+                )
+                remaining = max(1, self.image_max_polls - prior_polls)
+                batch = min(self.max_polls_per_invocation, remaining)
+                polled_image = None
+                for offset in range(1, batch + 1):
+                    polled_image = await poll_once(submission, request)
+                    if polled_image is not None:
+                        break
+                    total_polls = prior_polls + offset
+                    if total_polls >= self.image_max_polls:
+                        raise ImageProviderError(
+                            f"Image task {submission.task_id} did not finish "
+                            f"within {self.image_max_polls} polls."
+                        )
+                    if offset == batch:
+                        raise StepPollPending(
+                            step_key=step.key.value,
+                            operation="image",
+                            task_id=submission.task_id,
+                            poll_count=total_polls,
+                            next_delay_seconds=self.image_poll_interval_seconds,
+                        )
+                if polled_image is None:
+                    raise ImageProviderError(
+                        f"Image task {submission.task_id} did not finish "
+                        f"within {self.image_max_polls} polls."
+                    )
+                result = polled_image
+            else:
+                result = await self.image_task_provider.complete(
+                    submission,
+                    request,
+                )
         except ImageProviderError as exc:
             await self.journal.record_provider_completed(
                 project.id,

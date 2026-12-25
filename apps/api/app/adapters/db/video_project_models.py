@@ -14,6 +14,7 @@ from sqlalchemy import (
     String,
     Text,
     UniqueConstraint,
+    func,
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
@@ -286,3 +287,117 @@ class VideoProjectReconciliationRecord(Base):
     idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
     request_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class VideoProjectOutboxEventRecord(Base):
+    __tablename__ = "video_project_outbox_events"
+    __table_args__ = (
+        CheckConstraint(
+            "event_type = 'video_project.step.dispatch.v1'",
+            name="ck_vpoe_type",
+        ),
+        CheckConstraint("project_revision >= 1", name="ck_vpoe_project_revision"),
+        CheckConstraint("dispatch_seq >= 0", name="ck_vpoe_dispatch_seq"),
+        CheckConstraint(
+            "delivery_state IN ('pending', 'leased', 'published', 'dead')",
+            name="ck_vpoe_delivery_state",
+        ),
+        CheckConstraint("delivery_attempt_count >= 0", name="ck_vpoe_attempt_count"),
+        CheckConstraint("manual_retry_count >= 0", name="ck_vpoe_manual_retry_count"),
+        UniqueConstraint(
+            "project_id",
+            "project_revision",
+            "dispatch_seq",
+            name="uq_vpoe_project_rev_seq",
+        ),
+        Index(
+            "ix_vpoe_due",
+            "delivery_state",
+            "available_at",
+            "id",
+        ),
+        Index(
+            "ix_vpoe_project_created",
+            "project_id",
+            "created_at",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    event_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    project_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("video_projects.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    step_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    project_revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    dispatch_seq: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    task_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
+    payload_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    delivery_state: Mapped[str] = mapped_column(String(16), nullable=False)
+    delivery_attempt_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("0")
+    )
+    delivery_cycle_started_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    manual_retry_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("0")
+    )
+    last_manual_retry_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    available_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    lease_token: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    dead_letter_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    dead_lettered_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    last_error_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class WorkerDeadLetterRecord(Base):
+    __tablename__ = "worker_dead_letters"
+    __table_args__ = (
+        CheckConstraint(
+            "entity_type IN ('job', 'video_project')",
+            name="ck_wdl_entity_type",
+        ),
+        CheckConstraint("retries >= 0", name="ck_wdl_retries"),
+        Index(
+            "ix_wdl_entity_created",
+            "entity_type",
+            "entity_id",
+            "dead_lettered_at",
+        ),
+        Index(
+            "ix_wdl_task_created",
+            "task_name",
+            "dead_lettered_at",
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    task_name: Mapped[str] = mapped_column(String(128), nullable=False)
+    entity_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    entity_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    celery_task_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    retries: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    error_code: Mapped[str] = mapped_column(String(64), nullable=False)
+    error_detail: Mapped[str] = mapped_column(Text, nullable=False)
+    payload: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
+    )
+    dead_lettered_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )

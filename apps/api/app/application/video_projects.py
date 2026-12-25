@@ -4,10 +4,13 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.adapters.db.video_project_outbox_repository import VideoProjectOutboxRepository
 from app.adapters.db.video_project_repository import VideoProjectRepository
+from app.application.outbox import VIDEO_PROJECT_TASK_NAME
 from app.application.video_project_executor import (
     StepBlocked,
     StepExecutionFailed,
+    StepPollPending,
     compute_tts_input_digest,
 )
 from app.application.video_project_journal import find_unreconciled_for_step
@@ -124,6 +127,10 @@ class VideoProjectRunner:
         self._executor = executor or DeterministicStepExecutor()
 
     async def start_next(self, project_id: UUID) -> VideoProject:
+        started, _outbox_id = await self.start_next_with_outbox(project_id)
+        return started
+
+    async def start_next_with_outbox(self, project_id: UUID) -> tuple[VideoProject, UUID]:
         project = await self._repository.get_for_update(project_id)
         if project is None:
             raise VideoProjectNotFound(str(project_id))
@@ -137,7 +144,14 @@ class VideoProjectRunner:
             "video.project.step_started",
             {"step": step.key.value},
         )
-        return started
+        outbox = await VideoProjectOutboxRepository(self._session).enqueue(
+            project_id,
+            step_key=step.key.value,
+            project_revision=started.revision,
+            task_name=VIDEO_PROJECT_TASK_NAME,
+            dispatch_seq=0,
+        )
+        return started, outbox.id
 
     async def fail_current(
         self,
@@ -316,6 +330,8 @@ class VideoProjectWorker:
                 output = await execute_with_lease(project, step, lease_token=lease_token)
             else:
                 output = await self._executor.execute(project, step)
+        except StepPollPending as pending:
+            return await self._defer_poll(project_id, pending, lease_token=lease_token)
         except (StepBlocked, StepExecutionFailed) as exc:
             return await self._fail(project_id, exc.code, str(exc), lease_token=lease_token)
         except Exception:
@@ -380,6 +396,57 @@ class VideoProjectWorker:
                 },
             )
             return failed
+
+    async def _defer_poll(
+        self,
+        project_id: UUID,
+        pending: StepPollPending,
+        *,
+        lease_token: UUID,
+    ) -> VideoProject:
+        async with self._session_factory() as session, session.begin():
+            repository = VideoProjectRepository(session)
+            current = await repository.get_for_update(project_id)
+            if current is None:
+                raise VideoProjectNotFound(str(project_id))
+            current_step = current.current_step
+            if (
+                current.status is not VideoProjectStatus.RUNNING
+                or current_step is None
+                or current_step.status is not VideoStepStatus.RUNNING
+            ):
+                await repository.release_execution_lease(project_id, lease_token=lease_token)
+                return current
+            released = await repository.release_execution_lease(
+                project_id, lease_token=lease_token
+            )
+            if not released:
+                return current
+            await repository.append_event(
+                project_id,
+                "video.project.poll_deferred",
+                {
+                    "step": pending.step_key,
+                    "operation": pending.operation,
+                    "task_id": pending.task_id,
+                    "poll_count": pending.poll_count,
+                },
+            )
+            outbox_repo = VideoProjectOutboxRepository(session)
+            next_seq = await outbox_repo.next_dispatch_seq(project_id, current.revision)
+            await outbox_repo.enqueue(
+                project_id,
+                step_key=pending.step_key,
+                project_revision=current.revision,
+                task_name=VIDEO_PROJECT_TASK_NAME,
+                dispatch_seq=next_seq,
+                delay_seconds=pending.next_delay_seconds,
+                extra_payload={
+                    "poll_count": pending.poll_count,
+                    "operation": pending.operation,
+                },
+            )
+            return current
 
     async def _release_lease(self, project_id: UUID, *, lease_token: UUID) -> None:
         async with self._session_factory() as session, session.begin():
