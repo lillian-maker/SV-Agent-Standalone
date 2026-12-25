@@ -8,7 +8,10 @@ from datetime import UTC, datetime
 import httpx
 
 DEFAULT_ACCESS_TOKEN_ENV = "REM_ACCESS_TOKEN"
+DEFAULT_BEARER_TOKEN_ENV = "REM_BEARER_TOKEN"
+DEFAULT_BILLING_ACCOUNT_ENV = "REM_BILLING_ACCOUNT_ID"
 ACCESS_TOKEN_HEADER = "X-Access-Token"
+BILLING_ACCOUNT_HEADER = "X-Billing-Account"
 
 EXPECTED_SCENES = {
     "product_direct",
@@ -75,11 +78,27 @@ def run(
     allow_missing_billing_credential: bool = False,
     access_token: str | None = None,
     access_token_env: str = DEFAULT_ACCESS_TOKEN_ENV,
+    bearer_token: str | None = None,
+    bearer_token_env: str = DEFAULT_BEARER_TOKEN_ENV,
+    billing_account_id: str | None = None,
     transport: httpx.BaseTransport | None = None,
 ) -> list[dict[str, object]]:
-    token = access_token.strip() if access_token else ""
+    bearer = bearer_token.strip() if bearer_token else ""
+    legacy = access_token.strip() if access_token else ""
+    billing = billing_account_id.strip() if billing_account_id else ""
+    if bearer:
+        token = bearer
+        access_token_env = bearer_token_env
+        headers: dict[str, str] = {"Authorization": f"Bearer {bearer}"}
+    elif legacy:
+        token = legacy
+        headers = {ACCESS_TOKEN_HEADER: legacy}
+    else:
+        token = ""
+        headers = {}
+    if billing:
+        headers[BILLING_ACCOUNT_HEADER] = billing
     has_token = bool(token)
-    headers = {ACCESS_TOKEN_HEADER: token} if has_token else {}
     results: list[dict[str, object]] = []
     with httpx.Client(
         base_url=base_url.rstrip("/"),
@@ -294,10 +313,28 @@ def main(
         default=datetime.now(UTC).strftime("%Y-%m"),
     )
     parser.add_argument(
+        "--bearer-token-env",
+        default=DEFAULT_BEARER_TOKEN_ENV,
+        help=(
+            "Environment variable holding the OIDC Desktop Bearer JWT "
+            f"(default: {DEFAULT_BEARER_TOKEN_ENV})."
+        ),
+    )
+    parser.add_argument(
+        "--billing-account-env",
+        default=DEFAULT_BILLING_ACCOUNT_ENV,
+        help=(
+            f"Environment variable holding the {BILLING_ACCOUNT_HEADER} UUID "
+            f"(default: {DEFAULT_BILLING_ACCOUNT_ENV})."
+        ),
+    )
+    parser.add_argument(
         "--access-token-env",
+        "--legacy-access-token-env",
+        dest="access_token_env",
         default=DEFAULT_ACCESS_TOKEN_ENV,
         help=(
-            f"Environment variable holding the {ACCESS_TOKEN_HEADER} value "
+            f"Break-glass environment variable holding the {ACCESS_TOKEN_HEADER} value "
             f"(default: {DEFAULT_ACCESS_TOKEN_ENV})."
         ),
     )
@@ -307,7 +344,10 @@ def main(
         help="Accept TENCENT_BILLING_CREDENTIAL_MISSING for a local production-like smoke.",
     )
     args = parser.parse_args(argv)
-    token = resolve_access_token(args.access_token_env)
+    bearer_token = resolve_access_token(args.bearer_token_env)
+    billing_account_id = resolve_access_token(args.billing_account_env)
+    token = None if bearer_token else resolve_access_token(args.access_token_env)
+    effective_secret = bearer_token or token or ""
     try:
         results = run(
             args.base_url,
@@ -316,11 +356,14 @@ def main(
             allow_missing_billing_credential=args.allow_missing_billing_credential,
             access_token=token,
             access_token_env=args.access_token_env,
+            bearer_token=bearer_token,
+            bearer_token_env=args.bearer_token_env,
+            billing_account_id=billing_account_id,
             transport=transport,
         )
     except httpx.HTTPError as exc:
         print(
-            f"Smoke request failed: {_redact_secret(str(exc), token or '')}",
+            f"Smoke request failed: {_redact_secret(str(exc), effective_secret)}",
             file=sys.stderr,
         )
         return 1
@@ -328,15 +371,15 @@ def main(
     for result in results:
         print(json.dumps(result, ensure_ascii=False))
     failed = [result for result in results if not result["ok"]]
-    missing_token_401 = token is None and any(
+    missing_token_401 = not effective_secret and any(
         not result["ok"] and str(result["detail"]).startswith("HTTP 401")
         for result in failed
     )
     if missing_token_401:
         print(
-            f"Hint: received HTTP 401 without {ACCESS_TOKEN_HEADER}. "
-            f"Export {args.access_token_env} before running this command "
-            f"(or pass --access-token-env <VAR> to use a different variable name).",
+            f"Hint: received HTTP 401 without Bearer or {ACCESS_TOKEN_HEADER}. "
+            f"Export {args.bearer_token_env} and {args.billing_account_env} "
+            f"(or break-glass {args.access_token_env}) before running this command.",
             file=sys.stderr,
         )
     print(

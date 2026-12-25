@@ -1,7 +1,7 @@
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db.session import get_db_session
@@ -57,12 +57,21 @@ async def list_project_reconciliations(
 async def reconcile_project_step(
     project_id: UUID,
     payload: ReconciliationInput,
+    request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
     idempotency_key_header: Annotated[
         str | None, Header(alias="Idempotency-Key")
     ] = None,
 ) -> ReconciliationRecordOutput:
     effective_key = idempotency_key_header or payload.idempotency_key
+    account_ctx = getattr(request.state, "account_context", None)
+    authoritative_operator = (
+        account_ctx.user_id
+        if account_ctx is not None
+        and account_ctx.auth_source == "oidc_bearer"
+        and account_ctx.user_id
+        else payload.operator
+    )
     try:
         async with session.begin():
             record, _replayed = await VideoProjectReconciliationService(session).reconcile(
@@ -72,7 +81,7 @@ async def reconcile_project_step(
                     legacy_attempt_sequence=payload.legacy_attempt_sequence,
                     resolution=payload.resolution,
                     external_task_id=payload.external_task_id,
-                    operator=payload.operator,
+                    operator=authoritative_operator,
                     evidence=payload.evidence,
                     provider=payload.provider,
                     model=payload.model,

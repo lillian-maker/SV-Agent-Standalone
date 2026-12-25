@@ -1,36 +1,90 @@
-"""Default-deny access guard and tenant-bound v2 resource-ticket cookies.
+"""Desktop Bearer v1.2 access guard, scope registry, and v3 resource tickets.
 
-M2-2 builds on the M1-1 guardrail skeleton by mapping M1 access tokens to
-explicit tenant UUIDs (no default-tenant fallback) and binding HMAC resource
-tickets to both the canonical resource path and the tenant_id (v2; v1 tickets
-are rejected as invalid). M2-3 will replace token-map principal resolution
-with OIDC JWT Bearer verification and X-Billing-Account enforcement.
+Default-deny identity architecture (M2-3 / TODO-P0-01):
+- Primary path: OIDC JWT Bearer via `Authorization: Bearer <jwt>` verified with
+  PyJWT (RS256/384/512, ES256/384/512) and SSRF-guarded JWKS cache.
+- Every non-exempt route must declare one of the three Desktop scopes:
+  `desktop.commerce.read`, `desktop.store`, or `desktop.governance.write`.
+  Undeclared routes (including dynamically mounted probe routes) fail closed
+  with `403 desktop-token-scope-denied`.
+- M1 `X-Access-Token` break-glass is OFF by default
+  (`REM_BREAK_GLASS_ACCESS_ENABLED=false`) and emits an immutable
+  `identity_audit_events` record on every use when explicitly enabled.
+- Browser-loaded media/export routes use v3 HMAC-SHA256 cookies signed by
+  `REM_RESOURCE_TICKET_SECRET`, bound to `(tenant_id, user_id, jti, path_digest)`,
+  and checked against live revocations and permanent deletion tombstones.
+  Legacy v1 and v2 tickets are unconditionally rejected.
 """
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
 import json
+import logging
 import re
 import secrets
 import time
-from typing import Literal
+from dataclasses import dataclass
+from typing import Annotated, Literal
+from urllib.parse import urlsplit
 from uuid import UUID
 
-from fastapi import APIRouter, Request, Response
+from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field, SecretStr
+from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.routing import Match
 from starlette.types import ASGIApp, Receive, Scope, Send
 
+from app.adapters.db.identity_repository import IdentityRepository
+from app.adapters.db.session import get_db_session
+from app.adapters.db.tenant_repository import TenantRepository
+from app.adapters.identity.jwks_client import JwksClient
+from app.adapters.identity.rate_limiter import (
+    ProvisioningRateLimiter,
+    RedisProvisioningRateLimiter,
+)
 from app.api.problems import ApiProblem, problem_response
+from app.application.identity import IdentityService
+from app.domain.identity.errors import IdentityAuthError
+from app.domain.identity.hashing import (
+    hash_device,
+    hash_ip,
+    hash_user_agent,
+    resolve_identity_hash_key,
+    sha256_subject_audit_hash,
+)
+from app.domain.identity.jwt_verifier import (
+    decode_and_verify_bearer_jwt,
+    preflight_parse_jwt,
+)
+from app.domain.identity.models import (
+    AccountContextPolicy,
+    AuditRequestContext,
+    DesktopScope,
+    VerifiedBearerClaims,
+)
+from app.domain.identity.version_policy import validate_client_version_headers
 from app.domain.tenancy import AuthenticatedPrincipal
 from app.settings import Settings, settings
 
+LOGGER = logging.getLogger("uvicorn.error")
+
 ACCESS_TOKEN_HEADER = "X-Access-Token"
+BILLING_ACCOUNT_HEADER = "X-Billing-Account"
+DESKTOP_VERSION_HEADER = "X-Sage-Desktop-Version"
+CONTRACT_EPOCH_HEADER = "X-Sage-Contract-Epoch"
+DEVICE_FINGERPRINT_HEADER = "X-Device-Fingerprint"
+
 RESOURCE_TICKET_COOKIE_PREFIX = "sv_rt_"
-_TICKET_KEY_DOMAIN = b"sv-agent:resource-ticket:v2"
-_TICKET_VERSION = "v2"
+_TICKET_KEY_DOMAIN = b"sv-agent:resource-ticket:v3"
+_TICKET_VERSION = "v3"
+_BREAK_GLASS_AUTH_SOURCE = "access_token_map"
 _MIN_HEX_DIGEST_LEN = 64
+_EPHEMERAL_DEV_TICKET_SECRET: bytes = secrets.token_bytes(32)
+
+_GOVERNANCE_ROLES: frozenset[str] = frozenset({"owner", "billing_admin"})
 
 EXEMPT_ROUTES: frozenset[tuple[str, str]] = frozenset(
     {
@@ -50,8 +104,6 @@ PRODUCTION_DISABLED_DOCS_PATHS: frozenset[str] = frozenset(
     }
 )
 
-# Closed allowlist for browser-loaded resources that cannot attach custom headers
-# (<video>, <a href> downloads). Every entry matches the exact API route path.
 _TICKET_RESOURCE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"^/api/v1/scripts/[0-9a-fA-F-]+/versions/[0-9a-fA-F-]+/export$"),
     re.compile(r"^/api/v1/video-projects/[0-9a-fA-F-]+/artifact$"),
@@ -61,7 +113,280 @@ _TICKET_RESOURCE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"^/api/v1/video-generations/[0-9a-fA-F-]+/artifact$"),
 )
 
+
+@dataclass(frozen=True, slots=True)
+class RouteAuthPolicy:
+    scope: DesktopScope
+    account_policy: AccountContextPolicy
+    require_governance_role: bool = False
+
+
+# Complete declarative scope & account-context policy map for all 67 non-exempt
+# routes (63 existing business routes + 4 new auth lifecycle routes).
+# Any route missing from this registry fails closed with 403 desktop-token-scope-denied.
+ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
+    # --- Auth lifecycle (4 new + resource-tickets) ---
+    ("GET", "/api/v1/auth/me"): RouteAuthPolicy(
+        "desktop.commerce.read", "identity_only_no_account_header"
+    ),
+    ("GET", "/api/v1/auth/accounts"): RouteAuthPolicy(
+        "desktop.store", "bootstrap_discovery_no_header"
+    ),
+    ("POST", "/api/v1/auth/sessions/revoke"): RouteAuthPolicy(
+        "desktop.governance.write", "identity_only_no_account_header"
+    ),
+    ("POST", "/api/v1/auth/account/delete"): RouteAuthPolicy(
+        "desktop.governance.write", "identity_only_no_account_header"
+    ),
+    ("POST", "/api/v1/auth/resource-tickets"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    # --- desktop.commerce.read (38 existing GET business routes) ---
+    ("GET", "/api/v1/billing/summary"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/creative-patterns"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/jobs/{job_id}"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/jobs/{job_id}/events"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/product-imports/{job_id}/attempts"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/products"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/products/{product_id}"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/scripts/{script_id}"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/scripts/{script_id}/compare"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/scripts/{script_id}/creative-comparison"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/scripts/{script_id}/versions"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/scripts/{script_id}/versions/{version_id}"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/scripts/{script_id}/versions/{version_id}/export"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    (
+        "GET",
+        "/api/v1/scripts/{script_id}/versions/{version_id}/storyboard-preflight",
+    ): RouteAuthPolicy("desktop.commerce.read", "required_fail_closed"),
+    ("GET", "/api/v1/settings/providers"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/settings/providers/tencent_mps/voices"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/storyboards/{storyboard_id}"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/storyboards/{storyboard_id}/approval"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/storyboards/{storyboard_id}/preview"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/sv-agent/tasks"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/sv-agent/tasks/{task_id}"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/sv-agent/tasks/{task_id}/artifacts"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/sv-agent/tasks/{task_id}/replay"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/video-generations"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/video-generations/{generation_id}"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/video-generations/{generation_id}/artifact"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/video-projects"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/video-projects/motion-references/presets"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/video-projects/motion-references/{filename}"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/video-projects/{project_id}"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/video-projects/{project_id}/artifact"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/video-projects/{project_id}/assets/{asset_id}/file"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/video-projects/{project_id}/budget"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/video-projects/{project_id}/receipts"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/video-projects/{project_id}/reconciliations"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/video-projects/{project_id}/review"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/video-projects/{project_id}/review/bundle"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/video-scenes"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    # --- desktop.store (15 existing business write routes) ---
+    ("POST", "/api/v1/product-imports"): RouteAuthPolicy(
+        "desktop.store", "required_fail_closed"
+    ),
+    ("POST", "/api/v1/products"): RouteAuthPolicy(
+        "desktop.store", "required_fail_closed"
+    ),
+    ("POST", "/api/v1/products/{product_id}/facts"): RouteAuthPolicy(
+        "desktop.store", "required_fail_closed"
+    ),
+    ("PATCH", "/api/v1/products/{product_id}/facts/{fact_id}"): RouteAuthPolicy(
+        "desktop.store", "required_fail_closed"
+    ),
+    ("POST", "/api/v1/products/{product_id}/promotion-facts"): RouteAuthPolicy(
+        "desktop.store", "required_fail_closed"
+    ),
+    ("POST", "/api/v1/products/{product_id}/script-generations"): RouteAuthPolicy(
+        "desktop.store", "required_fail_closed"
+    ),
+    ("POST", "/api/v1/scripts/{script_id}/versions/{version_id}/derive"): RouteAuthPolicy(
+        "desktop.store", "required_fail_closed"
+    ),
+    (
+        "POST",
+        "/api/v1/scripts/{script_id}/versions/{version_id}/storyboards",
+    ): RouteAuthPolicy("desktop.store", "required_fail_closed"),
+    ("POST", "/api/v1/video-generations"): RouteAuthPolicy(
+        "desktop.store", "required_fail_closed"
+    ),
+    ("POST", "/api/v1/video-projects"): RouteAuthPolicy(
+        "desktop.store", "required_fail_closed"
+    ),
+    ("POST", "/api/v1/video-projects/motion-references"): RouteAuthPolicy(
+        "desktop.store", "required_fail_closed"
+    ),
+    ("POST", "/api/v1/video-projects/{project_id}/assets"): RouteAuthPolicy(
+        "desktop.store", "required_fail_closed"
+    ),
+    ("PATCH", "/api/v1/video-projects/{project_id}/brief"): RouteAuthPolicy(
+        "desktop.store", "required_fail_closed"
+    ),
+    ("POST", "/api/v1/video-projects/{project_id}/duplicate"): RouteAuthPolicy(
+        "desktop.store", "required_fail_closed"
+    ),
+    ("POST", "/api/v1/video-projects/{project_id}/run-next"): RouteAuthPolicy(
+        "desktop.store", "required_fail_closed"
+    ),
+    # --- desktop.governance.write (9 existing high-privilege write routes) ---
+    ("DELETE", "/api/v1/settings/providers/{provider_key}"): RouteAuthPolicy(
+        "desktop.governance.write", "required_fail_closed", require_governance_role=True
+    ),
+    ("PUT", "/api/v1/settings/providers/{provider_key}"): RouteAuthPolicy(
+        "desktop.governance.write", "required_fail_closed", require_governance_role=True
+    ),
+    ("POST", "/api/v1/settings/providers/{provider_key}/test"): RouteAuthPolicy(
+        "desktop.governance.write", "required_fail_closed", require_governance_role=True
+    ),
+    ("POST", "/api/v1/storyboards/{storyboard_id}/approval-events"): RouteAuthPolicy(
+        "desktop.governance.write", "required_fail_closed", require_governance_role=True
+    ),
+    ("POST", "/api/v1/video-projects/{project_id}/approve"): RouteAuthPolicy(
+        "desktop.governance.write", "required_fail_closed", require_governance_role=True
+    ),
+    ("POST", "/api/v1/video-projects/{project_id}/reconciliations"): RouteAuthPolicy(
+        "desktop.governance.write", "required_fail_closed", require_governance_role=True
+    ),
+    ("POST", "/api/v1/video-projects/{project_id}/retry-failed"): RouteAuthPolicy(
+        "desktop.governance.write", "required_fail_closed", require_governance_role=True
+    ),
+    ("POST", "/api/v1/video-projects/{project_id}/review"): RouteAuthPolicy(
+        "desktop.governance.write", "required_fail_closed", require_governance_role=True
+    ),
+    ("POST", "/api/v1/video-projects/{project_id}/skip"): RouteAuthPolicy(
+        "desktop.governance.write", "required_fail_closed", require_governance_role=True
+    ),
+}
+
 router = APIRouter(tags=["auth"])
+
+_SHARED_JWKS_CACHE: dict[tuple[str, int, float, bool], JwksClient] = {}
+_SHARED_RATE_LIMITER: RedisProvisioningRateLimiter | None = None
+
+
+def get_jwks_client_for_app(app: object) -> JwksClient:
+    override = getattr(getattr(app, "state", None), "jwks_client", None)
+    if override is not None:
+        return override  # type: ignore[no-any-return]
+    jwks_uri = (settings.sage_desktop_oidc_jwks_uri or "").strip()
+    cache_key = (
+        jwks_uri,
+        settings.sage_desktop_jwks_cache_ttl_seconds,
+        settings.sage_desktop_jwks_timeout_seconds,
+        settings.sage_jwks_private_urls_allowed,
+    )
+    client = _SHARED_JWKS_CACHE.get(cache_key)
+    if client is None:
+        client = JwksClient(
+            jwks_uri=jwks_uri,
+            cache_ttl_seconds=settings.sage_desktop_jwks_cache_ttl_seconds,
+            timeout_seconds=settings.sage_desktop_jwks_timeout_seconds,
+            allow_private_urls=settings.sage_jwks_private_urls_allowed,
+        )
+        _SHARED_JWKS_CACHE[cache_key] = client
+    return client
+
+
+def get_rate_limiter_for_request(request: Request) -> ProvisioningRateLimiter:
+    override = getattr(getattr(request.app, "state", None), "provisioning_rate_limiter", None)
+    if override is not None:
+        return override  # type: ignore[no-any-return]
+    global _SHARED_RATE_LIMITER
+    if _SHARED_RATE_LIMITER is None:
+        _SHARED_RATE_LIMITER = RedisProvisioningRateLimiter(settings.redis_url)
+    return _SHARED_RATE_LIMITER
+
+
+def build_audit_request_context(request: Request, *, hash_key: bytes) -> AuditRequestContext:
+    forwarded = request.headers.get("x-forwarded-for", "")
+    client_ip = (
+        forwarded.split(",")[0].strip()
+        if forwarded.strip()
+        else (request.client.host if request.client else "unknown")
+    )
+    device_fp = request.headers.get(DEVICE_FINGERPRINT_HEADER.lower(), "") or "unknown"
+    user_agent = request.headers.get("user-agent", "") or "unknown"
+    return AuditRequestContext(
+        ip_hash=hash_ip(hash_key, client_ip),
+        device_hash=hash_device(hash_key, device_fp),
+        ua_hash=hash_user_agent(hash_key, user_agent),
+    )
 
 
 def _non_blank_secrets(*slots: SecretStr | None) -> tuple[str, ...]:
@@ -140,14 +465,11 @@ def _validate_token_tenant_map_strict(secret_map: SecretStr | None) -> int:
 def constant_time_token_matches(provided: str | None, *configured_slots: SecretStr | None) -> bool:
     """Verify a presented token against all non-blank slots without short-circuiting."""
     expected_values = _non_blank_secrets(*configured_slots)
-    if not expected_values:
-        return False
-    if provided is None or not provided.strip():
+    if not expected_values or provided is None or not provided.strip():
         return False
     provided_bytes = provided.encode("utf-8")
     matched = False
     for expected in expected_values:
-        # Evaluate every slot with hmac.compare_digest (no early return).
         slot_match = hmac.compare_digest(provided_bytes, expected.encode("utf-8"))
         matched = matched or slot_match
     return matched
@@ -157,12 +479,7 @@ def match_access_token_to_tenant(
     provided: str | None,
     cfg: Settings,
 ) -> tuple[bool, UUID | None]:
-    """Match a presented X-Access-Token to its explicitly configured tenant UUID.
-
-    Evaluates every candidate slot in constant time without short-circuiting.
-    Returns ``(matched, tenant_id)``. When ``matched`` is True and ``tenant_id``
-    is None, callers MUST fail closed with ``400 ACCOUNT_CONTEXT_REQUIRED``.
-    """
+    """Match a break-glass X-Access-Token to its explicit tenant UUID."""
     if provided is None or not provided.strip():
         return False, None
     primary_tenant = _parse_optional_uuid(cfg.access_token_tenant_id)
@@ -185,17 +502,48 @@ def match_access_token_to_tenant(
     return matched, matched_tenant
 
 
+def _validate_production_jwks_uri(jwks_uri: str) -> None:
+    parsed = urlsplit(jwks_uri.strip())
+    if parsed.scheme.lower() != "https" or not parsed.hostname:
+        raise RuntimeError(
+            "Production startup blocked: REM_SAGE_DESKTOP_OIDC_JWKS_URI must use https://."
+        )
+    hostname = parsed.hostname.lower().rstrip(".")
+    if hostname == "dev-oidc" or hostname.endswith(".dev-oidc"):
+        raise RuntimeError(
+            "Production startup blocked: REM_SAGE_DESKTOP_OIDC_JWKS_URI must not point to dev-oidc."
+        )
+
+
 def validate_startup_security(cfg: Settings) -> None:
-    """Fail fast in production if required secrets or tenant mappings are absent/invalid."""
+    """Fail fast in production if required OIDC/ticket/hash secrets or break-glass vars are missing."""
     if cfg.environment != "production":
         return
+
     missing: list[str] = []
-    if not _non_blank_secrets(cfg.access_token):
-        missing.append("REM_ACCESS_TOKEN")
-    if not _non_blank_secrets(cfg.settings_write_token):
-        missing.append("REM_SETTINGS_WRITE_TOKEN")
     if not _non_blank_secrets(cfg.credential_encryption_key):
         missing.append("REM_CREDENTIAL_ENCRYPTION_KEY")
+    if not _non_blank_secrets(cfg.identity_hash_key):
+        missing.append("REM_IDENTITY_HASH_KEY")
+    if not _non_blank_secrets(cfg.resource_ticket_secret):
+        missing.append("REM_RESOURCE_TICKET_SECRET")
+
+    if cfg.sage_desktop_oidc_jwks_uri and cfg.sage_desktop_oidc_jwks_uri.strip():
+        _validate_production_jwks_uri(cfg.sage_desktop_oidc_jwks_uri)
+
+    if not cfg.break_glass_access_enabled:
+        if not (cfg.sage_desktop_oidc_issuer and cfg.sage_desktop_oidc_issuer.strip()):
+            missing.append("REM_SAGE_DESKTOP_OIDC_ISSUER")
+        if not (cfg.sage_desktop_oidc_jwks_uri and cfg.sage_desktop_oidc_jwks_uri.strip()):
+            missing.append("REM_SAGE_DESKTOP_OIDC_JWKS_URI")
+        if not (cfg.sage_desktop_oidc_audience and cfg.sage_desktop_oidc_audience.strip()):
+            missing.append("REM_SAGE_DESKTOP_OIDC_AUDIENCE")
+    else:
+        if not _non_blank_secrets(cfg.access_token):
+            missing.append("REM_ACCESS_TOKEN")
+        if not _non_blank_secrets(cfg.settings_write_token):
+            missing.append("REM_SETTINGS_WRITE_TOKEN")
+
     if missing:
         raise RuntimeError(
             "Production startup blocked: missing required secret environment variable(s): "
@@ -205,19 +553,21 @@ def validate_startup_security(cfg: Settings) -> None:
         raise RuntimeError(
             "Production startup blocked: REM_DATABASE_URL must not contain a development password."
         )
-    has_primary_tenant = False
-    if cfg.access_token_tenant_id is not None and cfg.access_token_tenant_id.strip():
-        if _parse_optional_uuid(cfg.access_token_tenant_id) is None:
+
+    if cfg.break_glass_access_enabled:
+        has_primary_tenant = False
+        if cfg.access_token_tenant_id is not None and cfg.access_token_tenant_id.strip():
+            if _parse_optional_uuid(cfg.access_token_tenant_id) is None:
+                raise RuntimeError(
+                    "Production startup blocked: REM_ACCESS_TOKEN_TENANT_ID must be a valid UUID."
+                )
+            has_primary_tenant = True
+        map_count = _validate_token_tenant_map_strict(cfg.access_token_tenant_map)
+        if not has_primary_tenant and map_count == 0:
             raise RuntimeError(
-                "Production startup blocked: REM_ACCESS_TOKEN_TENANT_ID must be a valid UUID."
+                "Production startup blocked: REM_ACCESS_TOKEN_TENANT_ID (or "
+                "REM_ACCESS_TOKEN_TENANT_MAP) is required when break-glass is enabled."
             )
-        has_primary_tenant = True
-    map_count = _validate_token_tenant_map_strict(cfg.access_token_tenant_map)
-    if not has_primary_tenant and map_count == 0:
-        raise RuntimeError(
-            "Production startup blocked: REM_ACCESS_TOKEN_TENANT_ID (or "
-            "REM_ACCESS_TOKEN_TENANT_MAP) is required."
-        )
 
 
 def _normalize_resource_path(raw_path: str) -> str | None:
@@ -247,38 +597,74 @@ def resource_ticket_cookie_name(canonical_path: str) -> str:
     return f"{RESOURCE_TICKET_COOKIE_PREFIX}{_path_digest(canonical_path)[:8]}"
 
 
-def _ticket_signing_keys(*slots: SecretStr | None) -> tuple[bytes, ...]:
-    keys: list[bytes] = []
-    for raw in _non_blank_secrets(*slots):
-        keys.append(hmac.new(raw.encode("utf-8"), _TICKET_KEY_DOMAIN, hashlib.sha256).digest())
-    return tuple(keys)
+def _encode_opt_segment(value: str | None) -> str:
+    if not value:
+        return "-"
+    return base64.urlsafe_b64encode(value.encode("utf-8")).decode("ascii").rstrip("=")
+
+
+def _decode_opt_segment(segment: str) -> str | None:
+    if segment == "-":
+        return None
+    try:
+        padded = segment + ("=" * ((4 - (len(segment) % 4)) % 4))
+        return base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8")
+    except (ValueError, UnicodeDecodeError):
+        return None
+
+
+def _ticket_signing_keys(cfg: Settings) -> tuple[bytes, ...]:
+    raw_slots = _non_blank_secrets(cfg.resource_ticket_secret, cfg.resource_ticket_secret_previous)
+    if raw_slots:
+        return tuple(
+            hmac.new(raw.encode("utf-8"), _TICKET_KEY_DOMAIN, hashlib.sha256).digest()
+            for raw in raw_slots
+        )
+    if cfg.environment == "production":
+        return ()
+    return (hmac.new(_EPHEMERAL_DEV_TICKET_SECRET, _TICKET_KEY_DOMAIN, hashlib.sha256).digest(),)
 
 
 def _sign_ticket_payload(signing_key: bytes, payload: str) -> str:
     return hmac.new(signing_key, payload.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
+@dataclass(frozen=True, slots=True)
+class VerifiedTicketData:
+    tenant_id: UUID
+    user_id: str | None
+    jti: str | None
+    iat: float
+
+
 def mint_resource_ticket(
     canonical_path: str,
     *,
     tenant_id: UUID,
+    user_id: str | None = None,
+    jti: str | None = None,
     now: int | None = None,
     ttl_seconds: int | None = None,
 ) -> tuple[str, int]:
-    """Mint a stateless v2 HMAC-SHA256 ticket bound to (tenant_id, canonical_path)."""
-    signing_keys = _ticket_signing_keys(settings.access_token)
+    """Mint a v3 HMAC-SHA256 ticket bound to (tenant_id, user_id, jti, path_digest)."""
+    signing_keys = _ticket_signing_keys(settings)
     if not signing_keys:
         raise ApiProblem(
             status=503,
             code="ACCESS_GUARD_MISCONFIGURED",
             title="Access guard unavailable",
-            detail="The server access credential is not configured.",
+            detail="REM_RESOURCE_TICKET_SECRET is not configured.",
         )
     ttl = settings.media_ticket_ttl_seconds if ttl_seconds is None else ttl_seconds
     current_ts = int(time.time()) if now is None else now
     exp = current_ts + ttl
     nonce = secrets.token_hex(12)
-    payload = f"{_TICKET_VERSION}.{exp}.{nonce}.{tenant_id}.{_path_digest(canonical_path)}"
+    user_seg = _encode_opt_segment(user_id)
+    jti_seg = _encode_opt_segment(jti)
+    payload = (
+        f"{_TICKET_VERSION}.{exp}.{current_ts}.{nonce}.{tenant_id}."
+        f"{user_seg}.{jti_seg}.{_path_digest(canonical_path)}"
+    )
     signature = _sign_ticket_payload(signing_keys[0], payload)
     return f"{payload}.{signature}", ttl
 
@@ -288,19 +674,28 @@ def verify_resource_ticket(
     *,
     expected_path: str,
     now: int | None = None,
-) -> tuple[Literal["ok", "expired", "scope_mismatch", "invalid"], UUID | None]:
-    """Verify v2 ticket signature, expiration, tenant UUID, and path binding.
+) -> tuple[Literal["ok", "expired", "scope_mismatch", "invalid"], VerifiedTicketData | None]:
+    """Verify v3 ticket signature, TTL, tenant UUID, and canonical path.
 
-    Legacy v1 tickets (5-part payload / v1 domain) are unconditionally rejected
-    as ``invalid`` (TTL was 120 seconds).
+    Legacy v1 and v2 tickets are unconditionally rejected as `invalid`.
     """
-    signing_keys = _ticket_signing_keys(settings.access_token, settings.access_token_previous)
+    signing_keys = _ticket_signing_keys(settings)
     if not signing_keys or not ticket:
         return "invalid", None
     parts = ticket.split(".")
-    if len(parts) != 6:
+    if len(parts) != 9:
         return "invalid", None
-    version, exp_raw, nonce, tenant_raw, signed_path_digest, signature = parts
+    (
+        version,
+        exp_raw,
+        iat_raw,
+        nonce,
+        tenant_raw,
+        user_seg,
+        jti_seg,
+        signed_path_digest,
+        signature,
+    ) = parts
     if (
         version != _TICKET_VERSION
         or not nonce
@@ -309,17 +704,27 @@ def verify_resource_ticket(
         return "invalid", None
     try:
         exp = int(exp_raw)
+        iat = float(iat_raw)
         tenant_id = UUID(tenant_raw)
     except ValueError:
         return "invalid", None
 
-    payload = f"{version}.{exp_raw}.{nonce}.{tenant_raw}.{signed_path_digest}"
+    user_id = _decode_opt_segment(user_seg)
+    jti = _decode_opt_segment(jti_seg)
+    if user_seg != "-" and user_id is None:
+        return "invalid", None
+    if jti_seg != "-" and jti is None:
+        return "invalid", None
+
+    payload = (
+        f"{version}.{exp_raw}.{iat_raw}.{nonce}.{tenant_raw}."
+        f"{user_seg}.{jti_seg}.{signed_path_digest}"
+    )
     sig_bytes = signature.encode("utf-8")
     sig_valid = False
     for key in signing_keys:
         expected_sig = _sign_ticket_payload(key, payload).encode("utf-8")
-        slot_ok = hmac.compare_digest(sig_bytes, expected_sig)
-        sig_valid = sig_valid or slot_ok
+        sig_valid = hmac.compare_digest(sig_bytes, expected_sig) or sig_valid
     if not sig_valid:
         return "invalid", None
 
@@ -330,17 +735,266 @@ def verify_resource_ticket(
     expected_digest = _path_digest(expected_path)
     if not hmac.compare_digest(signed_path_digest.encode("utf-8"), expected_digest.encode("utf-8")):
         return "scope_mismatch", None
-    return "ok", tenant_id
+
+    return "ok", VerifiedTicketData(
+        tenant_id=tenant_id,
+        user_id=user_id,
+        jti=jti,
+        iat=iat,
+    )
 
 
 def _has_any_signed_ticket_cookie(request: Request) -> bool:
     for name, value in request.cookies.items():
         if not name.startswith(RESOURCE_TICKET_COOKIE_PREFIX):
             continue
-        result, _tenant_id = verify_resource_ticket(value, expected_path=request.url.path)
+        result, _data = verify_resource_ticket(value, expected_path=request.url.path)
         if result in {"ok", "scope_mismatch"}:
             return True
     return False
+
+
+def _extract_bearer_token(request: Request) -> tuple[bool, str | None]:
+    auth_values = request.headers.getlist("authorization")
+    if not auth_values:
+        return False, None
+    if len(auth_values) != 1:
+        return True, None
+    raw = auth_values[0].strip()
+    parts = raw.split(" ", 1)
+    if len(parts) != 2 or parts[0].lower() != "bearer":
+        return True, None
+    token = parts[1].strip()
+    if not token:
+        return True, ""
+    return True, token
+
+
+def _iter_app_routes(routes: object, prefix: str = "") -> list[tuple[object, str]]:
+    """Flatten FastAPI/Starlette nested router wrappers to (route, full_path_template)."""
+    collected: list[tuple[object, str]] = []
+    for route in routes:  # type: ignore[attr-defined]
+        original_router = getattr(route, "original_router", None)
+        if original_router is not None:
+            include_ctx = getattr(route, "include_context", None)
+            nested_prefix = prefix + (getattr(include_ctx, "prefix", "") or "")
+            collected.extend(_iter_app_routes(original_router.routes, nested_prefix))
+            continue
+        nested = getattr(route, "routes", None)
+        if nested is not None:
+            collected.extend(_iter_app_routes(nested, prefix))
+            continue
+        path = getattr(route, "path", None)
+        if path:
+            collected.append((route, prefix + path))
+    return collected
+
+
+def _match_route_template(app: object, scope: Scope) -> tuple[bool, str | None]:
+    """Resolve the matched route path template for scope policy lookup."""
+    routes = getattr(app, "routes", ())
+    for route, full_path in _iter_app_routes(routes):
+        matcher = getattr(route, "matches", None)
+        if callable(matcher):
+            match, _child = matcher(scope)
+            if match == Match.FULL:
+                return True, full_path
+    return False, None
+
+
+def lookup_route_policy(method: str, path_template: str | None) -> RouteAuthPolicy | None:
+    if path_template is None:
+        return None
+    norm_method = "GET" if method == "HEAD" else method.upper()
+    return ROUTE_AUTH_POLICIES.get((norm_method, path_template))
+
+
+def check_scope_and_role(
+    principal: AuthenticatedPrincipal,
+    policy: RouteAuthPolicy,
+    *,
+    cfg: Settings,
+) -> tuple[bool, bool]:
+    """Return ``(allowed, used_d71_transition)`` or raise ``IdentityAuthError``."""
+    if principal.auth_source == _BREAK_GLASS_AUTH_SOURCE:
+        # Explicit break-glass bypasses OIDC scope checks (audited separately).
+        return True, False
+    if principal.auth_source == "resource_ticket":
+        if policy.scope == "desktop.commerce.read":
+            return True, False
+        raise IdentityAuthError(
+            status=403,
+            code="desktop-token-scope-denied",
+            title="Scope denied",
+            detail="Resource tickets are restricted to read-only resources.",
+        )
+
+    if policy.scope in principal.scopes:
+        return True, False
+
+    if (
+        policy.scope == "desktop.governance.write"
+        and cfg.sage_governance_write_transition_enabled
+        and "desktop.commerce.read" in principal.scopes
+    ):
+        return True, True
+
+    raise IdentityAuthError(
+        status=403,
+        code="desktop-token-scope-denied",
+        title="Scope denied",
+        detail=f"Token is missing required scope: {policy.scope}.",
+    )
+
+
+async def authenticate_principal_for_request(
+    request: Request,
+    session: AsyncSession,
+) -> AuthenticatedPrincipal:
+    """Resolve DB-backed identity, tombstone, revocation & break-glass audit."""
+    hash_key = resolve_identity_hash_key(settings)
+    identity_service = IdentityService(hash_key=hash_key)
+    audit_ctx = build_audit_request_context(request, hash_key=hash_key)
+
+    existing_principal: AuthenticatedPrincipal | None = getattr(
+        request.state, "auth_principal", None
+    )
+    if existing_principal is not None:
+        if existing_principal.auth_source == _BREAK_GLASS_AUTH_SOURCE:
+            was_in_tx = session.in_transaction()
+            if not was_in_tx:
+                async with session.begin():
+                    await IdentityRepository(session).append_audit_event(
+                        event_type="auth.break_glass.used",
+                        issuer="break-glass",
+                        sub_hash=sha256_subject_audit_hash("break-glass"),
+                        email_verified=False,
+                        account_id=existing_principal.credential_tenant_id,
+                        ip_hash=audit_ctx.ip_hash,
+                        device_hash=audit_ctx.device_hash,
+                        ua_hash=audit_ctx.ua_hash,
+                        decision="linked",
+                        reason="break_glass_enabled",
+                    )
+            else:
+                await IdentityRepository(session).append_audit_event(
+                    event_type="auth.break_glass.used",
+                    issuer="break-glass",
+                    sub_hash=sha256_subject_audit_hash("break-glass"),
+                    email_verified=False,
+                    account_id=existing_principal.credential_tenant_id,
+                    ip_hash=audit_ctx.ip_hash,
+                    device_hash=audit_ctx.device_hash,
+                    ua_hash=audit_ctx.ua_hash,
+                    decision="linked",
+                    reason="break_glass_enabled",
+                )
+            return existing_principal
+
+        if existing_principal.auth_source == "resource_ticket":
+            ticket_data: VerifiedTicketData | None = getattr(
+                request.state, "verified_ticket_data", None
+            )
+            was_in_tx = session.in_transaction()
+            try:
+                await identity_service.verify_not_revoked_or_deleted(
+                    session,
+                    user_id=existing_principal.user_id,
+                    issuer=None,
+                    subject_hash=None,
+                    jti=ticket_data.jti if ticket_data else None,
+                    iat=ticket_data.iat if ticket_data else None,
+                )
+            finally:
+                if not was_in_tx and session.in_transaction():
+                    await session.rollback()
+            return existing_principal
+
+        return existing_principal
+
+    claims: VerifiedBearerClaims | None = getattr(request.state, "verified_bearer_claims", None)
+    if claims is None:
+        raise IdentityAuthError(
+            status=401,
+            code="desktop-bearer-required",
+            title="Bearer token required",
+            detail="Authorization: Bearer <jwt> is required.",
+        )
+
+    rate_limiter = get_rate_limiter_for_request(request)
+    was_in_tx = session.in_transaction()
+    if was_in_tx:
+        principal, _did_write = await identity_service.authenticate_bearer_claims(
+            session,
+            claims,
+            audit_ctx=audit_ctx,
+            rate_limiter=rate_limiter,
+        )
+    else:
+        auth_error: IdentityAuthError | None = None
+        principal_result: AuthenticatedPrincipal | None = None
+        did_write = False
+        try:
+            principal_result, did_write = await identity_service.authenticate_bearer_claims(
+                session,
+                claims,
+                audit_ctx=audit_ctx,
+                rate_limiter=rate_limiter,
+            )
+        except IdentityAuthError as exc:
+            auth_error = exc
+            if session.in_transaction():
+                # Persist audit events appended before 403/429 refusals.
+                await session.commit()
+        else:
+            if session.in_transaction():
+                if did_write:
+                    await session.commit()
+                else:
+                    await session.rollback()
+        if auth_error is not None:
+            raise auth_error
+        assert principal_result is not None
+        principal = principal_result
+
+    request.state.auth_principal = principal
+    return principal
+
+
+class AuthMeOutput(BaseModel):
+    user_id: str | None
+    auth_source: str
+    scopes: list[str]
+    email_verified: bool
+
+
+class AuthAccountItem(BaseModel):
+    id: str | None
+    tenant_id: str
+    name: str
+    kind: str
+    role: str
+
+
+class AuthAccountsOutput(BaseModel):
+    user_id: str
+    accounts: list[AuthAccountItem]
+
+
+class RevokeSessionInput(BaseModel):
+    revoke_all: bool = False
+    reason: str = Field(default="session_revoked", min_length=1, max_length=64)
+
+
+class RevokeSessionOutput(BaseModel):
+    revocation_id: str
+    revoke_all: bool
+
+
+class DeleteAccountOutput(BaseModel):
+    status: str
+    reason: str
+    revoked_tokens_count: int
 
 
 class ResourceTicketInput(BaseModel):
@@ -352,20 +1006,161 @@ class ResourceTicketOutput(BaseModel):
     expires_in_seconds: int
 
 
+async def _require_identity_principal(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> AuthenticatedPrincipal:
+    try:
+        principal = await authenticate_principal_for_request(request, session)
+    except IdentityAuthError as exc:
+        raise ApiProblem(
+            status=exc.status,
+            code=exc.code,
+            title=exc.title,
+            detail=exc.detail,
+            reason=exc.reason,
+            headers=exc.headers,
+        ) from exc
+
+    policy: RouteAuthPolicy | None = getattr(request.state, "route_auth_policy", None)
+    if policy is None:
+        raise ApiProblem(
+            status=403,
+            code="desktop-token-scope-denied",
+            title="Scope denied",
+            detail="This endpoint has no declared Desktop scope.",
+        )
+    try:
+        check_scope_and_role(principal, policy, cfg=settings)
+    except IdentityAuthError as exc:
+        raise ApiProblem(
+            status=exc.status,
+            code=exc.code,
+            title=exc.title,
+            detail=exc.detail,
+            reason=exc.reason,
+            headers=exc.headers,
+        ) from exc
+    return principal
+
+
+@router.get("/api/v1/auth/me", response_model=AuthMeOutput)
+async def get_auth_me(
+    principal: Annotated[AuthenticatedPrincipal, Depends(_require_identity_principal)],
+) -> AuthMeOutput:
+    return AuthMeOutput(
+        user_id=principal.user_id,
+        auth_source=principal.auth_source,
+        scopes=sorted(principal.scopes),
+        email_verified=principal.email_verified,
+    )
+
+
+@router.get("/api/v1/auth/accounts", response_model=AuthAccountsOutput)
+async def list_auth_accounts(
+    principal: Annotated[AuthenticatedPrincipal, Depends(_require_identity_principal)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> AuthAccountsOutput:
+    if not principal.user_id:
+        raise ApiProblem(
+            status=400,
+            code="ACCOUNT_CONTEXT_REQUIRED",
+            title="Account context required",
+            detail="Account discovery requires an authenticated user identity.",
+        )
+    rows = await TenantRepository(session).list_active_memberships_with_tenants(principal.user_id)
+    # Materialize fields before rollback (rollback expires ORM attributes in SQLAlchemy).
+    accounts = [
+        AuthAccountItem(
+            id=str(tenant.billing_account_id) if tenant.billing_account_id else None,
+            tenant_id=str(tenant.id),
+            name=tenant.name,
+            kind=tenant.kind,
+            role=membership.role,
+        )
+        for membership, tenant in rows
+    ]
+    if session.in_transaction():
+        await session.rollback()
+    return AuthAccountsOutput(user_id=principal.user_id, accounts=accounts)
+
+
+@router.post("/api/v1/auth/sessions/revoke", response_model=RevokeSessionOutput)
+async def revoke_auth_session(
+    payload: RevokeSessionInput,
+    request: Request,
+    principal: Annotated[AuthenticatedPrincipal, Depends(_require_identity_principal)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> RevokeSessionOutput:
+    hash_key = resolve_identity_hash_key(settings)
+    audit_ctx = build_audit_request_context(request, hash_key=hash_key)
+    service = IdentityService(hash_key=hash_key)
+    async with session.begin():
+        revocation_id = await service.revoke_session(
+            session,
+            principal,
+            revoke_all=payload.revoke_all,
+            reason=payload.reason,
+            audit_ctx=audit_ctx,
+        )
+    return RevokeSessionOutput(
+        revocation_id=str(revocation_id),
+        revoke_all=payload.revoke_all,
+    )
+
+
+@router.post("/api/v1/auth/account/delete", response_model=DeleteAccountOutput)
+async def delete_auth_account(
+    request: Request,
+    principal: Annotated[AuthenticatedPrincipal, Depends(_require_identity_principal)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> DeleteAccountOutput:
+    hash_key = resolve_identity_hash_key(settings)
+    audit_ctx = build_audit_request_context(request, hash_key=hash_key)
+    service = IdentityService(hash_key=hash_key)
+    try:
+        async with session.begin():
+            revoked_count = await service.delete_account(
+                session,
+                principal,
+                audit_ctx=audit_ctx,
+            )
+    except IdentityAuthError as exc:
+        raise ApiProblem(
+            status=exc.status,
+            code=exc.code,
+            title=exc.title,
+            detail=exc.detail,
+            reason=exc.reason,
+            headers=exc.headers,
+        ) from exc
+    return DeleteAccountOutput(
+        status="deleted",
+        reason="account_deleted",
+        revoked_tokens_count=revoked_count,
+    )
+
+
+async def _require_ticket_account_context(
+    request: Request,
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> object:
+    from app.api.account_context import resolve_request_account_context
+
+    return await resolve_request_account_context(request, session)
+
+
 @router.post("/api/v1/auth/resource-tickets", response_model=ResourceTicketOutput)
 async def issue_resource_ticket(
     payload: ResourceTicketInput,
     request: Request,
     response: Response,
+    context: Annotated[object, Depends(_require_ticket_account_context)],
 ) -> ResourceTicketOutput:
+    from app.domain.tenancy import AccountContext
+
+    assert isinstance(context, AccountContext)
     principal: AuthenticatedPrincipal | None = getattr(request.state, "auth_principal", None)
-    if principal is None or principal.credential_tenant_id is None:
-        raise ApiProblem(
-            status=400,
-            code="ACCOUNT_CONTEXT_REQUIRED",
-            title="Account context required",
-            detail="A valid tenant context is required to mint a resource ticket.",
-        )
     canonical_path = _normalize_resource_path(payload.resource_path)
     if canonical_path is None:
         raise ApiProblem(
@@ -376,7 +1171,9 @@ async def issue_resource_ticket(
         )
     ticket, ttl = mint_resource_ticket(
         canonical_path,
-        tenant_id=principal.credential_tenant_id,
+        tenant_id=context.tenant_id,
+        user_id=principal.user_id if principal is not None else None,
+        jti=principal.jti if principal is not None else None,
     )
     forwarded_proto = request.headers.get("x-forwarded-proto", "").lower()
     is_https = request.url.scheme == "https" or forwarded_proto == "https"
@@ -393,7 +1190,7 @@ async def issue_resource_ticket(
 
 
 class AccessGuardMiddleware:
-    """ASGI default-deny guard enforced before route dispatch."""
+    """ASGI default-deny Desktop Bearer guard enforced before route dispatch."""
 
     def __init__(self, app: ASGIApp) -> None:
         self._app = app
@@ -421,42 +1218,155 @@ class AccessGuardMiddleware:
             await self._app(scope, receive, send)
             return
 
-        presented = request.headers.get(ACCESS_TOKEN_HEADER.lower())
-        matched, tenant_id = match_access_token_to_tenant(presented, settings)
-        if matched:
-            if tenant_id is None:
-                await problem_response(
-                    request,
-                    status=400,
-                    code="ACCOUNT_CONTEXT_REQUIRED",
-                    title="Account context required",
-                    detail="No tenant mapping is configured for the presented access credential.",
-                )(scope, receive, send)
-                return
-            state = scope.setdefault("state", {})
-            state["auth_principal"] = AuthenticatedPrincipal(
-                actor_id="access_token",
-                auth_source="access_token_map",
-                credential_tenant_id=tenant_id,
-            )
+        if settings.environment != "production" and path in PRODUCTION_DISABLED_DOCS_PATHS:
             await self._app(scope, receive, send)
             return
 
+        try:
+            validate_client_version_headers(
+                request.headers.get(DESKTOP_VERSION_HEADER.lower()),
+                request.headers.get(CONTRACT_EPOCH_HEADER.lower()),
+                min_desktop_version=settings.sage_min_desktop_version,
+                min_contract_epoch=settings.sage_min_contract_epoch,
+            )
+        except IdentityAuthError as exc:
+            await problem_response(
+                request,
+                status=exc.status,
+                code=exc.code,
+                title=exc.title,
+                detail=exc.detail,
+                reason=exc.reason,
+                headers=exc.headers,
+            )(scope, receive, send)
+            return
+
+        state = scope.setdefault("state", {})
+        app_obj = scope.get("app")
+        matched_route, matched_path_template = _match_route_template(app_obj, scope)
+        policy = lookup_route_policy(method, matched_path_template)
+        state["route_auth_policy"] = policy
+
+        # 1. Primary path: Authorization: Bearer <jwt>
+        has_auth_header, bearer_token = _extract_bearer_token(request)
+        if has_auth_header:
+            if not bearer_token:
+                await problem_response(
+                    request,
+                    status=401,
+                    code="desktop-bearer-required",
+                    title="Bearer token required",
+                    detail="Authorization header must use the Bearer scheme.",
+                )(scope, receive, send)
+                return
+
+            if not (
+                settings.sage_desktop_oidc_issuer
+                and settings.sage_desktop_oidc_issuer.strip()
+                and settings.sage_desktop_oidc_jwks_uri
+                and settings.sage_desktop_oidc_jwks_uri.strip()
+            ):
+                await problem_response(
+                    request,
+                    status=503,
+                    code="desktop-auth-unconfigured",
+                    title="Desktop auth unconfigured",
+                    detail="OIDC issuer or JWKS URI is not configured.",
+                )(scope, receive, send)
+                return
+
+            try:
+                preflight = preflight_parse_jwt(bearer_token)
+                jwks_client = get_jwks_client_for_app(app_obj)
+                jwk = await jwks_client.get_jwk(preflight.kid)
+                claims = decode_and_verify_bearer_jwt(
+                    preflight,
+                    jwk,
+                    expected_issuer=settings.sage_desktop_oidc_issuer.strip(),
+                    expected_audience=(settings.sage_desktop_oidc_audience or "").strip(),
+                    expected_client_id=(settings.sage_desktop_oidc_client_id or "").strip() or None,
+                )
+            except IdentityAuthError as exc:
+                await problem_response(
+                    request,
+                    status=exc.status,
+                    code=exc.code,
+                    title=exc.title,
+                    detail=exc.detail,
+                    reason=exc.reason,
+                    headers=exc.headers,
+                )(scope, receive, send)
+                return
+
+            if matched_route and policy is None:
+                await problem_response(
+                    request,
+                    status=403,
+                    code="desktop-token-scope-denied",
+                    title="Scope denied",
+                    detail="Route does not declare a required Desktop scope.",
+                )(scope, receive, send)
+                return
+
+            state["verified_bearer_claims"] = claims
+            await self._app(scope, receive, send)
+            return
+
+        # 2. Explicit opt-in break-glass M1 X-Access-Token (OFF by default).
+        if settings.break_glass_access_enabled:
+            presented = request.headers.get(ACCESS_TOKEN_HEADER.lower())
+            if presented is not None and presented.strip():
+                matched, tenant_id = match_access_token_to_tenant(presented, settings)
+                if matched:
+                    if tenant_id is None:
+                        await problem_response(
+                            request,
+                            status=400,
+                            code="ACCOUNT_CONTEXT_REQUIRED",
+                            title="Account context required",
+                            detail="No tenant mapping is configured for the break-glass credential.",
+                        )(scope, receive, send)
+                        return
+                    LOGGER.warning(
+                        "break-glass X-Access-Token used for %s %s",
+                        method,
+                        path,
+                    )
+                    state["auth_principal"] = AuthenticatedPrincipal(
+                        actor_id="break_glass",
+                        auth_source="access_token_map",
+                        credential_tenant_id=tenant_id,
+                    )
+                    await self._app(scope, receive, send)
+                    return
+                await problem_response(
+                    request,
+                    status=401,
+                    code="ACCESS_TOKEN_INVALID",
+                    title="Authentication required",
+                    detail="The break-glass access credential is invalid.",
+                )(scope, receive, send)
+                return
+
+        # 3. Allowlisted GET/HEAD media/export routes via v3 resource-ticket cookie.
         if method in {"GET", "HEAD"} and is_ticket_eligible_resource_path(path):
             canonical = _normalize_resource_path(path)
             if canonical is not None:
                 ticket = request.cookies.get(resource_ticket_cookie_name(canonical))
                 if ticket is not None:
-                    outcome, ticket_tenant_id = verify_resource_ticket(
+                    outcome, ticket_data = verify_resource_ticket(
                         ticket, expected_path=canonical
                     )
-                    if outcome == "ok" and ticket_tenant_id is not None:
-                        state = scope.setdefault("state", {})
+                    if outcome == "ok" and ticket_data is not None:
                         state["auth_principal"] = AuthenticatedPrincipal(
-                            actor_id="resource_ticket",
+                            actor_id=ticket_data.user_id or "resource_ticket",
                             auth_source="resource_ticket",
-                            credential_tenant_id=ticket_tenant_id,
+                            credential_tenant_id=ticket_data.tenant_id,
+                            user_id=ticket_data.user_id,
+                            jti=ticket_data.jti,
+                            iat=ticket_data.iat,
                         )
+                        state["verified_ticket_data"] = ticket_data
                         await self._app(scope, receive, send)
                         return
                     if outcome == "expired":
@@ -496,15 +1406,10 @@ class AccessGuardMiddleware:
                     )(scope, receive, send)
                     return
 
-        has_header = presented is not None and bool(presented.strip())
         await problem_response(
             request,
             status=401,
-            code="ACCESS_TOKEN_INVALID" if has_header else "ACCESS_TOKEN_REQUIRED",
-            title="Authentication required",
-            detail=(
-                "The access credential is invalid."
-                if has_header
-                else "A valid access credential is required."
-            ),
+            code="desktop-bearer-required",
+            title="Bearer token required",
+            detail="Authorization: Bearer <jwt> is required.",
         )(scope, receive, send)

@@ -1,7 +1,7 @@
 from typing import Annotated, Any
 
 import httpx
-from fastapi import APIRouter, Depends, Header
+from fastapi import APIRouter, Depends, Header, Request
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.connectors.ssrf import SsrfGuard
@@ -41,8 +41,14 @@ def _write_protected() -> bool:
 
 
 async def require_settings_write_access(
+    request: Request,
     x_settings_token: Annotated[str | None, Header(alias="X-Settings-Token")] = None,
 ) -> None:
+    principal = getattr(request.state, "auth_principal", None)
+    if principal is not None and principal.auth_source == "oidc_bearer":
+        # OIDC Bearer requests are already gated by desktop.governance.write +
+        # owner/billing_admin role in get_account_context.
+        return
     if not constant_time_token_matches(
         x_settings_token,
         settings.settings_write_token,

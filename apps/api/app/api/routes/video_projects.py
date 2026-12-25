@@ -617,13 +617,22 @@ async def get_project_review(
 async def record_project_review(
     project_id: UUID,
     payload: VideoProjectReviewInput,
+    request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> VideoProjectReviewOutput:
+    account_ctx = getattr(request.state, "account_context", None)
+    authoritative_reviewer = (
+        account_ctx.user_id
+        if account_ctx is not None
+        and account_ctx.auth_source == "oidc_bearer"
+        and account_ctx.user_id
+        else payload.reviewer
+    )
     try:
         async with session.begin():
             review = await _review_service(session).record_human_review(
                 project_id,
-                reviewer=payload.reviewer,
+                reviewer=authoritative_reviewer,
                 decision=payload.decision,
                 notes=payload.notes,
             )

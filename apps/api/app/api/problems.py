@@ -11,12 +11,23 @@ LOGGER = logging.getLogger("uvicorn.error")
 
 
 class ApiProblem(Exception):
-    def __init__(self, *, status: int, code: str, title: str, detail: str) -> None:
+    def __init__(
+        self,
+        *,
+        status: int,
+        code: str,
+        title: str,
+        detail: str,
+        reason: str | None = None,
+        headers: dict[str, str] | None = None,
+    ) -> None:
         super().__init__(detail)
         self.status = status
         self.code = code
         self.title = title
         self.detail = detail
+        self.reason = reason
+        self.headers = dict(headers) if headers else None
 
 
 def _request_id(request: Request) -> str:
@@ -31,19 +42,25 @@ def problem_response(
     code: str,
     title: str,
     detail: str,
+    reason: str | None = None,
+    headers: dict[str, str] | None = None,
 ) -> JSONResponse:
     """RFC 9457 response for framework-level handlers outside route bodies."""
+    content: dict[str, object] = {
+        "type": f"https://reverse-engineer-mode.dev/problems/{code.lower()}",
+        "title": title,
+        "status": status,
+        "detail": detail,
+        "code": code,
+        "request_id": _request_id(request),
+    }
+    if reason is not None:
+        content["reason"] = reason
     return JSONResponse(
         status_code=status,
         media_type="application/problem+json",
-        content={
-            "type": f"https://reverse-engineer-mode.dev/problems/{code.lower()}",
-            "title": title,
-            "status": status,
-            "detail": detail,
-            "code": code,
-            "request_id": _request_id(request),
-        },
+        content=content,
+        headers=headers,
     )
 
 
@@ -94,17 +111,21 @@ class InternalErrorMiddleware:
 
 
 async def api_problem_handler(request: Request, exc: ApiProblem) -> JSONResponse:
+    content: dict[str, object] = {
+        "type": f"https://reverse-engineer-mode.dev/problems/{exc.code.lower()}",
+        "title": exc.title,
+        "status": exc.status,
+        "detail": exc.detail,
+        "code": exc.code,
+        "request_id": _request_id(request),
+    }
+    if exc.reason is not None:
+        content["reason"] = exc.reason
     return JSONResponse(
         status_code=exc.status,
         media_type="application/problem+json",
-        content={
-            "type": f"https://reverse-engineer-mode.dev/problems/{exc.code.lower()}",
-            "title": exc.title,
-            "status": exc.status,
-            "detail": exc.detail,
-            "code": exc.code,
-            "request_id": _request_id(request),
-        },
+        content=content,
+        headers=exc.headers,
     )
 
 
