@@ -6,7 +6,11 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.account_context import get_account_context
-from app.api.auth import AccessGuardMiddleware, validate_startup_security
+from app.api.auth import (
+    AccessGuardMiddleware,
+    DesktopPathAliasMiddleware,
+    validate_startup_security,
+)
 from app.api.auth import router as auth_router
 from app.api.health import router as health_router
 from app.api.problems import (
@@ -52,6 +56,8 @@ def create_app() -> FastAPI:
     )
     application.add_middleware(AccessGuardMiddleware)
     application.add_middleware(InternalErrorMiddleware)
+    # Outermost middleware (LIFO): rewrite /api/desktop/v1/* -> /api/v1/* (DEC-M2-15).
+    application.add_middleware(DesktopPathAliasMiddleware)
     application.add_exception_handler(ApiProblem, api_problem_handler)  # type: ignore[arg-type]
     application.add_exception_handler(RequestValidationError, validation_problem_handler)  # type: ignore[arg-type]
     application.add_exception_handler(SQLAlchemyError, database_unavailable_handler)  # type: ignore[arg-type]

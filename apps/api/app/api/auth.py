@@ -77,6 +77,13 @@ DESKTOP_VERSION_HEADER = "X-Sage-Desktop-Version"
 CONTRACT_EPOCH_HEADER = "X-Sage-Contract-Epoch"
 DEVICE_FINGERPRINT_HEADER = "X-Device-Fingerprint"
 
+DESKTOP_ALIAS_PREFIX = "/api/desktop"
+DESKTOP_V1_PREFIX = "/api/desktop/v1/"
+DESKTOP_V1_PREFIX_BYTES = b"/api/desktop/v1/"
+CANONICAL_V1_PREFIX = "/api/v1/"
+CANONICAL_V1_PREFIX_BYTES = b"/api/v1/"
+_FORBIDDEN_RAW_SUBSTRINGS = (b"//", b"\\", b"\x00", b"%2f", b"%5c", b"%2e", b"%00")
+
 RESOURCE_TICKET_COOKIE_PREFIX = "sv_rt_"
 _TICKET_KEY_DOMAIN = b"sv-agent:resource-ticket:v3"
 _TICKET_VERSION = "v3"
@@ -1187,6 +1194,81 @@ async def issue_resource_ticket(
         path="/",
     )
     return ResourceTicketOutput(resource_path=canonical_path, expires_in_seconds=ttl)
+
+
+def _is_safe_desktop_alias_path(path: str, raw_path: bytes | None) -> bool:
+    """Validate `/api/desktop/v1/<suffix>` strictly against traversal & encoding bypasses."""
+    if not path.startswith(DESKTOP_V1_PREFIX):
+        return False
+    suffix = path[len(DESKTOP_V1_PREFIX) :]
+    if not suffix or "//" in path or "\\" in path:
+        return False
+    if any(ord(ch) < 0x20 or ord(ch) == 0x7F for ch in path):
+        return False
+    if any(seg in {".", ".."} for seg in path.split("/")):
+        return False
+
+    if raw_path is not None:
+        if not raw_path.startswith(DESKTOP_V1_PREFIX_BYTES):
+            return False
+        raw_suffix = raw_path[len(DESKTOP_V1_PREFIX_BYTES) :]
+        if not raw_suffix:
+            return False
+        lowered = raw_path.lower()
+        if any(token in lowered for token in _FORBIDDEN_RAW_SUBSTRINGS):
+            return False
+        if any(seg in {b".", b".."} for seg in raw_path.split(b"/")):
+            return False
+    return True
+
+
+class DesktopPathAliasMiddleware:
+    """Outermost ASGI middleware rewriting `/api/desktop/v1/*` -> `/api/v1/*` (DEC-M2-15).
+
+    Records `original_path_prefix = "/api/desktop"` and `original_path` in `scope["state"]`
+    for logging and Soul error-envelope selection without duplicating FastAPI routes.
+    Non-canonical or traversal paths fail closed with 404 NOT_FOUND.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self._app(scope, receive, send)
+            return
+
+        path: str = scope.get("path", "")
+        raw_path: bytes | None = scope.get("raw_path")
+        matches_alias = path.startswith(DESKTOP_ALIAS_PREFIX) or (
+            raw_path is not None and raw_path.startswith(b"/api/desktop")
+        )
+        if not matches_alias:
+            await self._app(scope, receive, send)
+            return
+
+        if not _is_safe_desktop_alias_path(path, raw_path):
+            request = Request(scope, receive=receive)
+            await problem_response(
+                request,
+                status=404,
+                code="NOT_FOUND",
+                title="Not found",
+                detail="The requested resource does not exist.",
+            )(scope, receive, send)
+            return
+
+        rewritten_scope = dict(scope)
+        rewritten_scope["path"] = CANONICAL_V1_PREFIX + path[len(DESKTOP_V1_PREFIX) :]
+        if raw_path is not None:
+            rewritten_scope["raw_path"] = (
+                CANONICAL_V1_PREFIX_BYTES + raw_path[len(DESKTOP_V1_PREFIX_BYTES) :]
+            )
+        state = scope.setdefault("state", {})
+        state["original_path_prefix"] = DESKTOP_ALIAS_PREFIX
+        state["original_path"] = path
+        rewritten_scope["state"] = state
+        await self._app(rewritten_scope, receive, send)
 
 
 class AccessGuardMiddleware:

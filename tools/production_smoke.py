@@ -10,6 +10,7 @@ import httpx
 DEFAULT_ACCESS_TOKEN_ENV = "REM_ACCESS_TOKEN"
 DEFAULT_BEARER_TOKEN_ENV = "REM_BEARER_TOKEN"
 DEFAULT_BILLING_ACCOUNT_ENV = "REM_BILLING_ACCOUNT_ID"
+DEFAULT_API_PREFIX = "/api/desktop/v1"
 ACCESS_TOKEN_HEADER = "X-Access-Token"
 BILLING_ACCOUNT_HEADER = "X-Billing-Account"
 
@@ -81,8 +82,10 @@ def run(
     bearer_token: str | None = None,
     bearer_token_env: str = DEFAULT_BEARER_TOKEN_ENV,
     billing_account_id: str | None = None,
+    api_prefix: str = DEFAULT_API_PREFIX,
     transport: httpx.BaseTransport | None = None,
 ) -> list[dict[str, object]]:
+    prefix = api_prefix.rstrip("/")
     bearer = bearer_token.strip() if bearer_token else ""
     legacy = access_token.strip() if access_token else ""
     billing = billing_account_id.strip() if billing_account_id else ""
@@ -121,7 +124,7 @@ def run(
             )
         )
 
-        response = _get(client, "/api/v1/video-scenes", secret=token)
+        response = _get(client, f"{prefix}/video-scenes", secret=token)
         scenes = response.json() if response.status_code == 200 else []
         keys = {scene.get("key") for scene in scenes if isinstance(scene, dict)}
         extra = f"scenes={len(keys)}" if response.status_code == 200 else None
@@ -139,7 +142,7 @@ def run(
             )
         )
 
-        response = _get(client, "/api/v1/settings/providers", secret=token)
+        response = _get(client, f"{prefix}/settings/providers", secret=token)
         providers = (
             response.json().get("providers", []) if response.status_code == 200 else []
         )
@@ -168,7 +171,7 @@ def run(
             )
         )
 
-        response = _get(client, f"/api/v1/billing/summary?month={month}", secret=token)
+        response = _get(client, f"{prefix}/billing/summary?month={month}", secret=token)
         if response.status_code == 200:
             body = response.json()
             billing_ok = body.get("source") == "tencent_billing"
@@ -208,7 +211,7 @@ def run(
             )
         results.append(_result("billing_gate", billing_ok, detail, secret=token))
 
-        response = _get(client, "/api/v1/video-projects?limit=1", secret=token)
+        response = _get(client, f"{prefix}/video-projects?limit=1", secret=token)
         results.append(
             _result(
                 "video_projects_read",
@@ -224,7 +227,7 @@ def run(
 
         if project_id:
             response = _get(
-                client, f"/api/v1/video-projects/{project_id}", secret=token
+                client, f"{prefix}/video-projects/{project_id}", secret=token
             )
             project_ok = response.status_code == 200
             results.append(
@@ -240,7 +243,7 @@ def run(
                 )
             )
             response = _get(
-                client, f"/api/v1/video-projects/{project_id}/budget", secret=token
+                client, f"{prefix}/video-projects/{project_id}/budget", secret=token
             )
             budget_ok = response.status_code == 200 and "limits" in response.json()
             results.append(
@@ -256,7 +259,7 @@ def run(
                 )
             )
             response = _get(
-                client, f"/api/v1/video-projects/{project_id}/review", secret=token
+                client, f"{prefix}/video-projects/{project_id}/review", secret=token
             )
             review_ok = response.status_code == 200 and "verdict" in response.json()
             results.append(
@@ -272,7 +275,7 @@ def run(
                 )
             )
             response = _get(
-                client, f"/api/v1/video-projects/{project_id}/receipts", secret=token
+                client, f"{prefix}/video-projects/{project_id}/receipts", secret=token
             )
             receipts = response.json() if response.status_code == 200 else []
             leaked = any(
@@ -339,6 +342,11 @@ def main(
         ),
     )
     parser.add_argument(
+        "--api-prefix",
+        default=DEFAULT_API_PREFIX,
+        help=f"API route prefix for business checks (default: {DEFAULT_API_PREFIX}).",
+    )
+    parser.add_argument(
         "--allow-missing-billing-credential",
         action="store_true",
         help="Accept TENCENT_BILLING_CREDENTIAL_MISSING for a local production-like smoke.",
@@ -359,6 +367,7 @@ def main(
             bearer_token=bearer_token,
             bearer_token_env=args.bearer_token_env,
             billing_account_id=billing_account_id,
+            api_prefix=args.api_prefix,
             transport=transport,
         )
     except httpx.HTTPError as exc:

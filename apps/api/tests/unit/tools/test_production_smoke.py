@@ -37,25 +37,25 @@ def _happy_handler(
         if expected_token is not None and request.headers.get("x-access-token") != expected_token:
             return httpx.Response(401, json={"detail": "Unauthorized"})
 
-        if request.url.path == "/api/v1/video-scenes":
+        if request.url.path == "/api/desktop/v1/video-scenes":
             return httpx.Response(200, json=EXPECTED_SCENES)
-        if request.url.path == "/api/v1/settings/providers":
+        if request.url.path == "/api/desktop/v1/settings/providers":
             return httpx.Response(
                 200,
                 json={"providers": [{"provider_key": "openai", "masked_key": "****abcd"}]},
             )
-        if request.url.path == "/api/v1/billing/summary":
+        if request.url.path == "/api/desktop/v1/billing/summary":
             return httpx.Response(200, json={"source": "tencent_billing"})
-        if request.url.path == "/api/v1/video-projects":
+        if request.url.path == "/api/desktop/v1/video-projects":
             return httpx.Response(200, json=[])
         if project_id:
-            if request.url.path == f"/api/v1/video-projects/{project_id}":
+            if request.url.path == f"/api/desktop/v1/video-projects/{project_id}":
                 return httpx.Response(200, json={"id": project_id})
-            if request.url.path == f"/api/v1/video-projects/{project_id}/budget":
+            if request.url.path == f"/api/desktop/v1/video-projects/{project_id}/budget":
                 return httpx.Response(200, json={"limits": {}})
-            if request.url.path == f"/api/v1/video-projects/{project_id}/review":
+            if request.url.path == f"/api/desktop/v1/video-projects/{project_id}/review":
                 return httpx.Response(200, json={"verdict": "pass"})
-            if request.url.path == f"/api/v1/video-projects/{project_id}/receipts":
+            if request.url.path == f"/api/desktop/v1/video-projects/{project_id}/receipts":
                 return httpx.Response(200, json=[{"payload": {}}])
         return httpx.Response(404, json={"detail": "Not found"})
 
@@ -93,6 +93,8 @@ def test_sends_access_token_header_on_all_requests_and_never_leaks_secret(
     captured = capsys.readouterr()
     assert exit_code == 0
     assert len(recorded_paths) == 9
+    assert recorded_paths[0] == "/health/ready"
+    assert all(path.startswith("/api/desktop/v1/") for path in recorded_paths[1:])
     assert all(headers.get("x-access-token") == secret for headers in recorded_headers)
     assert secret not in captured.out
     assert secret not in captured.err
@@ -146,16 +148,16 @@ def test_sends_bearer_token_and_billing_account_header_when_configured(
             return httpx.Response(401, json={"code": "desktop-bearer-required"})
         if request.headers.get("x-billing-account") != billing_id:
             return httpx.Response(400, json={"code": "ACCOUNT_CONTEXT_REQUIRED"})
-        if request.url.path == "/api/v1/video-scenes":
+        if request.url.path == "/api/desktop/v1/video-scenes":
             return httpx.Response(200, json=EXPECTED_SCENES)
-        if request.url.path == "/api/v1/settings/providers":
+        if request.url.path == "/api/desktop/v1/settings/providers":
             return httpx.Response(
                 200,
                 json={"providers": [{"provider_key": "openai", "masked_key": "****abcd"}]},
             )
-        if request.url.path == "/api/v1/billing/summary":
+        if request.url.path == "/api/desktop/v1/billing/summary":
             return httpx.Response(200, json={"source": "tencent_billing"})
-        if request.url.path == "/api/v1/video-projects":
+        if request.url.path == "/api/desktop/v1/video-projects":
             return httpx.Response(200, json=[])
         return httpx.Response(404)
 
