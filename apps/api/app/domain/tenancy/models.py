@@ -25,6 +25,15 @@ class AuthenticatedPrincipal:
     credential_tenant_id: UUID | None = None
     user_id: str | None = None
     credential_role: TenantRole | None = None
+    scopes: frozenset[str] = frozenset()
+    jti: str | None = None
+    iat: float | None = None
+    billing_account_id_claim: UUID | None = None
+    tenant_id_claim: UUID | None = None
+    issuer: str | None = None
+    subject_hash: str | None = None
+    sub_audit_hash: str | None = None
+    email_verified: bool = False
 
 
 @dataclass(frozen=True, slots=True)

@@ -40,18 +40,32 @@ async def resolve_account_context(
                 "X-Billing-Account must be a valid UUID."
             ) from exc
 
+    if (
+        principal.billing_account_id_claim is not None
+        and parsed_billing_id is not None
+        and principal.billing_account_id_claim != parsed_billing_id
+    ):
+        raise AccountMismatchError(
+            "X-Billing-Account does not match the authenticated token claim."
+        )
+
     repo = TenantRepository(session)
     tenant = None
     if principal.credential_tenant_id is not None:
         tenant = await repo.get_tenant(principal.credential_tenant_id)
     elif parsed_billing_id is not None:
         tenant = await repo.get_tenant_by_billing_account(parsed_billing_id)
+        if tenant is None:
+            # Uniform 403 ACCOUNT_MISMATCH prevents tenant/billing UUID probing.
+            raise AccountMismatchError(
+                "X-Billing-Account does not match an accessible tenant."
+            )
     else:
         raise AccountContextRequiredError(
             "Explicit tenant or X-Billing-Account context is required."
         )
 
-    if tenant is None or tenant.status != "active":
+    if tenant is None:
         raise AccountUnavailableError("The requested tenant account is unavailable.")
 
     if parsed_billing_id is not None and tenant.billing_account_id != parsed_billing_id:
@@ -59,14 +73,27 @@ async def resolve_account_context(
             "X-Billing-Account does not match the authenticated tenant."
         )
 
+    if principal.tenant_id_claim is not None and tenant.id != principal.tenant_id_claim:
+        raise AccountMismatchError(
+            "Authenticated token tenant claim does not match X-Billing-Account."
+        )
+
     role: TenantRole | None = principal.credential_role
     if principal.user_id is not None:
-        membership = await repo.get_active_membership(tenant.id, principal.user_id)
+        membership = await repo.get_membership(tenant.id, principal.user_id)
         if membership is None:
+            # Matches Soul ctx-store-runs-cross-tenant-mismatch (403 ACCOUNT_MISMATCH).
+            raise AccountMismatchError(
+                "X-Billing-Account does not match an accessible tenant for this user."
+            )
+        if membership.status != "active":
             raise AccountForbiddenError(
                 "The user is not an active member of this tenant."
             )
         role = cast(TenantRole, membership.role)
+
+    if tenant.status != "active":
+        raise AccountUnavailableError("The requested tenant account is unavailable.")
 
     return AccountContext(
         tenant_id=tenant.id,

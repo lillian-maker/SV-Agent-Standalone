@@ -1,8 +1,9 @@
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db.tenant_guard import SYSTEM_QUERY_EXECUTION_OPTION
@@ -35,6 +36,18 @@ class TenantRepository:
             .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
         )
 
+    async def get_membership(
+        self, tenant_id: UUID, user_id: str
+    ) -> TenantMembershipRecord | None:
+        return await self._session.scalar(
+            select(TenantMembershipRecord)
+            .where(
+                TenantMembershipRecord.tenant_id == tenant_id,
+                TenantMembershipRecord.user_id == user_id,
+            )
+            .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
+        )
+
     async def get_active_membership(
         self, tenant_id: UUID, user_id: str
     ) -> TenantMembershipRecord | None:
@@ -47,6 +60,35 @@ class TenantRepository:
             )
             .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
         )
+
+    async def list_active_memberships_with_tenants(
+        self, user_id: str
+    ) -> list[tuple[TenantMembershipRecord, TenantRecord]]:
+        stmt = (
+            select(TenantMembershipRecord, TenantRecord)
+            .join(TenantRecord, TenantRecord.id == TenantMembershipRecord.tenant_id)
+            .where(
+                TenantMembershipRecord.user_id == user_id,
+                TenantMembershipRecord.status == "active",
+                TenantRecord.status == "active",
+            )
+            .order_by(TenantRecord.created_at.asc(), TenantRecord.id.asc())
+            .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
+        )
+        rows = (await self._session.execute(stmt)).all()
+        return [(row[0], row[1]) for row in rows]
+
+    async def revoke_all_memberships_for_user(self, user_id: str) -> int:
+        result = await self._session.execute(
+            update(TenantMembershipRecord)
+            .where(
+                TenantMembershipRecord.user_id == user_id,
+                TenantMembershipRecord.status != "revoked",
+            )
+            .values(status="revoked", updated_at=datetime.now(UTC))
+            .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
+        )
+        return int(result.rowcount or 0)  # type: ignore[attr-defined]
 
     async def create_tenant(
         self,

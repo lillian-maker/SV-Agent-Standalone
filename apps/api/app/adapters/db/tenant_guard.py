@@ -10,6 +10,7 @@ from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import ORMExecuteState, Session
 
+from app.adapters.db import identity_models as _identity_models  # noqa: F401
 from app.adapters.db import tenant_models as _tenant_models  # noqa: F401
 from app.domain.tenancy.errors import (
     TenantContextMismatchError,

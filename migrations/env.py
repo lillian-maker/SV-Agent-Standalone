@@ -2,6 +2,7 @@ from logging.config import fileConfig
 
 from alembic import context
 from app.adapters.db import (  # noqa: F401
+    identity_models,
     models,
     provider_credential_models,
     sv_agent_models,
