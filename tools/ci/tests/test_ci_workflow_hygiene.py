@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 import unittest
 from pathlib import Path
@@ -9,6 +10,8 @@ import yaml  # type: ignore[import-untyped]
 
 REPO_ROOT = Path(__file__).parents[3]
 CI_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+PLAYWRIGHT_CONFIG = REPO_ROOT / "apps" / "web" / "playwright.config.ts"
+ALLOWED_SKIPS = REPO_ROOT / "tools" / "ci" / "allowed_skips.json"
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 FERNET_LITERAL_RE = re.compile(r"[A-Za-z0-9_-]{43}=")
 
@@ -93,6 +96,25 @@ class CiWorkflowHygieneTests(unittest.TestCase):
         workflow = _load_workflow()
         self.assertEqual(workflow.get("permissions"), {"contents": "read"})
         self.assertNotIn("secrets.", raw)
+
+    def test_playwright_config_enables_forbid_only_and_json_report(self) -> None:
+        text = PLAYWRIGHT_CONFIG.read_text(encoding="utf-8")
+        self.assertIn("forbidOnly: true", text)
+        self.assertIn("test-results/e2e-report.json", text)
+
+    def test_allowed_skips_schema_is_valid_with_reasons(self) -> None:
+        data = json.loads(ALLOWED_SKIPS.read_text(encoding="utf-8"))
+        self.assertEqual(data.get("schema_version"), 1)
+        suites = data.get("suites")
+        self.assertIsInstance(suites, dict)
+        for suite_name in ("backend", "frontend", "e2e"):
+            entries = suites.get(suite_name)
+            self.assertIsInstance(entries, list)
+            for entry in entries:
+                self.assertIsInstance(entry.get("id"), str)
+                self.assertTrue(entry["id"].strip())
+                self.assertIsInstance(entry.get("reason"), str)
+                self.assertTrue(entry["reason"].strip())
 
 
 if __name__ == "__main__":

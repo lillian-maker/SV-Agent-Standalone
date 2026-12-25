@@ -764,3 +764,15 @@ Production acceptance on 2026-11-08: both `/` and `/console/` returned 200; the 
 `docker-compose.prod.yml` keeps PostgreSQL, Redis and API off host ports and binds web only to `127.0.0.1:${REM_WEB_BIND_PORT:-8080}`. The local Postgres service is behind the `local-db` profile; production uses `REM_DATABASE_URL` for the managed `sv_agent` database. The host reverse proxy must terminate TLS and enforce the chosen access boundary; the current decision is public access with nginx rate limiting and `REM_SETTINGS_WRITE_TOKEN`. `production_smoke.py` is read-only and checks health, the six scenes, masked provider keys, the billing gate and project-list reads. With `--project-id`, it also checks budget, review and receipt redaction.
 
 A local production-like stack was run under the separate Compose project `sv-agent-prod` and removed afterward. Six services were healthy, migrations reached `0019_video_project_assets`, web served the React shell on `127.0.0.1:8080`, API had no host port, the read-only smoke passed 5/5, and a file written to the outputs volume survived an API/worker restart. This proves the compose topology locally, not `video.luteos.com` deployment, DNS/TLS, the access boundary or a paid production run.
+
+## CI zero-skip and configuration parity gates
+
+GitHub Actions (`.github/workflows/ci.yml`) generates an ephemeral, log-masked `REM_CREDENTIAL_ENCRYPTION_KEY` at job runtime instead of committing a literal test key, installs `ffmpeg` with `libass` (`subtitles` filter), provisions a dedicated concurrency database via `tools/ci/prepare_concurrency_db.py`, and enforces:
+
+- **Zero unexpected skips** (`tools/ci/check_zero_skips.py`): parses pytest JUnit XML, Vitest JSON (`--no-allowOnly --reporter=json --outputFile.json=test-results/frontend-report.json`), and Playwright JSON (`forbidOnly: true`, `test-results/e2e-report.json`). Any skipped test (`skip`, `skipif`, `xfail`, `pending`, `todo`) not explicitly listed with a non-empty `reason` in `tools/ci/allowed_skips.json` fails CI. Required concurrency, FFmpeg/libass, and config-parity tests must appear as executed and passed.
+- **Configuration key parity** (`tools/ci/check_config_parity.py`): verifies `.env.example` has zero duplicate keys, all six required tuning variables are forwarded in `infra/docker-compose.prod.yml` `x-api-environment`, and every key/interpolation referenced by `infra/docker-compose.prod.yml` is documented in `.env.example`.
+
+```bash
+rtk uv run --project apps/api python -m unittest discover -s tools/ci/tests -v
+rtk uv run --project apps/api python -m tools.ci.check_config_parity
+```

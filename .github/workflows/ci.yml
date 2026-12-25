@@ -32,6 +32,7 @@ jobs:
       REM_DATABASE_URL: postgresql+asyncpg://reverse_engineer_mode:local-development-only@localhost:5432/reverse_engineer_mode
       REM_REDIS_URL: redis://localhost:6379/0
       TEST_DATABASE_URL: postgresql+asyncpg://reverse_engineer_mode:local-development-only@localhost:5432/reverse_engineer_mode
+      SV_CONCURRENCY_TEST_DATABASE_URL: postgresql+asyncpg://reverse_engineer_mode:local-development-only@localhost:5432/reverse_engineer_mode_concurrency
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -55,6 +56,20 @@ jobs:
           key=$(uv run --project apps/api python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
           echo "::add-mask::$key"
           echo "REM_CREDENTIAL_ENCRYPTION_KEY=$key" >> "$GITHUB_ENV"
+      - name: Install FFmpeg with libass
+        run: |
+          for attempt in 1 2 3 4; do
+            if sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core; then
+              command -v ffmpeg
+              command -v ffprobe
+              ffmpeg -hide_banner -filters | grep -E '\bsubtitles\b'
+              exit 0
+            fi
+            echo "::warning::apt-get install ffmpeg failed (attempt $attempt); retrying in 30s"
+            sleep 30
+          done
+          echo "::error::Failed to install ffmpeg with libass after 4 attempts"
+          exit 1
       - name: CI gate self-tests and config parity
         timeout-minutes: 3
         run: |
@@ -111,17 +126,49 @@ jobs:
           echo "Result: passed." >> "$GITHUB_STEP_SUMMARY"
       - name: Backend migration and checks
         run: |
+          uv run --project apps/api python -m tools.ci.prepare_concurrency_db
           uv run --project apps/api alembic -c apps/api/alembic.ini upgrade head
+          REM_DATABASE_URL="$SV_CONCURRENCY_TEST_DATABASE_URL" uv run --project apps/api alembic -c apps/api/alembic.ini upgrade head
           uv run --project apps/api ruff check apps/api migrations
           uv run --project apps/api mypy apps/api/app
-          uv run --project apps/api pytest apps/api/tests -q
+          mkdir -p test-results
+          uv run --project apps/api pytest apps/api/tests -q -rs --junitxml=test-results/backend-junit.xml
+          uv run --project apps/api python -m tools.ci.check_zero_skips \
+            --suite backend \
+            --format junit \
+            --report test-results/backend-junit.xml \
+            --allowlist tools/ci/allowed_skips.json \
+            --summary-file "$GITHUB_STEP_SUMMARY" \
+            --require-executed test_concurrent_same_command_converges_on_one_receipt \
+            --require-executed test_concurrent_task_revisions_allow_exactly_one_compare_and_swap \
+            --require-executed test_workspace_detects_a_lower_sequence_committed_after_its_highwater \
+            --require-executed test_concurrent_same_decision_converges_on_one_receipt \
+            --require-executed test_concurrent_distinct_decisions_allow_exactly_one_human_event \
+            --require-executed test_concurrent_same_key_different_decisions_conflict_without_duplicate \
+            --require-executed test_concurrent_new_artifact_version_makes_the_old_request_stale \
+            --require-executed test_assembles_two_clips_with_voiceover_and_subtitles \
+            --require-executed test_assembles_clips_with_voiceover_only \
+            --require-executed test_assembles_silent_clips_without_audio \
+            --require-executed test_missing_clip_is_rejected_before_ffmpeg \
+            --require-executed test_quality_probe_reads_audio_and_black_facts \
+            --require-executed test_quality_probe_skips_audio_measurement_for_silent_video \
+            --require-executed test_ffprobe_reads_a_real_mp4 \
+            --require-executed test_env_example_has_no_duplicate_keys_and_prod_compose_forwards_all_tuning_vars \
+            --require-executed test_10_concurrent_direct_reserve_video_submit_allows_exactly_one
       - name: Frontend dependencies
         run: npm --prefix apps/web ci
       - name: Frontend checks
         run: |
           npm --prefix apps/web run lint
           npm --prefix apps/web run typecheck
-          npm --prefix apps/web test -- --run
+          mkdir -p apps/web/test-results
+          npm --prefix apps/web test -- --run --no-allowOnly --reporter=default --reporter=json --outputFile.json=test-results/frontend-report.json
+          uv run --project apps/api python -m tools.ci.check_zero_skips \
+            --suite frontend \
+            --format vitest-json \
+            --report apps/web/test-results/frontend-report.json \
+            --allowlist tools/ci/allowed_skips.json \
+            --summary-file "$GITHUB_STEP_SUMMARY"
           npm --prefix apps/web run build
       - name: Install Chromium
         run: |
@@ -141,7 +188,14 @@ jobs:
       - name: Start E2E stack
         run: docker compose -f infra/docker-compose.yml up -d --build
       - name: Browser E2E
-        run: npm --prefix apps/web run e2e
+        run: |
+          npm --prefix apps/web run e2e
+          uv run --project apps/api python -m tools.ci.check_zero_skips \
+            --suite e2e \
+            --format playwright-json \
+            --report apps/web/test-results/e2e-report.json \
+            --allowlist tools/ci/allowed_skips.json \
+            --summary-file "$GITHUB_STEP_SUMMARY"
       - name: Compose logs on failure
         if: failure()
         run: docker compose -f infra/docker-compose.yml logs --no-color
