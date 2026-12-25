@@ -1,10 +1,12 @@
 import base64
 import json
+from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
 import pytest
 
+from app.adapters.connectors.ssrf import SsrfGuard
 from app.adapters.providers.tencent_mps_tts import TencentMpsTtsProvider
 from app.ports.tts_provider import (
     TtsInputUnsupported,
@@ -15,11 +17,34 @@ from app.ports.tts_provider import (
 )
 
 
-def _provider(handler: Any) -> TencentMpsTtsProvider:
+class StaticResolver:
+    async def resolve(self, host: str) -> tuple[str, ...]:
+        if host == "169.254.169.254":
+            return ("169.254.169.254",)
+        if host == "127.0.0.1":
+            return ("127.0.0.1",)
+        return ("93.184.216.34",)
+
+
+class CountingByteStream(httpx.AsyncByteStream):
+    def __init__(self, chunk_size: int, total_chunks: int) -> None:
+        self.chunk_size = chunk_size
+        self.total_chunks = total_chunks
+        self.bytes_yielded = 0
+
+    async def __aiter__(self) -> AsyncIterator[bytes]:
+        for _ in range(self.total_chunks):
+            self.bytes_yielded += self.chunk_size
+            yield b"a" * self.chunk_size
+
+
+def _provider(handler: Any, **kwargs: Any) -> TencentMpsTtsProvider:
     return TencentMpsTtsProvider(
         client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
         base_url="https://mps.tencentcloudapi.com",
         secret="AKIDtest-secret-id:test-secret-key",
+        guard=SsrfGuard(StaticResolver()),
+        **kwargs,
     )
 
 
@@ -239,3 +264,58 @@ async def test_describe_voices_uses_the_same_signer() -> None:
     assert captured["action"] == "DescribeVoices"
     assert captured["body"] == {"VoiceType": "system", "PageSize": 1}
     assert voices == [{"VoiceId": "s1_voice", "Name": "新闻女声", "Category": "system"}]
+
+
+async def test_tts_streams_audio_and_aborts_above_limit() -> None:
+    chunk_size = 65536
+    max_audio_bytes = 128 * 1024
+    stream = CountingByteStream(chunk_size=chunk_size, total_chunks=100)
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "GET":
+            return httpx.Response(200, headers={"content-type": "audio/mpeg"}, stream=stream)
+        return httpx.Response(
+            200,
+            json={"Response": {"ErrorCode": 0, "AudioUrl": "https://example.test/big.mp3"}},
+        )
+
+    with pytest.raises(TtsOutputInvalid, match="size limit"):
+        await _provider(handler, max_audio_bytes=max_audio_bytes).synthesize(_request())
+
+    assert stream.bytes_yielded <= max_audio_bytes + chunk_size
+
+
+async def test_tts_blocks_audio_url_redirect_to_metadata_without_second_connection() -> None:
+    connections: list[str] = []
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            return httpx.Response(
+                200,
+                json={"Response": {"ErrorCode": 0, "AudioUrl": "https://cdn.example.test/a.mp3"}},
+            )
+        connections.append(f"{request.url.host}{request.url.path}")
+        if request.url.path == "/a.mp3":
+            return httpx.Response(
+                302,
+                headers={"Location": "http://169.254.169.254/latest/meta-data/"},
+            )
+        raise AssertionError("Metadata redirect must never connect")
+
+    with pytest.raises(TtsOutputInvalid, match="blocked"):
+        await _provider(handler).synthesize(_request())
+
+    assert connections == ["93.184.216.34/a.mp3"]
+
+
+async def test_tts_blocks_private_audio_url() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "POST":
+            return httpx.Response(
+                200,
+                json={"Response": {"ErrorCode": 0, "AudioUrl": "http://127.0.0.1/secret.mp3"}},
+            )
+        raise AssertionError("Private AudioUrl must never be fetched")
+
+    with pytest.raises(TtsOutputInvalid, match="blocked"):
+        await _provider(handler).synthesize(_request())

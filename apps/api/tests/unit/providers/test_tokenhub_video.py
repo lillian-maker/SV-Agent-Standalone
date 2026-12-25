@@ -4,6 +4,7 @@ from typing import Any
 import httpx
 import pytest
 
+from app.adapters.connectors.ssrf import SsrfGuard
 from app.adapters.providers.tokenhub_video import TokenHubVideoProvider
 from app.domain.video.contracts import VideoTaskState
 from app.ports.video_provider import (
@@ -30,11 +31,19 @@ def _request(model: str, **overrides: Any) -> VideoGenerationRequest:
     return VideoGenerationRequest(**values)
 
 
+class _PublicResolver:
+    async def resolve(self, host: str) -> tuple[str, ...]:
+        if host in {"127.0.0.1", "169.254.169.254"}:
+            return (host,)
+        return ("93.184.216.34",)
+
+
 def _provider(handler: Any) -> TokenHubVideoProvider:
     return TokenHubVideoProvider(
         client=httpx.AsyncClient(transport=httpx.MockTransport(handler)),
         base_url=BASE_URL,
         api_key="test-secret",
+        ssrf_guard=SsrfGuard(_PublicResolver()),
     )
 
 
@@ -358,5 +367,19 @@ async def test_motion_control_requires_a_motion_video() -> None:
             _request(
                 "kling-video-motion-control-v3.0",
                 first_frame_url="https://cdn.test/character.jpg",
+            )
+        )
+
+
+async def test_submit_rejects_private_motion_video_url() -> None:
+    def handler(_request: httpx.Request) -> httpx.Response:
+        raise AssertionError("Provider must not be called with a private motion_video_url")
+
+    with pytest.raises(VideoInputUnsupported, match="public https URL"):
+        await _provider(handler).submit(
+            _request(
+                "kling-video-motion-control-v3.0",
+                first_frame_url="https://cdn.test/first.jpg",
+                motion_video_url="https://169.254.169.254/latest/meta-data/",
             )
         )

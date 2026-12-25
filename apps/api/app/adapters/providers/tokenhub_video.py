@@ -3,6 +3,11 @@ from typing import Any
 
 import httpx
 
+from app.adapters.connectors.ssrf import (
+    SourceFetchBlocked,
+    SsrfGuard,
+    validate_motion_video_url,
+)
 from app.domain.video.contracts import (
     VideoModelFamily,
     VideoModelSpec,
@@ -30,14 +35,23 @@ class TokenHubVideoProvider:
         client: httpx.AsyncClient,
         base_url: str,
         api_key: str,
+        ssrf_guard: SsrfGuard | None = None,
     ) -> None:
         self.client = client
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
+        self.ssrf_guard = ssrf_guard or SsrfGuard()
 
     async def submit(self, request: VideoGenerationRequest) -> VideoSubmission:
         spec = video_model(request.model)
         self._validate_request(spec, request)
+        if request.motion_video_url:
+            try:
+                await validate_motion_video_url(request.motion_video_url, self.ssrf_guard)
+            except SourceFetchBlocked as exc:
+                raise VideoInputUnsupported(
+                    "motion_video_url must be a public https URL."
+                ) from exc
         path, payload = self._submit_payload(spec, request)
         body = await self._post(path, payload)
         task_id = self._task_id(spec, body)

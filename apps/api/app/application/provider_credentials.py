@@ -7,6 +7,12 @@ from urllib.parse import urlparse
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.connectors.ssrf import (
+    SourceFetchBlocked,
+    SourceTooManyRedirects,
+    SsrfGuard,
+    open_public_stream,
+)
 from app.adapters.db.provider_credential_models import ProviderCredentialRecord
 from app.adapters.db.provider_credential_repository import ProviderCredentialRepository
 from app.domain.providers.credentials import (
@@ -62,11 +68,15 @@ class ProviderCredentialService:
         cipher: CredentialCipher | None,
         environment: Mapping[str, str],
         script_provider_key: str = "openai",
+        ssrf_guard: SsrfGuard | None = None,
+        allow_private_base_urls: bool = False,
     ) -> None:
         self._repository = ProviderCredentialRepository(session)
         self._cipher = cipher
         self._environment = environment
         self._script_provider_key = script_provider_key
+        self._ssrf_guard = ssrf_guard or SsrfGuard()
+        self._allow_private_base_urls = allow_private_base_urls
 
     async def list_settings(self) -> list[ProviderSettingView]:
         records = {record.provider_key: record for record in await self._repository.list()}
@@ -85,7 +95,7 @@ class ProviderCredentialService:
         enabled: bool,
     ) -> ProviderSettingView:
         definition = provider_definition(provider_key)
-        normalized_base_url = _validate_base_url(base_url)
+        normalized_base_url = await self.validate_base_url(base_url)
         normalized_model = _validate_model(model)
         existing = await self._repository.get(provider_key.value)
         secret = api_key.strip() if api_key is not None else ""
@@ -148,6 +158,21 @@ class ProviderCredentialService:
                 resolved.append((candidate, credential))
         return resolved
 
+    async def validate_base_url(self, value: str) -> str:
+        candidate = _validate_base_url(value)
+        try:
+            await self._ssrf_guard.validate(
+                candidate,
+                allow_query=False,
+                allow_private=self._allow_private_base_urls,
+                allow_custom_port=self._allow_private_base_urls,
+            )
+        except SourceFetchBlocked as exc:
+            raise ProviderCredentialInvalid(
+                "Provider base URL is blocked by the outbound network safety policy."
+            ) from exc
+        return candidate
+
     async def test(
         self, provider_key: ProviderKey, client: httpx.AsyncClient
     ) -> ProviderTestResult:
@@ -159,29 +184,46 @@ class ProviderCredentialService:
             raise ProviderTestUnsupported(
                 "Connection testing is only implemented for text providers."
             )
+        validated_base_url = await self.validate_base_url(credential.base_url)
         headers: dict[str, str] = {}
         if definition.key is ProviderKey.ANTHROPIC:
             headers = {
                 "x-api-key": credential.api_key,
                 "anthropic-version": "2023-06-01",
             }
-            url = f"{credential.base_url.rstrip('/')}/v1/models"
+            url = f"{validated_base_url}/v1/models"
         else:
             headers = {"Authorization": f"Bearer {credential.api_key}"}
-            url = f"{credential.base_url.rstrip('/')}/models"
+            url = f"{validated_base_url}/models"
+        timeout = httpx.Timeout(10, connect=5)
         try:
-            response = await client.get(url, headers=headers)
+            async with open_public_stream(
+                client,
+                self._ssrf_guard,
+                url,
+                max_redirects=0,
+                timeout=timeout,
+                headers=headers,
+                allow_query=False,
+                allow_private=self._allow_private_base_urls,
+                allow_custom_port=self._allow_private_base_urls,
+            ) as (response, _validated):
+                status_code = response.status_code
+        except (SourceFetchBlocked, SourceTooManyRedirects) as exc:
+            raise ProviderCredentialInvalid(
+                "Provider base URL is blocked by the outbound network safety policy."
+            ) from exc
         except httpx.RequestError:
             return ProviderTestResult(
                 provider_key=definition.key.value,
                 ok=False,
                 detail="The provider endpoint could not be reached.",
             )
-        if response.status_code >= 400:
+        if status_code >= 400:
             return ProviderTestResult(
                 provider_key=definition.key.value,
                 ok=False,
-                detail=f"The provider rejected the request with status {response.status_code}.",
+                detail=f"The provider rejected the request with status {status_code}.",
             )
         return ProviderTestResult(
             provider_key=definition.key.value,

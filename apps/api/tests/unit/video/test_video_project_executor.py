@@ -9,6 +9,7 @@ from uuid import uuid4
 
 import pytest
 
+from app.adapters.connectors.ssrf import SsrfGuard
 from app.application.video_project_executor import (
     StepBlocked,
     StepExecutionFailed,
@@ -403,6 +404,13 @@ class CapturingVideoProvider(FakeVideoProvider):
         return await super().submit(request)
 
 
+class _PublicResolver:
+    async def resolve(self, host: str) -> tuple[str, ...]:
+        if host in {"127.0.0.1", "169.254.169.254", "::1"}:
+            return (host,)
+        return ("93.184.216.34",)
+
+
 def _executor(
     tmp_path: Path,
     text_content: str = '{"summary":"ok","items":[],"notes":""}',
@@ -439,6 +447,7 @@ def _executor(
         budget_limits=budget_limits,
         poll_interval_seconds=0.01,
         max_polls=3,
+        ssrf_guard=SsrfGuard(_PublicResolver()),
     )
 
 
@@ -2127,6 +2136,41 @@ async def test_s3_motion_control_rejects_plain_http_url(tmp_path: Path) -> None:
 
     assert failure.value.code == "MOTION_URL_INVALID"
     assert "https" in str(failure.value)
+
+
+@pytest.mark.parametrize(
+    "private_url",
+    [
+        "https://127.0.0.1/motion.mp4",
+        "https://169.254.169.254/latest/meta-data/",
+        "https://[::1]/motion.mp4",
+    ],
+)
+async def test_s3_motion_control_rejects_private_ip_url(
+    tmp_path: Path,
+    private_url: str,
+) -> None:
+    project = _asset_project(
+        tmp_path,
+        scene=SceneKey.S3_INFLUENCER_REMIX,
+        step_key=StepKey.SEEDANCE_CLIPS,
+        asset_kind=AssetKind.SOURCE_VIDEO,
+        duration_seconds=10.0,
+    )
+    project = replace(
+        project,
+        brief={
+            **project.brief,
+            "motion_video_url": private_url,
+        },
+    )
+    step = project.current_step
+    assert step is not None
+
+    with pytest.raises(StepBlocked) as failure:
+        await _executor(tmp_path).execute(project, step)
+
+    assert failure.value.code == "MOTION_URL_INVALID"
 
 
 async def test_video_step_fails_closed_on_a_non_integer_duration_brief(

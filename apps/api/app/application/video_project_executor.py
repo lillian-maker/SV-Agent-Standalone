@@ -7,6 +7,11 @@ from pathlib import Path
 from typing import Any, Literal, cast
 from urllib.parse import urlparse
 
+from app.adapters.connectors.ssrf import (
+    SourceFetchBlocked,
+    SsrfGuard,
+    validate_motion_video_url,
+)
 from app.application.video_generation import (
     VideoGenerationFailed,
     VideoGenerationService,
@@ -279,6 +284,7 @@ class VideoProjectStepExecutor:
         object_store: ObjectStore | None = None,
         poll_interval_seconds: float = 5.0,
         max_polls: int = 120,
+        ssrf_guard: SsrfGuard | None = None,
     ) -> None:
         self.text_provider = text_provider
         self.video_provider = video_provider
@@ -299,6 +305,7 @@ class VideoProjectStepExecutor:
         self.object_store = object_store
         self.poll_interval_seconds = poll_interval_seconds
         self.max_polls = max_polls
+        self.ssrf_guard = ssrf_guard or SsrfGuard()
 
     async def _sync_to_object_store(
         self,
@@ -506,7 +513,11 @@ class VideoProjectStepExecutor:
     async def _video(self, project: VideoProject, step: VideoProjectStep) -> dict[str, Any]:
         route = video_route(project.scene)
         spec = video_model(route.primary)
-        motion_video_url = _motion_video_url(project) if spec.motion_control else None
+        motion_video_url = (
+            await _validated_motion_video_url(project, self.ssrf_guard)
+            if spec.motion_control
+            else None
+        )
         first_frame_url = _first_image_data_uri(project, self.output_root)
         if spec.motion_control:
             if motion_video_url is None:
@@ -1779,6 +1790,19 @@ def _text_prompt(project: VideoProject, step: VideoProjectStep) -> str:
             "facts do not support. Return pass, warn or fail.\n"
         )
     return prompt + "Produce this step's output as JSON."
+
+
+async def _validated_motion_video_url(project: VideoProject, guard: SsrfGuard) -> str | None:
+    url = _motion_video_url(project)
+    if url is None:
+        return None
+    try:
+        return await validate_motion_video_url(url, guard)
+    except SourceFetchBlocked as exc:
+        raise StepBlocked(
+            "MOTION_URL_INVALID",
+            "brief.motion_video_url must be a public https URL.",
+        ) from exc
 
 
 def _motion_video_url(project: VideoProject) -> str | None:

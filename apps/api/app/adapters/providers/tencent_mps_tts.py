@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import binascii
 import json
@@ -6,6 +7,12 @@ from urllib.parse import urlparse
 
 import httpx
 
+from app.adapters.connectors.ssrf import (
+    SourceFetchBlocked,
+    SourceTooManyRedirects,
+    SsrfGuard,
+    open_public_stream,
+)
 from app.adapters.providers.tencent_cloud import (
     TencentCloudCredentials,
     tencent_cloud_headers,
@@ -25,6 +32,7 @@ from app.ports.tts_provider import (
 _SERVICE = "mps"
 _VERSION = "2019-06-12"
 _MAX_AUDIO_BYTES = 20 * 1024 * 1024
+_AUDIO_STREAM_CHUNK_BYTES = 65536
 _MIME_BY_FORMAT = {
     "mp3": "audio/mpeg",
     "wav": "audio/wav",
@@ -45,6 +53,7 @@ class TencentMpsTtsProvider:
         token: str | None = None,
         timeout_seconds: float = 180.0,
         max_audio_bytes: int = _MAX_AUDIO_BYTES,
+        guard: SsrfGuard | None = None,
     ) -> None:
         self.client = client
         self.base_url = base_url.rstrip("/")
@@ -53,6 +62,7 @@ class TencentMpsTtsProvider:
         self.token = token
         self.timeout_seconds = timeout_seconds
         self.max_audio_bytes = max_audio_bytes
+        self.guard = guard or SsrfGuard()
         parsed = urlparse(self.base_url)
         self._host = parsed.netloc
         self._canonical_uri = parsed.path or "/"
@@ -194,20 +204,33 @@ class TencentMpsTtsProvider:
 
         audio_url = response.get("AudioUrl")
         if isinstance(audio_url, str) and audio_url.strip():
+            content = bytearray()
             try:
-                download = await self.client.get(
-                    audio_url,
-                    timeout=httpx.Timeout(self.timeout_seconds, connect=10),
-                )
-            except httpx.TimeoutException as exc:
+                async with asyncio.timeout(self.timeout_seconds):
+                    async with open_public_stream(
+                        self.client,
+                        self.guard,
+                        audio_url.strip(),
+                        max_redirects=3,
+                        timeout=httpx.Timeout(self.timeout_seconds, connect=10),
+                    ) as (download, _validated):
+                        if download.status_code >= 400:
+                            raise TtsProviderUnavailable(
+                                f"Downloading Tencent MPS audio returned HTTP {download.status_code}."
+                            )
+                        async for chunk in download.aiter_bytes(
+                            chunk_size=_AUDIO_STREAM_CHUNK_BYTES
+                        ):
+                            content.extend(chunk)
+                            if len(content) > self.max_audio_bytes:
+                                raise TtsOutputInvalid("Tencent MPS audio exceeded the size limit.")
+            except (SourceFetchBlocked, SourceTooManyRedirects) as exc:
+                raise TtsOutputInvalid(f"Tencent MPS audio URL blocked: {exc}") from exc
+            except (TimeoutError, httpx.TimeoutException) as exc:
                 raise TtsProviderUnavailable("Downloading Tencent MPS audio timed out.") from exc
             except httpx.RequestError as exc:
                 raise TtsProviderUnavailable("Downloading Tencent MPS audio failed.") from exc
-            if download.status_code >= 400:
-                raise TtsProviderUnavailable(
-                    f"Downloading Tencent MPS audio returned HTTP {download.status_code}."
-                )
-            return self._checked_audio(download.content)
+            return self._checked_audio(bytes(content))
 
         raise TtsOutputInvalid("Tencent MPS returned neither AudioData nor AudioUrl.")
 

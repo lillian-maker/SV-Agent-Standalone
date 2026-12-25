@@ -9,6 +9,8 @@ class Settings(BaseSettings):
 
     app_name: str = "Reverse Engineer Mode API"
     app_version: str = "0.1.0"
+    environment: Literal["development", "test", "staging", "production"] = "development"
+    allow_private_provider_base_urls: bool = False
     database_url: str = (
         "postgresql+asyncpg://reverse_engineer_mode:local-development-only@"
         "localhost:55432/reverse_engineer_mode"
@@ -19,6 +21,17 @@ class Settings(BaseSettings):
     credential_encryption_key: SecretStr | None = None
     settings_write_token: SecretStr | None = None
     provider_test_timeout_seconds: float = Field(default=10, ge=1, le=60)
+    media_download_max_bytes: int = Field(
+        default=512 * 1024 * 1024,
+        ge=1024,
+        le=2 * 1024 * 1024 * 1024,
+    )
+    tts_max_audio_bytes: int = Field(
+        default=20 * 1024 * 1024,
+        ge=1024,
+        le=200 * 1024 * 1024,
+    )
+    media_contact_sheet_timeout_seconds: float = Field(default=15.0, ge=1.0, le=120.0)
     video_output_dir: str = "outputs/video-generations"
     video_project_output_dir: str = "outputs/video-projects"
     video_project_asset_max_bytes: int = Field(
@@ -60,6 +73,10 @@ class Settings(BaseSettings):
     outbox_max_delivery_age_seconds: int = Field(default=3_600, ge=60, le=604_800)
     outbox_retry_base_seconds: int = Field(default=5, ge=1, le=3_600)
     outbox_retry_max_seconds: int = Field(default=300, ge=1, le=86_400)
+
+    @property
+    def private_provider_base_urls_allowed(self) -> bool:
+        return self.allow_private_provider_base_urls and self.environment != "production"
 
 
 settings = Settings()

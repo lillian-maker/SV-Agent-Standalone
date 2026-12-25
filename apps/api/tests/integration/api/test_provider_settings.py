@@ -240,3 +240,63 @@ async def test_lists_tencent_mps_voices_with_the_verified_default(
     assert body["verified_voice_id"] == "5mZxJZhSmJTjL7GoYfYI"
     assert body["voices"][0]["compatible"] is True
     assert any(voice["voice_id"] == "s1_test_voice" for voice in body["voices"])
+
+
+@pytest.mark.parametrize(
+    "base_url",
+    [
+        "http://127.0.0.1:8080/v1",
+        "http://127.0.0.1/v1",
+        "http://169.254.169.254/latest/meta-data",
+        "http://10.0.0.1/v1",
+        "http://[::1]/v1",
+    ],
+)
+async def test_put_rejects_private_base_urls_by_default(
+    client: AsyncClient,
+    base_url: str,
+) -> None:
+    response = await client.put(
+        "/api/v1/settings/providers/openai",
+        json={
+            "base_url": base_url,
+            "model": "gpt-4o",
+            "api_key": "sk-secret-1234",
+            "enabled": True,
+        },
+    )
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "PROVIDER_CREDENTIAL_INVALID"
+
+
+async def test_private_base_url_toggle_only_applies_outside_production(
+    client: AsyncClient,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "allow_private_provider_base_urls", True)
+    monkeypatch.setattr(settings, "environment", "development")
+
+    allowed = await client.put(
+        "/api/v1/settings/providers/openai",
+        json={
+            "base_url": "http://127.0.0.1:8080/v1",
+            "model": "gpt-4o",
+            "api_key": "sk-dev-1234",
+            "enabled": True,
+        },
+    )
+    assert allowed.status_code == 200
+
+    monkeypatch.setattr(settings, "environment", "production")
+    blocked = await client.put(
+        "/api/v1/settings/providers/openai",
+        json={
+            "base_url": "http://127.0.0.1:8080/v1",
+            "model": "gpt-4o",
+            "api_key": "sk-prod-1234",
+            "enabled": True,
+        },
+    )
+    assert blocked.status_code == 422
+    assert blocked.json()["code"] == "PROVIDER_CREDENTIAL_INVALID"
