@@ -11,6 +11,7 @@ import {
   type VideoProjectReceipt,
   type VideoProjectStep,
 } from "../api/client";
+import { VideoStepReconciliationPanel } from "../components/VideoStepReconciliationPanel";
 
 const SCENES: Record<string, { code: string; label: string }> = {
   product_direct: { code: "S1", label: "商品直拍" },
@@ -938,15 +939,24 @@ export function VideoProjectPage() {
               </p>
               {current.error_code && <p>错误码：{current.error_code}</p>}
               {(() => {
+                const unreconciledCodes = new Set([
+                  "VIDEO_SUBMIT_UNRECONCILED",
+                  "IMAGE_SUBMIT_UNRECONCILED",
+                  "TTS_SUBMIT_UNRECONCILED",
+                ]);
                 const unreconciled =
                   (retry.error instanceof ApiProblem &&
-                    retry.error.problem.code === "VIDEO_SUBMIT_UNRECONCILED") ||
-                  current.error_code === "VIDEO_SUBMIT_UNRECONCILED";
+                    unreconciledCodes.has(retry.error.problem.code)) ||
+                  (current.error_code !== null &&
+                    unreconciledCodes.has(current.error_code));
                 if (unreconciled) {
                   return (
-                    <p className="provider-notice">
-                      上一次提交可能已到达 provider，需人工对账后才能重试。
-                    </p>
+                    <>
+                      <p className="provider-notice">
+                        上一次提交可能已到达 provider，需人工对账后才能重试。
+                      </p>
+                      <VideoStepReconciliationPanel projectId={data.id} />
+                    </>
                   );
                 }
                 if (current.status === "failed") {
@@ -968,7 +978,11 @@ export function VideoProjectPage() {
                 );
               })()}
               {retry.error instanceof ApiProblem &&
-                retry.error.problem.code !== "VIDEO_SUBMIT_UNRECONCILED" && (
+                ![
+                  "VIDEO_SUBMIT_UNRECONCILED",
+                  "IMAGE_SUBMIT_UNRECONCILED",
+                  "TTS_SUBMIT_UNRECONCILED",
+                ].includes(retry.error.problem.code) && (
                   <p className="provider-error">
                     {problemMessage(retry.error)}
                   </p>

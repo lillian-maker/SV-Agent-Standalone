@@ -1,15 +1,31 @@
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.adapters.db.video_project_models import VideoProjectEventRecord
 from app.adapters.db.video_project_repository import VideoProjectRepository
-from app.domain.video.budget import ProjectUsage, usage_from_events
+from app.adapters.db.video_project_submit_repository import VideoProjectSubmitRepository
+from app.domain.video.budget import (
+    BudgetExceeded,
+    BudgetLimits,
+    ProjectUsage,
+    assert_budget,
+    usage_from_events,
+)
 from app.domain.video.contracts import VideoTaskState
 from app.ports.image_provider import ImageSubmission
-from app.ports.video_project_journal import PROVIDER_RECEIPT_EVENT_TYPES
+from app.ports.video_project_journal import (
+    PROVIDER_RECEIPT_EVENT_TYPES,
+    ImageSubmitReservation,
+    JournalSubmitBlocked,
+    SubmitOperation,
+    TtsSubmitReservation,
+    UnreconciledSubmit,
+    VideoSubmitReservation,
+)
 from app.ports.video_provider import VideoSubmission
 
 _ATTEMPTED = "video.project.video_submit_attempted"
@@ -19,6 +35,133 @@ _IMAGE_SUBMITTED = "video.project.image_submitted"
 _TTS_ATTEMPTED = "video.project.tts_submit_attempted"
 _TTS_COMPLETED = "video.project.tts_completed"
 _PROVIDER_COMPLETED = "video.project.provider_completed"
+_SUBMIT_REJECTED = "video.project.submit_rejected"
+
+_EVENT_BY_OP: dict[SubmitOperation, str] = {
+    "video": _ATTEMPTED,
+    "image": _IMAGE_ATTEMPTED,
+    "tts": _TTS_ATTEMPTED,
+}
+_OP_BY_EVENT: dict[str, SubmitOperation] = {v: k for k, v in _EVENT_BY_OP.items()}
+
+
+async def find_legacy_unreconciled_items(
+    session: AsyncSession,
+    project_id: UUID,
+) -> list[UnreconciledSubmit]:
+    events = await VideoProjectRepository(session).list_budget_events(project_id)
+    reconciliations = await VideoProjectSubmitRepository(session).list_reconciliations(project_id)
+    reconciled_legacy_seqs = {
+        rec.legacy_attempt_sequence
+        for rec in reconciliations
+        if rec.legacy_attempt_sequence is not None
+    }
+
+    submitted_video_steps = {
+        event.payload.get("step")
+        for event in events
+        if event.event_type == _SUBMITTED
+        and isinstance(event.payload.get("task_id"), str)
+        and bool(event.payload.get("task_id"))
+    }
+    submitted_image_steps = {
+        event.payload.get("step")
+        for event in events
+        if event.event_type == _IMAGE_SUBMITTED
+        and isinstance(event.payload.get("task_id"), str)
+        and bool(event.payload.get("task_id"))
+    }
+    completed_tts_keys = {
+        (event.payload.get("step"), event.payload.get("input_digest"))
+        for event in events
+        if event.event_type == _TTS_COMPLETED
+    }
+
+    pending: list[UnreconciledSubmit] = []
+    for event in events:
+        op = _OP_BY_EVENT.get(event.event_type)
+        if op is None:
+            continue
+        payload = event.payload if isinstance(event.payload, dict) else {}
+        if payload.get("attempt_id"):
+            continue
+        if event.sequence in reconciled_legacy_seqs:
+            continue
+        step_key = payload.get("step")
+        if not isinstance(step_key, str) or not step_key:
+            continue
+        input_digest = payload.get("input_digest")
+        digest_str = input_digest if isinstance(input_digest, str) and input_digest else None
+        if op == "video" and step_key in submitted_video_steps:
+            continue
+        if op == "image" and step_key in submitted_image_steps:
+            continue
+        if op == "tts" and digest_str is not None and (step_key, digest_str) in completed_tts_keys:
+            continue
+        provider = payload.get("provider")
+        model = payload.get("model")
+        pending.append(
+            UnreconciledSubmit(
+                operation=op,
+                step_key=step_key,
+                attempt_id=None,
+                legacy_attempt_sequence=event.sequence,
+                input_digest=digest_str,
+                provider=provider if isinstance(provider, str) else None,
+                model=model if isinstance(model, str) else None,
+                status="unreconciled",
+            )
+        )
+    return pending
+
+
+async def find_unreconciled_items(
+    session: AsyncSession,
+    project_id: UUID,
+) -> list[UnreconciledSubmit]:
+    submit_repo = VideoProjectSubmitRepository(session)
+    attempts = await submit_repo.list_unreconciled_attempts(project_id)
+    items = [
+        UnreconciledSubmit(
+            operation=attempt.operation,  # type: ignore[arg-type]
+            step_key=attempt.step_key,
+            attempt_id=attempt.id,
+            legacy_attempt_sequence=None,
+            input_digest=attempt.input_digest,
+            provider=attempt.provider,
+            model=attempt.model,
+            status=attempt.status,
+            error_code=attempt.error_code,
+            error_detail=attempt.error_detail,
+        )
+        for attempt in attempts
+    ]
+    items.extend(await find_legacy_unreconciled_items(session, project_id))
+    return items
+
+
+async def find_unreconciled_for_step(
+    session: AsyncSession,
+    project_id: UUID,
+    step_key: str,
+    *,
+    tts_input_digest: str | None = None,
+) -> UnreconciledSubmit | None:
+    """Check video, image, and TTS for unreconciled submissions inside the caller's tx."""
+    items = await find_unreconciled_items(session, project_id)
+    for item in items:
+        if item.step_key != step_key:
+            continue
+        # A legacy TTS event without input_digest cannot be proven distinct: fail closed.
+        if (
+            item.operation == "tts"
+            and tts_input_digest is not None
+            and item.input_digest is not None
+            and item.input_digest != tts_input_digest
+        ):
+            continue
+        return item
+    return None
 
 
 class DbVideoProjectStepJournal:
@@ -31,66 +174,25 @@ class DbVideoProjectStepJournal:
                 select(
                     VideoProjectEventRecord.event_type,
                     VideoProjectEventRecord.payload,
-                ).where(
-                    VideoProjectEventRecord.project_id == project_id,
-                    VideoProjectEventRecord.event_type.in_(
-                        PROVIDER_RECEIPT_EVENT_TYPES
-                    ),
                 )
+                .where(
+                    VideoProjectEventRecord.project_id == project_id,
+                    VideoProjectEventRecord.event_type.in_(PROVIDER_RECEIPT_EVENT_TYPES),
+                )
+                .order_by(VideoProjectEventRecord.sequence)
             )
-        return usage_from_events(
-            (event_type, payload)
-            for event_type, payload in rows
-        )
+            return usage_from_events((event_type, payload) for event_type, payload in rows)
 
     async def submit_attempted(self, project_id: UUID, step_key: str) -> bool:
         async with self._session_factory() as session:
-            sequence = await session.scalar(
-                select(VideoProjectEventRecord.sequence)
-                .where(
-                    VideoProjectEventRecord.project_id == project_id,
-                    VideoProjectEventRecord.event_type == _ATTEMPTED,
-                    VideoProjectEventRecord.payload["step"].astext == step_key,
-                )
-                .limit(1)
-            )
-        return sequence is not None
+            return await self._step_has_unreconciled(session, project_id, step_key, "video")
 
     async def record_submit_attempted(self, project_id: UUID, step_key: str) -> None:
         await self._append(project_id, _ATTEMPTED, {"step": step_key})
 
     async def submitted_task(self, project_id: UUID, step_key: str) -> VideoSubmission | None:
         async with self._session_factory() as session:
-            payload = await session.scalar(
-                select(VideoProjectEventRecord.payload)
-                .where(
-                    VideoProjectEventRecord.project_id == project_id,
-                    VideoProjectEventRecord.event_type == _SUBMITTED,
-                    VideoProjectEventRecord.payload["step"].astext == step_key,
-                )
-                .order_by(VideoProjectEventRecord.sequence.desc())
-                .limit(1)
-            )
-        if not isinstance(payload, dict):
-            return None
-        provider = payload.get("provider")
-        model = payload.get("model")
-        task_id = payload.get("task_id")
-        if (
-            not isinstance(provider, str)
-            or not provider
-            or not isinstance(model, str)
-            or not model
-            or not isinstance(task_id, str)
-            or not task_id
-        ):
-            return None
-        return VideoSubmission(
-            provider=provider,
-            model=model,
-            task_id=task_id,
-            state=VideoTaskState.QUEUED,
-        )
+            return await self._video_submitted_task(session, project_id, step_key)
 
     async def record_submitted(
         self,
@@ -114,7 +216,8 @@ class DbVideoProjectStepJournal:
         project_id: UUID,
         step_key: str,
     ) -> bool:
-        return await self._has_event(project_id, _IMAGE_ATTEMPTED, step_key)
+        async with self._session_factory() as session:
+            return await self._step_has_unreconciled(session, project_id, step_key, "image")
 
     async def record_image_submit_attempted(
         self,
@@ -141,26 +244,8 @@ class DbVideoProjectStepJournal:
         project_id: UUID,
         step_key: str,
     ) -> ImageSubmission | None:
-        payload = await self._latest_payload(project_id, _IMAGE_SUBMITTED, step_key)
-        if not isinstance(payload, dict):
-            return None
-        provider = payload.get("provider")
-        model = payload.get("model")
-        task_id = payload.get("task_id")
-        if (
-            not isinstance(provider, str)
-            or not provider
-            or not isinstance(model, str)
-            or not model
-            or not isinstance(task_id, str)
-            or not task_id
-        ):
-            return None
-        return ImageSubmission(
-            provider=provider,
-            model=model,
-            task_id=task_id,
-        )
+        async with self._session_factory() as session:
+            return await self._image_submitted_task(session, project_id, step_key)
 
     async def record_image_submitted(
         self,
@@ -188,8 +273,17 @@ class DbVideoProjectStepJournal:
         self,
         project_id: UUID,
         step_key: str,
+        *,
+        input_digest: str | None = None,
     ) -> bool:
-        return await self._has_event(project_id, _TTS_ATTEMPTED, step_key)
+        async with self._session_factory() as session:
+            return await self._step_has_unreconciled(
+                session,
+                project_id,
+                step_key,
+                "tts",
+                input_digest=input_digest,
+            )
 
     async def record_tts_attempted(
         self,
@@ -218,18 +312,7 @@ class DbVideoProjectStepJournal:
         input_digest: str,
     ) -> dict[str, Any] | None:
         async with self._session_factory() as session:
-            payload = await session.scalar(
-                select(VideoProjectEventRecord.payload)
-                .where(
-                    VideoProjectEventRecord.project_id == project_id,
-                    VideoProjectEventRecord.event_type == _TTS_COMPLETED,
-                    VideoProjectEventRecord.payload["step"].astext == step_key,
-                    VideoProjectEventRecord.payload["input_digest"].astext == input_digest,
-                )
-                .order_by(VideoProjectEventRecord.sequence.desc())
-                .limit(1)
-            )
-        return payload if isinstance(payload, dict) else None
+            return await self._tts_completed(session, project_id, step_key, input_digest)
 
     async def record_tts_completed(
         self,
@@ -260,41 +343,413 @@ class DbVideoProjectStepJournal:
             {"step": step_key, **payload},
         )
 
-    async def _has_event(
+    async def reserve_video_submit(
         self,
         project_id: UUID,
-        event_type: str,
         step_key: str,
-    ) -> bool:
-        async with self._session_factory() as session:
-            sequence = await session.scalar(
-                select(VideoProjectEventRecord.sequence)
-                .where(
-                    VideoProjectEventRecord.project_id == project_id,
-                    VideoProjectEventRecord.event_type == event_type,
-                    VideoProjectEventRecord.payload["step"].astext == step_key,
+        *,
+        input_digest: str,
+        idempotency_key: str,
+        provider: str,
+        model: str,
+        duration_seconds: float,
+        limits: BudgetLimits,
+        lease_token: UUID | None = None,
+    ) -> VideoSubmitReservation:
+        try:
+            async with self._session_factory() as session, session.begin():
+                await self._lock_and_verify_lease(session, project_id, lease_token)
+                existing = await self._video_submitted_task(session, project_id, step_key)
+                if existing is not None:
+                    return VideoSubmitReservation(kind="resume", submission=existing)
+                submit_repo = VideoProjectSubmitRepository(session)
+                accepted = await submit_repo.find_accepted_attempt(project_id, step_key, "video")
+                if accepted is not None and accepted.external_task_id:
+                    return VideoSubmitReservation(
+                        kind="resume",
+                        attempt_id=accepted.id,
+                        submission=VideoSubmission(
+                            provider=accepted.provider,
+                            model=accepted.model,
+                            task_id=accepted.external_task_id,
+                            state=VideoTaskState.QUEUED,
+                        ),
+                    )
+                if await self._step_has_unreconciled(session, project_id, step_key, "video"):
+                    raise JournalSubmitBlocked(
+                        "VIDEO_SUBMIT_UNRECONCILED",
+                        "A previous submit may have reached the provider. "
+                        "Reconcile the provider task before retrying.",
+                    )
+                usage = await self._usage_in_session(session, project_id)
+                try:
+                    assert_budget(limits, usage, video_seconds=duration_seconds)
+                except BudgetExceeded as exc:
+                    raise JournalSubmitBlocked(exc.code, str(exc)) from exc
+                attempt_id = uuid4()
+                await submit_repo.add_attempt(
+                    attempt_id=attempt_id,
+                    project_id=project_id,
+                    step_key=step_key,
+                    operation="video",
+                    input_digest=input_digest,
+                    idempotency_key=idempotency_key,
+                    provider=provider,
+                    model=model,
                 )
-                .limit(1)
-            )
-        return sequence is not None
+                await VideoProjectRepository(session).append_event(
+                    project_id,
+                    _ATTEMPTED,
+                    {
+                        "step": step_key,
+                        "attempt_id": str(attempt_id),
+                        "input_digest": input_digest,
+                        "provider": provider,
+                        "model": model,
+                    },
+                )
+                return VideoSubmitReservation(kind="proceed", attempt_id=attempt_id)
+        except IntegrityError as exc:
+            raise JournalSubmitBlocked(
+                "VIDEO_SUBMIT_UNRECONCILED",
+                "Another video submit attempt is already active or unreconciled for this step.",
+            ) from exc
 
-    async def _latest_payload(
+    async def reserve_image_submit(
         self,
         project_id: UUID,
-        event_type: str,
         step_key: str,
-    ) -> dict[str, Any] | None:
-        async with self._session_factory() as session:
-            payload = await session.scalar(
-                select(VideoProjectEventRecord.payload)
-                .where(
-                    VideoProjectEventRecord.project_id == project_id,
-                    VideoProjectEventRecord.event_type == event_type,
-                    VideoProjectEventRecord.payload["step"].astext == step_key,
+        *,
+        input_digest: str,
+        idempotency_key: str,
+        provider: str,
+        model: str,
+        image_count: int,
+        limits: BudgetLimits,
+        lease_token: UUID | None = None,
+    ) -> ImageSubmitReservation:
+        try:
+            async with self._session_factory() as session, session.begin():
+                await self._lock_and_verify_lease(session, project_id, lease_token)
+                existing = await self._image_submitted_task(session, project_id, step_key)
+                if existing is not None:
+                    return ImageSubmitReservation(kind="resume", submission=existing)
+                submit_repo = VideoProjectSubmitRepository(session)
+                accepted = await submit_repo.find_accepted_attempt(project_id, step_key, "image")
+                if accepted is not None and accepted.external_task_id:
+                    return ImageSubmitReservation(
+                        kind="resume",
+                        attempt_id=accepted.id,
+                        submission=ImageSubmission(
+                            provider=accepted.provider,
+                            model=accepted.model,
+                            task_id=accepted.external_task_id,
+                        ),
+                    )
+                if await self._step_has_unreconciled(session, project_id, step_key, "image"):
+                    raise JournalSubmitBlocked(
+                        "IMAGE_SUBMIT_UNRECONCILED",
+                        "A previous image submit may have reached the provider. "
+                        "Reconcile the provider task before retrying.",
+                    )
+                usage = await self._usage_in_session(session, project_id)
+                try:
+                    assert_budget(limits, usage, images=image_count)
+                except BudgetExceeded as exc:
+                    raise JournalSubmitBlocked(exc.code, str(exc)) from exc
+                attempt_id = uuid4()
+                await submit_repo.add_attempt(
+                    attempt_id=attempt_id,
+                    project_id=project_id,
+                    step_key=step_key,
+                    operation="image",
+                    input_digest=input_digest,
+                    idempotency_key=idempotency_key,
+                    provider=provider,
+                    model=model,
                 )
-                .order_by(VideoProjectEventRecord.sequence.desc())
-                .limit(1)
+                await VideoProjectRepository(session).append_event(
+                    project_id,
+                    _IMAGE_ATTEMPTED,
+                    {
+                        "step": step_key,
+                        "attempt_id": str(attempt_id),
+                        "input_digest": input_digest,
+                        "provider": provider,
+                        "model": model,
+                    },
+                )
+                return ImageSubmitReservation(kind="proceed", attempt_id=attempt_id)
+        except IntegrityError as exc:
+            raise JournalSubmitBlocked(
+                "IMAGE_SUBMIT_UNRECONCILED",
+                "Another image submit attempt is already active or unreconciled for this step.",
+            ) from exc
+
+    async def reserve_tts_submit(
+        self,
+        project_id: UUID,
+        step_key: str,
+        *,
+        input_digest: str,
+        idempotency_key: str,
+        provider: str,
+        model: str,
+        tts_characters: int,
+        limits: BudgetLimits,
+        lease_token: UUID | None = None,
+    ) -> TtsSubmitReservation:
+        try:
+            async with self._session_factory() as session, session.begin():
+                await self._lock_and_verify_lease(session, project_id, lease_token)
+                completed = await self._tts_completed(session, project_id, step_key, input_digest)
+                if completed is not None:
+                    return TtsSubmitReservation(kind="cached", receipt=completed)
+                if await self._step_has_unreconciled(
+                    session,
+                    project_id,
+                    step_key,
+                    "tts",
+                    input_digest=input_digest,
+                ):
+                    raise JournalSubmitBlocked(
+                        "TTS_SUBMIT_UNRECONCILED",
+                        "A previous TTS attempt with the same input may have been charged. "
+                        "Reconcile it before retrying.",
+                    )
+                usage = await self._usage_in_session(session, project_id)
+                try:
+                    assert_budget(limits, usage, tts_characters=tts_characters)
+                except BudgetExceeded as exc:
+                    raise JournalSubmitBlocked(exc.code, str(exc)) from exc
+                attempt_id = uuid4()
+                await VideoProjectSubmitRepository(session).add_attempt(
+                    attempt_id=attempt_id,
+                    project_id=project_id,
+                    step_key=step_key,
+                    operation="tts",
+                    input_digest=input_digest,
+                    idempotency_key=idempotency_key,
+                    provider=provider,
+                    model=model,
+                )
+                await VideoProjectRepository(session).append_event(
+                    project_id,
+                    _TTS_ATTEMPTED,
+                    {
+                        "step": step_key,
+                        "attempt_id": str(attempt_id),
+                        "input_digest": input_digest,
+                        "provider": provider,
+                        "model": model,
+                    },
+                )
+                return TtsSubmitReservation(kind="proceed", attempt_id=attempt_id)
+        except IntegrityError as exc:
+            raise JournalSubmitBlocked(
+                "TTS_SUBMIT_UNRECONCILED",
+                "Another TTS submit attempt with the same input is already active or unreconciled.",
+            ) from exc
+
+    async def mark_submit_accepted(
+        self,
+        attempt_id: UUID,
+        *,
+        external_task_id: str | None = None,
+    ) -> None:
+        async with self._session_factory() as session, session.begin():
+            await VideoProjectSubmitRepository(session).update_attempt(
+                attempt_id,
+                status="accepted",
+                external_task_id=external_task_id,
             )
+
+    async def mark_submit_rejected(
+        self,
+        attempt_id: UUID,
+        *,
+        project_id: UUID,
+        step_key: str,
+        operation: SubmitOperation,
+        error_code: str,
+        error_detail: str,
+    ) -> None:
+        async with self._session_factory() as session, session.begin():
+            await VideoProjectSubmitRepository(session).update_attempt(
+                attempt_id,
+                status="rejected_not_charged",
+                error_code=error_code,
+                error_detail=error_detail,
+            )
+            await VideoProjectRepository(session).append_event(
+                project_id,
+                _SUBMIT_REJECTED,
+                {
+                    "step": step_key,
+                    "operation": operation,
+                    "attempt_id": str(attempt_id),
+                    "error_code": error_code,
+                    "charged": False,
+                },
+            )
+
+    async def mark_submit_unreconciled(
+        self,
+        attempt_id: UUID,
+        *,
+        error_code: str,
+        error_detail: str,
+    ) -> None:
+        async with self._session_factory() as session, session.begin():
+            await VideoProjectSubmitRepository(session).update_attempt(
+                attempt_id,
+                status="unreconciled",
+                error_code=error_code,
+                error_detail=error_detail,
+            )
+
+    async def _lock_and_verify_lease(
+        self,
+        session: AsyncSession,
+        project_id: UUID,
+        lease_token: UUID | None,
+    ) -> None:
+        exists, current_token = await VideoProjectRepository(session).get_lease_token_for_update(
+            project_id
+        )
+        if not exists:
+            raise JournalSubmitBlocked(
+                "VIDEO_PROJECT_NOT_FOUND",
+                f"Video project {project_id} does not exist.",
+            )
+        if lease_token is not None and current_token != lease_token:
+            raise JournalSubmitBlocked(
+                "EXECUTION_LEASE_LOST",
+                "Execution lease is no longer held by this worker.",
+            )
+
+    async def _usage_in_session(
+        self,
+        session: AsyncSession,
+        project_id: UUID,
+    ) -> ProjectUsage:
+        events = await VideoProjectRepository(session).list_budget_events(project_id)
+        return usage_from_events((event.event_type, event.payload) for event in events)
+
+    async def _step_has_unreconciled(
+        self,
+        session: AsyncSession,
+        project_id: UUID,
+        step_key: str,
+        operation: SubmitOperation,
+        *,
+        input_digest: str | None = None,
+    ) -> bool:
+        items = await find_unreconciled_items(session, project_id)
+        for item in items:
+            if item.operation != operation or item.step_key != step_key:
+                continue
+            if (
+                operation == "tts"
+                and input_digest is not None
+                and item.input_digest is not None
+                and item.input_digest != input_digest
+            ):
+                continue
+            return True
+        return False
+
+    async def _video_submitted_task(
+        self,
+        session: AsyncSession,
+        project_id: UUID,
+        step_key: str,
+    ) -> VideoSubmission | None:
+        payload = await session.scalar(
+            select(VideoProjectEventRecord.payload)
+            .where(
+                VideoProjectEventRecord.project_id == project_id,
+                VideoProjectEventRecord.event_type == _SUBMITTED,
+                VideoProjectEventRecord.payload["step"].astext == step_key,
+            )
+            .order_by(VideoProjectEventRecord.sequence.desc())
+            .limit(1)
+        )
+        if not isinstance(payload, dict):
+            return None
+        provider = payload.get("provider")
+        model = payload.get("model")
+        task_id = payload.get("task_id")
+        if (
+            not isinstance(provider, str)
+            or not provider
+            or not isinstance(model, str)
+            or not model
+            or not isinstance(task_id, str)
+            or not task_id
+        ):
+            return None
+        return VideoSubmission(
+            provider=provider,
+            model=model,
+            task_id=task_id,
+            state=VideoTaskState.QUEUED,
+        )
+
+    async def _image_submitted_task(
+        self,
+        session: AsyncSession,
+        project_id: UUID,
+        step_key: str,
+    ) -> ImageSubmission | None:
+        payload = await session.scalar(
+            select(VideoProjectEventRecord.payload)
+            .where(
+                VideoProjectEventRecord.project_id == project_id,
+                VideoProjectEventRecord.event_type == _IMAGE_SUBMITTED,
+                VideoProjectEventRecord.payload["step"].astext == step_key,
+            )
+            .order_by(VideoProjectEventRecord.sequence.desc())
+            .limit(1)
+        )
+        if not isinstance(payload, dict):
+            return None
+        provider = payload.get("provider")
+        model = payload.get("model")
+        task_id = payload.get("task_id")
+        if (
+            not isinstance(provider, str)
+            or not provider
+            or not isinstance(model, str)
+            or not model
+            or not isinstance(task_id, str)
+            or not task_id
+        ):
+            return None
+        return ImageSubmission(
+            provider=provider,
+            model=model,
+            task_id=task_id,
+        )
+
+    async def _tts_completed(
+        self,
+        session: AsyncSession,
+        project_id: UUID,
+        step_key: str,
+        input_digest: str,
+    ) -> dict[str, Any] | None:
+        payload = await session.scalar(
+            select(VideoProjectEventRecord.payload)
+            .where(
+                VideoProjectEventRecord.project_id == project_id,
+                VideoProjectEventRecord.event_type == _TTS_COMPLETED,
+                VideoProjectEventRecord.payload["step"].astext == step_key,
+                VideoProjectEventRecord.payload["input_digest"].astext == input_digest,
+            )
+            .order_by(VideoProjectEventRecord.sequence.desc())
+            .limit(1)
+        )
         return payload if isinstance(payload, dict) else None
 
     async def _append(self, project_id: UUID, event_type: str, payload: dict[str, Any]) -> None:

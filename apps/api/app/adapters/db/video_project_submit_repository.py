@@ -1,0 +1,200 @@
+from datetime import UTC, datetime
+from uuid import UUID
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.adapters.db.video_project_models import (
+    VideoProjectReconciliationRecord,
+    VideoProjectSubmitAttemptRecord,
+)
+
+ACTIVE_ATTEMPT_STATUSES = ("attempting", "unreconciled")
+
+
+class VideoProjectSubmitRepository:
+    """Commit-free repository for paid submit attempts and immutable reconciliations."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def add_attempt(
+        self,
+        *,
+        attempt_id: UUID,
+        project_id: UUID,
+        step_key: str,
+        operation: str,
+        input_digest: str,
+        idempotency_key: str,
+        provider: str,
+        model: str,
+        status: str = "attempting",
+        created_at: datetime | None = None,
+    ) -> VideoProjectSubmitAttemptRecord:
+        now = created_at or datetime.now(UTC)
+        record = VideoProjectSubmitAttemptRecord(
+            id=attempt_id,
+            project_id=project_id,
+            step_key=step_key,
+            operation=operation,
+            input_digest=input_digest,
+            idempotency_key=idempotency_key,
+            provider=provider,
+            model=model,
+            status=status,
+            created_at=now,
+            updated_at=now,
+        )
+        self._session.add(record)
+        await self._session.flush()
+        return record
+
+    async def get_attempt(
+        self,
+        attempt_id: UUID,
+        *,
+        for_update: bool = False,
+    ) -> VideoProjectSubmitAttemptRecord | None:
+        query = select(VideoProjectSubmitAttemptRecord).where(
+            VideoProjectSubmitAttemptRecord.id == attempt_id
+        )
+        if for_update:
+            query = query.with_for_update()
+        return await self._session.scalar(query)
+
+    async def find_active_attempt(
+        self,
+        project_id: UUID,
+        step_key: str,
+        operation: str,
+        *,
+        input_digest: str | None = None,
+    ) -> VideoProjectSubmitAttemptRecord | None:
+        query = select(VideoProjectSubmitAttemptRecord).where(
+            VideoProjectSubmitAttemptRecord.project_id == project_id,
+            VideoProjectSubmitAttemptRecord.step_key == step_key,
+            VideoProjectSubmitAttemptRecord.operation == operation,
+            VideoProjectSubmitAttemptRecord.status.in_(ACTIVE_ATTEMPT_STATUSES),
+        )
+        if operation == "tts" and input_digest is not None:
+            query = query.where(VideoProjectSubmitAttemptRecord.input_digest == input_digest)
+        return await self._session.scalar(
+            query.order_by(VideoProjectSubmitAttemptRecord.created_at.desc()).limit(1)
+        )
+
+    async def find_accepted_attempt(
+        self,
+        project_id: UUID,
+        step_key: str,
+        operation: str,
+    ) -> VideoProjectSubmitAttemptRecord | None:
+        return await self._session.scalar(
+            select(VideoProjectSubmitAttemptRecord)
+            .where(
+                VideoProjectSubmitAttemptRecord.project_id == project_id,
+                VideoProjectSubmitAttemptRecord.step_key == step_key,
+                VideoProjectSubmitAttemptRecord.operation == operation,
+                VideoProjectSubmitAttemptRecord.status.in_(("accepted", "reconciled_attached")),
+                VideoProjectSubmitAttemptRecord.external_task_id.is_not(None),
+            )
+            .order_by(VideoProjectSubmitAttemptRecord.created_at.desc())
+            .limit(1)
+        )
+
+    async def list_unreconciled_attempts(
+        self,
+        project_id: UUID,
+    ) -> list[VideoProjectSubmitAttemptRecord]:
+        records = await self._session.scalars(
+            select(VideoProjectSubmitAttemptRecord)
+            .where(
+                VideoProjectSubmitAttemptRecord.project_id == project_id,
+                VideoProjectSubmitAttemptRecord.status.in_(ACTIVE_ATTEMPT_STATUSES),
+            )
+            .order_by(VideoProjectSubmitAttemptRecord.created_at)
+        )
+        return list(records)
+
+    async def update_attempt(
+        self,
+        attempt_id: UUID,
+        *,
+        status: str,
+        external_task_id: str | None = None,
+        error_code: str | None = None,
+        error_detail: str | None = None,
+        updated_at: datetime | None = None,
+    ) -> VideoProjectSubmitAttemptRecord | None:
+        record = await self.get_attempt(attempt_id, for_update=True)
+        if record is None:
+            return None
+        record.status = status
+        if external_task_id is not None:
+            record.external_task_id = external_task_id
+        if error_code is not None:
+            record.error_code = error_code[:64]
+        if error_detail is not None:
+            record.error_detail = error_detail[:2000]
+        record.updated_at = updated_at or datetime.now(UTC)
+        await self._session.flush()
+        return record
+
+    async def add_reconciliation(
+        self,
+        *,
+        reconciliation_id: UUID,
+        project_id: UUID,
+        step_key: str,
+        operation: str,
+        attempt_id: UUID | None,
+        legacy_attempt_sequence: int | None,
+        resolution: str,
+        external_task_id: str | None,
+        operator: str,
+        evidence: str,
+        idempotency_key: str | None,
+        request_digest: str,
+        created_at: datetime | None = None,
+    ) -> VideoProjectReconciliationRecord:
+        record = VideoProjectReconciliationRecord(
+            id=reconciliation_id,
+            project_id=project_id,
+            step_key=step_key,
+            operation=operation,
+            attempt_id=attempt_id,
+            legacy_attempt_sequence=legacy_attempt_sequence,
+            resolution=resolution,
+            external_task_id=external_task_id,
+            operator=operator,
+            evidence=evidence,
+            idempotency_key=idempotency_key,
+            request_digest=request_digest,
+            created_at=created_at or datetime.now(UTC),
+        )
+        self._session.add(record)
+        await self._session.flush()
+        return record
+
+    async def get_reconciliation_by_idempotency(
+        self,
+        project_id: UUID,
+        idempotency_key: str,
+    ) -> VideoProjectReconciliationRecord | None:
+        return await self._session.scalar(
+            select(VideoProjectReconciliationRecord).where(
+                VideoProjectReconciliationRecord.project_id == project_id,
+                VideoProjectReconciliationRecord.idempotency_key == idempotency_key,
+            )
+        )
+
+    async def list_reconciliations(
+        self,
+        project_id: UUID,
+    ) -> list[VideoProjectReconciliationRecord]:
+        records = await self._session.scalars(
+            select(VideoProjectReconciliationRecord)
+            .where(VideoProjectReconciliationRecord.project_id == project_id)
+            .order_by(VideoProjectReconciliationRecord.created_at)
+        )
+        return list(records)

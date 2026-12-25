@@ -40,6 +40,10 @@ class VideoProjectRecord(Base):
             "octet_length(title) BETWEEN 1 AND 500",
             name="ck_video_projects_title_size",
         ),
+        CheckConstraint(
+            "execution_attempt_no >= 0",
+            name="ck_video_projects_execution_attempt_no",
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
@@ -50,6 +54,15 @@ class VideoProjectRecord(Base):
     steps: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False)
     current_step_index: Mapped[int] = mapped_column(Integer, nullable=False)
     revision: Mapped[int] = mapped_column(Integer, nullable=False)
+    execution_lease_token: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True), nullable=True
+    )
+    execution_lease_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    execution_attempt_no: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("0")
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
@@ -118,4 +131,158 @@ class VideoProjectEventRecord(Base):
     payload: Mapped[dict[str, Any]] = mapped_column(
         JSONB, nullable=False, server_default=text("'{}'::jsonb")
     )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class VideoProjectSubmitAttemptRecord(Base):
+    __tablename__ = "video_project_submit_attempts"
+    __table_args__ = (
+        CheckConstraint(
+            "operation IN ('video', 'image', 'tts')",
+            name="ck_vpsa_operation",
+        ),
+        CheckConstraint(
+            "status IN ('attempting', 'accepted', 'rejected_not_charged', "
+            "'unreconciled', 'reconciled_attached', 'reconciled_not_charged')",
+            name="ck_vpsa_status",
+        ),
+        CheckConstraint(
+            "input_digest ~ '^[0-9a-f]{64}$'",
+            name="ck_vpsa_input_digest",
+        ),
+        CheckConstraint(
+            "octet_length(idempotency_key) BETWEEN 1 AND 128",
+            name="ck_vpsa_idempotency_key_size",
+        ),
+        Index(
+            "ix_vpsa_project_step_created",
+            "project_id",
+            "step_key",
+            "created_at",
+        ),
+        Index(
+            "uq_vpsa_active_video_image",
+            "project_id",
+            "step_key",
+            "operation",
+            unique=True,
+            postgresql_where=text(
+                "operation IN ('video', 'image') AND status IN ('attempting', 'unreconciled')"
+            ),
+        ),
+        Index(
+            "uq_vpsa_active_tts",
+            "project_id",
+            "step_key",
+            "input_digest",
+            unique=True,
+            postgresql_where=text(
+                "operation = 'tts' AND status IN ('attempting', 'unreconciled')"
+            ),
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    project_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("video_projects.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    step_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    operation: Mapped[str] = mapped_column(String(16), nullable=False)
+    input_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
+    provider: Mapped[str] = mapped_column(String(64), nullable=False)
+    model: Mapped[str] = mapped_column(String(128), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False)
+    external_task_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    error_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class VideoProjectReconciliationRecord(Base):
+    __tablename__ = "video_project_reconciliations"
+    __table_args__ = (
+        CheckConstraint(
+            "operation IN ('video', 'image', 'tts')",
+            name="ck_vpr_operation",
+        ),
+        CheckConstraint(
+            "resolution IN ('attach_task_id', 'confirm_not_charged')",
+            name="ck_vpr_resolution",
+        ),
+        CheckConstraint(
+            "(attempt_id IS NOT NULL AND legacy_attempt_sequence IS NULL) "
+            "OR (attempt_id IS NULL AND legacy_attempt_sequence IS NOT NULL)",
+            name="ck_vpr_target_xor",
+        ),
+        CheckConstraint(
+            "(resolution = 'attach_task_id' "
+            " AND operation IN ('video', 'image') "
+            " AND external_task_id IS NOT NULL "
+            " AND octet_length(external_task_id) BETWEEN 1 AND 128) "
+            "OR (resolution = 'confirm_not_charged' AND external_task_id IS NULL)",
+            name="ck_vpr_attach_task_id",
+        ),
+        CheckConstraint(
+            "octet_length(operator) BETWEEN 1 AND 128",
+            name="ck_vpr_operator_size",
+        ),
+        CheckConstraint(
+            "octet_length(evidence) BETWEEN 1 AND 4000",
+            name="ck_vpr_evidence_size",
+        ),
+        CheckConstraint(
+            "request_digest ~ '^[0-9a-f]{64}$'",
+            name="ck_vpr_request_digest",
+        ),
+        Index(
+            "ix_vpr_project_created",
+            "project_id",
+            "created_at",
+        ),
+        Index(
+            "uq_vpr_attempt_id",
+            "attempt_id",
+            unique=True,
+            postgresql_where=text("attempt_id IS NOT NULL"),
+        ),
+        Index(
+            "uq_vpr_legacy_seq",
+            "project_id",
+            "legacy_attempt_sequence",
+            unique=True,
+            postgresql_where=text("legacy_attempt_sequence IS NOT NULL"),
+        ),
+        Index(
+            "uq_vpr_project_idempotency",
+            "project_id",
+            "idempotency_key",
+            unique=True,
+            postgresql_where=text("idempotency_key IS NOT NULL"),
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    project_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("video_projects.id", ondelete="RESTRICT"),
+        nullable=False,
+    )
+    step_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    operation: Mapped[str] = mapped_column(String(16), nullable=False)
+    attempt_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("video_project_submit_attempts.id", ondelete="RESTRICT"),
+        nullable=True,
+    )
+    legacy_attempt_sequence: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    resolution: Mapped[str] = mapped_column(String(32), nullable=False)
+    external_task_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    operator: Mapped[str] = mapped_column(String(128), nullable=False)
+    evidence: Mapped[str] = mapped_column(Text, nullable=False)
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    request_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

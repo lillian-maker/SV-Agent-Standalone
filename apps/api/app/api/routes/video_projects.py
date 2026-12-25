@@ -6,7 +6,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile, status
 from fastapi.responses import FileResponse
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 
 from app.adapters.db.session import get_db_session
@@ -16,6 +16,9 @@ from app.adapters.media.ffmpeg_contact_sheet import FfmpegContactSheet
 from app.adapters.media.ffprobe import FfprobeMediaProbe
 from app.adapters.storage.object_store import DualWriteObjectStore, build_object_store
 from app.api.problems import ApiProblem
+from app.api.routes.video_project_reconciliation import (
+    router as reconciliation_router,
+)
 from app.api.schemas.video_project_reviews import (
     VideoProjectReviewInput,
     VideoProjectReviewOutput,
@@ -43,7 +46,6 @@ from app.application.video_project_assets import (
     VideoProjectAssetTooLarge,
     VideoProjectAssetTypeUnsupported,
 )
-from app.application.video_project_journal import DbVideoProjectStepJournal
 from app.application.video_project_reviews import (
     ReviewBundleUnavailable,
     ReviewGateBlocked,
@@ -51,6 +53,7 @@ from app.application.video_project_reviews import (
     VideoProjectReviewService,
 )
 from app.application.video_projects import (
+    StepSubmitUnreconciled,
     VideoProjectCommand,
     VideoProjectNotFound,
     VideoProjectRunner,
@@ -58,7 +61,6 @@ from app.application.video_projects import (
 )
 from app.domain.video.assets import AssetKind
 from app.domain.video.budget import (
-    BudgetLimits,
     budget_snapshot,
     usage_from_events,
 )
@@ -67,8 +69,6 @@ from app.domain.video.projects import (
     SceneBriefInvalid,
     VideoProject,
     VideoProjectRevisionConflict,
-    VideoProjectStatus,
-    VideoStepStatus,
 )
 from app.domain.video.review import ReviewThresholds
 from app.domain.video.scenes import SCENE_CATALOG
@@ -78,6 +78,7 @@ from app.settings import settings
 from app.worker.tasks import run_video_project_step
 
 router = APIRouter(tags=["video-projects"])
+router.include_router(reconciliation_router)
 
 _M5_OFFICIAL_MOTION_RAW_KEY = (
     "sv-agent/prod/motion-references/m5-day-in-life-70-80/"
@@ -128,14 +129,6 @@ def _conflict(exc: Exception) -> ApiProblem:
         code=getattr(exc, "code", "VIDEO_PROJECT_CONFLICT"),
         title="Video project conflict",
         detail=str(exc),
-    )
-
-
-def _step_journal_factory(session: AsyncSession) -> async_sessionmaker[AsyncSession]:
-    return async_sessionmaker(
-        bind=session.bind,
-        expire_on_commit=False,
-        join_transaction_mode="create_savepoint",
     )
 
 
@@ -431,18 +424,10 @@ async def get_project_budget(
         await VideoProjectService(session).get(project_id)
     except VideoProjectNotFound as exc:
         raise _not_found(exc) from exc
-    records = await VideoProjectRepository(session).list_provider_events(
-        project_id,
-        limit=1000,
-    )
+    records = await VideoProjectRepository(session).list_budget_events(project_id)
     usage = usage_from_events((record.event_type, record.payload) for record in records)
     snapshot = budget_snapshot(
-        BudgetLimits(
-            max_images=settings.video_project_budget_max_images,
-            max_video_seconds=settings.video_project_budget_max_video_seconds,
-            max_tts_characters=settings.video_project_budget_max_tts_characters,
-            max_paid_submits=settings.video_project_budget_max_paid_submits,
-        ),
+        settings.video_project_budget_limits(),
         usage,
     )
     remaining = snapshot["remaining"]
@@ -600,30 +585,19 @@ async def retry_failed_step(
 ) -> VideoProjectOutput:
     try:
         async with session.begin():
-            project = await VideoProjectService(session).get(project_id)
-            step = project.current_step
-            if (
-                project.status is VideoProjectStatus.FAILED
-                and step is not None
-                and step.status is VideoStepStatus.FAILED
-            ):
-                journal = DbVideoProjectStepJournal(_step_journal_factory(session))
-                unreconciled = await journal.submit_attempted(
-                    project_id, step.key.value
-                ) and await journal.submitted_task(project_id, step.key.value) is None
-                if unreconciled:
-                    raise ApiProblem(
-                        status=409,
-                        code="VIDEO_SUBMIT_UNRECONCILED",
-                        title="Video submit unreconciled",
-                        detail=(
-                            "A previous submit may have reached the provider and was not "
-                            "recorded. Manual reconciliation is required before retrying."
-                        ),
-                    )
-            recovered = await VideoProjectRunner(session).retry_failed(project_id)
+            recovered = await VideoProjectRunner(session).retry_failed(
+                project_id,
+                default_voice_id=settings.tencent_mps_voice_id,
+            )
     except VideoProjectNotFound as exc:
         raise _not_found(exc) from exc
+    except StepSubmitUnreconciled as exc:
+        raise ApiProblem(
+            status=409,
+            code=exc.code,
+            title="Submit unreconciled",
+            detail=str(exc),
+        ) from exc
     except (InvalidVideoProjectTransition, VideoProjectRevisionConflict) as exc:
         raise _conflict(exc) from exc
     return video_project_output(recovered)
@@ -727,6 +701,7 @@ def _receipt_output(
 ) -> VideoProjectReceiptOutput:
     payload = dict(record.payload)
     payload.pop("task_id", None)
+    payload.pop("external_task_id", None)
     payload.pop("input_digest", None)
     return VideoProjectReceiptOutput(
         sequence=record.sequence,

@@ -905,6 +905,53 @@ export interface VideoProjectReceipt {
   created_at: string;
 }
 
+export type ReconciliationOperation = "video" | "image" | "tts";
+export type ReconciliationResolution = "attach_task_id" | "confirm_not_charged";
+
+export interface PendingReconciliationItem {
+  operation: ReconciliationOperation;
+  step_key: string;
+  attempt_id: string | null;
+  legacy_attempt_sequence: number | null;
+  provider: string | null;
+  model: string | null;
+  status: string;
+  error_code: string | null;
+  error_detail: string | null;
+}
+
+export interface ReconciliationRecord {
+  id: string;
+  project_id: string;
+  step_key: string;
+  operation: ReconciliationOperation;
+  attempt_id: string | null;
+  legacy_attempt_sequence: number | null;
+  resolution: ReconciliationResolution;
+  has_external_task_id: boolean;
+  operator: string;
+  evidence: string;
+  created_at: string;
+}
+
+export interface ReconciliationState {
+  project_id: string;
+  pending: PendingReconciliationItem[];
+  records: ReconciliationRecord[];
+}
+
+export interface ReconcileStepInput {
+  attempt_id?: string | null;
+  legacy_attempt_sequence?: number | null;
+  resolution: ReconciliationResolution;
+  external_task_id?: string | null;
+  operator: string;
+  evidence: string;
+  provider?: string | null;
+  model?: string | null;
+  idempotency_key?: string | null;
+}
+
 export interface VideoProjectBudget {
   usage: Record<string, number>;
   limits: Record<string, number>;
@@ -1113,6 +1160,23 @@ export const api = {
     ),
   getVideoProjectBudget: (id: string) =>
     request<VideoProjectBudget>(`/api/v1/video-projects/${id}/budget`),
+  getVideoProjectReconciliations: (id: string) =>
+    request<ReconciliationState>(`/api/v1/video-projects/${id}/reconciliations`),
+  reconcileVideoProjectStep: (
+    id: string,
+    input: ReconcileStepInput,
+    idempotencyKey?: string,
+  ) =>
+    request<ReconciliationRecord>(
+      `/api/v1/video-projects/${id}/reconciliations`,
+      {
+        method: "POST",
+        headers: idempotencyKey
+          ? { "Idempotency-Key": idempotencyKey }
+          : undefined,
+        body: JSON.stringify(input),
+      },
+    ),
   getVideoProjectReview: (id: string) =>
     request<VideoProjectReview>(`/api/v1/video-projects/${id}/review`),
   recordVideoProjectReview: (
