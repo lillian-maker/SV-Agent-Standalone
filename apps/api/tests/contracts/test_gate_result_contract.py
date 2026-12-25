@@ -3,11 +3,15 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
-from tools.ci.emit_gate_result import build_gate_result, emit_gate_result
-
 from tests.contracts.loader import PIN_PATH, REPO_ROOT, get_soul_contracts_root
+
+if str(REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(REPO_ROOT))
+
+from tools.ci.emit_gate_result import build_gate_result, emit_gate_result
 
 
 def test_gate_result_passes_soul_evidence_bundle_and_sync_checks(tmp_path: Path) -> None:
