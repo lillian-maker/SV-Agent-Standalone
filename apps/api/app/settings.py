@@ -35,6 +35,21 @@ class Settings(BaseSettings):
     settings_write_token: SecretStr | None = None
     settings_write_token_previous: SecretStr | None = None
     media_ticket_ttl_seconds: int = Field(default=120, ge=10, le=900)
+    # Sage Desktop Bearer OIDC, identity hashing, v3 resource tickets & break-glass (M2-3)
+    sage_desktop_oidc_issuer: str | None = None
+    sage_desktop_oidc_jwks_uri: str | None = None
+    sage_desktop_oidc_audience: str | None = None
+    sage_desktop_oidc_client_id: str | None = None
+    sage_desktop_jwks_cache_ttl_seconds: int = Field(default=300, ge=10, le=3600)
+    sage_desktop_jwks_timeout_seconds: float = Field(default=5.0, ge=1.0, le=30.0)
+    sage_desktop_jwks_allow_private_urls: bool = False
+    sage_min_desktop_version: str = "0.2.11"
+    sage_min_contract_epoch: str = "1.1"
+    sage_governance_write_transition_enabled: bool = False
+    identity_hash_key: SecretStr | None = None
+    resource_ticket_secret: SecretStr | None = None
+    resource_ticket_secret_previous: SecretStr | None = None
+    break_glass_access_enabled: bool = False
     provider_test_timeout_seconds: float = Field(default=10, ge=1, le=60)
     media_download_max_bytes: int = Field(
         default=512 * 1024 * 1024,
@@ -127,6 +142,10 @@ class Settings(BaseSettings):
     @property
     def private_provider_base_urls_allowed(self) -> bool:
         return self.allow_private_provider_base_urls and self.environment != "production"
+
+    @property
+    def sage_jwks_private_urls_allowed(self) -> bool:
+        return self.sage_desktop_jwks_allow_private_urls and self.environment != "production"
 
     @field_validator("video_project_budget_max_images", mode="before")
     @classmethod

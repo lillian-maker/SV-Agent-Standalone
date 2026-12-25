@@ -45,6 +45,11 @@ PROD_API_ENV_EXEMPTIONS: dict[str, str] = {
         "Settings.private_provider_base_urls_allowed forces private provider URLs off "
         "when REM_ENVIRONMENT=production."
     ),
+    "REM_SAGE_DESKTOP_JWKS_ALLOW_PRIVATE_URLS": (
+        "Intentionally omitted in production compose; "
+        "Settings.sage_jwks_private_urls_allowed forces private JWKS URLs off "
+        "when REM_ENVIRONMENT=production."
+    ),
 }
 
 COMPOSE_VAR_RE = re.compile(r"\$\{([A-Z0-9_]+)")
