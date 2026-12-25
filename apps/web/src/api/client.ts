@@ -1148,6 +1148,19 @@ export const api = {
       method: "POST",
       body: JSON.stringify(input),
     }),
+  duplicateVideoProject: (id: string, input?: { title?: string }) =>
+    request<VideoProject>(`/api/v1/video-projects/${id}/duplicate`, {
+      method: "POST",
+      ...(input ? { body: JSON.stringify(input) } : {}),
+    }),
+  updateVideoProjectBrief: (
+    id: string,
+    input: { title?: string; brief: Record<string, unknown> },
+  ) =>
+    request<VideoProject>(`/api/v1/video-projects/${id}/brief`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    }),
   getProviderSettings: () =>
     request<ProviderSettingList>("/api/v1/settings/providers"),
   listTencentMpsVoices: () =>

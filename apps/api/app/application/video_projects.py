@@ -72,6 +72,26 @@ class VideoProjectService:
     async def list_recent(self, *, limit: int = 50) -> list[VideoProject]:
         return await self._repository.list_recent(limit=limit)
 
+    async def duplicate(
+        self,
+        project_id: UUID,
+        *,
+        title: str | None = None,
+    ) -> VideoProject:
+        source = await self.get(project_id)
+        duplicated = source.duplicate(title=title)
+        await self._repository.add(duplicated)
+        await self._repository.append_event(
+            duplicated.id,
+            "video.project.created",
+            {
+                "scene": duplicated.scene.value,
+                "title": duplicated.title,
+                "duplicated_from": str(source.id),
+            },
+        )
+        return duplicated
+
 
 class VideoProjectRunner:
     def __init__(
@@ -179,6 +199,25 @@ class VideoProjectRunner:
                 "video.project.gate_decided",
                 {"decision": decision, "status": updated.status.value},
             )
+        return updated
+
+    async def update_brief(
+        self,
+        project_id: UUID,
+        *,
+        brief: dict[str, Any],
+        title: str | None = None,
+    ) -> VideoProject:
+        project = await self._repository.get_for_update(project_id)
+        if project is None:
+            raise VideoProjectNotFound(str(project_id))
+        updated = project.update_brief(brief, title=title)
+        await self._repository.save(updated)
+        await self._repository.append_event(
+            project_id,
+            "video.project.brief_updated",
+            {"updated_keys": sorted(brief.keys()), "title_updated": title is not None},
+        )
         return updated
 
 

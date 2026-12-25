@@ -25,8 +25,10 @@ from app.api.schemas.video_projects import (
     MotionReferencePresetOutput,
     MotionReferenceUploadOutput,
     VideoProjectAssetOutput,
+    VideoProjectBriefUpdateInput,
     VideoProjectBudgetOutput,
     VideoProjectDecisionInput,
+    VideoProjectDuplicateInput,
     VideoProjectInput,
     VideoProjectOutput,
     VideoProjectReceiptOutput,
@@ -643,6 +645,64 @@ async def skip_current_step(
             project = await VideoProjectRunner(session).skip_current(project_id, payload.reason)
     except VideoProjectNotFound as exc:
         raise _not_found(exc) from exc
+    except (InvalidVideoProjectTransition, VideoProjectRevisionConflict) as exc:
+        raise _conflict(exc) from exc
+    return video_project_output(project)
+
+
+@router.post(
+    "/api/v1/video-projects/{project_id}/duplicate",
+    response_model=VideoProjectOutput,
+    status_code=status.HTTP_201_CREATED,
+)
+async def duplicate_video_project(
+    project_id: UUID,
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    payload: VideoProjectDuplicateInput | None = None,
+) -> VideoProjectOutput:
+    try:
+        async with session.begin():
+            project = await VideoProjectService(session).duplicate(
+                project_id,
+                title=payload.title if payload is not None else None,
+            )
+    except VideoProjectNotFound as exc:
+        raise _not_found(exc) from exc
+    except SceneBriefInvalid as exc:
+        raise ApiProblem(
+            status=422,
+            code=exc.code,
+            title="Scene input missing",
+            detail=str(exc),
+        ) from exc
+    return video_project_output(project)
+
+
+@router.patch(
+    "/api/v1/video-projects/{project_id}/brief",
+    response_model=VideoProjectOutput,
+)
+async def update_video_project_brief(
+    project_id: UUID,
+    payload: VideoProjectBriefUpdateInput,
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> VideoProjectOutput:
+    try:
+        async with session.begin():
+            project = await VideoProjectRunner(session).update_brief(
+                project_id,
+                brief=payload.brief,
+                title=payload.title,
+            )
+    except VideoProjectNotFound as exc:
+        raise _not_found(exc) from exc
+    except SceneBriefInvalid as exc:
+        raise ApiProblem(
+            status=422,
+            code=exc.code,
+            title="Scene input missing",
+            detail=str(exc),
+        ) from exc
     except (InvalidVideoProjectTransition, VideoProjectRevisionConflict) as exc:
         raise _conflict(exc) from exc
     return video_project_output(project)

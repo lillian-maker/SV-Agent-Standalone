@@ -39,6 +39,15 @@ class VideoProjectInput(BaseModel):
     brief: dict[str, Any] = Field(default_factory=dict)
 
 
+class VideoProjectDuplicateInput(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=500)
+
+
+class VideoProjectBriefUpdateInput(BaseModel):
+    title: str | None = Field(default=None, min_length=1, max_length=500)
+    brief: dict[str, Any] = Field(default_factory=dict)
+
+
 class VideoProjectStepOutput(BaseModel):
     key: str
     label: str

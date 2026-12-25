@@ -1,3 +1,4 @@
+from copy import deepcopy
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from enum import StrEnum
@@ -144,6 +145,16 @@ class VideoProject:
             return None
         return self.steps[self.current_step_index]
 
+    @property
+    def is_gate_rejected(self) -> bool:
+        step = self.current_step
+        return (
+            self.status is VideoProjectStatus.FAILED
+            and step is not None
+            and step.status is VideoStepStatus.COMPLETED
+            and (step.output or {}).get("gate_decision") == "rejected"
+        )
+
     def start_current_step(self, *, now: datetime | None = None) -> "VideoProject":
         if self.status not in {
             VideoProjectStatus.DRAFT,
@@ -171,6 +182,8 @@ class VideoProject:
         *,
         now: datetime | None = None,
     ) -> "VideoProject":
+        if self.status is not VideoProjectStatus.RUNNING:
+            raise InvalidVideoProjectTransition(f"cannot complete a step from {self.status.value}")
         step = self._require_current_step()
         if step.status is not VideoStepStatus.RUNNING:
             raise InvalidVideoProjectTransition(f"step {step.key.value} is {step.status.value}")
@@ -195,6 +208,11 @@ class VideoProject:
         *,
         now: datetime | None = None,
     ) -> "VideoProject":
+        if self.status not in {
+            VideoProjectStatus.DRAFT,
+            VideoProjectStatus.RUNNING,
+        }:
+            raise InvalidVideoProjectTransition(f"cannot skip a step from {self.status.value}")
         step = self._require_current_step()
         if step.status not in {
             VideoStepStatus.PENDING,
@@ -217,6 +235,8 @@ class VideoProject:
         error_message: str,
         now: datetime | None = None,
     ) -> "VideoProject":
+        if self.status is not VideoProjectStatus.RUNNING:
+            raise InvalidVideoProjectTransition(f"cannot fail a step from {self.status.value}")
         step = self._require_current_step()
         if step.status is not VideoStepStatus.RUNNING:
             raise InvalidVideoProjectTransition(f"step {step.key.value} is {step.status.value}")
@@ -240,11 +260,10 @@ class VideoProject:
                 f"cannot retry a failed step from {self.status.value}"
             )
         step = self._require_current_step()
-        if step.status is VideoStepStatus.COMPLETED and (step.output or {}).get(
-            "gate_decision"
-        ) == "rejected":
+        if self.is_gate_rejected:
             raise InvalidVideoProjectTransition(
-                "gate decision was rejected; use revise to rework the current step"
+                "gate decision was rejected and the project is archived; "
+                "duplicate the project to start a new run"
             )
         if step.status is not VideoStepStatus.FAILED:
             raise InvalidVideoProjectTransition(f"step {step.key.value} is {step.status.value}")
@@ -267,6 +286,15 @@ class VideoProject:
         rationale: str | None = None,
         now: datetime | None = None,
     ) -> "VideoProject":
+        """Apply a gate decision.
+
+        - ``approved``: keeps current and upstream outputs and advances.
+        - ``revise``: preserves upstream steps (index < current_step_index),
+          resets current and all downstream steps to PENDING so they must rerun,
+          and never clears append-only event/budget history.
+        - ``rejected``: marks the project terminally archived (FAILED with
+          ``gate_decision == "rejected"``). Use ``duplicate()`` to restart.
+        """
         if self.status is not VideoProjectStatus.AWAITING_APPROVAL:
             raise InvalidVideoProjectTransition(
                 f"project is {self.status.value}, not awaiting approval"
@@ -290,15 +318,23 @@ class VideoProject:
         if decision == "revise":
             if rationale is None or not rationale.strip():
                 raise InvalidVideoProjectTransition("revise requires a rationale")
-            fresh = VideoProjectStep(
-                key=step.key,
-                label=step.label,
-                gate_after=step.gate_after,
-            )
-            return self._replace_step(
-                fresh,
+            reset_steps = [
+                *self.steps[: self.current_step_index],
+                *(
+                    VideoProjectStep(
+                        key=item.key,
+                        label=item.label,
+                        gate_after=item.gate_after,
+                    )
+                    for item in self.steps[self.current_step_index :]
+                ),
+            ]
+            return replace(
+                self,
+                steps=tuple(reset_steps),
                 status=VideoProjectStatus.RUNNING,
-                timestamp=timestamp,
+                revision=self.revision + 1,
+                updated_at=timestamp,
             )
         if decision != "approved":
             raise InvalidVideoProjectTransition(
@@ -313,6 +349,57 @@ class VideoProject:
             },
         )
         return self._advance(approved, timestamp)
+
+    def update_brief(
+        self,
+        brief_updates: dict[str, Any],
+        *,
+        title: str | None = None,
+        now: datetime | None = None,
+    ) -> "VideoProject":
+        if self.status not in {
+            VideoProjectStatus.DRAFT,
+            VideoProjectStatus.RUNNING,
+        }:
+            raise InvalidVideoProjectTransition(
+                f"cannot update brief from {self.status.value}"
+            )
+        step = self._require_current_step()
+        if step.status is not VideoStepStatus.PENDING:
+            raise InvalidVideoProjectTransition(
+                f"cannot update brief while step {step.key.value} is {step.status.value}"
+            )
+        merged_brief = {**deepcopy(self.brief), **deepcopy(brief_updates)}
+        missing = missing_brief_inputs(self.scene, merged_brief)
+        if missing:
+            raise SceneBriefInvalid(missing)
+        definition = scene_definition(self.scene)
+        next_title = self.title if title is None else (title.strip() or definition.label)
+        return replace(
+            self,
+            title=next_title,
+            brief=merged_brief,
+            revision=self.revision + 1,
+            updated_at=now or datetime.now(UTC),
+        )
+
+    def duplicate(
+        self,
+        *,
+        title: str | None = None,
+        now: datetime | None = None,
+    ) -> "VideoProject":
+        next_title = (
+            title.strip()
+            if title is not None and title.strip()
+            else f"{self.title[:490]}（副本）"
+        )
+        return VideoProject.create(
+            scene=self.scene,
+            title=next_title,
+            brief=deepcopy(self.brief),
+            now=now,
+        )
 
     def _advance(self, step: VideoProjectStep, timestamp: datetime) -> "VideoProject":
         next_index = self.current_step_index + 1

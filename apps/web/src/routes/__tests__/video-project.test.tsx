@@ -210,7 +210,8 @@ describe("video project workspace", () => {
     expect(
       await screen.findByRole("button", { name: "审批通过" }),
     ).toBeVisible();
-    expect(screen.getByRole("button", { name: "驳回" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "退回修改" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "终止归档" })).toBeVisible();
 
     await user.click(screen.getByRole("button", { name: "审批通过" }));
 
@@ -254,10 +255,10 @@ describe("video project workspace", () => {
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/video-projects/project-1"]} />);
 
-    await user.click(await screen.findByRole("button", { name: "驳回" }));
+    await user.click(await screen.findByRole("button", { name: "终止归档" }));
 
     expect(confirm).toHaveBeenCalledWith(
-      "驳回后项目将终止且不可恢复，已产生的素材与费用不会退回。确定驳回吗？",
+      "终止归档后项目将变为只读终态且不可恢复，已产生的素材与费用不会退回；后续可复制为新项目。确定终止归档吗？",
     );
     expect(decisions).toHaveLength(0);
     expect(
@@ -299,7 +300,7 @@ describe("video project workspace", () => {
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/video-projects/project-1"]} />);
 
-    await user.click(await screen.findByRole("button", { name: "驳回" }));
+    await user.click(await screen.findByRole("button", { name: "终止归档" }));
 
     await waitFor(() => expect(decisions).toHaveLength(1));
     expect(decisions[0]).toEqual({ decision: "rejected" });
@@ -1326,5 +1327,98 @@ describe("video project workspace", () => {
       await screen.findByRole("button", { name: "运行下一步" }),
     ).toBeVisible();
     expect(await screen.findByText(/含 1 次付费调用/)).toBeVisible();
+  });
+
+  it("shows archived read-only state and duplicates a gate-rejected project without contradictory copy", async () => {
+    const archived = project({
+      status: "failed",
+      current_step_index: 1,
+      steps: [
+        step("strategy", "生成内容策略", { status: "completed" }),
+        step("scripts", "撰写视频脚本", {
+          gate_after: "script",
+          status: "completed",
+          output: { gate_decision: "rejected", gate_rationale: "archive" },
+        }),
+      ],
+    });
+    const duplicated = project({
+      id: "project-copy",
+      title: "Bottle warmer launch（副本）",
+      status: "draft",
+      current_step_index: 0,
+      steps: [
+        step("strategy", "生成内容策略"),
+        step("scripts", "撰写视频脚本", { gate_after: "script" }),
+      ],
+    });
+    let duplicateCalls = 0;
+    server.use(
+      http.get("/api/v1/video-projects/project-1", () => HttpResponse.json(archived)),
+      http.get("/api/v1/video-projects/project-1/receipts", () => HttpResponse.json([])),
+      http.post("/api/v1/video-projects/project-1/duplicate", () => {
+        duplicateCalls += 1;
+        return HttpResponse.json(duplicated, { status: 201 });
+      }),
+      http.get("/api/v1/video-projects/project-copy", () => HttpResponse.json(duplicated)),
+      http.get("/api/v1/video-projects/project-copy/receipts", () => HttpResponse.json([])),
+      http.get("/api/v1/video-projects/project-copy/budget", () =>
+        HttpResponse.json({
+          usage: { images: 0, video_seconds: 0, tts_characters: 0, paid_submits: 0 },
+          limits: { images: 4, video_seconds: 30, tts_characters: 2000, paid_submits: 6 },
+          remaining: { images: 4, video_seconds: 30, tts_characters: 2000, paid_submits: 6 },
+          exhausted: false,
+        }),
+      ),
+    );
+
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/video-projects/project-1"]} />);
+
+    expect(await screen.findByText(/项目状态：已终止归档/)).toBeVisible();
+    expect(screen.getByRole("heading", { name: "项目已终止归档" })).toBeVisible();
+    expect(screen.queryByRole("button", { name: "重试失败步骤" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/上方 Gate 决策区/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "审批通过" })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "复制为新项目" }));
+
+    await waitFor(() => expect(duplicateCalls).toBe(1));
+    expect(await screen.findByRole("heading", { name: "Bottle warmer launch（副本）" })).toBeVisible();
+  });
+
+  it("allows editing the brief prompt before rerunning a revised step", async () => {
+    const patches: Array<Record<string, unknown>> = [];
+    const revised = project({
+      status: "running",
+      current_step_index: 1,
+      brief: { prompt: "Original prompt" },
+      steps: [
+        step("strategy", "生成内容策略", { status: "completed" }),
+        step("scripts", "撰写视频脚本", { gate_after: "script", status: "pending" }),
+      ],
+    });
+    server.use(
+      http.get("/api/v1/video-projects/project-1", () => HttpResponse.json(revised)),
+      http.get("/api/v1/video-projects/project-1/receipts", () => HttpResponse.json([])),
+      http.patch("/api/v1/video-projects/project-1/brief", async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        patches.push(body);
+        return HttpResponse.json({ ...revised, brief: body.brief });
+      }),
+    );
+
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/video-projects/project-1"]} />);
+
+    const promptInput = await screen.findByLabelText("补充说明（可修改后重跑）");
+    expect(promptInput).toHaveValue("Original prompt");
+    await user.clear(promptInput);
+    await user.type(promptInput, "Sharper opening hook");
+    await user.click(screen.getByRole("button", { name: "保存补充说明" }));
+
+    await waitFor(() => expect(patches).toHaveLength(1));
+    expect(patches[0]).toEqual({ brief: { prompt: "Sharper opening hook" } });
+    expect(await screen.findByText("已保存补充说明，可继续运行当前步骤。")).toBeVisible();
   });
 });

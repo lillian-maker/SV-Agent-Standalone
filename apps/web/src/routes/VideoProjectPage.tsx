@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 
 import {
   ApiProblem,
@@ -177,9 +177,12 @@ function receiptTotals(receipts: VideoProjectReceipt[]) {
 
 export function VideoProjectPage() {
   const { projectId = "" } = useParams();
+  const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [reason, setReason] = useState("");
   const [rationale, setRationale] = useState("");
+  const [promptDraft, setPromptDraft] = useState<string | null>(null);
+  const [briefNotice, setBriefNotice] = useState<string | null>(null);
   const [assetFile, setAssetFile] = useState<File | null>(null);
   const [autoAdvance, setAutoAdvance] = useState(false);
   const [reviewer, setReviewer] = useState("");
@@ -267,6 +270,23 @@ export function VideoProjectPage() {
       void queryClient.invalidateQueries({
         queryKey: ["video-project-budget", projectId],
       });
+    },
+  });
+  const duplicate = useMutation({
+    mutationFn: () => api.duplicateVideoProject(projectId),
+    onSuccess: (created) => {
+      navigate(`/video-projects/${created.id}`);
+    },
+  });
+  const updateBrief = useMutation({
+    mutationFn: (nextPrompt: string) =>
+      api.updateVideoProjectBrief(projectId, {
+        brief: { prompt: nextPrompt },
+      }),
+    onSuccess: (data) => {
+      update(data);
+      setPromptDraft(null);
+      setBriefNotice("已保存补充说明，可继续运行当前步骤。");
     },
   });
   const uploadAsset = useMutation({
@@ -393,6 +413,22 @@ export function VideoProjectPage() {
   // activeBlockedByAsset / activeCanRun) also drives autoAdvance, so the
   // action bar can never disagree with it about whether a run is possible.
   const isGate = data.status === "awaiting_approval";
+  const isGateRejected =
+    data.status === "failed" &&
+    current?.status === "completed" &&
+    current.output?.["gate_decision"] === "rejected";
+  const isStepUnreconciled =
+    data.status === "failed" &&
+    !isGateRejected &&
+    ((retry.error instanceof ApiProblem &&
+      retry.error.problem.code === "VIDEO_SUBMIT_UNRECONCILED") ||
+      current?.error_code === "VIDEO_SUBMIT_UNRECONCILED");
+  const currentBriefPrompt =
+    typeof data.brief?.["prompt"] === "string" ? data.brief["prompt"] : "";
+  const effectivePrompt = promptDraft ?? currentBriefPrompt;
+  const statusDisplay = isGateRejected
+    ? "已终止归档"
+    : PROJECT_STATUS[data.status] ?? data.status;
   const assemblyData = data.steps.find(
     (step) => step.key === "assemble_final",
   )?.output?.["data"] as Record<string, unknown> | undefined;
@@ -407,7 +443,12 @@ export function VideoProjectPage() {
   const qualityNumber = (key: string): number | null =>
     typeof quality?.[key] === "number" ? (quality[key] as number) : null;
   const actionError = problemMessage(
-    run.error ?? skip.error ?? decide.error ?? uploadAsset.error,
+    run.error ??
+      skip.error ??
+      decide.error ??
+      uploadAsset.error ??
+      duplicate.error ??
+      updateBrief.error,
   );
 
   return (
@@ -416,7 +457,7 @@ export function VideoProjectPage() {
         <div>
           <h1>{data.title}</h1>
           <p>
-            场景 {scene.code} · {scene.label} · 项目状态：{PROJECT_STATUS[data.status] ?? data.status}
+            场景 {scene.code} · {scene.label} · 项目状态：{statusDisplay}
           </p>
         </div>
         <Link className="button button-secondary" to="/video-projects">
@@ -447,21 +488,39 @@ export function VideoProjectPage() {
           <strong>
             {isGate
               ? `等待人工审批：${current?.label ?? "当前 Gate"}`
-              : activeBlockedByAsset
-                ? `等待上传${ASSET_LABELS[activeAssetKind ?? ""] ?? "素材"}`
-                : activeStepRunning
-                  ? `正在执行：${current?.label ?? "当前步骤"}`
-                  : activeCanRun && current
-                    ? `待执行：${current.label}`
-                    : data.status === "completed"
-                      ? "全部步骤已完成，请查看成片与质量评审"
-                      : "项目已停止"}
+              : isGateRejected
+                ? "项目已终止归档（只读）"
+                : data.status === "failed"
+                  ? `步骤执行失败：${current?.label ?? "当前步骤"}`
+                  : activeBlockedByAsset
+                    ? `等待上传${ASSET_LABELS[activeAssetKind ?? ""] ?? "素材"}`
+                    : activeStepRunning
+                      ? `正在执行：${current?.label ?? "当前步骤"}`
+                      : activeCanRun && current
+                        ? `待执行：${current.label}`
+                        : data.status === "completed"
+                          ? "全部步骤已完成，请查看成片与质量评审"
+                          : "项目已停止"}
           </strong>
           <span>
-            {autoAdvance && activeCanRun
-              ? "已开启连续推进，将在遇到下一个人工 Gate 或完成时自动暂停。"
-              : "非 Gate 步骤可一键连续运行至下一个人工 Gate。"}
-            {paidCallsInSpan > 0 && !activeStepRunning && !isGate
+            {isGate
+              ? "请在右侧审批区选择“审批通过”、“退回修改”或“终止归档”。"
+              : isGateRejected
+                ? "该项目为终态且不可恢复，可在右侧点击“复制为新项目”重新开始。"
+                : data.status === "failed"
+                  ? isStepUnreconciled
+                    ? "请先完成右侧提示的人工对账，再决定后续操作。"
+                    : "请在右侧失败恢复区点击“重试失败步骤”。"
+                  : activeBlockedByAsset
+                    ? `请先在右侧上传${ASSET_LABELS[activeAssetKind ?? ""] ?? "素材"}后再运行当前步骤。`
+                    : activeStepRunning
+                      ? "步骤正在执行，页面会自动刷新。"
+                      : data.status === "completed"
+                        ? "请查看成片预览与下方质量评审面板。"
+                        : autoAdvance && activeCanRun
+                          ? "已开启连续推进，将在遇到下一个人工 Gate 或完成时自动暂停。"
+                          : "非 Gate 步骤可一键连续运行至下一个人工 Gate。"}
+            {paidCallsInSpan > 0 && !activeStepRunning && !isGate && activeCanRun
               ? ` 含 ${paidCallsInSpan} 次付费调用。`
               : ""}
           </span>
@@ -828,14 +887,54 @@ export function VideoProjectPage() {
               {activeStepRunning ? (
                 <p className="provider-notice">执行中，页面会自动刷新…</p>
               ) : (
-                <button
-                  className="button button-primary"
-                  type="button"
-                  onClick={() => run.mutate()}
-                  disabled={run.isPending || activeBlockedByAsset}
-                >
-                  {run.isPending ? "提交中…" : "运行下一步"}
-                </button>
+                <>
+                  <button
+                    className="button button-primary"
+                    type="button"
+                    onClick={() => run.mutate()}
+                    disabled={run.isPending || activeBlockedByAsset}
+                  >
+                    {run.isPending ? "提交中…" : "运行下一步"}
+                  </button>
+                  {activeCanRun && (
+                    <form
+                      className="brief-update-form"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        setBriefNotice(null);
+                        updateBrief.mutate(effectivePrompt.trim());
+                      }}
+                    >
+                      <label>
+                        补充说明（可修改后重跑）
+                        <textarea
+                          value={effectivePrompt}
+                          onChange={(event) => {
+                            setPromptDraft(event.target.value);
+                            setBriefNotice(null);
+                          }}
+                          rows={2}
+                          placeholder="调整本步执行时的补充方向"
+                        />
+                      </label>
+                      <button
+                        className="button button-secondary"
+                        type="submit"
+                        disabled={
+                          updateBrief.isPending ||
+                          effectivePrompt.trim() === currentBriefPrompt.trim()
+                        }
+                      >
+                        {updateBrief.isPending ? "保存中…" : "保存补充说明"}
+                      </button>
+                      {briefNotice && (
+                        <p className="provider-notice" role="status">
+                          {briefNotice}
+                        </p>
+                      )}
+                    </form>
+                  )}
+                </>
               )}
               <label>
                 跳过原因
@@ -906,13 +1005,16 @@ export function VideoProjectPage() {
               >
                 退回修改
               </button>
+              <p className="provider-hint">
+                退回修改后可调整补充说明并重跑当前步骤；已消耗的付费预算不会清零。
+              </p>
               <button
                 className="button button-secondary provider-danger"
                 type="button"
                 onClick={() => {
                   if (
                     !window.confirm(
-                      "驳回后项目将终止且不可恢复，已产生的素材与费用不会退回。确定驳回吗？",
+                      "终止归档后项目将变为只读终态且不可恢复，已产生的素材与费用不会退回；后续可复制为新项目。确定终止归档吗？",
                     )
                   ) {
                     return;
@@ -921,7 +1023,7 @@ export function VideoProjectPage() {
                 }}
                 disabled={decide.isPending}
               >
-                驳回
+                终止归档
               </button>
             </>
           )}
@@ -930,7 +1032,24 @@ export function VideoProjectPage() {
             <p>项目已结束，没有可执行的下一步。</p>
           )}
 
-          {data.status === "failed" && current && (
+          {isGateRejected && (
+            <div className="project-recovery">
+              <h2>项目已终止归档</h2>
+              <p className="provider-notice">
+                当前步骤在 Gate 已终止归档（终态，不可恢复）。如需基于当前输入重新开始，请复制为新项目。
+              </p>
+              <button
+                className="button button-primary"
+                type="button"
+                onClick={() => duplicate.mutate()}
+                disabled={duplicate.isPending}
+              >
+                {duplicate.isPending ? "正在复制…" : "复制为新项目"}
+              </button>
+            </div>
+          )}
+
+          {data.status === "failed" && !isGateRejected && current && (
             <div className="project-recovery">
               <h2>失败恢复</h2>
               <p>
@@ -938,11 +1057,7 @@ export function VideoProjectPage() {
               </p>
               {current.error_code && <p>错误码：{current.error_code}</p>}
               {(() => {
-                const unreconciled =
-                  (retry.error instanceof ApiProblem &&
-                    retry.error.problem.code === "VIDEO_SUBMIT_UNRECONCILED") ||
-                  current.error_code === "VIDEO_SUBMIT_UNRECONCILED";
-                if (unreconciled) {
+                if (isStepUnreconciled) {
                   return (
                     <p className="provider-notice">
                       上一次提交可能已到达 provider，需人工对账后才能重试。
@@ -963,7 +1078,7 @@ export function VideoProjectPage() {
                 }
                 return (
                   <p className="provider-notice">
-                    当前步骤在 Gate 被驳回。可在上方 Gate 决策区选择“退回修改”重跑该步骤，上游已付费产物保留。
+                    当前步骤无法直接重试，请在右侧确认状态或返回场景页重新创建项目。
                   </p>
                 );
               })()}

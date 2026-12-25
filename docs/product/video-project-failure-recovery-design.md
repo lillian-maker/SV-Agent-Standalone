@@ -20,12 +20,12 @@
 - 驳回产生的 FAILED（当前步骤是 COMPLETED 且 `output.gate_decision == "rejected"`）不适用此路径，走下面的 `revise`。
 - 终态护栏不变：COMPLETED 项目无出口；只有 FAILED 可恢复。
 
-### 2. 非终态驳回 `revise`
+### 2. 非终态驳回 `revise` 与终态归档 `rejected`
 
-- `approve_current_gate` 的 decision 域扩展为 `approved | rejected | revise`。
-- `rejected` 语义不变（终态失败，前端确认文案已明示费用不退）。
-- `revise`：当前 gate 步骤重置为 PENDING（清空 output 与 started/finished），项目回到 RUNNING。已付费的上游步骤（关键帧、TTS、参考分析）保持 COMPLETED 不动，重跑只消耗当前及后续步骤。
-- 驳回理由 `gate_rationale` 不进被清空的 output，改存入下面的事件账本，历史不丢。
+- `approve_current_gate` 的 decision 域为 `approved | rejected | revise`。
+- `rejected`（前端文案「终止归档」）：项目进入终态归档（`FAILED` 且当前步骤 `gate_decision == "rejected"`，不可恢复、不可重试）。可通过 `POST /api/v1/video-projects/{project_id}/duplicate` 复制为全新的 `DRAFT` 项目重新运行。
+- `revise`（前端文案「退回修改」）：保留上游步骤（`index < current_step_index`）输出，将当前 gate 步骤及所有下游步骤重置为 `PENDING`（清空 output 与 started/finished），项目回到 `RUNNING`。用户可在重跑前通过 `PATCH /api/v1/video-projects/{project_id}/brief` 调整补充说明。已消耗的付费次数和预算计数保持在 append-only 事件账本中不清零。
+- 驳回理由 `gate_rationale` 不进被清空的 output，改存入事件账本，历史不丢。
 
 ### 3. 事件账本（append-only，不覆盖历史）
 

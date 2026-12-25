@@ -687,3 +687,148 @@ async def test_revise_without_rationale_is_unprocessable(
     )
 
     assert response.status_code == 422
+
+
+async def test_revise_preserves_budget_usage_and_events_across_rerun(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        video_project_routes.settings,
+        "video_project_budget_max_images",
+        3,
+    )
+    monkeypatch.setattr(
+        video_project_routes.settings,
+        "video_project_budget_max_paid_submits",
+        2,
+    )
+    project_id = await _project_awaiting_approval(client, db_session)
+    repository = VideoProjectRepository(db_session)
+    await repository.append_event(
+        project_id,
+        "video.project.image_submit_attempted",
+        {"step": "scripts"},
+    )
+    await repository.append_event(
+        project_id,
+        "video.project.provider_completed",
+        {"operation": "image", "units": {"images": 2}},
+    )
+    await db_session.flush()
+
+    before = await client.get(f"/api/v1/video-projects/{project_id}/budget")
+    assert before.status_code == 200
+    assert before.json()["usage"]["images"] == 2
+    assert before.json()["usage"]["paid_submits"] == 1
+    assert before.json()["exhausted"] is False
+
+    revised = await client.post(
+        f"/api/v1/video-projects/{project_id}/approve",
+        json={"decision": "revise", "rationale": "adjust script hook"},
+    )
+    assert revised.status_code == 200
+    assert revised.json()["status"] == "running"
+
+    after_revise = await client.get(f"/api/v1/video-projects/{project_id}/budget")
+    assert after_revise.status_code == 200
+    assert after_revise.json()["usage"]["images"] == 2
+    assert after_revise.json()["usage"]["paid_submits"] == 1
+    assert after_revise.json()["remaining"]["paid_submits"] == 1
+
+    # Rerun consumes the remaining budget rather than resetting it.
+    await repository.append_event(
+        project_id,
+        "video.project.image_submit_attempted",
+        {"step": "scripts"},
+    )
+    await repository.append_event(
+        project_id,
+        "video.project.provider_completed",
+        {"operation": "image", "units": {"images": 1}},
+    )
+    await db_session.flush()
+
+    after_rerun = await client.get(f"/api/v1/video-projects/{project_id}/budget")
+    assert after_rerun.status_code == 200
+    assert after_rerun.json()["usage"]["images"] == 3
+    assert after_rerun.json()["usage"]["paid_submits"] == 2
+    assert after_rerun.json()["exhausted"] is True
+
+    events = await repository.list_events(project_id)
+    event_types = [event.event_type for event in events]
+    assert "video.project.gate_revise_requested" in event_types
+    assert event_types.count("video.project.image_submit_attempted") == 2
+
+
+async def test_duplicate_from_gate_rejected_project_leaves_original_terminal(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    project_id = await _project_awaiting_approval(client, db_session)
+    rejected = await client.post(
+        f"/api/v1/video-projects/{project_id}/approve",
+        json={"decision": "rejected", "rationale": "archived for compliance"},
+    )
+    assert rejected.status_code == 200
+    assert rejected.json()["status"] == "failed"
+
+    retry = await client.post(f"/api/v1/video-projects/{project_id}/retry-failed")
+    assert retry.status_code == 409
+    assert "archived" in retry.json()["detail"].lower()
+
+    duplicated = await client.post(f"/api/v1/video-projects/{project_id}/duplicate")
+    assert duplicated.status_code == 201
+    new_project = duplicated.json()
+    assert new_project["id"] != str(project_id)
+    assert new_project["status"] == "draft"
+    assert new_project["current_step_index"] == 0
+    assert new_project["revision"] == 1
+    assert new_project["brief"] == rejected.json()["brief"]
+    assert all(step["status"] == "pending" for step in new_project["steps"])
+
+    original = await client.get(f"/api/v1/video-projects/{project_id}")
+    assert original.status_code == 200
+    assert original.json()["status"] == "failed"
+
+    new_events = await VideoProjectRepository(db_session).list_events(
+        UUID(str(new_project["id"])),
+        event_types=("video.project.created",),
+    )
+    assert len(new_events) == 1
+    assert new_events[0].payload["duplicated_from"] == str(project_id)
+
+
+async def test_update_brief_allowed_after_revise_and_blocked_when_terminal(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    project_id = await _project_awaiting_approval(client, db_session)
+    blocked = await client.patch(
+        f"/api/v1/video-projects/{project_id}/brief",
+        json={"brief": {"prompt": "new direction"}},
+    )
+    assert blocked.status_code == 409
+    assert blocked.json()["code"] == "INVALID_VIDEO_PROJECT_TRANSITION"
+
+    revised = await client.post(
+        f"/api/v1/video-projects/{project_id}/approve",
+        json={"decision": "revise", "rationale": "tweak prompt"},
+    )
+    assert revised.status_code == 200
+
+    updated = await client.patch(
+        f"/api/v1/video-projects/{project_id}/brief",
+        json={"brief": {"prompt": "updated direction"}, "title": "Revised launch"},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["brief"]["prompt"] == "updated direction"
+    assert updated.json()["title"] == "Revised launch"
+
+    events = await VideoProjectRepository(db_session).list_events(
+        project_id,
+        event_types=("video.project.brief_updated",),
+    )
+    assert len(events) == 1
+    assert events[0].payload["updated_keys"] == ["prompt"]
