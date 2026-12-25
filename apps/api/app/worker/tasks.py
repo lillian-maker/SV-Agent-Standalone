@@ -48,11 +48,6 @@ from app.adapters.storage.object_store import build_object_store
 from app.application.generations import GenerationWorker
 from app.application.outbox import TASK_NAME_BY_JOB_TYPE
 from app.application.provider_credential_factory import build_provider_credential_service
-from app.application.video_generation_persistence import (
-    DbVideoGenerationPersister,
-    get_video_generation,
-)
-from app.application.video_generation_runner import run_video_generation
 from app.application.video_project_executor import VideoProjectStepExecutor
 from app.application.video_project_journal import DbVideoProjectStepJournal
 from app.application.video_projects import VideoProjectWorker
@@ -66,7 +61,7 @@ from app.domain.providers.errors import (
 )
 from app.domain.providers.model_routes import model_route
 from app.domain.video.contracts import video_route
-from app.domain.video.generation import TERMINAL_STATUSES
+from app.domain.video.projects import VideoProjectStatus, VideoStepStatus
 from app.ports.product_connector import ProductConnector
 from app.settings import settings
 from app.worker.celery_app import celery_app
@@ -427,96 +422,6 @@ def import_product(task: object, job_id: str) -> str | None:
     return asyncio.run(_run_import(UUID(job_id), allow_retry=_is_retry_or_redelivery(task)))
 
 
-async def _run_video_generation(generation_id: UUID) -> str | None:
-    engine = create_async_engine(settings.database_url, poolclass=NullPool)
-    factory = async_sessionmaker(engine, expire_on_commit=False)
-    try:
-        generation = await get_video_generation(factory, generation_id)
-        if generation is None:
-            return None
-        if generation.status in TERMINAL_STATUSES:
-            return str(generation.id)
-        persister = DbVideoGenerationPersister(factory)
-        try:
-            async with factory() as session:
-                credential = await build_provider_credential_service(session).resolve(
-                    ProviderKey.TOKENHUB
-                )
-        except CREDENTIAL_RESOLUTION_ERRORS as exc:
-            failed = generation.mark_failed(
-                error_code=CREDENTIAL_RESOLUTION_ERROR_CODE,
-                error_message=str(exc) or "Provider credential resolution failed.",
-            )
-            await persister.persist(
-                failed,
-                "video.generation.failed",
-                {
-                    "error_code": failed.error_code,
-                    "error_message": failed.error_message,
-                },
-            )
-            return str(generation.id)
-        if credential is None:
-            failed = generation.mark_failed(
-                error_code="PROVIDER_MISCONFIGURED",
-                error_message="No TokenHub API key is configured.",
-            )
-            await persister.persist(
-                failed,
-                "video.generation.failed",
-                {
-                    "error_code": failed.error_code,
-                    "error_message": failed.error_message,
-                },
-            )
-            return str(generation.id)
-        async with httpx.AsyncClient(
-            trust_env=False,
-            timeout=httpx.Timeout(120, connect=10),
-        ) as client:
-            adapter = TokenHubVideoProvider(
-                client=client,
-                base_url=credential.base_url,
-                api_key=credential.api_key,
-            )
-            provider = FallbackVideoProvider(
-                [
-                    (adapter, generation.model),
-                    (adapter, generation.fallback_model),
-                ]
-            )
-            submit_attempted = await persister.has_event(
-                generation.id, "video.generation.submit_attempted"
-            )
-            await run_video_generation(
-                generation,
-                provider=provider,
-                intake=HttpMediaIntake(client, max_bytes=settings.media_download_max_bytes),
-                probe=FfprobeMediaProbe(),
-                output_root=Path(settings.video_output_dir).resolve(),
-                persister=persister,
-                submit_attempted=submit_attempted,
-                poll_interval_seconds=settings.video_poll_interval_seconds,
-                max_polls=settings.video_max_polls,
-            )
-        return str(generation.id)
-    finally:
-        await engine.dispose()
-
-
-@celery_app.task(
-    bind=True,
-    name="app.worker.tasks.generate_video",
-    autoretry_for=TRANSIENT_INFRASTRUCTURE_ERRORS,
-    retry_backoff=True,
-    retry_backoff_max=60,
-    retry_jitter=True,
-    max_retries=None,
-)
-def generate_video(task: object, generation_id: str) -> str | None:
-    return asyncio.run(_run_video_generation(UUID(generation_id)))
-
-
 async def _run_video_project_step(project_id: UUID) -> str | None:
     engine = create_async_engine(settings.database_url, poolclass=NullPool)
     factory = async_sessionmaker(engine, expire_on_commit=False)
@@ -536,7 +441,12 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
             async with factory() as session, session.begin():
                 repository = VideoProjectRepository(session)
                 current = await repository.get_for_update(project_id)
-                if current is not None and current.current_step is not None:
+                if (
+                    current is not None
+                    and current.status is VideoProjectStatus.RUNNING
+                    and current.current_step is not None
+                    and current.current_step.status is VideoStepStatus.RUNNING
+                ):
                     failed = current.fail_current_step(
                         error_code=CREDENTIAL_RESOLUTION_ERROR_CODE,
                         error_message=str(exc) or "Provider credential resolution failed.",
@@ -552,7 +462,12 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
             async with factory() as session, session.begin():
                 repository = VideoProjectRepository(session)
                 current = await repository.get_for_update(project_id)
-                if current is not None and current.current_step is not None:
+                if (
+                    current is not None
+                    and current.status is VideoProjectStatus.RUNNING
+                    and current.current_step is not None
+                    and current.current_step.status is VideoStepStatus.RUNNING
+                ):
                     failed = current.fail_current_step(
                         error_code="PROVIDER_MISCONFIGURED",
                         error_message=("No text or TokenHub video credential is configured."),

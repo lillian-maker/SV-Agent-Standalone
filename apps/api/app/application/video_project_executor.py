@@ -13,10 +13,10 @@ from app.adapters.connectors.ssrf import (
     SsrfGuard,
     validate_motion_video_url,
 )
-from app.application.video_generation import (
-    VideoGenerationFailed,
-    VideoGenerationService,
-    VideoGenerationTimeout,
+from app.application.video_poll_service import (
+    VideoPollFailed,
+    VideoPollService,
+    VideoPollTimeout,
 )
 from app.domain.common.canonical import canonical_digest
 from app.domain.video.assets import AssetKind, VideoProjectAsset
@@ -575,7 +575,7 @@ class VideoProjectStepExecutor:
             idempotency_key=idempotency_key,
         )
         clips_dir = self.output_root / str(project.id) / "clips"
-        service = VideoGenerationService(
+        service = VideoPollService(
             self.video_provider,
             self.intake,
             self.probe,
@@ -648,9 +648,9 @@ class VideoProjectStepExecutor:
             raise StepExecutionFailed(exc.code, str(exc)) from exc
         except MediaProbeError as exc:
             raise StepExecutionFailed(exc.code, str(exc)) from exc
-        except VideoGenerationTimeout as exc:
+        except VideoPollTimeout as exc:
             raise StepExecutionFailed(exc.code, str(exc)) from exc
-        except VideoGenerationFailed as exc:
+        except VideoPollFailed as exc:
             raise StepExecutionFailed(exc.code, str(exc)) from exc
         stable_path = clips_dir / f"{StepKey.SEEDANCE_CLIPS.value}.mp4"
         shutil.copyfile(result.artifact.path, stable_path)

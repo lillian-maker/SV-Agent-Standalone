@@ -8,7 +8,6 @@ disposable database: REM_DATABASE_URL equals TEST_DATABASE_URL in CI, so
 pointing settings at the test database reproduces the worker environment.
 """
 
-from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
@@ -16,14 +15,16 @@ from sqlalchemy import insert, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.adapters.db.models import JobRecord
-from app.adapters.db.video_generation_models import (
-    VideoGenerationEventRecord,
-    VideoGenerationRecord,
+from app.adapters.db.video_project_models import (
+    VideoProjectEventRecord,
+    VideoProjectRecord,
 )
 from app.domain.providers.errors import (
     CredentialEncryptionUnavailable,
     ProviderCredentialInvalid,
 )
+from app.domain.video.projects import VideoProject
+from app.domain.video.scenes import SceneKey
 from app.worker import tasks as worker_tasks
 
 
@@ -97,45 +98,48 @@ async def test_script_job_fails_closed_on_credential_resolution_error(
     [CredentialEncryptionUnavailable("no fernet key"), ProviderCredentialInvalid("corrupt")],
     indirect=True,
 )
-async def test_video_generation_fails_closed_on_credential_resolution_error(
+async def test_video_project_step_fails_closed_on_credential_resolution_error(
     worker_database_url: str,
     broken_credential_resolution_factory: Exception,
 ) -> None:
     engine = create_async_engine(worker_database_url)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     try:
-        generation_id = uuid4()
-        now = datetime.now(UTC)
+        project = VideoProject.create(
+            scene=SceneKey.S1_PRODUCT_DIRECT,
+            title="Cred failure test",
+            brief={
+                "product_name": "Bottle",
+                "selling_points": ["fast heating"],
+                "usage_scene": "night feed",
+                "tone": "warm",
+            },
+        ).start_current_step()
         async with factory() as session, session.begin():
             await session.execute(
-                insert(VideoGenerationRecord).values(
-                    id=generation_id,
-                    idempotency_key=f"cred-fail-{uuid4()}",
-                    input_digest="b" * 64,
-                    scene_key="fast_mode",
-                    prompt="a white baby bottle on a clean kitchen counter",
-                    model="pixverse-video-c1",
-                    fallback_model="pixverse-video-c1",
-                    duration_seconds=5,
-                    resolution="720p",
-                    aspect_ratio="9:16",
-                    audio=False,
-                    status="queued",
-                    revision=1,
-                    created_at=now,
-                    updated_at=now,
+                insert(VideoProjectRecord).values(
+                    id=project.id,
+                    scene_key=project.scene.value,
+                    title=project.title,
+                    brief=project.brief,
+                    status=project.status.value,
+                    steps=[step.to_dict() for step in project.steps],
+                    current_step_index=project.current_step_index,
+                    revision=project.revision,
+                    created_at=project.created_at,
+                    updated_at=project.updated_at,
                 )
             )
 
-        await worker_tasks._run_video_generation(generation_id)
+        await worker_tasks._run_video_project_step(project.id)
 
         async with factory() as session:
-            stored = await session.get(VideoGenerationRecord, generation_id)
+            stored = await session.get(VideoProjectRecord, project.id)
             events = (
                 (
                     await session.execute(
-                        select(VideoGenerationEventRecord.event_type).where(
-                            VideoGenerationEventRecord.generation_id == generation_id
+                        select(VideoProjectEventRecord.event_type).where(
+                            VideoProjectEventRecord.project_id == project.id
                         )
                     )
                 )
@@ -144,7 +148,8 @@ async def test_video_generation_fails_closed_on_credential_resolution_error(
             )
         assert stored is not None
         assert stored.status == "failed"
-        assert stored.error_code == "PROVIDER_MISCONFIGURED"
-        assert "video.generation.failed" in events
+        assert stored.steps[0]["error_code"] == "PROVIDER_MISCONFIGURED"
+        assert "video.project.step_failed" in events
+        assert broken_credential_resolution_factory.__class__.__name__
     finally:
         await engine.dispose()
