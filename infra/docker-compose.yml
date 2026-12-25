@@ -13,6 +13,9 @@ x-api-environment: &api-environment
   REM_CREDENTIAL_ENCRYPTION_KEY: ${REM_CREDENTIAL_ENCRYPTION_KEY:-}
   REM_ACCESS_TOKEN: ${REM_ACCESS_TOKEN:-local-dev-access-token}
   REM_ACCESS_TOKEN_PREVIOUS: ${REM_ACCESS_TOKEN_PREVIOUS:-}
+  REM_ACCESS_TOKEN_TENANT_ID: ${REM_ACCESS_TOKEN_TENANT_ID:-22222222-2222-4222-8222-222222222222}
+  REM_ACCESS_TOKEN_TENANT_MAP: ${REM_ACCESS_TOKEN_TENANT_MAP:-}
+  REM_LEGACY_TENANT_ID: ${REM_LEGACY_TENANT_ID:-}
   REM_SETTINGS_WRITE_TOKEN: ${REM_SETTINGS_WRITE_TOKEN:-local-dev-settings-write-token}
   REM_SETTINGS_WRITE_TOKEN_PREVIOUS: ${REM_SETTINGS_WRITE_TOKEN_PREVIOUS:-}
   REM_MEDIA_TICKET_TTL_SECONDS: ${REM_MEDIA_TICKET_TTL_SECONDS:-120}
@@ -78,10 +81,11 @@ services:
       context: ..
       dockerfile: apps/api/Dockerfile
     image: reverse-engineer-mode-api:local
-    command: ["alembic", "-c", "apps/api/alembic.ini", "upgrade", "head"]
+    command: ["sh", "-c", "alembic -c apps/api/alembic.ini upgrade head && python -m tools.ops.ensure_dev_tenant"]
     environment:
       REM_DATABASE_URL: postgresql+asyncpg://reverse_engineer_mode:local-development-only@postgres:5432/reverse_engineer_mode
       REM_REDIS_URL: redis://redis:6379/0
+      REM_ACCESS_TOKEN_TENANT_ID: ${REM_ACCESS_TOKEN_TENANT_ID:-22222222-2222-4222-8222-222222222222}
     depends_on:
       postgres:
         condition: service_healthy

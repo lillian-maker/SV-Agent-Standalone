@@ -19,6 +19,7 @@ from app.adapters.db.sv_agent_models import (
     SvTaskEventRecord,
     SvTaskRecord,
 )
+from app.adapters.db.tenant_guard import resolve_session_tenant
 from app.domain.common.canonical import canonical_digest
 from app.domain.sv_agent.artifact_contracts import ArtifactValidationError, validate_artifact
 from app.domain.sv_agent.entities import RunState
@@ -152,9 +153,11 @@ class HumanApproval:
         session: AsyncSession,
         *,
         authority_verifier: HumanAuthorityVerifier | None = None,
+        tenant_id: UUID | None = None,
     ) -> None:
         self._session = session
         self._authority_verifier = authority_verifier
+        self._tenant_id = resolve_session_tenant(session, tenant_id)
 
     async def decide(
         self,
@@ -193,7 +196,12 @@ class HumanApproval:
         await self._session.execute(text("LOCK TABLE sv_artifacts IN SHARE MODE"))
 
         task = await self._session.scalar(
-            select(SvTaskRecord).where(SvTaskRecord.id == handle.task_id).with_for_update()
+            select(SvTaskRecord)
+            .where(
+                SvTaskRecord.id == handle.task_id,
+                SvTaskRecord.tenant_id == self._tenant_id,
+            )
+            .with_for_update()
         )
         if task is None:
             raise TaskNotFound(str(handle.task_id))
@@ -295,6 +303,7 @@ class HumanApproval:
         self._session.add(
             SvCommandReceiptRecord(
                 id=receipt_id,
+                tenant_id=self._tenant_id,
                 task_id=request.task_id,
                 idempotency_scope=scope,
                 idempotency_key=key,
@@ -398,7 +407,7 @@ class HumanApproval:
     async def _lock_key(self, lock_key: str) -> None:
         await self._session.execute(
             text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
-            {"lock_key": f"sv-human-approval:{lock_key}"},
+            {"lock_key": f"sv-human-approval:{self._tenant_id}:{lock_key}"},
         )
 
     async def _replay_receipt(
@@ -411,6 +420,7 @@ class HumanApproval:
     ) -> TaskTurn | None:
         receipt = await self._session.scalar(
             select(SvCommandReceiptRecord).where(
+                SvCommandReceiptRecord.tenant_id == self._tenant_id,
                 SvCommandReceiptRecord.idempotency_scope == scope,
                 SvCommandReceiptRecord.idempotency_key == key,
             )

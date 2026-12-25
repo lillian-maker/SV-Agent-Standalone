@@ -6,6 +6,7 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from app.adapters.db.tenant_guard import tenant_scope
 from app.application.outbox import (
     publish_job_outbox,
     publish_video_project_outbox,
@@ -59,19 +60,22 @@ async def run_forever() -> None:
         await asyncio.sleep(RECONCILE_INTERVAL_SECONDS)
 
 
-async def retry_dead_letter(job_id: UUID) -> None:
+async def retry_dead_letter(job_id: UUID, *, tenant_id: UUID) -> None:
     """Run only through a deployment operator channel; no HTTP endpoint exists."""
 
     engine = create_async_engine(settings.database_url, poolclass=NullPool)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     try:
-        async with factory() as session:
-            job = await retry_dead_outbox(session, job_id=job_id)
-        async with factory() as session:
-            result = await publish_job_outbox(session, dispatch_job, job_id=job.id)
+        with tenant_scope(tenant_id):
+            async with factory() as session:
+                job = await retry_dead_outbox(session, job_id=job_id)
+            async with factory() as session:
+                result = await publish_job_outbox(session, dispatch_job, job_id=job.id)
         LOGGER.info(
-            "manual dead-letter retry scheduled job_id=%s claimed=%s published=%s failed=%s",
+            "manual dead-letter retry scheduled job_id=%s tenant_id=%s "
+            "claimed=%s published=%s failed=%s",
             job.id,
+            tenant_id,
             result.claimed,
             result.published,
             result.failed,
@@ -80,22 +84,26 @@ async def retry_dead_letter(job_id: UUID) -> None:
         await engine.dispose()
 
 
-async def retry_dead_letter_video_project(project_id: UUID) -> None:
+async def retry_dead_letter_video_project(project_id: UUID, *, tenant_id: UUID) -> None:
     """Run only through a deployment operator channel; no HTTP endpoint exists."""
 
     engine = create_async_engine(settings.database_url, poolclass=NullPool)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     try:
-        async with factory() as session:
-            outbox_id = await retry_dead_video_project_outbox(session, project_id=project_id)
-        async with factory() as session:
-            result = await publish_video_project_outbox(
-                session, dispatch_video_project_step, outbox_id=outbox_id
-            )
+        with tenant_scope(tenant_id):
+            async with factory() as session:
+                outbox_id = await retry_dead_video_project_outbox(
+                    session, project_id=project_id
+                )
+            async with factory() as session:
+                result = await publish_video_project_outbox(
+                    session, dispatch_video_project_step, outbox_id=outbox_id
+                )
         LOGGER.info(
-            "manual video project dead-letter retry scheduled project_id=%s outbox_id=%s "
-            "claimed=%s published=%s failed=%s",
+            "manual video project dead-letter retry scheduled project_id=%s tenant_id=%s "
+            "outbox_id=%s claimed=%s published=%s failed=%s",
             project_id,
+            tenant_id,
             outbox_id,
             result.claimed,
             result.published,
@@ -112,6 +120,7 @@ def parse_args() -> argparse.Namespace:
     target = retry.add_mutually_exclusive_group(required=True)
     target.add_argument("--job-id", type=UUID)
     target.add_argument("--project-id", type=UUID)
+    retry.add_argument("--tenant-id", type=UUID, required=True)
     retry.add_argument("--confirm", choices=["DEAD_LETTER_RETRY"], required=True)
     return parser.parse_args()
 
@@ -121,8 +130,10 @@ if __name__ == "__main__":
     args = parse_args()
     if args.command == "retry-dead-letter":
         if args.job_id is not None:
-            asyncio.run(retry_dead_letter(args.job_id))
+            asyncio.run(retry_dead_letter(args.job_id, tenant_id=args.tenant_id))
         else:
-            asyncio.run(retry_dead_letter_video_project(args.project_id))
+            asyncio.run(
+                retry_dead_letter_video_project(args.project_id, tenant_id=args.tenant_id)
+            )
     else:
         asyncio.run(run_forever())

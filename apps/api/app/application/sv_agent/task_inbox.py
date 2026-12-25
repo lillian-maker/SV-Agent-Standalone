@@ -16,6 +16,7 @@ from app.adapters.db.sv_agent_models import (
     SvTaskRecord,
     SvTaskRevisionRecord,
 )
+from app.adapters.db.tenant_guard import resolve_session_tenant
 from app.domain.common.canonical import canonical_digest
 from app.domain.sv_agent.entities import (
     GoalTrack,
@@ -83,8 +84,9 @@ class TaskInboxProjection:
 class TaskInbox:
     """Read-only projection of authoritative Task and active Run heads."""
 
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, *, tenant_id: UUID | None = None) -> None:
         self._session = session
+        self._tenant_id = resolve_session_tenant(session, tenant_id)
 
     async def inspect(self) -> TaskInboxProjection:
         decision_for_request = exists(
@@ -280,6 +282,7 @@ class TaskInbox:
                     & (pending_approvals.c.run_id == SvRunRecord.id)
                     & (pending_approvals.c.run_revision == SvRunRecord.revision),
                 )
+                .where(SvTaskRecord.tenant_id == self._tenant_id)
                 .order_by(
                     lane_rank,
                     priority_at.desc(),

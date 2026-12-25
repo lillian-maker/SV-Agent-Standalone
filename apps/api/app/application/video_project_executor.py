@@ -14,12 +14,18 @@ from app.adapters.connectors.ssrf import (
     SsrfGuard,
     validate_motion_video_url,
 )
+from app.adapters.db.tenant_guard import get_active_tenant_id
+from app.adapters.storage.tenant_paths import (
+    tenant_project_relative_prefix,
+    validate_project_storage_path,
+)
 from app.application.video_poll_service import (
     VideoPollFailed,
     VideoPollService,
     VideoPollTimeout,
 )
 from app.domain.common.canonical import canonical_digest
+from app.domain.tenancy.errors import TenantContextRequiredError
 from app.domain.video.assets import AssetKind, StorageSyncState, VideoProjectAsset
 from app.domain.video.budget import BudgetExceeded, BudgetLimits, assert_budget
 from app.domain.video.contracts import video_model, video_route
@@ -317,6 +323,8 @@ class VideoProjectStepExecutor:
         image_poll_interval_seconds: float = 5.0,
         image_max_polls: int = 120,
         ssrf_guard: SsrfGuard | None = None,
+        tenant_id: UUID | None = None,
+        require_tenant_for_paths: bool = False,
     ) -> None:
         self.text_provider = text_provider
         self.video_provider = video_provider
@@ -342,6 +350,21 @@ class VideoProjectStepExecutor:
         self.image_poll_interval_seconds = image_poll_interval_seconds
         self.image_max_polls = max(1, image_max_polls)
         self.ssrf_guard = ssrf_guard or SsrfGuard()
+        self.tenant_id = tenant_id
+        self.require_tenant_for_paths = require_tenant_for_paths
+
+    def _effective_tenant_id(self) -> UUID | None:
+        return self.tenant_id if self.tenant_id is not None else get_active_tenant_id()
+
+    def _project_root(self, project_id: UUID) -> Path:
+        tenant_id = self._effective_tenant_id()
+        if tenant_id is not None:
+            return self.output_root / tenant_project_relative_prefix(tenant_id, project_id)
+        if self.require_tenant_for_paths:
+            raise TenantContextRequiredError(
+                "A tenant context is required to resolve project storage paths."
+            )
+        return self.output_root / str(project_id)
 
     async def _sync_to_object_store(
         self,
@@ -393,7 +416,22 @@ class VideoProjectStepExecutor:
                     )
             return "local_only_degraded"
 
-    async def _materialize_path(self, storage_path: str) -> Path | None:
+    async def _materialize_path(
+        self,
+        storage_path: str,
+        *,
+        project_id: UUID | None = None,
+    ) -> Path | None:
+        tenant_id = self._effective_tenant_id()
+        if tenant_id is not None and project_id is not None:
+            safe_rel = validate_project_storage_path(
+                storage_path,
+                tenant_id=tenant_id,
+                project_id=project_id,
+            )
+            if safe_rel is None:
+                return None
+            storage_path = safe_rel
         root = self.output_root.resolve()
         candidate = (root / storage_path).resolve()
         if candidate.is_file() and candidate.is_relative_to(root):
@@ -411,8 +449,10 @@ class VideoProjectStepExecutor:
     async def _resolve_asset_path(
         self,
         asset: VideoProjectAsset,
+        *,
+        project_id: UUID | None = None,
     ) -> Path | None:
-        return await self._materialize_path(asset.storage_path)
+        return await self._materialize_path(asset.storage_path, project_id=project_id)
 
     async def _resolve_clip_paths(self, project: VideoProject) -> list[Path]:
         paths: list[Path] = []
@@ -426,7 +466,7 @@ class VideoProjectStepExecutor:
             storage_path = data.get("storage_path")
             if not isinstance(storage_path, str) or "clips/" not in storage_path:
                 continue
-            candidate = await self._materialize_path(storage_path)
+            candidate = await self._materialize_path(storage_path, project_id=project.id)
             if candidate is not None:
                 paths.append(candidate)
         return paths
@@ -442,7 +482,7 @@ class VideoProjectStepExecutor:
             storage_path = data.get("storage_path")
             if not isinstance(storage_path, str) or "audio/" not in storage_path:
                 continue
-            candidate = await self._materialize_path(storage_path)
+            candidate = await self._materialize_path(storage_path, project_id=project.id)
             if candidate is not None:
                 return candidate
         return None
@@ -464,7 +504,7 @@ class VideoProjectStepExecutor:
                 storage_path = image.get("storage_path")
                 if not isinstance(storage_path, str):
                     continue
-                candidate = await self._materialize_path(storage_path)
+                candidate = await self._materialize_path(storage_path, project_id=project.id)
                 if candidate is None:
                     continue
                 payload = candidate.read_bytes()
@@ -482,12 +522,13 @@ class VideoProjectStepExecutor:
         fallback_text: str,
         fallback_voice_id: str,
         fallback_model: str,
+        project_id: UUID | None = None,
     ) -> dict[str, Any] | None:
         storage_path = receipt.get("storage_path")
         sha256 = receipt.get("sha256")
         if not isinstance(storage_path, str) or not isinstance(sha256, str):
             return None
-        path = await self._materialize_path(storage_path)
+        path = await self._materialize_path(storage_path, project_id=project_id)
         if path is None:
             return None
         if hashlib.sha256(path.read_bytes()).hexdigest() != sha256:
@@ -628,13 +669,13 @@ class VideoProjectStepExecutor:
     ) -> tuple[str, ...]:
         if self.frame_extractor is None:
             return ()
-        source = await self._resolve_asset_path(asset)
+        source = await self._resolve_asset_path(asset, project_id=project.id)
         if source is None:
             raise StepBlocked(
                 "MEDIA_ASSET_UNAVAILABLE",
                 "The stored media asset is unavailable.",
             )
-        frames_dir = self.output_root / str(project.id) / "analysis" / step.key.value
+        frames_dir = self._project_root(project.id) / "analysis" / step.key.value
         if frames_dir.exists():
             shutil.rmtree(frames_dir)
         try:
@@ -666,10 +707,10 @@ class VideoProjectStepExecutor:
         asset = _asset_for(project, AssetKind.SOURCE_VIDEO)
         if asset is None:
             return None
-        source = await self._resolve_asset_path(asset)
+        source = await self._resolve_asset_path(asset, project_id=project.id)
         if source is None:
             return None
-        frames_dir = self.output_root / str(project.id) / "motion" / "first-frame"
+        frames_dir = self._project_root(project.id) / "motion" / "first-frame"
         if frames_dir.exists():
             shutil.rmtree(frames_dir)
         try:
@@ -743,7 +784,7 @@ class VideoProjectStepExecutor:
             motion_video_url=motion_video_url,
             idempotency_key=idempotency_key,
         )
-        clips_dir = self.output_root / str(project.id) / "clips"
+        clips_dir = self._project_root(project.id) / "clips"
         service = VideoPollService(
             self.video_provider,
             self.intake,
@@ -1158,7 +1199,7 @@ class VideoProjectStepExecutor:
         step: VideoProjectStep,
         result: ImageGenerationResult,
     ) -> list[dict[str, Any]]:
-        images_dir = self.output_root / str(project.id) / "images"
+        images_dir = self._project_root(project.id) / "images"
         images_dir.mkdir(parents=True, exist_ok=True)
         images: list[dict[str, Any]] = []
         for index, item in enumerate(result.images):
@@ -1325,7 +1366,7 @@ class VideoProjectStepExecutor:
                 f"{result.duration_seconds:.2f}s but the target video is "
                 f"{target_duration:.2f}s. Shorten the script voiceover.",
             )
-        audio_dir = self.output_root / str(project.id) / "audio"
+        audio_dir = self._project_root(project.id) / "audio"
         audio_dir.mkdir(parents=True, exist_ok=True)
         stable_path = audio_dir / f"tts_audio.{response_format}"
         stable_path.write_bytes(result.audio)
@@ -1393,7 +1434,11 @@ class VideoProjectStepExecutor:
                 project,
                 AssetKind.SOURCE_VIDEO,
             )
-            footage_path = await self._resolve_asset_path(footage) if footage is not None else None
+            footage_path = (
+                await self._resolve_asset_path(footage, project_id=project.id)
+                if footage is not None
+                else None
+            )
             if footage_path is None:
                 raise StepBlocked(
                     "NO_CLIPS_AVAILABLE",
@@ -1403,12 +1448,13 @@ class VideoProjectStepExecutor:
         width = _brief_int(project.brief, "width", 720)
         height = _brief_int(project.brief, "height", 1280)
         fps = _brief_int(project.brief, "fps", 30)
-        output_path = self.output_root / str(project.id) / "final.mp4"
+        output_path = self._project_root(project.id) / "final.mp4"
         expected_duration = _expected_video_duration(project)
         subtitle_path, subtitle_cue_count = _write_subtitles(
             project,
             self.output_root,
             expected_duration,
+            project_dir=self._project_root(project.id),
         )
         try:
             result = await self.assembler.compose(
@@ -1846,11 +1892,14 @@ def _write_subtitles(
     project: VideoProject,
     output_root: Path,
     expected_duration: float,
+    *,
+    project_dir: Path | None = None,
 ) -> tuple[Path | None, int]:
     cues = _subtitle_cues(project, expected_duration)
     if not cues:
         return None, 0
-    path = output_root / str(project.id) / "subtitles" / "assemble_final.srt"
+    base_dir = project_dir if project_dir is not None else output_root / str(project.id)
+    path = base_dir / "subtitles" / "assemble_final.srt"
     path.parent.mkdir(parents=True, exist_ok=True)
     blocks = [
         f"{index}\n{_srt_timestamp(start)} --> {_srt_timestamp(end)}\n{text}\n"

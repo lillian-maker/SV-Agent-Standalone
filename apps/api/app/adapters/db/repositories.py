@@ -19,6 +19,10 @@ from app.adapters.db.models import (
     StoryboardApprovalEventRecord,
     StoryboardVersionRecord,
 )
+from app.adapters.db.tenant_guard import (
+    SYSTEM_QUERY_EXECUTION_OPTION,
+    resolve_session_tenant,
+)
 from app.domain.common.canonical import canonical_digest
 from app.domain.jobs.entities import Job, JobState, JobType
 from app.domain.products.entities import (
@@ -32,13 +36,15 @@ from app.domain.products.entities import (
 
 
 class ProductRepository:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, *, tenant_id: UUID | None = None) -> None:
         self.session = session
+        self._tenant_id = resolve_session_tenant(session, tenant_id)
 
     async def add_source(self, source: ProductSource) -> ProductSource:
         self.session.add(
             ProductSourceRecord(
                 id=source.id,
+                tenant_id=self._tenant_id,
                 source_type=source.source_type.value,
                 source_url=source.source_url,
                 retrieved_at=source.retrieved_at,
@@ -55,6 +61,7 @@ class ProductRepository:
         record = await self.session.scalar(
             select(ProductSourceRecord)
             .where(
+                ProductSourceRecord.tenant_id == self._tenant_id,
                 ProductSourceRecord.source_type == SourceType.SCHEMA_ORG_URL.value,
                 ProductSourceRecord.source_url == source_url,
             )
@@ -74,6 +81,7 @@ class ProductRepository:
             insert(ProductSourceRecord)
             .values(
                 id=candidate.id,
+                tenant_id=self._tenant_id,
                 source_type=candidate.source_type.value,
                 source_url=candidate.source_url,
                 retrieved_at=candidate.retrieved_at,
@@ -83,7 +91,10 @@ class ProductRepository:
                 error_code=candidate.error_code,
             )
             .on_conflict_do_nothing(
-                index_elements=[ProductSourceRecord.source_url],
+                index_elements=[
+                    ProductSourceRecord.tenant_id,
+                    ProductSourceRecord.source_url,
+                ],
                 index_where=text(
                     "source_type = 'schema_org_url' AND source_url IS NOT NULL"
                 ),
@@ -98,14 +109,14 @@ class ProductRepository:
         return existing
 
     async def list_sources(self, *, limit: int | None = None) -> Sequence[ProductSource]:
-        statement = select(ProductSourceRecord).order_by(
-            ProductSourceRecord.retrieved_at.desc()
+        statement = (
+            select(ProductSourceRecord)
+            .where(ProductSourceRecord.tenant_id == self._tenant_id)
+            .order_by(ProductSourceRecord.retrieved_at.desc())
         )
         if limit is not None:
             statement = statement.limit(limit)
-        records = (
-            await self.session.scalars(statement)
-        ).all()
+        records = (await self.session.scalars(statement)).all()
         return [_source_from_record(item) for item in records]
 
     async def list_latest_snapshots(self, source_ids: Sequence[UUID]) -> dict[UUID, ProductSnapshot]:
@@ -115,7 +126,11 @@ class ProductRepository:
             return {}
         statement = (
             select(ProductSnapshotRecord)
-            .where(ProductSnapshotRecord.source_id.in_(unique_ids))
+            .join(ProductSourceRecord, ProductSourceRecord.id == ProductSnapshotRecord.source_id)
+            .where(
+                ProductSnapshotRecord.source_id.in_(unique_ids),
+                ProductSourceRecord.tenant_id == self._tenant_id,
+            )
             .distinct(ProductSnapshotRecord.source_id)
             .order_by(
                 ProductSnapshotRecord.source_id,
@@ -138,7 +153,12 @@ class ProductRepository:
             return {}
         statement = (
             select(ProductFactRecord)
-            .where(ProductFactRecord.snapshot_id.in_(unique_ids))
+            .join(ProductSnapshotRecord, ProductSnapshotRecord.id == ProductFactRecord.snapshot_id)
+            .join(ProductSourceRecord, ProductSourceRecord.id == ProductSnapshotRecord.source_id)
+            .where(
+                ProductFactRecord.snapshot_id.in_(unique_ids),
+                ProductSourceRecord.tenant_id == self._tenant_id,
+            )
             .order_by(
                 ProductFactRecord.snapshot_id,
                 ProductFactRecord.updated_at,
@@ -151,6 +171,14 @@ class ProductRepository:
         return grouped
 
     async def add_snapshot(self, snapshot: ProductSnapshot) -> ProductSnapshot:
+        owner_id = await self.session.scalar(
+            select(ProductSourceRecord.id).where(
+                ProductSourceRecord.id == snapshot.source_id,
+                ProductSourceRecord.tenant_id == self._tenant_id,
+            )
+        )
+        if owner_id is None:
+            raise LookupError(f"source {snapshot.source_id} does not exist")
         self.session.add(
             ProductSnapshotRecord(
                 id=snapshot.id,
@@ -169,13 +197,24 @@ class ProductRepository:
         return snapshot
 
     async def get_snapshot(self, snapshot_id: UUID) -> ProductSnapshot | None:
-        record = await self.session.get(ProductSnapshotRecord, snapshot_id)
+        record = await self.session.scalar(
+            select(ProductSnapshotRecord)
+            .join(ProductSourceRecord, ProductSourceRecord.id == ProductSnapshotRecord.source_id)
+            .where(
+                ProductSnapshotRecord.id == snapshot_id,
+                ProductSourceRecord.tenant_id == self._tenant_id,
+            )
+        )
         return _snapshot_from_record(record) if record is not None else None
 
     async def get_latest_snapshot(self, source_id: UUID) -> ProductSnapshot | None:
         record = await self.session.scalar(
             select(ProductSnapshotRecord)
-            .where(ProductSnapshotRecord.source_id == source_id)
+            .join(ProductSourceRecord, ProductSourceRecord.id == ProductSnapshotRecord.source_id)
+            .where(
+                ProductSnapshotRecord.source_id == source_id,
+                ProductSourceRecord.tenant_id == self._tenant_id,
+            )
             .order_by(ProductSnapshotRecord.created_at.desc(), ProductSnapshotRecord.id.desc())
             .limit(1)
         )
@@ -185,13 +224,30 @@ class ProductRepository:
         records = (
             await self.session.scalars(
                 select(ProductSnapshotRecord)
-                .where(ProductSnapshotRecord.source_id == source_id)
+                .join(
+                    ProductSourceRecord,
+                    ProductSourceRecord.id == ProductSnapshotRecord.source_id,
+                )
+                .where(
+                    ProductSnapshotRecord.source_id == source_id,
+                    ProductSourceRecord.tenant_id == self._tenant_id,
+                )
                 .order_by(ProductSnapshotRecord.created_at, ProductSnapshotRecord.id)
             )
         ).all()
         return [_snapshot_from_record(item) for item in records]
 
     async def add_fact(self, fact: ProductFact) -> ProductFact:
+        owner_id = await self.session.scalar(
+            select(ProductSnapshotRecord.id)
+            .join(ProductSourceRecord, ProductSourceRecord.id == ProductSnapshotRecord.source_id)
+            .where(
+                ProductSnapshotRecord.id == fact.snapshot_id,
+                ProductSourceRecord.tenant_id == self._tenant_id,
+            )
+        )
+        if owner_id is None:
+            raise LookupError(f"snapshot {fact.snapshot_id} does not exist")
         self.session.add(
             ProductFactRecord(
                 id=fact.id,
@@ -215,6 +271,16 @@ class ProductRepository:
     async def add_fact_idempotent(self, fact: ProductFact) -> tuple[ProductFact, bool]:
         if fact.operation_key is None or fact.operation_input_digest is None:
             raise ValueError("idempotent fact creation requires operation metadata")
+        owner_id = await self.session.scalar(
+            select(ProductSnapshotRecord.id)
+            .join(ProductSourceRecord, ProductSourceRecord.id == ProductSnapshotRecord.source_id)
+            .where(
+                ProductSnapshotRecord.id == fact.snapshot_id,
+                ProductSourceRecord.tenant_id == self._tenant_id,
+            )
+        )
+        if owner_id is None:
+            raise LookupError(f"snapshot {fact.snapshot_id} does not exist")
         inserted_id = await self.session.scalar(
             insert(ProductFactRecord)
             .values(
@@ -241,9 +307,13 @@ class ProductRepository:
         if inserted_id is not None:
             return fact, True
         record = await self.session.scalar(
-            select(ProductFactRecord).where(
+            select(ProductFactRecord)
+            .join(ProductSnapshotRecord, ProductSnapshotRecord.id == ProductFactRecord.snapshot_id)
+            .join(ProductSourceRecord, ProductSourceRecord.id == ProductSnapshotRecord.source_id)
+            .where(
                 ProductFactRecord.snapshot_id == fact.snapshot_id,
                 ProductFactRecord.operation_key == fact.operation_key,
+                ProductSourceRecord.tenant_id == self._tenant_id,
             )
         )
         if record is None:
@@ -251,9 +321,17 @@ class ProductRepository:
         return _fact_from_record(record), False
 
     async def get_fact(self, fact_id: UUID, *, for_update: bool = False) -> ProductFact | None:
-        statement = select(ProductFactRecord).where(ProductFactRecord.id == fact_id)
+        statement = (
+            select(ProductFactRecord)
+            .join(ProductSnapshotRecord, ProductSnapshotRecord.id == ProductFactRecord.snapshot_id)
+            .join(ProductSourceRecord, ProductSourceRecord.id == ProductSnapshotRecord.source_id)
+            .where(
+                ProductFactRecord.id == fact_id,
+                ProductSourceRecord.tenant_id == self._tenant_id,
+            )
+        )
         if for_update:
-            statement = statement.with_for_update()
+            statement = statement.with_for_update(of=ProductFactRecord)
         record = await self.session.scalar(statement)
         return _fact_from_record(record) if record is not None else None
 
@@ -269,9 +347,17 @@ class ProductRepository:
         unique_ids = list(dict.fromkeys(fact_ids))
         if not unique_ids:
             return {}
-        statement = select(ProductFactRecord).where(ProductFactRecord.id.in_(unique_ids))
+        statement = (
+            select(ProductFactRecord)
+            .join(ProductSnapshotRecord, ProductSnapshotRecord.id == ProductFactRecord.snapshot_id)
+            .join(ProductSourceRecord, ProductSourceRecord.id == ProductSnapshotRecord.source_id)
+            .where(
+                ProductFactRecord.id.in_(unique_ids),
+                ProductSourceRecord.tenant_id == self._tenant_id,
+            )
+        )
         if for_update:
-            statement = statement.with_for_update()
+            statement = statement.with_for_update(of=ProductFactRecord)
         records = (await self.session.scalars(statement)).all()
         return {record.id: _fact_from_record(record) for record in records}
 
@@ -280,11 +366,16 @@ class ProductRepository:
     ) -> Sequence[ProductFact]:
         statement = (
             select(ProductFactRecord)
-            .where(ProductFactRecord.snapshot_id == snapshot_id)
+            .join(ProductSnapshotRecord, ProductSnapshotRecord.id == ProductFactRecord.snapshot_id)
+            .join(ProductSourceRecord, ProductSourceRecord.id == ProductSnapshotRecord.source_id)
+            .where(
+                ProductFactRecord.snapshot_id == snapshot_id,
+                ProductSourceRecord.tenant_id == self._tenant_id,
+            )
             .order_by(ProductFactRecord.updated_at, ProductFactRecord.id)
         )
         if for_update:
-            statement = statement.with_for_update()
+            statement = statement.with_for_update(of=ProductFactRecord)
         records = (await self.session.scalars(statement)).all()
         return [_fact_from_record(item) for item in records]
 
@@ -293,7 +384,12 @@ class ProductRepository:
     ) -> tuple[Sequence[ProductFact], datetime]:
         statement = (
             select(ProductFactRecord, func.statement_timestamp())
-            .where(ProductFactRecord.snapshot_id == snapshot_id)
+            .join(ProductSnapshotRecord, ProductSnapshotRecord.id == ProductFactRecord.snapshot_id)
+            .join(ProductSourceRecord, ProductSourceRecord.id == ProductSnapshotRecord.source_id)
+            .where(
+                ProductFactRecord.snapshot_id == snapshot_id,
+                ProductSourceRecord.tenant_id == self._tenant_id,
+            )
             .order_by(ProductFactRecord.updated_at, ProductFactRecord.id)
         )
         if for_update:
@@ -308,7 +404,15 @@ class ProductRepository:
         return [_fact_from_record(row[0]) for row in rows], observed_at
 
     async def save_fact(self, fact: ProductFact) -> ProductFact:
-        record = await self.session.get(ProductFactRecord, fact.id)
+        record = await self.session.scalar(
+            select(ProductFactRecord)
+            .join(ProductSnapshotRecord, ProductSnapshotRecord.id == ProductFactRecord.snapshot_id)
+            .join(ProductSourceRecord, ProductSourceRecord.id == ProductSnapshotRecord.source_id)
+            .where(
+                ProductFactRecord.id == fact.id,
+                ProductSourceRecord.tenant_id == self._tenant_id,
+            )
+        )
         if record is None:
             raise LookupError(f"fact {fact.id} does not exist")
         record.status = fact.status.value
@@ -318,11 +422,15 @@ class ProductRepository:
 
 
 class JobRepository:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, *, tenant_id: UUID | None = None) -> None:
         self.session = session
+        self._tenant_id = resolve_session_tenant(session, tenant_id)
 
     async def get(self, job_id: UUID, *, for_update: bool = False) -> Job | None:
-        statement = select(JobRecord).where(JobRecord.id == job_id)
+        statement = select(JobRecord).where(
+            JobRecord.id == job_id,
+            JobRecord.tenant_id == self._tenant_id,
+        )
         if for_update:
             statement = statement.with_for_update()
         record = await self.session.scalar(statement)
@@ -331,6 +439,7 @@ class JobRepository:
     async def get_by_idempotency(self, job_type: JobType, key: str) -> Job | None:
         record = await self.session.scalar(
             select(JobRecord).where(
+                JobRecord.tenant_id == self._tenant_id,
                 JobRecord.job_type == job_type.value,
                 JobRecord.idempotency_key == key,
             )
@@ -338,7 +447,12 @@ class JobRepository:
         return _job_from_record(record) if record is not None else None
 
     async def save(self, job: Job) -> Job:
-        record = await self.session.get(JobRecord, job.id)
+        record = await self.session.scalar(
+            select(JobRecord).where(
+                JobRecord.id == job.id,
+                JobRecord.tenant_id == self._tenant_id,
+            )
+        )
         if record is None:
             raise LookupError(f"job {job.id} does not exist")
         from_state = JobState(record.state)
@@ -390,7 +504,14 @@ class JobRepository:
     async def list_events(
         self, job_id: UUID, *, limit: int | None = None
     ) -> Sequence[JobEventRecord]:
-        statement = select(JobEventRecord).where(JobEventRecord.job_id == job_id)
+        statement = (
+            select(JobEventRecord)
+            .join(JobRecord, JobRecord.id == JobEventRecord.job_id)
+            .where(
+                JobEventRecord.job_id == job_id,
+                JobRecord.tenant_id == self._tenant_id,
+            )
+        )
         if limit is None:
             return (
                 await self.session.scalars(
@@ -410,19 +531,40 @@ class JobRepository:
 class OutboxRepository:
     EVENT_TYPE = "job.dispatch.v1"
 
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(
+        self,
+        session: AsyncSession,
+        *,
+        tenant_id: UUID | None = None,
+        system_mode: bool = False,
+    ) -> None:
         self.session = session
+        self._system_mode = system_mode
+        self._tenant_id: UUID | None = (
+            None if system_mode else resolve_session_tenant(session, tenant_id)
+        )
+
+    def _exec_opts(self) -> dict[str, object]:
+        return {SYSTEM_QUERY_EXECUTION_OPTION: True} if self._system_mode else {}
+
+    def _require_tenant_id(self) -> UUID:
+        if self._tenant_id is None:
+            return resolve_session_tenant(self.session)
+        return self._tenant_id
 
     async def add_dispatch(self, job: Job, *, task_name: str) -> OutboxEventRecord:
+        tenant_id = self._require_tenant_id()
         now = await self._database_now()
         payload = {
             "contract_version": "1.0",
             "job_id": str(job.id),
+            "tenant_id": str(tenant_id),
             "job_type": job.job_type.value,
             "task_name": task_name,
         }
         record = OutboxEventRecord(
             id=uuid4(),
+            tenant_id=tenant_id,
             event_type=self.EVENT_TYPE,
             job_id=job.id,
             task_name=task_name,
@@ -441,7 +583,11 @@ class OutboxRepository:
     async def get_by_job_id(
         self, job_id: UUID, *, for_update: bool = False
     ) -> OutboxEventRecord | None:
-        statement = select(OutboxEventRecord).where(OutboxEventRecord.job_id == job_id)
+        tenant_id = self._require_tenant_id()
+        statement = select(OutboxEventRecord).where(
+            OutboxEventRecord.job_id == job_id,
+            OutboxEventRecord.tenant_id == tenant_id,
+        )
         if for_update:
             statement = statement.with_for_update()
         return await self.session.scalar(statement)
@@ -475,6 +621,8 @@ class OutboxRepository:
             expired_cycle,
         )
         conditions = [eligible_delivery, exhausted, JobRecord.state == JobState.QUEUED.value]
+        if self._tenant_id is not None:
+            conditions.append(OutboxEventRecord.tenant_id == self._tenant_id)
         if job_id is not None:
             conditions.append(OutboxEventRecord.job_id == job_id)
         record = await self.session.scalar(
@@ -484,6 +632,7 @@ class OutboxRepository:
             .order_by(OutboxEventRecord.delivery_cycle_started_at, OutboxEventRecord.id)
             .with_for_update(skip_locked=True)
             .limit(1)
+            .execution_options(**self._exec_opts())
         )
         if record is None:
             return None
@@ -518,6 +667,8 @@ class OutboxRepository:
                 ),
             )
         ]
+        if self._tenant_id is not None:
+            conditions.append(OutboxEventRecord.tenant_id == self._tenant_id)
         if job_id is not None:
             conditions.append(OutboxEventRecord.job_id == job_id)
         record = await self.session.scalar(
@@ -528,6 +679,7 @@ class OutboxRepository:
             .order_by(OutboxEventRecord.available_at, OutboxEventRecord.id)
             .with_for_update(skip_locked=True)
             .limit(1)
+            .execution_options(**self._exec_opts())
         )
         if record is None:
             return None
@@ -544,14 +696,17 @@ class OutboxRepository:
 
     async def mark_published(self, *, event_id: UUID, lease_token: UUID) -> bool:
         now = await self._database_now()
+        conditions = [
+            OutboxEventRecord.id == event_id,
+            OutboxEventRecord.delivery_state == "leased",
+            OutboxEventRecord.lease_token == lease_token,
+            OutboxEventRecord.lease_expires_at > now,
+        ]
+        if self._tenant_id is not None:
+            conditions.append(OutboxEventRecord.tenant_id == self._tenant_id)
         published_id = await self.session.scalar(
             update(OutboxEventRecord)
-            .where(
-                OutboxEventRecord.id == event_id,
-                OutboxEventRecord.delivery_state == "leased",
-                OutboxEventRecord.lease_token == lease_token,
-                OutboxEventRecord.lease_expires_at > now,
-            )
+            .where(*conditions)
             .values(
                 delivery_state="published",
                 published_at=now,
@@ -559,6 +714,7 @@ class OutboxRepository:
                 lease_expires_at=None,
             )
             .returning(OutboxEventRecord.id)
+            .execution_options(**self._exec_opts())
         )
         return published_id is not None
 
@@ -572,13 +728,16 @@ class OutboxRepository:
         backoff_seconds: int,
     ) -> bool:
         now = await self._database_now()
+        conditions = [
+            OutboxEventRecord.id == event_id,
+            OutboxEventRecord.delivery_state == "leased",
+            OutboxEventRecord.lease_token == lease_token,
+        ]
+        if self._tenant_id is not None:
+            conditions.append(OutboxEventRecord.tenant_id == self._tenant_id)
         released_id = await self.session.scalar(
             update(OutboxEventRecord)
-            .where(
-                OutboxEventRecord.id == event_id,
-                OutboxEventRecord.delivery_state == "leased",
-                OutboxEventRecord.lease_token == lease_token,
-            )
+            .where(*conditions)
             .values(
                 delivery_state="pending",
                 available_at=now + timedelta(seconds=backoff_seconds),
@@ -588,20 +747,25 @@ class OutboxRepository:
                 last_error_detail=error_detail[:500],
             )
             .returning(OutboxEventRecord.id)
+            .execution_options(**self._exec_opts())
         )
         return released_id is not None
 
     async def retry_dead(self, *, job_id: UUID) -> OutboxEventRecord | None:
         now = await self._database_now()
+        conditions = [
+            OutboxEventRecord.job_id == job_id,
+            OutboxEventRecord.delivery_state == "dead",
+            JobRecord.state == JobState.QUEUED.value,
+        ]
+        if self._tenant_id is not None:
+            conditions.append(OutboxEventRecord.tenant_id == self._tenant_id)
         record = await self.session.scalar(
             select(OutboxEventRecord)
             .join(JobRecord, JobRecord.id == OutboxEventRecord.job_id)
-            .where(
-                OutboxEventRecord.job_id == job_id,
-                OutboxEventRecord.delivery_state == "dead",
-                JobRecord.state == JobState.QUEUED.value,
-            )
+            .where(*conditions)
             .with_for_update()
+            .execution_options(**self._exec_opts())
         )
         if record is None:
             return None
@@ -622,8 +786,9 @@ class OutboxRepository:
 
 
 class ImportAttemptRepository:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, *, tenant_id: UUID | None = None) -> None:
         self.session = session
+        self._tenant_id = resolve_session_tenant(session, tenant_id)
 
     async def append(
         self,
@@ -638,6 +803,20 @@ class ImportAttemptRepository:
         snapshot_id: UUID | None = None,
         error_code: str | None = None,
     ) -> ImportAttemptRecord:
+        job_owner = await self.session.scalar(
+            select(JobRecord.id).where(
+                JobRecord.id == job_id,
+                JobRecord.tenant_id == self._tenant_id,
+            )
+        )
+        source_owner = await self.session.scalar(
+            select(ProductSourceRecord.id).where(
+                ProductSourceRecord.id == source_id,
+                ProductSourceRecord.tenant_id == self._tenant_id,
+            )
+        )
+        if job_owner is None or source_owner is None:
+            raise LookupError("job or product source does not belong to the active tenant")
         record = ImportAttemptRecord(
             id=uuid4(),
             job_id=job_id,
@@ -658,20 +837,38 @@ class ImportAttemptRepository:
         return (
             await self.session.scalars(
                 select(ImportAttemptRecord)
-                .where(ImportAttemptRecord.job_id == job_id)
+                .join(JobRecord, JobRecord.id == ImportAttemptRecord.job_id)
+                .where(
+                    ImportAttemptRecord.job_id == job_id,
+                    JobRecord.tenant_id == self._tenant_id,
+                )
                 .order_by(ImportAttemptRecord.attempt_sequence)
             )
         ).all()
 
 
 class ScriptRepository:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, *, tenant_id: UUID | None = None) -> None:
         self.session = session
+        self._tenant_id = resolve_session_tenant(session, tenant_id)
 
     async def get_generation(self, generation_id: UUID) -> ScriptGenerationRecord | None:
-        return await self.session.get(ScriptGenerationRecord, generation_id)
+        return await self.session.scalar(
+            select(ScriptGenerationRecord)
+            .join(
+                ProductSnapshotRecord,
+                ProductSnapshotRecord.id == ScriptGenerationRecord.snapshot_id,
+            )
+            .join(ProductSourceRecord, ProductSourceRecord.id == ProductSnapshotRecord.source_id)
+            .where(
+                ScriptGenerationRecord.id == generation_id,
+                ProductSourceRecord.tenant_id == self._tenant_id,
+            )
+        )
 
     async def add_version(self, version: ScriptVersionRecord) -> ScriptVersionRecord:
+        if await self.get_generation(version.generation_id) is None:
+            raise LookupError(f"script generation {version.generation_id} does not exist")
         self.session.add(version)
         await self.session.flush()
         return version
@@ -680,27 +877,70 @@ class ScriptRepository:
         return (
             await self.session.scalars(
                 select(ScriptVersionRecord)
-                .where(ScriptVersionRecord.generation_id == generation_id)
+                .join(
+                    ScriptGenerationRecord,
+                    ScriptGenerationRecord.id == ScriptVersionRecord.generation_id,
+                )
+                .join(
+                    ProductSnapshotRecord,
+                    ProductSnapshotRecord.id == ScriptGenerationRecord.snapshot_id,
+                )
+                .join(
+                    ProductSourceRecord,
+                    ProductSourceRecord.id == ProductSnapshotRecord.source_id,
+                )
+                .where(
+                    ScriptVersionRecord.generation_id == generation_id,
+                    ProductSourceRecord.tenant_id == self._tenant_id,
+                )
                 .order_by(ScriptVersionRecord.created_at, ScriptVersionRecord.id)
             )
         ).all()
 
     async def get_version(self, version_id: UUID) -> ScriptVersionRecord | None:
-        return await self.session.get(ScriptVersionRecord, version_id)
+        return await self.session.scalar(
+            select(ScriptVersionRecord)
+            .join(
+                ScriptGenerationRecord,
+                ScriptGenerationRecord.id == ScriptVersionRecord.generation_id,
+            )
+            .join(
+                ProductSnapshotRecord,
+                ProductSnapshotRecord.id == ScriptGenerationRecord.snapshot_id,
+            )
+            .join(ProductSourceRecord, ProductSourceRecord.id == ProductSnapshotRecord.source_id)
+            .where(
+                ScriptVersionRecord.id == version_id,
+                ProductSourceRecord.tenant_id == self._tenant_id,
+            )
+        )
 
     async def get_version_by_operation(
         self, *, parent_version_id: UUID, operation_key: str
     ) -> ScriptVersionRecord | None:
         return await self.session.scalar(
-            select(ScriptVersionRecord).where(
+            select(ScriptVersionRecord)
+            .join(
+                ScriptGenerationRecord,
+                ScriptGenerationRecord.id == ScriptVersionRecord.generation_id,
+            )
+            .join(
+                ProductSnapshotRecord,
+                ProductSnapshotRecord.id == ScriptGenerationRecord.snapshot_id,
+            )
+            .join(ProductSourceRecord, ProductSourceRecord.id == ProductSnapshotRecord.source_id)
+            .where(
                 ScriptVersionRecord.parent_version_id == parent_version_id,
                 ScriptVersionRecord.operation_key == operation_key,
+                ProductSourceRecord.tenant_id == self._tenant_id,
             )
         )
 
     async def insert_fact_rebind_version(
         self, version: ScriptVersionRecord
     ) -> tuple[ScriptVersionRecord, bool]:
+        if await self.get_generation(version.generation_id) is None:
+            raise LookupError(f"script generation {version.generation_id} does not exist")
         inserted_id = await self.session.scalar(
             insert(ScriptVersionRecord)
             .values(
@@ -736,26 +976,44 @@ class ScriptRepository:
     async def get_storyboard(
         self, storyboard_id: UUID, *, for_update: bool = False
     ) -> StoryboardVersionRecord | None:
-        statement = select(StoryboardVersionRecord).where(
-            StoryboardVersionRecord.id == storyboard_id
+        statement = (
+            select(StoryboardVersionRecord)
+            .join(
+                ProductSnapshotRecord,
+                ProductSnapshotRecord.id == StoryboardVersionRecord.snapshot_id,
+            )
+            .join(ProductSourceRecord, ProductSourceRecord.id == ProductSnapshotRecord.source_id)
+            .where(
+                StoryboardVersionRecord.id == storyboard_id,
+                ProductSourceRecord.tenant_id == self._tenant_id,
+            )
         )
         if for_update:
-            statement = statement.with_for_update()
+            statement = statement.with_for_update(of=StoryboardVersionRecord)
         return await self.session.scalar(statement)
 
     async def get_storyboard_by_operation(
         self, *, script_version_id: UUID, operation_key: str
     ) -> StoryboardVersionRecord | None:
         return await self.session.scalar(
-            select(StoryboardVersionRecord).where(
+            select(StoryboardVersionRecord)
+            .join(
+                ProductSnapshotRecord,
+                ProductSnapshotRecord.id == StoryboardVersionRecord.snapshot_id,
+            )
+            .join(ProductSourceRecord, ProductSourceRecord.id == ProductSnapshotRecord.source_id)
+            .where(
                 StoryboardVersionRecord.script_version_id == script_version_id,
                 StoryboardVersionRecord.operation_key == operation_key,
+                ProductSourceRecord.tenant_id == self._tenant_id,
             )
         )
 
     async def insert_storyboard(
         self, storyboard: StoryboardVersionRecord
     ) -> tuple[StoryboardVersionRecord, bool]:
+        if await self.get_version(storyboard.script_version_id) is None:
+            raise LookupError(f"script version {storyboard.script_version_id} does not exist")
         inserted_id = await self.session.scalar(
             insert(StoryboardVersionRecord)
             .values(
@@ -794,9 +1052,20 @@ class ScriptRepository:
         self, *, storyboard_id: UUID, operation_key: str
     ) -> StoryboardApprovalEventRecord | None:
         return await self.session.scalar(
-            select(StoryboardApprovalEventRecord).where(
+            select(StoryboardApprovalEventRecord)
+            .join(
+                StoryboardVersionRecord,
+                StoryboardVersionRecord.id == StoryboardApprovalEventRecord.storyboard_id,
+            )
+            .join(
+                ProductSnapshotRecord,
+                ProductSnapshotRecord.id == StoryboardVersionRecord.snapshot_id,
+            )
+            .join(ProductSourceRecord, ProductSourceRecord.id == ProductSnapshotRecord.source_id)
+            .where(
                 StoryboardApprovalEventRecord.storyboard_id == storyboard_id,
                 StoryboardApprovalEventRecord.operation_key == operation_key,
+                ProductSourceRecord.tenant_id == self._tenant_id,
             )
         )
 
@@ -805,7 +1074,19 @@ class ScriptRepository:
     ) -> StoryboardApprovalEventRecord | None:
         return await self.session.scalar(
             select(StoryboardApprovalEventRecord)
-            .where(StoryboardApprovalEventRecord.storyboard_id == storyboard_id)
+            .join(
+                StoryboardVersionRecord,
+                StoryboardVersionRecord.id == StoryboardApprovalEventRecord.storyboard_id,
+            )
+            .join(
+                ProductSnapshotRecord,
+                ProductSnapshotRecord.id == StoryboardVersionRecord.snapshot_id,
+            )
+            .join(ProductSourceRecord, ProductSourceRecord.id == ProductSnapshotRecord.source_id)
+            .where(
+                StoryboardApprovalEventRecord.storyboard_id == storyboard_id,
+                ProductSourceRecord.tenant_id == self._tenant_id,
+            )
             .order_by(
                 StoryboardApprovalEventRecord.event_sequence.desc(),
             )
@@ -815,6 +1096,8 @@ class ScriptRepository:
     async def insert_approval_event(
         self, event: StoryboardApprovalEventRecord
     ) -> tuple[StoryboardApprovalEventRecord, bool]:
+        if await self.get_storyboard(event.storyboard_id) is None:
+            raise LookupError(f"storyboard {event.storyboard_id} does not exist")
         inserted_id = await self.session.scalar(
             insert(StoryboardApprovalEventRecord)
             .values(
@@ -839,7 +1122,22 @@ class ScriptRepository:
             if existing is None:
                 raise RuntimeError("approval idempotency conflict returned no record")
             return existing, False
-        created = await self.session.get(StoryboardApprovalEventRecord, inserted_id)
+        created = await self.session.scalar(
+            select(StoryboardApprovalEventRecord)
+            .join(
+                StoryboardVersionRecord,
+                StoryboardVersionRecord.id == StoryboardApprovalEventRecord.storyboard_id,
+            )
+            .join(
+                ProductSnapshotRecord,
+                ProductSnapshotRecord.id == StoryboardVersionRecord.snapshot_id,
+            )
+            .join(ProductSourceRecord, ProductSourceRecord.id == ProductSnapshotRecord.source_id)
+            .where(
+                StoryboardApprovalEventRecord.id == inserted_id,
+                ProductSourceRecord.tenant_id == self._tenant_id,
+            )
+        )
         if created is None:
             raise RuntimeError("created approval event cannot be loaded")
         return created, True

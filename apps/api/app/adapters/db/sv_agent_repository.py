@@ -15,6 +15,7 @@ from app.adapters.db.sv_agent_models import (
     SvTaskRevisionRecord,
     SvToolRunEventRecord,
 )
+from app.adapters.db.tenant_guard import resolve_session_tenant
 from app.domain.common.canonical import canonical_digest
 from app.domain.sv_agent.entities import (
     GoalTrack,
@@ -62,8 +63,9 @@ class SvAgentRepository:
     generic event append or approval-decision mutation surfaces.
     """
 
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, *, tenant_id: UUID | None = None) -> None:
         self.session = session
+        self._tenant_id = resolve_session_tenant(session, tenant_id)
 
     async def create_task(
         self,
@@ -111,6 +113,7 @@ class SvAgentRepository:
         self.session.add(
             SvTaskRecord(
                 id=task.id,
+                tenant_id=self._tenant_id,
                 current_revision=task.revision,
                 active_run_id=None,
                 summary=_task_summary(task),
@@ -124,6 +127,7 @@ class SvAgentRepository:
         self.session.add(
             SvCommandReceiptRecord(
                 id=receipt_id,
+                tenant_id=self._tenant_id,
                 task_id=task.id,
                 idempotency_scope=_CREATE_TASK_SCOPE,
                 idempotency_key=key,
@@ -157,7 +161,12 @@ class SvAgentRepository:
         return TaskWriteResult(task=task, replayed=False, event_sequence=event_sequence)
 
     async def get_task(self, task_id: UUID) -> Task | None:
-        head = await self.session.get(SvTaskRecord, task_id)
+        head = await self.session.scalar(
+            select(SvTaskRecord).where(
+                SvTaskRecord.id == task_id,
+                SvTaskRecord.tenant_id == self._tenant_id,
+            )
+        )
         if head is None:
             return None
         revision = await self.session.get(
@@ -203,6 +212,7 @@ class SvAgentRepository:
             update(SvTaskRecord)
             .where(
                 SvTaskRecord.id == task.id,
+                SvTaskRecord.tenant_id == self._tenant_id,
                 SvTaskRecord.current_revision == expected_revision,
             )
             .values(
@@ -214,7 +224,10 @@ class SvAgentRepository:
         )
         if previous_created_at is None:
             exists = await self.session.scalar(
-                select(SvTaskRecord.id).where(SvTaskRecord.id == task.id)
+                select(SvTaskRecord.id).where(
+                    SvTaskRecord.id == task.id,
+                    SvTaskRecord.tenant_id == self._tenant_id,
+                )
             )
             if exists is None:
                 raise TaskNotFound(str(task.id))
@@ -242,6 +255,7 @@ class SvAgentRepository:
         self.session.add(
             SvCommandReceiptRecord(
                 id=receipt_id,
+                tenant_id=self._tenant_id,
                 task_id=task.id,
                 idempotency_scope=scope,
                 idempotency_key=key,
@@ -275,6 +289,20 @@ class SvAgentRepository:
         return TaskWriteResult(task=task, replayed=False, event_sequence=event_sequence)
 
     async def read_replay(self, query: ReplayQuery) -> ReplayPage:
+        owner_id = await self.session.scalar(
+            select(SvTaskRecord.id).where(
+                SvTaskRecord.id == query.task_id,
+                SvTaskRecord.tenant_id == self._tenant_id,
+            )
+        )
+        if owner_id is None:
+            return ReplayPage(
+                task_id=query.task_id,
+                entries=(),
+                snapshot_through_sequence=query.through_sequence or 0,
+                snapshot_event_count=0,
+                next_after_sequence=None,
+            )
         events = _replay_union(query.task_id).subquery()
         if query.through_sequence is None:
             snapshot = (
@@ -321,7 +349,7 @@ class SvAgentRepository:
     async def _lock_receipt_key(self, scope: str, key: str) -> None:
         await self.session.execute(
             text("SELECT pg_advisory_xact_lock(hashtextextended(:lock_key, 0))"),
-            {"lock_key": f"{scope}:{key}"},
+            {"lock_key": f"{self._tenant_id}:{scope}:{key}"},
         )
 
     async def _replay_receipt(
@@ -333,6 +361,7 @@ class SvAgentRepository:
     ) -> TaskWriteResult | None:
         receipt = await self.session.scalar(
             select(SvCommandReceiptRecord).where(
+                SvCommandReceiptRecord.tenant_id == self._tenant_id,
                 SvCommandReceiptRecord.idempotency_scope == scope,
                 SvCommandReceiptRecord.idempotency_key == key,
             )
@@ -353,7 +382,12 @@ class SvAgentRepository:
         return TaskWriteResult(task=task, replayed=True, event_sequence=event_sequence)
 
     async def _get_task_revision(self, task_id: UUID, revision_number: int) -> Task | None:
-        head = await self.session.get(SvTaskRecord, task_id)
+        head = await self.session.scalar(
+            select(SvTaskRecord).where(
+                SvTaskRecord.id == task_id,
+                SvTaskRecord.tenant_id == self._tenant_id,
+            )
+        )
         revision = await self.session.get(
             SvTaskRevisionRecord,
             (task_id, revision_number),

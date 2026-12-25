@@ -5,7 +5,11 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.adapters.db.video_project_models import VideoProjectEventRecord
+from app.adapters.db.tenant_guard import resolve_session_tenant
+from app.adapters.db.video_project_models import (
+    VideoProjectEventRecord,
+    VideoProjectRecord,
+)
 from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.adapters.db.video_project_submit_repository import VideoProjectSubmitRepository
 from app.domain.video.budget import (
@@ -166,18 +170,30 @@ async def find_unreconciled_for_step(
 
 
 class DbVideoProjectStepJournal:
-    def __init__(self, session_factory: async_sessionmaker[AsyncSession]) -> None:
+    def __init__(
+        self,
+        session_factory: async_sessionmaker[AsyncSession],
+        *,
+        tenant_id: UUID | None = None,
+    ) -> None:
         self._session_factory = session_factory
+        self._tenant_id = tenant_id
 
     async def usage(self, project_id: UUID) -> ProjectUsage:
         async with self._session_factory() as session:
+            tenant_id = resolve_session_tenant(session, self._tenant_id)
             rows = await session.execute(
                 select(
                     VideoProjectEventRecord.event_type,
                     VideoProjectEventRecord.payload,
                 )
+                .join(
+                    VideoProjectRecord,
+                    VideoProjectRecord.id == VideoProjectEventRecord.project_id,
+                )
                 .where(
                     VideoProjectEventRecord.project_id == project_id,
+                    VideoProjectRecord.tenant_id == tenant_id,
                     VideoProjectEventRecord.event_type.in_(PROVIDER_RECEIPT_EVENT_TYPES),
                 )
                 .order_by(VideoProjectEventRecord.sequence)
@@ -364,9 +380,16 @@ class DbVideoProjectStepJournal:
         task_id: str,
     ) -> int:
         async with self._session_factory() as session:
+            tenant_id = resolve_session_tenant(session, self._tenant_id)
             rows = await session.scalars(
-                select(VideoProjectEventRecord.payload).where(
+                select(VideoProjectEventRecord.payload)
+                .join(
+                    VideoProjectRecord,
+                    VideoProjectRecord.id == VideoProjectEventRecord.project_id,
+                )
+                .where(
                     VideoProjectEventRecord.project_id == project_id,
+                    VideoProjectRecord.tenant_id == tenant_id,
                     VideoProjectEventRecord.event_type == "video.project.poll_deferred",
                 )
             )
@@ -701,10 +724,16 @@ class DbVideoProjectStepJournal:
         project_id: UUID,
         step_key: str,
     ) -> VideoSubmission | None:
+        tenant_id = resolve_session_tenant(session, self._tenant_id)
         payload = await session.scalar(
             select(VideoProjectEventRecord.payload)
+            .join(
+                VideoProjectRecord,
+                VideoProjectRecord.id == VideoProjectEventRecord.project_id,
+            )
             .where(
                 VideoProjectEventRecord.project_id == project_id,
+                VideoProjectRecord.tenant_id == tenant_id,
                 VideoProjectEventRecord.event_type == _SUBMITTED,
                 VideoProjectEventRecord.payload["step"].astext == step_key,
             )
@@ -738,10 +767,16 @@ class DbVideoProjectStepJournal:
         project_id: UUID,
         step_key: str,
     ) -> ImageSubmission | None:
+        tenant_id = resolve_session_tenant(session, self._tenant_id)
         payload = await session.scalar(
             select(VideoProjectEventRecord.payload)
+            .join(
+                VideoProjectRecord,
+                VideoProjectRecord.id == VideoProjectEventRecord.project_id,
+            )
             .where(
                 VideoProjectEventRecord.project_id == project_id,
+                VideoProjectRecord.tenant_id == tenant_id,
                 VideoProjectEventRecord.event_type == _IMAGE_SUBMITTED,
                 VideoProjectEventRecord.payload["step"].astext == step_key,
             )
@@ -775,10 +810,16 @@ class DbVideoProjectStepJournal:
         step_key: str,
         input_digest: str,
     ) -> dict[str, Any] | None:
+        tenant_id = resolve_session_tenant(session, self._tenant_id)
         payload = await session.scalar(
             select(VideoProjectEventRecord.payload)
+            .join(
+                VideoProjectRecord,
+                VideoProjectRecord.id == VideoProjectEventRecord.project_id,
+            )
             .where(
                 VideoProjectEventRecord.project_id == project_id,
+                VideoProjectRecord.tenant_id == tenant_id,
                 VideoProjectEventRecord.event_type == _TTS_COMPLETED,
                 VideoProjectEventRecord.payload["step"].astext == step_key,
                 VideoProjectEventRecord.payload["input_digest"].astext == input_digest,
@@ -790,4 +831,6 @@ class DbVideoProjectStepJournal:
 
     async def _append(self, project_id: UUID, event_type: str, payload: dict[str, Any]) -> None:
         async with self._session_factory() as session, session.begin():
-            await VideoProjectRepository(session).append_event(project_id, event_type, payload)
+            await VideoProjectRepository(session, tenant_id=self._tenant_id).append_event(
+                project_id, event_type, payload
+            )

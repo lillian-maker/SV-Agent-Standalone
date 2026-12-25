@@ -11,6 +11,7 @@ from app.adapters.db.sv_agent_models import (
     SvToolRunEventRecord,
     SvToolRunRecord,
 )
+from app.adapters.db.tenant_guard import resolve_session_tenant
 from app.domain.common.canonical import canonical_digest
 from app.domain.sv_agent.errors import (
     JournalIntegrityError,
@@ -34,8 +35,9 @@ from app.domain.sv_agent.tool_runs import ToolArtifactRef, ToolRun
 class SvToolRunRepository:
     """Flush-only ToolRun head and factual event journal."""
 
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, *, tenant_id: UUID | None = None) -> None:
         self.session = session
+        self._tenant_id = resolve_session_tenant(session, tenant_id)
 
     async def create(
         self,
@@ -79,6 +81,8 @@ class SvToolRunRepository:
             update(SvToolRunRecord)
             .where(
                 SvToolRunRecord.id == tool_run.id,
+                SvToolRunRecord.task_id == SvTaskRecord.id,
+                SvTaskRecord.tenant_id == self._tenant_id,
                 SvToolRunRecord.revision == expected_revision,
                 SvToolRunRecord.status == previous_status.value,
                 SvToolRunRecord.attempt_token == tool_run.attempt_token,
@@ -98,7 +102,12 @@ class SvToolRunRepository:
         )
         if updated is None:
             exists = await self.session.scalar(
-                select(SvToolRunRecord.id).where(SvToolRunRecord.id == tool_run.id)
+                select(SvToolRunRecord.id)
+                .join(SvTaskRecord, SvTaskRecord.id == SvToolRunRecord.task_id)
+                .where(
+                    SvToolRunRecord.id == tool_run.id,
+                    SvTaskRecord.tenant_id == self._tenant_id,
+                )
             )
             if exists is None:
                 raise ToolRunNotFound(str(tool_run.id))
@@ -115,12 +124,24 @@ class SvToolRunRepository:
         return tool_run
 
     async def get(self, tool_run_id: UUID) -> ToolRun | None:
-        record = await self.session.get(SvToolRunRecord, tool_run_id)
+        record = await self.session.scalar(
+            select(SvToolRunRecord)
+            .join(SvTaskRecord, SvTaskRecord.id == SvToolRunRecord.task_id)
+            .where(
+                SvToolRunRecord.id == tool_run_id,
+                SvTaskRecord.tenant_id == self._tenant_id,
+            )
+        )
         return _tool_run_from_record(record) if record is not None else None
 
     async def _validate_runtime_binding(self, tool_run: ToolRun) -> None:
         task = await self.session.scalar(
-            select(SvTaskRecord).where(SvTaskRecord.id == tool_run.task_id).with_for_update()
+            select(SvTaskRecord)
+            .where(
+                SvTaskRecord.id == tool_run.task_id,
+                SvTaskRecord.tenant_id == self._tenant_id,
+            )
+            .with_for_update()
         )
         if task is None:
             raise TaskNotFound(str(tool_run.task_id))

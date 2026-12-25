@@ -6,6 +6,7 @@ from uuid import UUID
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.db.tenant_guard import resolve_session_tenant
 from app.adapters.db.video_generation_models import (
     VideoGenerationEventRecord,
     VideoGenerationRecord,
@@ -21,27 +22,39 @@ from app.domain.video.scenes import SceneKey
 
 
 class VideoGenerationRepository:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, *, tenant_id: UUID | None = None) -> None:
         self._session = session
+        self._tenant_id = resolve_session_tenant(session, tenant_id)
 
     async def add(self, generation: VideoGeneration) -> None:
-        self._session.add(_record(generation))
+        self._session.add(_record(generation, tenant_id=self._tenant_id))
         await self._session.flush()
 
     async def get(self, generation_id: UUID) -> VideoGeneration | None:
-        record = await self._session.get(VideoGenerationRecord, generation_id)
+        record = await self._session.scalar(
+            select(VideoGenerationRecord).where(
+                VideoGenerationRecord.id == generation_id,
+                VideoGenerationRecord.tenant_id == self._tenant_id,
+            )
+        )
         return _entity(record) if record is not None else None
 
     async def get_by_idempotency(self, key: str) -> VideoGeneration | None:
         record = await self._session.scalar(
-            select(VideoGenerationRecord).where(VideoGenerationRecord.idempotency_key == key)
+            select(VideoGenerationRecord).where(
+                VideoGenerationRecord.tenant_id == self._tenant_id,
+                VideoGenerationRecord.idempotency_key == key,
+            )
         )
         return _entity(record) if record is not None else None
 
     async def get_for_update(self, generation_id: UUID) -> VideoGeneration | None:
         record = await self._session.scalar(
             select(VideoGenerationRecord)
-            .where(VideoGenerationRecord.id == generation_id)
+            .where(
+                VideoGenerationRecord.id == generation_id,
+                VideoGenerationRecord.tenant_id == self._tenant_id,
+            )
             .with_for_update()
         )
         return _entity(record) if record is not None else None
@@ -51,6 +64,7 @@ class VideoGenerationRepository:
             update(VideoGenerationRecord)
             .where(
                 VideoGenerationRecord.id == generation.id,
+                VideoGenerationRecord.tenant_id == self._tenant_id,
                 VideoGenerationRecord.revision == generation.revision - 1,
             )
             .values(
@@ -80,6 +94,14 @@ class VideoGenerationRepository:
         *,
         created_at: datetime | None = None,
     ) -> None:
+        owner_id = await self._session.scalar(
+            select(VideoGenerationRecord.id).where(
+                VideoGenerationRecord.id == generation_id,
+                VideoGenerationRecord.tenant_id == self._tenant_id,
+            )
+        )
+        if owner_id is None:
+            raise LookupError(f"video generation {generation_id} does not exist")
         self._session.add(
             VideoGenerationEventRecord(
                 generation_id=generation_id,
@@ -93,8 +115,13 @@ class VideoGenerationRepository:
     async def has_event(self, generation_id: UUID, event_type: str) -> bool:
         sequence = await self._session.scalar(
             select(VideoGenerationEventRecord.sequence)
+            .join(
+                VideoGenerationRecord,
+                VideoGenerationRecord.id == VideoGenerationEventRecord.generation_id,
+            )
             .where(
                 VideoGenerationEventRecord.generation_id == generation_id,
+                VideoGenerationRecord.tenant_id == self._tenant_id,
                 VideoGenerationEventRecord.event_type == event_type,
             )
             .limit(1)
@@ -104,15 +131,17 @@ class VideoGenerationRepository:
     async def list_recent(self, *, limit: int = 50) -> list[VideoGeneration]:
         records = await self._session.scalars(
             select(VideoGenerationRecord)
+            .where(VideoGenerationRecord.tenant_id == self._tenant_id)
             .order_by(VideoGenerationRecord.created_at.desc())
             .limit(limit)
         )
         return [_entity(record) for record in records]
 
 
-def _record(generation: VideoGeneration) -> VideoGenerationRecord:
+def _record(generation: VideoGeneration, *, tenant_id: UUID) -> VideoGenerationRecord:
     return VideoGenerationRecord(
         id=generation.id,
+        tenant_id=tenant_id,
         idempotency_key=generation.idempotency_key,
         input_digest=generation.input_digest,
         scene_key=generation.scene.value,

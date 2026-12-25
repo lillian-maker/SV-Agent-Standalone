@@ -14,6 +14,7 @@ from app.adapters.db.repositories import (
     ProductRepository,
     ScriptRepository,
 )
+from app.adapters.db.tenant_guard import resolve_session_tenant
 from app.application.outbox import task_name_for
 from app.domain.common.canonical import canonical_digest
 from app.domain.jobs.entities import TERMINAL_STATES, Job, JobState, JobType
@@ -102,9 +103,10 @@ class WorkerStart:
 
 
 class GenerationService:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, *, tenant_id: UUID | None = None) -> None:
         self.session = session
-        self.products = ProductRepository(session)
+        self._tenant_id = resolve_session_tenant(session, tenant_id)
+        self.products = ProductRepository(session, tenant_id=self._tenant_id)
 
     async def queue(
         self,
@@ -219,6 +221,7 @@ class GenerationService:
             insert(JobRecord)
             .values(
                 id=job_id,
+                tenant_id=self._tenant_id,
                 job_type=JobType.SCRIPT_GENERATION.value,
                 idempotency_key=idempotency_key,
                 state=JobState.QUEUED.value,
@@ -226,7 +229,7 @@ class GenerationService:
                 attempt_count=0,
                 result_id=generation_id,
             )
-            .on_conflict_do_nothing(constraint="uq_job_idempotency")
+            .on_conflict_do_nothing(constraint="uq_job_tenant_idempotency")
             .returning(JobRecord.id)
         )
         if inserted_id is not None:

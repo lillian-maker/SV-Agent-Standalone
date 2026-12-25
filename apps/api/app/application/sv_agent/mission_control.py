@@ -21,6 +21,7 @@ from app.adapters.db.sv_agent_models import (
     SvTaskRevisionRecord,
     SvToolRunRecord,
 )
+from app.adapters.db.tenant_guard import resolve_session_tenant
 from app.domain.common.canonical import canonical_digest
 from app.domain.sv_agent.artifact_contracts import ArtifactValidationError, validate_artifact
 from app.domain.sv_agent.entities import (
@@ -259,8 +260,9 @@ _ARTIFACT_STAGE: dict[ArtifactType, StageKey] = {
 class MissionControl:
     """Read-only projection of one authoritative SV-Agent Task workspace."""
 
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, *, tenant_id: UUID | None = None) -> None:
         self._session = session
+        self._tenant_id = resolve_session_tenant(session, tenant_id)
 
     async def inspect(self, task_id: UUID) -> MissionControlProjection:
         task_record, revision_record = await self._load_task(task_id)
@@ -389,12 +391,21 @@ class MissionControl:
                     (SvTaskRevisionRecord.task_id == SvTaskRecord.id)
                     & (SvTaskRevisionRecord.revision == SvTaskRecord.current_revision),
                 )
-                .where(SvTaskRecord.id == task_id)
+                .where(
+                    SvTaskRecord.id == task_id,
+                    SvTaskRecord.tenant_id == self._tenant_id,
+                )
             )
         ).one_or_none()
         if row is not None:
             return row[0], row[1]
-        if await self._session.get(SvTaskRecord, task_id) is None:
+        exists = await self._session.scalar(
+            select(SvTaskRecord.id).where(
+                SvTaskRecord.id == task_id,
+                SvTaskRecord.tenant_id == self._tenant_id,
+            )
+        )
+        if exists is None:
             raise TaskNotFound("task_not_found")
         raise JournalIntegrityError("mission_control_task_revision_missing")
 

@@ -4,8 +4,10 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.db.tenant_guard import resolve_session_tenant
 from app.adapters.db.video_project_models import (
     VideoProjectReconciliationRecord,
+    VideoProjectRecord,
     VideoProjectSubmitAttemptRecord,
 )
 
@@ -15,8 +17,19 @@ ACTIVE_ATTEMPT_STATUSES = ("attempting", "unreconciled")
 class VideoProjectSubmitRepository:
     """Commit-free repository for paid submit attempts and immutable reconciliations."""
 
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, *, tenant_id: UUID | None = None) -> None:
         self._session = session
+        self._tenant_id = resolve_session_tenant(session, tenant_id)
+
+    async def _require_project_owner(self, project_id: UUID) -> None:
+        owner_id = await self._session.scalar(
+            select(VideoProjectRecord.id).where(
+                VideoProjectRecord.id == project_id,
+                VideoProjectRecord.tenant_id == self._tenant_id,
+            )
+        )
+        if owner_id is None:
+            raise LookupError(f"video project {project_id} does not exist")
 
     async def add_attempt(
         self,
@@ -32,6 +45,7 @@ class VideoProjectSubmitRepository:
         status: str = "attempting",
         created_at: datetime | None = None,
     ) -> VideoProjectSubmitAttemptRecord:
+        await self._require_project_owner(project_id)
         now = created_at or datetime.now(UTC)
         record = VideoProjectSubmitAttemptRecord(
             id=attempt_id,
@@ -56,8 +70,16 @@ class VideoProjectSubmitRepository:
         *,
         for_update: bool = False,
     ) -> VideoProjectSubmitAttemptRecord | None:
-        query = select(VideoProjectSubmitAttemptRecord).where(
-            VideoProjectSubmitAttemptRecord.id == attempt_id
+        query = (
+            select(VideoProjectSubmitAttemptRecord)
+            .join(
+                VideoProjectRecord,
+                VideoProjectRecord.id == VideoProjectSubmitAttemptRecord.project_id,
+            )
+            .where(
+                VideoProjectSubmitAttemptRecord.id == attempt_id,
+                VideoProjectRecord.tenant_id == self._tenant_id,
+            )
         )
         if for_update:
             query = query.with_for_update()
@@ -71,11 +93,19 @@ class VideoProjectSubmitRepository:
         *,
         input_digest: str | None = None,
     ) -> VideoProjectSubmitAttemptRecord | None:
-        query = select(VideoProjectSubmitAttemptRecord).where(
-            VideoProjectSubmitAttemptRecord.project_id == project_id,
-            VideoProjectSubmitAttemptRecord.step_key == step_key,
-            VideoProjectSubmitAttemptRecord.operation == operation,
-            VideoProjectSubmitAttemptRecord.status.in_(ACTIVE_ATTEMPT_STATUSES),
+        query = (
+            select(VideoProjectSubmitAttemptRecord)
+            .join(
+                VideoProjectRecord,
+                VideoProjectRecord.id == VideoProjectSubmitAttemptRecord.project_id,
+            )
+            .where(
+                VideoProjectSubmitAttemptRecord.project_id == project_id,
+                VideoProjectRecord.tenant_id == self._tenant_id,
+                VideoProjectSubmitAttemptRecord.step_key == step_key,
+                VideoProjectSubmitAttemptRecord.operation == operation,
+                VideoProjectSubmitAttemptRecord.status.in_(ACTIVE_ATTEMPT_STATUSES),
+            )
         )
         if operation == "tts" and input_digest is not None:
             query = query.where(VideoProjectSubmitAttemptRecord.input_digest == input_digest)
@@ -91,8 +121,13 @@ class VideoProjectSubmitRepository:
     ) -> VideoProjectSubmitAttemptRecord | None:
         return await self._session.scalar(
             select(VideoProjectSubmitAttemptRecord)
+            .join(
+                VideoProjectRecord,
+                VideoProjectRecord.id == VideoProjectSubmitAttemptRecord.project_id,
+            )
             .where(
                 VideoProjectSubmitAttemptRecord.project_id == project_id,
+                VideoProjectRecord.tenant_id == self._tenant_id,
                 VideoProjectSubmitAttemptRecord.step_key == step_key,
                 VideoProjectSubmitAttemptRecord.operation == operation,
                 VideoProjectSubmitAttemptRecord.status.in_(("accepted", "reconciled_attached")),
@@ -108,8 +143,13 @@ class VideoProjectSubmitRepository:
     ) -> list[VideoProjectSubmitAttemptRecord]:
         records = await self._session.scalars(
             select(VideoProjectSubmitAttemptRecord)
+            .join(
+                VideoProjectRecord,
+                VideoProjectRecord.id == VideoProjectSubmitAttemptRecord.project_id,
+            )
             .where(
                 VideoProjectSubmitAttemptRecord.project_id == project_id,
+                VideoProjectRecord.tenant_id == self._tenant_id,
                 VideoProjectSubmitAttemptRecord.status.in_(ACTIVE_ATTEMPT_STATUSES),
             )
             .order_by(VideoProjectSubmitAttemptRecord.created_at)
@@ -157,6 +197,7 @@ class VideoProjectSubmitRepository:
         request_digest: str,
         created_at: datetime | None = None,
     ) -> VideoProjectReconciliationRecord:
+        await self._require_project_owner(project_id)
         record = VideoProjectReconciliationRecord(
             id=reconciliation_id,
             project_id=project_id,
@@ -182,8 +223,14 @@ class VideoProjectSubmitRepository:
         idempotency_key: str,
     ) -> VideoProjectReconciliationRecord | None:
         return await self._session.scalar(
-            select(VideoProjectReconciliationRecord).where(
+            select(VideoProjectReconciliationRecord)
+            .join(
+                VideoProjectRecord,
+                VideoProjectRecord.id == VideoProjectReconciliationRecord.project_id,
+            )
+            .where(
                 VideoProjectReconciliationRecord.project_id == project_id,
+                VideoProjectRecord.tenant_id == self._tenant_id,
                 VideoProjectReconciliationRecord.idempotency_key == idempotency_key,
             )
         )
@@ -194,7 +241,14 @@ class VideoProjectSubmitRepository:
     ) -> list[VideoProjectReconciliationRecord]:
         records = await self._session.scalars(
             select(VideoProjectReconciliationRecord)
-            .where(VideoProjectReconciliationRecord.project_id == project_id)
+            .join(
+                VideoProjectRecord,
+                VideoProjectRecord.id == VideoProjectReconciliationRecord.project_id,
+            )
+            .where(
+                VideoProjectReconciliationRecord.project_id == project_id,
+                VideoProjectRecord.tenant_id == self._tenant_id,
+            )
             .order_by(VideoProjectReconciliationRecord.created_at)
         )
         return list(records)

@@ -1,18 +1,21 @@
+import inspect
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.adapters.db.repositories import JobRepository, OutboxRepository
+from app.adapters.db.tenant_guard import get_active_tenant_id, tenant_scope
 from app.adapters.db.video_project_outbox_repository import VideoProjectOutboxRepository
 from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.domain.jobs.entities import JobType
 from app.domain.video.projects import VideoProjectStatus, VideoStepStatus
 from app.settings import settings
 
-TaskDispatcher = Callable[[str, UUID], None]
+TaskDispatcher = Callable[..., Any]
 
 VIDEO_PROJECT_TASK_NAME = "app.worker.tasks.run_video_project_step"
 OUTBOX_DEAD_LETTER_CODES = frozenset(
@@ -27,6 +30,32 @@ TASK_NAME_BY_JOB_TYPE = {
 
 def task_name_for(job_type: JobType) -> str:
     return TASK_NAME_BY_JOB_TYPE[job_type]
+
+
+def _invoke_dispatcher(
+    dispatcher: TaskDispatcher,
+    task_name: str,
+    entity_id: UUID,
+    tenant_id: UUID,
+) -> None:
+    """Invoke a dispatcher with explicit tenant_id (supports legacy 2-arg test stubs)."""
+    try:
+        params = list(inspect.signature(dispatcher).parameters.values())
+    except (TypeError, ValueError):
+        dispatcher(task_name, entity_id, tenant_id)
+        return
+    accepts_varargs = any(
+        p.kind is inspect.Parameter.VAR_POSITIONAL for p in params
+    )
+    positional = [
+        p
+        for p in params
+        if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
+    ]
+    if accepts_varargs or len(positional) >= 3:
+        dispatcher(task_name, entity_id, tenant_id)
+    else:
+        dispatcher(task_name, entity_id)
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,9 +88,15 @@ async def publish_pending_outbox(
     max_delivery_age_seconds: int | None = None,
     retry_base_seconds: int | None = None,
     retry_max_seconds: int | None = None,
+    system_mode: bool | None = None,
 ) -> PublishResult:
     """Claim and publish due work without turning broker failure into Job failure."""
 
+    use_system_mode = (
+        system_mode
+        if system_mode is not None
+        else (session.info.get("tenant_id") is None and get_active_tenant_id() is None)
+    )
     max_delivery_attempts = max_delivery_attempts or settings.outbox_max_delivery_attempts
     max_delivery_age_seconds = (
         settings.outbox_max_delivery_age_seconds
@@ -77,36 +112,39 @@ async def publish_pending_outbox(
     result = PublishResult()
     for _ in range(limit):
         async with _transaction(session):
-            outbox = OutboxRepository(session)
+            outbox = OutboxRepository(session, system_mode=use_system_mode)
             dead_letter = await outbox.dead_letter_due(
                 max_delivery_attempts=max_delivery_attempts,
                 max_delivery_age_seconds=max_delivery_age_seconds,
                 job_id=job_id,
             )
             if dead_letter is not None:
-                job = await JobRepository(session).get(dead_letter.job_id, for_update=True)
-                if job is None:
-                    raise LookupError(f"outbox job {dead_letter.job_id} does not exist")
-                await JobRepository(session).append_event(
-                    job,
-                    event_type="dispatch_dead_lettered",
-                    error_code=dead_letter.dead_letter_code,
-                    error_detail="Task broker delivery requires operator recovery.",
-                )
-            if dead_letter is not None:
+                with tenant_scope(dead_letter.tenant_id):
+                    job_repo = JobRepository(session, tenant_id=dead_letter.tenant_id)
+                    job = await job_repo.get(dead_letter.job_id, for_update=True)
+                    if job is None:
+                        raise LookupError(f"outbox job {dead_letter.job_id} does not exist")
+                    await job_repo.append_event(
+                        job,
+                        event_type="dispatch_dead_lettered",
+                        error_code=dead_letter.dead_letter_code,
+                        error_detail="Task broker delivery requires operator recovery.",
+                    )
                 event = None
             else:
                 event = await outbox.claim_due(lease_seconds=lease_seconds, job_id=job_id)
                 if event is not None:
-                    job = await JobRepository(session).get(event.job_id, for_update=True)
-                    if job is None:
-                        raise LookupError(f"outbox job {event.job_id} does not exist")
-                    await JobRepository(session).append_event(
-                        job,
-                        event_type="dispatch_leased",
-                        error_code=None,
-                        error_detail=None,
-                    )
+                    with tenant_scope(event.tenant_id):
+                        job_repo = JobRepository(session, tenant_id=event.tenant_id)
+                        job = await job_repo.get(event.job_id, for_update=True)
+                        if job is None:
+                            raise LookupError(f"outbox job {event.job_id} does not exist")
+                        await job_repo.append_event(
+                            job,
+                            event_type="dispatch_leased",
+                            error_code=None,
+                            error_detail=None,
+                        )
 
         if dead_letter is not None:
             result = PublishResult(
@@ -127,58 +165,64 @@ async def publish_pending_outbox(
         )
         assert event.lease_token is not None
         try:
-            dispatcher(event.task_name, event.job_id)
+            _invoke_dispatcher(dispatcher, event.task_name, event.job_id, event.tenant_id)
         except OSError:
             async with _transaction(session):
-                released = await OutboxRepository(session).release(
-                    event_id=event.id,
-                    lease_token=event.lease_token,
-                    error_code="BROKER_UNAVAILABLE",
-                    error_detail="The task broker did not accept the dispatch.",
-                    backoff_seconds=_backoff_seconds(
-                        attempt=event.delivery_attempt_count,
-                        base_seconds=retry_base_seconds,
-                        max_seconds=retry_max_seconds,
-                    ),
-                )
-                if released:
-                    job = await JobRepository(session).get(event.job_id, for_update=True)
-                    if job is None:
-                        raise LookupError(f"outbox job {event.job_id} does not exist")
-                    await JobRepository(session).append_event(
-                        job,
-                        event_type="dispatch_retry_scheduled",
+                with tenant_scope(event.tenant_id):
+                    released = await OutboxRepository(
+                        session, tenant_id=event.tenant_id
+                    ).release(
+                        event_id=event.id,
+                        lease_token=event.lease_token,
                         error_code="BROKER_UNAVAILABLE",
                         error_detail="The task broker did not accept the dispatch.",
+                        backoff_seconds=_backoff_seconds(
+                            attempt=event.delivery_attempt_count,
+                            base_seconds=retry_base_seconds,
+                            max_seconds=retry_max_seconds,
+                        ),
                     )
-                    result = PublishResult(
-                        claimed=result.claimed,
-                        published=result.published,
-                        failed=result.failed + 1,
-                        dead_lettered=result.dead_lettered,
-                    )
+                    if released:
+                        job_repo = JobRepository(session, tenant_id=event.tenant_id)
+                        job = await job_repo.get(event.job_id, for_update=True)
+                        if job is None:
+                            raise LookupError(f"outbox job {event.job_id} does not exist")
+                        await job_repo.append_event(
+                            job,
+                            event_type="dispatch_retry_scheduled",
+                            error_code="BROKER_UNAVAILABLE",
+                            error_detail="The task broker did not accept the dispatch.",
+                        )
+                        result = PublishResult(
+                            claimed=result.claimed,
+                            published=result.published,
+                            failed=result.failed + 1,
+                            dead_lettered=result.dead_lettered,
+                        )
             continue
 
         async with _transaction(session):
-            published = await OutboxRepository(session).mark_published(
-                event_id=event.id, lease_token=event.lease_token
-            )
-            if published:
-                job = await JobRepository(session).get(event.job_id, for_update=True)
-                if job is None:
-                    raise LookupError(f"outbox job {event.job_id} does not exist")
-                await JobRepository(session).append_event(
-                    job,
-                    event_type="dispatch_published",
-                    error_code=None,
-                    error_detail=None,
-                )
-                result = PublishResult(
-                    claimed=result.claimed,
-                    published=result.published + 1,
-                    failed=result.failed,
-                    dead_lettered=result.dead_lettered,
-                )
+            with tenant_scope(event.tenant_id):
+                published = await OutboxRepository(
+                    session, tenant_id=event.tenant_id
+                ).mark_published(event_id=event.id, lease_token=event.lease_token)
+                if published:
+                    job_repo = JobRepository(session, tenant_id=event.tenant_id)
+                    job = await job_repo.get(event.job_id, for_update=True)
+                    if job is None:
+                        raise LookupError(f"outbox job {event.job_id} does not exist")
+                    await job_repo.append_event(
+                        job,
+                        event_type="dispatch_published",
+                        error_code=None,
+                        error_detail=None,
+                    )
+                    result = PublishResult(
+                        claimed=result.claimed,
+                        published=result.published + 1,
+                        failed=result.failed,
+                        dead_lettered=result.dead_lettered,
+                    )
     return result
 
 
@@ -207,13 +251,17 @@ async def reconcile_pending_outbox(
     limit: int = 100,
     lease_seconds: int = 30,
 ) -> PublishResult:
-    """Run a bounded reconciliation pass from a process independent of Celery Beat."""
+    """Run a bounded cross-tenant reconciliation pass from the reconciler process."""
 
     result = PublishResult()
     for _ in range(limit):
         async with session_factory() as session:
             current = await publish_pending_outbox(
-                session, dispatcher, limit=1, lease_seconds=lease_seconds
+                session,
+                dispatcher,
+                limit=1,
+                lease_seconds=lease_seconds,
+                system_mode=True,
             )
         result = PublishResult(
             claimed=result.claimed + current.claimed,
@@ -226,7 +274,7 @@ async def reconcile_pending_outbox(
     return result
 
 
-async def retry_dead_outbox(session: AsyncSession, *, job_id: UUID):
+async def retry_dead_outbox(session: AsyncSession, *, job_id: UUID) -> Any:
     """Requeue a dead broker delivery from a deployment-channel operator command."""
 
     async with _transaction(session):
@@ -234,10 +282,11 @@ async def retry_dead_outbox(session: AsyncSession, *, job_id: UUID):
         event = await outbox.retry_dead(job_id=job_id)
         if event is None:
             raise ValueError("job is not a dead queued delivery")
-        job = await JobRepository(session).get(job_id, for_update=True)
+        job_repo = JobRepository(session, tenant_id=event.tenant_id)
+        job = await job_repo.get(job_id, for_update=True)
         if job is None:
             raise LookupError(f"outbox job {job_id} does not exist")
-        await JobRepository(session).append_event(
+        await job_repo.append_event(
             job,
             event_type="dispatch_manual_retry_scheduled",
             error_code=None,
@@ -257,9 +306,15 @@ async def publish_pending_video_project_outbox(
     max_delivery_age_seconds: int | None = None,
     retry_base_seconds: int | None = None,
     retry_max_seconds: int | None = None,
+    system_mode: bool | None = None,
 ) -> PublishResult:
     """Claim and publish due video-project step dispatches."""
 
+    use_system_mode = (
+        system_mode
+        if system_mode is not None
+        else (session.info.get("tenant_id") is None and get_active_tenant_id() is None)
+    )
     max_delivery_attempts = max_delivery_attempts or settings.outbox_max_delivery_attempts
     max_delivery_age_seconds = (
         settings.outbox_max_delivery_age_seconds
@@ -275,54 +330,58 @@ async def publish_pending_video_project_outbox(
     result = PublishResult()
     for _ in range(limit):
         async with _transaction(session):
-            outbox = VideoProjectOutboxRepository(session)
+            outbox = VideoProjectOutboxRepository(session, system_mode=use_system_mode)
             dead_letter = await outbox.dead_letter_due(
                 max_delivery_attempts=max_delivery_attempts,
                 max_delivery_age_seconds=max_delivery_age_seconds,
                 outbox_id=outbox_id,
             )
             if dead_letter is not None:
-                projects = VideoProjectRepository(session)
-                project = await projects.get_for_update(dead_letter.project_id)
-                if (
-                    project is not None
-                    and project.status is VideoProjectStatus.RUNNING
-                    and project.current_step is not None
-                    and project.current_step.status is VideoStepStatus.RUNNING
-                    and project.revision == dead_letter.project_revision
-                ):
-                    code = dead_letter.dead_letter_code or "OUTBOX_MAX_DELIVERY_ATTEMPTS"
-                    failed = project.fail_current_step(
-                        error_code=code,
-                        error_message=(
-                            "Task broker delivery exhausted retries and was dead-lettered. "
-                            "Retry after the broker recovers."
-                        ),
-                    )
-                    await projects.save(failed)
-                    await projects.append_event(
-                        project.id,
-                        "video.project.dispatch_dead_lettered",
-                        {
-                            "step": dead_letter.step_key,
-                            "error_code": code,
-                            "outbox_id": str(dead_letter.id),
-                            "delivery_attempt_count": dead_letter.delivery_attempt_count,
-                        },
-                    )
+                with tenant_scope(dead_letter.tenant_id):
+                    projects = VideoProjectRepository(session, tenant_id=dead_letter.tenant_id)
+                    project = await projects.get_for_update(dead_letter.project_id)
+                    if (
+                        project is not None
+                        and project.status is VideoProjectStatus.RUNNING
+                        and project.current_step is not None
+                        and project.current_step.status is VideoStepStatus.RUNNING
+                        and project.revision == dead_letter.project_revision
+                    ):
+                        code = dead_letter.dead_letter_code or "OUTBOX_MAX_DELIVERY_ATTEMPTS"
+                        failed = project.fail_current_step(
+                            error_code=code,
+                            error_message=(
+                                "Task broker delivery exhausted retries and was dead-lettered. "
+                                "Retry after the broker recovers."
+                            ),
+                        )
+                        await projects.save(failed)
+                        await projects.append_event(
+                            project.id,
+                            "video.project.dispatch_dead_lettered",
+                            {
+                                "step": dead_letter.step_key,
+                                "error_code": code,
+                                "outbox_id": str(dead_letter.id),
+                                "delivery_attempt_count": dead_letter.delivery_attempt_count,
+                            },
+                        )
                 event = None
             else:
                 event = await outbox.claim_due(lease_seconds=lease_seconds, outbox_id=outbox_id)
                 if event is not None:
-                    await VideoProjectRepository(session).append_event(
-                        event.project_id,
-                        "video.project.dispatch_leased",
-                        {
-                            "step": event.step_key,
-                            "outbox_id": str(event.id),
-                            "delivery_attempt_count": event.delivery_attempt_count,
-                        },
-                    )
+                    with tenant_scope(event.tenant_id):
+                        await VideoProjectRepository(
+                            session, tenant_id=event.tenant_id
+                        ).append_event(
+                            event.project_id,
+                            "video.project.dispatch_leased",
+                            {
+                                "step": event.step_key,
+                                "outbox_id": str(event.id),
+                                "delivery_attempt_count": event.delivery_attempt_count,
+                            },
+                        )
 
         if dead_letter is not None:
             result = PublishResult(
@@ -343,57 +402,65 @@ async def publish_pending_video_project_outbox(
         )
         assert event.lease_token is not None
         try:
-            dispatcher(event.task_name, event.project_id)
+            _invoke_dispatcher(dispatcher, event.task_name, event.project_id, event.tenant_id)
         except OSError:
             async with _transaction(session):
-                released = await VideoProjectOutboxRepository(session).release(
-                    event_id=event.id,
-                    lease_token=event.lease_token,
-                    error_code="BROKER_UNAVAILABLE",
-                    error_detail="The task broker did not accept the dispatch.",
-                    backoff_seconds=_backoff_seconds(
-                        attempt=event.delivery_attempt_count,
-                        base_seconds=retry_base_seconds,
-                        max_seconds=retry_max_seconds,
-                    ),
-                )
-                if released:
-                    await VideoProjectRepository(session).append_event(
+                with tenant_scope(event.tenant_id):
+                    released = await VideoProjectOutboxRepository(
+                        session, tenant_id=event.tenant_id
+                    ).release(
+                        event_id=event.id,
+                        lease_token=event.lease_token,
+                        error_code="BROKER_UNAVAILABLE",
+                        error_detail="The task broker did not accept the dispatch.",
+                        backoff_seconds=_backoff_seconds(
+                            attempt=event.delivery_attempt_count,
+                            base_seconds=retry_base_seconds,
+                            max_seconds=retry_max_seconds,
+                        ),
+                    )
+                    if released:
+                        await VideoProjectRepository(
+                            session, tenant_id=event.tenant_id
+                        ).append_event(
+                            event.project_id,
+                            "video.project.dispatch_retry_scheduled",
+                            {
+                                "step": event.step_key,
+                                "outbox_id": str(event.id),
+                                "error_code": "BROKER_UNAVAILABLE",
+                            },
+                        )
+                        result = PublishResult(
+                            claimed=result.claimed,
+                            published=result.published,
+                            failed=result.failed + 1,
+                            dead_lettered=result.dead_lettered,
+                        )
+            continue
+
+        async with _transaction(session):
+            with tenant_scope(event.tenant_id):
+                published = await VideoProjectOutboxRepository(
+                    session, tenant_id=event.tenant_id
+                ).mark_published(event_id=event.id, lease_token=event.lease_token)
+                if published:
+                    await VideoProjectRepository(
+                        session, tenant_id=event.tenant_id
+                    ).append_event(
                         event.project_id,
-                        "video.project.dispatch_retry_scheduled",
+                        "video.project.dispatch_published",
                         {
                             "step": event.step_key,
                             "outbox_id": str(event.id),
-                            "error_code": "BROKER_UNAVAILABLE",
                         },
                     )
                     result = PublishResult(
                         claimed=result.claimed,
-                        published=result.published,
-                        failed=result.failed + 1,
+                        published=result.published + 1,
+                        failed=result.failed,
                         dead_lettered=result.dead_lettered,
                     )
-            continue
-
-        async with _transaction(session):
-            published = await VideoProjectOutboxRepository(session).mark_published(
-                event_id=event.id, lease_token=event.lease_token
-            )
-            if published:
-                await VideoProjectRepository(session).append_event(
-                    event.project_id,
-                    "video.project.dispatch_published",
-                    {
-                        "step": event.step_key,
-                        "outbox_id": str(event.id),
-                    },
-                )
-                result = PublishResult(
-                    claimed=result.claimed,
-                    published=result.published + 1,
-                    failed=result.failed,
-                    dead_lettered=result.dead_lettered,
-                )
     return result
 
 
@@ -422,13 +489,17 @@ async def reconcile_video_project_outbox(
     limit: int = 100,
     lease_seconds: int = 30,
 ) -> PublishResult:
-    """Run a bounded video-project outbox reconciliation pass."""
+    """Run a bounded cross-tenant video-project outbox reconciliation pass."""
 
     result = PublishResult()
     for _ in range(limit):
         async with session_factory() as session:
             current = await publish_pending_video_project_outbox(
-                session, dispatcher, limit=1, lease_seconds=lease_seconds
+                session,
+                dispatcher,
+                limit=1,
+                lease_seconds=lease_seconds,
+                system_mode=True,
             )
         result = PublishResult(
             claimed=result.claimed + current.claimed,

@@ -5,6 +5,7 @@ from uuid import UUID
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.db.tenant_guard import resolve_session_tenant
 from app.adapters.db.video_project_models import (
     VideoProjectAssetRecord,
     VideoProjectEventRecord,
@@ -23,15 +24,21 @@ from app.ports.video_project_journal import PROVIDER_RECEIPT_EVENT_TYPES
 
 
 class VideoProjectRepository:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, *, tenant_id: UUID | None = None) -> None:
         self._session = session
+        self._tenant_id = resolve_session_tenant(session, tenant_id)
 
     async def add(self, project: VideoProject) -> None:
-        self._session.add(_record(project))
+        self._session.add(_record(project, tenant_id=self._tenant_id))
         await self._session.flush()
 
     async def get(self, project_id: UUID) -> VideoProject | None:
-        record = await self._session.get(VideoProjectRecord, project_id)
+        record = await self._session.scalar(
+            select(VideoProjectRecord).where(
+                VideoProjectRecord.id == project_id,
+                VideoProjectRecord.tenant_id == self._tenant_id,
+            )
+        )
         if record is None:
             return None
         assets = await self.list_assets(project_id)
@@ -39,7 +46,12 @@ class VideoProjectRepository:
 
     async def get_for_update(self, project_id: UUID) -> VideoProject | None:
         record = await self._session.scalar(
-            select(VideoProjectRecord).where(VideoProjectRecord.id == project_id).with_for_update()
+            select(VideoProjectRecord)
+            .where(
+                VideoProjectRecord.id == project_id,
+                VideoProjectRecord.tenant_id == self._tenant_id,
+            )
+            .with_for_update()
         )
         if record is None:
             return None
@@ -47,22 +59,37 @@ class VideoProjectRepository:
         return _entity(record, assets)
 
     async def add_asset(self, asset: VideoProjectAsset) -> None:
+        owner_id = await self._session.scalar(
+            select(VideoProjectRecord.id).where(
+                VideoProjectRecord.id == asset.project_id,
+                VideoProjectRecord.tenant_id == self._tenant_id,
+            )
+        )
+        if owner_id is None:
+            raise LookupError(f"video project {asset.project_id} does not exist")
         self._session.add(_asset_record(asset))
         await self._session.flush()
 
     async def list_assets(self, project_id: UUID) -> tuple[VideoProjectAsset, ...]:
         records = await self._session.scalars(
             select(VideoProjectAssetRecord)
-            .where(VideoProjectAssetRecord.project_id == project_id)
+            .join(VideoProjectRecord, VideoProjectRecord.id == VideoProjectAssetRecord.project_id)
+            .where(
+                VideoProjectAssetRecord.project_id == project_id,
+                VideoProjectRecord.tenant_id == self._tenant_id,
+            )
             .order_by(VideoProjectAssetRecord.created_at, VideoProjectAssetRecord.id)
         )
         return tuple(_asset_entity(record) for record in records)
 
     async def get_asset(self, project_id: UUID, asset_id: UUID) -> VideoProjectAsset | None:
         record = await self._session.scalar(
-            select(VideoProjectAssetRecord).where(
+            select(VideoProjectAssetRecord)
+            .join(VideoProjectRecord, VideoProjectRecord.id == VideoProjectAssetRecord.project_id)
+            .where(
                 VideoProjectAssetRecord.project_id == project_id,
                 VideoProjectAssetRecord.id == asset_id,
+                VideoProjectRecord.tenant_id == self._tenant_id,
             )
         )
         return _asset_entity(record) if record is not None else None
@@ -74,10 +101,13 @@ class VideoProjectRepository:
         sha256: str,
     ) -> VideoProjectAsset | None:
         record = await self._session.scalar(
-            select(VideoProjectAssetRecord).where(
+            select(VideoProjectAssetRecord)
+            .join(VideoProjectRecord, VideoProjectRecord.id == VideoProjectAssetRecord.project_id)
+            .where(
                 VideoProjectAssetRecord.project_id == project_id,
                 VideoProjectAssetRecord.kind == kind.value,
                 VideoProjectAssetRecord.sha256 == sha256,
+                VideoProjectRecord.tenant_id == self._tenant_id,
             )
         )
         return _asset_entity(record) if record is not None else None
@@ -100,6 +130,7 @@ class VideoProjectRepository:
             update(VideoProjectRecord)
             .where(
                 VideoProjectRecord.id == project.id,
+                VideoProjectRecord.tenant_id == self._tenant_id,
                 VideoProjectRecord.revision == project.revision - 1,
             )
             .values(**values)
@@ -119,7 +150,10 @@ class VideoProjectRepository:
     ) -> tuple[VideoProject | None, bool]:
         record = await self._session.scalar(
             select(VideoProjectRecord)
-            .where(VideoProjectRecord.id == project_id)
+            .where(
+                VideoProjectRecord.id == project_id,
+                VideoProjectRecord.tenant_id == self._tenant_id,
+            )
             .with_for_update()
         )
         if record is None:
@@ -157,6 +191,7 @@ class VideoProjectRepository:
             update(VideoProjectRecord)
             .where(
                 VideoProjectRecord.id == project.id,
+                VideoProjectRecord.tenant_id == self._tenant_id,
                 VideoProjectRecord.revision == project.revision - 1,
                 VideoProjectRecord.execution_lease_token == lease_token,
             )
@@ -184,6 +219,7 @@ class VideoProjectRepository:
             update(VideoProjectRecord)
             .where(
                 VideoProjectRecord.id == project_id,
+                VideoProjectRecord.tenant_id == self._tenant_id,
                 VideoProjectRecord.execution_lease_token == lease_token,
             )
             .values(
@@ -196,7 +232,10 @@ class VideoProjectRepository:
     async def get_lease_token_for_update(self, project_id: UUID) -> tuple[bool, UUID | None]:
         record = await self._session.scalar(
             select(VideoProjectRecord)
-            .where(VideoProjectRecord.id == project_id)
+            .where(
+                VideoProjectRecord.id == project_id,
+                VideoProjectRecord.tenant_id == self._tenant_id,
+            )
             .with_for_update()
         )
         if record is None:
@@ -209,8 +248,10 @@ class VideoProjectRepository:
     ) -> list[VideoProjectEventRecord]:
         records = await self._session.scalars(
             select(VideoProjectEventRecord)
+            .join(VideoProjectRecord, VideoProjectRecord.id == VideoProjectEventRecord.project_id)
             .where(
                 VideoProjectEventRecord.project_id == project_id,
+                VideoProjectRecord.tenant_id == self._tenant_id,
                 VideoProjectEventRecord.event_type.in_(PROVIDER_RECEIPT_EVENT_TYPES),
             )
             .order_by(VideoProjectEventRecord.sequence)
@@ -225,6 +266,14 @@ class VideoProjectRepository:
         *,
         created_at: datetime | None = None,
     ) -> None:
+        owner_id = await self._session.scalar(
+            select(VideoProjectRecord.id).where(
+                VideoProjectRecord.id == project_id,
+                VideoProjectRecord.tenant_id == self._tenant_id,
+            )
+        )
+        if owner_id is None:
+            raise LookupError(f"video project {project_id} does not exist")
         self._session.add(
             VideoProjectEventRecord(
                 project_id=project_id,
@@ -243,8 +292,10 @@ class VideoProjectRepository:
     ) -> list[VideoProjectEventRecord]:
         records = await self._session.scalars(
             select(VideoProjectEventRecord)
+            .join(VideoProjectRecord, VideoProjectRecord.id == VideoProjectEventRecord.project_id)
             .where(
                 VideoProjectEventRecord.project_id == project_id,
+                VideoProjectRecord.tenant_id == self._tenant_id,
                 VideoProjectEventRecord.event_type.in_(PROVIDER_RECEIPT_EVENT_TYPES),
             )
             .order_by(VideoProjectEventRecord.sequence)
@@ -259,8 +310,13 @@ class VideoProjectRepository:
         event_types: tuple[str, ...] | None = None,
         limit: int = 200,
     ) -> list[VideoProjectEventRecord]:
-        query = select(VideoProjectEventRecord).where(
-            VideoProjectEventRecord.project_id == project_id
+        query = (
+            select(VideoProjectEventRecord)
+            .join(VideoProjectRecord, VideoProjectRecord.id == VideoProjectEventRecord.project_id)
+            .where(
+                VideoProjectEventRecord.project_id == project_id,
+                VideoProjectRecord.tenant_id == self._tenant_id,
+            )
         )
         if event_types is not None:
             query = query.where(VideoProjectEventRecord.event_type.in_(event_types))
@@ -273,6 +329,7 @@ class VideoProjectRepository:
         records = list(
             await self._session.scalars(
                 select(VideoProjectRecord)
+                .where(VideoProjectRecord.tenant_id == self._tenant_id)
                 .order_by(VideoProjectRecord.created_at.desc())
                 .limit(limit)
             )
@@ -282,7 +339,11 @@ class VideoProjectRepository:
         ids = [record.id for record in records]
         asset_records = await self._session.scalars(
             select(VideoProjectAssetRecord)
-            .where(VideoProjectAssetRecord.project_id.in_(ids))
+            .join(VideoProjectRecord, VideoProjectRecord.id == VideoProjectAssetRecord.project_id)
+            .where(
+                VideoProjectAssetRecord.project_id.in_(ids),
+                VideoProjectRecord.tenant_id == self._tenant_id,
+            )
             .order_by(
                 VideoProjectAssetRecord.created_at,
                 VideoProjectAssetRecord.id,
@@ -297,9 +358,10 @@ class VideoProjectRepository:
         ]
 
 
-def _record(project: VideoProject) -> VideoProjectRecord:
+def _record(project: VideoProject, *, tenant_id: UUID) -> VideoProjectRecord:
     return VideoProjectRecord(
         id=project.id,
+        tenant_id=tenant_id,
         scene_key=project.scene.value,
         title=project.title,
         brief=project.brief,

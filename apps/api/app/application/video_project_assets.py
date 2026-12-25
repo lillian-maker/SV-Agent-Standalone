@@ -7,8 +7,10 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.db.tenant_guard import resolve_session_tenant
 from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.adapters.media.magic import validate_video_dimensions, validate_video_magic
+from app.adapters.storage.tenant_paths import tenant_project_relative_prefix
 from app.domain.video.assets import AssetKind, StorageSyncState, VideoProjectAsset
 from app.ports.media_intake import (
     DownloadedMedia,
@@ -63,6 +65,7 @@ class VideoProjectAssetService:
         object_store: ObjectStore | None = None,
     ) -> None:
         self._repository = VideoProjectRepository(session)
+        self._tenant_id = resolve_session_tenant(session)
         self._probe = probe
         self._output_root = output_root.resolve()
         self._max_bytes = max_bytes
@@ -81,7 +84,11 @@ class VideoProjectAssetService:
         if project is None:
             raise VideoProjectAssetNotFound("The video project does not exist.")
         suffix, mime_type = _accepted_media_type(filename, content_type)
-        source_dir = self._output_root / str(project_id) / "source"
+        source_dir = (
+            self._output_root
+            / tenant_project_relative_prefix(self._tenant_id, project_id)
+            / "source"
+        )
         source_dir.mkdir(parents=True, exist_ok=True)
         temporary = source_dir / f".upload-{uuid4().hex}"
         hasher = hashlib.sha256()

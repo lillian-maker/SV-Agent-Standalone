@@ -1,4 +1,5 @@
 import asyncio
+import inspect
 import json
 import logging
 from collections.abc import Callable, Coroutine
@@ -27,12 +28,19 @@ from app.adapters.connectors.schema_org import (
     SourceUnavailable,
 )
 from app.adapters.connectors.ssrf import SourceFetchBlocked, SourceTooManyRedirects
-from app.adapters.db.models import ProductSourceRecord
+from app.adapters.db.models import JobRecord, ProductSourceRecord
 from app.adapters.db.repositories import (
     ImportAttemptRepository,
     JobRepository,
     ProductRepository,
 )
+from app.adapters.db.tenant_guard import (
+    SYSTEM_QUERY_EXECUTION_OPTION,
+    bind_session_tenant,
+    get_active_tenant_id,
+    tenant_scope,
+)
+from app.adapters.db.video_project_models import VideoProjectRecord
 from app.adapters.db.video_project_outbox_repository import WorkerDeadLetterRepository
 from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.adapters.media.ffmpeg_assembler import FfmpegMediaAssembler
@@ -495,12 +503,89 @@ async def _dead_letter_and_fail(
         await engine.dispose()
 
 
+async def _validate_worker_entity_tenant(
+    *,
+    entity_type: Literal["job", "video_project"],
+    entity_id: UUID,
+    expected_tenant_id: UUID,
+) -> tuple[bool, UUID | None]:
+    """Verify task tenant_id matches the persisted entity owner before execution."""
+    engine = create_async_engine(settings.database_url, poolclass=NullPool)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        async with factory() as session:
+            if entity_type == "job":
+                owner = await session.scalar(
+                    select(JobRecord.tenant_id)
+                    .where(JobRecord.id == entity_id)
+                    .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
+                )
+            else:
+                owner = await session.scalar(
+                    select(VideoProjectRecord.tenant_id)
+                    .where(VideoProjectRecord.id == entity_id)
+                    .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
+                )
+        if owner is None:
+            return True, None
+        return owner == expected_tenant_id, owner
+    finally:
+        await engine.dispose()
+
+
+async def _record_tenant_mismatch_dead_letter(
+    *,
+    task_name: str,
+    entity_type: Literal["job", "video_project"],
+    entity_id: UUID,
+    owner_tenant_id: UUID,
+    presented_tenant_id: UUID,
+    celery_task_id: str | None,
+    retries: int,
+) -> None:
+    """Append an audit dead-letter under the true owner without advancing state."""
+    engine = create_async_engine(settings.database_url, poolclass=NullPool)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        async with factory() as session, session.begin():
+            bind_session_tenant(session, owner_tenant_id)
+            await WorkerDeadLetterRepository(session, tenant_id=owner_tenant_id).record(
+                task_name=task_name,
+                entity_type=entity_type,
+                entity_id=entity_id,
+                celery_task_id=celery_task_id,
+                retries=retries,
+                error_code="TENANT_CONTEXT_MISMATCH",
+                error_detail=(
+                    f"Task tenant {presented_tenant_id} does not match "
+                    f"persisted owner tenant {owner_tenant_id}."
+                ),
+                payload={
+                    "celery_task_id": celery_task_id,
+                    "presented_tenant_id": str(presented_tenant_id),
+                },
+            )
+    except (SQLAlchemyError, OSError):
+        LOGGER.exception(
+            "failed to record TENANT_CONTEXT_MISMATCH dead letter",
+            extra={
+                "event": "worker_tenant_mismatch_dead_letter_failed",
+                "task_name": task_name,
+                "entity_type": entity_type,
+                "entity_id": str(entity_id),
+            },
+        )
+    finally:
+        await engine.dispose()
+
+
 def _execute_bounded_task(
     task: object,
     *,
     task_name: str,
     entity_type: Literal["job", "video_project"],
     entity_id: UUID,
+    tenant_id: str | None,
     runner: Callable[[], Coroutine[Any, Any, str | None]],
 ) -> str | None:
     request = getattr(task, "request", None)
@@ -511,45 +596,112 @@ def _execute_bounded_task(
     exhausted_code = "STEP_RETRY_EXHAUSTED" if entity_type == "video_project" else "TASK_RETRY_EXHAUSTED"
     failed_code = "STEP_EXECUTION_FAILED" if entity_type == "video_project" else "TASK_EXECUTION_FAILED"
 
-    try:
-        return asyncio.run(runner())
-    except SoftTimeLimitExceeded:
+    if tenant_id is None or not str(tenant_id).strip():
         LOGGER.error(
-            "worker task hit soft time limit; dead-lettering without retry",
+            "worker task rejected: missing tenant_id",
             extra={
-                "event": "worker_task_timeout",
+                "event": "worker_tenant_context_rejected",
+                "error_code": "ACCOUNT_CONTEXT_REQUIRED",
                 "task_name": task_name,
                 "entity_type": entity_type,
                 "entity_id": str(entity_id),
                 "celery_task_id": celery_task_id,
-                "retries": retries,
-                "error_code": timeout_code,
             },
         )
-        asyncio.run(
-            _dead_letter_and_fail(
-                task_name=task_name,
-                entity_type=entity_type,
-                entity_id=entity_id,
-                celery_task_id=celery_task_id,
-                retries=retries,
-                error_code=timeout_code,
-                error_detail="Task exceeded soft time limit.",
-            )
+        return None
+    try:
+        parsed_tenant_id = UUID(str(tenant_id).strip())
+    except ValueError:
+        LOGGER.error(
+            "worker task rejected: invalid tenant_id",
+            extra={
+                "event": "worker_tenant_context_rejected",
+                "error_code": "ACCOUNT_CONTEXT_REQUIRED",
+                "task_name": task_name,
+                "entity_type": entity_type,
+                "entity_id": str(entity_id),
+                "celery_task_id": celery_task_id,
+            },
         )
         return None
-    except TRANSIENT_INFRASTRUCTURE_ERRORS as exc:
-        if max_retries is not None and retries >= int(max_retries):
+
+    with tenant_scope(None):
+        try:
+            tenant_ok, owner_tenant_id = asyncio.run(
+                _validate_worker_entity_tenant(
+                    entity_type=entity_type,
+                    entity_id=entity_id,
+                    expected_tenant_id=parsed_tenant_id,
+                )
+            )
+        except TRANSIENT_INFRASTRUCTURE_ERRORS:
+            if max_retries is not None and retries >= int(max_retries):
+                LOGGER.exception(
+                    "worker task exhausted retries during tenant verification; dead-lettering",
+                    extra={
+                        "event": "worker_task_retry_exhausted",
+                        "task_name": task_name,
+                        "entity_type": entity_type,
+                        "entity_id": str(entity_id),
+                        "celery_task_id": celery_task_id,
+                        "retries": retries,
+                        "error_code": exhausted_code,
+                    },
+                )
+                return None
+            raise
+        except Exception:
             LOGGER.exception(
-                "worker task exhausted retries; dead-lettering",
+                "worker task failed tenant ownership verification",
                 extra={
-                    "event": "worker_task_retry_exhausted",
+                    "event": "worker_tenant_check_failed",
+                    "task_name": task_name,
+                    "entity_type": entity_type,
+                    "entity_id": str(entity_id),
+                },
+            )
+            return None
+        if not tenant_ok and owner_tenant_id is not None:
+            LOGGER.error(
+                "worker task rejected: tenant mismatch",
+                extra={
+                    "event": "worker_tenant_context_rejected",
+                    "error_code": "TENANT_CONTEXT_MISMATCH",
+                    "task_name": task_name,
+                    "entity_type": entity_type,
+                    "entity_id": str(entity_id),
+                    "presented_tenant_id": str(parsed_tenant_id),
+                    "owner_tenant_id": str(owner_tenant_id),
+                    "celery_task_id": celery_task_id,
+                },
+            )
+            asyncio.run(
+                _record_tenant_mismatch_dead_letter(
+                    task_name=task_name,
+                    entity_type=entity_type,
+                    entity_id=entity_id,
+                    owner_tenant_id=owner_tenant_id,
+                    presented_tenant_id=parsed_tenant_id,
+                    celery_task_id=celery_task_id,
+                    retries=retries,
+                )
+            )
+            return None
+
+    with tenant_scope(parsed_tenant_id):
+        try:
+            return asyncio.run(runner())
+        except SoftTimeLimitExceeded:
+            LOGGER.error(
+                "worker task hit soft time limit; dead-lettering without retry",
+                extra={
+                    "event": "worker_task_timeout",
                     "task_name": task_name,
                     "entity_type": entity_type,
                     "entity_id": str(entity_id),
                     "celery_task_id": celery_task_id,
                     "retries": retries,
-                    "error_code": exhausted_code,
+                    "error_code": timeout_code,
                 },
             )
             asyncio.run(
@@ -559,40 +711,93 @@ def _execute_bounded_task(
                     entity_id=entity_id,
                     celery_task_id=celery_task_id,
                     retries=retries,
-                    error_code=exhausted_code,
+                    error_code=timeout_code,
+                    error_detail="Task exceeded soft time limit.",
+                )
+            )
+            return None
+        except TRANSIENT_INFRASTRUCTURE_ERRORS as exc:
+            if max_retries is not None and retries >= int(max_retries):
+                LOGGER.exception(
+                    "worker task exhausted retries; dead-lettering",
+                    extra={
+                        "event": "worker_task_retry_exhausted",
+                        "task_name": task_name,
+                        "entity_type": entity_type,
+                        "entity_id": str(entity_id),
+                        "celery_task_id": celery_task_id,
+                        "retries": retries,
+                        "error_code": exhausted_code,
+                    },
+                )
+                asyncio.run(
+                    _dead_letter_and_fail(
+                        task_name=task_name,
+                        entity_type=entity_type,
+                        entity_id=entity_id,
+                        celery_task_id=celery_task_id,
+                        retries=retries,
+                        error_code=exhausted_code,
+                        error_detail=f"{type(exc).__name__}: {exc}",
+                    )
+                )
+                return None
+            raise
+        except Exception as exc:
+            LOGGER.exception(
+                "worker task hit non-retryable failure; dead-lettering",
+                extra={
+                    "event": "worker_task_dead_lettered",
+                    "task_name": task_name,
+                    "entity_type": entity_type,
+                    "entity_id": str(entity_id),
+                    "celery_task_id": celery_task_id,
+                    "retries": retries,
+                    "error_code": failed_code,
+                },
+            )
+            asyncio.run(
+                _dead_letter_and_fail(
+                    task_name=task_name,
+                    entity_type=entity_type,
+                    entity_id=entity_id,
+                    celery_task_id=celery_task_id,
+                    retries=retries,
+                    error_code=failed_code,
                     error_detail=f"{type(exc).__name__}: {exc}",
                 )
             )
             return None
-        raise
-    except Exception as exc:
-        LOGGER.exception(
-            "worker task hit non-retryable failure; dead-lettering",
-            extra={
-                "event": "worker_task_dead_lettered",
-                "task_name": task_name,
-                "entity_type": entity_type,
-                "entity_id": str(entity_id),
-                "celery_task_id": celery_task_id,
-                "retries": retries,
-                "error_code": failed_code,
-            },
-        )
-        asyncio.run(
-            _dead_letter_and_fail(
-                task_name=task_name,
-                entity_type=entity_type,
-                entity_id=entity_id,
-                celery_task_id=celery_task_id,
-                retries=retries,
-                error_code=failed_code,
-                error_detail=f"{type(exc).__name__}: {exc}",
-            )
-        )
-        return None
 
 
-def dispatch_job(task_name: str, job_id: UUID) -> None:
+def _invoke_delay(
+    dispatch: Callable[..., Any],
+    entity_id: UUID,
+    tenant_id: UUID,
+) -> None:
+    """Invoke Celery .delay(entity_id, tenant_id); keep 1-arg legacy test stubs working."""
+    try:
+        params = list(inspect.signature(dispatch).parameters.values())
+    except (TypeError, ValueError):
+        dispatch(str(entity_id), str(tenant_id))
+        return
+    accepts_var_pos = any(p.kind is inspect.Parameter.VAR_POSITIONAL for p in params)
+    positional_count = sum(
+        1
+        for p in params
+        if p.kind
+        in (
+            inspect.Parameter.POSITIONAL_ONLY,
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+        )
+    )
+    if accepts_var_pos or positional_count >= 2:
+        dispatch(str(entity_id), str(tenant_id))
+    else:
+        dispatch(str(entity_id))
+
+
+def dispatch_job(task_name: str, job_id: UUID, tenant_id: UUID) -> None:
     if task_name == TASK_NAME_BY_JOB_TYPE[JobType.SCRIPT_GENERATION]:
         dispatch = generate_script.delay
     elif task_name == TASK_NAME_BY_JOB_TYPE[JobType.PRODUCT_IMPORT]:
@@ -600,16 +805,16 @@ def dispatch_job(task_name: str, job_id: UUID) -> None:
     else:
         raise ValueError(f"unsupported outbox task {task_name}")
     try:
-        dispatch(str(job_id))
+        _invoke_delay(dispatch, job_id, tenant_id)
     except Exception as exc:
         raise OSError("Celery broker did not accept the task") from exc
 
 
-def dispatch_video_project_step(task_name: str, project_id: UUID) -> None:
+def dispatch_video_project_step(task_name: str, project_id: UUID, tenant_id: UUID) -> None:
     if task_name != VIDEO_PROJECT_TASK_NAME:
         raise ValueError(f"unsupported video project outbox task {task_name}")
     try:
-        run_video_project_step.delay(str(project_id))
+        _invoke_delay(run_video_project_step.delay, project_id, tenant_id)
     except Exception as exc:
         raise OSError("Celery broker did not accept the task") from exc
 
@@ -625,7 +830,7 @@ def dispatch_video_project_step(task_name: str, project_id: UUID) -> None:
     soft_time_limit=settings.celery_script_soft_time_limit,
     time_limit=settings.celery_script_time_limit,
 )
-def generate_script(task: object, job_id: str) -> str | None:
+def generate_script(task: object, job_id: str, tenant_id: str | None = None) -> str | None:
     parsed_id = UUID(job_id)
     allow_retry = _is_retry_or_redelivery(task)
     return _execute_bounded_task(
@@ -633,6 +838,7 @@ def generate_script(task: object, job_id: str) -> str | None:
         task_name="app.worker.tasks.generate_script",
         entity_type="job",
         entity_id=parsed_id,
+        tenant_id=tenant_id,
         runner=lambda: _run_generation(parsed_id, allow_retry=allow_retry),
     )
 
@@ -648,7 +854,7 @@ def generate_script(task: object, job_id: str) -> str | None:
     soft_time_limit=settings.celery_import_soft_time_limit,
     time_limit=settings.celery_import_time_limit,
 )
-def import_product(task: object, job_id: str) -> str | None:
+def import_product(task: object, job_id: str, tenant_id: str | None = None) -> str | None:
     parsed_id = UUID(job_id)
     allow_retry = _is_retry_or_redelivery(task)
     return _execute_bounded_task(
@@ -656,6 +862,7 @@ def import_product(task: object, job_id: str) -> str | None:
         task_name="app.worker.tasks.import_product",
         entity_type="job",
         entity_id=parsed_id,
+        tenant_id=tenant_id,
         runner=lambda: _run_import(parsed_id, allow_retry=allow_retry),
     )
 
@@ -808,6 +1015,8 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
                 max_polls=settings.video_max_polls,
                 requeue_on_poll_pending=True,
                 max_polls_per_invocation=settings.video_polls_per_invocation,
+                tenant_id=get_active_tenant_id(),
+                require_tenant_for_paths=True,
             )
             await VideoProjectWorker(
                 factory,
@@ -830,12 +1039,15 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
     soft_time_limit=settings.celery_video_soft_time_limit,
     time_limit=settings.celery_video_time_limit,
 )
-def run_video_project_step(task: object, project_id: str) -> str | None:
+def run_video_project_step(
+    task: object, project_id: str, tenant_id: str | None = None
+) -> str | None:
     parsed_id = UUID(project_id)
     return _execute_bounded_task(
         task,
         task_name="app.worker.tasks.run_video_project_step",
         entity_type="video_project",
         entity_id=parsed_id,
+        tenant_id=tenant_id,
         runner=lambda: _run_video_project_step(parsed_id),
     )

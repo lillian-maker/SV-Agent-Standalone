@@ -29,6 +29,9 @@ class Settings(BaseSettings):
     credential_encryption_key: SecretStr | None = None
     access_token: SecretStr | None = None
     access_token_previous: SecretStr | None = None
+    access_token_tenant_id: str | None = None
+    access_token_tenant_map: SecretStr | None = None
+    legacy_tenant_id: str | None = None
     settings_write_token: SecretStr | None = None
     settings_write_token_previous: SecretStr | None = None
     media_ticket_ttl_seconds: int = Field(default=120, ge=10, le=900)

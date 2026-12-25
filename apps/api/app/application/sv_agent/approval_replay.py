@@ -24,6 +24,7 @@ from app.adapters.db.sv_agent_models import (
     SvToolRunRecord,
 )
 from app.adapters.db.sv_agent_repository import SvAgentRepository
+from app.adapters.db.tenant_guard import resolve_session_tenant
 from app.domain.sv_agent.entities import RunState
 from app.domain.sv_agent.errors import JournalIntegrityError, TaskNotFound
 from app.domain.sv_agent.runtime_records import (
@@ -198,8 +199,9 @@ class _RunSnapshot:
 
 
 class ApprovalReplayWorkspace:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, *, tenant_id: UUID | None = None) -> None:
         self._session = session
+        self._tenant_id = resolve_session_tenant(session, tenant_id)
 
     async def inspect(self, task_id: UUID) -> ApprovalReplayProjection:
         task, task_revision = await self._load_task(task_id)
@@ -307,7 +309,12 @@ class ApprovalReplayWorkspace:
         self,
         task_id: UUID,
     ) -> tuple[SvTaskRecord, SvTaskRevisionRecord]:
-        task = await self._session.get(SvTaskRecord, task_id)
+        task = await self._session.scalar(
+            select(SvTaskRecord).where(
+                SvTaskRecord.id == task_id,
+                SvTaskRecord.tenant_id == self._tenant_id,
+            )
+        )
         if task is None:
             raise TaskNotFound(task_id)
         revision = await self._session.get(

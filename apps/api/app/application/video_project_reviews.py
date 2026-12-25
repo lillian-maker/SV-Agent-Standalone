@@ -14,7 +14,9 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.db.tenant_guard import resolve_session_tenant
 from app.adapters.db.video_project_repository import VideoProjectRepository
+from app.adapters.storage.tenant_paths import validate_project_storage_path
 from app.application.video_project_executor import target_video_duration
 from app.domain.common.safe_projection import assert_safe_projection_value
 from app.domain.video.projects import VideoProject, VideoProjectStep
@@ -275,18 +277,38 @@ class VideoProjectReviewService:
         contact_sheet: MediaContactSheet,
         object_store: ObjectStore | None = None,
     ) -> None:
+        self._session = session
         self._repository = VideoProjectRepository(session)
         self._output_root = output_root.resolve()
         self._thresholds = thresholds
         self._contact_sheet = contact_sheet
         self._object_store = object_store
 
-    async def _resolve_path(self, storage_path: object) -> Path | None:
-        local = _resolve(storage_path, self._output_root)
+    async def _resolve_path(
+        self,
+        storage_path: object,
+        *,
+        project_id: UUID,
+    ) -> Path | None:
+        if not isinstance(storage_path, str) or not storage_path:
+            return None
+        tenant_id = resolve_session_tenant(self._session)
+        safe_rel = validate_project_storage_path(
+            storage_path,
+            tenant_id=tenant_id,
+            project_id=project_id,
+        )
+        if safe_rel is None:
+            return None
+        local = _resolve(safe_rel, self._output_root)
         if local is not None:
             return local
-        if self._object_store is not None and isinstance(storage_path, str) and storage_path:
-            return await self._object_store.materialize(storage_path)
+        if self._object_store is not None:
+            materialized = await self._object_store.materialize(safe_rel)
+            if materialized is not None:
+                resolved = materialized.resolve()
+                if resolved.is_file() and resolved.is_relative_to(self._output_root):
+                    return resolved
         return None
 
     async def get(self, project_id: UUID) -> VideoProjectReview:
@@ -306,8 +328,8 @@ class VideoProjectReviewService:
             _project_human_review(review_events[-1].payload) if review_events else None
         )
         data = _assemble_data(project)
-        artifact = await self._resolve_path(data.get("storage_path"))
-        subtitle = await self._resolve_path(data.get("subtitle_path"))
+        artifact = await self._resolve_path(data.get("storage_path"), project_id=project_id)
+        subtitle = await self._resolve_path(data.get("subtitle_path"), project_id=project_id)
         artifact_present = artifact is not None
         artifact_sha256_matches = False
         if artifact is not None:
@@ -386,10 +408,10 @@ class VideoProjectReviewService:
         if project is None:
             raise VideoProjectReviewNotFound("The video project does not exist.")
         data = _assemble_data(project)
-        artifact = await self._resolve_path(data.get("storage_path"))
+        artifact = await self._resolve_path(data.get("storage_path"), project_id=project_id)
         if artifact is None:
             raise ReviewBundleUnavailable("The assembled artifact is unavailable.")
-        subtitle = await self._resolve_path(data.get("subtitle_path"))
+        subtitle = await self._resolve_path(data.get("subtitle_path"), project_id=project_id)
         artifact_digest = _sha256(artifact)
         cached_contact = artifact.parent / f".contact-sheet-{artifact_digest[:16]}.jpg"
         review_payload = _review_payload(review)

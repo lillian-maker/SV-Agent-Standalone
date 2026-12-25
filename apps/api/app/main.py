@@ -1,10 +1,11 @@
 import logging
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.api.account_context import get_account_context
 from app.api.auth import AccessGuardMiddleware, validate_startup_security
 from app.api.auth import router as auth_router
 from app.api.health import router as health_router
@@ -54,17 +55,18 @@ def create_app() -> FastAPI:
     application.add_exception_handler(ApiProblem, api_problem_handler)  # type: ignore[arg-type]
     application.add_exception_handler(RequestValidationError, validation_problem_handler)  # type: ignore[arg-type]
     application.add_exception_handler(SQLAlchemyError, database_unavailable_handler)  # type: ignore[arg-type]
+    tenant_deps = [Depends(get_account_context)]
     application.include_router(health_router)
     application.include_router(auth_router)
-    application.include_router(products_router)
-    application.include_router(product_imports_router)
-    application.include_router(provider_settings_router)
-    application.include_router(billing_router)
-    application.include_router(jobs_router)
-    application.include_router(scripts_router)
-    application.include_router(sv_agent_router)
-    application.include_router(video_generations_router)
-    application.include_router(video_projects_router)
+    application.include_router(products_router, dependencies=tenant_deps)
+    application.include_router(product_imports_router, dependencies=tenant_deps)
+    application.include_router(provider_settings_router, dependencies=tenant_deps)
+    application.include_router(billing_router, dependencies=tenant_deps)
+    application.include_router(jobs_router, dependencies=tenant_deps)
+    application.include_router(scripts_router, dependencies=tenant_deps)
+    application.include_router(sv_agent_router, dependencies=tenant_deps)
+    application.include_router(video_generations_router, dependencies=tenant_deps)
+    application.include_router(video_projects_router, dependencies=tenant_deps)
     return application
 
 

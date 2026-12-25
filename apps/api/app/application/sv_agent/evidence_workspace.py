@@ -12,7 +12,11 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.adapters.db.models import ProductFactRecord, ProductSnapshotRecord
+from app.adapters.db.models import (
+    ProductFactRecord,
+    ProductSnapshotRecord,
+    ProductSourceRecord,
+)
 from app.adapters.db.sv_agent_models import (
     SvArtifactRecord,
     SvRunRecord,
@@ -20,6 +24,7 @@ from app.adapters.db.sv_agent_models import (
     SvTaskRecord,
     SvTaskRevisionRecord,
 )
+from app.adapters.db.tenant_guard import resolve_session_tenant
 from app.domain.common.canonical import canonical_digest
 from app.domain.sv_agent.artifact_contracts import (
     ArtifactValidationError,
@@ -421,8 +426,9 @@ class EvidenceArtifactWorkspaceProjection:
 
 
 class EvidenceArtifactWorkspace:
-    def __init__(self, session: AsyncSession) -> None:
+    def __init__(self, session: AsyncSession, *, tenant_id: UUID | None = None) -> None:
         self._session = session
+        self._tenant_id = resolve_session_tenant(session, tenant_id)
 
     async def inspect(self, task_id: UUID) -> EvidenceArtifactWorkspaceProjection:
         task, revision = await self._load_task(task_id)
@@ -749,7 +755,14 @@ class EvidenceArtifactWorkspace:
             return _quarantined_product_truth(
                 "Product Truth refs are not authoritative PostgreSQL identities."
             )
-        snapshot = await self._session.get(ProductSnapshotRecord, snapshot_id)
+        snapshot = await self._session.scalar(
+            select(ProductSnapshotRecord)
+            .join(ProductSourceRecord, ProductSourceRecord.id == ProductSnapshotRecord.source_id)
+            .where(
+                ProductSnapshotRecord.id == snapshot_id,
+                ProductSourceRecord.tenant_id == self._tenant_id,
+            )
+        )
         if snapshot is None or snapshot.canonical_digest != snapshot_digest:
             return _quarantined_product_truth(
                 "The exact Product Snapshot digest cannot be verified."
@@ -757,7 +770,18 @@ class EvidenceArtifactWorkspace:
         facts = (
             await self._session.scalars(
                 select(ProductFactRecord)
-                .where(ProductFactRecord.id.in_(fact_ids))
+                .join(
+                    ProductSnapshotRecord,
+                    ProductSnapshotRecord.id == ProductFactRecord.snapshot_id,
+                )
+                .join(
+                    ProductSourceRecord,
+                    ProductSourceRecord.id == ProductSnapshotRecord.source_id,
+                )
+                .where(
+                    ProductFactRecord.id.in_(fact_ids),
+                    ProductSourceRecord.tenant_id == self._tenant_id,
+                )
                 .order_by(ProductFactRecord.id)
             )
         ).all()
@@ -793,12 +817,21 @@ class EvidenceArtifactWorkspace:
                     (SvTaskRevisionRecord.task_id == SvTaskRecord.id)
                     & (SvTaskRevisionRecord.revision == SvTaskRecord.current_revision),
                 )
-                .where(SvTaskRecord.id == task_id)
+                .where(
+                    SvTaskRecord.id == task_id,
+                    SvTaskRecord.tenant_id == self._tenant_id,
+                )
             )
         ).one_or_none()
         if row is not None:
             return row[0], row[1]
-        if await self._session.get(SvTaskRecord, task_id) is None:
+        exists = await self._session.scalar(
+            select(SvTaskRecord.id).where(
+                SvTaskRecord.id == task_id,
+                SvTaskRecord.tenant_id == self._tenant_id,
+            )
+        )
+        if exists is None:
             raise TaskNotFound("task_not_found")
         raise JournalIntegrityError("evidence_workspace_task_revision_missing")
 

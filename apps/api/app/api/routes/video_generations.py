@@ -7,6 +7,11 @@ from fastapi.responses import FileResponse, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db.session import get_db_session
+from app.adapters.storage.tenant_paths import (
+    resolve_within_root,
+    validate_video_generation_storage_path,
+)
+from app.api.account_context import AccountContextDependency
 from app.api.problems import ApiProblem
 from app.api.schemas.video_generations import (
     VideoGenerationOutput,
@@ -71,6 +76,7 @@ async def list_video_generations(
 async def download_video_artifact(
     generation_id: UUID,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    account_context: AccountContextDependency,
 ) -> FileResponse:
     try:
         generation = await VideoGenerationService(session).get(generation_id)
@@ -89,9 +95,21 @@ async def download_video_artifact(
             title="Video artifact not found",
             detail="This video generation has no completed artifact.",
         )
+    safe_rel = validate_video_generation_storage_path(
+        artifact.storage_path,
+        tenant_id=account_context.tenant_id,
+        generation_id=generation.id,
+    )
+    if safe_rel is None:
+        raise ApiProblem(
+            status=404,
+            code="VIDEO_ARTIFACT_NOT_FOUND",
+            title="Video artifact not found",
+            detail="The stored video artifact is unavailable.",
+        )
     output_root = Path(settings.video_output_dir).resolve()
-    path = (output_root / artifact.storage_path).resolve()
-    if not path.is_relative_to(output_root) or not path.is_file():
+    path = resolve_within_root(output_root, safe_rel)
+    if path is None or not path.is_file():
         raise ApiProblem(
             status=404,
             code="VIDEO_ARTIFACT_NOT_FOUND",

@@ -23,6 +23,12 @@ from app.adapters.media.ffmpeg_contact_sheet import FfmpegContactSheet
 from app.adapters.media.ffprobe import FfprobeMediaProbe
 from app.adapters.media.magic import validate_video_dimensions, validate_video_magic
 from app.adapters.storage.object_store import DualWriteObjectStore, build_object_store
+from app.adapters.storage.tenant_paths import (
+    resolve_within_root,
+    tenant_motion_reference_relative_path,
+    validate_project_storage_path,
+)
+from app.api.account_context import AccountContextDependency
 from app.api.problems import ApiProblem
 from app.api.routes.product_imports import get_ssrf_guard
 from app.api.routes.video_project_reconciliation import (
@@ -191,6 +197,7 @@ async def list_motion_reference_presets() -> list[MotionReferencePresetOutput]:
 async def upload_motion_reference(
     request: Request,
     file: Annotated[UploadFile, File()],
+    account_context: AccountContextDependency,
 ) -> MotionReferenceUploadOutput:
     suffix = Path(file.filename or "").suffix.lower()
     if suffix not in _MOTION_SUFFIX_MIME:
@@ -202,7 +209,7 @@ async def upload_motion_reference(
         )
     mime_type = _MOTION_SUFFIX_MIME[suffix]
     output_root = Path(settings.video_project_output_dir).resolve()
-    motion_dir = output_root / "motion-references"
+    motion_dir = output_root / "tenants" / str(account_context.tenant_id) / "motion-references"
     motion_dir.mkdir(parents=True, exist_ok=True)
     temp_path = motion_dir / f".motion-{uuid4().hex}{suffix}"
     hasher = hashlib.sha256()
@@ -271,7 +278,9 @@ async def upload_motion_reference(
         filename = f"{sha256}{suffix}"
         final_path = motion_dir / filename
         temp_path.replace(final_path)
-        relative_path = f"motion-references/{filename}"
+        relative_path = tenant_motion_reference_relative_path(
+            account_context.tenant_id, filename
+        )
         store = _object_store(output_root)
         storage_degraded = False
         try:
@@ -325,7 +334,10 @@ async def upload_motion_reference(
     "/api/v1/video-projects/motion-references/{filename}",
     name="download_motion_reference",
 )
-async def download_motion_reference(filename: str) -> FileResponse:
+async def download_motion_reference(
+    filename: str,
+    account_context: AccountContextDependency,
+) -> FileResponse:
     if "/" in filename or "\\" in filename or filename.startswith("."):
         raise ApiProblem(
             status=404,
@@ -334,9 +346,19 @@ async def download_motion_reference(filename: str) -> FileResponse:
             detail="The requested motion reference does not exist.",
         )
     output_root = Path(settings.video_project_output_dir).resolve()
-    relative_path = f"motion-references/{filename}"
-    path = await _object_store(output_root).materialize(relative_path)
-    if path is None or not path.is_file():
+    store = _object_store(output_root)
+    relative_path = tenant_motion_reference_relative_path(account_context.tenant_id, filename)
+    path = await store.materialize(relative_path)
+    # Read-only compatibility for pre-M2-2 legacy motion references is restricted
+    # strictly to the explicitly configured REM_LEGACY_TENANT_ID.
+    if (
+        (path is None or not path.is_file())
+        and settings.legacy_tenant_id
+        and settings.legacy_tenant_id.strip() == str(account_context.tenant_id)
+    ):
+        legacy_relative = f"motion-references/{filename}"
+        path = await store.materialize(legacy_relative)
+    if path is None or not path.is_relative_to(output_root) or not path.is_file():
         raise ApiProblem(
             status=404,
             code="MEDIA_ASSET_NOT_FOUND",
@@ -507,6 +529,7 @@ async def download_project_asset(
     project_id: UUID,
     asset_id: UUID,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    account_context: AccountContextDependency,
 ) -> FileResponse:
     asset = await VideoProjectRepository(session).get_asset(project_id, asset_id)
     if asset is None:
@@ -516,9 +539,21 @@ async def download_project_asset(
             title="Media asset not found",
             detail="The requested media asset does not exist.",
         )
+    safe_rel = validate_project_storage_path(
+        asset.storage_path,
+        tenant_id=account_context.tenant_id,
+        project_id=project_id,
+    )
+    if safe_rel is None:
+        raise ApiProblem(
+            status=404,
+            code="MEDIA_ASSET_NOT_FOUND",
+            title="Media asset not found",
+            detail="The stored media asset is unavailable.",
+        )
     output_root = Path(settings.video_project_output_dir).resolve()
-    path = await _object_store(output_root).materialize(asset.storage_path)
-    if path is None or not path.is_relative_to(output_root) or not path.is_file():
+    path = await _object_store(output_root).materialize(safe_rel)
+    if path is None or resolve_within_root(output_root, safe_rel) is None or not path.is_file():
         raise ApiProblem(
             status=404,
             code="MEDIA_ASSET_NOT_FOUND",
@@ -820,6 +855,7 @@ async def decide_gate(
 async def download_project_artifact(
     project_id: UUID,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    account_context: AccountContextDependency,
 ) -> FileResponse:
     try:
         project = await VideoProjectService(session).get(project_id)
@@ -833,9 +869,21 @@ async def download_project_artifact(
             title="Video project artifact not found",
             detail="This project has no completed media artifact.",
         )
+    safe_rel = validate_project_storage_path(
+        storage_path,
+        tenant_id=account_context.tenant_id,
+        project_id=project.id,
+    )
+    if safe_rel is None:
+        raise ApiProblem(
+            status=404,
+            code="VIDEO_PROJECT_ARTIFACT_NOT_FOUND",
+            title="Video project artifact not found",
+            detail="The stored project artifact is unavailable.",
+        )
     output_root = Path(settings.video_project_output_dir).resolve()
-    path = await _object_store(output_root).materialize(storage_path)
-    if path is None or not path.is_relative_to(output_root) or not path.is_file():
+    path = await _object_store(output_root).materialize(safe_rel)
+    if path is None or resolve_within_root(output_root, safe_rel) is None or not path.is_file():
         raise ApiProblem(
             status=404,
             code="VIDEO_PROJECT_ARTIFACT_NOT_FOUND",
