@@ -14,11 +14,11 @@ from app.ports.video_provider import (
 )
 
 
-class VideoGenerationTimeout(Exception):
+class VideoPollTimeout(Exception):
     code = "VIDEO_GENERATION_TIMEOUT"
 
 
-class VideoGenerationFailed(Exception):
+class VideoPollFailed(Exception):
     code = "VIDEO_GENERATION_FAILED"
 
     def __init__(self, status: VideoTaskStatus) -> None:
@@ -27,7 +27,7 @@ class VideoGenerationFailed(Exception):
 
 
 @dataclass(frozen=True, slots=True)
-class VideoArtifact:
+class VideoPollArtifact:
     path: Path
     sha256: str
     size_bytes: int
@@ -40,13 +40,21 @@ class VideoArtifact:
 
 
 @dataclass(frozen=True, slots=True)
-class VideoGenerationResult:
+class VideoPollResult:
     submission: VideoSubmission
     status: VideoTaskStatus
-    artifact: VideoArtifact
+    artifact: VideoPollArtifact
 
 
-class VideoGenerationService:
+@dataclass(frozen=True, slots=True)
+class VideoPollPending:
+    submission: VideoSubmission
+    status: VideoTaskStatus
+
+
+class VideoPollService:
+    """Shared async submit/poll/download/probe helper for video projects."""
+
     def __init__(
         self,
         provider: VideoProvider,
@@ -72,47 +80,57 @@ class VideoGenerationService:
         self,
         request: VideoGenerationRequest,
         destination_dir: Path,
-    ) -> VideoGenerationResult:
+    ) -> VideoPollResult:
         submission = await self.submit(request)
         return await self.complete(submission, destination_dir)
 
     async def submit(self, request: VideoGenerationRequest) -> VideoSubmission:
         return await self.provider.submit(request)
 
+    async def poll_once(
+        self,
+        submission: VideoSubmission,
+        destination_dir: Path,
+    ) -> VideoPollResult | None:
+        status = await self.provider.get_status(submission)
+        if status.state is VideoTaskState.SUCCEEDED:
+            if not status.output_url:
+                raise VideoOutputInvalid(
+                    "Video provider reported success without an output URL."
+                )
+            media = await self.intake.download(status.output_url, destination_dir)
+            probe = await self.probe.probe(media)
+            artifact = VideoPollArtifact(
+                path=media.path,
+                sha256=media.sha256,
+                size_bytes=media.size_bytes,
+                mime_type=media.mime_type,
+                duration_seconds=probe.duration_seconds,
+                width=probe.width,
+                height=probe.height,
+                video_codec=probe.video_codec,
+                has_audio=probe.has_audio,
+            )
+            return VideoPollResult(
+                submission=submission,
+                status=status,
+                artifact=artifact,
+            )
+        if status.state in (VideoTaskState.FAILED, VideoTaskState.CANCELLED):
+            raise VideoPollFailed(status)
+        return None
+
     async def complete(
         self,
         submission: VideoSubmission,
         destination_dir: Path,
-    ) -> VideoGenerationResult:
+    ) -> VideoPollResult:
         for attempt in range(self.max_polls):
-            status = await self.provider.get_status(submission)
-            if status.state is VideoTaskState.SUCCEEDED:
-                if not status.output_url:
-                    raise VideoOutputInvalid(
-                        "Video provider reported success without an output URL."
-                    )
-                media = await self.intake.download(status.output_url, destination_dir)
-                probe = await self.probe.probe(media)
-                artifact = VideoArtifact(
-                    path=media.path,
-                    sha256=media.sha256,
-                    size_bytes=media.size_bytes,
-                    mime_type=media.mime_type,
-                    duration_seconds=probe.duration_seconds,
-                    width=probe.width,
-                    height=probe.height,
-                    video_codec=probe.video_codec,
-                    has_audio=probe.has_audio,
-                )
-                return VideoGenerationResult(
-                    submission=submission,
-                    status=status,
-                    artifact=artifact,
-                )
-            if status.state in (VideoTaskState.FAILED, VideoTaskState.CANCELLED):
-                raise VideoGenerationFailed(status)
+            result = await self.poll_once(submission, destination_dir)
+            if result is not None:
+                return result
             if attempt + 1 < self.max_polls:
                 await self.sleep(self.poll_interval_seconds)
-        raise VideoGenerationTimeout(
+        raise VideoPollTimeout(
             f"Video task {submission.task_id} did not finish within {self.max_polls} polls."
         )

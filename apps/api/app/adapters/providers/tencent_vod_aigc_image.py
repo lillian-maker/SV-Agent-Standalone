@@ -108,6 +108,31 @@ class TencentVodAigcImageProvider:
             task_id=task_id,
         )
 
+    async def poll_once(
+        self,
+        submission: ImageSubmission,
+        _request: ImageGenerationRequest,
+    ) -> ImageGenerationResult | None:
+        sub_app_id, secret_id, secret_key = self._credentials()
+        detail = await self._post(
+            "DescribeTaskDetail",
+            {"SubAppId": sub_app_id, "TaskId": submission.task_id},
+            secret_id,
+            secret_key,
+        )
+        status = detail.get("Status")
+        if status == "FINISH":
+            task = detail.get("AigcImageTask")
+            if not isinstance(task, dict):
+                raise ImageOutputInvalid("Tencent VOD AIGC finished without an image task.")
+            _raise_task_error(task)
+            return _result(submission.model, submission.task_id, task)
+        if status == "ABORTED":
+            raise ImageProviderUnavailable("Tencent VOD AIGC task was aborted.")
+        if status not in {"WAITING", "PROCESSING"}:
+            raise ImageOutputInvalid(f"Tencent VOD AIGC returned status {status!r}.")
+        return None
+
     async def complete(
         self,
         submission: ImageSubmission,

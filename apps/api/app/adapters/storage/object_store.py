@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import hmac
+import logging
 import time
 from collections.abc import AsyncIterator
 from pathlib import Path
@@ -14,6 +15,7 @@ from app.ports.object_store import ObjectStore, ObjectStoreError, StoredObject
 
 _CHUNK_SIZE = 1024 * 1024
 DEFAULT_PRESIGN_TTL_SECONDS = 900
+LOGGER = logging.getLogger(__name__)
 
 
 def _clean_relative_path(relative_path: str, root: Path) -> Path:
@@ -474,7 +476,17 @@ class DualWriteObjectStore(ObjectStore):
             return None
         try:
             stored = await self._remote.get_to_file(relative_path, destination)
-        except ObjectStoreError:
+        except ObjectStoreError as exc:
+            LOGGER.warning(
+                "object store materialize failed; storage_sync=local_only_degraded",
+                extra={
+                    "event": "object_store_materialize_failed",
+                    "storage_sync": "local_only_degraded",
+                    "relative_path": relative_path,
+                    "error_code": exc.code,
+                    "error_detail": str(exc)[:500],
+                },
+            )
             return None
         if stored is None:
             return None

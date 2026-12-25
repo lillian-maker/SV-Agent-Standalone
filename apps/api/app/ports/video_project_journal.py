@@ -16,6 +16,7 @@ PROVIDER_RECEIPT_EVENT_TYPES = (
     "video.project.provider_completed",
     "video.project.submit_rejected",
     "video.project.submit_reconciled",
+    "video.project.storage_degraded",
 )
 
 SubmitOperation = Literal["video", "image", "tts"]

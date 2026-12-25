@@ -1,10 +1,16 @@
 import asyncio
+import json
+import logging
+from collections.abc import Callable, Coroutine
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
+from typing import Any, Literal
 from uuid import UUID
 
 import httpx
+import redis
+from celery.exceptions import SoftTimeLimitExceeded  # type: ignore[import-untyped]
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
@@ -27,6 +33,7 @@ from app.adapters.db.repositories import (
     JobRepository,
     ProductRepository,
 )
+from app.adapters.db.video_project_outbox_repository import WorkerDeadLetterRepository
 from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.adapters.media.ffmpeg_assembler import FfmpegMediaAssembler
 from app.adapters.media.ffmpeg_frames import FfmpegFrameExtractor
@@ -46,13 +53,8 @@ from app.adapters.providers.tokenhub_text import TokenHubTextProvider
 from app.adapters.providers.tokenhub_video import TokenHubVideoProvider
 from app.adapters.storage.object_store import build_object_store
 from app.application.generations import GenerationWorker
-from app.application.outbox import TASK_NAME_BY_JOB_TYPE
+from app.application.outbox import TASK_NAME_BY_JOB_TYPE, VIDEO_PROJECT_TASK_NAME
 from app.application.provider_credential_factory import build_provider_credential_service
-from app.application.video_generation_persistence import (
-    DbVideoGenerationPersister,
-    get_video_generation,
-)
-from app.application.video_generation_runner import run_video_generation
 from app.application.video_project_executor import VideoProjectStepExecutor
 from app.application.video_project_journal import DbVideoProjectStepJournal
 from app.application.video_projects import VideoProjectWorker
@@ -66,7 +68,7 @@ from app.domain.providers.errors import (
 )
 from app.domain.providers.model_routes import model_route
 from app.domain.video.contracts import video_route
-from app.domain.video.generation import TERMINAL_STATUSES
+from app.domain.video.projects import VideoProjectStatus, VideoStepStatus
 from app.ports.product_connector import ProductConnector
 from app.settings import settings
 from app.worker.celery_app import celery_app
@@ -369,6 +371,8 @@ async def _run_import(job_id: UUID, *, allow_retry: bool = False) -> str | None:
         await engine.dispose()
 
 
+LOGGER = logging.getLogger(__name__)
+DEAD_LETTER_REDIS_KEY = "rem:celery:dead_letter"
 TRANSIENT_INFRASTRUCTURE_ERRORS = (SQLAlchemyError, OSError)
 
 # Credential resolution raises outside the transient-retry tuple; without an
@@ -388,6 +392,206 @@ def _is_retry_or_redelivery(task: object) -> bool:
     return bool(delivery_info.get("redelivered")) or retries > 0
 
 
+def _dead_letter_to_redis_fallback(payload: dict[str, object]) -> None:
+    try:
+        client = redis.Redis.from_url(settings.redis_url, socket_connect_timeout=2, socket_timeout=2)
+        try:
+            client.lpush(DEAD_LETTER_REDIS_KEY, json.dumps(payload))
+        finally:
+            client.close()
+    except Exception:
+        LOGGER.critical(
+            "dead letter Redis fallback failed",
+            extra={"event": "worker_dead_letter_fallback_failed", **payload},
+            exc_info=True,
+        )
+
+
+async def _dead_letter_and_fail(
+    *,
+    task_name: str,
+    entity_type: Literal["job", "video_project"],
+    entity_id: UUID,
+    celery_task_id: str | None,
+    retries: int,
+    error_code: str,
+    error_detail: str,
+) -> None:
+    safe_detail = error_detail[:4000]
+    fallback_payload: dict[str, object] = {
+        "task_name": task_name,
+        "entity_type": entity_type,
+        "entity_id": str(entity_id),
+        "celery_task_id": celery_task_id,
+        "retries": retries,
+        "error_code": error_code,
+        "error_detail": safe_detail,
+        "dead_lettered_at": datetime.now(UTC).isoformat(),
+    }
+    engine = create_async_engine(settings.database_url, poolclass=NullPool)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        async with factory() as session, session.begin():
+            await WorkerDeadLetterRepository(session).record(
+                task_name=task_name,
+                entity_type=entity_type,
+                entity_id=entity_id,
+                celery_task_id=celery_task_id,
+                retries=retries,
+                error_code=error_code,
+                error_detail=safe_detail,
+                payload={"celery_task_id": celery_task_id},
+            )
+            if entity_type == "job":
+                jobs = JobRepository(session)
+                job = await jobs.get(entity_id, for_update=True)
+                if job is not None and job.state not in TERMINAL_STATES:
+                    await jobs.save(
+                        job.transition_to(
+                            JobState.FAILED,
+                            error_code=error_code,
+                            error_detail=safe_detail[:500],
+                        )
+                    )
+                    await jobs.append_event(
+                        job,
+                        event_type="worker_dead_lettered",
+                        error_code=error_code,
+                        error_detail=safe_detail[:500],
+                    )
+            else:
+                projects = VideoProjectRepository(session)
+                project = await projects.get_for_update(entity_id)
+                if (
+                    project is not None
+                    and project.status is VideoProjectStatus.RUNNING
+                    and project.current_step is not None
+                    and project.current_step.status is VideoStepStatus.RUNNING
+                ):
+                    step_key = project.current_step.key.value
+                    failed = project.fail_current_step(
+                        error_code=error_code,
+                        error_message=safe_detail[:500],
+                    )
+                    await projects.save(failed)
+                    await projects.append_event(
+                        entity_id,
+                        "video.project.step_dead_lettered",
+                        {
+                            "step": step_key,
+                            "error_code": error_code,
+                            "retries": retries,
+                            "celery_task_id": celery_task_id,
+                        },
+                    )
+    except (SQLAlchemyError, OSError):
+        LOGGER.critical(
+            "dead letter DB write failed; falling back to Redis list",
+            extra={"event": "worker_dead_letter_db_failed", **fallback_payload},
+            exc_info=True,
+        )
+        _dead_letter_to_redis_fallback(fallback_payload)
+    finally:
+        await engine.dispose()
+
+
+def _execute_bounded_task(
+    task: object,
+    *,
+    task_name: str,
+    entity_type: Literal["job", "video_project"],
+    entity_id: UUID,
+    runner: Callable[[], Coroutine[Any, Any, str | None]],
+) -> str | None:
+    request = getattr(task, "request", None)
+    retries = int(getattr(request, "retries", 0) or 0)
+    celery_task_id = getattr(request, "id", None)
+    max_retries = getattr(task, "max_retries", settings.celery_task_max_retries)
+    timeout_code = "STEP_EXECUTION_TIMEOUT" if entity_type == "video_project" else "TASK_EXECUTION_TIMEOUT"
+    exhausted_code = "STEP_RETRY_EXHAUSTED" if entity_type == "video_project" else "TASK_RETRY_EXHAUSTED"
+    failed_code = "STEP_EXECUTION_FAILED" if entity_type == "video_project" else "TASK_EXECUTION_FAILED"
+
+    try:
+        return asyncio.run(runner())
+    except SoftTimeLimitExceeded:
+        LOGGER.error(
+            "worker task hit soft time limit; dead-lettering without retry",
+            extra={
+                "event": "worker_task_timeout",
+                "task_name": task_name,
+                "entity_type": entity_type,
+                "entity_id": str(entity_id),
+                "celery_task_id": celery_task_id,
+                "retries": retries,
+                "error_code": timeout_code,
+            },
+        )
+        asyncio.run(
+            _dead_letter_and_fail(
+                task_name=task_name,
+                entity_type=entity_type,
+                entity_id=entity_id,
+                celery_task_id=celery_task_id,
+                retries=retries,
+                error_code=timeout_code,
+                error_detail="Task exceeded soft time limit.",
+            )
+        )
+        return None
+    except TRANSIENT_INFRASTRUCTURE_ERRORS as exc:
+        if max_retries is not None and retries >= int(max_retries):
+            LOGGER.exception(
+                "worker task exhausted retries; dead-lettering",
+                extra={
+                    "event": "worker_task_retry_exhausted",
+                    "task_name": task_name,
+                    "entity_type": entity_type,
+                    "entity_id": str(entity_id),
+                    "celery_task_id": celery_task_id,
+                    "retries": retries,
+                    "error_code": exhausted_code,
+                },
+            )
+            asyncio.run(
+                _dead_letter_and_fail(
+                    task_name=task_name,
+                    entity_type=entity_type,
+                    entity_id=entity_id,
+                    celery_task_id=celery_task_id,
+                    retries=retries,
+                    error_code=exhausted_code,
+                    error_detail=f"{type(exc).__name__}: {exc}",
+                )
+            )
+            return None
+        raise
+    except Exception as exc:
+        LOGGER.exception(
+            "worker task hit non-retryable failure; dead-lettering",
+            extra={
+                "event": "worker_task_dead_lettered",
+                "task_name": task_name,
+                "entity_type": entity_type,
+                "entity_id": str(entity_id),
+                "celery_task_id": celery_task_id,
+                "retries": retries,
+                "error_code": failed_code,
+            },
+        )
+        asyncio.run(
+            _dead_letter_and_fail(
+                task_name=task_name,
+                entity_type=entity_type,
+                entity_id=entity_id,
+                celery_task_id=celery_task_id,
+                retries=retries,
+                error_code=failed_code,
+                error_detail=f"{type(exc).__name__}: {exc}",
+            )
+        )
+        return None
+
+
 def dispatch_job(task_name: str, job_id: UUID) -> None:
     if task_name == TASK_NAME_BY_JOB_TYPE[JobType.SCRIPT_GENERATION]:
         dispatch = generate_script.delay
@@ -401,6 +605,15 @@ def dispatch_job(task_name: str, job_id: UUID) -> None:
         raise OSError("Celery broker did not accept the task") from exc
 
 
+def dispatch_video_project_step(task_name: str, project_id: UUID) -> None:
+    if task_name != VIDEO_PROJECT_TASK_NAME:
+        raise ValueError(f"unsupported video project outbox task {task_name}")
+    try:
+        run_video_project_step.delay(str(project_id))
+    except Exception as exc:
+        raise OSError("Celery broker did not accept the task") from exc
+
+
 @celery_app.task(
     bind=True,
     name="app.worker.tasks.generate_script",
@@ -408,10 +621,20 @@ def dispatch_job(task_name: str, job_id: UUID) -> None:
     retry_backoff=True,
     retry_backoff_max=60,
     retry_jitter=True,
-    max_retries=None,
+    max_retries=settings.celery_task_max_retries,
+    soft_time_limit=settings.celery_script_soft_time_limit,
+    time_limit=settings.celery_script_time_limit,
 )
 def generate_script(task: object, job_id: str) -> str | None:
-    return asyncio.run(_run_generation(UUID(job_id), allow_retry=_is_retry_or_redelivery(task)))
+    parsed_id = UUID(job_id)
+    allow_retry = _is_retry_or_redelivery(task)
+    return _execute_bounded_task(
+        task,
+        task_name="app.worker.tasks.generate_script",
+        entity_type="job",
+        entity_id=parsed_id,
+        runner=lambda: _run_generation(parsed_id, allow_retry=allow_retry),
+    )
 
 
 @celery_app.task(
@@ -421,100 +644,20 @@ def generate_script(task: object, job_id: str) -> str | None:
     retry_backoff=True,
     retry_backoff_max=60,
     retry_jitter=True,
-    max_retries=None,
+    max_retries=settings.celery_task_max_retries,
+    soft_time_limit=settings.celery_import_soft_time_limit,
+    time_limit=settings.celery_import_time_limit,
 )
 def import_product(task: object, job_id: str) -> str | None:
-    return asyncio.run(_run_import(UUID(job_id), allow_retry=_is_retry_or_redelivery(task)))
-
-
-async def _run_video_generation(generation_id: UUID) -> str | None:
-    engine = create_async_engine(settings.database_url, poolclass=NullPool)
-    factory = async_sessionmaker(engine, expire_on_commit=False)
-    try:
-        generation = await get_video_generation(factory, generation_id)
-        if generation is None:
-            return None
-        if generation.status in TERMINAL_STATUSES:
-            return str(generation.id)
-        persister = DbVideoGenerationPersister(factory)
-        try:
-            async with factory() as session:
-                credential = await build_provider_credential_service(session).resolve(
-                    ProviderKey.TOKENHUB
-                )
-        except CREDENTIAL_RESOLUTION_ERRORS as exc:
-            failed = generation.mark_failed(
-                error_code=CREDENTIAL_RESOLUTION_ERROR_CODE,
-                error_message=str(exc) or "Provider credential resolution failed.",
-            )
-            await persister.persist(
-                failed,
-                "video.generation.failed",
-                {
-                    "error_code": failed.error_code,
-                    "error_message": failed.error_message,
-                },
-            )
-            return str(generation.id)
-        if credential is None:
-            failed = generation.mark_failed(
-                error_code="PROVIDER_MISCONFIGURED",
-                error_message="No TokenHub API key is configured.",
-            )
-            await persister.persist(
-                failed,
-                "video.generation.failed",
-                {
-                    "error_code": failed.error_code,
-                    "error_message": failed.error_message,
-                },
-            )
-            return str(generation.id)
-        async with httpx.AsyncClient(
-            trust_env=False,
-            timeout=httpx.Timeout(120, connect=10),
-        ) as client:
-            adapter = TokenHubVideoProvider(
-                client=client,
-                base_url=credential.base_url,
-                api_key=credential.api_key,
-            )
-            provider = FallbackVideoProvider(
-                [
-                    (adapter, generation.model),
-                    (adapter, generation.fallback_model),
-                ]
-            )
-            submit_attempted = await persister.has_event(
-                generation.id, "video.generation.submit_attempted"
-            )
-            await run_video_generation(
-                generation,
-                provider=provider,
-                intake=HttpMediaIntake(client, max_bytes=settings.media_download_max_bytes),
-                probe=FfprobeMediaProbe(),
-                output_root=Path(settings.video_output_dir).resolve(),
-                persister=persister,
-                submit_attempted=submit_attempted,
-                poll_interval_seconds=settings.video_poll_interval_seconds,
-                max_polls=settings.video_max_polls,
-            )
-        return str(generation.id)
-    finally:
-        await engine.dispose()
-
-
-@celery_app.task(
-    bind=True,
-    name="app.worker.tasks.generate_video",
-    autoretry_for=TRANSIENT_INFRASTRUCTURE_ERRORS,
-    retry_backoff=True,
-    retry_backoff_max=60,
-    retry_jitter=True,
-    max_retries=None,
-)
-def generate_video(task: object, generation_id: str) -> str | None:
-    return asyncio.run(_run_video_generation(UUID(generation_id)))
+    parsed_id = UUID(job_id)
+    allow_retry = _is_retry_or_redelivery(task)
+    return _execute_bounded_task(
+        task,
+        task_name="app.worker.tasks.import_product",
+        entity_type="job",
+        entity_id=parsed_id,
+        runner=lambda: _run_import(parsed_id, allow_retry=allow_retry),
+    )
 
 
 async def _run_video_project_step(project_id: UUID) -> str | None:
@@ -536,7 +679,12 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
             async with factory() as session, session.begin():
                 repository = VideoProjectRepository(session)
                 current = await repository.get_for_update(project_id)
-                if current is not None and current.current_step is not None:
+                if (
+                    current is not None
+                    and current.status is VideoProjectStatus.RUNNING
+                    and current.current_step is not None
+                    and current.current_step.status is VideoStepStatus.RUNNING
+                ):
                     failed = current.fail_current_step(
                         error_code=CREDENTIAL_RESOLUTION_ERROR_CODE,
                         error_message=str(exc) or "Provider credential resolution failed.",
@@ -552,7 +700,12 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
             async with factory() as session, session.begin():
                 repository = VideoProjectRepository(session)
                 current = await repository.get_for_update(project_id)
-                if current is not None and current.current_step is not None:
+                if (
+                    current is not None
+                    and current.status is VideoProjectStatus.RUNNING
+                    and current.current_step is not None
+                    and current.current_step.status is VideoStepStatus.RUNNING
+                ):
                     failed = current.fail_current_step(
                         error_code="PROVIDER_MISCONFIGURED",
                         error_message=("No text or TokenHub video credential is configured."),
@@ -653,6 +806,8 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
                 object_store=object_store,
                 poll_interval_seconds=settings.video_poll_interval_seconds,
                 max_polls=settings.video_max_polls,
+                requeue_on_poll_pending=True,
+                max_polls_per_invocation=settings.video_polls_per_invocation,
             )
             await VideoProjectWorker(
                 factory,
@@ -671,7 +826,16 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
     retry_backoff=True,
     retry_backoff_max=60,
     retry_jitter=True,
-    max_retries=None,
+    max_retries=settings.celery_task_max_retries,
+    soft_time_limit=settings.celery_video_soft_time_limit,
+    time_limit=settings.celery_video_time_limit,
 )
 def run_video_project_step(task: object, project_id: str) -> str | None:
-    return asyncio.run(_run_video_project_step(UUID(project_id)))
+    parsed_id = UUID(project_id)
+    return _execute_bounded_task(
+        task,
+        task_name="app.worker.tasks.run_video_project_step",
+        entity_type="video_project",
+        entity_id=parsed_id,
+        runner=lambda: _run_video_project_step(parsed_id),
+    )

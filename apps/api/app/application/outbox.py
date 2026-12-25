@@ -6,10 +6,18 @@ from uuid import UUID
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.adapters.db.repositories import JobRepository, OutboxRepository
+from app.adapters.db.video_project_outbox_repository import VideoProjectOutboxRepository
+from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.domain.jobs.entities import JobType
+from app.domain.video.projects import VideoProjectStatus, VideoStepStatus
 from app.settings import settings
 
 TaskDispatcher = Callable[[str, UUID], None]
+
+VIDEO_PROJECT_TASK_NAME = "app.worker.tasks.run_video_project_step"
+OUTBOX_DEAD_LETTER_CODES = frozenset(
+    {"OUTBOX_MAX_DELIVERY_ATTEMPTS", "OUTBOX_MAX_DELIVERY_AGE"}
+)
 
 TASK_NAME_BY_JOB_TYPE = {
     JobType.PRODUCT_IMPORT: "app.worker.tasks.import_product",
@@ -236,3 +244,254 @@ async def retry_dead_outbox(session: AsyncSession, *, job_id: UUID):
             error_detail=None,
         )
         return job
+
+
+async def publish_pending_video_project_outbox(
+    session: AsyncSession,
+    dispatcher: TaskDispatcher,
+    *,
+    limit: int = 1,
+    lease_seconds: int = 30,
+    outbox_id: UUID | None = None,
+    max_delivery_attempts: int | None = None,
+    max_delivery_age_seconds: int | None = None,
+    retry_base_seconds: int | None = None,
+    retry_max_seconds: int | None = None,
+) -> PublishResult:
+    """Claim and publish due video-project step dispatches."""
+
+    max_delivery_attempts = max_delivery_attempts or settings.outbox_max_delivery_attempts
+    max_delivery_age_seconds = (
+        settings.outbox_max_delivery_age_seconds
+        if max_delivery_age_seconds is None
+        else max_delivery_age_seconds
+    )
+    retry_base_seconds = (
+        settings.outbox_retry_base_seconds if retry_base_seconds is None else retry_base_seconds
+    )
+    retry_max_seconds = (
+        settings.outbox_retry_max_seconds if retry_max_seconds is None else retry_max_seconds
+    )
+    result = PublishResult()
+    for _ in range(limit):
+        async with _transaction(session):
+            outbox = VideoProjectOutboxRepository(session)
+            dead_letter = await outbox.dead_letter_due(
+                max_delivery_attempts=max_delivery_attempts,
+                max_delivery_age_seconds=max_delivery_age_seconds,
+                outbox_id=outbox_id,
+            )
+            if dead_letter is not None:
+                projects = VideoProjectRepository(session)
+                project = await projects.get_for_update(dead_letter.project_id)
+                if (
+                    project is not None
+                    and project.status is VideoProjectStatus.RUNNING
+                    and project.current_step is not None
+                    and project.current_step.status is VideoStepStatus.RUNNING
+                    and project.revision == dead_letter.project_revision
+                ):
+                    code = dead_letter.dead_letter_code or "OUTBOX_MAX_DELIVERY_ATTEMPTS"
+                    failed = project.fail_current_step(
+                        error_code=code,
+                        error_message=(
+                            "Task broker delivery exhausted retries and was dead-lettered. "
+                            "Retry after the broker recovers."
+                        ),
+                    )
+                    await projects.save(failed)
+                    await projects.append_event(
+                        project.id,
+                        "video.project.dispatch_dead_lettered",
+                        {
+                            "step": dead_letter.step_key,
+                            "error_code": code,
+                            "outbox_id": str(dead_letter.id),
+                            "delivery_attempt_count": dead_letter.delivery_attempt_count,
+                        },
+                    )
+                event = None
+            else:
+                event = await outbox.claim_due(lease_seconds=lease_seconds, outbox_id=outbox_id)
+                if event is not None:
+                    await VideoProjectRepository(session).append_event(
+                        event.project_id,
+                        "video.project.dispatch_leased",
+                        {
+                            "step": event.step_key,
+                            "outbox_id": str(event.id),
+                            "delivery_attempt_count": event.delivery_attempt_count,
+                        },
+                    )
+
+        if dead_letter is not None:
+            result = PublishResult(
+                claimed=result.claimed,
+                published=result.published,
+                failed=result.failed,
+                dead_lettered=result.dead_lettered + 1,
+            )
+            continue
+        if event is None:
+            return result
+
+        result = PublishResult(
+            claimed=result.claimed + 1,
+            published=result.published,
+            failed=result.failed,
+            dead_lettered=result.dead_lettered,
+        )
+        assert event.lease_token is not None
+        try:
+            dispatcher(event.task_name, event.project_id)
+        except OSError:
+            async with _transaction(session):
+                released = await VideoProjectOutboxRepository(session).release(
+                    event_id=event.id,
+                    lease_token=event.lease_token,
+                    error_code="BROKER_UNAVAILABLE",
+                    error_detail="The task broker did not accept the dispatch.",
+                    backoff_seconds=_backoff_seconds(
+                        attempt=event.delivery_attempt_count,
+                        base_seconds=retry_base_seconds,
+                        max_seconds=retry_max_seconds,
+                    ),
+                )
+                if released:
+                    await VideoProjectRepository(session).append_event(
+                        event.project_id,
+                        "video.project.dispatch_retry_scheduled",
+                        {
+                            "step": event.step_key,
+                            "outbox_id": str(event.id),
+                            "error_code": "BROKER_UNAVAILABLE",
+                        },
+                    )
+                    result = PublishResult(
+                        claimed=result.claimed,
+                        published=result.published,
+                        failed=result.failed + 1,
+                        dead_lettered=result.dead_lettered,
+                    )
+            continue
+
+        async with _transaction(session):
+            published = await VideoProjectOutboxRepository(session).mark_published(
+                event_id=event.id, lease_token=event.lease_token
+            )
+            if published:
+                await VideoProjectRepository(session).append_event(
+                    event.project_id,
+                    "video.project.dispatch_published",
+                    {
+                        "step": event.step_key,
+                        "outbox_id": str(event.id),
+                    },
+                )
+                result = PublishResult(
+                    claimed=result.claimed,
+                    published=result.published + 1,
+                    failed=result.failed,
+                    dead_lettered=result.dead_lettered,
+                )
+    return result
+
+
+async def publish_video_project_outbox(
+    session: AsyncSession,
+    dispatcher: TaskDispatcher,
+    *,
+    outbox_id: UUID,
+    lease_seconds: int = 30,
+) -> PublishResult:
+    """Best-effort immediate nudge for one newly enqueued video-project dispatch."""
+
+    return await publish_pending_video_project_outbox(
+        session,
+        dispatcher,
+        limit=1,
+        lease_seconds=lease_seconds,
+        outbox_id=outbox_id,
+    )
+
+
+async def reconcile_video_project_outbox(
+    session_factory: async_sessionmaker[AsyncSession],
+    dispatcher: TaskDispatcher,
+    *,
+    limit: int = 100,
+    lease_seconds: int = 30,
+) -> PublishResult:
+    """Run a bounded video-project outbox reconciliation pass."""
+
+    result = PublishResult()
+    for _ in range(limit):
+        async with session_factory() as session:
+            current = await publish_pending_video_project_outbox(
+                session, dispatcher, limit=1, lease_seconds=lease_seconds
+            )
+        result = PublishResult(
+            claimed=result.claimed + current.claimed,
+            published=result.published + current.published,
+            failed=result.failed + current.failed,
+            dead_lettered=result.dead_lettered + current.dead_lettered,
+        )
+        if current.claimed == 0 and current.dead_lettered == 0:
+            return result
+    return result
+
+
+async def retry_dead_video_project_outbox(
+    session: AsyncSession,
+    *,
+    project_id: UUID,
+) -> UUID:
+    """Requeue a dead video-project dispatch from a deployment operator channel."""
+
+    async with _transaction(session):
+        outbox = VideoProjectOutboxRepository(session)
+        projects = VideoProjectRepository(session)
+        requeued = await outbox.retry_dead(project_id=project_id)
+        if requeued is not None:
+            await projects.append_event(
+                project_id,
+                "video.project.dispatch_manual_retry_scheduled",
+                {"step": requeued.step_key, "outbox_id": str(requeued.id)},
+            )
+            return requeued.id
+
+        project = await projects.get_for_update(project_id)
+        if project is None:
+            raise ValueError("video project does not exist")
+        step = project.current_step
+        if (
+            project.status is not VideoProjectStatus.FAILED
+            or step is None
+            or step.status is not VideoStepStatus.FAILED
+            or step.error_code not in OUTBOX_DEAD_LETTER_CODES
+        ):
+            raise ValueError("video project has no dead-lettered dispatch to retry")
+        retried = project.retry_failed_step()
+        await projects.save(retried)
+        recovered = retried.start_current_step()
+        recovered_step = recovered.current_step
+        if recovered_step is None:
+            raise ValueError("video project has no current step to dispatch")
+        await projects.save(recovered)
+        record = await outbox.enqueue(
+            project_id,
+            step_key=recovered_step.key.value,
+            project_revision=recovered.revision,
+            task_name=VIDEO_PROJECT_TASK_NAME,
+            dispatch_seq=0,
+        )
+        await projects.append_event(
+            project_id,
+            "video.project.dispatch_manual_retry_scheduled",
+            {
+                "step": recovered_step.key.value,
+                "outbox_id": str(record.id),
+                "from_error_code": step.error_code,
+            },
+        )
+        return record.id

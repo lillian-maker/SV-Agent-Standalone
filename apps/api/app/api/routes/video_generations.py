@@ -2,89 +2,37 @@ from pathlib import Path
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, Query, Response, status
-from fastapi.responses import FileResponse
+from fastapi import APIRouter, Depends, Query
+from fastapi.responses import FileResponse, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db.session import get_db_session
 from app.api.problems import ApiProblem
 from app.api.schemas.video_generations import (
-    VideoGenerationInput,
     VideoGenerationOutput,
     video_generation_output,
 )
 from app.application.video_generations import (
-    VideoGenerationCommand,
-    VideoGenerationIdempotencyConflict,
     VideoGenerationNotFound,
     VideoGenerationService,
 )
-from app.domain.video.contracts import VideoRequestInvalid
-from app.domain.video.generation import TERMINAL_STATUSES, VideoGenerationInputs
 from app.settings import settings
-from app.worker.tasks import generate_video
 
 router = APIRouter(tags=["video-generations"])
 
 
-@router.post(
-    "/api/v1/video-generations",
-    response_model=VideoGenerationOutput,
-    status_code=status.HTTP_202_ACCEPTED,
-)
-async def create_video_generation(
-    payload: VideoGenerationInput,
-    response: Response,
-    session: Annotated[AsyncSession, Depends(get_db_session)],
-    idempotency_key: Annotated[
-        str,
-        Header(alias="Idempotency-Key", min_length=1, max_length=255),
-    ],
-) -> VideoGenerationOutput:
-    try:
-        async with session.begin():
-            generation, _created = await VideoGenerationService(session).queue(
-                VideoGenerationCommand(
-                    scene=payload.scene_key,
-                    prompt=payload.prompt,
-                    duration_seconds=payload.duration_seconds,
-                    resolution=payload.resolution,
-                    aspect_ratio=payload.aspect_ratio,
-                    audio=payload.audio,
-                    requested_model=payload.requested_model,
-                    inputs=VideoGenerationInputs.from_dict(payload.inputs.model_dump()),
-                    idempotency_key=idempotency_key,
-                )
-            )
-    except VideoGenerationIdempotencyConflict as exc:
-        raise ApiProblem(
-            status=409,
-            code="IDEMPOTENCY_CONFLICT",
-            title="Idempotency conflict",
-            detail="The idempotency key was already used with a different request.",
-        ) from exc
-    except (VideoRequestInvalid, KeyError, ValueError) as exc:
-        raise ApiProblem(
-            status=422,
-            code="VIDEO_INPUT_UNSUPPORTED",
-            title="Video input unsupported",
-            detail=str(exc),
-        ) from exc
-    if generation.status not in TERMINAL_STATUSES:
-        try:
-            generate_video.delay(str(generation.id))
-        except Exception as exc:
-            raise ApiProblem(
-                status=503,
-                code="VIDEO_DISPATCH_UNAVAILABLE",
-                title="Video dispatch unavailable",
-                detail=(
-                    "The video generation was queued but the worker could not be "
-                    "notified. Retry with the same idempotency key."
-                ),
-            ) from exc
-    response.headers["Location"] = f"/api/v1/video-generations/{generation.id}"
-    return video_generation_output(generation)
+@router.post("/api/v1/video-generations")
+async def create_video_generation() -> Response:
+    raise ApiProblem(
+        status=410,
+        code="VIDEO_GENERATIONS_RETIRED",
+        title="Video generations write endpoint retired",
+        detail=(
+            "POST /api/v1/video-generations has been retired because it bypassed "
+            "project budgets, outbox dispatch, and quality review. Use "
+            "POST /api/v1/video-projects with scene_key='fast_mode' instead."
+        ),
+    )
 
 
 @router.get(

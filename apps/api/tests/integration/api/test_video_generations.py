@@ -1,6 +1,4 @@
-from collections.abc import Iterator
 from pathlib import Path
-from typing import Any
 from uuid import UUID
 
 import pytest
@@ -9,134 +7,77 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db.video_generation_repository import VideoGenerationRepository
 from app.api.routes import video_generations as video_routes
-from app.domain.video.generation import VideoGenerationArtifact
+from app.domain.video.generation import VideoGeneration, VideoGenerationArtifact
+from app.domain.video.scenes import SceneKey
 
 
-class NoopDispatcher:
-    def __init__(self) -> None:
-        self.ids: list[str] = []
-
-    def delay(self, generation_id: str) -> None:
-        self.ids.append(generation_id)
-
-
-@pytest.fixture(autouse=True)
-def noop_video_dispatch(monkeypatch: pytest.MonkeyPatch) -> Iterator[NoopDispatcher]:
-    dispatcher = NoopDispatcher()
-    monkeypatch.setattr(video_routes, "generate_video", dispatcher)
-    yield dispatcher
+def _seed_generation(idempotency_key: str = "retired-read-001") -> VideoGeneration:
+    return VideoGeneration.create(
+        scene=SceneKey.S1_PRODUCT_DIRECT,
+        prompt="A white baby bottle on a clean kitchen counter.",
+        duration_seconds=5,
+        resolution="768P",
+        aspect_ratio="9:16",
+        audio=False,
+        idempotency_key=idempotency_key,
+    )
 
 
-def _payload(**overrides: Any) -> dict[str, Any]:
-    payload: dict[str, Any] = {
-        "scene_key": "product_direct",
-        "prompt": "A white baby bottle on a clean kitchen counter.",
-        "duration_seconds": 5,
-        "resolution": "768P",
-        "aspect_ratio": "9:16",
-        "audio": False,
-    }
-    payload.update(overrides)
-    return payload
-
-
-async def test_create_video_generation_queues_and_dispatches(
-    client: AsyncClient, noop_video_dispatch: NoopDispatcher
+async def test_post_video_generations_returns_410_gone_problem(
+    client: AsyncClient,
 ) -> None:
     response = await client.post(
         "/api/v1/video-generations",
-        headers={"Idempotency-Key": "video-api-001"},
-        json=_payload(),
+        headers={"Idempotency-Key": "video-api-retired-001"},
+        json={
+            "scene_key": "product_direct",
+            "prompt": "A white baby bottle on a clean kitchen counter.",
+            "duration_seconds": 5,
+            "resolution": "768P",
+            "aspect_ratio": "9:16",
+            "audio": False,
+        },
     )
 
-    assert response.status_code == 202
+    assert response.status_code == 410
+    assert response.headers["content-type"].startswith("application/problem+json")
     body = response.json()
-    assert body["model"] == "minimax-video-h3"
-    assert body["fallback_model"] == "kling-video-v4"
-    assert body["status"] == "queued"
-    assert response.headers["Location"] == f"/api/v1/video-generations/{body['id']}"
-    assert noop_video_dispatch.ids == [body["id"]]
-
-    fetched = await client.get(f"/api/v1/video-generations/{body['id']}")
-    assert fetched.status_code == 200
-    assert fetched.json()["id"] == body["id"]
+    assert body["code"] == "VIDEO_GENERATIONS_RETIRED"
+    assert "fast_mode" in body["detail"]
+    assert "/api/v1/video-projects" in body["detail"]
 
 
-async def test_replaying_the_same_key_returns_the_same_generation(
+async def test_post_video_generations_returns_410_without_body_or_idempotency_key(
     client: AsyncClient,
 ) -> None:
-    first = await client.post(
-        "/api/v1/video-generations",
-        headers={"Idempotency-Key": "video-api-002"},
-        json=_payload(),
-    )
-    second = await client.post(
-        "/api/v1/video-generations",
-        headers={"Idempotency-Key": "video-api-002"},
-        json=_payload(),
-    )
+    response = await client.post("/api/v1/video-generations")
 
-    assert first.status_code == 202
-    assert second.status_code == 202
-    assert first.json()["id"] == second.json()["id"]
+    assert response.status_code == 410
+    assert response.headers["content-type"].startswith("application/problem+json")
+    assert response.json()["code"] == "VIDEO_GENERATIONS_RETIRED"
 
 
-async def test_reusing_a_key_with_a_different_prompt_conflicts(
+async def test_read_only_history_and_artifact_routes_remain_available(
     client: AsyncClient,
+    db_session: AsyncSession,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    await client.post(
-        "/api/v1/video-generations",
-        headers={"Idempotency-Key": "video-api-003"},
-        json=_payload(),
-    )
-
-    conflict = await client.post(
-        "/api/v1/video-generations",
-        headers={"Idempotency-Key": "video-api-003"},
-        json=_payload(prompt="A different prompt."),
-    )
-
-    assert conflict.status_code == 409
-    assert conflict.json()["code"] == "IDEMPOTENCY_CONFLICT"
-
-
-async def test_unsupported_resolution_is_rejected_at_queue_time(
-    client: AsyncClient,
-) -> None:
-    response = await client.post(
-        "/api/v1/video-generations",
-        headers={"Idempotency-Key": "video-api-004"},
-        json=_payload(resolution="1080p"),
-    )
-
-    assert response.status_code == 422
-    assert response.json()["code"] == "VIDEO_INPUT_UNSUPPORTED"
-
-
-async def test_artifact_is_served_from_the_controlled_output_root(
-    client: AsyncClient, db_session: AsyncSession, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    created = await client.post(
-        "/api/v1/video-generations",
-        headers={"Idempotency-Key": "video-api-005"},
-        json=_payload(),
-    )
-    generation_id = created.json()["id"]
     repository = VideoGenerationRepository(db_session)
-    generation = await repository.get_for_update(UUID(generation_id))
-    assert generation is not None
+    generation = _seed_generation("retired-read-002")
+    await repository.add(generation)
     submitted = generation.mark_submitted(
         provider="tokenhub",
-        provider_task_id="task-1",
+        provider_task_id="task-hist-1",
         model="minimax-video-h3",
     )
     await repository.save(submitted)
-    artifact_path = tmp_path / generation_id / "clip.mp4"
+    artifact_path = tmp_path / str(generation.id) / "clip.mp4"
     artifact_path.parent.mkdir(parents=True)
     artifact_path.write_bytes(b"fake-mp4")
     succeeded = submitted.mark_succeeded(
         VideoGenerationArtifact(
-            storage_path=f"{generation_id}/clip.mp4",
+            storage_path=f"{generation.id}/clip.mp4",
             sha256="a" * 64,
             mime_type="video/mp4",
             size_bytes=8,
@@ -148,10 +89,18 @@ async def test_artifact_is_served_from_the_controlled_output_root(
         )
     )
     await repository.save(succeeded)
+    await db_session.flush()
     monkeypatch.setattr(video_routes.settings, "video_output_dir", str(tmp_path))
 
-    response = await client.get(f"/api/v1/video-generations/{generation_id}/artifact")
+    listed = await client.get("/api/v1/video-generations")
+    assert listed.status_code == 200
+    assert any(UUID(item["id"]) == generation.id for item in listed.json())
 
-    assert response.status_code == 200
-    assert response.headers["content-type"] == "video/mp4"
-    assert response.content == b"fake-mp4"
+    fetched = await client.get(f"/api/v1/video-generations/{generation.id}")
+    assert fetched.status_code == 200
+    assert fetched.json()["id"] == str(generation.id)
+
+    artifact = await client.get(f"/api/v1/video-generations/{generation.id}/artifact")
+    assert artifact.status_code == 200
+    assert artifact.headers["content-type"] == "video/mp4"
+    assert artifact.content == b"fake-mp4"

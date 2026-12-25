@@ -36,6 +36,7 @@ _TTS_ATTEMPTED = "video.project.tts_submit_attempted"
 _TTS_COMPLETED = "video.project.tts_completed"
 _PROVIDER_COMPLETED = "video.project.provider_completed"
 _SUBMIT_REJECTED = "video.project.submit_rejected"
+_STORAGE_DEGRADED = "video.project.storage_degraded"
 
 _EVENT_BY_OP: dict[SubmitOperation, str] = {
     "video": _ATTEMPTED,
@@ -342,6 +343,41 @@ class DbVideoProjectStepJournal:
             _PROVIDER_COMPLETED,
             {"step": step_key, **payload},
         )
+
+    async def record_storage_degraded(
+        self,
+        project_id: UUID,
+        step_key: str,
+        payload: dict[str, Any],
+    ) -> None:
+        await self._append(
+            project_id,
+            _STORAGE_DEGRADED,
+            {"step": step_key, **payload},
+        )
+
+    async def count_poll_deferrals(
+        self,
+        project_id: UUID,
+        step_key: str,
+        operation: str,
+        task_id: str,
+    ) -> int:
+        async with self._session_factory() as session:
+            rows = await session.scalars(
+                select(VideoProjectEventRecord.payload).where(
+                    VideoProjectEventRecord.project_id == project_id,
+                    VideoProjectEventRecord.event_type == "video.project.poll_deferred",
+                )
+            )
+            return sum(
+                1
+                for payload in rows
+                if isinstance(payload, dict)
+                and payload.get("step") == step_key
+                and payload.get("operation") == operation
+                and payload.get("task_id") == task_id
+            )
 
     async def reserve_video_submit(
         self,

@@ -1,32 +1,9 @@
 from datetime import datetime
-from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 
 from app.domain.video.generation import VideoGeneration
-from app.domain.video.scenes import SceneKey
-
-
-class VideoGenerationInputsInput(BaseModel):
-    first_frame_url: str | None = Field(default=None, max_length=4096)
-    last_frame_url: str | None = Field(default=None, max_length=4096)
-    reference_image_urls: list[str] = Field(default_factory=list, max_length=10)
-    reference_video_url: str | None = Field(default=None, max_length=4096)
-    base_video_url: str | None = Field(default=None, max_length=4096)
-    motion_video_url: str | None = Field(default=None, max_length=4096)
-    character_orientation: Literal["image", "video"] = "video"
-
-
-class VideoGenerationInput(BaseModel):
-    scene_key: SceneKey
-    prompt: str = Field(min_length=1, max_length=20000)
-    duration_seconds: int = Field(gt=0)
-    resolution: str = Field(min_length=1, max_length=16)
-    aspect_ratio: str = Field(min_length=1, max_length=16)
-    audio: bool = False
-    requested_model: str | None = Field(default=None, max_length=100)
-    inputs: VideoGenerationInputsInput = Field(default_factory=VideoGenerationInputsInput)
 
 
 class VideoArtifactOutput(BaseModel):

@@ -6,10 +6,13 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.adapters.db.video_project_outbox_repository import VideoProjectOutboxRepository
 from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.adapters.media.ffprobe import FfprobeMediaProbe
 from app.api.routes import video_projects as video_project_routes
+from app.application.outbox import publish_pending_video_project_outbox
 from app.application.video_project_journal import DbVideoProjectStepJournal
+from app.application.video_projects import VideoProjectRunner
 from app.domain.video.projects import VideoProject
 from app.ports.image_provider import ImageSubmission
 from app.ports.media_intake import DownloadedMedia, MediaProbeResult
@@ -19,8 +22,8 @@ class NoopDispatcher:
     def __init__(self) -> None:
         self.ids: list[str] = []
 
-    def delay(self, project_id: str) -> None:
-        self.ids.append(project_id)
+    def __call__(self, _task_name: str, project_id: UUID) -> None:
+        self.ids.append(str(project_id))
 
 
 @pytest.fixture(autouse=True)
@@ -28,7 +31,7 @@ def noop_dispatch(
     monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[NoopDispatcher]:
     dispatcher = NoopDispatcher()
-    monkeypatch.setattr(video_project_routes, "run_video_project_step", dispatcher)
+    monkeypatch.setattr(video_project_routes, "dispatch_video_project_step", dispatcher)
     yield dispatcher
 
 
@@ -157,24 +160,43 @@ async def test_run_next_starts_the_step_and_dispatches(
     assert noop_dispatch.ids == [project_id]
 
 
-async def test_dispatch_failure_marks_the_project_failed(
-    client: AsyncClient, monkeypatch: pytest.MonkeyPatch
+async def test_dispatch_failure_defers_to_outbox_reconciler(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    class FailingDispatcher:
-        def delay(self, _project_id: str) -> None:
-            raise RuntimeError("redis unavailable")
+    def failing_dispatcher(_task_name: str, _project_id: UUID) -> None:
+        raise OSError("redis unavailable")
 
-    monkeypatch.setattr(video_project_routes, "run_video_project_step", FailingDispatcher())
+    monkeypatch.setattr(video_project_routes, "dispatch_video_project_step", failing_dispatcher)
     created = await _create_project(client)
     project_id = created["id"]
 
     response = await client.post(f"/api/v1/video-projects/{project_id}/run-next")
 
-    assert response.status_code == 503
-    assert response.json()["code"] == "VIDEO_PROJECT_DISPATCH_UNAVAILABLE"
+    assert response.status_code == 202
     fetched = await client.get(f"/api/v1/video-projects/{project_id}")
-    assert fetched.json()["status"] == "failed"
-    assert fetched.json()["steps"][0]["status"] == "failed"
+    assert fetched.json()["status"] == "running"
+    assert fetched.json()["steps"][0]["status"] == "running"
+
+    outbox_row = await VideoProjectOutboxRepository(db_session).latest_for_project(
+        UUID(str(project_id))
+    )
+    assert outbox_row is not None
+    assert outbox_row.delivery_state == "pending"
+    assert outbox_row.last_error_code == "BROKER_UNAVAILABLE"
+
+    # When broker recovers, reconciler publishes the deferred dispatch.
+    dispatched: list[UUID] = []
+    outbox_row.available_at = outbox_row.created_at
+    await db_session.flush()
+    reconciled = await publish_pending_video_project_outbox(
+        db_session,
+        lambda _name, pid: dispatched.append(pid),
+        outbox_id=outbox_row.id,
+    )
+    assert reconciled.published == 1
+    assert dispatched == [UUID(str(project_id))]
 
 
 async def test_skip_advances_without_execution(client: AsyncClient) -> None:
@@ -602,22 +624,22 @@ async def test_create_project_rejects_non_public_motion_video_url(
     assert response.json()["code"] == "MOTION_URL_INVALID"
 
 
-class _FailingDispatcher:
-    def delay(self, _project_id: str) -> None:
-        raise RuntimeError("redis unavailable")
-
-
 async def _project_failed_at_first_step(
     client: AsyncClient,
-    monkeypatch: pytest.MonkeyPatch,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch | None = None,
 ) -> UUID:
-    monkeypatch.setattr(video_project_routes, "run_video_project_step", _FailingDispatcher())
+    del monkeypatch
     created = await _create_project(client)
     project_id = UUID(str(created["id"]))
-
-    response = await client.post(f"/api/v1/video-projects/{project_id}/run-next")
-
-    assert response.status_code == 503
+    runner = VideoProjectRunner(db_session)
+    await runner.start_next(project_id)
+    await runner.fail_current(
+        project_id,
+        error_code="PROVIDER_UNAVAILABLE",
+        error_message="simulated failure",
+    )
+    await db_session.flush()
     return project_id
 
 
@@ -647,7 +669,7 @@ async def test_retry_failed_recovers_the_failed_step(
     db_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    project_id = await _project_failed_at_first_step(client, monkeypatch)
+    project_id = await _project_failed_at_first_step(client, db_session, monkeypatch)
 
     response = await client.post(f"/api/v1/video-projects/{project_id}/retry-failed")
 
@@ -681,7 +703,7 @@ async def test_retry_failed_conflicts_when_submit_is_unreconciled(
     db_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    project_id = await _project_failed_at_first_step(client, monkeypatch)
+    project_id = await _project_failed_at_first_step(client, db_session, monkeypatch)
     repository = VideoProjectRepository(db_session)
     await repository.append_event(
         project_id,
@@ -701,7 +723,7 @@ async def test_retry_failed_recovers_when_submit_was_recorded(
     db_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    project_id = await _project_failed_at_first_step(client, monkeypatch)
+    project_id = await _project_failed_at_first_step(client, db_session, monkeypatch)
     repository = VideoProjectRepository(db_session)
     await repository.append_event(
         project_id,

@@ -1,4 +1,5 @@
 import hashlib
+import logging
 import os
 from pathlib import Path
 from typing import Annotated
@@ -6,6 +7,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile, status
 from fastapi.responses import FileResponse
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.background import BackgroundTask
 
@@ -48,6 +50,7 @@ from app.api.schemas.video_projects import (
     video_project_output,
     video_scene_output,
 )
+from app.application.outbox import publish_video_project_outbox
 from app.application.video_project_assets import (
     VideoProjectAssetInvalid,
     VideoProjectAssetNotFound,
@@ -84,11 +87,13 @@ from app.domain.video.review import ReviewThresholds
 from app.domain.video.scenes import SCENE_CATALOG
 from app.ports.media_intake import DownloadedMedia, MediaProbeError
 from app.ports.media_review import MediaContactSheetError
+from app.ports.object_store import ObjectStoreError
 from app.settings import settings
-from app.worker.tasks import run_video_project_step
+from app.worker.tasks import dispatch_video_project_step
 
 router = APIRouter(tags=["video-projects"])
 router.include_router(reconciliation_router)
+LOGGER = logging.getLogger(__name__)
 
 _M5_OFFICIAL_MOTION_RAW_KEY = (
     "sv-agent/prod/motion-references/m5-day-in-life-70-80/"
@@ -268,15 +273,33 @@ async def upload_motion_reference(
         temp_path.replace(final_path)
         relative_path = f"motion-references/{filename}"
         store = _object_store(output_root)
-        await store.put_file(relative_path, final_path, content_type=mime_type)
+        storage_degraded = False
+        try:
+            await store.put_file(relative_path, final_path, content_type=mime_type)
+        except ObjectStoreError as exc:
+            storage_degraded = True
+            LOGGER.warning(
+                "motion reference object store sync failed; storage_sync=local_only_degraded",
+                extra={
+                    "event": "object_store_sync_degraded",
+                    "storage_sync": "local_only_degraded",
+                    "relative_path": relative_path,
+                    "error_code": exc.code,
+                    "error_detail": str(exc)[:500],
+                },
+            )
         # Exception to 900s default: S3 motion-control URLs are signed when listing presets
         # or uploading and stored in brief.motion_video_url; the executor reads that URL
         # directly without re-signing after upstream LLM steps and the human Script Gate.
         # Default stays 86400s (configurable, 60..86400) to avoid regressions while the
         # review bundle whitelist projection closes the primary leak surface.
-        presigned = store.presign_get(
-            relative_path,
-            ttl_seconds=settings.cos_motion_reference_presign_ttl_seconds,
+        presigned = (
+            None
+            if storage_degraded
+            else store.presign_get(
+                relative_path,
+                ttl_seconds=settings.cos_motion_reference_presign_ttl_seconds,
+            )
         )
         fallback_url = str(request.url_for("download_motion_reference", filename=filename))
         return MotionReferenceUploadOutput(
@@ -287,7 +310,11 @@ async def upload_motion_reference(
             width=probed.width,
             height=probed.height,
             motion_video_url=presigned or fallback_url,
-            storage_backend="cos" if presigned else "local",
+            storage_backend=(
+                "local_only_degraded"
+                if storage_degraded
+                else ("cos" if presigned else "local")
+            ),
         )
     finally:
         if temp_path.exists():
@@ -635,36 +662,22 @@ async def run_next_step(
 ) -> VideoProjectOutput:
     try:
         async with session.begin():
-            project = await VideoProjectRunner(session).start_next(project_id)
+            project, outbox_id = await VideoProjectRunner(session).start_next_with_outbox(
+                project_id
+            )
     except VideoProjectNotFound as exc:
         raise _not_found(exc) from exc
     except (InvalidVideoProjectTransition, VideoProjectRevisionConflict) as exc:
         raise _conflict(exc) from exc
     try:
-        run_video_project_step.delay(str(project.id))
-    except Exception as exc:
-        try:
-            async with session.begin():
-                await VideoProjectRunner(session).fail_current(
-                    project_id,
-                    error_code="VIDEO_PROJECT_DISPATCH_UNAVAILABLE",
-                    error_message="The worker could not be notified.",
-                )
-        except (
-            VideoProjectNotFound,
-            InvalidVideoProjectTransition,
-            VideoProjectRevisionConflict,
-        ):
-            pass
-        raise ApiProblem(
-            status=503,
-            code="VIDEO_PROJECT_DISPATCH_UNAVAILABLE",
-            title="Video project dispatch unavailable",
-            detail=(
-                "The step was started but the worker could not be notified. "
-                "The step is marked failed; retry after the worker is available."
-            ),
-        ) from exc
+        await publish_video_project_outbox(
+            session,
+            dispatch_video_project_step,
+            outbox_id=outbox_id,
+        )
+    except (OSError, SQLAlchemyError):
+        # The durable outbox event has already committed. The reconciler owns recovery.
+        LOGGER.warning("immediate video project outbox dispatch deferred", exc_info=True)
     return video_project_output(project)
 
 

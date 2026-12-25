@@ -1,6 +1,6 @@
 from typing import Any, Literal
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.domain.video.budget import (
@@ -88,6 +88,38 @@ class Settings(BaseSettings):
     outbox_max_delivery_age_seconds: int = Field(default=3_600, ge=60, le=604_800)
     outbox_retry_base_seconds: int = Field(default=5, ge=1, le=3_600)
     outbox_retry_max_seconds: int = Field(default=300, ge=1, le=86_400)
+    celery_task_max_retries: int = Field(default=3, ge=1, le=20)
+    celery_import_soft_time_limit: int = Field(default=60, ge=5, le=3_600)
+    celery_import_time_limit: int = Field(default=90, ge=10, le=3_900)
+    celery_script_soft_time_limit: int = Field(default=300, ge=5, le=3_600)
+    celery_script_time_limit: int = Field(default=330, ge=10, le=3_900)
+    celery_video_soft_time_limit: int = Field(default=420, ge=5, le=3_600)
+    celery_video_time_limit: int = Field(default=480, ge=10, le=3_900)
+    celery_worker_prefetch_multiplier: int = Field(default=1, ge=1, le=16)
+    celery_worker_max_tasks_per_child: int = Field(default=100, ge=1, le=10_000)
+    celery_visibility_timeout: int = Field(default=1_800, ge=60, le=86_400)
+    video_polls_per_invocation: int = Field(default=1, ge=1, le=240)
+
+    @model_validator(mode="after")
+    def _validate_celery_time_limits(self) -> "Settings":
+        pairs = (
+            ("import", self.celery_import_soft_time_limit, self.celery_import_time_limit),
+            ("script", self.celery_script_soft_time_limit, self.celery_script_time_limit),
+            ("video", self.celery_video_soft_time_limit, self.celery_video_time_limit),
+        )
+        for label, soft, hard in pairs:
+            if hard <= soft:
+                raise ValueError(
+                    f"celery_{label}_time_limit ({hard}) must exceed "
+                    f"celery_{label}_soft_time_limit ({soft})"
+                )
+        max_time_limit = max(hard for _label, _soft, hard in pairs)
+        if self.celery_visibility_timeout <= max_time_limit:
+            raise ValueError(
+                f"celery_visibility_timeout ({self.celery_visibility_timeout}) must exceed "
+                f"the maximum task time limit ({max_time_limit})"
+            )
+        return self
 
     @property
     def private_provider_base_urls_allowed(self) -> bool:

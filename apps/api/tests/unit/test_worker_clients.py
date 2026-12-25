@@ -22,4 +22,4 @@ def test_worker_httpx_clients_disable_trust_env_and_set_timeout() -> None:
             assert isinstance(keywords["trust_env"], ast.Constant)
             assert keywords["trust_env"].value is False, f"line {node.lineno} trust_env not False"
             assert "timeout" in keywords, f"line {node.lineno} missing explicit timeout"
-    assert found == 4
+    assert found == 3
