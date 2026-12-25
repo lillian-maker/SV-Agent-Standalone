@@ -4,6 +4,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.domain.video.contracts import VideoTaskState
 
+SubmitOutcome = Literal["not_accepted", "unknown"]
+
 
 class VideoGenerationRequest(BaseModel):
     model_config = ConfigDict(frozen=True)
@@ -50,34 +52,67 @@ class VideoTaskStatus(BaseModel):
 
 class VideoProviderError(Exception):
     code = "VIDEO_PROVIDER_ERROR"
+    default_submit_outcome: SubmitOutcome = "unknown"
+    default_allow_fallback: bool = False
 
-    def __init__(self, message: str, *, attempt_count: int = 1) -> None:
+    def __init__(
+        self,
+        message: str,
+        *,
+        attempt_count: int = 1,
+        submit_outcome: SubmitOutcome | None = None,
+        allow_fallback: bool | None = None,
+    ) -> None:
         super().__init__(message)
         self.attempt_count = attempt_count
+        self.submit_outcome: SubmitOutcome = (
+            self.default_submit_outcome if submit_outcome is None else submit_outcome
+        )
+        self.allow_fallback: bool = (
+            self.default_allow_fallback if allow_fallback is None else allow_fallback
+        )
 
 
 class VideoProviderRateLimited(VideoProviderError):
     code = "VIDEO_PROVIDER_RATE_LIMITED"
+    default_submit_outcome: SubmitOutcome = "not_accepted"
+    default_allow_fallback: bool = True
 
 
 class VideoProviderUnavailable(VideoProviderError):
     code = "VIDEO_PROVIDER_UNAVAILABLE"
+    default_submit_outcome: SubmitOutcome = "unknown"
+    default_allow_fallback: bool = False
+
+
+class VideoProviderAuthError(VideoProviderUnavailable):
+    code = "VIDEO_PROVIDER_AUTH_FAILED"
+    default_submit_outcome: SubmitOutcome = "not_accepted"
+    default_allow_fallback: bool = False
 
 
 class VideoInputUnsupported(VideoProviderError):
     code = "VIDEO_INPUT_UNSUPPORTED"
+    default_submit_outcome: SubmitOutcome = "not_accepted"
+    default_allow_fallback: bool = False
 
 
 class VideoContentRejected(VideoProviderError):
     code = "VIDEO_CONTENT_REJECTED"
+    default_submit_outcome: SubmitOutcome = "not_accepted"
+    default_allow_fallback: bool = False
 
 
 class VideoBudgetExceeded(VideoProviderError):
     code = "VIDEO_BUDGET_EXCEEDED"
+    default_submit_outcome: SubmitOutcome = "not_accepted"
+    default_allow_fallback: bool = False
 
 
 class VideoOutputInvalid(VideoProviderError):
     code = "VIDEO_OUTPUT_INVALID"
+    default_submit_outcome: SubmitOutcome = "unknown"
+    default_allow_fallback: bool = False
 
 
 class VideoProvider(Protocol):

@@ -31,7 +31,16 @@ class FallbackTextProvider:
             except TextProviderError as exc:
                 last_error = exc
                 failures.append(f"{model}:{exc.code}")
-                LOGGER.warning("text provider attempt failed model=%s code=%s", model, exc.code)
+                LOGGER.warning(
+                    "text provider attempt failed model=%s code=%s allow_fallback=%s",
+                    model,
+                    exc.code,
+                    exc.allow_fallback,
+                )
+                if not exc.allow_fallback:
+                    self.last_attempt_count = index + 1
+                    exc.attempt_count = index + 1
+                    raise
                 continue
             self.last_attempt_count = index + 1
             self.used_model = result.model

@@ -1,5 +1,6 @@
 import json
 from typing import Any
+from urllib.parse import quote
 
 import httpx
 
@@ -7,6 +8,7 @@ from app.domain.video.contracts import (
     VideoModelFamily,
     VideoModelSpec,
     VideoTaskState,
+    validate_task_id,
     video_model,
 )
 from app.ports.video_provider import (
@@ -14,6 +16,7 @@ from app.ports.video_provider import (
     VideoGenerationRequest,
     VideoInputUnsupported,
     VideoOutputInvalid,
+    VideoProviderAuthError,
     VideoProviderRateLimited,
     VideoProviderUnavailable,
     VideoSubmission,
@@ -39,7 +42,7 @@ class TokenHubVideoProvider:
         spec = video_model(request.model)
         self._validate_request(spec, request)
         path, payload = self._submit_payload(spec, request)
-        body = await self._post(path, payload)
+        body = await self._post(path, payload, idempotency_key=request.idempotency_key)
         task_id = self._task_id(spec, body)
         return VideoSubmission(
             provider=self.provider_label,
@@ -148,12 +151,21 @@ class TokenHubVideoProvider:
 
     @staticmethod
     def _status_path(spec: VideoModelSpec, task_id: str) -> str:
+        try:
+            validated = validate_task_id(task_id)
+        except ValueError as exc:
+            raise VideoInputUnsupported(
+                str(exc),
+                submit_outcome="not_accepted",
+                allow_fallback=False,
+            ) from exc
+        encoded = quote(validated, safe="")
         if spec.family is VideoModelFamily.KLING:
-            return f"/wand/kling/tasks/{task_id}"
+            return f"/wand/kling/tasks/{encoded}"
         if spec.family is VideoModelFamily.MINIMAX:
-            return f"/wand/minimax-video-v2/tasks/{task_id}"
+            return f"/wand/minimax-video-v2/tasks/{encoded}"
         if spec.family is VideoModelFamily.PIXVERSE:
-            return f"/wand/pixverse/tasks/{task_id}"
+            return f"/wand/pixverse/tasks/{encoded}"
         raise VideoInputUnsupported(f"Unsupported video model family: {spec.family}")
 
     @staticmethod
@@ -163,16 +175,29 @@ class TokenHubVideoProvider:
             task_id = data.get("id") if isinstance(data, dict) else None
         elif spec.family is VideoModelFamily.PIXVERSE:
             if body.get("ErrCode") not in (0, None):
-                raise VideoOutputInvalid(
-                    f"PixVerse rejected the task: {body.get('ErrMsg', 'unknown error')}"
+                raise VideoInputUnsupported(
+                    f"PixVerse rejected the task: {body.get('ErrMsg', 'unknown error')}",
+                    submit_outcome="not_accepted",
+                    allow_fallback=False,
                 )
             response = body.get("Resp")
             task_id = response.get("video_id") if isinstance(response, dict) else None
         else:
             task_id = body.get("task_id")
         if not isinstance(task_id, str) or not task_id:
-            raise VideoOutputInvalid("Provider response did not contain a task id.")
-        return task_id
+            raise VideoOutputInvalid(
+                "Provider response did not contain a task id.",
+                submit_outcome="unknown",
+                allow_fallback=False,
+            )
+        try:
+            return validate_task_id(task_id)
+        except ValueError as exc:
+            raise VideoOutputInvalid(
+                f"Provider returned an invalid task id: {exc}",
+                submit_outcome="unknown",
+                allow_fallback=False,
+            ) from exc
 
     @staticmethod
     def _status(spec: VideoModelSpec, task_id: str, body: dict[str, Any]) -> VideoTaskStatus:
@@ -215,18 +240,35 @@ class TokenHubVideoProvider:
             usage=_dict(body.get("tokenhub_usage")),
         )
 
-    async def _post(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
+    async def _post(
+        self,
+        path: str,
+        payload: dict[str, Any],
+        *,
+        idempotency_key: str | None = None,
+    ) -> dict[str, Any]:
+        headers = self._headers()
+        if idempotency_key:
+            headers["Idempotency-Key"] = idempotency_key
         try:
             response = await self.client.post(
                 self.base_url + path,
-                headers=self._headers(),
+                headers=headers,
                 json=payload,
                 timeout=httpx.Timeout(60, connect=10),
             )
         except httpx.TimeoutException as exc:
-            raise VideoProviderUnavailable("Video provider request timed out.") from exc
+            raise VideoProviderUnavailable(
+                "Video provider request timed out.",
+                submit_outcome="unknown",
+                allow_fallback=False,
+            ) from exc
         except httpx.RequestError as exc:
-            raise VideoProviderUnavailable("Video provider request failed.") from exc
+            raise VideoProviderUnavailable(
+                "Video provider request failed.",
+                submit_outcome="unknown",
+                allow_fallback=False,
+            ) from exc
         self._raise_for_status(response)
         return self._json(response)
 
@@ -257,23 +299,52 @@ class TokenHubVideoProvider:
             return
         message = _provider_message(response)
         if response.status_code == 429:
-            raise VideoProviderRateLimited(message)
+            raise VideoProviderRateLimited(
+                message,
+                submit_outcome="not_accepted",
+                allow_fallback=True,
+            )
         if response.status_code == 402:
-            raise VideoBudgetExceeded(message)
-        if response.status_code == 400:
-            raise VideoInputUnsupported(message)
+            raise VideoBudgetExceeded(
+                message,
+                submit_outcome="not_accepted",
+                allow_fallback=False,
+            )
+        if response.status_code in (400, 422):
+            raise VideoInputUnsupported(
+                message,
+                submit_outcome="not_accepted",
+                allow_fallback=False,
+            )
         if response.status_code in (401, 403):
-            raise VideoProviderUnavailable("Video provider authentication failed.")
-        raise VideoProviderUnavailable(message)
+            raise VideoProviderAuthError(
+                "Video provider authentication failed.",
+                submit_outcome="not_accepted",
+                allow_fallback=False,
+            )
+        # 408, 409, 499, any unclassified 4xx, and all 5xx are outcome-unknown.
+        raise VideoProviderUnavailable(
+            message,
+            submit_outcome="unknown",
+            allow_fallback=False,
+        )
 
     @staticmethod
     def _json(response: httpx.Response) -> dict[str, Any]:
         try:
             body = response.json()
         except (json.JSONDecodeError, ValueError) as exc:
-            raise VideoOutputInvalid("Video provider returned non-JSON output.") from exc
+            raise VideoOutputInvalid(
+                "Video provider returned non-JSON output.",
+                submit_outcome="unknown",
+                allow_fallback=False,
+            ) from exc
         if not isinstance(body, dict):
-            raise VideoOutputInvalid("Video provider returned a non-object response.")
+            raise VideoOutputInvalid(
+                "Video provider returned a non-object response.",
+                submit_outcome="unknown",
+                allow_fallback=False,
+            )
         return body
 
 
