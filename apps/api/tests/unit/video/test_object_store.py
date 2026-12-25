@@ -217,7 +217,7 @@ def test_presign_default_ttl_is_900_seconds_and_configurable(tmp_path: Path) -> 
     from app.settings import settings
 
     assert settings.cos_presign_ttl_seconds == 900
-    assert settings.cos_motion_reference_presign_ttl_seconds == 3600
+    assert settings.cos_motion_reference_presign_ttl_seconds == 86400
 
     cos = CosHttpObjectStore(
         bucket="demo-1250000000",

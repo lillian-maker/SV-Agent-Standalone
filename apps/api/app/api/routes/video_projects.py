@@ -155,9 +155,11 @@ async def list_video_scenes() -> list[VideoSceneOutput]:
 async def list_motion_reference_presets() -> list[MotionReferencePresetOutput]:
     output_root = Path(settings.video_project_output_dir).resolve()
     store = _object_store(output_root)
-    # Exception to 900s default: S3 motion-control URLs are stored in brief at setup
-    # and pulled asynchronously by external video providers after upstream LLM steps
-    # and the human script gate (3600s default, configurable).
+    # Exception to 900s default: S3 motion-control URLs are signed when listing presets
+    # or uploading and stored in brief.motion_video_url; the executor reads that URL
+    # directly without re-signing after upstream LLM steps and the human Script Gate.
+    # Default stays 86400s (configurable, 60..86400) to avoid regressions while the
+    # review bundle whitelist projection closes the primary leak surface.
     signed = store.presign_raw_key(
         _M5_OFFICIAL_MOTION_RAW_KEY,
         ttl_seconds=settings.cos_motion_reference_presign_ttl_seconds,
@@ -243,9 +245,11 @@ async def upload_motion_reference(
         relative_path = f"motion-references/{filename}"
         store = _object_store(output_root)
         await store.put_file(relative_path, final_path, content_type=mime_type)
-        # Exception to 900s default: S3 motion-control URLs are stored in brief at setup
-        # and pulled asynchronously by external video providers after upstream LLM steps
-        # and the human script gate (3600s default, configurable).
+        # Exception to 900s default: S3 motion-control URLs are signed when listing presets
+        # or uploading and stored in brief.motion_video_url; the executor reads that URL
+        # directly without re-signing after upstream LLM steps and the human Script Gate.
+        # Default stays 86400s (configurable, 60..86400) to avoid regressions while the
+        # review bundle whitelist projection closes the primary leak surface.
         presigned = store.presign_get(
             relative_path,
             ttl_seconds=settings.cos_motion_reference_presign_ttl_seconds,

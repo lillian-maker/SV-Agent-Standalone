@@ -689,7 +689,7 @@ async def test_revise_without_rationale_is_unprocessable(
     assert response.status_code == 422
 
 
-async def test_motion_reference_presign_uses_configured_ttl_not_86400(
+async def test_motion_reference_presign_uses_configured_ttl(
     client: AsyncClient,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
@@ -704,11 +704,7 @@ async def test_motion_reference_presign_uses_configured_ttl_not_86400(
     monkeypatch.setattr(video_project_routes.settings, "cos_region", "ap-singapore")
     monkeypatch.setattr(video_project_routes.settings, "cos_secret_id", SecretStr("AKIDtest"))
     monkeypatch.setattr(video_project_routes.settings, "cos_secret_key", SecretStr("secret-key"))
-    monkeypatch.setattr(
-        video_project_routes.settings,
-        "cos_motion_reference_presign_ttl_seconds",
-        1800,
-    )
+    assert video_project_routes.settings.cos_motion_reference_presign_ttl_seconds == 86400
 
     recorded_ttls: list[tuple[str, int | None]] = []
     orig_presign_raw = DualWriteObjectStore.presign_raw_key
@@ -774,4 +770,22 @@ async def test_motion_reference_presign_uses_configured_ttl_not_86400(
     assert uploaded.status_code == 201
     assert uploaded.json()["storage_backend"] == "cos"
     assert "q-signature=" in uploaded.json()["motion_video_url"]
+    assert recorded_ttls == [("raw", 86400), ("get", 86400)]
+
+    recorded_ttls.clear()
+    monkeypatch.setattr(
+        video_project_routes.settings,
+        "cos_motion_reference_presign_ttl_seconds",
+        1800,
+    )
+    presets_override = await client.get("/api/v1/video-projects/motion-references/presets")
+    assert presets_override.status_code == 200
+    assert "q-signature=" in presets_override.json()[0]["motion_video_url"]
+
+    uploaded_override = await client.post(
+        "/api/v1/video-projects/motion-references",
+        files={"file": ("motion.mp4", b"motion-video", "video/mp4")},
+    )
+    assert uploaded_override.status_code == 201
+    assert "q-signature=" in uploaded_override.json()["motion_video_url"]
     assert recorded_ttls == [("raw", 1800), ("get", 1800)]
