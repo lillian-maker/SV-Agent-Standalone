@@ -474,7 +474,8 @@ Track only `.ua/knowledge-graph.json`, `.ua/fingerprints.json`, `.ua/meta.json`,
 ## Troubleshooting
 
 - `DEPENDENCY_UNAVAILABLE`: inspect PostgreSQL health and `REM_DATABASE_URL`.
-- Job remains queued: inspect the worker and Redis, then query the Job API; do not infer state from Redis alone. If its latest event is `dispatch_dead_lettered`, do not replay it from an HTTP client. A deployment operator may run `python -m app.worker.reconciler retry-dead-letter --job-id <uuid> --confirm DEAD_LETTER_RETRY` in the reconciler environment.
+- Job remains queued: inspect the worker and Redis, then query the Job API; do not infer state from Redis alone. If its latest event is `dispatch_dead_lettered`, do not replay it from an HTTP client. A deployment operator may run `python -m app.worker.reconciler retry-dead-letter --job-id <uuid> --confirm DEAD_LETTER_RETRY` (or `--project-id <uuid>` for a dead-lettered `video_project_outbox_events` dispatch) in the reconciler environment.
+- `POST /api/v1/video-generations` returns `410 Gone` (`VIDEO_GENERATIONS_RETIRED`); use `POST /api/v1/video-projects` with `scene_key='fast_mode'` instead. The three `GET` routes remain available for historical records.
 - URL import blocked: use manual input. Do not weaken SSRF validation for local/private hosts.
 - uv-installed source contains binary/NUL data: run a full locked, no-cache reinstall: `rtk uv sync --project apps/api --python 3.12 --all-extras --reinstall --no-cache`.
 
