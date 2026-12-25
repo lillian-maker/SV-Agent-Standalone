@@ -24,7 +24,7 @@ const shot = {
 
 function mockStoryboardEndpoints(posts: { decision: string }[]) {
   server.use(
-    http.get(`/api/v1/storyboards/${storyboardId}`, () =>
+    http.get(`/api/desktop/v1/storyboards/${storyboardId}`, () =>
       HttpResponse.json({
         id: storyboardId,
         script_version_id: "sv-1",
@@ -42,7 +42,7 @@ function mockStoryboardEndpoints(posts: { decision: string }[]) {
         created_at: "2026-11-11T00:00:00Z",
       }),
     ),
-    http.get(`/api/v1/storyboards/${storyboardId}/preview`, () =>
+    http.get(`/api/desktop/v1/storyboards/${storyboardId}/preview`, () =>
       HttpResponse.json({
         storyboard_id: storyboardId,
         storyboard_digest: "a".repeat(64),
@@ -62,7 +62,7 @@ function mockStoryboardEndpoints(posts: { decision: string }[]) {
         ],
       }),
     ),
-    http.get(`/api/v1/storyboards/${storyboardId}/approval`, () =>
+    http.get(`/api/desktop/v1/storyboards/${storyboardId}/approval`, () =>
       HttpResponse.json(
         posts.length === 0
           ? { status: "unreviewed", latest_event: null }
@@ -76,7 +76,7 @@ function mockStoryboardEndpoints(posts: { decision: string }[]) {
             },
       ),
     ),
-    http.post(`/api/v1/storyboards/${storyboardId}/approval-events`, async ({ request }) => {
+    http.post(`/api/desktop/v1/storyboards/${storyboardId}/approval-events`, async ({ request }) => {
       const body = (await request.json()) as { decision: string };
       posts.push(body);
       return HttpResponse.json({ decision: body.decision, event_sequence: 1, reason: null });

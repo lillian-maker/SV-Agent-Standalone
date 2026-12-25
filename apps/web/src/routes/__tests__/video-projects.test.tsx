@@ -140,7 +140,7 @@ function scenes(): VideoScene[] {
 
 beforeEach(() => {
   server.use(
-    http.get("/api/v1/video-scenes", () => HttpResponse.json(scenes())),
+    http.get("/api/desktop/v1/video-scenes", () => HttpResponse.json(scenes())),
   );
 });
 
@@ -194,7 +194,7 @@ function project(overrides: Partial<VideoProject> = {}): VideoProject {
 describe("video projects workspace", () => {
   it("lists the six scenes and existing projects", async () => {
     server.use(
-      http.get("/api/v1/video-projects", () =>
+      http.get("/api/desktop/v1/video-projects", () =>
         HttpResponse.json([project()]),
       ),
     );
@@ -222,8 +222,8 @@ describe("video projects workspace", () => {
 
   it("loads verified and system TTS voices", async () => {
     server.use(
-      http.get("/api/v1/video-projects", () => HttpResponse.json([])),
-      http.get("/api/v1/settings/providers/tencent_mps/voices", () =>
+      http.get("/api/desktop/v1/video-projects", () => HttpResponse.json([])),
+      http.get("/api/desktop/v1/settings/providers/tencent_mps/voices", () =>
         HttpResponse.json({
           verified_voice_id: "5mZxJZhSmJTjL7GoYfYI",
           warning:
@@ -267,7 +267,7 @@ describe("video projects workspace", () => {
 
   it("shows scene-specific inputs and defers asset upload to the workspace", async () => {
     server.use(
-      http.get("/api/v1/video-projects", () => HttpResponse.json([])),
+      http.get("/api/desktop/v1/video-projects", () => HttpResponse.json([])),
     );
 
     const user = userEvent.setup();
@@ -289,9 +289,9 @@ describe("video projects workspace", () => {
       current_step_index: 0,
     });
     server.use(
-      http.get("/api/v1/video-projects", () => HttpResponse.json([])),
-      http.post("/api/v1/video-projects", () => HttpResponse.json(created)),
-      http.get("/api/v1/video-projects/project-2", () =>
+      http.get("/api/desktop/v1/video-projects", () => HttpResponse.json([])),
+      http.post("/api/desktop/v1/video-projects", () => HttpResponse.json(created)),
+      http.get("/api/desktop/v1/video-projects/project-2", () =>
         HttpResponse.json(created),
       ),
     );
@@ -326,7 +326,7 @@ describe("video projects workspace", () => {
 
   it("opens S1-S6 shortcut routes such as /s1?mode=expert without an API key gate", async () => {
     server.use(
-      http.get("/api/v1/video-projects", () => HttpResponse.json([])),
+      http.get("/api/desktop/v1/video-projects", () => HttpResponse.json([])),
     );
 
     const first = render(<TestApp initialEntries={["/s1?mode=expert"]} />);
@@ -349,8 +349,8 @@ describe("video projects workspace", () => {
       current_step_index: 0,
     });
     server.use(
-      http.get("/api/v1/video-projects", () => HttpResponse.json([])),
-      http.get("/api/v1/video-projects/motion-references/presets", () =>
+      http.get("/api/desktop/v1/video-projects", () => HttpResponse.json([])),
+      http.get("/api/desktop/v1/video-projects/motion-references/presets", () =>
         HttpResponse.json([
           {
             key: "m5_day_in_life_10s",
@@ -361,14 +361,14 @@ describe("video projects workspace", () => {
           },
         ]),
       ),
-      http.post("/api/v1/video-projects", async ({ request }) => {
+      http.post("/api/desktop/v1/video-projects", async ({ request }) => {
         const body = (await request.json()) as {
           brief: { reference_images?: string[] };
         };
         capturedBriefs.push(body.brief);
         return HttpResponse.json(created);
       }),
-      http.get("/api/v1/video-projects/project-3", () =>
+      http.get("/api/desktop/v1/video-projects/project-3", () =>
         HttpResponse.json(created),
       ),
     );
@@ -406,7 +406,7 @@ describe("video projects workspace", () => {
 
   it("keeps typed form values when the selected scene card is clicked again", async () => {
     server.use(
-      http.get("/api/v1/video-projects", () => HttpResponse.json([])),
+      http.get("/api/desktop/v1/video-projects", () => HttpResponse.json([])),
     );
 
     const user = userEvent.setup();
@@ -434,7 +434,7 @@ describe("video projects workspace", () => {
 
   it("navigates to the scene route when a different scene card is clicked", async () => {
     server.use(
-      http.get("/api/v1/video-projects", () => HttpResponse.json([])),
+      http.get("/api/desktop/v1/video-projects", () => HttpResponse.json([])),
     );
 
     const user = userEvent.setup();
@@ -455,7 +455,7 @@ describe("video projects workspace", () => {
 
   it("shows a notice and the default scene when the scene param is unknown", async () => {
     server.use(
-      http.get("/api/v1/video-projects", () => HttpResponse.json([])),
+      http.get("/api/desktop/v1/video-projects", () => HttpResponse.json([])),
     );
 
     render(<TestApp initialEntries={["/video-projects?scene=bogus"]} />);
@@ -466,7 +466,7 @@ describe("video projects workspace", () => {
 
   it("rejects reference images over 2 MiB with an inline error", async () => {
     server.use(
-      http.get("/api/v1/video-projects", () => HttpResponse.json([])),
+      http.get("/api/desktop/v1/video-projects", () => HttpResponse.json([])),
     );
 
     const user = userEvent.setup();
@@ -486,7 +486,7 @@ describe("video projects workspace", () => {
 
   it("removes a single reference image without dropping the others", async () => {
     server.use(
-      http.get("/api/v1/video-projects", () => HttpResponse.json([])),
+      http.get("/api/desktop/v1/video-projects", () => HttpResponse.json([])),
     );
 
     const user = userEvent.setup();
@@ -519,15 +519,15 @@ describe("video projects workspace", () => {
       current_step_index: 0,
     });
     server.use(
-      http.get("/api/v1/video-projects", () => HttpResponse.json([])),
-      http.post("/api/v1/video-projects", async ({ request }) => {
+      http.get("/api/desktop/v1/video-projects", () => HttpResponse.json([])),
+      http.post("/api/desktop/v1/video-projects", async ({ request }) => {
         const body = (await request.json()) as {
           brief: { reference_images?: string[] };
         };
         capturedBriefs.push(body.brief);
         return HttpResponse.json(created);
       }),
-      http.get("/api/v1/video-projects/project-4", () =>
+      http.get("/api/desktop/v1/video-projects/project-4", () =>
         HttpResponse.json(created),
       ),
     );
@@ -576,7 +576,7 @@ describe("video projects workspace", () => {
 
   it("marks fast_mode completed projects as lacking human review", async () => {
     server.use(
-      http.get("/api/v1/video-projects", () =>
+      http.get("/api/desktop/v1/video-projects", () =>
         HttpResponse.json([
           project({
             id: "project-fast",
@@ -615,13 +615,13 @@ describe("video projects workspace", () => {
       title: "S3 launch",
     });
     server.use(
-      http.get("/api/v1/video-projects", () => HttpResponse.json([])),
-      http.get("/api/v1/video-projects/motion-references/presets", () => HttpResponse.json([])),
-      http.post("/api/v1/video-projects", () => {
+      http.get("/api/desktop/v1/video-projects", () => HttpResponse.json([])),
+      http.get("/api/desktop/v1/video-projects/motion-references/presets", () => HttpResponse.json([])),
+      http.post("/api/desktop/v1/video-projects", () => {
         posts += 1;
         return HttpResponse.json(created, { status: 201 });
       }),
-      http.get("/api/v1/video-projects/project-s3", () => HttpResponse.json(created)),
+      http.get("/api/desktop/v1/video-projects/project-s3", () => HttpResponse.json(created)),
     );
 
     const user = userEvent.setup();
@@ -667,14 +667,14 @@ describe("video projects workspace", () => {
       title: "S3 optional launch",
     });
     server.use(
-      http.get("/api/v1/video-scenes", () => HttpResponse.json(optionalScenes)),
-      http.get("/api/v1/video-projects", () => HttpResponse.json([])),
-      http.get("/api/v1/video-projects/motion-references/presets", () => HttpResponse.json([])),
-      http.post("/api/v1/video-projects", () => {
+      http.get("/api/desktop/v1/video-scenes", () => HttpResponse.json(optionalScenes)),
+      http.get("/api/desktop/v1/video-projects", () => HttpResponse.json([])),
+      http.get("/api/desktop/v1/video-projects/motion-references/presets", () => HttpResponse.json([])),
+      http.post("/api/desktop/v1/video-projects", () => {
         posts += 1;
         return HttpResponse.json(created, { status: 201 });
       }),
-      http.get("/api/v1/video-projects/project-s3-opt", () => HttpResponse.json(created)),
+      http.get("/api/desktop/v1/video-projects/project-s3-opt", () => HttpResponse.json(created)),
     );
 
     const user = userEvent.setup();

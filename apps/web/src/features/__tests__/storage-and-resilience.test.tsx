@@ -78,14 +78,14 @@ describe("fail-soft storage and degradation banner", () => {
   it("renders SettingsPage, ScriptPage, and TaskInboxPage when sessionStorage getter throws", async () => {
     blockSessionStorageGetter();
     server.use(
-      http.get("/api/v1/settings/providers", () =>
+      http.get("/api/desktop/v1/settings/providers", () =>
         HttpResponse.json({
           providers: [],
           encryption_configured: true,
           write_protected: false,
         }),
       ),
-      http.get("/api/v1/sv-agent/tasks", () =>
+      http.get("/api/desktop/v1/sv-agent/tasks", () =>
         HttpResponse.json({
           schema_version: "sv-task-inbox/v1",
           authority: "postgresql",
@@ -127,7 +127,7 @@ describe("fail-soft storage and degradation banner", () => {
   it("handles QuotaExceededError / SecurityError on sessionStorage methods fail-soft", async () => {
     blockSessionStorageMethods();
     server.use(
-      http.get("/api/v1/settings/providers", () =>
+      http.get("/api/desktop/v1/settings/providers", () =>
         HttpResponse.json({
           providers: [],
           encryption_configured: true,
@@ -230,14 +230,14 @@ describe("QueryClient retry policy", () => {
     let calls404 = 0;
     let calls422 = 0;
     server.use(
-      http.get("/api/v1/products/missing-404", () => {
+      http.get("/api/desktop/v1/products/missing-404", () => {
         calls404 += 1;
         return HttpResponse.json(
           { type: "about:blank", title: "Not Found", status: 404, detail: "missing", code: "PRODUCT_NOT_FOUND", request_id: "r1" },
           { status: 404 },
         );
       }),
-      http.get("/api/v1/products/invalid-422", () => {
+      http.get("/api/desktop/v1/products/invalid-422", () => {
         calls422 += 1;
         return HttpResponse.json(
           { type: "about:blank", title: "Invalid", status: 422, detail: "invalid", code: "INVALID_INPUT", request_id: "r2" },
@@ -262,14 +262,14 @@ describe("QueryClient retry policy", () => {
     let calls503 = 0;
     let callsNet = 0;
     server.use(
-      http.get("/api/v1/products/err-503", () => {
+      http.get("/api/desktop/v1/products/err-503", () => {
         calls503 += 1;
         return HttpResponse.json(
           { type: "about:blank", title: "Unavailable", status: 503, detail: "down", code: "SERVICE_UNAVAILABLE", request_id: "r3" },
           { status: 503 },
         );
       }),
-      http.get("/api/v1/products/err-net", () => {
+      http.get("/api/desktop/v1/products/err-net", () => {
         callsNet += 1;
         return HttpResponse.error();
       }),
@@ -291,8 +291,8 @@ describe("QueryClient retry policy", () => {
 describe("legacy factory link toggle (SUP-007)", () => {
   it("hides the legacy link by default and shows it when enabled", async () => {
     server.use(
-      http.get("/api/v1/video-scenes", () => HttpResponse.json([])),
-      http.get("/api/v1/video-projects", () => HttpResponse.json([])),
+      http.get("/api/desktop/v1/video-scenes", () => HttpResponse.json([])),
+      http.get("/api/desktop/v1/video-projects", () => HttpResponse.json([])),
     );
     const defaultRender = render(<TestApp initialEntries={["/video-projects"]} />);
     await screen.findByRole("heading", { name: "视频创作场景" });
@@ -311,15 +311,15 @@ describe("M1-5 x M1-1 auth & resilience integration", () => {
     const seen: Record<string, string | null> = {};
     setAccessToken("shared-token");
     server.use(
-      http.post("/api/v1/video-projects/p1/duplicate", ({ request }) => {
+      http.post("/api/desktop/v1/video-projects/p1/duplicate", ({ request }) => {
         seen.duplicate = request.headers.get("authorization");
         return HttpResponse.json({ id: "p2" }, { status: 201 });
       }),
-      http.patch("/api/v1/video-projects/p1/brief", ({ request }) => {
+      http.patch("/api/desktop/v1/video-projects/p1/brief", ({ request }) => {
         seen.brief = request.headers.get("authorization");
         return HttpResponse.json({ id: "p1" });
       }),
-      http.post("/api/v1/products/prod-1/facts", ({ request }) => {
+      http.post("/api/desktop/v1/products/prod-1/facts", ({ request }) => {
         seen.fact = request.headers.get("authorization");
         return HttpResponse.json({ id: "fact-1" }, { status: 201 });
       }),
@@ -350,7 +350,7 @@ describe("M1-5 x M1-1 auth & resilience integration", () => {
     });
     let seenToken: string | null = null;
     server.use(
-      http.get("/api/v1/products", ({ request }) => {
+      http.get("/api/desktop/v1/products", ({ request }) => {
         seenToken = request.headers.get("authorization");
         return HttpResponse.json([]);
       }),
@@ -371,7 +371,7 @@ describe("M1-5 x M1-1 auth & resilience integration", () => {
     window.addEventListener("unhandledrejection", unhandled);
     const uninstall = installGlobalErrorHandlers();
     server.use(
-      http.get("/api/v1/products", () => {
+      http.get("/api/desktop/v1/products", () => {
         calls401 += 1;
         return HttpResponse.json(
           {

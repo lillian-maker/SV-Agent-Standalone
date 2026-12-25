@@ -72,7 +72,7 @@ describe("product facts workspace", () => {
   it("shows a locked fact conflict beside the fact", async () => {
     vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
     server.use(
-      http.patch("/api/v1/products/:productId/facts/:factId", () =>
+      http.patch("/api/desktop/v1/products/:productId/facts/:factId", () =>
         HttpResponse.json(
           {
             type: "about:blank",
@@ -98,7 +98,7 @@ describe("product facts workspace", () => {
 
   it("queues a public URL import without rendering remote HTML", async () => {
     server.use(
-      http.get("/api/v1/jobs/import-job-1", () =>
+      http.get("/api/desktop/v1/jobs/import-job-1", () =>
         HttpResponse.json({
           id: "import-job-1",
           job_type: "product_import",
@@ -123,14 +123,14 @@ describe("product facts workspace", () => {
   it("uses a fresh idempotency key after a successful URL import", async () => {
     const keys: string[] = [];
     server.use(
-      http.post("/api/v1/product-imports", ({ request }) => {
+      http.post("/api/desktop/v1/product-imports", ({ request }) => {
         keys.push(request.headers.get("idempotency-key") ?? "");
         return HttpResponse.json(
           { id: `import-job-${keys.length}`, state: "queued", source_id: "source-1" },
           { status: 202 },
         );
       }),
-      http.get("/api/v1/jobs/:id", () =>
+      http.get("/api/desktop/v1/jobs/:id", () =>
         HttpResponse.json({
           id: "import-job",
           job_type: "product_import",
@@ -164,14 +164,14 @@ describe("product facts workspace", () => {
   it("opens the accepted job when a URL import returns HTML with Location", async () => {
     const submits: string[] = [];
     server.use(
-      http.post("/api/v1/product-imports", ({ request }) => {
+      http.post("/api/desktop/v1/product-imports", ({ request }) => {
         submits.push(request.headers.get("idempotency-key") ?? "");
         return new HttpResponse("<html>accepted</html>", {
           status: 202,
           headers: { Location: "/api/v1/jobs/import-known" },
         });
       }),
-      http.get("/api/v1/jobs/import-known", () =>
+      http.get("/api/desktop/v1/jobs/import-known", () =>
         HttpResponse.json({
           id: "import-known",
           job_type: "product_import",
@@ -196,7 +196,7 @@ describe("product facts workspace", () => {
 
   it("shows a 422 URL import rejection inline without a recovery card", async () => {
     server.use(
-      http.post("/api/v1/product-imports", () =>
+      http.post("/api/desktop/v1/product-imports", () =>
         HttpResponse.json(
           {
             type: "about:blank",
@@ -235,7 +235,7 @@ describe("product facts workspace", () => {
     "renders readable Chinese failure reason for %s in import form and job page",
     async (code, englishDetail, expectedChinese) => {
       server.use(
-        http.post("/api/v1/product-imports", () =>
+        http.post("/api/desktop/v1/product-imports", () =>
           HttpResponse.json(
             {
               type: "about:blank",
@@ -248,7 +248,7 @@ describe("product facts workspace", () => {
             { status: 422 },
           ),
         ),
-        http.get(`/api/v1/jobs/job-${code}`, () =>
+        http.get(`/api/desktop/v1/jobs/job-${code}`, () =>
           HttpResponse.json({
             id: `job-${code}`,
             job_type: "product_import",
@@ -259,7 +259,7 @@ describe("product facts workspace", () => {
             result_id: "source-1",
           }),
         ),
-        http.get(`/api/v1/jobs/job-${code}/events`, () => HttpResponse.json([])),
+        http.get(`/api/desktop/v1/jobs/job-${code}/events`, () => HttpResponse.json([])),
       );
       const user = userEvent.setup();
       const formView = render(<TestApp initialEntries={["/products/new"]} />);
@@ -275,7 +275,7 @@ describe("product facts workspace", () => {
   );
 
   it("offers recovery after a URL import network failure", async () => {
-    server.use(http.post("/api/v1/product-imports", () => HttpResponse.error()));
+    server.use(http.post("/api/desktop/v1/product-imports", () => HttpResponse.error()));
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/products/new"]} />);
 
@@ -290,7 +290,7 @@ describe("product facts workspace", () => {
   it("replays an unknown URL import with the exact same request after refresh", async () => {
     const requests: Array<{ key: string; body: unknown }> = [];
     server.use(
-      http.post("/api/v1/product-imports", async ({ request }) => {
+      http.post("/api/desktop/v1/product-imports", async ({ request }) => {
         requests.push({
           key: request.headers.get("idempotency-key") ?? "",
           body: await request.json(),
@@ -301,7 +301,7 @@ describe("product facts workspace", () => {
           { status: 202 },
         );
       }),
-      http.get("/api/v1/jobs/import-recovered", () =>
+      http.get("/api/desktop/v1/jobs/import-recovered", () =>
         HttpResponse.json({
           id: "import-recovered",
           job_type: "product_import",
@@ -333,7 +333,7 @@ describe("product facts workspace", () => {
   it("binds the recovery offer to the failed import payload and replays it in place", async () => {
     const requests: Array<{ key: string; body: unknown }> = [];
     server.use(
-      http.post("/api/v1/product-imports", async ({ request }) => {
+      http.post("/api/desktop/v1/product-imports", async ({ request }) => {
         requests.push({
           key: request.headers.get("idempotency-key") ?? "",
           body: await request.json(),
@@ -344,7 +344,7 @@ describe("product facts workspace", () => {
           { status: 202 },
         );
       }),
-      http.get("/api/v1/jobs/import-replayed", () =>
+      http.get("/api/desktop/v1/jobs/import-replayed", () =>
         HttpResponse.json({
           id: "import-replayed",
           job_type: "product_import",
@@ -378,7 +378,7 @@ describe("product facts workspace", () => {
       releaseFirstRequest = resolve;
     });
     server.use(
-      http.post("/api/v1/product-imports", async ({ request }) => {
+      http.post("/api/desktop/v1/product-imports", async ({ request }) => {
         requests.push({
           key: request.headers.get("idempotency-key") ?? "",
           body: await request.json(),
@@ -392,7 +392,7 @@ describe("product facts workspace", () => {
           { status: 202 },
         );
       }),
-      http.get("/api/v1/jobs/import-replayed", () =>
+      http.get("/api/desktop/v1/jobs/import-replayed", () =>
         HttpResponse.json({
           id: "import-replayed",
           job_type: "product_import",
@@ -434,7 +434,7 @@ describe("product facts workspace", () => {
 
   it("links a failed import job back to the URL form with the submitted URL", async () => {
     server.use(
-      http.get("/api/v1/jobs/import-job-1", () =>
+      http.get("/api/desktop/v1/jobs/import-job-1", () =>
         HttpResponse.json({
           id: "import-job-1",
           job_type: "product_import",
@@ -476,7 +476,7 @@ describe("product facts workspace", () => {
 
   it("links a failed generation job back to its product", async () => {
     server.use(
-      http.get("/api/v1/products/product-1", () =>
+      http.get("/api/desktop/v1/products/product-1", () =>
         HttpResponse.json({
           product_id: "product-1",
           snapshot: { id: "snapshot-1", source_id: "product-1", title: "Pulse Mix", description: null, category_path: [], images: [], price_amount: null, price_currency: null, canonical_digest: "a".repeat(64), created_at: "2026-08-12T12:00:00Z" },
@@ -485,7 +485,7 @@ describe("product facts workspace", () => {
           ],
         }),
       ),
-      http.get("/api/v1/jobs/job-1", () =>
+      http.get("/api/desktop/v1/jobs/job-1", () =>
         HttpResponse.json({
           id: "job-1",
           job_type: "script_generation",
@@ -520,7 +520,7 @@ describe("products list browsing", () => {
   ];
 
   function useListFixture() {
-    server.use(http.get("/api/v1/products", () => HttpResponse.json(listFixture())));
+    server.use(http.get("/api/desktop/v1/products", () => HttpResponse.json(listFixture())));
   }
 
   it("narrows the rendered cards as you type in the search box", async () => {

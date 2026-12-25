@@ -45,7 +45,7 @@ describe("storyboard fact chips", () => {
 
   it("keeps the short id and 未加载 hint for a fact outside the preflight contract", async () => {
     server.use(
-      http.get("/api/v1/scripts/:scriptId/versions/:versionId/storyboard-preflight", () =>
+      http.get("/api/desktop/v1/scripts/:scriptId/versions/:versionId/storyboard-preflight", () =>
         HttpResponse.json(preflightPayload(["fact-1", "fact-gone-123"])),
       ),
     );
@@ -86,8 +86,8 @@ describe("storyboard fact chips", () => {
       created_at: "2026-08-10T12:00:00Z",
     };
     server.use(
-      http.get("/api/v1/storyboards/storyboard-1", () => HttpResponse.json(storyboard)),
-      http.get("/api/v1/storyboards/storyboard-1/preview", () =>
+      http.get("/api/desktop/v1/storyboards/storyboard-1", () => HttpResponse.json(storyboard)),
+      http.get("/api/desktop/v1/storyboards/storyboard-1/preview", () =>
         HttpResponse.json({
           storyboard_id: "storyboard-1",
           storyboard_digest: storyboard.storyboard_digest,
@@ -97,7 +97,7 @@ describe("storyboard fact chips", () => {
           shots: [{ index: 1, ...draft.shots[0] }],
         }),
       ),
-      http.get("/api/v1/storyboards/storyboard-1/approval", () =>
+      http.get("/api/desktop/v1/storyboards/storyboard-1/approval", () =>
         HttpResponse.json({ status: "unreviewed", latest_event: null }),
       ),
     );

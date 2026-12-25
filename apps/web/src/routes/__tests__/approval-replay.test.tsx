@@ -123,7 +123,7 @@ describe("SV-Agent Approval and Replay", () => {
   it("shows version-bound approval cards and a GET-only factual timeline", async () => {
     const methods: string[] = [];
     server.use(
-      http.get("/api/v1/sv-agent/tasks/:taskId/replay", ({ params, request }) => {
+      http.get("/api/desktop/v1/sv-agent/tasks/:taskId/replay", ({ params, request }) => {
         expect(params.taskId).toBe(taskId);
         methods.push(request.method);
         return HttpResponse.json(workspace);
@@ -196,7 +196,7 @@ describe("SV-Agent Approval and Replay", () => {
     let requests = 0;
     const methods: string[] = [];
     server.use(
-      http.get("/api/v1/sv-agent/tasks/:taskId/replay", ({ request }) => {
+      http.get("/api/desktop/v1/sv-agent/tasks/:taskId/replay", ({ request }) => {
         requests += 1;
         methods.push(request.method);
         if (requests === 1) {
@@ -238,7 +238,7 @@ describe("SV-Agent Approval and Replay", () => {
 
   it("falls back to neutral labels with raw tokens when an enum is unknown", async () => {
     server.use(
-      http.get("/api/v1/sv-agent/tasks/:taskId/replay", () =>
+      http.get("/api/desktop/v1/sv-agent/tasks/:taskId/replay", () =>
         HttpResponse.json({
           ...workspace,
           approvals: [
@@ -282,7 +282,7 @@ describe("SV-Agent Approval and Replay", () => {
   it("keeps task identity and the last-good read time when a refetch fails", async () => {
     let requests = 0;
     server.use(
-      http.get("/api/v1/sv-agent/tasks/:taskId/replay", () => {
+      http.get("/api/desktop/v1/sv-agent/tasks/:taskId/replay", () => {
         requests += 1;
         if (requests > 1) {
           return HttpResponse.json(

@@ -51,7 +51,7 @@ function project(overrides: Partial<VideoProject> = {}): VideoProject {
 
 beforeEach(() => {
   server.use(
-    http.get("/api/v1/video-projects/project-1/budget", () =>
+    http.get("/api/desktop/v1/video-projects/project-1/budget", () =>
       HttpResponse.json({
         usage: {
           images: 1,
@@ -74,7 +74,7 @@ beforeEach(() => {
         exhausted: false,
       }),
     ),
-    http.get("/api/v1/video-scenes", () =>
+    http.get("/api/desktop/v1/video-scenes", () =>
       HttpResponse.json([
         {
           key: "product_direct",
@@ -112,10 +112,10 @@ beforeEach(() => {
 describe("video project workspace", () => {
   it("shows project paid-call usage and limits", async () => {
     server.use(
-      http.get("/api/v1/video-projects/project-1", () =>
+      http.get("/api/desktop/v1/video-projects/project-1", () =>
         HttpResponse.json(project()),
       ),
-      http.get("/api/v1/video-projects/project-1/receipts", () =>
+      http.get("/api/desktop/v1/video-projects/project-1/receipts", () =>
         HttpResponse.json([]),
       ),
     );
@@ -141,13 +141,13 @@ describe("video project workspace", () => {
       ],
     });
     server.use(
-      http.get("/api/v1/video-projects/project-1", () =>
+      http.get("/api/desktop/v1/video-projects/project-1", () =>
         HttpResponse.json(project()),
       ),
-      http.get("/api/v1/video-projects/project-1/receipts", () =>
+      http.get("/api/desktop/v1/video-projects/project-1/receipts", () =>
         HttpResponse.json([]),
       ),
-      http.post("/api/v1/video-projects/project-1/run-next", () => {
+      http.post("/api/desktop/v1/video-projects/project-1/run-next", () => {
         runCalls += 1;
         return HttpResponse.json(afterRun);
       }),
@@ -193,13 +193,13 @@ describe("video project workspace", () => {
       ],
     });
     server.use(
-      http.get("/api/v1/video-projects/project-1", () =>
+      http.get("/api/desktop/v1/video-projects/project-1", () =>
         HttpResponse.json(atGate),
       ),
-      http.get("/api/v1/video-projects/project-1/receipts", () =>
+      http.get("/api/desktop/v1/video-projects/project-1/receipts", () =>
         HttpResponse.json([]),
       ),
-      http.post("/api/v1/video-projects/project-1/approve", () =>
+      http.post("/api/desktop/v1/video-projects/project-1/approve", () =>
         HttpResponse.json(afterApproval),
       ),
     );
@@ -236,14 +236,14 @@ describe("video project workspace", () => {
       ],
     });
     server.use(
-      http.get("/api/v1/video-projects/project-1", () =>
+      http.get("/api/desktop/v1/video-projects/project-1", () =>
         HttpResponse.json(atGate),
       ),
-      http.get("/api/v1/video-projects/project-1/receipts", () =>
+      http.get("/api/desktop/v1/video-projects/project-1/receipts", () =>
         HttpResponse.json([]),
       ),
       http.post(
-        "/api/v1/video-projects/project-1/approve",
+        "/api/desktop/v1/video-projects/project-1/approve",
         async ({ request }) => {
           decisions.push((await request.json()) as { decision: unknown });
           return HttpResponse.json(atGate);
@@ -282,14 +282,14 @@ describe("video project workspace", () => {
       ],
     });
     server.use(
-      http.get("/api/v1/video-projects/project-1", () =>
+      http.get("/api/desktop/v1/video-projects/project-1", () =>
         HttpResponse.json(atGate),
       ),
-      http.get("/api/v1/video-projects/project-1/receipts", () =>
+      http.get("/api/desktop/v1/video-projects/project-1/receipts", () =>
         HttpResponse.json([]),
       ),
       http.post(
-        "/api/v1/video-projects/project-1/approve",
+        "/api/desktop/v1/video-projects/project-1/approve",
         async ({ request }) => {
           decisions.push((await request.json()) as { decision: unknown });
           return HttpResponse.json(project({ status: "failed" }));
@@ -363,16 +363,16 @@ describe("video project workspace", () => {
       created_at: NOW,
     };
     server.use(
-      http.get("/api/v1/video-projects/project-1", () =>
+      http.get("/api/desktop/v1/video-projects/project-1", () =>
         HttpResponse.json(completed),
       ),
-      http.get("/api/v1/video-projects/project-1/receipts", () =>
+      http.get("/api/desktop/v1/video-projects/project-1/receipts", () =>
         HttpResponse.json([]),
       ),
-      http.get("/api/v1/video-projects/project-1/review", () =>
+      http.get("/api/desktop/v1/video-projects/project-1/review", () =>
         HttpResponse.json(review),
       ),
-      http.post("/api/v1/video-projects/project-1/review", () =>
+      http.post("/api/desktop/v1/video-projects/project-1/review", () =>
         HttpResponse.json({
           ...review,
           human_review: {
@@ -462,13 +462,13 @@ describe("video project workspace", () => {
       created_at: NOW,
     };
     server.use(
-      http.get("/api/v1/video-projects/project-1", () =>
+      http.get("/api/desktop/v1/video-projects/project-1", () =>
         HttpResponse.json(completed),
       ),
-      http.get("/api/v1/video-projects/project-1/receipts", () =>
+      http.get("/api/desktop/v1/video-projects/project-1/receipts", () =>
         HttpResponse.json([]),
       ),
-      http.get("/api/v1/video-projects/project-1/review", () =>
+      http.get("/api/desktop/v1/video-projects/project-1/review", () =>
         HttpResponse.json(review),
       ),
     );
@@ -509,13 +509,13 @@ describe("video project workspace", () => {
           : [],
       });
     server.use(
-      http.get("/api/v1/video-projects/project-1", () =>
+      http.get("/api/desktop/v1/video-projects/project-1", () =>
         HttpResponse.json(remixProject()),
       ),
-      http.get("/api/v1/video-projects/project-1/receipts", () =>
+      http.get("/api/desktop/v1/video-projects/project-1/receipts", () =>
         HttpResponse.json([]),
       ),
-      http.post("/api/v1/video-projects/project-1/assets", () => {
+      http.post("/api/desktop/v1/video-projects/project-1/assets", () => {
         hasAsset = true;
         return HttpResponse.json(remixProject().assets[0], { status: 201 });
       }),
@@ -544,10 +544,10 @@ describe("video project workspace", () => {
       current_step_index: 3,
     });
     server.use(
-      http.get("/api/v1/video-projects/project-1", () =>
+      http.get("/api/desktop/v1/video-projects/project-1", () =>
         HttpResponse.json(completed),
       ),
-      http.get("/api/v1/video-projects/project-1/receipts", () =>
+      http.get("/api/desktop/v1/video-projects/project-1/receipts", () =>
         HttpResponse.json([
           {
             sequence: 1,
@@ -622,13 +622,13 @@ describe("video project workspace", () => {
       }),
     ];
     server.use(
-      http.get("/api/v1/video-projects/project-1", () =>
+      http.get("/api/desktop/v1/video-projects/project-1", () =>
         HttpResponse.json(project()),
       ),
-      http.get("/api/v1/video-projects/project-1/receipts", () =>
+      http.get("/api/desktop/v1/video-projects/project-1/receipts", () =>
         HttpResponse.json([]),
       ),
-      http.post("/api/v1/video-projects/project-1/run-next", () => {
+      http.post("/api/desktop/v1/video-projects/project-1/run-next", () => {
         const nextState = states[Math.min(runCalls, states.length - 1)]!;
         runCalls += 1;
         return HttpResponse.json(nextState);
@@ -682,17 +682,17 @@ describe("video project workspace", () => {
           : [],
       });
     server.use(
-      http.get("/api/v1/video-projects/project-1", () =>
+      http.get("/api/desktop/v1/video-projects/project-1", () =>
         HttpResponse.json(baseRemix()),
       ),
-      http.get("/api/v1/video-projects/project-1/receipts", () =>
+      http.get("/api/desktop/v1/video-projects/project-1/receipts", () =>
         HttpResponse.json([]),
       ),
-      http.post("/api/v1/video-projects/project-1/assets", () => {
+      http.post("/api/desktop/v1/video-projects/project-1/assets", () => {
         uploaded = true;
         return HttpResponse.json(baseRemix().assets[0], { status: 201 });
       }),
-      http.post("/api/v1/video-projects/project-1/run-next", () => {
+      http.post("/api/desktop/v1/video-projects/project-1/run-next", () => {
         runCalls += 1;
         return HttpResponse.json(baseRemix());
       }),
@@ -730,10 +730,10 @@ describe("video project workspace", () => {
       ],
     });
     server.use(
-      http.get("/api/v1/video-projects/project-1", () =>
+      http.get("/api/desktop/v1/video-projects/project-1", () =>
         HttpResponse.json(midPipeline),
       ),
-      http.get("/api/v1/video-projects/project-1/receipts", () =>
+      http.get("/api/desktop/v1/video-projects/project-1/receipts", () =>
         HttpResponse.json([]),
       ),
     );
@@ -758,13 +758,13 @@ describe("video project workspace", () => {
       ],
     });
     server.use(
-      http.get("/api/v1/video-projects/project-1", () =>
+      http.get("/api/desktop/v1/video-projects/project-1", () =>
         HttpResponse.json(assembled),
       ),
-      http.get("/api/v1/video-projects/project-1/receipts", () =>
+      http.get("/api/desktop/v1/video-projects/project-1/receipts", () =>
         HttpResponse.json([]),
       ),
-      http.get("/api/v1/video-projects/project-1/review", () =>
+      http.get("/api/desktop/v1/video-projects/project-1/review", () =>
         HttpResponse.json({
           project_id: "project-1",
           scene_key: "product_direct",
@@ -798,13 +798,13 @@ describe("video project workspace", () => {
       ],
     });
     server.use(
-      http.get("/api/v1/video-projects/project-1", () =>
+      http.get("/api/desktop/v1/video-projects/project-1", () =>
         HttpResponse.json(assembled),
       ),
-      http.get("/api/v1/video-projects/project-1/receipts", () =>
+      http.get("/api/desktop/v1/video-projects/project-1/receipts", () =>
         HttpResponse.json([]),
       ),
-      http.get("/api/v1/video-projects/project-1/review", () =>
+      http.get("/api/desktop/v1/video-projects/project-1/review", () =>
         HttpResponse.json({
           project_id: "project-1",
           scene_key: "product_direct",
@@ -883,13 +883,13 @@ describe("video project workspace", () => {
     const confirm = vi.fn();
     vi.stubGlobal("confirm", confirm);
     server.use(
-      http.get("/api/v1/video-projects/project-1", () =>
+      http.get("/api/desktop/v1/video-projects/project-1", () =>
         HttpResponse.json(project()),
       ),
-      http.get("/api/v1/video-projects/project-1/receipts", () =>
+      http.get("/api/desktop/v1/video-projects/project-1/receipts", () =>
         HttpResponse.json([]),
       ),
-      http.post("/api/v1/video-projects/project-1/skip", async ({ request }) => {
+      http.post("/api/desktop/v1/video-projects/project-1/skip", async ({ request }) => {
         skips.push((await request.json()) as { reason: unknown });
         return HttpResponse.json(
           project({
@@ -931,15 +931,15 @@ describe("video project workspace", () => {
   it("asks for confirmation before skipping a compliance step", async () => {
     const skips: unknown[] = [];
     server.use(
-      http.get("/api/v1/video-projects/project-1", () =>
+      http.get("/api/desktop/v1/video-projects/project-1", () =>
         HttpResponse.json(
           project({ steps: [step("compliance", "合规检查")] }),
         ),
       ),
-      http.get("/api/v1/video-projects/project-1/receipts", () =>
+      http.get("/api/desktop/v1/video-projects/project-1/receipts", () =>
         HttpResponse.json([]),
       ),
-      http.post("/api/v1/video-projects/project-1/skip", () => {
+      http.post("/api/desktop/v1/video-projects/project-1/skip", () => {
         skips.push({});
         return HttpResponse.json(
           project({
@@ -977,7 +977,7 @@ describe("video project workspace", () => {
 
   it("shows the recorded skip reason on the skipped step card", async () => {
     server.use(
-      http.get("/api/v1/video-projects/project-1", () =>
+      http.get("/api/desktop/v1/video-projects/project-1", () =>
         HttpResponse.json(
           project({
             current_step_index: 1,
@@ -992,7 +992,7 @@ describe("video project workspace", () => {
           }),
         ),
       ),
-      http.get("/api/v1/video-projects/project-1/receipts", () =>
+      http.get("/api/desktop/v1/video-projects/project-1/receipts", () =>
         HttpResponse.json([]),
       ),
     );
@@ -1013,10 +1013,10 @@ describe("video project workspace", () => {
       ],
     });
     server.use(
-      http.get("/api/v1/video-projects/project-1", () =>
+      http.get("/api/desktop/v1/video-projects/project-1", () =>
         HttpResponse.json(paidPipeline),
       ),
-      http.get("/api/v1/video-projects/project-1/receipts", () =>
+      http.get("/api/desktop/v1/video-projects/project-1/receipts", () =>
         HttpResponse.json([]),
       ),
     );
@@ -1040,13 +1040,13 @@ describe("video project workspace", () => {
       ],
     });
     server.use(
-      http.get("/api/v1/video-projects/project-1", () =>
+      http.get("/api/desktop/v1/video-projects/project-1", () =>
         HttpResponse.json(fastProject),
       ),
-      http.get("/api/v1/video-projects/project-1/receipts", () =>
+      http.get("/api/desktop/v1/video-projects/project-1/receipts", () =>
         HttpResponse.json([]),
       ),
-      http.get("/api/v1/video-projects/project-1/review", () =>
+      http.get("/api/desktop/v1/video-projects/project-1/review", () =>
         HttpResponse.json({
           project_id: "project-1",
           scene_key: "fast_mode",
@@ -1084,10 +1084,10 @@ describe("video project workspace", () => {
       ],
     });
     server.use(
-      http.get("/api/v1/video-projects/project-1", () =>
+      http.get("/api/desktop/v1/video-projects/project-1", () =>
         HttpResponse.json(failedProject),
       ),
-      http.get("/api/v1/video-projects/project-1/receipts", () =>
+      http.get("/api/desktop/v1/video-projects/project-1/receipts", () =>
         HttpResponse.json([]),
       ),
     );
@@ -1132,13 +1132,13 @@ describe("video project workspace", () => {
     let retryCalls = 0;
     let resolveRetry: (() => void) | null = null;
     server.use(
-      http.get("/api/v1/video-projects/project-1", () =>
+      http.get("/api/desktop/v1/video-projects/project-1", () =>
         HttpResponse.json(retried ? recoveredProject : failedProject),
       ),
-      http.get("/api/v1/video-projects/project-1/receipts", () =>
+      http.get("/api/desktop/v1/video-projects/project-1/receipts", () =>
         HttpResponse.json([]),
       ),
-      http.post("/api/v1/video-projects/project-1/retry-failed", async () => {
+      http.post("/api/desktop/v1/video-projects/project-1/retry-failed", async () => {
         retryCalls += 1;
         await new Promise<void>((resolve) => {
           resolveRetry = resolve;
@@ -1184,13 +1184,13 @@ describe("video project workspace", () => {
     });
     let retryCalls = 0;
     server.use(
-      http.get("/api/v1/video-projects/project-1", () =>
+      http.get("/api/desktop/v1/video-projects/project-1", () =>
         HttpResponse.json(failedProject),
       ),
-      http.get("/api/v1/video-projects/project-1/receipts", () =>
+      http.get("/api/desktop/v1/video-projects/project-1/receipts", () =>
         HttpResponse.json([]),
       ),
-      http.post("/api/v1/video-projects/project-1/retry-failed", () => {
+      http.post("/api/desktop/v1/video-projects/project-1/retry-failed", () => {
         retryCalls += 1;
         return HttpResponse.json(
           {
@@ -1238,10 +1238,10 @@ describe("video project workspace", () => {
       ],
     });
     server.use(
-      http.get("/api/v1/video-projects/project-1", () =>
+      http.get("/api/desktop/v1/video-projects/project-1", () =>
         HttpResponse.json(failedProject),
       ),
-      http.get("/api/v1/video-projects/project-1/receipts", () =>
+      http.get("/api/desktop/v1/video-projects/project-1/receipts", () =>
         HttpResponse.json([]),
       ),
     );
@@ -1282,14 +1282,14 @@ describe("video project workspace", () => {
       ],
     });
     server.use(
-      http.get("/api/v1/video-projects/project-1", () =>
+      http.get("/api/desktop/v1/video-projects/project-1", () =>
         HttpResponse.json(atGate),
       ),
-      http.get("/api/v1/video-projects/project-1/receipts", () =>
+      http.get("/api/desktop/v1/video-projects/project-1/receipts", () =>
         HttpResponse.json([]),
       ),
       http.post(
-        "/api/v1/video-projects/project-1/approve",
+        "/api/desktop/v1/video-projects/project-1/approve",
         async ({ request }) => {
           decisions.push((await request.json()) as Record<string, unknown>);
           return HttpResponse.json(afterRevise);
@@ -1354,15 +1354,15 @@ describe("video project workspace", () => {
     });
     let duplicateCalls = 0;
     server.use(
-      http.get("/api/v1/video-projects/project-1", () => HttpResponse.json(archived)),
-      http.get("/api/v1/video-projects/project-1/receipts", () => HttpResponse.json([])),
-      http.post("/api/v1/video-projects/project-1/duplicate", () => {
+      http.get("/api/desktop/v1/video-projects/project-1", () => HttpResponse.json(archived)),
+      http.get("/api/desktop/v1/video-projects/project-1/receipts", () => HttpResponse.json([])),
+      http.post("/api/desktop/v1/video-projects/project-1/duplicate", () => {
         duplicateCalls += 1;
         return HttpResponse.json(duplicated, { status: 201 });
       }),
-      http.get("/api/v1/video-projects/project-copy", () => HttpResponse.json(duplicated)),
-      http.get("/api/v1/video-projects/project-copy/receipts", () => HttpResponse.json([])),
-      http.get("/api/v1/video-projects/project-copy/budget", () =>
+      http.get("/api/desktop/v1/video-projects/project-copy", () => HttpResponse.json(duplicated)),
+      http.get("/api/desktop/v1/video-projects/project-copy/receipts", () => HttpResponse.json([])),
+      http.get("/api/desktop/v1/video-projects/project-copy/budget", () =>
         HttpResponse.json({
           usage: { images: 0, video_seconds: 0, tts_characters: 0, paid_submits: 0 },
           limits: { images: 4, video_seconds: 30, tts_characters: 2000, paid_submits: 6 },
@@ -1399,9 +1399,9 @@ describe("video project workspace", () => {
       ],
     });
     server.use(
-      http.get("/api/v1/video-projects/project-1", () => HttpResponse.json(revised)),
-      http.get("/api/v1/video-projects/project-1/receipts", () => HttpResponse.json([])),
-      http.patch("/api/v1/video-projects/project-1/brief", async ({ request }) => {
+      http.get("/api/desktop/v1/video-projects/project-1", () => HttpResponse.json(revised)),
+      http.get("/api/desktop/v1/video-projects/project-1/receipts", () => HttpResponse.json([])),
+      http.patch("/api/desktop/v1/video-projects/project-1/brief", async ({ request }) => {
         const body = (await request.json()) as Record<string, unknown>;
         patches.push(body);
         return HttpResponse.json({ ...revised, brief: body.brief });
@@ -1473,10 +1473,10 @@ describe("video project workspace", () => {
     };
     const submittedReviews: Array<Record<string, unknown>> = [];
     server.use(
-      http.get("/api/v1/video-projects/project-1", () => HttpResponse.json(assembled)),
-      http.get("/api/v1/video-projects/project-1/receipts", () => HttpResponse.json([])),
-      http.get("/api/v1/video-projects/project-1/review", () => HttpResponse.json(currentReview)),
-      http.post("/api/v1/video-projects/project-1/review", async ({ request }) => {
+      http.get("/api/desktop/v1/video-projects/project-1", () => HttpResponse.json(assembled)),
+      http.get("/api/desktop/v1/video-projects/project-1/receipts", () => HttpResponse.json([])),
+      http.get("/api/desktop/v1/video-projects/project-1/review", () => HttpResponse.json(currentReview)),
+      http.post("/api/desktop/v1/video-projects/project-1/review", async ({ request }) => {
         const body = (await request.json()) as Record<string, unknown>;
         submittedReviews.push(body);
         return HttpResponse.json(currentReview);
@@ -1552,9 +1552,9 @@ describe("video project workspace", () => {
       ],
     });
     server.use(
-      http.get("/api/v1/video-projects/project-1", () => HttpResponse.json(assembled)),
-      http.get("/api/v1/video-projects/project-1/receipts", () => HttpResponse.json([])),
-      http.get("/api/v1/video-projects/project-1/review", () =>
+      http.get("/api/desktop/v1/video-projects/project-1", () => HttpResponse.json(assembled)),
+      http.get("/api/desktop/v1/video-projects/project-1/receipts", () => HttpResponse.json([])),
+      http.get("/api/desktop/v1/video-projects/project-1/review", () =>
         HttpResponse.json({
           project_id: "project-1",
           scene_key: "product_direct",
@@ -1605,7 +1605,7 @@ describe("video project workspace", () => {
     "mounts the reconciliation panel when step failed with %s",
     async (errorCode, stepKey, operation) => {
       server.use(
-        http.get("/api/v1/video-projects/project-1", () =>
+        http.get("/api/desktop/v1/video-projects/project-1", () =>
           HttpResponse.json(
             project({
               status: "failed",
@@ -1620,10 +1620,10 @@ describe("video project workspace", () => {
             }),
           ),
         ),
-        http.get("/api/v1/video-projects/project-1/receipts", () =>
+        http.get("/api/desktop/v1/video-projects/project-1/receipts", () =>
           HttpResponse.json([]),
         ),
-        http.get("/api/v1/video-projects/project-1/reconciliations", () =>
+        http.get("/api/desktop/v1/video-projects/project-1/reconciliations", () =>
           HttpResponse.json({
             project_id: "project-1",
             pending: [
@@ -1667,13 +1667,13 @@ describe("video project workspace", () => {
       ],
     });
     server.use(
-      http.get("/api/v1/video-projects/project-1", () =>
+      http.get("/api/desktop/v1/video-projects/project-1", () =>
         HttpResponse.json(archived),
       ),
-      http.get("/api/v1/video-projects/project-1/receipts", () =>
+      http.get("/api/desktop/v1/video-projects/project-1/receipts", () =>
         HttpResponse.json([]),
       ),
-      http.get("/api/v1/video-projects/project-1/reconciliations", () =>
+      http.get("/api/desktop/v1/video-projects/project-1/reconciliations", () =>
         HttpResponse.json({
           project_id: "project-1",
           pending: [
@@ -1725,13 +1725,13 @@ describe("video project workspace", () => {
     });
     let reviewVersion = 0;
     server.use(
-      http.get("/api/v1/video-projects/project-1", () =>
+      http.get("/api/desktop/v1/video-projects/project-1", () =>
         HttpResponse.json(completedProject),
       ),
-      http.get("/api/v1/video-projects/project-1/receipts", () =>
+      http.get("/api/desktop/v1/video-projects/project-1/receipts", () =>
         HttpResponse.json([]),
       ),
-      http.get("/api/v1/video-projects/project-1/review", () => {
+      http.get("/api/desktop/v1/video-projects/project-1/review", () => {
         reviewVersion += 1;
         return HttpResponse.json({
           project_id: "project-1",

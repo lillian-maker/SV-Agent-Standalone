@@ -26,7 +26,7 @@ describe("VideoStepReconciliationPanel", () => {
     const received: Array<{ body: Record<string, unknown>; idempotencyKey: string | null }> = [];
     let resolved = false;
     server.use(
-      http.get("/api/v1/video-projects/project-rec-1/reconciliations", () =>
+      http.get("/api/desktop/v1/video-projects/project-rec-1/reconciliations", () =>
         HttpResponse.json({
           project_id: "project-rec-1",
           pending: resolved
@@ -64,7 +64,7 @@ describe("VideoStepReconciliationPanel", () => {
         }),
       ),
       http.post(
-        "/api/v1/video-projects/project-rec-1/reconciliations",
+        "/api/desktop/v1/video-projects/project-rec-1/reconciliations",
         async ({ request }) => {
           const body = (await request.json()) as Record<string, unknown>;
           received.push({
@@ -124,7 +124,7 @@ describe("VideoStepReconciliationPanel", () => {
   it("hides attach_task_id option for tts and submits confirm_not_charged", async () => {
     let submittedResolution: unknown = null;
     server.use(
-      http.get("/api/v1/video-projects/project-rec-1/reconciliations", () =>
+      http.get("/api/desktop/v1/video-projects/project-rec-1/reconciliations", () =>
         HttpResponse.json({
           project_id: "project-rec-1",
           pending: [
@@ -144,7 +144,7 @@ describe("VideoStepReconciliationPanel", () => {
         }),
       ),
       http.post(
-        "/api/v1/video-projects/project-rec-1/reconciliations",
+        "/api/desktop/v1/video-projects/project-rec-1/reconciliations",
         async ({ request }) => {
           const body = (await request.json()) as Record<string, unknown>;
           submittedResolution = body.resolution;
@@ -179,7 +179,7 @@ describe("VideoStepReconciliationPanel", () => {
 
   it("displays API conflict errors clearly", async () => {
     server.use(
-      http.get("/api/v1/video-projects/project-rec-1/reconciliations", () =>
+      http.get("/api/desktop/v1/video-projects/project-rec-1/reconciliations", () =>
         HttpResponse.json({
           project_id: "project-rec-1",
           pending: [
@@ -198,7 +198,7 @@ describe("VideoStepReconciliationPanel", () => {
           records: [],
         }),
       ),
-      http.post("/api/v1/video-projects/project-rec-1/reconciliations", () =>
+      http.post("/api/desktop/v1/video-projects/project-rec-1/reconciliations", () =>
         HttpResponse.json(
           {
             code: "RECONCILIATION_ALREADY_RESOLVED",

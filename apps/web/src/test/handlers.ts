@@ -85,47 +85,47 @@ function problemSolutionContract(
 }
 
 export const handlers = [
-  http.post("/api/v1/auth/resource-tickets", async ({ request }) => {
+  http.post("/api/desktop/v1/auth/resource-tickets", async ({ request }) => {
     const body = (await request.json()) as { resource_path: string };
     return HttpResponse.json({
       resource_path: body.resource_path,
       expires_in_seconds: 120,
     });
   }),
-  http.get("/api/v1/video-projects/:projectId/reconciliations", ({ params }) =>
+  http.get("/api/desktop/v1/video-projects/:projectId/reconciliations", ({ params }) =>
     HttpResponse.json({
       project_id: String(params.projectId),
       pending: [],
       records: [],
     }),
   ),
-  http.get("/api/v1/products", () => HttpResponse.json(product ? [product] : [])),
-  http.post("/api/v1/products", async ({ request }) => {
+  http.get("/api/desktop/v1/products", () => HttpResponse.json(product ? [product] : [])),
+  http.post("/api/desktop/v1/products", async ({ request }) => {
     const body = (await request.json()) as { title: string; description: string };
     product = fixture(body.title, body.description);
     return HttpResponse.json(product, { status: 201 });
   }),
-  http.get("/api/v1/products/:id", ({ params }) => {
+  http.get("/api/desktop/v1/products/:id", ({ params }) => {
     const current = product ?? fixture();
     return params.id === current.product_id
       ? HttpResponse.json(current)
       : HttpResponse.json({ detail: "商品不存在" }, { status: 404 });
   }),
-  http.patch("/api/v1/products/:productId/facts/:factId", async ({ request }) => {
+  http.patch("/api/desktop/v1/products/:productId/facts/:factId", async ({ request }) => {
     const body = (await request.json()) as { status: Product["facts"][number]["status"] };
     product = product ?? fixture();
     product = { ...product, facts: product.facts.map((fact) => ({ ...fact, status: body.status })) };
     return HttpResponse.json(product.facts[0]);
   }),
-  http.post("/api/v1/product-imports", () =>
+  http.post("/api/desktop/v1/product-imports", () =>
     HttpResponse.json({ id: "import-job-1", state: "queued", source_id: "source-1" }, { status: 202 }),
   ),
-  http.get("/api/v1/jobs/:id/events", () =>
+  http.get("/api/desktop/v1/jobs/:id/events", () =>
     HttpResponse.json([
       { id: "event-1", event_type: "job_created", from_state: null, to_state: "queued", attempt_count: 0, error_code: null, error_detail: null, event_sequence: 1, created_at: now },
     ]),
   ),
-  http.get("/api/v1/jobs/:id", () => {
+  http.get("/api/desktop/v1/jobs/:id", () => {
     jobReads += 1;
     return HttpResponse.json(
       jobReads === 1
@@ -133,7 +133,7 @@ export const handlers = [
         : { id: "job-1", job_type: "script_generation", state: "validation_failed", attempt_count: 1, error_code: "SCRIPT_VALIDATION_FAILED", error_detail: "脚本包含无证据声明", result_id: "script-1" },
     );
   }),
-  http.get("/api/v1/creative-patterns", () =>
+  http.get("/api/desktop/v1/creative-patterns", () =>
     HttpResponse.json([{
       key: "problem_solution",
       version: "1.2",
@@ -151,10 +151,10 @@ export const handlers = [
       ))),
     }]),
   ),
-  http.post("/api/v1/products/:id/script-generations", () =>
+  http.post("/api/desktop/v1/products/:id/script-generations", () =>
     HttpResponse.json({ id: "job-1", job_type: "script_generation", state: "queued", attempt_count: 0, error_code: null, error_detail: null, result_id: "script-1" }, { status: 202 }),
   ),
-  http.get("/api/v1/scripts/script-1", () =>
+  http.get("/api/desktop/v1/scripts/script-1", () =>
     HttpResponse.json({
       generation: { id: "script-1", snapshot_id: "snapshot-1", selected_fact_ids: ["fact-1"], excluded_fact_ids: [], configuration: { target_duration_seconds: 15, language: "en", audience: "buyers" }, pattern_key: "problem_solution", pattern_version: "1.0", provider: "deterministic", model: "deterministic-v1", prompt_contract_version: "1.0", input_digest: "a".repeat(64), created_at: now },
       versions: [{
@@ -165,7 +165,7 @@ export const handlers = [
       fact_contract: { selected: [{ id: "fact-1", claim: "Resealable drink mix pouch", status: "locked", snapshot_id: "snapshot-1" }], excluded: [] },
     }),
   ),
-  http.get("/api/v1/scripts/:scriptId/versions/:versionId/storyboard-preflight", ({ params }) =>
+  http.get("/api/desktop/v1/scripts/:scriptId/versions/:versionId/storyboard-preflight", ({ params }) =>
     HttpResponse.json({
       status: "blocked",
       script_id: params.scriptId,
@@ -180,7 +180,7 @@ export const handlers = [
       validation_report: { acceptable: false, findings: [{ rule_id: "CLAIM_GUARANTEE", path: "shots[0].voiceover", message: "prohibited claim detected", severity: "blocking", evidence: "guarantees" }], blocking: [{ rule_id: "CLAIM_GUARANTEE", path: "shots[0].voiceover", message: "prohibited claim detected", severity: "blocking", evidence: "guarantees" }] },
     }),
   ),
-  http.get("/api/v1/scripts/script-1/compare", () =>
+  http.get("/api/desktop/v1/scripts/script-1/compare", () =>
     HttpResponse.json({ added: [], removed: [], changed: [{ path: "titles[0]", left: "Original", right: "Blocked draft" }] }),
   ),
 ];

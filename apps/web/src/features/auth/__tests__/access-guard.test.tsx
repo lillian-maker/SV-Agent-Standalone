@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { apiUrl, desktopApiUrl } from "../../../api/client";
 import { TestApp } from "../../../test/TestApp";
 import { server } from "../../../test/server";
 import {
@@ -34,7 +35,7 @@ describe("access guard", () => {
     setAccessToken("demo-bearer-token");
     setBillingAccountId(TEST_BILLING_ID);
     server.use(
-      http.get("/api/v1/products", ({ request }) => {
+      http.get("/api/desktop/v1/products", ({ request }) => {
         seenAuth = request.headers.get("authorization");
         seenBilling = request.headers.get("x-billing-account");
         seenDesktopVersion = request.headers.get("x-sage-desktop-version");
@@ -54,7 +55,7 @@ describe("access guard", () => {
   it("never reads bearer tokens from URL query string or hash", async () => {
     let seenAuth: string | null = null;
     server.use(
-      http.get("/api/v1/products", ({ request }) => {
+      http.get("/api/desktop/v1/products", ({ request }) => {
         seenAuth = request.headers.get("authorization");
         return HttpResponse.json([]);
       }),
@@ -82,7 +83,7 @@ describe("access guard", () => {
       }),
     });
     server.use(
-      http.get("/api/v1/products", ({ request }) => {
+      http.get("/api/desktop/v1/products", ({ request }) => {
         seenAuth = request.headers.get("authorization");
         seenBilling = request.headers.get("x-billing-account");
         return HttpResponse.json([]);
@@ -98,7 +99,7 @@ describe("access guard", () => {
   it("shows a Chinese prompt on 401 and retries after entering Bearer token and billing account", async () => {
     const seenAuths: Array<string | null> = [];
     server.use(
-      http.get("/api/v1/products", ({ request }) => {
+      http.get("/api/desktop/v1/products", ({ request }) => {
         const auth = request.headers.get("authorization");
         seenAuths.push(auth);
         if (auth !== "Bearer valid-bearer") {
@@ -133,7 +134,7 @@ describe("access guard", () => {
   it("clears token and shows permanent deletion message on 401 desktop-token-revoked account_deleted", async () => {
     setAccessToken("revoked-jwt");
     server.use(
-      http.get("/api/v1/products", () =>
+      http.get("/api/desktop/v1/products", () =>
         HttpResponse.json(
           {
             type: "about:blank",
@@ -158,7 +159,7 @@ describe("access guard", () => {
   it("shows non-destructive guidance on 403 without clearing valid token", async () => {
     setAccessToken("still-valid-jwt");
     server.use(
-      http.get("/api/v1/products", () =>
+      http.get("/api/desktop/v1/products", () =>
         HttpResponse.json(
           {
             type: "about:blank",
@@ -183,7 +184,7 @@ describe("access guard", () => {
     let calls = 0;
     setAccessToken("valid-jwt");
     server.use(
-      http.get("/api/v1/products", () => {
+      http.get("/api/desktop/v1/products", () => {
         calls += 1;
         return HttpResponse.json(
           {
@@ -215,7 +216,7 @@ describe("access guard", () => {
     });
     let seenAuth: string | null = null;
     server.use(
-      http.get("/api/v1/products", ({ request }) => {
+      http.get("/api/desktop/v1/products", ({ request }) => {
         seenAuth = request.headers.get("authorization");
         return HttpResponse.json([]);
       }),
@@ -225,5 +226,19 @@ describe("access guard", () => {
     render(<TestApp initialEntries={["/products"]} />);
 
     await waitFor(() => expect(seenAuth).toBe("Bearer memory-only-token"));
+  });
+
+  it("rewrites API calls to /api/desktop/v1 while keeping direct media URLs on /api/v1 (DEC-M2-15)", () => {
+    expect(desktopApiUrl("/api/v1/products")).toBe("/api/desktop/v1/products");
+    expect(desktopApiUrl("/api/v1/products", "/console/api")).toBe(
+      "/console/api/desktop/v1/products",
+    );
+    expect(desktopApiUrl("/api/v1")).toBe("/api/desktop/v1");
+    expect(apiUrl("/api/v1/video-projects/p1/artifact")).toBe(
+      "/api/v1/video-projects/p1/artifact",
+    );
+    expect(apiUrl("/api/v1/scripts/s1/versions/v1/export")).toBe(
+      "/api/v1/scripts/s1/versions/v1/export",
+    );
   });
 });

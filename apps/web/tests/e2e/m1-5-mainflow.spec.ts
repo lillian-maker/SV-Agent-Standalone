@@ -22,7 +22,7 @@ async function createScriptWithTwoVersions(
   request: APIRequestContext,
   title: string,
 ) {
-  const createdProduct = await request.post("/api/v1/products", {
+  const createdProduct = await request.post("/api/desktop/v1/products", {
     headers: AUTH_HEADERS,
     data: {
       title,
@@ -53,12 +53,12 @@ async function createScriptWithTwoVersions(
 
   for (const fact of product.facts) {
     const confirmed = await request.patch(
-      `/api/v1/products/${product.product_id}/facts/${fact.id}`,
+      `/api/desktop/v1/products/${product.product_id}/facts/${fact.id}`,
       { headers: AUTH_HEADERS, data: { status: "confirmed" } },
     );
     expect(confirmed.status()).toBe(200);
     const locked = await request.patch(
-      `/api/v1/products/${product.product_id}/facts/${fact.id}`,
+      `/api/desktop/v1/products/${product.product_id}/facts/${fact.id}`,
       { headers: AUTH_HEADERS, data: { status: "locked" } },
     );
     expect(locked.status()).toBe(200);
@@ -76,7 +76,7 @@ async function createScriptWithTwoVersions(
   const scriptId = new URL(page.url()).pathname.split("/").at(-1) ?? "";
   expect(scriptId).not.toBe("");
 
-  const scriptRes = await request.get(`/api/v1/scripts/${scriptId}`, {
+  const scriptRes = await request.get(`/api/desktop/v1/scripts/${scriptId}`, {
     headers: AUTH_HEADERS,
   });
   expect(scriptRes.status()).toBe(200);
@@ -96,7 +96,7 @@ async function createScriptWithTwoVersions(
   });
 
   const deriveRes = await request.post(
-    `/api/v1/scripts/${scriptId}/versions/${v1.id}/derive`,
+    `/api/desktop/v1/scripts/${scriptId}/versions/${v1.id}/derive`,
     {
       headers: {
         ...AUTH_HEADERS,
@@ -121,7 +121,7 @@ test("DoD #3: opens compare from evidence artifacts using control/variant and st
     "Compare Flow E2E",
   );
 
-  await page.route("**/api/v1/sv-agent/tasks/e2e-task-compare/artifacts", async (route) => {
+  await page.route("**/api/desktop/v1/sv-agent/tasks/e2e-task-compare/artifacts", async (route) => {
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -183,7 +183,7 @@ test("DoD #4: degrades gracefully without uncaught errors when sessionStorage th
   baseURL,
   request,
 }) => {
-  const createdProduct = await request.post("/api/v1/products", {
+  const createdProduct = await request.post("/api/desktop/v1/products", {
     headers: AUTH_HEADERS,
     data: {
       title: "Storage Fault Script E2E",
@@ -206,12 +206,12 @@ test("DoD #4: degrades gracefully without uncaught errors when sessionStorage th
     facts: Array<{ id: string }>;
   };
   const confirmed = await request.patch(
-    `/api/v1/products/${product.product_id}/facts/${product.facts[0].id}`,
+    `/api/desktop/v1/products/${product.product_id}/facts/${product.facts[0].id}`,
     { headers: AUTH_HEADERS, data: { status: "confirmed" } },
   );
   expect(confirmed.status()).toBe(200);
   const locked = await request.patch(
-    `/api/v1/products/${product.product_id}/facts/${product.facts[0].id}`,
+    `/api/desktop/v1/products/${product.product_id}/facts/${product.facts[0].id}`,
     { headers: AUTH_HEADERS, data: { status: "locked" } },
   );
   expect(locked.status()).toBe(200);
@@ -275,7 +275,7 @@ test("DoD #4: renders SettingsPage inside a sandboxed iframe without allow-same-
     await route.fulfill({ response, headers });
   });
 
-  await page.route("**/api/v1/settings/providers", async (route) => {
+  await page.route("**/api/desktop/v1/settings/providers", async (route) => {
     if (route.request().method() === "OPTIONS") {
       await route.fulfill({
         status: 204,
@@ -325,7 +325,7 @@ test("DoD #7: creates regular facts, confirms to enable generation, and replaces
   request,
 }) => {
   await injectAccessToken(page);
-  const createdProduct = await request.post("/api/v1/products", {
+  const createdProduct = await request.post("/api/desktop/v1/products", {
     headers: AUTH_HEADERS,
     data: {
       title: "Manual Fact Lifecycle E2E",
@@ -392,7 +392,7 @@ test("DoD #9: blocks S3 creation without motion_video_url in UI and returns 422 
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "创建项目" })).toBeDisabled();
 
-  const direct = await request.post("/api/v1/video-projects", {
+  const direct = await request.post("/api/desktop/v1/video-projects", {
     headers: AUTH_HEADERS,
     data: {
       scene_key: "influencer_remix",
@@ -409,7 +409,7 @@ test("DoD #9: blocks S3 creation without motion_video_url in UI and returns 422 
   const problem = (await direct.json()) as { code: string };
   expect(problem.code).toBe("MOTION_INPUT_REQUIRED");
 
-  const privateMotion = await request.post("/api/v1/video-projects", {
+  const privateMotion = await request.post("/api/desktop/v1/video-projects", {
     headers: AUTH_HEADERS,
     data: {
       scene_key: "influencer_remix",

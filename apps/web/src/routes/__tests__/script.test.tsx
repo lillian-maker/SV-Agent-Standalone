@@ -71,7 +71,7 @@ function creativeComparisonFixture() {
 describe("script versions", () => {
   it("renders after a pending script request resolves", async () => {
     server.use(
-      http.get("/api/v1/scripts/script-1", async () => {
+      http.get("/api/desktop/v1/scripts/script-1", async () => {
         await delay(50);
         return HttpResponse.json({
           generation: { id: "script-1", snapshot_id: "snapshot-1", selected_fact_ids: ["fact-1"], excluded_fact_ids: [], configuration: {}, pattern_key: "problem_solution", pattern_version: "1.0", provider: "deterministic", model: "deterministic-v1", prompt_contract_version: "1.0", input_digest: "a".repeat(64), created_at: "2026-08-10T12:00:00Z" },
@@ -107,7 +107,7 @@ describe("script versions", () => {
   it("renders the read-only creative comparison from one production projection", async () => {
     let reads = 0;
     server.use(
-      http.get("/api/v1/scripts/script-1/creative-comparison", ({ request }) => {
+      http.get("/api/desktop/v1/scripts/script-1/creative-comparison", ({ request }) => {
         reads += 1;
         const url = new URL(request.url);
         expect(url.searchParams.get("control")).toBe("version-1");
@@ -137,7 +137,7 @@ describe("script versions", () => {
 
   it("reads canonical control and variant query params directly", async () => {
     server.use(
-      http.get("/api/v1/scripts/script-1/creative-comparison", ({ request }) => {
+      http.get("/api/desktop/v1/scripts/script-1/creative-comparison", ({ request }) => {
         const url = new URL(request.url);
         expect(url.searchParams.get("control")).toBe("version-1");
         expect(url.searchParams.get("variant")).toBe("version-2");
@@ -155,7 +155,7 @@ describe("script versions", () => {
   it("switches comparison lenses without another API request", async () => {
     let reads = 0;
     server.use(
-      http.get("/api/v1/scripts/script-1/creative-comparison", () => {
+      http.get("/api/desktop/v1/scripts/script-1/creative-comparison", () => {
         reads += 1;
         return HttpResponse.json(creativeComparisonFixture());
       }),
@@ -198,15 +198,15 @@ describe("script versions", () => {
       preflight_digest: "a".repeat(64), storyboard_digest: "b".repeat(64), preview_contract_version: "p2.0-animatic-v1", created_at: "2026-08-10T12:00:00Z",
     };
     server.use(
-      http.get("/api/v1/scripts/script-1/versions/version-1/storyboard-preflight", () => HttpResponse.json({
+      http.get("/api/desktop/v1/scripts/script-1/versions/version-1/storyboard-preflight", () => HttpResponse.json({
         status: "ready", script_id: "script-1", version_id: "version-1", snapshot_id: "snapshot-1", pattern_key: "problem_solution", input_digest: "a".repeat(64),
         selected_facts: [{ id: "fact-1", claim_type: "description", claim: "Resealable drink mix pouch", evidence_kind: "user_assertion", evidence_excerpt: "Resealable drink mix pouch", status: "locked" }], excluded_facts: [], phases: draft.phases, shots: draft.shots, validation_report: validation,
       })),
-      http.post("/api/v1/scripts/script-1/versions/version-1/storyboards", () => HttpResponse.json(storyboard, { status: 201 })),
-      http.get("/api/v1/storyboards/storyboard-1", () => HttpResponse.json(storyboard)),
-      http.get("/api/v1/storyboards/storyboard-1/preview", () => HttpResponse.json({ storyboard_id: "storyboard-1", storyboard_digest: storyboard.storyboard_digest, preview_digest: "c".repeat(64), preview_contract_version: "p2.0-animatic-v1", image_indexes: [0], shots: [{ index: 1, ...draft.shots[0] }] })),
-      http.get("/api/v1/storyboards/storyboard-1/approval", () => HttpResponse.json(approvalStatus === "approved" ? { status: "approved", latest_event: { id: "approval-1", storyboard_id: "storyboard-1", decision: "approved", reason: null, storyboard_digest: storyboard.storyboard_digest, preflight_digest: storyboard.preflight_digest, approval_digest: "d".repeat(64), validation_report: validation, event_sequence: 1, created_at: "2026-08-10T12:00:00Z" } } : { status: "unreviewed", latest_event: null })),
-      http.post("/api/v1/storyboards/storyboard-1/approval-events", () => {
+      http.post("/api/desktop/v1/scripts/script-1/versions/version-1/storyboards", () => HttpResponse.json(storyboard, { status: 201 })),
+      http.get("/api/desktop/v1/storyboards/storyboard-1", () => HttpResponse.json(storyboard)),
+      http.get("/api/desktop/v1/storyboards/storyboard-1/preview", () => HttpResponse.json({ storyboard_id: "storyboard-1", storyboard_digest: storyboard.storyboard_digest, preview_digest: "c".repeat(64), preview_contract_version: "p2.0-animatic-v1", image_indexes: [0], shots: [{ index: 1, ...draft.shots[0] }] })),
+      http.get("/api/desktop/v1/storyboards/storyboard-1/approval", () => HttpResponse.json(approvalStatus === "approved" ? { status: "approved", latest_event: { id: "approval-1", storyboard_id: "storyboard-1", decision: "approved", reason: null, storyboard_digest: storyboard.storyboard_digest, preflight_digest: storyboard.preflight_digest, approval_digest: "d".repeat(64), validation_report: validation, event_sequence: 1, created_at: "2026-08-10T12:00:00Z" } } : { status: "unreviewed", latest_event: null })),
+      http.post("/api/desktop/v1/storyboards/storyboard-1/approval-events", () => {
         approvalStatus = "approved";
         return HttpResponse.json({ id: "approval-1", storyboard_id: "storyboard-1", decision: "approved", reason: null, storyboard_digest: storyboard.storyboard_digest, preflight_digest: storyboard.preflight_digest, approval_digest: "d".repeat(64), validation_report: validation, event_sequence: 1, created_at: "2026-08-10T12:00:00Z" }, { status: 201 });
       }),
@@ -227,8 +227,8 @@ describe("script versions", () => {
     let received: { body: unknown; key: string | null } | null = null;
     const script = rebindableScript();
     server.use(
-      http.get("/api/v1/scripts/script-1", () => HttpResponse.json(script)),
-      http.post("/api/v1/scripts/script-1/versions/version-1/derive", async ({ request }) => {
+      http.get("/api/desktop/v1/scripts/script-1", () => HttpResponse.json(script)),
+      http.post("/api/desktop/v1/scripts/script-1/versions/version-1/derive", async ({ request }) => {
         received = { body: await request.json(), key: request.headers.get("Idempotency-Key") };
         return HttpResponse.json({ ...script.versions[0], id: "version-2", parent_version_id: "version-1", revision_kind: "fact_rebind", actor_kind: "local_operator", reason_code: "fact_rebind", operation_input_digest: "b".repeat(64) }, { status: 201 });
       }),
@@ -244,8 +244,8 @@ describe("script versions", () => {
 
   it("shows a recoverable error when fact-bound version creation fails", async () => {
     server.use(
-      http.get("/api/v1/scripts/script-1", () => HttpResponse.json(rebindableScript())),
-      http.post("/api/v1/scripts/script-1/versions/version-1/derive", () =>
+      http.get("/api/desktop/v1/scripts/script-1", () => HttpResponse.json(rebindableScript())),
+      http.post("/api/desktop/v1/scripts/script-1/versions/version-1/derive", () =>
         HttpResponse.json(
           { detail: "Version could not be created", code: "VERSION_FAILED" },
           { status: 500 },
@@ -262,7 +262,7 @@ describe("script versions", () => {
 
   it("fails closed without retrying an integrity error", async () => {
     server.use(
-      http.get("/api/v1/scripts/script-1/creative-comparison", () =>
+      http.get("/api/desktop/v1/scripts/script-1/creative-comparison", () =>
         HttpResponse.json(
           { detail: "Versions are unavailable", code: "DIFF_FAILED" },
           { status: 500 },
@@ -283,7 +283,7 @@ describe("script versions", () => {
 
   it("offers retry only when product truth is temporarily unavailable", async () => {
     server.use(
-      http.get("/api/v1/scripts/script-1/creative-comparison", () =>
+      http.get("/api/desktop/v1/scripts/script-1/creative-comparison", () =>
         HttpResponse.json(
           { detail: "Product truth is temporarily unavailable", code: "PRODUCT_TRUTH_UNAVAILABLE" },
           { status: 503 },
@@ -304,7 +304,7 @@ describe("script versions", () => {
   it("restores the complete legacy diff when the rollout flag is disabled", async () => {
     vi.stubEnv("VITE_CREATIVE_COMPARISON_LAB", "false");
     server.use(
-      http.get("/api/v1/scripts/script-1/compare", () => HttpResponse.json({
+      http.get("/api/desktop/v1/scripts/script-1/compare", () => HttpResponse.json({
         changed: [{ path: "titles[0]", left: "Original", right: "Revised" }],
         added: [],
         removed: [],
@@ -333,7 +333,7 @@ describe("script versions", () => {
       { section: "script", path: "shots[0].promotion.fact_id", change: "changed", kind: "fact_binding_change", control_present: true, variant_present: true, control: "fact-9", variant: "fact-8" },
     ];
     server.use(
-      http.get("/api/v1/scripts/script-1/creative-comparison", () => HttpResponse.json(fixture)),
+      http.get("/api/desktop/v1/scripts/script-1/creative-comparison", () => HttpResponse.json(fixture)),
     );
     render(<TestApp initialEntries={["/scripts/script-1/compare?left=version-1&right=version-2"]} />);
 
@@ -348,7 +348,7 @@ describe("script versions", () => {
 
   it("notifies when the requested version does not exist and falls back to the latest", async () => {
     server.use(
-      http.get("/api/v1/scripts/script-1", () => HttpResponse.json(rebindableScript())),
+      http.get("/api/desktop/v1/scripts/script-1", () => HttpResponse.json(rebindableScript())),
     );
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/scripts/script-1?version=version-9"]} />);
@@ -365,7 +365,7 @@ describe("script versions", () => {
     const script = rebindableScript();
     const [shot] = script.versions[0].draft.shots;
     server.use(
-      http.get("/api/v1/scripts/script-1", () => HttpResponse.json({
+      http.get("/api/desktop/v1/scripts/script-1", () => HttpResponse.json({
         ...script,
         versions: [{
           ...script.versions[0],
@@ -389,7 +389,7 @@ describe("script versions", () => {
   it("keeps non-blocking findings in a collapsed details section with a count", async () => {
     const script = rebindableScript();
     server.use(
-      http.get("/api/v1/scripts/script-1", () => HttpResponse.json({
+      http.get("/api/desktop/v1/scripts/script-1", () => HttpResponse.json({
         ...script,
         versions: [{
           ...script.versions[0],
@@ -421,7 +421,7 @@ describe("script versions", () => {
       { rule_id: "FACT_BINDING", path: "shots[0].supported_fact_ids", message: "fact binding needs review", severity: "blocking", evidence: null },
     ];
     server.use(
-      http.get("/api/v1/scripts/script-1", () => HttpResponse.json({
+      http.get("/api/desktop/v1/scripts/script-1", () => HttpResponse.json({
         ...script,
         versions: [{ ...script.versions[0], validation_report: { acceptable: false, findings, blocking: findings } }],
       })),
@@ -440,7 +440,7 @@ describe("script versions", () => {
     const script = rebindableScript();
     const format = (value: string) => new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" }).format(new Date(value));
     server.use(
-      http.get("/api/v1/scripts/script-1", () => HttpResponse.json({
+      http.get("/api/desktop/v1/scripts/script-1", () => HttpResponse.json({
         ...script,
         versions: [
           { ...script.versions[0], created_at: "2026-08-10T12:00:00Z" },
@@ -472,7 +472,7 @@ describe("script versions", () => {
     const script = rebindableScript();
     const [shot] = script.versions[0].draft.shots;
     server.use(
-      http.get("/api/v1/scripts/script-1", () => HttpResponse.json({
+      http.get("/api/desktop/v1/scripts/script-1", () => HttpResponse.json({
         ...script,
         versions: [{
           ...script.versions[0],

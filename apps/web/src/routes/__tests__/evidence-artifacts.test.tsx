@@ -179,7 +179,7 @@ describe("SV-Agent Evidence and Artifacts", () => {
   it("shows the canonical graph and keeps four evidence planes separate", async () => {
     const methods: string[] = [];
     server.use(
-      http.get("/api/v1/sv-agent/tasks/:taskId/artifacts", ({ params, request }) => {
+      http.get("/api/desktop/v1/sv-agent/tasks/:taskId/artifacts", ({ params, request }) => {
         expect(params.taskId).toBe(taskId);
         methods.push(request.method);
         return HttpResponse.json(workspace);
@@ -266,7 +266,7 @@ describe("SV-Agent Evidence and Artifacts", () => {
 
   it("shows an empty authoritative workspace when no active Run exists", async () => {
     server.use(
-      http.get("/api/v1/sv-agent/tasks/:taskId/artifacts", () =>
+      http.get("/api/desktop/v1/sv-agent/tasks/:taskId/artifacts", () =>
         HttpResponse.json({
           ...workspace,
           run: null,
@@ -294,7 +294,7 @@ describe("SV-Agent Evidence and Artifacts", () => {
     let attempts = 0;
     const methods: string[] = [];
     server.use(
-      http.get("/api/v1/sv-agent/tasks/:taskId/artifacts", ({ request }) => {
+      http.get("/api/desktop/v1/sv-agent/tasks/:taskId/artifacts", ({ request }) => {
         methods.push(request.method);
         attempts += 1;
         return attempts === 1
@@ -334,7 +334,7 @@ describe("SV-Agent Evidence and Artifacts", () => {
   it("keeps task identity and last-good data when a refresh fails", async () => {
     let attempts = 0;
     server.use(
-      http.get("/api/v1/sv-agent/tasks/:taskId/artifacts", () => {
+      http.get("/api/desktop/v1/sv-agent/tasks/:taskId/artifacts", () => {
         attempts += 1;
         return attempts === 1
           ? HttpResponse.json(workspace)
@@ -389,7 +389,7 @@ describe("SV-Agent Evidence and Artifacts", () => {
     const controlRef = "version-control-1";
     const variantRef = "version-variant-2";
     server.use(
-      http.get("/api/v1/sv-agent/tasks/:taskId/artifacts", () =>
+      http.get("/api/desktop/v1/sv-agent/tasks/:taskId/artifacts", () =>
         HttpResponse.json({
           ...workspace,
           comparison: {
@@ -402,7 +402,7 @@ describe("SV-Agent Evidence and Artifacts", () => {
           },
         }),
       ),
-      http.get(`/api/v1/scripts/${scriptRef}/creative-comparison`, ({ request }) => {
+      http.get(`/api/desktop/v1/scripts/${scriptRef}/creative-comparison`, ({ request }) => {
         const url = new URL(request.url);
         expect(url.searchParams.get("control")).toBe(controlRef);
         expect(url.searchParams.get("variant")).toBe(variantRef);

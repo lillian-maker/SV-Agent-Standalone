@@ -762,6 +762,7 @@ export interface CreativeComparisonProjection {
 }
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL ?? "";
+export const DESKTOP_API_PREFIX = "/api/desktop/v1";
 
 export function apiUrl(path: string, base: string = API_BASE): string {
   const normalizedBase = base.trim().replace(/\/+$/, "");
@@ -772,12 +773,27 @@ export function apiUrl(path: string, base: string = API_BASE): string {
   return `${normalizedBase}${path}`;
 }
 
+/**
+ * Rewrite internal `/api/v1/*` paths to the DEC-M2-15 public Bearer ingress
+ * prefix `/api/desktop/v1/*`. Direct-load media/export URLs must continue
+ * using `apiUrl()` so they remain on `/api/v1/*`.
+ */
+export function desktopApiUrl(path: string, base: string = API_BASE): string {
+  let rewritten = path;
+  if (path === "/api/v1") {
+    rewritten = DESKTOP_API_PREFIX;
+  } else if (path.startsWith("/api/v1/")) {
+    rewritten = `${DESKTOP_API_PREFIX}${path.slice("/api/v1".length)}`;
+  }
+  return apiUrl(rewritten, base);
+}
+
 function safeJobPathFromLocation(location: string | null): string | null {
   if (!location) return null;
   try {
     const resolved = new URL(location, globalThis.location?.origin ?? "http://localhost");
     if (resolved.origin !== (globalThis.location?.origin ?? resolved.origin) || resolved.search || resolved.hash) return null;
-    const match = resolved.pathname.match(/^(?:\/console)?\/api\/v1\/jobs\/([A-Za-z0-9-]+)$/);
+    const match = resolved.pathname.match(/^(?:\/console)?\/api\/(?:desktop\/)?v1\/jobs\/([A-Za-z0-9-]+)$/);
     return match ? `/jobs/${match[1]}` : null;
   } catch {
     return null;
@@ -793,7 +809,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
     const isFormData = init?.body instanceof FormData;
-    response = await fetch(apiUrl(path), {
+    response = await fetch(desktopApiUrl(path), {
       credentials: "same-origin",
       ...init,
       headers: {

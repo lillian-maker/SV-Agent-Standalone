@@ -127,7 +127,7 @@ const completeWorkspace = {
 describe("SV-Agent Mission Control", () => {
   it("shows the authoritative seven-stage workspace and cited current state", async () => {
     server.use(
-      http.get("/api/v1/sv-agent/tasks/:taskId", ({ params }) => {
+      http.get("/api/desktop/v1/sv-agent/tasks/:taskId", ({ params }) => {
         expect(params.taskId).toBe(taskId);
         return HttpResponse.json(completeWorkspace);
       }),
@@ -204,7 +204,7 @@ describe("SV-Agent Mission Control", () => {
   it("previews a closed AgentCommand without sending or storing it", async () => {
     const methods: string[] = [];
     server.use(
-      http.get("/api/v1/sv-agent/tasks/:taskId", ({ request }) => {
+      http.get("/api/desktop/v1/sv-agent/tasks/:taskId", ({ request }) => {
         methods.push(request.method);
         return HttpResponse.json(completeWorkspace);
       }),
@@ -255,7 +255,7 @@ describe("SV-Agent Mission Control", () => {
 
   it("localizes visible machine enums and keeps unknown values raw", async () => {
     server.use(
-      http.get("/api/v1/sv-agent/tasks/:taskId", () =>
+      http.get("/api/desktop/v1/sv-agent/tasks/:taskId", () =>
         HttpResponse.json({
           ...completeWorkspace,
           tool_runs: [{ ...completeWorkspace.tool_runs[0], status: "degraded" }],
@@ -288,7 +288,7 @@ describe("SV-Agent Mission Control", () => {
 
   it("keeps an ambiguous Plan and Artifact frontier unknown instead of selecting a latest row", async () => {
     server.use(
-      http.get("/api/v1/sv-agent/tasks/:taskId", () =>
+      http.get("/api/desktop/v1/sv-agent/tasks/:taskId", () =>
         HttpResponse.json({
           ...completeWorkspace,
           stages: completeWorkspace.stages.map((stage) => ({
@@ -337,7 +337,7 @@ describe("SV-Agent Mission Control", () => {
 
   it("renders a saved Task without inventing a Run, Plan, or Artifact", async () => {
     server.use(
-      http.get("/api/v1/sv-agent/tasks/:taskId", () =>
+      http.get("/api/desktop/v1/sv-agent/tasks/:taskId", () =>
         HttpResponse.json({
           ...completeWorkspace,
           run: null,
@@ -412,7 +412,7 @@ describe("SV-Agent Mission Control", () => {
     },
   ])("explains the $code Artifact frontier without guessing", async ({ code, message, expected }) => {
     server.use(
-      http.get("/api/v1/sv-agent/tasks/:taskId", () =>
+      http.get("/api/desktop/v1/sv-agent/tasks/:taskId", () =>
         HttpResponse.json({
           ...completeWorkspace,
           current_artifact: null,
@@ -450,7 +450,7 @@ describe("SV-Agent Mission Control", () => {
     },
   ])("links the $kind next safe action to the surface where it happens", async ({ kind, linkName, href }) => {
     server.use(
-      http.get("/api/v1/sv-agent/tasks/:taskId", () =>
+      http.get("/api/desktop/v1/sv-agent/tasks/:taskId", () =>
         HttpResponse.json({
           ...completeWorkspace,
           next_safe_action: { ...completeWorkspace.next_safe_action, kind },
@@ -467,7 +467,7 @@ describe("SV-Agent Mission Control", () => {
 
   it("discloses when ToolRuns are truncated", async () => {
     server.use(
-      http.get("/api/v1/sv-agent/tasks/:taskId", () =>
+      http.get("/api/desktop/v1/sv-agent/tasks/:taskId", () =>
         HttpResponse.json({ ...completeWorkspace, tool_runs_truncated: true }),
       ),
     );
@@ -484,7 +484,7 @@ describe("SV-Agent Mission Control", () => {
     let requests = 0;
     const methods: string[] = [];
     server.use(
-      http.get("/api/v1/sv-agent/tasks/:taskId", ({ request }) => {
+      http.get("/api/desktop/v1/sv-agent/tasks/:taskId", ({ request }) => {
         requests += 1;
         methods.push(request.method);
         if (requests === 1) {
@@ -526,7 +526,7 @@ describe("SV-Agent Mission Control", () => {
   it("keeps task identity and the last-good read time when a refetch fails", async () => {
     let requests = 0;
     server.use(
-      http.get("/api/v1/sv-agent/tasks/:taskId", () => {
+      http.get("/api/desktop/v1/sv-agent/tasks/:taskId", () => {
         requests += 1;
         if (requests > 1) {
           return HttpResponse.json(
@@ -564,7 +564,7 @@ describe("SV-Agent Mission Control", () => {
 
   it("keeps an unknown Tool error safe and Chinese while retaining its stable code", async () => {
     server.use(
-      http.get("/api/v1/sv-agent/tasks/:taskId", () =>
+      http.get("/api/desktop/v1/sv-agent/tasks/:taskId", () =>
         HttpResponse.json({
           ...completeWorkspace,
           blockers: [
@@ -594,7 +594,7 @@ describe("SV-Agent Mission Control", () => {
 
   it("opens with the next safe action, then blockers, then the spine, with plan and activity collapsed", async () => {
     server.use(
-      http.get("/api/v1/sv-agent/tasks/:taskId", () =>
+      http.get("/api/desktop/v1/sv-agent/tasks/:taskId", () =>
         HttpResponse.json(completeWorkspace),
       ),
     );

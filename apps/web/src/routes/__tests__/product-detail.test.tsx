@@ -15,7 +15,7 @@ afterEach(() => {
 describe("product fact lock confirmation", () => {  it("does not lock a fact when the user declines the confirmation", async () => {
     const transitions: Array<{ factId: string; status: unknown }> = [];
     server.use(
-      http.patch("/api/v1/products/:productId/facts/:factId", async ({ params, request }) => {
+      http.patch("/api/desktop/v1/products/:productId/facts/:factId", async ({ params, request }) => {
         transitions.push({
           factId: String(params.factId),
           status: (await request.json() as { status: unknown }).status,
@@ -37,7 +37,7 @@ describe("product fact lock confirmation", () => {  it("does not lock a fact whe
   it("locks the fact when the user accepts the confirmation", async () => {
     const transitions: Array<{ factId: string; status: unknown }> = [];
     server.use(
-      http.patch("/api/v1/products/:productId/facts/:factId", async ({ params, request }) => {
+      http.patch("/api/desktop/v1/products/:productId/facts/:factId", async ({ params, request }) => {
         transitions.push({
           factId: String(params.factId),
           status: (await request.json() as { status: unknown }).status,
@@ -60,7 +60,7 @@ describe("promotion fact form", () => {
   it("shows the fixed scope and blocks an invalid timestamp before submit", async () => {
     const creations: Array<Record<string, unknown>> = [];
     server.use(
-      http.post("/api/v1/products/:productId/promotion-facts", async ({ request }) => {
+      http.post("/api/desktop/v1/products/:productId/promotion-facts", async ({ request }) => {
         creations.push((await request.json()) as Record<string, unknown>);
         return HttpResponse.json({ id: "promo-1" }, { status: 201 });
       }),
@@ -101,7 +101,7 @@ describe("promotion fact form", () => {
 describe("manual regular fact form and locked fact replacement (TODO-P0-11)", () => {
   it("disables 生成脚本 when no confirmed or locked facts exist and explains why", async () => {
     server.use(
-      http.get("/api/v1/products/product-1", () =>
+      http.get("/api/desktop/v1/products/product-1", () =>
         HttpResponse.json({
           product_id: "product-1",
           snapshot: {
@@ -133,7 +133,7 @@ describe("manual regular fact form and locked fact replacement (TODO-P0-11)", ()
     let failFirst = true;
     let resolveSecond: (() => void) | null = null;
     server.use(
-      http.post("/api/v1/products/:productId/facts", async ({ request }) => {
+      http.post("/api/desktop/v1/products/:productId/facts", async ({ request }) => {
         const body = (await request.json()) as Record<string, unknown>;
         payloads.push(body);
         if (failFirst) {
@@ -200,7 +200,7 @@ describe("manual regular fact form and locked fact replacement (TODO-P0-11)", ()
   it("offers a replacement flow for locked facts and records supersedes_fact_id", async () => {
     const payloads: Array<Record<string, unknown>> = [];
     server.use(
-      http.get("/api/v1/products/product-1", () =>
+      http.get("/api/desktop/v1/products/product-1", () =>
         HttpResponse.json({
           product_id: "product-1",
           snapshot: {
@@ -232,7 +232,7 @@ describe("manual regular fact form and locked fact replacement (TODO-P0-11)", ()
           ],
         }),
       ),
-      http.post("/api/v1/products/:productId/facts", async ({ request }) => {
+      http.post("/api/desktop/v1/products/:productId/facts", async ({ request }) => {
         const body = (await request.json()) as Record<string, unknown>;
         payloads.push(body);
         return HttpResponse.json(

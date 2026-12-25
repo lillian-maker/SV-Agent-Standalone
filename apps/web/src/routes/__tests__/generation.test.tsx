@@ -21,7 +21,7 @@ describe("generation jobs", () => {
 
   it("shows a stable error card when the product query fails", async () => {
     server.use(
-      http.get("/api/v1/products/product-1", () =>
+      http.get("/api/desktop/v1/products/product-1", () =>
         HttpResponse.json(
           { detail: "product store unavailable", code: "DATABASE_UNAVAILABLE" },
           { status: 503 },
@@ -51,7 +51,7 @@ describe("generation jobs", () => {
 
   it("derives duration options from loaded contracts and shows a neutral state when the combination has no contract", async () => {
     server.use(
-      http.get("/api/v1/creative-patterns", () =>
+      http.get("/api/desktop/v1/creative-patterns", () =>
         HttpResponse.json([{
           key: "problem_solution",
           version: "1.2",
@@ -97,7 +97,7 @@ describe("generation jobs", () => {
 
   it("shows inactive Promotion Facts as unavailable instead of sending them as fact selections", async () => {
     server.use(
-      http.get("/api/v1/products/product-1", () =>
+      http.get("/api/desktop/v1/products/product-1", () =>
         HttpResponse.json({
           product_id: "product-1",
           snapshot: { id: "snapshot-1", source_id: "product-1", title: "Pulse Mix", description: null, category_path: [], images: [], price_amount: null, price_currency: null, canonical_digest: "a".repeat(64), created_at: "2026-08-12T12:00:00Z" },
@@ -108,7 +108,7 @@ describe("generation jobs", () => {
           ],
         }),
       ),
-      http.get("/api/v1/creative-patterns", () =>
+      http.get("/api/desktop/v1/creative-patterns", () =>
         HttpResponse.json([{
           key: "offer_cta",
           version: "1.2",
@@ -150,7 +150,7 @@ describe("generation jobs", () => {
   it("submits an ordered selection with its explicit deny-set", async () => {
     const requests: Array<{ selected_fact_ids: string[]; excluded_fact_ids: string[] }> = [];
     server.use(
-      http.get("/api/v1/products/product-1", () =>
+      http.get("/api/desktop/v1/products/product-1", () =>
         HttpResponse.json({
           product_id: "product-1",
           snapshot: { id: "snapshot-1", source_id: "product-1", title: "Pulse Mix", description: null, category_path: [], images: [], price_amount: null, price_currency: null, canonical_digest: "a".repeat(64), created_at: "2026-08-12T12:00:00Z" },
@@ -161,7 +161,7 @@ describe("generation jobs", () => {
           ],
         }),
       ),
-      http.post("/api/v1/products/product-1/script-generations", async ({ request }) => {
+      http.post("/api/desktop/v1/products/product-1/script-generations", async ({ request }) => {
         requests.push(await request.json() as { selected_fact_ids: string[]; excluded_fact_ids: string[] });
         return HttpResponse.json({ id: "job-selection-1", job_type: "script_generation", state: "queued", attempt_count: 0, error_code: null, error_detail: null, result_id: "script-1" }, { status: 202 });
       }),
@@ -184,7 +184,7 @@ describe("generation jobs", () => {
 
   it("shows a 422 generation rejection inline without a recovery card", async () => {
     server.use(
-      http.get("/api/v1/products/product-1", () =>
+      http.get("/api/desktop/v1/products/product-1", () =>
         HttpResponse.json({
           product_id: "product-1",
           snapshot: { id: "snapshot-1", source_id: "product-1", title: "Pulse Mix", description: null, category_path: [], images: [], price_amount: null, price_currency: null, canonical_digest: "a".repeat(64), created_at: "2026-08-12T12:00:00Z" },
@@ -193,7 +193,7 @@ describe("generation jobs", () => {
           ],
         }),
       ),
-      http.post("/api/v1/products/:id/script-generations", () =>
+      http.post("/api/desktop/v1/products/:id/script-generations", () =>
         HttpResponse.json(
           {
             type: "about:blank",
@@ -222,7 +222,7 @@ describe("generation jobs", () => {
 
   it("offers recovery after a generation network failure", async () => {
     server.use(
-      http.get("/api/v1/products/product-1", () =>
+      http.get("/api/desktop/v1/products/product-1", () =>
         HttpResponse.json({
           product_id: "product-1",
           snapshot: { id: "snapshot-1", source_id: "product-1", title: "Pulse Mix", description: null, category_path: [], images: [], price_amount: null, price_currency: null, canonical_digest: "a".repeat(64), created_at: "2026-08-12T12:00:00Z" },
@@ -231,7 +231,7 @@ describe("generation jobs", () => {
           ],
         }),
       ),
-      http.post("/api/v1/products/:id/script-generations", () => HttpResponse.error()),
+      http.post("/api/desktop/v1/products/:id/script-generations", () => HttpResponse.error()),
     );
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/products/product-1/generate"]} />);
@@ -247,7 +247,7 @@ describe("generation jobs", () => {
   it("binds the recovery offer to the failed generation payload and replays it in place", async () => {
     const requests: Array<{ key: string; body: unknown }> = [];
     server.use(
-      http.get("/api/v1/products/product-1", () =>
+      http.get("/api/desktop/v1/products/product-1", () =>
         HttpResponse.json({
           product_id: "product-1",
           snapshot: { id: "snapshot-1", source_id: "product-1", title: "Pulse Mix", description: null, category_path: [], images: [], price_amount: null, price_currency: null, canonical_digest: "a".repeat(64), created_at: "2026-08-12T12:00:00Z" },
@@ -256,7 +256,7 @@ describe("generation jobs", () => {
           ],
         }),
       ),
-      http.post("/api/v1/products/product-1/script-generations", async ({ request }) => {
+      http.post("/api/desktop/v1/products/product-1/script-generations", async ({ request }) => {
         requests.push({
           key: request.headers.get("idempotency-key") ?? "",
           body: await request.json(),
@@ -267,7 +267,7 @@ describe("generation jobs", () => {
           { status: 202 },
         );
       }),
-      http.get("/api/v1/jobs/generation-replayed", () =>
+      http.get("/api/desktop/v1/jobs/generation-replayed", () =>
         HttpResponse.json({ id: "generation-replayed", job_type: "script_generation", state: "queued", attempt_count: 0, error_code: null, error_detail: null, result_id: "script-1" }),
       ),
     );
@@ -293,7 +293,7 @@ describe("generation jobs", () => {
       releaseFirstRequest = resolve;
     });
     server.use(
-      http.get("/api/v1/products/product-1", () =>
+      http.get("/api/desktop/v1/products/product-1", () =>
         HttpResponse.json({
           product_id: "product-1",
           snapshot: { id: "snapshot-1", source_id: "product-1", title: "Pulse Mix", description: null, category_path: [], images: [], price_amount: null, price_currency: null, canonical_digest: "a".repeat(64), created_at: "2026-08-12T12:00:00Z" },
@@ -302,7 +302,7 @@ describe("generation jobs", () => {
           ],
         }),
       ),
-      http.post("/api/v1/products/product-1/script-generations", async ({ request }) => {
+      http.post("/api/desktop/v1/products/product-1/script-generations", async ({ request }) => {
         requests.push({
           key: request.headers.get("idempotency-key") ?? "",
           body: await request.json(),
@@ -316,7 +316,7 @@ describe("generation jobs", () => {
           { status: 202 },
         );
       }),
-      http.get("/api/v1/jobs/generation-replayed", () =>
+      http.get("/api/desktop/v1/jobs/generation-replayed", () =>
         HttpResponse.json({ id: "generation-replayed", job_type: "script_generation", state: "queued", attempt_count: 0, error_code: null, error_detail: null, result_id: "script-1" }),
       ),
     );
@@ -359,7 +359,7 @@ describe("generation jobs", () => {
   it("restores a queued job and lands on validation_failed", async () => {
     let reads = 0;
     server.use(
-      http.get("/api/v1/jobs/job-1", () => {
+      http.get("/api/desktop/v1/jobs/job-1", () => {
         reads += 1;
         return HttpResponse.json(
           reads < 3
@@ -382,10 +382,10 @@ describe("generation jobs", () => {
 
   it("shows a dead-lettered delivery as an operator recovery state", async () => {
     server.use(
-      http.get("/api/v1/jobs/:id", () =>
+      http.get("/api/desktop/v1/jobs/:id", () =>
         HttpResponse.json({ id: "job-dead", job_type: "product_import", state: "queued", attempt_count: 0, error_code: null, error_detail: null, result_id: "product-1" }),
       ),
-      http.get("/api/v1/jobs/:id/events", () =>
+      http.get("/api/desktop/v1/jobs/:id/events", () =>
         HttpResponse.json([
           { id: "event-1", event_type: "job_created", from_state: null, to_state: "queued", attempt_count: 0, error_code: null, error_detail: null, event_sequence: 1, created_at: "2026-08-10T12:00:00Z" },
           { id: "event-2", event_type: "dispatch_dead_lettered", from_state: null, to_state: "queued", attempt_count: 0, error_code: "OUTBOX_MAX_DELIVERY_ATTEMPTS", error_detail: "Task broker delivery requires operator recovery.", event_sequence: 2, created_at: "2026-08-10T12:01:00Z" },
@@ -402,7 +402,7 @@ describe("generation jobs", () => {
   it("opens the original Job when generation returns malformed JSON with Location", async () => {
     const keys: string[] = [];
     server.use(
-      http.get("/api/v1/products/product-1", () =>
+      http.get("/api/desktop/v1/products/product-1", () =>
         HttpResponse.json({
           product_id: "product-1",
           snapshot: { id: "snapshot-1", source_id: "product-1", title: "Pulse Mix", description: null, category_path: [], images: [], price_amount: null, price_currency: null, canonical_digest: "a".repeat(64), created_at: "2026-08-12T12:00:00Z" },
@@ -411,14 +411,14 @@ describe("generation jobs", () => {
           ],
         }),
       ),
-      http.post("/api/v1/products/product-1/script-generations", ({ request }) => {
+      http.post("/api/desktop/v1/products/product-1/script-generations", ({ request }) => {
         keys.push(request.headers.get("idempotency-key") ?? "");
         return new HttpResponse("not json", {
           status: 202,
           headers: { Location: "/api/v1/jobs/generation-known" },
         });
       }),
-      http.get("/api/v1/jobs/generation-known", () =>
+      http.get("/api/desktop/v1/jobs/generation-known", () =>
         HttpResponse.json({
           id: "generation-known",
           job_type: "script_generation",

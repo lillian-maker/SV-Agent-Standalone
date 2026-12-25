@@ -9,7 +9,7 @@ import { server } from "../../test/server";
 describe("billing reconciliation", () => {
   it("renders monthly product totals", async () => {
     server.use(
-      http.get("/api/v1/billing/summary", () =>
+      http.get("/api/desktop/v1/billing/summary", () =>
         HttpResponse.json({
           month: "2026-11",
           ready: 1,
@@ -71,7 +71,7 @@ describe("billing reconciliation", () => {
 
   it("formats amounts, notes reconciliation is paused, and guides the ready=0 state", async () => {
     server.use(
-      http.get("/api/v1/billing/summary", () =>
+      http.get("/api/desktop/v1/billing/summary", () =>
         HttpResponse.json({
           month: "2026-11",
           ready: 0,
@@ -100,7 +100,7 @@ describe("billing reconciliation", () => {
 
   it("shows the required CAM permission when billing is forbidden", async () => {
     server.use(
-      http.get("/api/v1/billing/summary", () =>
+      http.get("/api/desktop/v1/billing/summary", () =>
         HttpResponse.json(
           {
             type: "https://reverse-engineer-mode.dev/problems/billing_permission_required",

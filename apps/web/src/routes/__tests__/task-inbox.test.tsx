@@ -58,7 +58,7 @@ function inboxItem(overrides: Record<string, unknown>) {
 describe("SV-Agent Task and Decision Inbox", () => {
   it("shows persisted Tasks with their authority and ordering reason", async () => {
     server.use(
-      http.get("/api/v1/sv-agent/tasks", () =>
+      http.get("/api/desktop/v1/sv-agent/tasks", () =>
         HttpResponse.json({
           schema_version: "sv-task-inbox/v1",
           authority: "postgresql",
@@ -108,7 +108,7 @@ describe("SV-Agent Task and Decision Inbox", () => {
 
   it("keeps browser-local drafts separate from persisted Tasks", async () => {
     server.use(
-      http.get("/api/v1/sv-agent/tasks", () =>
+      http.get("/api/desktop/v1/sv-agent/tasks", () =>
         HttpResponse.json({
           schema_version: "sv-task-inbox/v1",
           authority: "postgresql",
@@ -145,7 +145,7 @@ describe("SV-Agent Task and Decision Inbox", () => {
 
   it("labels legacy v1 drafts as not editable and offers a local clear action", async () => {
     server.use(
-      http.get("/api/v1/sv-agent/tasks", () =>
+      http.get("/api/desktop/v1/sv-agent/tasks", () =>
         HttpResponse.json({
           schema_version: "sv-task-inbox/v1",
           authority: "postgresql",
@@ -170,7 +170,7 @@ describe("SV-Agent Task and Decision Inbox", () => {
 
   it("keeps the legacy draft card when the clear confirm is declined", async () => {
     server.use(
-      http.get("/api/v1/sv-agent/tasks", () => HttpResponse.json(emptyInbox)),
+      http.get("/api/desktop/v1/sv-agent/tasks", () => HttpResponse.json(emptyInbox)),
     );
     seedLegacyDraft("draft-legacy-1", "Legacy bedtime reaction idea");
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
@@ -193,7 +193,7 @@ describe("SV-Agent Task and Decision Inbox", () => {
 
   it("removes only the legacy draft card when the clear confirm is accepted", async () => {
     server.use(
-      http.get("/api/v1/sv-agent/tasks", () => HttpResponse.json(emptyInbox)),
+      http.get("/api/desktop/v1/sv-agent/tasks", () => HttpResponse.json(emptyInbox)),
     );
     seedLegacyDraft("draft-legacy-1", "Legacy bedtime reaction idea");
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
@@ -217,7 +217,7 @@ describe("SV-Agent Task and Decision Inbox", () => {
 
   it("clears unreadable local draft data from the banner action when confirmed", async () => {
     server.use(
-      http.get("/api/v1/sv-agent/tasks", () => HttpResponse.json(emptyInbox)),
+      http.get("/api/desktop/v1/sv-agent/tasks", () => HttpResponse.json(emptyInbox)),
     );
     window.sessionStorage.setItem("sv-agent-task-drafts/v1", "{not-json");
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
@@ -246,7 +246,7 @@ describe("SV-Agent Task and Decision Inbox", () => {
 
   it("does not render zero counts or empty-state when the API fetch fails", async () => {
     server.use(
-      http.get("/api/v1/sv-agent/tasks", () =>
+      http.get("/api/desktop/v1/sv-agent/tasks", () =>
         HttpResponse.json(
           { type: "about:blank", title: "Service Unavailable", status: 503, detail: "后端暂时不可用" },
           { status: 503 },
@@ -274,7 +274,7 @@ describe("SV-Agent Task and Decision Inbox", () => {
 
   it("shows genuine zero when the API returns an empty list", async () => {
     server.use(
-      http.get("/api/v1/sv-agent/tasks", () =>
+      http.get("/api/desktop/v1/sv-agent/tasks", () =>
         HttpResponse.json({
           schema_version: "sv-task-inbox/v1",
           authority: "postgresql",
@@ -297,7 +297,7 @@ describe("SV-Agent Task and Decision Inbox", () => {
 
   it("filters the task list from a summary card and restores it on a second click", async () => {
     server.use(
-      http.get("/api/v1/sv-agent/tasks", () =>
+      http.get("/api/desktop/v1/sv-agent/tasks", () =>
         HttpResponse.json({
           ...emptyInbox,
           items: [
@@ -374,7 +374,7 @@ describe("SV-Agent Task and Decision Inbox", () => {
 
   it("keeps Mission Control for lanes that do not need a decision", async () => {
     server.use(
-      http.get("/api/v1/sv-agent/tasks", () =>
+      http.get("/api/desktop/v1/sv-agent/tasks", () =>
         HttpResponse.json({
           ...emptyInbox,
           items: [
@@ -405,7 +405,7 @@ describe("SV-Agent Task and Decision Inbox", () => {
 
   it("disables the summary filter cards while the task query is in error state", async () => {
     server.use(
-      http.get("/api/v1/sv-agent/tasks", () =>
+      http.get("/api/desktop/v1/sv-agent/tasks", () =>
         HttpResponse.json(
           { type: "about:blank", title: "Service Unavailable", status: 503, detail: "后端暂时不可用" },
           { status: 503 },

@@ -19,7 +19,7 @@
 
 应用层已启用 **Desktop Bearer v1.2 默认拒绝护栏**（M2-3 / ADR 0013，升级自 M1-1 / ADR 0010 与 M2-2 / ADR 0012）：
 
-- 除 `GET/HEAD /health/live` 与 `/health/ready` 外，**全部业务接口（67 条注册路由）默认拒绝**；客户端必须通过 `Authorization: Bearer <jwt>` 携带经 Sage OIDC 签发的非对称 JWT（禁止通过 URL 或查询参数传递），并在账务/供给/治理请求中携带 `X-Billing-Account: <uuid>`。
+- 除 `GET/HEAD /health/live` 与 `/health/ready` 外，**全部业务接口（67 条注册路由）默认拒绝**；按 `DEC-M2-15`，**经网关的 Desktop Bearer 对外入口路径为 `/api/desktop/v1/*`**（后端 `DesktopPathAliasMiddleware` 在最外层精确改写为内部 `/api/v1/*` 并防穿越；边缘 Nginx 由 M2-4 配置仅在 `/api/desktop/`、`/mcp/v1`、`/mcp/v1/` 恢复 `Authorization`）。客户端通过 `Authorization: Bearer <jwt>` 携带经 Sage OIDC 签发的非对称 JWT（禁止通过 URL 或查询参数传递），并在账务/供给/治理请求中携带 `X-Billing-Account: <uuid>`；直连媒体/导出 Cookie URL 保持 `/api/v1/*`。
 - **M1 静态 `X-Access-Token` 已默认关闭**（`REM_BREAK_GLASS_ACCESS_ENABLED=false`）；仅在明确需要兼容无 Sage OIDC 的形态 A 部署时显式开启（见 §2.2）。
 - 验签仅允许 `RS256/384/512` 与 `ES256/384/512`（PyJWT + `SsrfGuard` JWKS 缓存），严格拒绝 `jku`/`x5u`/`jwk`/`x5c`、非 raw `r||s` ECDSA 签名及 `alg`/JWK 错配；每条路由按 `desktop.commerce.read`、`desktop.store`、`desktop.governance.write` 三档 scope 与租户角色（治理写要求 `owner`/`billing_admin`）强制校验。
 - 浏览器直载资源（成片 `<video>`、评审包 ZIP、素材文件、动作参考、脚本导出）通过受保护的 `POST /api/v1/auth/resource-tickets` 换取短时效（默认 120s）**`v3`** 资源绑定 `HttpOnly; SameSite=Strict` Cookie：
@@ -141,12 +141,12 @@ location /console/ {
 
 凭证一律从环境变量读取，不要直接写在命令行参数里，避免进入 shell 历史；工具不会在输出、日志或异常信息中打印令牌明文。
 
-- **默认 OIDC Bearer 模式**（推荐）：设置 `REM_BEARER_TOKEN`（可通过 `--bearer-token-env <VAR>` 改名），并通过 `--billing-account <uuid>` 传入目标账单账户：
+- **默认 OIDC Bearer 模式**（推荐，按 `DEC-M2-15` 默认请求 `/api/desktop/v1/*`，可用 `--api-prefix` 覆盖）：设置 `REM_BEARER_TOKEN`（可通过 `--bearer-token-env <VAR>` 改名），并通过 `REM_BILLING_ACCOUNT_ID` 或 `--billing-account-env <VAR>` 传入目标账单账户：
   ```bash
   export REM_BEARER_TOKEN="<your-oidc-bearer-jwt>"
+  export REM_BILLING_ACCOUNT_ID="<billing-account-uuid>"
   rtk uv run --project apps/api python tools/production_smoke.py \
-    --base-url https://<PUBLIC_DOMAIN>/console \
-    --billing-account "<billing-account-uuid>"
+    --base-url https://<PUBLIC_DOMAIN>/console
   ```
 - **形态 A break-glass 模式**：仅当服务端已启用 `REM_BREAK_GLASS_ACCESS_ENABLED=true` 时使用 `REM_ACCESS_TOKEN`（可通过 `--access-token-env <VAR>` 改名）：
   ```bash

@@ -86,6 +86,20 @@ M2-2 建立了三张治理表（`tenants`、`org_units`、`tenant_memberships`�
 - `REM_BREAK_GLASS_ACCESS_ENABLED` **默认 `false`**，仅在显式开启时接受 M1 `X-Access-Token`；每次使用均向不可变表 `identity_audit_events` 写入 `auth.break_glass.used` 审计记录。
 - `dev-oidc` 服务与 `/dev/token` 仅允许出现在 `infra/docker-compose.yml`（开发与 E2E）。生产启动强校验 `REM_SAGE_DESKTOP_OIDC_JWKS_URI` 必须为 `https://` 且主机名不得为 `dev-oidc`（含子域）；`test_deployment_hygiene.py` 对 `infra/docker-compose.prod.yml` 做静态防回归断言。
 
+### 9. 对外 Bearer 路径别名与网关 Authorization 边界（`DEC-M2-15`）
+
+锁定契约 `sage-ingress-routing-contract-v1` 规定网关默认剥离 `Authorization`，仅在 `/api/desktop/`、`/mcp/v1`、`/mcp/v1/` 恢复；`sage-desktop-bearer-v1` 规定 `base_path = /api/desktop`。为此：
+
+- **后端最外层 ASGI 中间件 `DesktopPathAliasMiddleware`**（`app/api/auth.py`、`app/main.py`）：
+  - 仅在 `scope["path"]` 与 `scope["raw_path"]` 同时通过严格规范性校验时，将 `/api/desktop/v1/<suffix>` 改写为 `/api/v1/<suffix>`；
+  - 记录 `scope["state"]["original_path_prefix"] = "/api/desktop"` 与 `original_path`，供日志及 M2-4 错误信封判定（`/api/desktop/` 别名路径可输出 Soul 信封，直连 `/api/v1` 保持 RFC 9457）；
+  - 严禁通过 `include_router` 双重挂载；OpenAPI 路径与 `69` 条注册路由清单（67 条声明 scope + 2 条健康探针豁免）保持不变；
+  - 对 `/api/desktop/v1/../`、`//`、`.`、`\`、控制字符及编码绕过 `%2F`/`%5C`/`%2E`/`%00` 一律 fail closed 返回 `404 NOT_FOUND`。
+- **前端与 smoke**：
+  - `apps/web/src/api/client.ts` 新增 `desktopApiUrl()` 仅将 API 调用改写至 `/api/desktop/v1/*`；浏览器直载媒体/导出 URL 继续使用 `apiUrl()` 保留在 `/api/v1/*`（依赖 `v3` `HttpOnly` Cookie，不依赖 `Authorization`）；
+  - Vite dev proxy 同步支持 `/api/desktop`；Playwright E2E 与 `tools/production_smoke.py`（可通过 `--api-prefix` 覆盖）默认走 `/api/desktop/v1`。
+- **Nginx 归属**：边缘 Nginx 的 `Authorization` 默认剥离与三处恢复由 M2-4 负责，本 ADR 不改 `infra/nginx`。
+
 ## 后果
 
 - 生产环境默认进入 OIDC Bearer v1.2 模式；无 Sage OIDC 的独立部署（形态 A）必须显式开启 `REM_BREAK_GLASS_ACCESS_ENABLED=true` 并承担每次请求的不可变审计写入开销（详见 [production-deployment.md](../operations/production-deployment.md) §2.2）。

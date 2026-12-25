@@ -20,7 +20,7 @@ describe("SV-Agent New Task brief", () => {
   it("saves a Brand Voice brief locally without a Product Snapshot or server mutation", async () => {
     const methods: string[] = [];
     server.use(
-      http.all("/api/v1/sv-agent/*", ({ request }) => {
+      http.all("/api/desktop/v1/sv-agent/*", ({ request }) => {
         methods.push(request.method);
         if (request.method === "GET") return HttpResponse.json(emptyInbox);
         return HttpResponse.json({ detail: "unexpected mutation" }, { status: 500 });
@@ -86,7 +86,7 @@ describe("SV-Agent New Task brief", () => {
 
   it("restores every Product Replication field when a saved draft is reopened", async () => {
     server.use(
-      http.get("/api/v1/sv-agent/tasks", () => HttpResponse.json(emptyInbox)),
+      http.get("/api/desktop/v1/sv-agent/tasks", () => HttpResponse.json(emptyInbox)),
     );
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/sv-agent/tasks/new"]} />);
@@ -256,7 +256,7 @@ describe("SV-Agent New Task brief", () => {
   ])("replaces a corrupted local envelope (%s) without hiding persisted Tasks", async (_case, storedEnvelope) => {
     window.sessionStorage.setItem("sv-agent-new-task-drafts/v2", storedEnvelope);
     server.use(
-      http.get("/api/v1/sv-agent/tasks", () =>
+      http.get("/api/desktop/v1/sv-agent/tasks", () =>
         HttpResponse.json({
           ...emptyInbox,
           items: [
@@ -307,7 +307,7 @@ describe("SV-Agent New Task brief", () => {
 
   it("asks before leaving an unsaved draft and keeps the input when declined", async () => {
     server.use(
-      http.get("/api/v1/sv-agent/tasks", () => HttpResponse.json(emptyInbox)),
+      http.get("/api/desktop/v1/sv-agent/tasks", () => HttpResponse.json(emptyInbox)),
     );
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
     try {
@@ -331,7 +331,7 @@ describe("SV-Agent New Task brief", () => {
 
   it("leaves without prompting after the draft was saved", async () => {
     server.use(
-      http.all("/api/v1/sv-agent/*", ({ request }) => {
+      http.all("/api/desktop/v1/sv-agent/*", ({ request }) => {
         if (request.method === "GET") return HttpResponse.json(emptyInbox);
         return HttpResponse.json({ detail: "unexpected mutation" }, { status: 500 });
       }),
@@ -371,7 +371,7 @@ describe("SV-Agent New Task brief", () => {
 
   it("navigates away when the unsaved-leave confirm is accepted", async () => {
     server.use(
-      http.get("/api/v1/sv-agent/tasks", () => HttpResponse.json(emptyInbox)),
+      http.get("/api/desktop/v1/sv-agent/tasks", () => HttpResponse.json(emptyInbox)),
     );
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     try {
@@ -392,7 +392,7 @@ describe("SV-Agent New Task brief", () => {
 
   it("never prompts when leaving a clean form", async () => {
     server.use(
-      http.get("/api/v1/sv-agent/tasks", () => HttpResponse.json(emptyInbox)),
+      http.get("/api/desktop/v1/sv-agent/tasks", () => HttpResponse.json(emptyInbox)),
     );
     const confirmSpy = vi.spyOn(window, "confirm");
     try {

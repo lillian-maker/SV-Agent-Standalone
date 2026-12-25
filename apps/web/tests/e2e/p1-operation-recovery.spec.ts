@@ -20,7 +20,7 @@ async function openReadyGeneration(page: Page, title: string) {
 test("opens the durable Job when a successful generation response is malformed", async ({ page }) => {
   let createdJobId = "";
   let postCount = 0;
-  await page.route("**/api/v1/products/*/script-generations", async (route) => {
+  await page.route("**/api/desktop/v1/products/*/script-generations", async (route) => {
     postCount += 1;
     const response = await route.fetch();
     const job = await response.json() as { id: string };
@@ -29,7 +29,7 @@ test("opens the durable Job when a successful generation response is malformed",
       status: 202,
       headers: {
         "Content-Type": "text/html; charset=utf-8",
-        Location: `/api/v1/jobs/${job.id}`,
+        Location: `/api/desktop/v1/jobs/${job.id}`,
       },
       body: "<html><body>upstream proxy body</body></html>",
     });
@@ -47,7 +47,7 @@ test("replays the exact original request after a transport failure", async ({ pa
   const requestBodies: string[] = [];
   const idempotencyKeys: string[] = [];
   let createdJobId = "";
-  await page.route("**/api/v1/products/*/script-generations", async (route) => {
+  await page.route("**/api/desktop/v1/products/*/script-generations", async (route) => {
     requestBodies.push(route.request().postData() ?? "");
     idempotencyKeys.push(route.request().headers()["idempotency-key"] ?? "");
     if (requestBodies.length === 1) {

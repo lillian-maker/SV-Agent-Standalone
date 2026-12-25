@@ -59,7 +59,7 @@ describe("provider settings", () => {
   it("reads the provider list without any login token", async () => {
     let sawAuthorization: string | null = "unset";
     server.use(
-      http.get("/api/v1/settings/providers", ({ request }) => {
+      http.get("/api/desktop/v1/settings/providers", ({ request }) => {
         sawAuthorization = request.headers.get("authorization");
         return HttpResponse.json(fixture());
       }),
@@ -75,8 +75,8 @@ describe("provider settings", () => {
   it("saves a new key without rendering it back", async () => {
     let saved: Record<string, unknown> | null = null;
     server.use(
-      http.get("/api/v1/settings/providers", () => HttpResponse.json(fixture())),
-      http.put("/api/v1/settings/providers/openai", async ({ request }) => {
+      http.get("/api/desktop/v1/settings/providers", () => HttpResponse.json(fixture())),
+      http.put("/api/desktop/v1/settings/providers/openai", async ({ request }) => {
         saved = (await request.json()) as Record<string, unknown>;
         return HttpResponse.json(
           provider({
@@ -109,7 +109,7 @@ describe("provider settings", () => {
   it("clears a stored key only after the user confirms", async () => {
     const deletes: string[] = [];
     server.use(
-      http.get("/api/v1/settings/providers", () =>
+      http.get("/api/desktop/v1/settings/providers", () =>
         HttpResponse.json(fixture({
           providers: [
             provider({
@@ -128,7 +128,7 @@ describe("provider settings", () => {
           ],
         })),
       ),
-      http.delete("/api/v1/settings/providers/:providerKey", ({ params }) => {
+      http.delete("/api/desktop/v1/settings/providers/:providerKey", ({ params }) => {
         deletes.push(String(params.providerKey));
         return HttpResponse.json({ provider_key: String(params.providerKey), deleted: true });
       }),
@@ -150,7 +150,7 @@ describe("provider settings", () => {
   it("keeps the stored key when the user declines the clear confirmation", async () => {
     const deletes: string[] = [];
     server.use(
-      http.get("/api/v1/settings/providers", () =>
+      http.get("/api/desktop/v1/settings/providers", () =>
         HttpResponse.json(fixture({
           providers: [
             provider({
@@ -169,7 +169,7 @@ describe("provider settings", () => {
           ],
         })),
       ),
-      http.delete("/api/v1/settings/providers/:providerKey", ({ params }) => {
+      http.delete("/api/desktop/v1/settings/providers/:providerKey", ({ params }) => {
         deletes.push(String(params.providerKey));
         return HttpResponse.json({ provider_key: String(params.providerKey), deleted: true });
       }),
@@ -186,8 +186,8 @@ describe("provider settings", () => {
 
   it("distinguishes an unchanged key from a newly saved key and explains write protection", async () => {
     server.use(
-      http.get("/api/v1/settings/providers", () => HttpResponse.json(fixture({ write_protected: true }))),
-      http.put("/api/v1/settings/providers/deepseek", () =>
+      http.get("/api/desktop/v1/settings/providers", () => HttpResponse.json(fixture({ write_protected: true }))),
+      http.put("/api/desktop/v1/settings/providers/deepseek", () =>
         HttpResponse.json(
           provider({
             configured: true,
