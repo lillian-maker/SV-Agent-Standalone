@@ -19,6 +19,7 @@ from app.ports.image_provider import (
     ImageGenerationResult,
     ImageInputUnsupported,
     ImageOutputInvalid,
+    ImageProviderAuthError,
     ImageProviderNetworkError,
     ImageProviderRateLimited,
     ImageProviderUnavailable,
@@ -223,9 +224,10 @@ class TencentVodAigcImageProvider:
         try:
             return parse_tencent_vod_aigc_secret(self.secret)
         except ProviderCredentialInvalid as exc:
-            raise ImageProviderUnavailable(
+            raise ImageProviderAuthError(
                 "The Tencent VOD AIGC credential is invalid. "
-                "Store it as SubAppId:SecretId:SecretKey."
+                "Store it as SubAppId:SecretId:SecretKey.",
+                submit_outcome="not_accepted",
             ) from exc
 
 
@@ -369,28 +371,34 @@ def _raise_task_error_code(code: str | None, message: str | None) -> None:
 def _raise_for_status(response: httpx.Response) -> None:
     message = _provider_message(response)
     if response.status_code == 429:
-        raise ImageProviderRateLimited(message)
+        raise ImageProviderRateLimited(message, submit_outcome="not_accepted")
     if response.status_code == 402:
-        raise ImageBudgetExceeded(message)
-    if response.status_code == 400:
-        raise ImageInputUnsupported(message)
+        raise ImageBudgetExceeded(message, submit_outcome="not_accepted")
+    if response.status_code in (400, 422):
+        raise ImageInputUnsupported(message, submit_outcome="not_accepted")
     if response.status_code in (401, 403):
-        raise ImageProviderUnavailable("Tencent VOD AIGC authentication failed.")
-    raise ImageProviderUnavailable(message)
+        raise ImageProviderAuthError(
+            "Tencent VOD AIGC authentication failed.",
+            submit_outcome="not_accepted",
+        )
+    raise ImageProviderUnavailable(message, submit_outcome="unknown")
 
 
 def _raise_provider_error(code: str | None, message: str | None) -> None:
     normalized = (code or "").lower()
     detail = message or code or "Tencent VOD AIGC rejected the request."
     if "requestlimit" in normalized or "throttl" in normalized:
-        raise ImageProviderRateLimited(detail)
+        raise ImageProviderRateLimited(detail, submit_outcome="not_accepted")
     if "insufficient" in normalized or "resource" in normalized:
-        raise ImageBudgetExceeded(detail)
+        raise ImageBudgetExceeded(detail, submit_outcome="not_accepted")
     if "auth" in normalized or "unauthorized" in normalized or "forbidden" in normalized:
-        raise ImageProviderUnavailable("Tencent VOD AIGC authentication failed.")
+        raise ImageProviderAuthError(
+            "Tencent VOD AIGC authentication failed.",
+            submit_outcome="not_accepted",
+        )
     if "invalidparameter" in normalized or "missingparameter" in normalized:
-        raise ImageInputUnsupported(detail)
-    raise ImageProviderUnavailable(detail)
+        raise ImageInputUnsupported(detail, submit_outcome="not_accepted")
+    raise ImageProviderUnavailable(detail, submit_outcome="unknown")
 
 
 def _provider_message(response: httpx.Response) -> str:

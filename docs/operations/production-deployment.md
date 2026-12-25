@@ -17,7 +17,7 @@
 
 ## 2. 访问边界与凭据管理（默认拒绝）
 
-应用层已启用默认拒绝护栏（M1-1 / ADR 0009）：
+应用层已启用默认拒绝护栏（M1-1 / ADR 0010）：
 
 - 除 `GET/HEAD /health/live` 与 `/health/ready` 外，**全部业务接口默认拒绝**；客户端必须通过 `X-Access-Token` 请求头携带 `REM_ACCESS_TOKEN`（禁止通过 URL 或查询参数传递）。
 - 浏览器直载资源（成片 `<video>`、评审包 ZIP、素材文件、动作参考、脚本导出）通过受保护的 `POST /api/v1/auth/resource-tickets` 换取短时效（默认 120s）资源绑定 `HttpOnly; SameSite=Strict` Cookie，不把票据写入 URL 或访问日志。

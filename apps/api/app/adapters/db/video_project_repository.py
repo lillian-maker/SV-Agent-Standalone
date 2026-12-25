@@ -1,4 +1,4 @@
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
@@ -16,6 +16,7 @@ from app.domain.video.projects import (
     VideoProjectRevisionConflict,
     VideoProjectStatus,
     VideoProjectStep,
+    VideoStepStatus,
 )
 from app.domain.video.scenes import SceneKey
 from app.ports.video_project_journal import PROVIDER_RECEIPT_EVENT_TYPES
@@ -82,11 +83,82 @@ class VideoProjectRepository:
         return _asset_entity(record) if record is not None else None
 
     async def save(self, project: VideoProject) -> None:
+        current_step = project.current_step
+        values: dict[str, Any] = {
+            "title": project.title,
+            "brief": project.brief,
+            "status": project.status.value,
+            "steps": [step.to_dict() for step in project.steps],
+            "current_step_index": project.current_step_index,
+            "revision": project.revision,
+            "updated_at": project.updated_at,
+        }
+        if current_step is None or current_step.status is not VideoStepStatus.RUNNING:
+            values["execution_lease_token"] = None
+            values["execution_lease_expires_at"] = None
         result = await self._session.execute(
             update(VideoProjectRecord)
             .where(
                 VideoProjectRecord.id == project.id,
                 VideoProjectRecord.revision == project.revision - 1,
+            )
+            .values(**values)
+        )
+        if getattr(result, "rowcount", 0) != 1:
+            raise VideoProjectRevisionConflict(
+                f"video project {project.id} was updated concurrently"
+            )
+
+    async def acquire_execution_lease(
+        self,
+        project_id: UUID,
+        *,
+        lease_token: UUID,
+        ttl_seconds: int,
+        now: datetime | None = None,
+    ) -> tuple[VideoProject | None, bool]:
+        record = await self._session.scalar(
+            select(VideoProjectRecord)
+            .where(VideoProjectRecord.id == project_id)
+            .with_for_update()
+        )
+        if record is None:
+            return None, False
+        assets = await self.list_assets(project_id)
+        project = _entity(record, assets)
+        step = project.current_step
+        if (
+            project.status is not VideoProjectStatus.RUNNING
+            or step is None
+            or step.status is not VideoStepStatus.RUNNING
+        ):
+            return project, False
+        current_time = now or datetime.now(UTC)
+        if (
+            record.execution_lease_token is not None
+            and record.execution_lease_expires_at is not None
+            and record.execution_lease_expires_at > current_time
+        ):
+            return project, False
+        record.execution_lease_token = lease_token
+        record.execution_lease_expires_at = current_time + timedelta(seconds=ttl_seconds)
+        record.execution_attempt_no = record.execution_attempt_no + 1
+        record.updated_at = current_time
+        await self._session.flush()
+        return _entity(record, assets), True
+
+    async def save_with_lease(
+        self,
+        project: VideoProject,
+        *,
+        lease_token: UUID,
+    ) -> bool:
+        result = await self._session.execute(
+            update(VideoProjectRecord)
+            .where(
+                VideoProjectRecord.id == project.id,
+                VideoProjectRecord.revision == project.revision - 1,
+                VideoProjectRecord.execution_lease_token == lease_token,
             )
             .values(
                 title=project.title,
@@ -95,13 +167,55 @@ class VideoProjectRepository:
                 steps=[step.to_dict() for step in project.steps],
                 current_step_index=project.current_step_index,
                 revision=project.revision,
+                execution_lease_token=None,
+                execution_lease_expires_at=None,
                 updated_at=project.updated_at,
             )
         )
-        if getattr(result, "rowcount", 0) != 1:
-            raise VideoProjectRevisionConflict(
-                f"video project {project.id} was updated concurrently"
+        return getattr(result, "rowcount", 0) == 1
+
+    async def release_execution_lease(
+        self,
+        project_id: UUID,
+        *,
+        lease_token: UUID,
+    ) -> bool:
+        result = await self._session.execute(
+            update(VideoProjectRecord)
+            .where(
+                VideoProjectRecord.id == project_id,
+                VideoProjectRecord.execution_lease_token == lease_token,
             )
+            .values(
+                execution_lease_token=None,
+                execution_lease_expires_at=None,
+            )
+        )
+        return getattr(result, "rowcount", 0) == 1
+
+    async def get_lease_token_for_update(self, project_id: UUID) -> tuple[bool, UUID | None]:
+        record = await self._session.scalar(
+            select(VideoProjectRecord)
+            .where(VideoProjectRecord.id == project_id)
+            .with_for_update()
+        )
+        if record is None:
+            return False, None
+        return True, record.execution_lease_token
+
+    async def list_budget_events(
+        self,
+        project_id: UUID,
+    ) -> list[VideoProjectEventRecord]:
+        records = await self._session.scalars(
+            select(VideoProjectEventRecord)
+            .where(
+                VideoProjectEventRecord.project_id == project_id,
+                VideoProjectEventRecord.event_type.in_(PROVIDER_RECEIPT_EVENT_TYPES),
+            )
+            .order_by(VideoProjectEventRecord.sequence)
+        )
+        return list(records)
 
     async def append_event(
         self,

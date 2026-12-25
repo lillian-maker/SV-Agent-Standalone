@@ -1,7 +1,15 @@
-from typing import Literal
+from typing import Any, Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+from app.domain.video.budget import (
+    DEFAULT_MAX_IMAGES,
+    DEFAULT_MAX_PAID_SUBMITS,
+    DEFAULT_MAX_TTS_CHARACTERS,
+    DEFAULT_MAX_VIDEO_SECONDS,
+    BudgetLimits,
+)
 
 
 class Settings(BaseSettings):
@@ -37,22 +45,23 @@ class Settings(BaseSettings):
     review_max_peak_db: float = Field(default=0.0, ge=-60.0, le=0.0)
     review_max_black_seconds: float = Field(default=0.0, ge=0.0, le=60.0)
     review_min_subtitle_cues: int = Field(default=1, ge=0, le=100)
-    video_project_budget_max_images: int = Field(default=4, ge=0, le=1000)
+    video_project_budget_max_images: int = Field(default=DEFAULT_MAX_IMAGES, ge=0, le=1000)
     video_project_budget_max_video_seconds: float = Field(
-        default=30.0,
+        default=DEFAULT_MAX_VIDEO_SECONDS,
         ge=0.0,
         le=3600.0,
     )
     video_project_budget_max_tts_characters: int = Field(
-        default=2000,
+        default=DEFAULT_MAX_TTS_CHARACTERS,
         ge=0,
         le=1_000_000,
     )
     video_project_budget_max_paid_submits: int = Field(
-        default=6,
+        default=DEFAULT_MAX_PAID_SUBMITS,
         ge=0,
         le=1000,
     )
+    video_project_execution_lease_seconds: int = Field(default=900, ge=30, le=7200)
     video_poll_interval_seconds: float = Field(default=10, ge=1, le=120)
     video_max_polls: int = Field(default=60, ge=1, le=240)
     tencent_mps_voice_id: str = "5mZxJZhSmJTjL7GoYfYI"
@@ -61,10 +70,48 @@ class Settings(BaseSettings):
     cos_secret_id: SecretStr | None = None
     cos_secret_key: SecretStr | None = None
     cos_prefix: str = "sv-agent/prod/media"
+    cos_presign_ttl_seconds: int = Field(default=900, ge=60, le=86400)
+    cos_motion_reference_presign_ttl_seconds: int = Field(default=86400, ge=60, le=86400)
     outbox_max_delivery_attempts: int = Field(default=10, ge=1, le=1_000)
     outbox_max_delivery_age_seconds: int = Field(default=3_600, ge=60, le=604_800)
     outbox_retry_base_seconds: int = Field(default=5, ge=1, le=3_600)
     outbox_retry_max_seconds: int = Field(default=300, ge=1, le=86_400)
+
+    @field_validator("video_project_budget_max_images", mode="before")
+    @classmethod
+    def _default_max_images_when_unset(cls, value: Any) -> Any:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return DEFAULT_MAX_IMAGES
+        return value
+
+    @field_validator("video_project_budget_max_video_seconds", mode="before")
+    @classmethod
+    def _default_max_video_seconds_when_unset(cls, value: Any) -> Any:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return DEFAULT_MAX_VIDEO_SECONDS
+        return value
+
+    @field_validator("video_project_budget_max_tts_characters", mode="before")
+    @classmethod
+    def _default_max_tts_characters_when_unset(cls, value: Any) -> Any:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return DEFAULT_MAX_TTS_CHARACTERS
+        return value
+
+    @field_validator("video_project_budget_max_paid_submits", mode="before")
+    @classmethod
+    def _default_max_paid_submits_when_unset(cls, value: Any) -> Any:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return DEFAULT_MAX_PAID_SUBMITS
+        return value
+
+    def video_project_budget_limits(self) -> BudgetLimits:
+        return BudgetLimits(
+            max_images=self.video_project_budget_max_images,
+            max_video_seconds=self.video_project_budget_max_video_seconds,
+            max_tts_characters=self.video_project_budget_max_tts_characters,
+            max_paid_submits=self.video_project_budget_max_paid_submits,
+        )
 
 
 settings = Settings()

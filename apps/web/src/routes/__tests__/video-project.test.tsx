@@ -1327,4 +1327,60 @@ describe("video project workspace", () => {
     ).toBeVisible();
     expect(await screen.findByText(/含 1 次付费调用/)).toBeVisible();
   });
+
+  it.each([
+    ["VIDEO_SUBMIT_UNRECONCILED", "seedance_clips", "video"],
+    ["IMAGE_SUBMIT_UNRECONCILED", "keyframe_images", "image"],
+    ["TTS_SUBMIT_UNRECONCILED", "tts_audio", "tts"],
+  ] as const)(
+    "mounts the reconciliation panel when step failed with %s",
+    async (errorCode, stepKey, operation) => {
+      server.use(
+        http.get("/api/v1/video-projects/project-1", () =>
+          HttpResponse.json(
+            project({
+              status: "failed",
+              current_step_index: 0,
+              steps: [
+                step(stepKey, stepKey, {
+                  status: "failed",
+                  error_code: errorCode,
+                  error_message: "Unknown outcome",
+                }),
+              ],
+            }),
+          ),
+        ),
+        http.get("/api/v1/video-projects/project-1/receipts", () =>
+          HttpResponse.json([]),
+        ),
+        http.get("/api/v1/video-projects/project-1/reconciliations", () =>
+          HttpResponse.json({
+            project_id: "project-1",
+            pending: [
+              {
+                operation,
+                step_key: stepKey,
+                attempt_id: `att-${operation}`,
+                legacy_attempt_sequence: null,
+                provider: "provider",
+                model: "model",
+                status: "unreconciled",
+                error_code: errorCode,
+                error_detail: "Unknown outcome",
+              },
+            ],
+            records: [],
+          }),
+        ),
+      );
+
+      render(<TestApp initialEntries={["/video-projects/project-1"]} />);
+
+      expect(
+        await screen.findByRole("region", { name: "人工对账面板" }),
+      ).toBeVisible();
+      expect(await screen.findByText("提交人工对账")).toBeVisible();
+    },
+  );
 });

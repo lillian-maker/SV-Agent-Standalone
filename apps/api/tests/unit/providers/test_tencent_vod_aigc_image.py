@@ -8,9 +8,11 @@ from app.adapters.providers.tencent_vod_aigc_image import (
     TencentVodAigcImageProvider,
 )
 from app.ports.image_provider import (
+    ImageBudgetExceeded,
     ImageGenerationRequest,
     ImageInputUnsupported,
     ImageOutputInvalid,
+    ImageProviderAuthError,
     ImageProviderRateLimited,
     ImageProviderUnavailable,
 )
@@ -308,3 +310,54 @@ async def test_missing_output_is_invalid() -> None:
 
     with pytest.raises(ImageOutputInvalid):
         await _provider(handler).generate(_request())
+
+
+@pytest.mark.parametrize(
+    ("status_code", "expected", "expected_outcome"),
+    [
+        (400, ImageInputUnsupported, "not_accepted"),
+        (401, ImageProviderAuthError, "not_accepted"),
+        (402, ImageBudgetExceeded, "not_accepted"),
+        (403, ImageProviderAuthError, "not_accepted"),
+        (408, ImageProviderUnavailable, "unknown"),
+        (409, ImageProviderUnavailable, "unknown"),
+        (422, ImageInputUnsupported, "not_accepted"),
+        (429, ImageProviderRateLimited, "not_accepted"),
+        (500, ImageProviderUnavailable, "unknown"),
+    ],
+)
+async def test_submit_http_error_classification(
+    status_code: int,
+    expected: type[Exception],
+    expected_outcome: str,
+) -> None:
+    provider = _provider(
+        lambda _request: httpx.Response(
+            status_code,
+            json={"Response": {"Error": {"Code": "Failure", "Message": "nope"}}},
+        )
+    )
+
+    with pytest.raises(expected) as failure:
+        await provider.submit(_request())
+
+    assert failure.value.submit_outcome == expected_outcome
+
+
+async def test_submit_network_timeout_is_unknown() -> None:
+    async def handler(request: httpx.Request) -> httpx.Response:
+        raise httpx.ReadTimeout("timeout", request=request)
+
+    with pytest.raises(ImageProviderUnavailable) as failure:
+        await _provider(handler).submit(_request())
+
+    assert failure.value.submit_outcome == "unknown"
+
+
+async def test_submit_invalid_2xx_payload_is_unknown() -> None:
+    provider = _provider(lambda _request: httpx.Response(200, json={"Response": {}}))
+
+    with pytest.raises(ImageOutputInvalid) as failure:
+        await provider.submit(_request())
+
+    assert failure.value.submit_outcome == "unknown"

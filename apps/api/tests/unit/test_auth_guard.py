@@ -156,9 +156,10 @@ async def test_all_registered_routes_plus_dynamic_probe_reject_unauthenticated_r
                 )
                 assert _AUTH_TOKEN not in res_query.text
 
-    # 2 exempt health endpoints; 58 baseline business + 1 resource-ticket + 1 dynamic probe = 60
+    # 2 exempt health endpoints;
+    # 58 baseline business + 2 M1-3 reconciliation + 1 resource-ticket + 1 dynamic probe = 62
     assert exempt_seen == 2
-    assert checked == 60
+    assert checked == 62
 
 
 @pytest.mark.parametrize(
@@ -405,3 +406,25 @@ async def test_resource_ticket_rejects_disallowed_paths(
 
 def test_auth_module_exists() -> None:
     assert importlib.import_module("app.api.auth") is not None
+
+
+@pytest.mark.parametrize("method", ["GET", "POST"])
+async def test_reconciliation_routes_require_access_token(
+    monkeypatch: pytest.MonkeyPatch,
+    method: str,
+) -> None:
+    _configure_nonprod(monkeypatch)
+    app = create_app()
+    target = f"/api/v1/video-projects/{uuid4()}/reconciliations"
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        unauth = await client.request(method, target)
+        assert unauth.status_code == 401
+        assert unauth.headers.get("content-type") == "application/problem+json"
+
+        authed = await client.request(
+            method,
+            target,
+            headers={"X-Access-Token": _AUTH_TOKEN},
+            json={} if method == "POST" else None,
+        )
+        assert authed.status_code not in {401, 403}

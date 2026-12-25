@@ -1,4 +1,4 @@
-# ADR 0009: Default-Deny Access Guard and Resource-Scoped Media Tickets
+# ADR 0010: Default-Deny Access Guard and Resource-Scoped Media Tickets
 
 - Status: Accepted (M1-1)
 - Date: 2026-12-25

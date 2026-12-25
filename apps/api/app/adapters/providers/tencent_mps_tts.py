@@ -16,6 +16,7 @@ from app.ports.tts_provider import (
     TtsBudgetExceeded,
     TtsInputUnsupported,
     TtsOutputInvalid,
+    TtsProviderAuthError,
     TtsProviderRateLimited,
     TtsProviderUnavailable,
     TtsRequest,
@@ -179,8 +180,9 @@ class TencentMpsTtsProvider:
         try:
             return parse_tencent_mps_secret(self.secret)
         except ProviderCredentialInvalid as exc:
-            raise TtsProviderUnavailable(
-                "The Tencent MPS credential is invalid. Store it as SecretId:SecretKey."
+            raise TtsProviderAuthError(
+                "The Tencent MPS credential is invalid. Store it as SecretId:SecretKey.",
+                submit_outcome="not_accepted",
             ) from exc
 
     async def _audio_bytes(self, response: dict[str, Any]) -> bytes:
@@ -241,43 +243,49 @@ def _raise_error_code(error_code: object, message: str | None) -> None:
     detail = message or f"Tencent MPS returned error {error_code}."
     normalized = detail.lower()
     if "rate limit" in normalized or "rpm" in normalized or "throttl" in normalized:
-        raise TtsProviderRateLimited(detail)
+        raise TtsProviderRateLimited(detail, submit_outcome="not_accepted")
     if "quota" in normalized or "insufficient" in normalized or "balance" in normalized:
-        raise TtsBudgetExceeded(detail)
+        raise TtsBudgetExceeded(detail, submit_outcome="not_accepted")
     if (
         "invalid params" in normalized
         or "not have model" in normalized
         or "invalid parameter" in normalized
     ):
-        raise TtsInputUnsupported(detail)
-    raise TtsProviderUnavailable(detail)
+        raise TtsInputUnsupported(detail, submit_outcome="not_accepted")
+    raise TtsProviderUnavailable(detail, submit_outcome="unknown")
 
 
 def _raise_for_status(response: httpx.Response) -> None:
     message = _provider_message(response)
     if response.status_code == 429:
-        raise TtsProviderRateLimited(message)
+        raise TtsProviderRateLimited(message, submit_outcome="not_accepted")
     if response.status_code == 402:
-        raise TtsBudgetExceeded(message)
-    if response.status_code == 400:
-        raise TtsInputUnsupported(message)
+        raise TtsBudgetExceeded(message, submit_outcome="not_accepted")
+    if response.status_code in (400, 422):
+        raise TtsInputUnsupported(message, submit_outcome="not_accepted")
     if response.status_code in (401, 403):
-        raise TtsProviderUnavailable("Tencent MPS authentication failed.")
-    raise TtsProviderUnavailable(message)
+        raise TtsProviderAuthError(
+            "Tencent MPS authentication failed.",
+            submit_outcome="not_accepted",
+        )
+    raise TtsProviderUnavailable(message, submit_outcome="unknown")
 
 
 def _raise_provider_error(code: str | None, message: str | None) -> None:
     detail = message or code or "Tencent MPS rejected the request."
     normalized = (code or "").lower()
     if "requestlimit" in normalized or "throttl" in normalized:
-        raise TtsProviderRateLimited(detail)
+        raise TtsProviderRateLimited(detail, submit_outcome="not_accepted")
     if "insufficient" in normalized or "balance" in normalized:
-        raise TtsBudgetExceeded(detail)
+        raise TtsBudgetExceeded(detail, submit_outcome="not_accepted")
     if "auth" in normalized or "unauthorized" in normalized or "forbidden" in normalized:
-        raise TtsProviderUnavailable("Tencent MPS authentication failed.")
+        raise TtsProviderAuthError(
+            "Tencent MPS authentication failed.",
+            submit_outcome="not_accepted",
+        )
     if "invalidparameter" in normalized or "missingparameter" in normalized:
-        raise TtsInputUnsupported(detail)
-    raise TtsProviderUnavailable(detail)
+        raise TtsInputUnsupported(detail, submit_outcome="not_accepted")
+    raise TtsProviderUnavailable(detail, submit_outcome="unknown")
 
 
 def _provider_message(response: httpx.Response) -> str:

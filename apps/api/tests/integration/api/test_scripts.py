@@ -1898,3 +1898,68 @@ async def test_script_read_reports_a_stable_problem_when_the_fact_contract_is_mi
     body = response.json()
     assert body["code"] == "PRODUCT_TRUTH_INTEGRITY_ERROR"
     assert body["request_id"]
+
+
+@pytest.mark.parametrize(
+    ("field_kind", "expected_rule", "expected_path"),
+    [
+        ("phase_purpose", "CLAIM_GUARANTEE", "phases[0].purpose"),
+        ("promotion_text", "CLAIM_PRICE", "shots[0].promotion.text"),
+    ],
+)
+async def test_preflight_and_storyboard_block_prohibited_claims_in_purpose_and_promotion(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    field_kind: str,
+    expected_rule: str,
+    expected_path: str,
+) -> None:
+    product_id = await create_ready_product(client)
+    job = await _queue_generation(client, product_id, key=f"claim-scan-{field_kind}")
+    generation_id = str(job["result_id"])
+    base_version_id = await GenerationWorker(
+        _worker_factory(db_session), DeterministicScriptProvider()
+    ).run(UUID(str(job["id"])))
+    assert base_version_id is not None
+
+    base = await db_session.get(ScriptVersionRecord, base_version_id)
+    assert base is not None
+    bad_draft = deepcopy(base.draft)
+    if field_kind == "phase_purpose":
+        bad_draft["phases"][0]["purpose"] = "保证效果最好"
+    else:
+        bad_draft["shots"][0]["promotion"] = {
+            "fact_id": str(uuid4()),
+            "text": "全网最低价立减",
+        }
+
+    async with db_session.begin_nested():
+        version = ScriptVersionRecord(
+            id=uuid4(),
+            generation_id=base.generation_id,
+            parent_version_id=base.id,
+            draft=bad_draft,
+            validation_report=base.validation_report,
+        )
+        db_session.add(version)
+        await db_session.flush()
+        bad_version_id = version.id
+
+    preflight = await client.get(
+        f"/api/v1/scripts/{generation_id}/versions/{bad_version_id}/storyboard-preflight"
+    )
+    assert preflight.status_code == 200
+    body = preflight.json()
+    assert body["status"] == "blocked"
+    assert body["validation_report"]["acceptable"] is False
+    assert any(
+        item["rule_id"] == expected_rule and item["path"] == expected_path
+        for item in body["validation_report"]["blocking"]
+    )
+
+    storyboard = await client.post(
+        f"/api/v1/scripts/{generation_id}/versions/{bad_version_id}/storyboards",
+        headers={"Idempotency-Key": f"sb-{field_kind}"},
+    )
+    assert storyboard.status_code == 409
+    assert storyboard.json()["code"] == "STORYBOARD_NOT_READY"

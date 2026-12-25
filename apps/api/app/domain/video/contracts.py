@@ -1,7 +1,11 @@
+import re
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
 from app.domain.video.scenes import SceneKey
+
+_TASK_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]{1,128}$")
 
 
 class VideoModelFamily(StrEnum):
@@ -170,6 +174,88 @@ VIDEO_ROUTES: tuple[VideoRoute, ...] = (
 )
 
 _ROUTE_BY_SCENE = {route.scene: route for route in VIDEO_ROUTES}
+
+
+def validate_task_id(task_id: str) -> str:
+    if (
+        not isinstance(task_id, str)
+        or not _TASK_ID_PATTERN.fullmatch(task_id)
+        or task_id in {".", ".."}
+        or ".." in task_id
+    ):
+        raise ValueError(
+            "Invalid provider task_id: must match ^[A-Za-z0-9._-]{1,128}$ without '..'."
+        )
+    return task_id
+
+
+def is_known_video_model(model_id: str) -> bool:
+    return model_id in _BY_ID
+
+
+def video_request_incompatibility_reason(
+    *,
+    model: str,
+    duration_seconds: int,
+    resolution: str,
+    aspect_ratio: str,
+    audio: bool = False,
+    multi_shot: bool = False,
+    first_frame_url: str | None = None,
+    last_frame_url: str | None = None,
+    reference_image_urls: Sequence[str] = (),
+    reference_video_url: str | None = None,
+    base_video_url: str | None = None,
+    motion_video_url: str | None = None,
+) -> str | None:
+    spec = _BY_ID.get(model)
+    if spec is None:
+        return f"unknown video model: {model}"
+    if spec.motion_control:
+        if not first_frame_url or not motion_video_url:
+            return "motion control requires first_frame_url and motion_video_url"
+        if last_frame_url or reference_image_urls or reference_video_url or base_video_url:
+            return "motion control accepts only one image and one motion video"
+        if audio:
+            return "motion control audio is disabled"
+        if duration_seconds not in spec.durations:
+            return f"{spec.model_id} does not support {duration_seconds}s"
+        if resolution not in spec.resolutions:
+            return f"{spec.model_id} does not support resolution {resolution}"
+        return None
+    if motion_video_url:
+        return "motion_video_url is only supported by motion-control models"
+    if last_frame_url and not first_frame_url:
+        return "last_frame_url requires first_frame_url"
+    if duration_seconds not in spec.durations:
+        return f"{spec.model_id} does not support {duration_seconds}s"
+    if resolution not in spec.resolutions:
+        return f"{spec.model_id} does not support resolution {resolution}"
+    if spec.aspect_ratios and aspect_ratio not in spec.aspect_ratios:
+        return f"{spec.model_id} does not support aspect ratio {aspect_ratio}"
+    if audio and not spec.native_audio:
+        return f"{spec.model_id} does not support native audio"
+    if multi_shot and not spec.multi_shot:
+        return f"{spec.model_id} does not support multi-shot"
+    if len(reference_image_urls) > 10:
+        return "at most 10 reference images are supported"
+    has_frames = bool(first_frame_url or last_frame_url)
+    has_references = bool(reference_image_urls or reference_video_url)
+    if spec.model_id == "kling-video-v3" and has_references:
+        return "kling-video-v3 supports only first/last frame image-to-video"
+    if spec.model_id == "kling-video-v4" and base_video_url:
+        return "kling-video-v4 does not support base_video"
+    if spec.family is VideoModelFamily.MINIMAX:
+        if has_frames and has_references:
+            return "MiniMax cannot mix first/last frame with reference assets"
+        if base_video_url:
+            return "MiniMax does not support base_video"
+    if spec.family is VideoModelFamily.PIXVERSE:
+        if has_frames and reference_image_urls:
+            return "PixVerse cannot mix first/last frame with reference images"
+        if reference_video_url or base_video_url:
+            return "PixVerse does not support reference or base video"
+    return None
 
 
 def video_route(scene: SceneKey) -> VideoRoute:

@@ -40,5 +40,5 @@ class ObjectStore(Protocol):
         self,
         relative_path: str,
         *,
-        ttl_seconds: int = 86400,
+        ttl_seconds: int | None = None,
     ) -> str | None: ...

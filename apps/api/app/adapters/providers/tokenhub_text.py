@@ -1,5 +1,5 @@
 import json
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 
@@ -7,10 +7,14 @@ from app.ports.text_provider import (
     TextBudgetExceeded,
     TextGenerationRequest,
     TextGenerationResult,
+    TextInputUnsupported,
     TextOutputInvalid,
+    TextProviderAuthError,
     TextProviderRateLimited,
     TextProviderUnavailable,
 )
+
+_UNSET = object()
 
 
 class TokenHubTextProvider:
@@ -22,12 +26,23 @@ class TokenHubTextProvider:
         client: httpx.AsyncClient,
         base_url: str,
         api_key: str,
+        json_mode: Literal["strict", "plain"] = "strict",
+        max_tokens: int | None = None,
+        temperature: float | None | object = _UNSET,
     ) -> None:
+        if json_mode not in {"strict", "plain"}:
+            raise ValueError("json_mode must be 'strict' or 'plain'")
         self.client = client
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
+        self.json_mode = json_mode
+        self.max_tokens = max_tokens
+        self.temperature = temperature
 
     async def generate(self, request: TextGenerationRequest) -> TextGenerationResult:
+        json_mode = request.json_mode or self.json_mode
+        max_tokens = self.max_tokens if self.max_tokens is not None else request.max_tokens
+        temperature = request.temperature if self.temperature is _UNSET else self.temperature
         system_prompt = request.system_prompt
         if request.json_schema is not None and request.model:
             system_prompt += " Return only JSON matching this schema: " + json.dumps(
@@ -51,11 +66,11 @@ class TokenHubTextProvider:
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": user_content},
             ],
-            "max_tokens": request.max_tokens,
+            "max_tokens": max_tokens,
         }
-        if request.temperature is not None:
-            payload["temperature"] = request.temperature
-        if request.json_schema is not None:
+        if temperature is not None:
+            payload["temperature"] = temperature
+        if request.json_schema is not None and json_mode == "strict":
             payload["response_format"] = {
                 "type": "json_schema",
                 "json_schema": {
@@ -100,14 +115,17 @@ def _raise_for_status(response: httpx.Response) -> None:
         return
     message = _provider_message(response)
     if response.status_code == 429:
-        raise TextProviderRateLimited(message)
+        raise TextProviderRateLimited(message, allow_fallback=True)
     if response.status_code == 402:
-        raise TextBudgetExceeded(message)
-    if response.status_code == 400:
-        raise TextProviderUnavailable(message)
+        raise TextBudgetExceeded(message, allow_fallback=False)
+    if response.status_code in (400, 422):
+        raise TextInputUnsupported(message, allow_fallback=False)
     if response.status_code in (401, 403):
-        raise TextProviderUnavailable("Text provider authentication failed.")
-    raise TextProviderUnavailable(message)
+        raise TextProviderAuthError(
+            "Text provider authentication failed.",
+            allow_fallback=False,
+        )
+    raise TextProviderUnavailable(message, allow_fallback=True)
 
 
 def _provider_message(response: httpx.Response) -> str:

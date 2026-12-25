@@ -20,7 +20,7 @@
 - [SV-Agent UI/UX Taste audit](product/sv-agent-ui-ux-taste-audit.md)：基于真实浏览器三档视口与 Taste App Screen 规则的现状审计、Framed Sheet 方向、优先级和分批验收标准。
 - [Provider settings and open access](product/provider-settings.md)：11 个 provider 的密钥界面配置、Fernet 加密、腾讯云 MPS/VOD AIGC 凭据格式、解析顺序、可选写入令牌与无登录部署边界。
 - [S1-S6 video pipeline design](product/s1-s6-video-pipeline-design.md)：六个创作场景的步骤、Gate、数据形状、provider 端口、VOD AIGC 图像与 MPS TTS 接入、分阶段实施与当前阻塞。
-- [Video project failure recovery design](product/video-project-failure-recovery-design.md)：失败步骤重试与非终态驳回的状态机变更、journal 三分支恢复语义、API 契约与分阶段实施（阶段一/二已于 2026-11-10 实施，运维对账工具待排期）。
+- [Video project failure recovery design](product/video-project-failure-recovery-design.md)：失败步骤重试与非终态驳回的状态机变更、journal 三分支恢复语义、API 契约与人工对账面板（含 0020 迁移与不可变对账记录，已于 2026-12-25 实施）。
 - [Platform visual unification plan](product/platform-visual-unification-plan.md)：粉色控制台与 SV-Agent 工作台的统一方向、共享 token 层、组件对齐清单与分阶段实施（Phase A-C 已于 2026-11-10 实施上线）。
 - [Billing reconciliation](product/billing-reconciliation.md)：腾讯云月度产品账单 API、CAM 财务只读权限、`/billing` 页面，以及“账单不等于项目级归因”的边界。
 - [Quality review gate](product/quality-review-gate.md)：成片技术检查、评审包、人工结论记录和当前真实场景评审结果。
@@ -40,7 +40,8 @@
 - [Public synthetic CI / private asset validation boundary](adr/0006-separate-public-synthetic-ci-from-private-asset-validation.md)：真实素材不进入公开 runner 的长期安全决策。
 - [SV-Agent Task runtime and authorization decision](adr/0007-sv-agent-task-runtime-and-authorization.md)：已接受的 Task/Run、Human Approval、actor、迁移、回滚与恢复边界；SV-101 领域内核、SV-102 本地持久化/事实回放、SV-103 内部只读工具审计、SV-104A/B 纯规划/评估契约、SV-105 纯独立审查、SV-201 只读 Task Inbox、SV-202 浏览器本地 New Task brief、SV-203 只读 Mission Control、SV-204 只读 Evidence and Artifact workspace 与 SV-205 只读 Approval and Replay workspace 已实现，持久化执行、公开写入与授权运行时仍关闭。
 - [Video generation runtime](adr/0008-video-generation-runtime.md)：已接受的 TokenHub 视频异步任务、五模型路由、append-only 事件账本、受控媒体接收与 submit_attempted 防重复付费边界。
-- [Default-deny access guard and resource tickets](adr/0009-default-deny-access-guard-and-resource-tickets.md)：默认拒绝 ASGI 鉴权护栏、fail-closed 写令牌、生产文档关闭、短时效资源绑定 HttpOnly 票据与 M2 Bearer 替换边界。
+- [Paid submit fencing and reconciliation](adr/0009-paid-submit-fencing-and-reconciliation.md)：M1-3 资金防线决策，涵盖执行租约、单事务原子预占、DB 部分唯一索引、严格三桶错误分类、预算 `0` 禁止、不可变人工对账闭环与路由参数加固。
+- [Default-deny access guard and resource tickets](adr/0010-default-deny-access-guard-and-resource-tickets.md)：默认拒绝 ASGI 鉴权护栏、fail-closed 写令牌、生产文档关闭、短时效资源绑定 HttpOnly 票据与 M2 Bearer 替换边界。
 - [Implemented decisions](decisions/)：P0/P1/P2 已实施合同与回归边界，保留原日期。
 
 ## Research and evidence

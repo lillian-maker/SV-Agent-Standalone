@@ -13,10 +13,11 @@ from app.application.video_project_executor import (
     StepBlocked,
     StepExecutionFailed,
     VideoProjectStepExecutor,
+    compute_tts_input_digest,
 )
 from app.domain.common.canonical import canonical_digest
 from app.domain.video.assets import AssetKind, VideoProjectAsset
-from app.domain.video.budget import BudgetLimits, ProjectUsage
+from app.domain.video.budget import BudgetExceeded, BudgetLimits, ProjectUsage, assert_budget
 from app.domain.video.contracts import VideoTaskState
 from app.domain.video.projects import (
     VideoProject,
@@ -35,9 +36,22 @@ from app.ports.media_assembly import MediaAssemblyRequest, MediaAssemblyResult
 from app.ports.media_intake import DownloadedMedia, MediaProbeResult
 from app.ports.media_quality import MediaQualityResult
 from app.ports.text_provider import TextGenerationRequest, TextGenerationResult
-from app.ports.tts_provider import TtsRequest, TtsResult
+from app.ports.tts_provider import (
+    TtsInputUnsupported,
+    TtsProviderUnavailable,
+    TtsRequest,
+    TtsResult,
+)
+from app.ports.video_project_journal import (
+    ImageSubmitReservation,
+    JournalSubmitBlocked,
+    SubmitOperation,
+    TtsSubmitReservation,
+    VideoSubmitReservation,
+)
 from app.ports.video_provider import (
     VideoGenerationRequest,
+    VideoInputUnsupported,
     VideoProviderUnavailable,
     VideoSubmission,
     VideoTaskStatus,
@@ -200,8 +214,11 @@ class FakeJournal:
         self.image_attempted: set[tuple[object, str]] = set()
         self.image_submitted: dict[tuple[object, str], ImageSubmission] = {}
         self.tts_attempts: set[tuple[object, str]] = set()
+        self.tts_attempt_digests: set[tuple[object, str, str]] = set()
         self.tts_receipts: dict[tuple[object, str, str], dict[str, Any]] = {}
         self.provider_completed: list[dict[str, Any]] = []
+        self.attempt_states: dict[object, tuple[SubmitOperation, object, str, str | None, str]] = {}
+        self.rejected: list[dict[str, Any]] = []
         self.usage_value = ProjectUsage()
 
     async def usage(self, project_id: object) -> ProjectUsage:
@@ -256,8 +273,18 @@ class FakeJournal:
     ) -> None:
         self.image_submitted[(project_id, step_key)] = submission
 
-    async def tts_attempted(self, project_id: object, step_key: str) -> bool:
-        return (project_id, step_key) in self.tts_attempts
+    async def tts_attempted(
+        self,
+        project_id: object,
+        step_key: str,
+        *,
+        input_digest: str | None = None,
+    ) -> bool:
+        if (project_id, step_key) in self.tts_attempts:
+            return True
+        if input_digest is None:
+            return any(p == project_id and s == step_key for p, s, _ in self.tts_attempt_digests)
+        return (project_id, step_key, input_digest) in self.tts_attempt_digests
 
     async def record_tts_attempted(
         self,
@@ -268,7 +295,7 @@ class FakeJournal:
         provider: str,
         model: str,
     ) -> None:
-        self.tts_attempts.add((project_id, step_key))
+        self.tts_attempt_digests.add((project_id, step_key, input_digest))
         self.usage_value = self.usage_value.with_projection()
 
     async def tts_completed(
@@ -316,6 +343,160 @@ class FakeJournal:
                 tts_characters=int(units.get("characters") or 0),
                 submit=False,
             )
+
+    async def reserve_video_submit(
+        self,
+        project_id: object,
+        step_key: str,
+        *,
+        input_digest: str,
+        idempotency_key: str,
+        provider: str,
+        model: str,
+        duration_seconds: float,
+        limits: BudgetLimits,
+        lease_token: object | None = None,
+    ) -> VideoSubmitReservation:
+        existing = await self.submitted_task(project_id, step_key)
+        if existing is not None:
+            return VideoSubmitReservation(kind="resume", submission=existing)
+        if await self.submit_attempted(project_id, step_key):
+            raise JournalSubmitBlocked(
+                "VIDEO_SUBMIT_UNRECONCILED",
+                "Video submit already attempted without a recorded task id.",
+            )
+        try:
+            assert_budget(limits, self.usage_value, video_seconds=duration_seconds)
+        except BudgetExceeded as exc:
+            raise JournalSubmitBlocked(exc.code, str(exc)) from exc
+        attempt_id = uuid4()
+        self.attempt_states[attempt_id] = ("video", project_id, step_key, input_digest, "reserved")
+        await self.record_submit_attempted(project_id, step_key)
+        return VideoSubmitReservation(kind="proceed", attempt_id=attempt_id)
+
+    async def reserve_image_submit(
+        self,
+        project_id: object,
+        step_key: str,
+        *,
+        input_digest: str,
+        idempotency_key: str,
+        provider: str,
+        model: str,
+        image_count: int,
+        limits: BudgetLimits,
+        lease_token: object | None = None,
+    ) -> ImageSubmitReservation:
+        existing = await self.image_submitted_task(project_id, step_key)
+        if existing is not None:
+            return ImageSubmitReservation(kind="resume", submission=existing)
+        if await self.image_submit_attempted(project_id, step_key):
+            raise JournalSubmitBlocked(
+                "IMAGE_SUBMIT_UNRECONCILED",
+                "Image submit already attempted without a recorded task id.",
+            )
+        try:
+            assert_budget(limits, self.usage_value, images=image_count)
+        except BudgetExceeded as exc:
+            raise JournalSubmitBlocked(exc.code, str(exc)) from exc
+        attempt_id = uuid4()
+        self.attempt_states[attempt_id] = ("image", project_id, step_key, input_digest, "reserved")
+        await self.record_image_submit_attempted(
+            project_id,
+            step_key,
+            input_digest=input_digest,
+            provider=provider,
+            model=model,
+        )
+        return ImageSubmitReservation(kind="proceed", attempt_id=attempt_id)
+
+    async def reserve_tts_submit(
+        self,
+        project_id: object,
+        step_key: str,
+        *,
+        input_digest: str,
+        idempotency_key: str,
+        provider: str,
+        model: str,
+        tts_characters: int,
+        limits: BudgetLimits,
+        lease_token: object | None = None,
+    ) -> TtsSubmitReservation:
+        receipt = await self.tts_completed(project_id, step_key, input_digest)
+        if receipt is not None:
+            return TtsSubmitReservation(kind="cached", receipt=receipt)
+        if await self.tts_attempted(project_id, step_key, input_digest=input_digest):
+            raise JournalSubmitBlocked(
+                "TTS_SUBMIT_UNRECONCILED",
+                "TTS submit already attempted without a completed receipt.",
+            )
+        try:
+            assert_budget(limits, self.usage_value, tts_characters=tts_characters)
+        except BudgetExceeded as exc:
+            raise JournalSubmitBlocked(exc.code, str(exc)) from exc
+        attempt_id = uuid4()
+        self.attempt_states[attempt_id] = ("tts", project_id, step_key, input_digest, "reserved")
+        await self.record_tts_attempted(
+            project_id,
+            step_key,
+            input_digest=input_digest,
+            provider=provider,
+            model=model,
+        )
+        return TtsSubmitReservation(kind="proceed", attempt_id=attempt_id)
+
+    async def mark_submit_accepted(
+        self,
+        attempt_id: object,
+        *,
+        external_task_id: str | None = None,
+    ) -> None:
+        op, project_id, step_key, input_digest, _ = self.attempt_states[attempt_id]
+        self.attempt_states[attempt_id] = (op, project_id, step_key, input_digest, "accepted")
+
+    async def mark_submit_rejected(
+        self,
+        attempt_id: object,
+        *,
+        project_id: object,
+        step_key: str,
+        operation: SubmitOperation,
+        error_code: str,
+        error_detail: str,
+    ) -> None:
+        op, proj, step, input_digest, _ = self.attempt_states[attempt_id]
+        self.attempt_states[attempt_id] = (op, proj, step, input_digest, "rejected")
+        if operation == "video":
+            self.attempted.discard((project_id, step_key))
+        elif operation == "image":
+            self.image_attempted.discard((project_id, step_key))
+        elif operation == "tts" and input_digest is not None:
+            self.tts_attempt_digests.discard((project_id, step_key, input_digest))
+        self.usage_value = replace(
+            self.usage_value,
+            paid_submits=max(0, self.usage_value.paid_submits - 1),
+        )
+        self.rejected.append(
+            {
+                "attempt_id": attempt_id,
+                "project_id": project_id,
+                "step_key": step_key,
+                "operation": operation,
+                "error_code": error_code,
+                "error_detail": error_detail,
+            }
+        )
+
+    async def mark_submit_unreconciled(
+        self,
+        attempt_id: object,
+        *,
+        error_code: str,
+        error_detail: str,
+    ) -> None:
+        op, proj, step, input_digest, _ = self.attempt_states[attempt_id]
+        self.attempt_states[attempt_id] = (op, proj, step, input_digest, "unreconciled")
 
 
 class FakeImageProvider:
@@ -637,7 +818,10 @@ async def test_image_step_writes_a_base64_artifact(tmp_path: Path) -> None:
     assert (tmp_path / image["storage_path"]).read_bytes() == (b"\x89PNG\r\n\x1a\nfake")
     assert provider.requests[0].model == "OG:image2_high"
     assert provider.requests[0].size == "1024x1792"
-    assert provider.requests[0].idempotency_key == (f"project-{project.id}-keyframe_images"[:50])
+    key = provider.requests[0].idempotency_key
+    assert key is not None
+    assert len(key) == 48
+    assert all(ch in "0123456789abcdef" for ch in key)
 
 
 async def test_image_step_downloads_a_url_artifact(tmp_path: Path) -> None:
@@ -2189,3 +2373,117 @@ async def test_assemble_fails_closed_on_non_integer_dimensions_brief(
 
     assert failure.value.code == "VIDEO_INPUT_INVALID"
     assert "width" in str(failure.value)
+
+
+async def test_video_submit_unknown_error_marks_unreconciled_and_blocks(
+    tmp_path: Path,
+) -> None:
+    class UnknownVideoProvider(FakeVideoProvider):
+        async def submit(self, request: VideoGenerationRequest) -> VideoSubmission:
+            raise VideoProviderUnavailable("timeout", submit_outcome="unknown")
+
+    journal = FakeJournal()
+    project = _at_video_step()
+    step = project.current_step
+    assert step is not None
+
+    with pytest.raises(StepBlocked) as failure:
+        await _executor(
+            tmp_path,
+            video_provider=UnknownVideoProvider(),
+            journal=journal,
+        ).execute(project, step)
+
+    assert failure.value.code == "VIDEO_SUBMIT_UNRECONCILED"
+    assert next(iter(journal.attempt_states.values()))[4] == "unreconciled"
+    assert journal.usage_value.paid_submits == 1
+
+
+async def test_video_submit_not_accepted_4xx_fails_without_burning_units(
+    tmp_path: Path,
+) -> None:
+    class RejectedVideoProvider(FakeVideoProvider):
+        async def submit(self, request: VideoGenerationRequest) -> VideoSubmission:
+            raise VideoInputUnsupported("bad prompt")
+
+    journal = FakeJournal()
+    project = _at_video_step()
+    step = project.current_step
+    assert step is not None
+
+    with pytest.raises(StepExecutionFailed) as failure:
+        await _executor(
+            tmp_path,
+            video_provider=RejectedVideoProvider(),
+            journal=journal,
+        ).execute(project, step)
+
+    assert failure.value.code == "VIDEO_INPUT_UNSUPPORTED"
+    assert next(iter(journal.attempt_states.values()))[4] == "rejected"
+    assert journal.usage_value.paid_submits == 0
+    assert journal.usage_value.video_seconds == 0.0
+    assert journal.rejected[0]["operation"] == "video"
+
+
+async def test_tts_submit_not_accepted_and_unknown_outcome_handling(
+    tmp_path: Path,
+) -> None:
+    class RejectedTtsProvider(FakeTtsProvider):
+        async def synthesize(self, request: TtsRequest) -> TtsResult:
+            raise TtsInputUnsupported("unsupported voice")
+
+    class UnknownTtsProvider(FakeTtsProvider):
+        async def synthesize(self, request: TtsRequest) -> TtsResult:
+            raise TtsProviderUnavailable("socket closed", submit_outcome="unknown")
+
+    journal = FakeJournal()
+    project = _tts_project()
+    with pytest.raises(StepExecutionFailed) as rejected:
+        await _executor(
+            tmp_path,
+            tts_provider=RejectedTtsProvider(),
+            journal=journal,
+        ).execute(project, project.steps[0])
+
+    assert rejected.value.code == "TTS_INPUT_UNSUPPORTED"
+    assert journal.usage_value.paid_submits == 0
+    assert journal.rejected[0]["operation"] == "tts"
+
+    with pytest.raises(StepBlocked) as unknown:
+        await _executor(
+            tmp_path,
+            tts_provider=UnknownTtsProvider(),
+            journal=journal,
+        ).execute(project, project.steps[0])
+
+    assert unknown.value.code == "TTS_SUBMIT_UNRECONCILED"
+    assert journal.usage_value.paid_submits == 1
+
+
+async def test_tts_input_digest_scopes_unreconciled_attempts(tmp_path: Path) -> None:
+    journal = FakeJournal()
+    original = _tts_project()
+    original_digest = compute_tts_input_digest(original, default_voice_id="voice-1")
+    assert original_digest is not None
+    journal.tts_attempt_digests.add((original.id, "tts_audio", original_digest))
+    provider = FakeTtsProvider()
+
+    with pytest.raises(StepBlocked) as blocked:
+        await _executor(
+            tmp_path,
+            tts_provider=provider,
+            journal=journal,
+        ).execute(original, original.steps[0])
+
+    assert blocked.value.code == "TTS_SUBMIT_UNRECONCILED"
+    assert provider.requests == []
+
+    changed = replace(original, brief={**original.brief, "voice_id": "voice-2"})
+    output = await _executor(
+        tmp_path,
+        tts_provider=provider,
+        journal=journal,
+    ).execute(changed, changed.steps[0])
+
+    assert len(provider.requests) == 1
+    assert output["data"]["voice_id"] == "voice-2"

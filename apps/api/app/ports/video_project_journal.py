@@ -1,7 +1,8 @@
-from typing import Any, Protocol
+from dataclasses import dataclass
+from typing import Any, Literal, Protocol
 from uuid import UUID
 
-from app.domain.video.budget import ProjectUsage
+from app.domain.video.budget import BudgetLimits, ProjectUsage
 from app.ports.image_provider import ImageSubmission
 from app.ports.video_provider import VideoSubmission
 
@@ -13,7 +14,56 @@ PROVIDER_RECEIPT_EVENT_TYPES = (
     "video.project.tts_submit_attempted",
     "video.project.tts_completed",
     "video.project.provider_completed",
+    "video.project.submit_rejected",
+    "video.project.submit_reconciled",
 )
+
+SubmitOperation = Literal["video", "image", "tts"]
+
+
+class JournalSubmitBlocked(Exception):
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+@dataclass(frozen=True, slots=True)
+class UnreconciledSubmit:
+    operation: SubmitOperation
+    step_key: str
+    attempt_id: UUID | None
+    legacy_attempt_sequence: int | None
+    input_digest: str | None
+    provider: str | None
+    model: str | None
+    status: str
+    error_code: str | None = None
+    error_detail: str | None = None
+
+    @property
+    def error_code_for_block(self) -> str:
+        return f"{self.operation.upper()}_SUBMIT_UNRECONCILED"
+
+
+@dataclass(frozen=True, slots=True)
+class VideoSubmitReservation:
+    kind: Literal["proceed", "resume"]
+    attempt_id: UUID | None = None
+    submission: VideoSubmission | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ImageSubmitReservation:
+    kind: Literal["proceed", "resume"]
+    attempt_id: UUID | None = None
+    submission: ImageSubmission | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TtsSubmitReservation:
+    kind: Literal["proceed", "cached"]
+    attempt_id: UUID | None = None
+    receipt: dict[str, Any] | None = None
 
 
 class VideoProjectStepJournal(Protocol):
@@ -68,6 +118,8 @@ class VideoProjectStepJournal(Protocol):
         self,
         project_id: UUID,
         step_key: str,
+        *,
+        input_digest: str | None = None,
     ) -> bool: ...
 
     async def record_tts_attempted(
@@ -100,4 +152,72 @@ class VideoProjectStepJournal(Protocol):
         project_id: UUID,
         step_key: str,
         payload: dict[str, Any],
+    ) -> None: ...
+
+    async def reserve_video_submit(
+        self,
+        project_id: UUID,
+        step_key: str,
+        *,
+        input_digest: str,
+        idempotency_key: str,
+        provider: str,
+        model: str,
+        duration_seconds: float,
+        limits: BudgetLimits,
+        lease_token: UUID | None = None,
+    ) -> VideoSubmitReservation: ...
+
+    async def reserve_image_submit(
+        self,
+        project_id: UUID,
+        step_key: str,
+        *,
+        input_digest: str,
+        idempotency_key: str,
+        provider: str,
+        model: str,
+        image_count: int,
+        limits: BudgetLimits,
+        lease_token: UUID | None = None,
+    ) -> ImageSubmitReservation: ...
+
+    async def reserve_tts_submit(
+        self,
+        project_id: UUID,
+        step_key: str,
+        *,
+        input_digest: str,
+        idempotency_key: str,
+        provider: str,
+        model: str,
+        tts_characters: int,
+        limits: BudgetLimits,
+        lease_token: UUID | None = None,
+    ) -> TtsSubmitReservation: ...
+
+    async def mark_submit_accepted(
+        self,
+        attempt_id: UUID,
+        *,
+        external_task_id: str | None = None,
+    ) -> None: ...
+
+    async def mark_submit_rejected(
+        self,
+        attempt_id: UUID,
+        *,
+        project_id: UUID,
+        step_key: str,
+        operation: SubmitOperation,
+        error_code: str,
+        error_detail: str,
+    ) -> None: ...
+
+    async def mark_submit_unreconciled(
+        self,
+        attempt_id: UUID,
+        *,
+        error_code: str,
+        error_detail: str,
     ) -> None: ...
