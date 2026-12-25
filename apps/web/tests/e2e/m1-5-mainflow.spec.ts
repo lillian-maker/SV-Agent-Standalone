@@ -1,0 +1,363 @@
+import { expect, test, type APIRequestContext } from "@playwright/test";
+
+test.beforeEach(async ({ page }) => {
+  page.on("dialog", (dialog) => dialog.accept());
+});
+
+async function createScriptWithTwoVersions(
+  page: import("@playwright/test").Page,
+  request: APIRequestContext,
+  title: string,
+) {
+  const createdProduct = await request.post("/api/v1/products", {
+    data: {
+      title,
+      description: "First verified pouch feature",
+      category_path: [],
+      images: [],
+      facts: [
+        {
+          claim_type: "feature",
+          claim: "The pouch is resealable",
+          value: { text: "The pouch is resealable" },
+          evidence_excerpt: "Front packaging note",
+        },
+        {
+          claim_type: "spec",
+          claim: "Each pouch holds 300 milliliters",
+          value: { text: "Each pouch holds 300 milliliters" },
+          evidence_excerpt: "Back label specification",
+        },
+      ],
+    },
+  });
+  expect(createdProduct.status()).toBe(201);
+  const product = (await createdProduct.json()) as {
+    product_id: string;
+    facts: Array<{ id: string }>;
+  };
+
+  for (const fact of product.facts) {
+    const confirmed = await request.patch(
+      `/api/v1/products/${product.product_id}/facts/${fact.id}`,
+      { data: { status: "confirmed" } },
+    );
+    expect(confirmed.status()).toBe(200);
+    const locked = await request.patch(
+      `/api/v1/products/${product.product_id}/facts/${fact.id}`,
+      { data: { status: "locked" } },
+    );
+    expect(locked.status()).toBe(200);
+  }
+
+  await page.goto(`/products/${product.product_id}/generate`);
+  const includeButtons = page.getByRole("button", { name: "纳入" });
+  await includeButtons.nth(0).click();
+  await includeButtons.nth(1).click();
+  await page.getByRole("button", { name: "创建生成任务" }).click();
+  await expect(page.locator("h1[role='status']")).toHaveText("任务完成", { timeout: 20_000 });
+  await page.getByRole("link", { name: "查看脚本" }).click();
+  await expect(page.getByRole("heading", { name: "结构化脚本" })).toBeVisible();
+
+  const scriptId = new URL(page.url()).pathname.split("/").at(-1) ?? "";
+  expect(scriptId).not.toBe("");
+
+  const scriptRes = await request.get(`/api/v1/scripts/${scriptId}`);
+  expect(scriptRes.status()).toBe(200);
+  const script = (await scriptRes.json()) as {
+    versions: Array<{
+      id: string;
+      draft: { shots: Array<{ supported_fact_ids: string[] }> };
+    }>;
+  };
+  const v1 = script.versions[0];
+  const factIds = product.facts.map((fact) => fact.id);
+  const alternateBindings = v1.draft.shots.map((shot, index) => {
+    const current = shot.supported_fact_ids[0];
+    const next =
+      index === 0 ? factIds.find((id) => id !== current) ?? current : current;
+    return { shot_index: index, fact_id: next };
+  });
+
+  const deriveRes = await request.post(
+    `/api/v1/scripts/${scriptId}/versions/${v1.id}/derive`,
+    {
+      headers: { "Idempotency-Key": `e2e-derive-${Date.now()}` },
+      data: { fact_bindings: alternateBindings },
+    },
+  );
+  expect(deriveRes.status()).toBe(201);
+  const v2 = (await deriveRes.json()) as { id: string };
+  return { scriptId, v1: v1.id, v2: v2.id };
+}
+
+test("DoD #3: opens compare from evidence artifacts using control/variant and still supports left/right", async ({
+  page,
+  request,
+}) => {
+  const { scriptId, v1, v2 } = await createScriptWithTwoVersions(
+    page,
+    request,
+    "Compare Flow E2E",
+  );
+
+  await page.route("**/api/v1/sv-agent/tasks/e2e-task-compare/artifacts", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        schema_version: "sv-evidence-artifacts/v1",
+        authority: "postgresql",
+        task: {
+          task_id: "e2e-task-compare",
+          task_revision: 1,
+          subject: "E2E Compare Task",
+          performance_window: {
+            start: "2026-10-01",
+            end: "2026-10-08",
+            timezone: "America/Los_Angeles",
+          },
+        },
+        run: null,
+        graph: {
+          state: "unavailable",
+          public_code: "RUN_NOT_STARTED",
+          nodes: [],
+          edges: [],
+          limitations: [],
+        },
+        evidence_planes: [],
+        comparison: {
+          state: "available",
+          public_code: "COMPARISON_AVAILABLE",
+          script_ref: scriptId,
+          control_version_ref: v1,
+          variant_version_ref: v2,
+          limitations: [],
+        },
+        explicit_non_effects: ["does_not_write_postgresql"],
+      }),
+    });
+  });
+
+  await page.goto("/sv-agent/tasks/e2e-task-compare/evidence");
+  const compareLink = page.getByRole("link", { name: "打开 Control / Variant 对比" });
+  await expect(compareLink).toBeVisible();
+  await compareLink.click();
+
+  await expect(page).toHaveURL(
+    new RegExp(`/scripts/${scriptId}/compare\\?control=${v1}&variant=${v2}$`),
+  );
+  await expect(page.getByRole("heading", { name: "创意对比实验台" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Control" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Variant" })).toBeVisible();
+  await expect(page.locator(".comparison-difference").first()).toBeVisible();
+
+  await page.goto(`/scripts/${scriptId}/compare?left=${v1}&right=${v2}`);
+  await expect(page.getByRole("heading", { name: "创意对比实验台" })).toBeVisible();
+  await expect(page.locator(".comparison-difference").first()).toBeVisible();
+});
+
+test("DoD #4: degrades gracefully without uncaught errors when sessionStorage throws", async ({
+  browser,
+  baseURL,
+  request,
+}) => {
+  const createdProduct = await request.post("/api/v1/products", {
+    data: {
+      title: "Storage Fault Script E2E",
+      description: "The lid snaps shut tightly",
+      category_path: [],
+      images: [],
+      facts: [
+        {
+          claim_type: "feature",
+          claim: "The lid snaps shut tightly",
+          value: { text: "The lid snaps shut tightly" },
+          evidence_excerpt: "Product manual",
+        },
+      ],
+    },
+  });
+  expect(createdProduct.status()).toBe(201);
+  const product = (await createdProduct.json()) as {
+    product_id: string;
+    facts: Array<{ id: string }>;
+  };
+  const confirmed = await request.patch(
+    `/api/v1/products/${product.product_id}/facts/${product.facts[0].id}`,
+    { data: { status: "confirmed" } },
+  );
+  expect(confirmed.status()).toBe(200);
+  const locked = await request.patch(
+    `/api/v1/products/${product.product_id}/facts/${product.facts[0].id}`,
+    { data: { status: "locked" } },
+  );
+  expect(locked.status()).toBe(200);
+
+  const context = await browser.newContext({ baseURL });
+  const page = await context.newPage();
+  const pageErrors: string[] = [];
+  page.on("pageerror", (err) => pageErrors.push(err.message));
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "sessionStorage", {
+      configurable: true,
+      get() {
+        throw new DOMException("Storage disabled in private context", "SecurityError");
+      },
+    });
+  });
+
+  await page.goto(`/products/${product.product_id}/generate`);
+  await page.getByRole("button", { name: "纳入" }).click();
+  await page.getByRole("button", { name: "创建生成任务" }).click();
+  await expect(page.locator("h1[role='status']")).toHaveText("任务完成", { timeout: 20_000 });
+  await page.getByRole("link", { name: "查看脚本" }).click();
+  await expect(page.getByRole("heading", { name: "结构化脚本" })).toBeVisible();
+  await expect(page.getByText(/当前环境无法访问浏览器本地存储/)).toBeVisible();
+
+  await page.goto("/settings/providers");
+  await expect(page.getByRole("heading", { name: "API Key 设置" })).toBeVisible();
+  await expect(page.getByText(/当前环境无法访问浏览器本地存储/)).toBeVisible();
+
+  await page.goto("/sv-agent/tasks");
+  await expect(page.getByRole("heading", { name: "Task 与决定收件箱" })).toBeVisible();
+  await expect(page.getByText(/当前环境无法访问浏览器本地存储/)).toBeVisible();
+
+  expect(pageErrors).toEqual([]);
+  await context.close();
+});
+
+test("DoD #4: renders SettingsPage inside a sandboxed iframe without allow-same-origin", async ({
+  page,
+  baseURL,
+}) => {
+  const origin = baseURL ?? "http://127.0.0.1:5173";
+  const pageErrors: string[] = [];
+  page.on("pageerror", (err) => pageErrors.push(err.message));
+
+  await page.route("**/assets/**", async (route) => {
+    const response = await route.fetch();
+    const headers = {
+      ...response.headers(),
+      "access-control-allow-origin": "*",
+    };
+    await route.fulfill({ response, headers });
+  });
+
+  await page.route("**/api/v1/settings/providers", async (route) => {
+    const response = await route.fetch();
+    const headers = {
+      ...response.headers(),
+      "access-control-allow-origin": "*",
+    };
+    await route.fulfill({ response, headers });
+  });
+
+  await page.route(`${origin}/__e2e-sandbox-host`, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "text/html; charset=utf-8",
+      body: `<!doctype html><html><body><iframe id="sandboxed" sandbox="allow-scripts" src="${origin}/settings/providers" style="width:1200px;height:800px;border:0"></iframe></body></html>`,
+    });
+  });
+
+  await page.goto(`${origin}/__e2e-sandbox-host`);
+  const frame = page.frameLocator("#sandboxed");
+  await expect(frame.getByRole("heading", { name: "API Key 设置" })).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(frame.getByText(/当前环境无法访问浏览器本地存储/)).toBeVisible();
+  expect(pageErrors).toEqual([]);
+});
+
+test("DoD #7: creates regular facts, confirms to enable generation, and replaces a locked fact", async ({
+  page,
+  request,
+}) => {
+  const createdProduct = await request.post("/api/v1/products", {
+    data: {
+      title: "Manual Fact Lifecycle E2E",
+      description: null,
+      category_path: [],
+      images: [],
+      facts: [],
+    },
+  });
+  expect(createdProduct.status()).toBe(201);
+  const { product_id: productId } = (await createdProduct.json()) as {
+    product_id: string;
+  };
+
+  await page.goto(`/products/${productId}`);
+  const disabledGenerate = page.getByRole("button", { name: "生成脚本" });
+  await expect(disabledGenerate).toBeDisabled();
+  await expect(page.getByText(/尚无已确认或已锁定的事实/)).toBeVisible();
+
+  await page.getByLabel("事实声明").fill("BPA-free silicone material");
+  await page.getByLabel("证据摘录", { exact: true }).fill("Certificate excerpt line 1");
+  await page.getByRole("button", { name: "添加常规事实" }).click();
+  await expect(page.getByText("BPA-free silicone material")).toBeVisible();
+
+  await page.getByLabel("事实声明").fill("Compact 300ml travel size");
+  await page.getByLabel("证据摘录", { exact: true }).fill("Spec sheet dimension table");
+  await page.getByRole("button", { name: "添加常规事实" }).click();
+  await expect(page.getByText("Compact 300ml travel size")).toBeVisible();
+
+  await expect(page.getByRole("button", { name: "生成脚本" })).toBeDisabled();
+  await page.getByRole("button", { name: "确认" }).first().click();
+
+  const generateLink = page.getByRole("link", { name: "生成脚本" });
+  await expect(generateLink).toBeVisible();
+  await generateLink.click();
+  await expect(page).toHaveURL(new RegExp(`/products/${productId}/generate$`));
+
+  await page.goto(`/products/${productId}`);
+  await page.getByRole("button", { name: "锁定" }).first().click();
+  await expect(page.getByText("已锁定", { exact: true }).first()).toBeVisible();
+
+  await page.getByRole("button", { name: "基于此条创建替代事实" }).click();
+  await page.getByLabel("事实声明").fill("Food-grade silicone material");
+  await page.getByRole("button", { name: "提交替代事实" }).click();
+
+  await expect(page.getByText("Food-grade silicone material")).toBeVisible();
+  await expect(page.getByText("BPA-free silicone material")).toBeVisible();
+});
+
+test("DoD #9: blocks S3 creation without motion_video_url in UI and returns 422 from API", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/s3");
+  await page.getByLabel("项目标题").fill("S3 Motion Guard E2E");
+  await page.getByLabel("要植入的商品").fill("Bottle warmer");
+  await page.getByLabel("网红名称").fill("Creator");
+  await page.getByLabel("商品链接").fill("https://example.com/product");
+  await page.getByLabel("行动引导文案").fill("Shop now");
+
+  await expect(
+    page.getByText(/当前 S3 主模型需要动作参考视频 URL（必填）/),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "创建项目" })).toBeDisabled();
+
+  const direct = await request.post("/api/v1/video-projects", {
+    data: {
+      scene_key: "influencer_remix",
+      title: "Direct API Missing Motion",
+      brief: {
+        product_to_feature: "Bottle warmer",
+        influencer_name: "Creator",
+        product_url: "https://example.com/product",
+        cta_text: "Shop now",
+      },
+    },
+  });
+  expect(direct.status()).toBe(422);
+  const problem = (await direct.json()) as { code: string };
+  expect(problem.code).toBe("MOTION_INPUT_REQUIRED");
+
+  await page.getByLabel(/动作参考视频 URL/).fill("https://example.com/motion.mp4");
+  await expect(page.getByRole("button", { name: "创建项目" })).toBeEnabled();
+  await page.getByRole("button", { name: "创建项目" }).click();
+  await expect(page.getByRole("heading", { name: "S3 Motion Guard E2E" })).toBeVisible();
+});
