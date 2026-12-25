@@ -32,9 +32,6 @@ jobs:
       REM_DATABASE_URL: postgresql+asyncpg://reverse_engineer_mode:local-development-only@localhost:5432/reverse_engineer_mode
       REM_REDIS_URL: redis://localhost:6379/0
       TEST_DATABASE_URL: postgresql+asyncpg://reverse_engineer_mode:local-development-only@localhost:5432/reverse_engineer_mode
-      # Test-only Fernet key for the credential cipher; the job database is a
-      # disposable CI service container. Must be a valid Fernet key format.
-      REM_CREDENTIAL_ENCRYPTION_KEY: g4Y3I6asE4TKzaTd922avmDZbS_kU0c_JkwzF4fWnuI=
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -53,6 +50,11 @@ jobs:
           cache-dependency-path: apps/web/package-lock.json
       - name: Backend dependencies
         run: uv sync --project apps/api --python 3.12 --all-extras --frozen
+      - name: Generate ephemeral CI credential encryption key
+        run: |
+          key=$(uv run --project apps/api python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
+          echo "::add-mask::$key"
+          echo "REM_CREDENTIAL_ENCRYPTION_KEY=$key" >> "$GITHUB_ENV"
       - name: "SV-Agent synthetic — artifact contracts and workflow oracle"
         timeout-minutes: 5
         run: |

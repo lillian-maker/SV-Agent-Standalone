@@ -1,0 +1,99 @@
+from __future__ import annotations
+
+import re
+import unittest
+from pathlib import Path
+from typing import Any
+
+import yaml  # type: ignore[import-untyped]
+
+REPO_ROOT = Path(__file__).parents[3]
+CI_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
+SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+FERNET_LITERAL_RE = re.compile(r"[A-Za-z0-9_-]{43}=")
+
+
+def _load_workflow() -> dict[str, Any]:
+    data = yaml.safe_load(CI_WORKFLOW.read_text(encoding="utf-8"))
+    assert isinstance(data, dict)
+    return data
+
+
+def _collect_uses(node: Any) -> list[str]:
+    found: list[str] = []
+    if isinstance(node, dict):
+        uses = node.get("uses")
+        if isinstance(uses, str):
+            found.append(uses)
+        for value in node.values():
+            found.extend(_collect_uses(value))
+    elif isinstance(node, list):
+        for item in node:
+            found.extend(_collect_uses(item))
+    return found
+
+
+class CiWorkflowHygieneTests(unittest.TestCase):
+    def test_no_literal_fernet_key_in_ci_workflow(self) -> None:
+        raw = CI_WORKFLOW.read_text(encoding="utf-8")
+        workflow = _load_workflow()
+
+        # No static YAML env block may assign a literal encryption key.
+        for job_name, job in workflow.get("jobs", {}).items():
+            env = job.get("env") or {}
+            self.assertNotIn(
+                "REM_CREDENTIAL_ENCRYPTION_KEY",
+                env,
+                f"job {job_name!r} defines static REM_CREDENTIAL_ENCRYPTION_KEY in env:",
+            )
+            for step in job.get("steps", []):
+                step_env = step.get("env") or {}
+                self.assertNotIn(
+                    "REM_CREDENTIAL_ENCRYPTION_KEY",
+                    step_env,
+                    f"step {step.get('name')!r} defines static REM_CREDENTIAL_ENCRYPTION_KEY",
+                )
+
+        # No Fernet-shaped base64 literal anywhere in ci.yml.
+        matches = FERNET_LITERAL_RE.findall(raw)
+        self.assertEqual(
+            matches, [], f"Found Fernet-like literal(s) in ci.yml: {len(matches)}"
+        )
+
+    def test_generates_masked_ephemeral_fernet_key_at_runtime(self) -> None:
+        workflow = _load_workflow()
+        steps = workflow["jobs"]["verify"]["steps"]
+        matching = [
+            step
+            for step in steps
+            if isinstance(step.get("run"), str)
+            and "Fernet.generate_key()" in step["run"]
+            and "REM_CREDENTIAL_ENCRYPTION_KEY=" in step["run"]
+        ]
+        self.assertEqual(
+            len(matching), 1, "Expected one runtime Fernet key generation step"
+        )
+        script = matching[0]["run"]
+        self.assertIn("::add-mask::", script)
+        self.assertIn("GITHUB_ENV", script)
+
+    def test_actions_pinned_to_commit_sha(self) -> None:
+        uses_refs = _collect_uses(_load_workflow())
+        self.assertGreater(len(uses_refs), 0)
+        for ref in uses_refs:
+            with self.subTest(ref=ref):
+                self.assertIn("@", ref)
+                _, version = ref.rsplit("@", 1)
+                self.assertRegex(
+                    version, SHA_RE, f"Action {ref!r} is not pinned to a 40-hex SHA"
+                )
+
+    def test_minimal_permissions_and_no_repo_secrets(self) -> None:
+        raw = CI_WORKFLOW.read_text(encoding="utf-8")
+        workflow = _load_workflow()
+        self.assertEqual(workflow.get("permissions"), {"contents": "read"})
+        self.assertNotIn("secrets.", raw)
+
+
+if __name__ == "__main__":
+    unittest.main()
