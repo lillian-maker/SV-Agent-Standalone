@@ -336,6 +336,38 @@ export interface components {
     };
     FindingSeverity: "blocking";
     GoalTrack: "product_replication" | "brand_voice_social_resonance";
+    GovernanceSignoffInput: {
+      asset_kind: "workflow" | "workbench" | "skill" | "knowledge_base" | "extension_package" | "tool_service";
+      candidate_slug: string;
+      engine_interface_version: string;
+      gates: Record<string, boolean>;
+      notes?: string | null;
+      review_number: string;
+      submitted_by: string;
+      target_id?: string | null;
+      target_kind?: "video_project" | "sv_task" | "supply_candidate" | null;
+      verdict: "publish" | "reject" | "needs_rework";
+      verified_by: string;
+    };
+    GovernanceSignoffOutput: {
+      asset_kind: "workflow" | "workbench" | "skill" | "knowledge_base" | "extension_package" | "tool_service";
+      candidate_slug: string;
+      canonical_version: string;
+      created_at: string;
+      decided_by: string;
+      engine_interface_version: string;
+      gates: Record<string, boolean>;
+      id: string;
+      kind?: "official_review_record";
+      notes: string | null;
+      record_digest: string;
+      review_number: string;
+      submitted_by: string;
+      target_id: string | null;
+      target_kind: "video_project" | "sv_task" | "supply_candidate" | null;
+      verdict: "publish" | "reject" | "needs_rework";
+      verified_by: string;
+    };
     HTTPValidationError: {
       detail?: Array<components["schemas"]["ValidationError"]>;
     };
@@ -472,13 +504,17 @@ export interface components {
       status: components["schemas"]["StageStatus"];
     };
     MissionTaskOutput: {
+      canonical_version?: "legacy_strip_v1" | "strict_v2";
       decision_question: string;
       goal_track: components["schemas"]["GoalTrack"];
       initial_rights_state: components["schemas"]["RightsState"];
       language: string;
       market: string;
+      operating_scope?: Record<string, unknown> | null;
+      operating_scope_sha256?: string | null;
       performance_window: components["schemas"]["PerformanceWindowOutput"];
       platform: components["schemas"]["TargetPlatform"];
+      scope_migration_status?: "native" | "backfilled_legacy" | "needs_manual_scope";
       stop_condition: string;
       subject: string;
       task_id: string;
@@ -620,15 +656,15 @@ export interface components {
     };
     PromotionValue: {
       amount?: number | string | null;
-      channel?: "tiktok_shop";
-      currency?: "USD" | null;
+      channel?: string;
+      currency?: string | null;
       effective_from: string;
       effective_to: string;
       kind: "percent_off" | "amount_off";
-      market?: "US";
+      market?: string;
       percent?: number | string | null;
       schema_version?: "promotion-v1";
-      timezone?: "America/Los_Angeles";
+      timezone?: string;
     };
     ProofLevel: "local" | "ci" | "private" | "deployment" | "live" | "production";
     ProviderDeleteOutput: {
@@ -961,7 +997,7 @@ export interface components {
       storyboard_digest: string;
       validation_report: components["schemas"]["ValidationReport"];
     };
-    TargetPlatform: "tiktok" | "instagram" | "youtube" | "other";
+    TargetPlatform: "amazon" | "shopify" | "tiktok_shop" | "meta_ads" | "tiktok_ads" | "google_ads" | "youtube" | "instagram" | "reddit" | "tiktok" | "other";
     TaskInboxItemOutput: {
       active_run_id: string | null;
       active_run_revision: number | null;
@@ -1140,7 +1176,7 @@ export interface components {
     VideoProjectReviewInput: {
       decision: "pass" | "revise" | "reject";
       notes?: string | null;
-      reviewer: string;
+      reviewer?: string | null;
     };
     VideoProjectReviewOutput: {
       artifact_present: boolean;
@@ -1243,6 +1279,8 @@ export type FactTraceabilityOutput = components["schemas"]["FactTraceabilityOutp
 export type FieldPolicyDefinition = components["schemas"]["FieldPolicyDefinition"];
 export type FindingSeverity = components["schemas"]["FindingSeverity"];
 export type GoalTrack = components["schemas"]["GoalTrack"];
+export type GovernanceSignoffInput = components["schemas"]["GovernanceSignoffInput"];
+export type GovernanceSignoffOutput = components["schemas"]["GovernanceSignoffOutput"];
 export type HTTPValidationError = components["schemas"]["HTTPValidationError"];
 export type HumanReviewOutput = components["schemas"]["HumanReviewOutput"];
 export type ImportAttemptOutput = components["schemas"]["ImportAttemptOutput"];
@@ -1547,6 +1585,67 @@ export interface paths {
         "200": {
           content: {
             "application/json": Array<components["schemas"]["CreativePatternOutput"]>;
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/governance/signoffs": {
+    get: {
+      parameters: {
+        query: {
+          limit?: number;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": Array<components["schemas"]["GovernanceSignoffOutput"]>;
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["GovernanceSignoffInput"];
+        };
+      };
+      responses: {
+        "201": {
+          content: {
+            "application/json": components["schemas"]["GovernanceSignoffOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/governance/signoffs/{signoff_id}": {
+    get: {
+      parameters: {
+        path: {
+          signoff_id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["GovernanceSignoffOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
           };
         };
       };
@@ -2285,6 +2384,27 @@ export interface paths {
         "200": {
           content: {
             "application/json": components["schemas"]["EvidenceArtifactWorkspaceOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/tasks/{task_id}/matter-replay": {
+    get: {
+      parameters: {
+        path: {
+          task_id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": Record<string, unknown>;
           };
         };
         "422": {
