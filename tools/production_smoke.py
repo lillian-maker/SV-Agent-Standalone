@@ -64,11 +64,133 @@ def _result(name: str, ok: bool, detail: str, *, secret: str = "") -> dict[str, 
     return {"check": name, "ok": ok, "detail": _redact_secret(detail, secret)}
 
 
-def _get(client: httpx.Client, path: str, *, secret: str = "") -> httpx.Response:
+def _get(
+    client: httpx.Client,
+    path: str,
+    *,
+    secret: str = "",
+    follow_redirects: bool = False,
+) -> httpx.Response:
     try:
-        return client.get(path, timeout=30)
+        return client.get(path, timeout=30, follow_redirects=follow_redirects)
     except httpx.HTTPError as exc:
         raise httpx.HTTPError(_redact_secret(str(exc), secret)) from None
+
+
+def _run_root_mode_checks(
+    client: httpx.Client,
+    *,
+    has_token: bool,
+    access_token_env: str,
+    token: str,
+) -> list[dict[str, object]]:
+    results: list[dict[str, object]] = []
+
+    root_resp = _get(client, "/", secret=token, follow_redirects=False)
+    root_body = root_resp.text if root_resp.status_code == 200 else ""
+    root_ok = (
+        root_resp.status_code == 200
+        and "/assets/" in root_body
+        and "/console/assets/" not in root_body
+    )
+    results.append(
+        _result(
+            "root_spa_served",
+            root_ok,
+            _status_detail(
+                root_resp.status_code,
+                has_token=has_token,
+                access_token_env=access_token_env,
+                extra="root_assets" if root_ok else "missing root /assets/ or still /console/",
+            ),
+            secret=token,
+        )
+    )
+
+    console_root = _get(client, "/console/", secret=token, follow_redirects=False)
+    loc_root = console_root.headers.get("location", "")
+    console_root_ok = (
+        console_root.status_code == 301
+        and loc_root.endswith("/")
+        and "/console/" not in loc_root
+    )
+    results.append(
+        _result(
+            "console_root_redirect",
+            console_root_ok,
+            _status_detail(
+                console_root.status_code,
+                has_token=has_token,
+                access_token_env=access_token_env,
+                extra=f"location={loc_root}",
+            ),
+            secret=token,
+        )
+    )
+
+    console_sub = _get(client, "/console/video-projects", secret=token, follow_redirects=False)
+    loc_sub = console_sub.headers.get("location", "")
+    console_sub_ok = console_sub.status_code == 301 and loc_sub.endswith("/video-projects")
+    results.append(
+        _result(
+            "console_subpath_redirect",
+            console_sub_ok,
+            _status_detail(
+                console_sub.status_code,
+                has_token=has_token,
+                access_token_env=access_token_env,
+                extra=f"location={loc_sub}",
+            ),
+            secret=token,
+        )
+    )
+
+    compat_resp = _get(client, "/console/health/ready", secret=token, follow_redirects=False)
+    compat_ok = compat_resp.status_code == 200 and compat_resp.json().get("status") == "ok"
+    results.append(
+        _result(
+            "console_api_compat",
+            compat_ok,
+            _status_detail(
+                compat_resp.status_code,
+                has_token=has_token,
+                access_token_env=access_token_env,
+            ),
+            secret=token,
+        )
+    )
+
+    legacy_statuses: dict[str, int] = {}
+    bad_legacy: list[str] = []
+    for legacy_path in ("/works", "/library", "/toolbox", "/admin/dashboard"):
+        resp = _get(client, legacy_path, secret=token, follow_redirects=False)
+        legacy_statuses[legacy_path] = resp.status_code
+        if resp.status_code not in {301, 302, 308, 410}:
+            bad_legacy.append(f"{legacy_path}={resp.status_code}")
+    results.append(
+        _result(
+            "legacy_paths_no_silent_404",
+            len(bad_legacy) == 0,
+            ", ".join(f"{k}:{v}" for k, v in legacy_statuses.items()),
+            secret=token,
+        )
+    )
+
+    metrics_resp = _get(client, "/metrics", secret=token, follow_redirects=False)
+    results.append(
+        _result(
+            "metrics_hidden",
+            metrics_resp.status_code == 404,
+            _status_detail(
+                metrics_resp.status_code,
+                has_token=has_token,
+                access_token_env=access_token_env,
+            ),
+            secret=token,
+        )
+    )
+
+    return results
 
 
 def run(
@@ -76,6 +198,7 @@ def run(
     project_id: str | None,
     month: str,
     *,
+    mode: str = "console",
     allow_missing_billing_credential: bool = False,
     access_token: str | None = None,
     access_token_env: str = DEFAULT_ACCESS_TOKEN_ENV,
@@ -109,6 +232,15 @@ def run(
         transport=transport,
         trust_env=False,
     ) as client:
+        if mode == "root":
+            results.extend(
+                _run_root_mode_checks(
+                    client,
+                    has_token=has_token,
+                    access_token_env=access_token_env,
+                    token=token,
+                )
+            )
         response = _get(client, "/health/ready", secret=token)
         ready_ok = response.status_code == 200 and response.json().get("status") == "ok"
         results.append(
@@ -347,6 +479,12 @@ def main(
         help=f"API route prefix for business checks (default: {DEFAULT_API_PREFIX}).",
     )
     parser.add_argument(
+        "--mode",
+        choices=("console", "root"),
+        default="console",
+        help="Check mode: 'console' (legacy /console/ prefix) or 'root' (post-cutover / routing).",
+    )
+    parser.add_argument(
         "--allow-missing-billing-credential",
         action="store_true",
         help="Accept TENCENT_BILLING_CREDENTIAL_MISSING for a local production-like smoke.",
@@ -361,6 +499,7 @@ def main(
             args.base_url,
             args.project_id,
             args.month,
+            mode=args.mode,
             allow_missing_billing_credential=args.allow_missing_billing_credential,
             access_token=token,
             access_token_env=args.access_token_env,

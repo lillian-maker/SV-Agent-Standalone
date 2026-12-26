@@ -132,6 +132,76 @@ def test_missing_token_on_401_reports_actionable_hint(
     assert "REM_BEARER_TOKEN" in captured.err
 
 
+def _root_mode_handler(
+    *,
+    legacy_toolbox_status: int = 410,
+    metrics_status: int = 404,
+) -> httpx.MockTransport:
+    def handler(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/":
+            return httpx.Response(
+                200, text='<script type="module" src="/assets/index-abc.js"></script>'
+            )
+        if path == "/console/":
+            return httpx.Response(301, headers={"location": "https://smoke.example/"})
+        if path == "/console/video-projects":
+            return httpx.Response(
+                301, headers={"location": "https://smoke.example/video-projects"}
+            )
+        if path in {"/console/health/ready", "/health/ready"}:
+            return httpx.Response(200, json={"status": "ok"})
+        if path == "/works":
+            return httpx.Response(301, headers={"location": "/video-projects"})
+        if path == "/library":
+            return httpx.Response(301, headers={"location": "/assets"})
+        if path == "/toolbox":
+            return httpx.Response(legacy_toolbox_status)
+        if path == "/admin/dashboard":
+            return httpx.Response(410)
+        if path == "/metrics":
+            return httpx.Response(metrics_status)
+        if path == "/api/desktop/v1/video-scenes":
+            return httpx.Response(200, json=EXPECTED_SCENES)
+        if path == "/api/desktop/v1/settings/providers":
+            return httpx.Response(200, json={"providers": []})
+        if path == "/api/desktop/v1/billing/summary":
+            return httpx.Response(200, json={"source": "tencent_billing"})
+        if path == "/api/desktop/v1/video-projects":
+            return httpx.Response(200, json=[])
+        return httpx.Response(404)
+
+    return httpx.MockTransport(handler)
+
+
+def test_root_mode_passes_when_redirects_and_legacy_routes_are_explicit(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    exit_code = production_smoke.main(
+        ["--base-url", "https://smoke.example", "--mode", "root", "--month", "2026-12"],
+        transport=_root_mode_handler(),
+    )
+    captured = capsys.readouterr()
+    assert exit_code == 0, captured.out
+    summary = json.loads(captured.out.strip().splitlines()[-1])
+    assert summary == {"checks": 11, "failed": 0}
+
+
+def test_root_mode_fails_on_silent_404_or_exposed_metrics(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    exit_code = production_smoke.main(
+        ["--base-url", "https://smoke.example", "--mode", "root", "--month", "2026-12"],
+        transport=_root_mode_handler(legacy_toolbox_status=404, metrics_status=200),
+    )
+    captured = capsys.readouterr()
+    assert exit_code == 1
+    lines = [json.loads(line) for line in captured.out.strip().splitlines()[:-1]]
+    failed_names = {item["check"] for item in lines if not item["ok"]}
+    assert "legacy_paths_no_silent_404" in failed_names
+    assert "metrics_hidden" in failed_names
+
+
 def test_sends_bearer_token_and_billing_account_header_when_configured(
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],

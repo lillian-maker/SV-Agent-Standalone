@@ -335,3 +335,55 @@ def test_x_frame_options_conditional_on_allowlist_and_well_known_dedups_cache_co
         ]
         assert len(wk_blocks) == 1, conf_name
         assert "proxy_hide_header Cache-Control;" in wk_blocks[0], conf_name
+
+
+def test_root_cutover_nginx_enforces_dec_m2_15_and_explicit_legacy_mappings() -> None:
+    cutover_conf = _REPO_ROOT / "infra" / "nginx-root-cutover.conf"
+    raw = _strip_comments(cutover_conf.read_text(encoding="utf-8"))
+    server_level = _strip_location_blocks(raw)
+    assert 'proxy_set_header Authorization "";' in server_level
+
+    blocks = _parse_location_blocks(raw)
+    restored: list[str] = []
+    headers_seen: set[str] = set()
+    for header, body in blocks:
+        headers_seen.add(header)
+        assert "add_header" not in body, (
+            f"nginx-root-cutover.conf: forbidden add_header in `location {header}`"
+        )
+        if "proxy_set_header Authorization $http_authorization;" in body:
+            restored.append(header)
+            assert 'proxy_set_header Cookie "";' in body, header
+
+    assert sorted(restored) == sorted(
+        [
+            "^~ /api/desktop/",
+            "= /mcp/v1",
+            "^~ /mcp/v1/",
+            "^~ /console/api/desktop/",
+            "= /console/mcp/v1",
+            "^~ /console/mcp/v1/",
+        ]
+    )
+    for api_header in ("/api/", "^~ /console/api/"):
+        api_blocks = [body for header, body in blocks if header == api_header]
+        assert len(api_blocks) == 1, api_header
+        assert 'proxy_set_header Authorization "";' in api_blocks[0], api_header
+
+    for required_loc in (
+        "= /console",
+        "^~ /console/",
+        "= /works",
+        "= /library",
+        "= /toolbox",
+        "= /admin/dashboard",
+        "= /metrics",
+    ):
+        assert required_loc in headers_seen, f"missing explicit location {required_loc}"
+
+    wk_blocks = [
+        body for header, body in blocks if "/.well-known/oauth-protected-resource" in header
+    ]
+    assert len(wk_blocks) == 1
+    assert "proxy_hide_header Cache-Control;" in wk_blocks[0]
+

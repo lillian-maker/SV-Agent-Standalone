@@ -1,0 +1,59 @@
+# Local-only root-path cutover drill topology (M3-7 / PROD-016).
+# Uses isolated project prefix `m37-cutover`, never touches `infra-*`, never mounts `outputs/`.
+# Example:
+#   docker compose -p m37-cutover -f infra/docker-compose.cutover-drill.yml up -d --build
+services:
+  legacy-pink-stub:
+    image: nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
+    volumes:
+      - ${M37_DRILL_DIR:?set M37_DRILL_DIR}/legacy-pink.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      default:
+        aliases:
+          - legacy-pink-stub
+
+  api-stub:
+    image: nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
+    volumes:
+      - ${M37_DRILL_DIR:?set M37_DRILL_DIR}/api-stub.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      default:
+        aliases:
+          - sv-agent-api
+
+  web-root:
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+      args:
+        VITE_BASE_PATH: /
+        VITE_API_BASE_URL: ""
+    networks:
+      default:
+        aliases:
+          - sv-agent-web
+
+  web-console:
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+      args:
+        VITE_BASE_PATH: /console/
+        VITE_API_BASE_URL: /console/api
+    networks:
+      default:
+        aliases:
+          - sv-agent-web-console
+
+  edge-nginx:
+    image: nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
+    depends_on:
+      - legacy-pink-stub
+      - api-stub
+      - web-root
+      - web-console
+    ports:
+      - "127.0.0.1:${M37_EDGE_PORT:-28088}:8080"
+    volumes:
+      - ${M37_DRILL_DIR:?set M37_DRILL_DIR}/edge-active.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./legacy-retired-archive.html:/etc/nginx/legacy-retired/legacy-retired-archive.html:ro
