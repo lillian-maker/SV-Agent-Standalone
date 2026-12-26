@@ -13,7 +13,7 @@ from app.adapters.db.sv_agent_models import (
     SvTaskRevisionRecord,
 )
 from app.adapters.db.sv_agent_repository import SvAgentRepository
-from app.domain.common.canonical import canonical_digest
+from app.domain.common.canonical import CanonicalJsonVersion, canonical_digest
 from app.domain.sv_agent.entities import (
     GoalTrack,
     PerformanceWindow,
@@ -21,6 +21,7 @@ from app.domain.sv_agent.entities import (
     TargetPlatform,
     Task,
     TaskBrief,
+    task_brief_digest_payload,
 )
 from app.domain.sv_agent.errors import IdempotencyConflict, TaskNotFound, TaskRevisionConflict
 from app.domain.sv_agent.runtime_records import (
@@ -40,7 +41,7 @@ def _task() -> Task:
         goal_track=GoalTrack.BRAND_VOICE_SOCIAL_RESONANCE,
         decision_question="Which baby reaction story should Momcozy test?",
         subject="Momcozy baby-care brand voice",
-        platform=TargetPlatform.TIKTOK,
+        platform=TargetPlatform.TIKTOK_SHOP,
         market="US",
         language="en-US",
         performance_window=PerformanceWindow(
@@ -82,7 +83,10 @@ async def test_create_task_persists_head_revision_event_and_receipt_atomically(
     assert len(replay.entries) == 1
     assert replay.entries[0].event_type is TaskEventType.TASK_CREATED
     assert dict(replay.entries[0].payload) == {
-        "brief_digest": canonical_digest(task.brief),
+        "brief_digest": canonical_digest(
+            task_brief_digest_payload(task.brief, version=CanonicalJsonVersion.STRICT_V2),
+            version=CanonicalJsonVersion.STRICT_V2,
+        ),
         "task_revision_ref": f"{TASK_ID}:1",
         "to_revision": 1,
     }

@@ -158,9 +158,9 @@ async def test_desktop_alias_returns_200_matches_direct_v1_and_records_prefix(
         ("POST", "/mcp/v1"),
         ("POST", "/mcp/v1/"),
     }
-    assert len(ROUTE_AUTH_POLICIES) == 71
+    assert len(ROUTE_AUTH_POLICIES) == 75
     assert route_keys - set(ROUTE_AUTH_POLICIES) == expected_non_policy
-    assert len(route_keys) == len(ROUTE_AUTH_POLICIES) + len(expected_non_policy) == 79
+    assert len(route_keys) == len(ROUTE_AUTH_POLICIES) + len(expected_non_policy) == 83
     assert {("GET", "/health/live"), ("GET", "/health/ready")} <= EXEMPT_ROUTES
     assert {("POST", "/mcp/v1"), ("POST", "/mcp/v1/")} <= MCP_SELF_GUARDED_ROUTES
 

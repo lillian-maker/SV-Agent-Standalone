@@ -36,7 +36,7 @@ def _task() -> Task:
             goal_track=GoalTrack.BRAND_VOICE_SOCIAL_RESONANCE,
             decision_question="Which baby reaction story should Momcozy test?",
             subject="Momcozy baby-care brand voice",
-            platform=TargetPlatform.TIKTOK,
+            platform=TargetPlatform.TIKTOK_SHOP,
             market="US",
             language="en-US",
             performance_window=PerformanceWindow(

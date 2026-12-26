@@ -16,7 +16,8 @@ from app.application.sv_agent.task_inbox import (
     TaskInboxLane,
     TaskInboxOrderingReason,
 )
-from app.domain.common.canonical import canonical_digest
+from app.domain.common.canonical import CanonicalJsonVersion, canonical_digest
+from app.domain.common.operating_scope import store_execution_scope_digest
 from app.domain.sv_agent.entities import (
     CreativeDimension,
     GoalTrack,
@@ -27,6 +28,7 @@ from app.domain.sv_agent.entities import (
     TargetPlatform,
     Task,
     TaskBrief,
+    task_brief_digest_payload,
 )
 from app.domain.sv_agent.errors import JournalIntegrityError
 from tests.integration.conftest import SYNTHETIC_TEST_TENANT_ID
@@ -38,7 +40,7 @@ def _task(*, task_id: str, subject: str, created_at: datetime) -> Task:
             goal_track=GoalTrack.BRAND_VOICE_SOCIAL_RESONANCE,
             decision_question=f"What should {subject} test next?",
             subject=subject,
-            platform=TargetPlatform.TIKTOK,
+            platform=TargetPlatform.TIKTOK_SHOP,
             market="US",
             language="en-US",
             performance_window=PerformanceWindow(
@@ -74,7 +76,23 @@ def _task_revision_record(
         performance_timezone=task.brief.performance_window.timezone,
         stop_condition=task.brief.stop_condition,
         initial_rights_state=task.brief.initial_rights_state.value,
-        brief_digest=brief_digest or canonical_digest(task.brief),
+        operating_scope=(
+            task.brief.operating_scope.to_contract_dict()
+            if task.brief.operating_scope is not None
+            else None
+        ),
+        operating_scope_sha256=(
+            store_execution_scope_digest(task.brief.operating_scope)
+            if task.brief.operating_scope is not None
+            else None
+        ),
+        scope_migration_status="native",
+        canonical_version=CanonicalJsonVersion.STRICT_V2.value,
+        brief_digest=brief_digest
+        or canonical_digest(
+            task_brief_digest_payload(task.brief, version=CanonicalJsonVersion.STRICT_V2),
+            version=CanonicalJsonVersion.STRICT_V2,
+        ),
         created_at=task.created_at,
     )
 

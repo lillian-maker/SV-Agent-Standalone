@@ -17,6 +17,7 @@ from app.domain.sv_agent.entities import (
     TaskBrief,
 )
 from app.domain.sv_agent.errors import (
+    InvalidOperatingScope,
     InvalidReplicationAxis,
     InvalidRunRevision,
     InvalidRunTransition,
@@ -32,7 +33,7 @@ def _brief(goal_track: GoalTrack = GoalTrack.PRODUCT_REPLICATION) -> TaskBrief:
         goal_track=goal_track,
         decision_question="Which bounded creative mechanism should this run test?",
         subject="Momcozy baby-care social content",
-        platform=TargetPlatform.TIKTOK,
+        platform=TargetPlatform.TIKTOK_SHOP,
         market="us",
         language="en-US",
         performance_window=PerformanceWindow(
@@ -73,8 +74,6 @@ LEGAL_TRANSITIONS = {
     (RunState.AWAITING_APPROVAL, RunState.STOPPED),
     (RunState.BLOCKED, RunState.PLANNING),
     (RunState.BLOCKED, RunState.STOPPED),
-    (RunState.FAILED, RunState.PLANNING),
-    (RunState.FAILED, RunState.STOPPED),
 }
 
 PATHS_FROM_DRAFT = {
@@ -213,7 +212,7 @@ def test_task_brief_rejects_a_primary_mechanism_as_a_goal_track() -> None:
             goal_track=PrimaryMechanism.ATTENTION_GRAMMAR,  # type: ignore[arg-type]
             decision_question="What should this test?",
             subject="Momcozy baby-care social content",
-            platform=TargetPlatform.TIKTOK,
+            platform=TargetPlatform.TIKTOK_SHOP,
             market="US",
             language="en-US",
             performance_window=PerformanceWindow(
@@ -234,7 +233,7 @@ def test_task_brief_rejects_blank_required_fields() -> None:
             goal_track=GoalTrack.PRODUCT_REPLICATION,
             decision_question=" ",
             subject="Momcozy baby-care social content",
-            platform=TargetPlatform.TIKTOK,
+            platform=TargetPlatform.TIKTOK_SHOP,
             market="US",
             language="en-US",
             performance_window=PerformanceWindow(
@@ -409,3 +408,68 @@ def test_invalid_transition_preserves_the_original_run_and_has_a_stable_code() -
 
     assert exc_info.value.code == "RUN_TRANSITION_INVALID"
     assert original.state is RunState.RUNNING
+
+
+def test_failed_run_is_terminal_and_can_spawn_retry_run() -> None:
+    failed = _run_at(RunState.FAILED)
+    retry = Run.new_retry_from(failed, task_revision=2)
+
+    assert retry.state is RunState.DRAFT
+    assert retry.revision == 1
+    assert retry.task_id == failed.task_id
+    assert retry.task_revision == 2
+    assert retry.supersedes_run_id == failed.id
+    assert retry.id != failed.id
+
+    with pytest.raises(InvalidRunTransition, match="retry run requires a failed run"):
+        Run.new_retry_from(_run_at(RunState.RUNNING))
+
+
+def test_task_brief_strict_rejects_legacy_platforms_ambiguous_markets_and_oversized_windows() -> None:
+    window = PerformanceWindow(
+        start=date(2026, 10, 1),
+        end=date(2026, 10, 7),
+        timezone="America/Los_Angeles",
+    )
+    for bad_platform in (TargetPlatform.TIKTOK, TargetPlatform.OTHER):
+        with pytest.raises(InvalidOperatingScope):
+            TaskBrief.create(
+                goal_track=GoalTrack.PRODUCT_REPLICATION,
+                decision_question="Which bounded creative mechanism should this run test?",
+                subject="Sample baby-care social content",
+                platform=bad_platform,
+                market="US",
+                language="en-US",
+                performance_window=window,
+                stop_condition="Stop at the declared gate.",
+                initial_rights_state=RightsState.ANALYSIS_ONLY,
+            )
+    for bad_market in ("UK", "EU", "GLOBAL"):
+        with pytest.raises((InvalidOperatingScope, InvalidTaskBrief)):
+            TaskBrief.create(
+                goal_track=GoalTrack.PRODUCT_REPLICATION,
+                decision_question="Which bounded creative mechanism should this run test?",
+                subject="Sample baby-care social content",
+                platform=TargetPlatform.TIKTOK_SHOP,
+                market=bad_market,
+                language="en-US",
+                performance_window=window,
+                stop_condition="Stop at the declared gate.",
+                initial_rights_state=RightsState.ANALYSIS_ONLY,
+            )
+    with pytest.raises(InvalidOperatingScope):
+        TaskBrief.create(
+            goal_track=GoalTrack.PRODUCT_REPLICATION,
+            decision_question="Which bounded creative mechanism should this run test?",
+            subject="Sample baby-care social content",
+            platform=TargetPlatform.TIKTOK_SHOP,
+            market="US",
+            language="en-US",
+            performance_window=PerformanceWindow(
+                start=date(2024, 1, 1),
+                end=date(2026, 10, 1),
+                timezone="America/Los_Angeles",
+            ),
+            stop_condition="Stop at the declared gate.",
+            initial_rights_state=RightsState.ANALYSIS_ONLY,
+        )
