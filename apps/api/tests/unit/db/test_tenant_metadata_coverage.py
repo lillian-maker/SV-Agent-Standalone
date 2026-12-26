@@ -5,6 +5,7 @@ from sqlalchemy import UniqueConstraint
 from app.adapters.db import (  # noqa: F401
     governance_models,
     identity_models,
+    mcp_idempotency_models,
     media_asset_models,
     models,
     motion_reference_models,
@@ -90,14 +91,14 @@ def _inherits_tenant_via_restrict_fks(table_name: str) -> bool:
     return False
 
 
-def test_metadata_covers_all_50_orm_tables_with_tenant_ownership() -> None:
+def test_metadata_covers_all_51_orm_tables_with_tenant_ownership() -> None:
     all_tables = frozenset(Base.metadata.tables.keys())
     expected_all = GOVERNANCE_TABLES | DIRECT_TENANT_BUSINESS_TABLES | EXPECTED_INHERITED_TABLES
     assert len(GOVERNANCE_TABLES) == 9
-    assert len(DIRECT_TENANT_BUSINESS_TABLES) == 15
+    assert len(DIRECT_TENANT_BUSINESS_TABLES) == 16
     assert len(EXPECTED_INHERITED_TABLES) == 26
-    # 50 ORM tables + alembic_version = 51 database tables.
-    assert len(all_tables) == 50
+    # 51 ORM tables + alembic_version = 52 database tables.
+    assert len(all_tables) == 51
     assert all_tables == expected_all
 
 

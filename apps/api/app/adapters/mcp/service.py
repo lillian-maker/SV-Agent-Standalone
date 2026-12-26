@@ -11,11 +11,19 @@ from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.db.mcp_idempotency_repository import McpIdempotencyRepository
+from app.domain.common.safe_projection import assert_safe_projection_value
 from app.domain.sage_contracts.error_codes import SOUL_SELLER_MESSAGES
 from app.settings import Settings
 
 from .registry import MCP_TOOLS_BY_NAME, list_public_mcp_tools
-from .store import MAX_SINGLE_RUN_CREDIT_CAP, McpEdgeStore, StoredAppeal, StoredRun
+from .store import (
+    IDEMPOTENCY_WINDOW,
+    MAX_SINGLE_RUN_CREDIT_CAP,
+    McpEdgeStore,
+    StoredAppeal,
+    StoredRun,
+)
 from .workflows import WORKFLOW_BY_SLUG, WORKFLOW_CATALOG
 
 MAX_INPUT_IMAGE_BYTES = 20 * 1024 * 1024  # strictly < 20 MB per contract
@@ -463,6 +471,31 @@ class McpService:
             )
         quote_id = quote_id.strip()
         idem_key = idem_key.strip()
+        if len(quote_id) > 64:
+            return _jsonrpc_error(
+                req_id,
+                -32602,
+                "quote_id must be at most 64 characters.",
+                sage_code="INPUT_INVALID",
+                http_status=400,
+            )
+        if len(idem_key.encode("utf-8")) > 255:
+            return _jsonrpc_error(
+                req_id,
+                -32602,
+                "idempotency_key must be at most 255 bytes.",
+                sage_code="INPUT_INVALID",
+                http_status=400,
+            )
+
+        if session is not None:
+            return await self._tool_run_pg(
+                req_id,
+                quote_id=quote_id,
+                idem_key=idem_key,
+                principal=principal,
+                session=session,
+            )
 
         existing = self._store.lookup_idempotency(
             tenant_id=principal.tenant_id,
@@ -499,7 +532,7 @@ class McpService:
         deliverables: dict[str, Any] = {
             "workflow": quote.workflow,
             "mode": "managed_orchestration",
-            "db_session_attached": session is not None,
+            "db_session_attached": False,
         }
         run = self._store.create_run(
             tenant_id=principal.tenant_id,
@@ -513,6 +546,133 @@ class McpService:
         payload = _serialize_run(run)
         payload["idempotent_replay"] = False
         return _jsonrpc_result(req_id, _tool_payload(payload))
+
+    async def _tool_run_pg(
+        self,
+        req_id: Any,
+        *,
+        quote_id: str,
+        idem_key: str,
+        principal: McpPrincipal,
+        session: AsyncSession,
+    ) -> tuple[dict[str, Any], int]:
+        repo = McpIdempotencyRepository()
+        now = self._store.now()
+        expires_at = now + IDEMPOTENCY_WINDOW
+
+        await repo.delete_expired_key(
+            session,
+            tenant_id=principal.tenant_id,
+            idempotency_key=idem_key,
+            now=now,
+        )
+        existing = await repo.get_by_key(
+            session,
+            tenant_id=principal.tenant_id,
+            idempotency_key=idem_key,
+        )
+        if existing is not None:
+            if existing.quote_id != quote_id:
+                return _jsonrpc_error(
+                    req_id,
+                    -32009,
+                    SOUL_SELLER_MESSAGES["IDEMPOTENCY_CONFLICT"],
+                    sage_code="IDEMPOTENCY_CONFLICT",
+                    http_status=409,
+                )
+            if existing.status != "completed" or existing.response_payload is None:
+                return _jsonrpc_error(
+                    req_id,
+                    -32009,
+                    SOUL_SELLER_MESSAGES["IDEMPOTENCY_CONFLICT"],
+                    sage_code="IDEMPOTENCY_CONFLICT",
+                    http_status=409,
+                )
+            replay_payload = dict(existing.response_payload)
+            replay_payload["idempotent_replay"] = True
+            return _jsonrpc_result(req_id, _tool_payload(replay_payload))
+
+        quote = self._store.get_quote(tenant_id=principal.tenant_id, quote_id=quote_id)
+        if quote is None:
+            return _jsonrpc_error(
+                req_id,
+                -32004,
+                "Quote not found.",
+                sage_code="QUOTE_NOT_FOUND",
+                http_status=404,
+            )
+
+        claimed_id = await repo.try_claim(
+            session,
+            tenant_id=principal.tenant_id,
+            idempotency_key=idem_key,
+            quote_id=quote_id,
+            now=now,
+            expires_at=expires_at,
+        )
+        if claimed_id is None:
+            # Lost concurrent INSERT ... ON CONFLICT DO NOTHING race: inspect winning row.
+            raced = await repo.get_by_key(
+                session,
+                tenant_id=principal.tenant_id,
+                idempotency_key=idem_key,
+            )
+            if (
+                raced is None
+                or raced.quote_id != quote_id
+                or raced.status != "completed"
+                or raced.response_payload is None
+            ):
+                return _jsonrpc_error(
+                    req_id,
+                    -32009,
+                    SOUL_SELLER_MESSAGES["IDEMPOTENCY_CONFLICT"],
+                    sage_code="IDEMPOTENCY_CONFLICT",
+                    http_status=409,
+                )
+            replay_payload = dict(raced.response_payload)
+            replay_payload["idempotent_replay"] = True
+            return _jsonrpc_result(req_id, _tool_payload(replay_payload))
+
+        try:
+            deliverables: dict[str, Any] = {
+                "workflow": quote.workflow,
+                "mode": "managed_orchestration",
+                "db_session_attached": True,
+            }
+            run = self._store.create_run(
+                tenant_id=principal.tenant_id,
+                quote=quote,
+                idempotency_key=idem_key,
+                initiator_actor_id=principal.actor_id,
+                status="queued" if quote.estimated_credits > 0 else "succeeded",
+                credits_charged=quote.estimated_credits,
+                deliverables=deliverables,
+            )
+            payload = _serialize_run(run)
+            assert_safe_projection_value(
+                payload,
+                message="MCP idempotency response_payload contains sensitive value",
+            )
+            await repo.mark_completed(
+                session,
+                tenant_id=principal.tenant_id,
+                record_id=claimed_id,
+                run_id=run.run_id,
+                response_payload=payload,
+                now=now,
+            )
+        except Exception:
+            await repo.release_pending(
+                session,
+                tenant_id=principal.tenant_id,
+                record_id=claimed_id,
+            )
+            raise
+
+        result_payload = dict(payload)
+        result_payload["idempotent_replay"] = False
+        return _jsonrpc_result(req_id, _tool_payload(result_payload))
 
     def _tool_get_run(
         self,

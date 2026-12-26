@@ -126,12 +126,119 @@ test.describe("M2-9 controlled embedding & theme", () => {
     expect(pageErrors).toEqual([]);
     expect(consoleErrors).toEqual([]);
 
-    // 3. Allowlisted host loads `timeline-diff` sub-workbench (gracefully renders even for synthetic refs).
+    // 3. Allowlisted host loads `timeline-diff` sub-workbench with real tenant-owned script & versions (CF-05).
+    const prodRes = await request.post("/api/desktop/v1/products", {
+      headers: authHeaders,
+      data: {
+        title: "M2-9 Embed Diff Product",
+        description: "Product fixture for tenant-owned timeline-diff embed claim",
+        category_path: [],
+        images: [],
+        facts: [
+          {
+            claim_type: "feature",
+            claim: "The pouch is resealable",
+            value: { text: "The pouch is resealable" },
+            evidence_excerpt: "Front packaging note",
+          },
+          {
+            claim_type: "spec",
+            claim: "Each pouch holds 300 milliliters",
+            value: { text: "Each pouch holds 300 milliliters" },
+            evidence_excerpt: "Back label specification",
+          },
+        ],
+      },
+    });
+    expect(prodRes.status()).toBe(201);
+    const product = (await prodRes.json()) as {
+      product_id: string;
+      facts: Array<{ id: string }>;
+    };
+    for (const fact of product.facts) {
+      const confirmed = await request.patch(
+        `/api/desktop/v1/products/${product.product_id}/facts/${fact.id}`,
+        { headers: authHeaders, data: { status: "confirmed" } },
+      );
+      expect(confirmed.status()).toBe(200);
+      const locked = await request.patch(
+        `/api/desktop/v1/products/${product.product_id}/facts/${fact.id}`,
+        { headers: authHeaders, data: { status: "locked" } },
+      );
+      expect(locked.status()).toBe(200);
+    }
+    const genRes = await request.post(
+      `/api/desktop/v1/products/${product.product_id}/script-generations`,
+      {
+        headers: {
+          ...authHeaders,
+          "Idempotency-Key": `e2e-m29-gen-${Date.now()}`,
+        },
+        data: {
+          target_duration_seconds: 15,
+          language: "en",
+          audience: "general",
+          creative_pattern_key: "problem_solution",
+          selected_fact_ids: product.facts.map((f) => f.id),
+          excluded_fact_ids: [],
+        },
+      },
+    );
+    expect(genRes.status()).toBe(202);
+    const genJob = (await genRes.json()) as { id: string; result_id?: string | null };
+    let scriptId = genJob.result_id ?? "";
+    const deadline = Date.now() + 20_000;
+    while (Date.now() < deadline) {
+      const pollRes = await request.get(`/api/desktop/v1/jobs/${genJob.id}`, {
+        headers: authHeaders,
+      });
+      expect(pollRes.status()).toBe(200);
+      const polled = (await pollRes.json()) as { state: string; result_id?: string | null };
+      if (polled.result_id) scriptId = polled.result_id;
+      if (polled.state === "succeeded") break;
+      expect(polled.state).not.toMatch(/failed/);
+      await page.waitForTimeout(300);
+    }
+    expect(scriptId).not.toBe("");
+    const scriptRes = await request.get(`/api/desktop/v1/scripts/${scriptId}`, {
+      headers: authHeaders,
+    });
+    expect(scriptRes.status()).toBe(200);
+    const scriptData = (await scriptRes.json()) as {
+      versions: Array<{
+        id: string;
+        draft: { shots: Array<{ supported_fact_ids: string[] }> };
+      }>;
+    };
+    const v1 = scriptData.versions[0];
+    const factIds = product.facts.map((f) => f.id);
+    const deriveRes = await request.post(
+      `/api/desktop/v1/scripts/${scriptId}/versions/${v1.id}/derive`,
+      {
+        headers: {
+          ...authHeaders,
+          "Idempotency-Key": `e2e-m29-derive-${Date.now()}`,
+        },
+        data: {
+          fact_bindings: v1.draft.shots.map((shot, idx) => ({
+            shot_index: idx,
+            fact_id:
+              idx === 0
+                ? factIds.find((id) => id !== shot.supported_fact_ids[0]) ??
+                  shot.supported_fact_ids[0]
+                : shot.supported_fact_ids[0],
+          })),
+        },
+      },
+    );
+    expect(deriveRes.status()).toBe(201);
+    const v2 = (await deriveRes.json()) as { id: string };
+
     const diffClaim = await mintClaim({
       subworkbench: "timeline-diff",
-      script_id: project.id,
-      control_version_id: "11111111-1111-4111-8111-111111111111",
-      variant_version_id: "22222222-2222-4222-8222-222222222222",
+      script_id: scriptId,
+      control_version_id: v1.id,
+      variant_version_id: v2.id,
     });
     await page.goto(
       `http://127.0.0.1:${ALLOWED_HOST_PORT}/?` +

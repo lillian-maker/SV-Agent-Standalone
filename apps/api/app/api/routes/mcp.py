@@ -235,6 +235,12 @@ async def mcp_dispatch(
             principal=principal,
             session=session,
         )
+    in_transaction = getattr(session, "in_transaction", None)
+    if callable(in_transaction) and in_transaction():
+        if 200 <= status_code < 300:
+            await session.commit()
+        else:
+            await session.rollback()
     return JSONResponse(
         status_code=status_code,
         content=payload,

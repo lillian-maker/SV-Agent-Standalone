@@ -56,6 +56,9 @@ class ProductSourceRecord(Base):
 
 class ProductSnapshotRecord(Base):
     __tablename__ = "product_snapshots"
+    __table_args__ = (
+        Index("ix_product_snapshots_source_created", "source_id", "created_at"),
+    )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
     source_id: Mapped[UUID] = mapped_column(
@@ -77,6 +80,23 @@ class ProductFactRecord(Base):
         CheckConstraint(
             "evidence_kind IN ('user_assertion', 'source_field')",
             name="ck_product_facts_evidence_kind",
+        ),
+        CheckConstraint(
+            "(operation_key IS NULL AND operation_input_digest IS NULL) "
+            "OR (operation_key IS NOT NULL AND operation_input_digest IS NOT NULL)",
+            name="ck_product_facts_operation_metadata",
+        ),
+        CheckConstraint(
+            "claim_type <> 'promotion' OR rem_promotion_value_is_valid(value)",
+            name="ck_product_facts_promotion_value",
+        ),
+        Index("ix_product_facts_snapshot", "snapshot_id"),
+        Index(
+            "uq_product_facts_snapshot_operation_key",
+            "snapshot_id",
+            "operation_key",
+            unique=True,
+            postgresql_where=text("operation_key IS NOT NULL"),
         ),
     )
 
@@ -107,6 +127,13 @@ class JobRecord(Base):
             name="uq_job_tenant_idempotency",
         ),
         Index("ix_jobs_tenant_created", "tenant_id", "created_at"),
+        Index("ix_jobs_tenant_state_created", "tenant_id", "state", "created_at"),
+        Index(
+            "ix_jobs_tenant_result_id",
+            "tenant_id",
+            "result_id",
+            postgresql_where=text("result_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
@@ -134,6 +161,38 @@ class OutboxEventRecord(Base):
     __tablename__ = "outbox_events"
     __table_args__ = (
         UniqueConstraint("job_id", "event_type", name="uq_outbox_events_job_type"),
+        CheckConstraint(
+            "event_type = 'job.dispatch.v1'",
+            name="ck_outbox_events_type",
+        ),
+        CheckConstraint(
+            "delivery_state IN ('pending', 'leased', 'published', 'dead')",
+            name="ck_outbox_events_delivery_state",
+        ),
+        CheckConstraint(
+            "delivery_attempt_count >= 0",
+            name="ck_outbox_events_attempt_count",
+        ),
+        CheckConstraint(
+            "manual_retry_count >= 0",
+            name="ck_outbox_events_manual_retry_count",
+        ),
+        CheckConstraint(
+            "(delivery_state = 'pending' AND lease_token IS NULL "
+            "AND lease_expires_at IS NULL AND published_at IS NULL "
+            "AND dead_letter_code IS NULL AND dead_lettered_at IS NULL) "
+            "OR (delivery_state = 'leased' AND lease_token IS NOT NULL "
+            "AND lease_expires_at IS NOT NULL AND published_at IS NULL "
+            "AND dead_letter_code IS NULL AND dead_lettered_at IS NULL) "
+            "OR (delivery_state = 'published' AND lease_token IS NULL "
+            "AND lease_expires_at IS NULL AND published_at IS NOT NULL "
+            "AND dead_letter_code IS NULL AND dead_lettered_at IS NULL) "
+            "OR (delivery_state = 'dead' AND lease_token IS NULL "
+            "AND lease_expires_at IS NULL AND published_at IS NULL "
+            "AND dead_letter_code IS NOT NULL AND dead_lettered_at IS NOT NULL)",
+            name="ck_outbox_events_delivery_fields",
+        ),
+        Index("ix_outbox_events_due", "delivery_state", "available_at", "id"),
         Index("ix_outbox_events_tenant_id", "tenant_id"),
     )
 
@@ -172,6 +231,10 @@ class OutboxEventRecord(Base):
 
 class JobEventRecord(Base):
     __tablename__ = "job_events"
+    __table_args__ = (
+        CheckConstraint("attempt_count >= 0", name="ck_job_events_attempt_count"),
+        Index("ix_job_events_timeline", "job_id", "event_sequence"),
+    )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
     job_id: Mapped[UUID] = mapped_column(
@@ -193,6 +256,15 @@ class JobEventRecord(Base):
 
 class ImportAttemptRecord(Base):
     __tablename__ = "import_attempts"
+    __table_args__ = (
+        CheckConstraint(
+            "stage IN ('started', 'parsed', 'succeeded', 'failed')",
+            name="ck_import_attempts_stage",
+        ),
+        CheckConstraint("attempt_token >= 1", name="ck_import_attempts_token"),
+        Index("ix_import_attempts_job", "job_id", "attempt_sequence"),
+        Index("ix_import_attempts_source", "source_id", "created_at"),
+    )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
     job_id: Mapped[UUID] = mapped_column(
@@ -224,6 +296,9 @@ class ImportAttemptRecord(Base):
 
 class ScriptGenerationRecord(Base):
     __tablename__ = "script_generations"
+    __table_args__ = (
+        Index("ix_script_generations_snapshot_id", "snapshot_id"),
+    )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
     snapshot_id: Mapped[UUID] = mapped_column(
@@ -246,9 +321,30 @@ class ScriptGenerationRecord(Base):
 class ScriptVersionRecord(Base):
     __tablename__ = "script_versions"
     __table_args__ = (
+        UniqueConstraint(
+            "parent_version_id",
+            "operation_key",
+            name="uq_script_versions_parent_operation",
+        ),
+        CheckConstraint(
+            "(revision_kind IS NULL AND actor_kind IS NULL AND reason_code IS NULL "
+            "AND operation_key IS NULL AND operation_input_digest IS NULL) "
+            "OR (revision_kind IS NOT NULL AND actor_kind IS NOT NULL "
+            "AND reason_code IS NOT NULL AND operation_key IS NOT NULL "
+            "AND operation_input_digest IS NOT NULL "
+            "AND revision_kind = 'fact_rebind' AND actor_kind = 'local_operator' "
+            "AND reason_code = 'fact_rebind')",
+            name="ck_script_versions_fact_rebind_provenance",
+        ),
         CheckConstraint(
             "canonical_version IN ('legacy_strip_v1', 'strict_v2')",
             name="ck_script_versions_canonical_version",
+        ),
+        Index("ix_script_versions_generation", "generation_id", "created_at"),
+        Index(
+            "ix_script_versions_parent_version_id",
+            "parent_version_id",
+            postgresql_where=text("parent_version_id IS NOT NULL"),
         ),
     )
 
@@ -286,6 +382,7 @@ class StoryboardVersionRecord(Base):
             "canonical_version IN ('legacy_strip_v1', 'strict_v2')",
             name="ck_storyboard_versions_canonical_version",
         ),
+        Index("ix_storyboard_versions_snapshot_id", "snapshot_id"),
     )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
@@ -329,6 +426,11 @@ class StoryboardApprovalEventRecord(Base):
             "storyboard_id",
             "operation_key",
             name="uq_storyboard_approval_event_operation",
+        ),
+        Index(
+            "ix_storyboard_approval_events_latest",
+            "storyboard_id",
+            "event_sequence",
         ),
     )
 

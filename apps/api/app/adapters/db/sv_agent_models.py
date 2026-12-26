@@ -534,6 +534,7 @@ class SvRuntimeLineageLinkRecord(Base):
             "verification_digest",
             name="uq_sv_runtime_lineage_verified_link",
         ),
+        Index("ix_sv_runtime_lineage_links_task_run", "task_id", "run_id"),
     )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
@@ -602,6 +603,12 @@ class SvApprovalRequestRecord(Base):
             "octet_length(limitations::text) <= 262144 AND "
             "octet_length(stale_if::text) <= 262144",
             name="ck_sv_approval_requests_payload_sizes",
+        ),
+        Index(
+            "ix_sv_approval_requests_task_run_created",
+            "task_id",
+            "run_id",
+            "created_at",
         ),
     )
 
@@ -673,6 +680,7 @@ class SvToolRunRecord(Base):
             "octet_length(artifact_refs::text) <= 262144",
             name="ck_sv_tool_runs_artifact_refs_size",
         ),
+        Index("ix_sv_tool_runs_task_run_status", "task_id", "run_id", "status"),
     )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)

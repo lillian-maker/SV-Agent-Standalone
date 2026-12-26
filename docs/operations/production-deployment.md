@@ -445,7 +445,7 @@ WHERE e.event_type = 'video.project.human_review_recorded'
 
 ### 18.2 并发建索引（`0032` `CREATE INDEX CONCURRENTLY`）运维步骤
 
-- 迁移 `0032` 在 Alembic `op.get_context().autocommit_block()` 内执行 `CREATE INDEX CONCURRENTLY IF NOT EXISTS`，可直接通过 `docker compose` / `alembic upgrade head` 自动迁移路径运行，避免大表建索引持 `SHARE` 锁阻塞线上写流量。
+- 迁移 `0032_data_align_mcp_idempotency`（注：Alembic `version_num` 为 `VARCHAR(32)`，故采用 31 字符 revision ID）在 Alembic `op.get_context().autocommit_block()` 内执行 `CREATE INDEX CONCURRENTLY IF NOT EXISTS`，可直接通过 `docker compose` / `alembic upgrade head` 自动迁移路径运行，避免大表建索引持 `SHARE` 锁阻塞线上写流量。
 - 升级前建议设置会话级 `lock_timeout`（如 `5s`），并确认无长时间未提交事务阻塞 `CONCURRENTLY` 等待阶段。
 - 升级完成后执行只读校验，确保无 `INVALID` 残留索引：
   ```sql
