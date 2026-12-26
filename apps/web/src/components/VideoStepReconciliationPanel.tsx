@@ -13,11 +13,13 @@ const OPERATION_LABELS: Record<string, string> = {
   video: "视频",
   image: "图像",
   tts: "配音",
+  text: "文本",
 };
 
 const RESOLUTION_LABELS: Record<ReconciliationResolution, string> = {
   attach_task_id: "录入外部任务号（恢复轮询）",
   confirm_not_charged: "确认未扣费（解冻重试）",
+  confirm_charged: "确认已扣费（结转实扣）",
 };
 
 function generateIdempotencyKey(prefix: string): string {

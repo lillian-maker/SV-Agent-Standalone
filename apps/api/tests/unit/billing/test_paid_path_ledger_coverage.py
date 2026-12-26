@@ -1,0 +1,114 @@
+"""Architecture tests: every paid external call path is ledger-guarded & Wave-4 locked."""
+
+from __future__ import annotations
+
+import ast
+from pathlib import Path
+
+import pytest
+
+from app.api.auth import validate_startup_security
+from app.domain.billing.ledger import assert_live_charge_disabled_or_approved
+from app.domain.billing.price_card import LiveChargeLockedError
+from app.settings import Settings
+
+REPO_ROOT = Path(__file__).resolve().parents[5]
+APP_ROOT = REPO_ROOT / "apps" / "api" / "app"
+
+# Explicit allowlist of files permitted to invoke provider .generate() / .submit() / .synthesize()
+# directly (either guarded orchestrators or internal provider wrappers/adapters).
+ALLOWED_PAID_CALL_FILES: frozenset[str] = frozenset(
+    {
+        "apps/api/app/application/video_project_executor.py",
+        "apps/api/app/application/video_poll_service.py",
+        "apps/api/app/application/script_ledger_provider.py",
+        "apps/api/app/application/generations.py",
+        "apps/api/app/adapters/providers/fallback.py",
+        "apps/api/app/adapters/providers/fallback_text.py",
+        "apps/api/app/adapters/providers/fallback_video.py",
+        "apps/api/app/adapters/providers/tencent_vod_aigc_image.py",
+        "apps/api/app/adapters/providers/tencent_mps_tts.py",
+        "apps/api/app/adapters/providers/tokenhub_video.py",
+        "apps/api/app/adapters/providers/tokenhub_text.py",
+        "apps/api/app/adapters/providers/openai_compatible.py",
+        "apps/api/app/adapters/providers/deterministic.py",
+        "apps/api/app/worker/tasks.py",
+    }
+)
+
+
+def _provider_calls_in_file(path: Path) -> list[tuple[int, str]]:
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    hits: list[tuple[int, str]] = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+            continue
+        method = node.func.attr
+        if method not in {"generate", "synthesize", "submit"}:
+            continue
+        receiver = ast.unparse(node.func.value)
+        if any(
+            key in receiver
+            for key in (
+                "provider",
+                "text_provider",
+                "image_provider",
+                "image_task_provider",
+                "video_provider",
+                "tts_provider",
+                "script_provider",
+            )
+        ):
+            hits.append((node.lineno, f"{receiver}.{method}()"))
+    return hits
+
+
+def test_all_external_provider_calls_stay_within_ledger_guarded_allowlist() -> None:
+    violations: list[str] = []
+    for py_path in sorted(APP_ROOT.rglob("*.py")):
+        rel = py_path.relative_to(REPO_ROOT).as_posix()
+        hits = _provider_calls_in_file(py_path)
+        if hits and rel not in ALLOWED_PAID_CALL_FILES:
+            for lineno, expr in hits:
+                violations.append(f"{rel}:{lineno}: {expr}")
+    assert not violations, f"Unlisted paid provider call paths found: {violations}"
+
+
+def test_executor_text_and_sync_image_paths_reserve_before_calling_provider() -> None:
+    executor_src = (APP_ROOT / "application" / "video_project_executor.py").read_text(
+        encoding="utf-8"
+    )
+    assert "reserve_text_submit" in executor_src
+    assert "reserve_image_submit" in executor_src
+    assert "self._check_budget(\n                project,\n                images=count,\n                submit=False" not in executor_src
+
+    tasks_src = (APP_ROOT / "worker" / "tasks.py").read_text(encoding="utf-8")
+    assert "LedgerGuardedScriptProvider" in tasks_src
+
+
+def test_wave4_live_charge_lock_defaults_false_and_fails_closed() -> None:
+    cfg = Settings(_env_file=None)  # type: ignore[call-arg]
+    assert cfg.store_workflow_live_charge_enabled is False
+
+    env_example = (REPO_ROOT / ".env.example").read_text(encoding="utf-8")
+    assert "REM_STORE_WORKFLOW_LIVE_CHARGE_ENABLED=false" in env_example
+
+    prod_compose = (REPO_ROOT / "infra" / "docker-compose.prod.yml").read_text(
+        encoding="utf-8"
+    )
+    assert "REM_STORE_WORKFLOW_LIVE_CHARGE_ENABLED: ${REM_STORE_WORKFLOW_LIVE_CHARGE_ENABLED:-false}" in prod_compose
+
+    # Direct guard refuses live charge without approved adapter.
+    with pytest.raises(LiveChargeLockedError) as exc:
+        assert_live_charge_disabled_or_approved(
+            live_charge_enabled=True, live_adapter_registered=False
+        )
+    assert exc.value.code == "LIVE_CHARGE_LOCKED"
+
+    # Startup validation rejects live charge enabled in any environment.
+    locked_cfg = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        store_workflow_live_charge_enabled=True,
+    )
+    with pytest.raises(RuntimeError, match="REM_STORE_WORKFLOW_LIVE_CHARGE_ENABLED"):
+        validate_startup_security(locked_cfg)
