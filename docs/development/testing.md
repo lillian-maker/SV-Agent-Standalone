@@ -836,3 +836,13 @@ rtk node "$SOUL_CONTRACTS_ROOT/scripts/generate-evidence-bundle.mjs" \
   --gate-report test-results/gate-result.json --skipped-contracts 0 \
   --out test-results/evidence-bundle.json
 ```
+
+## Split CI gates (`pr-quick` / `main-full`), acceptance ledger, and frontend checks (M3-6)
+
+- **`pr-quick`** (every `pull_request`): runs pinned Soul contract verification, config parity, FFmpeg manifest check, acceptance ledger template check, `infra/docker-compose.prod.yml config -q`, `viral_replication` & `oracle`, `momcozy_assets` Layers 1–2, `alembic upgrade head` + `alembic check` (zero drift), `ruff`/`mypy`, non-FFmpeg backend unit/contract/API tests (explicitly `--ignore`d via `tools.ci.ffmpeg_media_manifest --pytest-ignore-args`, zero skips), `infra/tests` (including `test_e2e_overlay_security.py`), OpenAPI TS drift check, `npm run lint`, split `typecheck:app` / `typecheck:test`, Vitest zero-skip gate, `npm run build`, `npm run check:bundle`, `scan_seller_sanitization`, and emits `gate-result-pr-quick.json` (`sv-agent-gate-result-v1`).
+- **`main-full`** (`push` to `main` / `sv/M3-integration`, `workflow_dispatch`, or PR label `run-full-gate`): adds `momcozy_assets` Layer 3, full backend suite with PostgreSQL concurrency DB, real `ffmpeg`/`libass` media tests (`tools.ci.ffmpeg_media_manifest --require-executed-args`), migration reversibility (`test_single_head_reversibility_compose_path_and_zero_drift`), blocking `npm audit --audit-level=high`, non-blocking `pip-audit` trial, and **3 consecutive Playwright E2E runs** against the hardened production compose overlay (`infra/docker-compose.prod.yml` + `docker-compose.prod.build.yml` + `docker-compose.e2e-overlay.yml`), emitting `gate-result-main-full.json`.
+- **Frontend TypeScript split & bundle budget**:
+  - `npm --prefix apps/web run typecheck:app` checks production `src/` without test globals (`tsconfig.app.json`).
+  - `npm --prefix apps/web run typecheck:test` checks tests and configs (`tsconfig.test.json`).
+  - `npm --prefix apps/web run check:bundle` enforces entry JS/CSS raw and gzip budgets against `apps/web/dist/index.html`.
+- **D-77 acceptance ledger**: templates and runbooks live under `docs/governance/acceptance/`. Validate templates with `uv run --project apps/api python -m tools.ci.check_acceptance_ledger --check-template` and signed releases with `--strict --expected-sha256 <sha>`.

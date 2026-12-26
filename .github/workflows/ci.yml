@@ -2,14 +2,226 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, sv/M3-integration]
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  workflow_dispatch:
+    inputs:
+      run_full:
+        description: "Run the full main-full gate suite (including concurrency, FFmpeg media, migration reversibility, and 3x E2E on hardened prod compose overlay)"
+        type: boolean
+        required: false
+        default: true
 
 permissions:
   contents: read
 
 jobs:
-  verify:
+  pr-quick:
+    name: pr-quick
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: reverse_engineer_mode
+          POSTGRES_USER: reverse_engineer_mode
+          POSTGRES_PASSWORD: local-development-only
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U reverse_engineer_mode -d reverse_engineer_mode"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s
+          --health-timeout 3s --health-retries 20
+    env:
+      REM_DATABASE_URL: postgresql+asyncpg://reverse_engineer_mode:local-development-only@localhost:5432/reverse_engineer_mode
+      REM_REDIS_URL: redis://localhost:6379/0
+      TEST_DATABASE_URL: postgresql+asyncpg://reverse_engineer_mode:local-development-only@localhost:5432/reverse_engineer_mode
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@d0d8abe699bfb85fec6de9f7adb5ae17292296ff # v6
+        with:
+          version: "0.11.14"
+          enable-cache: true
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22.22.0"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - name: Read pinned Sage-Native-soul commit
+        id: contracts_pin
+        run: |
+          soul_commit=$(node -e "const fs=require('fs'); const p=JSON.parse(fs.readFileSync('contracts-pin.json','utf8')); if (p.pin_state!=='pinned' || !/^[0-9a-f]{40}$/.test(String(p.soul_commit||''))) { process.exit(1); } process.stdout.write(p.soul_commit);")
+          echo "soul_commit=$soul_commit" >> "$GITHUB_OUTPUT"
+          echo "SOUL_CONTRACTS_ROOT=$GITHUB_WORKSPACE/.contracts/Sage-Native-soul" >> "$GITHUB_ENV"
+          echo "SAGE_REQUIRE_CONTRACTS=1" >> "$GITHUB_ENV"
+      - name: Checkout pinned Sage-Native-soul (read-only)
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: zjgulai/Sage-Native-soul
+          ref: ${{ steps.contracts_pin.outputs.soul_commit }}
+          path: .contracts/Sage-Native-soul
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Verify Sage contracts pin
+        run: node "$SOUL_CONTRACTS_ROOT/scripts/dev/verify-pin.mjs" contracts-pin.json "$SOUL_CONTRACTS_ROOT"
+      - name: Backend dependencies
+        run: uv sync --project apps/api --python 3.12 --all-extras --frozen
+      - name: Generate ephemeral CI credential encryption key
+        run: |
+          key=$(uv run --project apps/api python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
+          echo "::add-mask::$key"
+          echo "REM_CREDENTIAL_ENCRYPTION_KEY=$key" >> "$GITHUB_ENV"
+      - name: CI gate self-tests, config parity, FFmpeg manifest, acceptance ledger templates, and prod compose config
+        timeout-minutes: 3
+        run: |
+          uv run --project apps/api python -m unittest discover -s tools/ci/tests -v
+          uv run --project apps/api ruff check tools/ci
+          uv run --project apps/api ruff format --check tools/ci
+          MYPYPATH=apps/api uv run --project apps/api python -m mypy --explicit-package-bases tools/ci
+          uv run --project apps/api python -m tools.ci.check_config_parity
+          uv run --project apps/api python -m tools.ci.ffmpeg_media_manifest --check
+          uv run --project apps/api python -m tools.ci.check_acceptance_ledger --check-template
+          REM_POSTGRES_PASSWORD=ci-config-check \
+          REM_REDIS_PASSWORD=ci-config-check \
+          REM_IDENTITY_HASH_KEY=ci-config-check \
+          REM_RESOURCE_TICKET_SECRET=ci-config-check \
+          REM_METRICS_SCRAPE_TOKEN=ci-config-check \
+            docker compose -f infra/docker-compose.prod.yml config -q
+      - name: "SV-Agent synthetic — artifact contracts and workflow oracle"
+        timeout-minutes: 5
+        run: |
+          uv run --project apps/api python -m unittest tools.viral_replication.tests.test_artifact_contracts -v
+          uv run --project apps/api python -m unittest tools.viral_replication_oracle.tests.test_oracle -v
+          uv run --project apps/api python -m tools.viral_replication_oracle
+          uv run --project apps/api ruff check tools/viral_replication tools/viral_replication_oracle
+          uv run --project apps/api ruff format --check tools/viral_replication tools/viral_replication_oracle
+          MYPYPATH=apps/api uv run --project apps/api python -m mypy --explicit-package-bases tools/viral_replication tools/viral_replication_oracle
+      - name: "Momcozy synthetic — Layer 1 & 2"
+        timeout-minutes: 5
+        run: |
+          uv run --project apps/api python -m unittest tools.momcozy_assets.tests.test_contracts -v
+          uv run --project apps/api ruff check tools/momcozy_assets
+          uv run --project apps/api python -m mypy --explicit-package-bases tools/momcozy_assets/aggregate_index.py tools/momcozy_assets/contracts.py tools/momcozy_assets/private_gate.py
+          uv run --project apps/api python -m unittest tools.momcozy_assets.tests.test_aggregate_index -v
+      - name: Backend quick migration, static checks, and non-FFmpeg unit/contract/API tests
+        run: |
+          uv run --project apps/api alembic -c apps/api/alembic.ini upgrade head
+          uv run --project apps/api alembic -c apps/api/alembic.ini check
+          uv run --project apps/api ruff check apps/api migrations infra/tests
+          uv run --project apps/api mypy apps/api/app
+          mkdir -p test-results
+          ignore_args=$(uv run --project apps/api python -m tools.ci.ffmpeg_media_manifest --pytest-ignore-args)
+          # shellcheck disable=SC2086
+          uv run --project apps/api pytest apps/api/tests/unit apps/api/tests/contracts apps/api/tests/integration/api $ignore_args -q -rs --junitxml=test-results/backend-quick-junit.xml
+          uv run --project apps/api python -m tools.ci.check_zero_skips \
+            --suite backend \
+            --format junit \
+            --report test-results/backend-quick-junit.xml \
+            --allowlist tools/ci/allowed_skips.json \
+            --summary-file "$GITHUB_STEP_SUMMARY" \
+            --require-executed test_env_example_has_no_duplicate_keys_and_prod_compose_forwards_all_tuning_vars
+      - name: Frontend dependencies
+        run: npm --prefix apps/web ci
+      - name: OpenAPI TypeScript contract drift check
+        run: uv run --project apps/api python -m tools.ci.generate_openapi_types --check
+      - name: Frontend lint, split typecheck, unit tests, build, and bundle budget
+        run: |
+          npm --prefix apps/web run lint
+          npm --prefix apps/web run typecheck:app
+          npm --prefix apps/web run typecheck:test
+          mkdir -p apps/web/test-results
+          npm --prefix apps/web test -- --run --no-allowOnly --reporter=default --reporter=json --outputFile.json=test-results/frontend-report.json
+          uv run --project apps/api python -m tools.ci.check_zero_skips \
+            --suite frontend \
+            --format vitest-json \
+            --report apps/web/test-results/frontend-report.json \
+            --allowlist tools/ci/allowed_skips.json \
+            --summary-file "$GITHUB_STEP_SUMMARY"
+          npm --prefix apps/web run build
+          npm --prefix apps/web run check:bundle
+      - name: Sage Epoch 1.4 consumer contract gates and pr-quick gate-result
+        run: |
+          uv run --project apps/api python -m tools.ci.generate_contracts_pin --soul-root "$SOUL_CONTRACTS_ROOT" --check
+          mkdir -p test-results apps/web/test-results
+          uv run --project apps/api pytest apps/api/tests/contracts -q -rs --junitxml=test-results/contracts-backend-junit.xml
+          uv run --project apps/api python -m tools.ci.check_zero_skips \
+            --suite contracts-backend \
+            --format junit \
+            --report test-results/contracts-backend-junit.xml \
+            --allowlist tools/ci/allowed_skips.json \
+            --summary-file "$GITHUB_STEP_SUMMARY" \
+            --require-executed test_consumer_pin_metadata_and_44_contracts \
+            --require-executed test_all_44_pinned_files_loadable_and_hashes_match \
+            --require-executed test_verify_pin_mjs_passes_and_catches_all_three_tamper_vectors \
+            --require-executed test_all_22_schemas_are_valid_draft_2020_12_with_unique_ids_and_local_refs \
+            --require-executed test_gate_result_passes_soul_evidence_bundle_and_sync_checks \
+            --require-executed test_d04_05_scanner_zero_hard_blocks_across_seller_surfaces
+          uv run --project apps/api python -m tools.ci.scan_seller_sanitization \
+            --soul-root "$SOUL_CONTRACTS_ROOT" \
+            --web-dist apps/web/dist \
+            --summary-file "$GITHUB_STEP_SUMMARY"
+          npm --prefix apps/web test -- --run --no-allowOnly --reporter=default --reporter=json --outputFile.json=test-results/contracts-frontend-report.json src/contracts
+          uv run --project apps/api python -m tools.ci.check_zero_skips \
+            --suite contracts-frontend \
+            --format vitest-json \
+            --report apps/web/test-results/contracts-frontend-report.json \
+            --allowlist tools/ci/allowed_skips.json \
+            --summary-file "$GITHUB_STEP_SUMMARY"
+          uv run --project apps/api pytest infra/tests -q -rs --junitxml=test-results/contracts-infra-junit.xml
+          uv run --project apps/api python -m tools.ci.check_zero_skips \
+            --suite contracts-infra \
+            --format junit \
+            --report test-results/contracts-infra-junit.xml \
+            --allowlist tools/ci/allowed_skips.json \
+            --summary-file "$GITHUB_STEP_SUMMARY" \
+            --require-executed test_ingress_contract_schema_loads_and_matches_epoch14_invariants \
+            --require-executed test_e2e_overlay_contains_only_allowlisted_keys_and_never_relaxes_hardening
+          uv run --project apps/api python -m tools.ci.emit_gate_result \
+            --pin contracts-pin.json \
+            --pin-ok \
+            --backend-junit test-results/contracts-backend-junit.xml \
+            --frontend-json apps/web/test-results/contracts-frontend-report.json \
+            --infra-junit test-results/contracts-infra-junit.xml \
+            --extra-junit backend-quick=test-results/backend-quick-junit.xml \
+            --extra-vitest frontend-unit=apps/web/test-results/frontend-report.json \
+            --stage bundle-budget=pass \
+            --stage prod-compose-config=pass \
+            --stage acceptance-ledger-template=pass \
+            --mode pr-quick \
+            --out test-results/gate-result-pr-quick.json
+          node "$SOUL_CONTRACTS_ROOT/scripts/generate-evidence-bundle.mjs" \
+            --repo SV-Agent \
+            --wave R-Wave-3 \
+            --repo-dir . \
+            --gate-report test-results/gate-result-pr-quick.json \
+            --skipped-contracts 0 \
+            --out test-results/evidence-bundle-pr-quick.json
+      - name: Upload pr-quick gate-result
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: gate-result-pr-quick
+          retention-days: 7
+          path: |
+            test-results/gate-result-pr-quick.json
+            test-results/evidence-bundle-pr-quick.json
+
+  main-full:
+    name: main-full
+    if: >-
+      github.event_name == 'push' ||
+      (github.event_name == 'workflow_dispatch' && github.event.inputs.run_full != 'false') ||
+      (github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'run-full-gate'))
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -68,11 +280,26 @@ jobs:
         run: node "$SOUL_CONTRACTS_ROOT/scripts/dev/verify-pin.mjs" contracts-pin.json "$SOUL_CONTRACTS_ROOT"
       - name: Backend dependencies
         run: uv sync --project apps/api --python 3.12 --all-extras --frozen
-      - name: Generate ephemeral CI credential encryption key
+      - name: Generate ephemeral CI secrets (masked)
         run: |
-          key=$(uv run --project apps/api python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
-          echo "::add-mask::$key"
-          echo "REM_CREDENTIAL_ENCRYPTION_KEY=$key" >> "$GITHUB_ENV"
+          uv run --project apps/api python - <<'PY'
+          import os
+          from secrets import token_hex, token_urlsafe
+          from cryptography.fernet import Fernet
+          values = {
+              "REM_CREDENTIAL_ENCRYPTION_KEY": Fernet.generate_key().decode(),
+              "E2E_PG_PASSWORD": token_urlsafe(24),
+              "E2E_REDIS_PASSWORD": token_urlsafe(24),
+              "E2E_IDENTITY_HASH_KEY": token_hex(32),
+              "E2E_RESOURCE_TICKET_SECRET": token_hex(32),
+              "E2E_METRICS_SCRAPE_TOKEN": token_hex(24),
+          }
+          env_file = os.environ["GITHUB_ENV"]
+          with open(env_file, "a", encoding="utf-8") as fh:
+              for k, v in values.items():
+                  print(f"::add-mask::{v}")
+                  fh.write(f"{k}={v}\n")
+          PY
       - name: Install FFmpeg with libass
         run: |
           for attempt in 1 2 3 4; do
@@ -87,7 +314,7 @@ jobs:
           done
           echo "::error::Failed to install ffmpeg with libass after 4 attempts"
           exit 1
-      - name: CI gate self-tests and config parity
+      - name: CI gate self-tests, config parity, FFmpeg manifest, acceptance ledger, and prod compose config
         timeout-minutes: 3
         run: |
           uv run --project apps/api python -m unittest discover -s tools/ci/tests -v
@@ -95,61 +322,53 @@ jobs:
           uv run --project apps/api ruff format --check tools/ci
           MYPYPATH=apps/api uv run --project apps/api python -m mypy --explicit-package-bases tools/ci
           uv run --project apps/api python -m tools.ci.check_config_parity
+          uv run --project apps/api python -m tools.ci.ffmpeg_media_manifest --check
+          uv run --project apps/api python -m tools.ci.check_acceptance_ledger --check-template
+          REM_POSTGRES_PASSWORD="$E2E_PG_PASSWORD" \
+          REM_REDIS_PASSWORD="$E2E_REDIS_PASSWORD" \
+          REM_IDENTITY_HASH_KEY="$E2E_IDENTITY_HASH_KEY" \
+          REM_RESOURCE_TICKET_SECRET="$E2E_RESOURCE_TICKET_SECRET" \
+          REM_METRICS_SCRAPE_TOKEN="$E2E_METRICS_SCRAPE_TOKEN" \
+            docker compose -f infra/docker-compose.prod.yml config -q
+          if compgen -G "docs/governance/acceptance/releases/*/acceptance-ledger.json" > /dev/null; then
+            for ledger in docs/governance/acceptance/releases/*/acceptance-ledger.json; do
+              roster="$(dirname "$ledger")/signoff-roster.json"
+              uv run --project apps/api python -m tools.ci.check_acceptance_ledger \
+                --strict \
+                --ledger "$ledger" \
+                --roster "$roster" \
+                --expected-sha256 "$GITHUB_SHA"
+            done
+          fi
       - name: "SV-Agent synthetic — artifact contracts and workflow oracle"
         timeout-minutes: 5
         run: |
-          {
-            echo "### SV-Agent synthetic · Batch 1 contract gates"
-            echo "Canonical artifact schema: typed artifacts, references, closed values and cross-artifact invariants."
-            echo "Fixture shape: committed synthetic inputs are readable; this is not canonical artifact validation."
-            echo "Workflow expectations: six synthetic mechanism routes return bounded dispositions and stable finding codes."
-            echo "Scope excludes runtime persistence, providers, real media, publication and approval."
-          } >> "$GITHUB_STEP_SUMMARY"
           uv run --project apps/api python -m unittest tools.viral_replication.tests.test_artifact_contracts -v
           uv run --project apps/api python -m unittest tools.viral_replication_oracle.tests.test_oracle -v
           uv run --project apps/api python -m tools.viral_replication_oracle
           uv run --project apps/api ruff check tools/viral_replication tools/viral_replication_oracle
           uv run --project apps/api ruff format --check tools/viral_replication tools/viral_replication_oracle
           MYPYPATH=apps/api uv run --project apps/api python -m mypy --explicit-package-bases tools/viral_replication tools/viral_replication_oracle
-          echo "Result: all three bounded synthetic gates passed." >> "$GITHUB_STEP_SUMMARY"
-      - name: "Momcozy synthetic — Layer 1: contracts and static checks"
-        timeout-minutes: 3
+      - name: "Momcozy synthetic — Layer 1, 2, and 3"
+        timeout-minutes: 10
         run: |
-          {
-            echo "### Momcozy synthetic CI · Layer 1/3 — contracts and static checks"
-            echo "Scope: committed synthetic fixtures only; no ignored real media library."
-          } >> "$GITHUB_STEP_SUMMARY"
           uv run --project apps/api python -m unittest tools.momcozy_assets.tests.test_contracts -v
           uv run --project apps/api ruff check tools/momcozy_assets
           uv run --project apps/api python -m mypy --explicit-package-bases tools/momcozy_assets/aggregate_index.py tools/momcozy_assets/contracts.py tools/momcozy_assets/private_gate.py
-          echo "Result: passed." >> "$GITHUB_STEP_SUMMARY"
-      - name: "Momcozy synthetic — Layer 2: Aggregate Index contracts"
-        timeout-minutes: 5
-        run: |
-          {
-            echo "### Momcozy synthetic CI · Layer 2/3 — Aggregate Index contracts"
-            echo "Scope: committed synthetic fixtures only; no ignored real media library."
-          } >> "$GITHUB_STEP_SUMMARY"
           uv run --project apps/api python -m unittest tools.momcozy_assets.tests.test_aggregate_index -v
-          echo "Result: passed." >> "$GITHUB_STEP_SUMMARY"
-      - name: "Momcozy synthetic — Layer 3: Private Gate contracts"
-        timeout-minutes: 10
-        run: |
-          {
-            echo "### Momcozy synthetic CI · Layer 3/3 — Private Gate contracts"
-            echo "Scope: committed synthetic fixtures only; this is not a real-library Private Gate receipt."
-          } >> "$GITHUB_STEP_SUMMARY"
           uv run --project apps/api python -m unittest tools.momcozy_assets.tests.test_private_gate -v
-          echo "Result: passed." >> "$GITHUB_STEP_SUMMARY"
-      - name: Backend migration and checks
+      - name: Backend full migration, drift-zero check, concurrency, FFmpeg media, and reversibility tests
         run: |
           uv run --project apps/api python -m tools.ci.prepare_concurrency_db
           uv run --project apps/api alembic -c apps/api/alembic.ini upgrade head
+          uv run --project apps/api alembic -c apps/api/alembic.ini check
           REM_DATABASE_URL="$SV_CONCURRENCY_TEST_DATABASE_URL" uv run --project apps/api alembic -c apps/api/alembic.ini upgrade head
           uv run --project apps/api ruff check apps/api migrations infra/tests
           uv run --project apps/api mypy apps/api/app
           mkdir -p test-results
           uv run --project apps/api pytest apps/api/tests -q -rs --junitxml=test-results/backend-junit.xml
+          media_req_args=$(uv run --project apps/api python -m tools.ci.ffmpeg_media_manifest --require-executed-args)
+          # shellcheck disable=SC2086
           uv run --project apps/api python -m tools.ci.check_zero_skips \
             --suite backend \
             --format junit \
@@ -163,23 +382,36 @@ jobs:
             --require-executed test_concurrent_distinct_decisions_allow_exactly_one_human_event \
             --require-executed test_concurrent_same_key_different_decisions_conflict_without_duplicate \
             --require-executed test_concurrent_new_artifact_version_makes_the_old_request_stale \
-            --require-executed test_assembles_two_clips_with_voiceover_and_subtitles \
-            --require-executed test_assembles_clips_with_voiceover_only \
-            --require-executed test_assembles_silent_clips_without_audio \
-            --require-executed test_missing_clip_is_rejected_before_ffmpeg \
-            --require-executed test_quality_probe_reads_audio_and_black_facts \
-            --require-executed test_quality_probe_skips_audio_measurement_for_silent_video \
-            --require-executed test_ffprobe_reads_a_real_mp4 \
+            $media_req_args \
             --require-executed test_env_example_has_no_duplicate_keys_and_prod_compose_forwards_all_tuning_vars \
-            --require-executed test_10_concurrent_direct_reserve_video_submit_allows_exactly_one
-      - name: Frontend dependencies
-        run: npm --prefix apps/web ci
+            --require-executed test_10_concurrent_direct_reserve_video_submit_allows_exactly_one \
+            --require-executed test_single_head_reversibility_compose_path_and_zero_drift
+      - name: pip-audit trial (non-blocking)
+        continue-on-error: true
+        run: |
+          {
+            echo "### pip-audit trial (non-blocking)"
+            echo '```text'
+            uv export --project apps/api --frozen --no-hashes --no-dev -o /tmp/m36-reqs.txt
+            if uvx pip-audit -r /tmp/m36-reqs.txt --progress-spinner off 2>&1; then
+              echo "RESULT=CLEAN"
+            else
+              echo "RESULT=FINDINGS_OR_ERROR"
+            fi
+            rm -f /tmp/m36-reqs.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Frontend dependencies and npm audit (blocking high+)
+        run: |
+          npm --prefix apps/web ci
+          npm --prefix apps/web audit --audit-level=high
       - name: OpenAPI TypeScript contract drift check
         run: uv run --project apps/api python -m tools.ci.generate_openapi_types --check
-      - name: Frontend checks
+      - name: Frontend checks and bundle budget
         run: |
           npm --prefix apps/web run lint
-          npm --prefix apps/web run typecheck
+          npm --prefix apps/web run typecheck:app
+          npm --prefix apps/web run typecheck:test
           mkdir -p apps/web/test-results
           npm --prefix apps/web test -- --run --no-allowOnly --reporter=default --reporter=json --outputFile.json=test-results/frontend-report.json
           uv run --project apps/api python -m tools.ci.check_zero_skips \
@@ -189,7 +421,8 @@ jobs:
             --allowlist tools/ci/allowed_skips.json \
             --summary-file "$GITHUB_STEP_SUMMARY"
           npm --prefix apps/web run build
-      - name: Sage Epoch 1.4 consumer contract gates and gate-result
+          npm --prefix apps/web run check:bundle
+      - name: Sage Epoch 1.4 consumer contract gates
         run: |
           uv run --project apps/api python -m tools.ci.generate_contracts_pin --soul-root "$SOUL_CONTRACTS_ROOT" --check
           mkdir -p test-results apps/web/test-results
@@ -224,36 +457,10 @@ jobs:
             --report test-results/contracts-infra-junit.xml \
             --allowlist tools/ci/allowed_skips.json \
             --summary-file "$GITHUB_STEP_SUMMARY" \
-            --require-executed test_ingress_contract_schema_loads_and_matches_epoch14_invariants
-          uv run --project apps/api python -m tools.ci.emit_gate_result \
-            --pin contracts-pin.json \
-            --pin-ok \
-            --backend-junit test-results/contracts-backend-junit.xml \
-            --frontend-json apps/web/test-results/contracts-frontend-report.json \
-            --infra-junit test-results/contracts-infra-junit.xml \
-            --mode ci \
-            --out test-results/gate-result.json
-          node "$SOUL_CONTRACTS_ROOT/scripts/generate-evidence-bundle.mjs" \
-            --repo SV-Agent \
-            --wave R-Wave-1 \
-            --repo-dir . \
-            --gate-report test-results/gate-result.json \
-            --skipped-contracts 0 \
-            --out test-results/evidence-bundle.json
-      - name: Upload contracts gate-result
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
-        if: always()
-        with:
-          name: contracts-gate-result
-          retention-days: 7
-          path: |
-            test-results/gate-result.json
-            test-results/evidence-bundle.json
+            --require-executed test_ingress_contract_schema_loads_and_matches_epoch14_invariants \
+            --require-executed test_e2e_overlay_contains_only_allowlisted_keys_and_never_relaxes_hardening
       - name: Install Chromium
         run: |
-          # The browser comes from the Playwright CDN; system deps come from
-          # apt, whose hosts have shown transient DNS failures on hosted
-          # runners. Retry the apt-backed step before giving up.
           npm --prefix apps/web exec -- playwright install chromium
           for attempt in 1 2 3 4; do
             if npm --prefix apps/web exec -- playwright install-deps chromium; then
@@ -264,22 +471,120 @@ jobs:
           done
           echo "::error::playwright install-deps failed after 4 attempts"
           exit 1
-      - name: Start E2E stack
+      - name: Start hardened production compose E2E stack
         env:
+          REM_POSTGRES_PASSWORD: ${{ env.E2E_PG_PASSWORD }}
+          REM_REDIS_PASSWORD: ${{ env.E2E_REDIS_PASSWORD }}
+          REM_CREDENTIAL_ENCRYPTION_KEY: ${{ env.REM_CREDENTIAL_ENCRYPTION_KEY }}
+          REM_IDENTITY_HASH_KEY: ${{ env.E2E_IDENTITY_HASH_KEY }}
+          REM_RESOURCE_TICKET_SECRET: ${{ env.E2E_RESOURCE_TICKET_SECRET }}
+          REM_METRICS_SCRAPE_TOKEN: ${{ env.E2E_METRICS_SCRAPE_TOKEN }}
           REM_WEB_FRAME_ANCESTORS: "http://127.0.0.1:15179"
-        run: docker compose -f infra/docker-compose.yml up -d --build
-      - name: Browser E2E
+          REM_WEB_BIND_PORT: "5173"
+          DEV_OIDC_PORT: "8090"
         run: |
-          npm --prefix apps/web run e2e
-          uv run --project apps/api python -m tools.ci.check_zero_skips \
-            --suite e2e \
-            --format playwright-json \
-            --report apps/web/test-results/e2e-report.json \
-            --allowlist tools/ci/allowed_skips.json \
-            --summary-file "$GITHUB_STEP_SUMMARY"
+          docker compose -p sv-agent-e2e \
+            -f infra/docker-compose.prod.yml \
+            -f infra/docker-compose.prod.build.yml \
+            -f infra/docker-compose.e2e-overlay.yml \
+            --profile local-db \
+            up -d --build
+          for i in $(seq 1 30); do
+            code=$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:5173/health/ready || true)
+            if [ "$code" = "200" ]; then break; fi
+            sleep 2
+          done
+          test "$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:5173/health/live)" = "200"
+          test "$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:5173/health/ready)" = "200"
+          test "$(curl -s -o /dev/null -w "%{http_code}" http://127.0.0.1:5173/metrics)" = "404"
+          docker compose -p sv-agent-e2e \
+            -f infra/docker-compose.prod.yml \
+            -f infra/docker-compose.prod.build.yml \
+            -f infra/docker-compose.e2e-overlay.yml \
+            --profile local-db \
+            exec -T api env PYTHONPATH=/workspace/apps/api python - < tools/seed_sv_agent_dev_fixture.py
+      - name: Browser E2E (3 consecutive runs verifying zero-flake & zero-skip consistency)
+        env:
+          E2E_BASE_URL: "http://127.0.0.1:5173"
+          E2E_OIDC_PORT: "8090"
+          E2E_OIDC_BASE_URL: "http://127.0.0.1:8090"
+        run: |
+          mkdir -p test-results
+          counts=()
+          for run_idx in 1 2 3; do
+            echo "=== E2E Run ${run_idx}/3 ==="
+            npm --prefix apps/web run e2e
+            cp apps/web/test-results/e2e-report.json "test-results/e2e-run-${run_idx}.json"
+            uv run --project apps/api python -m tools.ci.check_zero_skips \
+              --suite e2e \
+              --format playwright-json \
+              --report "test-results/e2e-run-${run_idx}.json" \
+              --allowlist tools/ci/allowed_skips.json \
+              --summary-file "$GITHUB_STEP_SUMMARY"
+            passed=$(uv run --project apps/api python -c "from pathlib import Path; from tools.ci.check_zero_skips import parse_playwright_json; r=parse_playwright_json(Path('test-results/e2e-run-${run_idx}.json')); print(len(r.passed))")
+            counts+=("$passed")
+          done
+          echo "E2E 3-run passed counts: ${counts[*]}"
+          test "${counts[0]}" = "${counts[1]}"
+          test "${counts[1]}" = "${counts[2]}"
+      - name: Emit main-full gate-result and evidence bundle
+        if: always()
+        run: |
+          if [ -f test-results/contracts-backend-junit.xml ] && [ -f apps/web/test-results/contracts-frontend-report.json ] && [ -f test-results/contracts-infra-junit.xml ]; then
+            extra_args=()
+            [ -f test-results/backend-junit.xml ] && extra_args+=(--extra-junit "backend-full=test-results/backend-junit.xml")
+            [ -f apps/web/test-results/frontend-report.json ] && extra_args+=(--extra-vitest "frontend-unit=apps/web/test-results/frontend-report.json")
+            for run_idx in 1 2 3; do
+              [ -f "test-results/e2e-run-${run_idx}.json" ] && extra_args+=(--extra-playwright "e2e-run-${run_idx}=test-results/e2e-run-${run_idx}.json")
+            done
+            uv run --project apps/api python -m tools.ci.emit_gate_result \
+              --pin contracts-pin.json \
+              --pin-ok \
+              --backend-junit test-results/contracts-backend-junit.xml \
+              --frontend-json apps/web/test-results/contracts-frontend-report.json \
+              --infra-junit test-results/contracts-infra-junit.xml \
+              "${extra_args[@]}" \
+              --stage bundle-budget=pass \
+              --stage prod-compose-config=pass \
+              --stage acceptance-ledger-template=pass \
+              --stage npm-audit=pass \
+              --mode main-full \
+              --out test-results/gate-result-main-full.json || true
+            if [ -f test-results/gate-result-main-full.json ]; then
+              node "$SOUL_CONTRACTS_ROOT/scripts/generate-evidence-bundle.mjs" \
+                --repo SV-Agent \
+                --wave R-Wave-3 \
+                --repo-dir . \
+                --gate-report test-results/gate-result-main-full.json \
+                --skipped-contracts 0 \
+                --out test-results/evidence-bundle-main-full.json || true
+            fi
+          fi
       - name: Compose logs on failure
         if: failure()
-        run: docker compose -f infra/docker-compose.yml logs --no-color
+        env:
+          REM_POSTGRES_PASSWORD: ${{ env.E2E_PG_PASSWORD }}
+          REM_REDIS_PASSWORD: ${{ env.E2E_REDIS_PASSWORD }}
+          REM_CREDENTIAL_ENCRYPTION_KEY: ${{ env.REM_CREDENTIAL_ENCRYPTION_KEY }}
+          REM_IDENTITY_HASH_KEY: ${{ env.E2E_IDENTITY_HASH_KEY }}
+          REM_RESOURCE_TICKET_SECRET: ${{ env.E2E_RESOURCE_TICKET_SECRET }}
+          REM_METRICS_SCRAPE_TOKEN: ${{ env.E2E_METRICS_SCRAPE_TOKEN }}
+        run: |
+          docker compose -p sv-agent-e2e \
+            -f infra/docker-compose.prod.yml \
+            -f infra/docker-compose.prod.build.yml \
+            -f infra/docker-compose.e2e-overlay.yml \
+            --profile local-db \
+            logs --no-color || true
+      - name: Upload main-full gate-result
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: gate-result-main-full
+          retention-days: 7
+          path: |
+            test-results/gate-result-main-full.json
+            test-results/evidence-bundle-main-full.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: failure()
         with:
