@@ -64,6 +64,7 @@ from app.application.generations import GenerationWorker
 from app.application.outbox import TASK_NAME_BY_JOB_TYPE, VIDEO_PROJECT_TASK_NAME
 from app.application.paid_calls_guard import ensure_paid_calls_enabled
 from app.application.provider_credential_factory import build_provider_credential_service
+from app.application.script_ledger_provider import LedgerGuardedScriptProvider
 from app.application.video_project_executor import VideoProjectStepExecutor
 from app.application.video_project_facts import verify_bound_facts_for_update
 from app.application.video_project_journal import DbVideoProjectStepJournal
@@ -365,7 +366,14 @@ async def _run_generation(job_id: UUID, *, allow_retry: bool = False) -> str | N
                     )
                     return None
                 provider = FallbackScriptProvider(providers, labels=labels)
-                result = await GenerationWorker(factory, provider).run(
+                guarded_provider = LedgerGuardedScriptProvider(
+                    session_factory=factory,
+                    job_id=job_id,
+                    provider=provider,
+                    model=labels[0].split("/", 1)[-1] if labels else "gpt-5.5",
+                    provider_label="openai_compatible",
+                )
+                result = await GenerationWorker(factory, guarded_provider).run(
                     job_id, allow_retry=allow_retry
                 )
         else:

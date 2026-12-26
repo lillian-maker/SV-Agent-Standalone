@@ -357,6 +357,7 @@ class FakeJournal:
         duration_seconds: float,
         limits: BudgetLimits,
         lease_token: object | None = None,
+        resolution: str | None = None,
     ) -> VideoSubmitReservation:
         existing = await self.submitted_task(project_id, step_key)
         if existing is not None:
@@ -387,6 +388,7 @@ class FakeJournal:
         image_count: int,
         limits: BudgetLimits,
         lease_token: object | None = None,
+        resolution: str | None = None,
     ) -> ImageSubmitReservation:
         existing = await self.image_submitted_task(project_id, step_key)
         if existing is not None:

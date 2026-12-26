@@ -13,13 +13,14 @@ PROVIDER_RECEIPT_EVENT_TYPES = (
     "video.project.image_submitted",
     "video.project.tts_submit_attempted",
     "video.project.tts_completed",
+    "video.project.text_submit_attempted",
     "video.project.provider_completed",
     "video.project.submit_rejected",
     "video.project.submit_reconciled",
     "video.project.storage_degraded",
 )
 
-SubmitOperation = Literal["video", "image", "tts"]
+SubmitOperation = Literal["video", "image", "tts", "text"]
 
 
 class JournalSubmitBlocked(Exception):
@@ -65,6 +66,12 @@ class TtsSubmitReservation:
     kind: Literal["proceed", "cached"]
     attempt_id: UUID | None = None
     receipt: dict[str, Any] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class TextSubmitReservation:
+    kind: Literal["proceed"] = "proceed"
+    attempt_id: UUID | None = None
 
 
 class VideoProjectStepJournal(Protocol):
@@ -167,6 +174,7 @@ class VideoProjectStepJournal(Protocol):
         duration_seconds: float,
         limits: BudgetLimits,
         lease_token: UUID | None = None,
+        resolution: str | None = None,
     ) -> VideoSubmitReservation: ...
 
     async def reserve_image_submit(
@@ -181,6 +189,7 @@ class VideoProjectStepJournal(Protocol):
         image_count: int,
         limits: BudgetLimits,
         lease_token: UUID | None = None,
+        resolution: str | None = None,
     ) -> ImageSubmitReservation: ...
 
     async def reserve_tts_submit(
@@ -222,3 +231,37 @@ class VideoProjectStepJournal(Protocol):
         error_code: str,
         error_detail: str,
     ) -> None: ...
+
+    async def reserve_text_submit(
+        self,
+        project_id: UUID,
+        step_key: str,
+        *,
+        input_digest: str,
+        idempotency_key: str,
+        provider: str,
+        model: str,
+        estimated_prompt_tokens: int,
+        max_output_tokens: int,
+        limits: BudgetLimits,
+        lease_token: UUID | None = None,
+    ) -> TextSubmitReservation: ...
+
+    async def mark_submit_succeeded(
+        self,
+        attempt_id: UUID,
+        *,
+        actual_units: dict[str, Any] | None = None,
+        resolution: str | None = None,
+        usage_estimated: bool = False,
+    ) -> dict[str, Any] | None: ...
+
+    async def mark_submit_failed_after_accept(
+        self,
+        attempt_id: UUID,
+        *,
+        error_code: str,
+        error_detail: str,
+        settle_instead_of_release: bool = False,
+        actual_units: dict[str, Any] | None = None,
+    ) -> dict[str, Any] | None: ...

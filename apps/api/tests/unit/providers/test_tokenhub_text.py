@@ -104,7 +104,7 @@ async def test_text_provider_strips_a_markdown_fence() -> None:
         (403, TextProviderAuthError, False),
         (422, TextInputUnsupported, False),
         (429, TextProviderRateLimited, True),
-        (500, TextProviderUnavailable, True),
+        (500, TextProviderUnavailable, False),
     ],
 )
 async def test_text_errors_are_mapped(

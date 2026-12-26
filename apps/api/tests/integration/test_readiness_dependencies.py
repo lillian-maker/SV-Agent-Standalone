@@ -92,9 +92,9 @@ async def test_readiness_fails_503_without_leaking_internals_when_dependency_dow
 @pytest.mark.parametrize(
     ("db_revision", "expected_ready"),
     [
-        ("0029_tighten_sv_task_head_guard", True),   # equal to code head
-        ("0030_future_forward_expand", True),        # newer than code head (rollback-safe)
-        ("0028_scope_canonical_signoff", False),     # known older revision behind head
+        ("0030_points_ledger_and_pricing", True),    # equal to code head
+        ("0031_future_forward_expand", True),        # newer than code head (rollback-safe)
+        ("0029_tighten_sv_task_head_guard", False),  # known older revision behind head
         (None, False),                               # missing revision
         ("", False),                                 # blank revision
     ],
@@ -104,7 +104,7 @@ def test_alembic_revision_compatibility_equal_newer_and_behind(
     expected_ready: bool,
 ) -> None:
     code_head, known = health.load_alembic_revision_graph()
-    assert code_head == "0029_tighten_sv_task_head_guard"
+    assert code_head == "0030_points_ledger_and_pricing"
     assert health.is_alembic_revision_compatible(db_revision, code_head, known) is expected_ready
 
 

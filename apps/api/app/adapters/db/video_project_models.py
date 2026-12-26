@@ -191,12 +191,13 @@ class VideoProjectSubmitAttemptRecord(Base):
     __tablename__ = "video_project_submit_attempts"
     __table_args__ = (
         CheckConstraint(
-            "operation IN ('video', 'image', 'tts')",
+            "operation IN ('video', 'image', 'tts', 'text')",
             name="ck_vpsa_operation",
         ),
         CheckConstraint(
             "status IN ('attempting', 'accepted', 'rejected_not_charged', "
-            "'unreconciled', 'reconciled_attached', 'reconciled_not_charged')",
+            "'unreconciled', 'reconciled_attached', 'reconciled_not_charged', "
+            "'reconciled_charged')",
             name="ck_vpsa_status",
         ),
         CheckConstraint(
@@ -233,6 +234,16 @@ class VideoProjectSubmitAttemptRecord(Base):
                 "operation = 'tts' AND status IN ('attempting', 'unreconciled')"
             ),
         ),
+        Index(
+            "uq_vpsa_active_text",
+            "project_id",
+            "step_key",
+            "input_digest",
+            unique=True,
+            postgresql_where=text(
+                "operation = 'text' AND status IN ('attempting', 'unreconciled')"
+            ),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
@@ -259,11 +270,11 @@ class VideoProjectReconciliationRecord(Base):
     __tablename__ = "video_project_reconciliations"
     __table_args__ = (
         CheckConstraint(
-            "operation IN ('video', 'image', 'tts')",
+            "operation IN ('video', 'image', 'tts', 'text')",
             name="ck_vpr_operation",
         ),
         CheckConstraint(
-            "resolution IN ('attach_task_id', 'confirm_not_charged')",
+            "resolution IN ('attach_task_id', 'confirm_not_charged', 'confirm_charged')",
             name="ck_vpr_resolution",
         ),
         CheckConstraint(
@@ -276,7 +287,8 @@ class VideoProjectReconciliationRecord(Base):
             " AND operation IN ('video', 'image') "
             " AND external_task_id IS NOT NULL "
             " AND octet_length(external_task_id) BETWEEN 1 AND 128) "
-            "OR (resolution = 'confirm_not_charged' AND external_task_id IS NULL)",
+            "OR (resolution IN ('confirm_not_charged', 'confirm_charged') "
+            " AND external_task_id IS NULL)",
             name="ck_vpr_attach_task_id",
         ),
         CheckConstraint(

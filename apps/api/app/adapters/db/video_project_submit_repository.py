@@ -107,7 +107,7 @@ class VideoProjectSubmitRepository:
                 VideoProjectSubmitAttemptRecord.status.in_(ACTIVE_ATTEMPT_STATUSES),
             )
         )
-        if operation == "tts" and input_digest is not None:
+        if operation in {"tts", "text"} and input_digest is not None:
             query = query.where(VideoProjectSubmitAttemptRecord.input_digest == input_digest)
         return await self._session.scalar(
             query.order_by(VideoProjectSubmitAttemptRecord.created_at.desc()).limit(1)

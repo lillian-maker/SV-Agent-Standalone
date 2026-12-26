@@ -329,19 +329,27 @@ async def test_project_budget_sums_provider_events(
         "video_seconds": 3.0,
         "tts_characters": 10,
         "paid_submits": 3,
+        "text_calls": 0,
+        "credits": 0,
     }
     assert body["limits"] == {
         "images": 2,
         "video_seconds": 10.0,
         "tts_characters": 20,
         "paid_submits": 3,
+        "text_calls": 20,
+        "credits": 500,
     }
     assert body["remaining"] == {
         "images": 1.0,
         "video_seconds": 7.0,
         "tts_characters": 10.0,
         "paid_submits": 0.0,
+        "text_calls": 20.0,
+        "credits": 500.0,
     }
+    assert body["exceeded_dimensions"] == ["paid_submits"]
+    assert body["is_legacy_unpriced"] is True
     assert body["exhausted"] is True
 
 

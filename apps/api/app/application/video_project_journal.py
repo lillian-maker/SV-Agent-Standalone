@@ -5,6 +5,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.adapters.db.points_ledger_repository import PointsLedgerRepository
 from app.adapters.db.tenant_guard import resolve_session_tenant
 from app.adapters.db.video_project_models import (
     VideoProjectEventRecord,
@@ -12,6 +13,13 @@ from app.adapters.db.video_project_models import (
 )
 from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.adapters.db.video_project_submit_repository import VideoProjectSubmitRepository
+from app.application.points_ledger import PointsLedgerService
+from app.domain.billing.price_card import (
+    CostCapExceeded,
+    LiveChargeLockedError,
+    PriceCardModelUnpriced,
+    PriceCardRegistry,
+)
 from app.domain.video.budget import (
     BudgetExceeded,
     BudgetLimits,
@@ -26,6 +34,7 @@ from app.ports.video_project_journal import (
     ImageSubmitReservation,
     JournalSubmitBlocked,
     SubmitOperation,
+    TextSubmitReservation,
     TtsSubmitReservation,
     UnreconciledSubmit,
     VideoSubmitReservation,
@@ -38,6 +47,7 @@ _IMAGE_ATTEMPTED = "video.project.image_submit_attempted"
 _IMAGE_SUBMITTED = "video.project.image_submitted"
 _TTS_ATTEMPTED = "video.project.tts_submit_attempted"
 _TTS_COMPLETED = "video.project.tts_completed"
+_TEXT_ATTEMPTED = "video.project.text_submit_attempted"
 _PROVIDER_COMPLETED = "video.project.provider_completed"
 _SUBMIT_REJECTED = "video.project.submit_rejected"
 _STORAGE_DEGRADED = "video.project.storage_degraded"
@@ -46,6 +56,7 @@ _EVENT_BY_OP: dict[SubmitOperation, str] = {
     "video": _ATTEMPTED,
     "image": _IMAGE_ATTEMPTED,
     "tts": _TTS_ATTEMPTED,
+    "text": _TEXT_ATTEMPTED,
 }
 _OP_BY_EVENT: dict[str, SubmitOperation] = {v: k for k, v in _EVENT_BY_OP.items()}
 
@@ -157,9 +168,9 @@ async def find_unreconciled_for_step(
     for item in items:
         if item.step_key != step_key:
             continue
-        # A legacy TTS event without input_digest cannot be proven distinct: fail closed.
+        # A legacy TTS/text event without input_digest cannot be proven distinct: fail closed.
         if (
-            item.operation == "tts"
+            item.operation in {"tts", "text"}
             and tts_input_digest is not None
             and item.input_digest is not None
             and item.input_digest != tts_input_digest
@@ -175,9 +186,13 @@ class DbVideoProjectStepJournal:
         session_factory: async_sessionmaker[AsyncSession],
         *,
         tenant_id: UUID | None = None,
+        price_card_registry: PriceCardRegistry | None = None,
+        price_card_version: str | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._tenant_id = tenant_id
+        self._price_card_registry = price_card_registry
+        self._price_card_version = price_card_version
 
     async def usage(self, project_id: UUID) -> ProjectUsage:
         async with self._session_factory() as session:
@@ -414,9 +429,12 @@ class DbVideoProjectStepJournal:
         duration_seconds: float,
         limits: BudgetLimits,
         lease_token: UUID | None = None,
+        resolution: str | None = None,
     ) -> VideoSubmitReservation:
         try:
             async with self._session_factory() as session, session.begin():
+                # Fixed lock order to avoid deadlocks: tenant_points_accounts -> video_projects.
+                await PointsLedgerRepository(session, tenant_id=self._tenant_id).lock_tenant_account()
                 await self._lock_and_verify_lease(session, project_id, lease_token)
                 existing = await self._video_submitted_task(session, project_id, step_key)
                 if existing is not None:
@@ -456,6 +474,19 @@ class DbVideoProjectStepJournal:
                     provider=provider,
                     model=model,
                 )
+                await self._reserve_ledger_in_session(
+                    session,
+                    attempt_id=attempt_id,
+                    project_id=project_id,
+                    step_key=step_key,
+                    operation="video",
+                    idempotency_key=idempotency_key,
+                    provider=provider,
+                    model=model,
+                    units={"seconds": duration_seconds},
+                    resolution=resolution,
+                    limits=limits,
+                )
                 await VideoProjectRepository(session).append_event(
                     project_id,
                     _ATTEMPTED,
@@ -486,9 +517,11 @@ class DbVideoProjectStepJournal:
         image_count: int,
         limits: BudgetLimits,
         lease_token: UUID | None = None,
+        resolution: str | None = None,
     ) -> ImageSubmitReservation:
         try:
             async with self._session_factory() as session, session.begin():
+                await PointsLedgerRepository(session, tenant_id=self._tenant_id).lock_tenant_account()
                 await self._lock_and_verify_lease(session, project_id, lease_token)
                 existing = await self._image_submitted_task(session, project_id, step_key)
                 if existing is not None:
@@ -527,6 +560,19 @@ class DbVideoProjectStepJournal:
                     provider=provider,
                     model=model,
                 )
+                await self._reserve_ledger_in_session(
+                    session,
+                    attempt_id=attempt_id,
+                    project_id=project_id,
+                    step_key=step_key,
+                    operation="image",
+                    idempotency_key=idempotency_key,
+                    provider=provider,
+                    model=model,
+                    units={"images": image_count},
+                    resolution=resolution,
+                    limits=limits,
+                )
                 await VideoProjectRepository(session).append_event(
                     project_id,
                     _IMAGE_ATTEMPTED,
@@ -560,6 +606,7 @@ class DbVideoProjectStepJournal:
     ) -> TtsSubmitReservation:
         try:
             async with self._session_factory() as session, session.begin():
+                await PointsLedgerRepository(session, tenant_id=self._tenant_id).lock_tenant_account()
                 await self._lock_and_verify_lease(session, project_id, lease_token)
                 completed = await self._tts_completed(session, project_id, step_key, input_digest)
                 if completed is not None:
@@ -592,6 +639,19 @@ class DbVideoProjectStepJournal:
                     provider=provider,
                     model=model,
                 )
+                await self._reserve_ledger_in_session(
+                    session,
+                    attempt_id=attempt_id,
+                    project_id=project_id,
+                    step_key=step_key,
+                    operation="tts",
+                    idempotency_key=idempotency_key,
+                    provider=provider,
+                    model=model,
+                    units={"characters": tts_characters},
+                    resolution=None,
+                    limits=limits,
+                )
                 await VideoProjectRepository(session).append_event(
                     project_id,
                     _TTS_ATTEMPTED,
@@ -608,6 +668,86 @@ class DbVideoProjectStepJournal:
             raise JournalSubmitBlocked(
                 "TTS_SUBMIT_UNRECONCILED",
                 "Another TTS submit attempt with the same input is already active or unreconciled.",
+            ) from exc
+
+    async def reserve_text_submit(
+        self,
+        project_id: UUID,
+        step_key: str,
+        *,
+        input_digest: str,
+        idempotency_key: str,
+        provider: str,
+        model: str,
+        estimated_prompt_tokens: int,
+        max_output_tokens: int,
+        limits: BudgetLimits,
+        lease_token: UUID | None = None,
+    ) -> TextSubmitReservation:
+        try:
+            async with self._session_factory() as session, session.begin():
+                await PointsLedgerRepository(session, tenant_id=self._tenant_id).lock_tenant_account()
+                await self._lock_and_verify_lease(session, project_id, lease_token)
+                if await self._step_has_unreconciled(
+                    session,
+                    project_id,
+                    step_key,
+                    "text",
+                    input_digest=input_digest,
+                ):
+                    raise JournalSubmitBlocked(
+                        "TEXT_SUBMIT_UNRECONCILED",
+                        "A previous text LLM attempt with the same input has an unknown outcome. "
+                        "Reconcile it before retrying.",
+                    )
+                usage = await self._usage_in_session(session, project_id)
+                try:
+                    assert_budget(limits, usage, submit=False, text_calls=1)
+                except BudgetExceeded as exc:
+                    raise JournalSubmitBlocked(exc.code, str(exc)) from exc
+                attempt_id = uuid4()
+                await VideoProjectSubmitRepository(session).add_attempt(
+                    attempt_id=attempt_id,
+                    project_id=project_id,
+                    step_key=step_key,
+                    operation="text",
+                    input_digest=input_digest,
+                    idempotency_key=idempotency_key,
+                    provider=provider,
+                    model=model,
+                )
+                await self._reserve_ledger_in_session(
+                    session,
+                    attempt_id=attempt_id,
+                    project_id=project_id,
+                    step_key=step_key,
+                    operation="text",
+                    idempotency_key=idempotency_key,
+                    provider=provider,
+                    model=model,
+                    units={
+                        "prompt_tokens": estimated_prompt_tokens,
+                        "completion_tokens": max_output_tokens,
+                    },
+                    resolution=None,
+                    limits=limits,
+                )
+                await VideoProjectRepository(session).append_event(
+                    project_id,
+                    _TEXT_ATTEMPTED,
+                    {
+                        "step": step_key,
+                        "attempt_id": str(attempt_id),
+                        "input_digest": input_digest,
+                        "provider": provider,
+                        "model": model,
+                    },
+                )
+                return TextSubmitReservation(kind="proceed", attempt_id=attempt_id)
+        except IntegrityError as exc:
+            raise JournalSubmitBlocked(
+                "TEXT_SUBMIT_UNRECONCILED",
+                "Another text LLM attempt with the same input is already active or unreconciled.",
             ) from exc
 
     async def mark_submit_accepted(
@@ -633,12 +773,23 @@ class DbVideoProjectStepJournal:
         error_code: str,
         error_detail: str,
     ) -> None:
+        """Pre-acceptance rejection (not_accepted): release credits AND refund submit counter."""
         async with self._session_factory() as session, session.begin():
             await VideoProjectSubmitRepository(session).update_attempt(
                 attempt_id,
                 status="rejected_not_charged",
                 error_code=error_code,
                 error_detail=error_detail,
+            )
+            await PointsLedgerService(
+                session,
+                tenant_id=self._tenant_id,
+                registry=self._price_card_registry,
+                price_card_version=self._price_card_version,
+            ).release(
+                reservation_id=attempt_id,
+                outcome="rejected_not_accepted",
+                reason_code=error_code,
             )
             await VideoProjectRepository(session).append_event(
                 project_id,
@@ -651,6 +802,92 @@ class DbVideoProjectStepJournal:
                     "charged": False,
                 },
             )
+
+    async def mark_submit_succeeded(
+        self,
+        attempt_id: UUID,
+        *,
+        actual_units: dict[str, Any] | None = None,
+        resolution: str | None = None,
+        usage_estimated: bool = False,
+    ) -> dict[str, Any] | None:
+        async with self._session_factory() as session, session.begin():
+            settled = await PointsLedgerService(
+                session,
+                tenant_id=self._tenant_id,
+                registry=self._price_card_registry,
+                price_card_version=self._price_card_version,
+            ).settle(
+                reservation_id=attempt_id,
+                actual_units=actual_units,
+                resolution=resolution,
+                outcome="succeeded",
+                usage_estimated=usage_estimated,
+            )
+            if settled is None:
+                return None
+            _entry, quote = settled
+            return quote.to_receipt_fields()
+
+    async def mark_submit_failed_after_accept(
+        self,
+        attempt_id: UUID,
+        *,
+        error_code: str,
+        error_detail: str,
+        settle_instead_of_release: bool = False,
+        actual_units: dict[str, Any] | None = None,
+    ) -> dict[str, Any] | None:
+        """Post-acceptance terminal failure: NEVER refunds paid_submits/text_calls.
+
+        - Default (`settle_instead_of_release=False`): release reserved credits only.
+        - `TTS_AUDIO_TOO_LONG` (`settle_instead_of_release=True`, Q2=A): settle real cost.
+        """
+        async with self._session_factory() as session, session.begin():
+            await VideoProjectSubmitRepository(session).update_attempt(
+                attempt_id,
+                status="accepted",
+                error_code=error_code,
+                error_detail=error_detail,
+            )
+            ledger = PointsLedgerService(
+                session,
+                tenant_id=self._tenant_id,
+                registry=self._price_card_registry,
+                price_card_version=self._price_card_version,
+            )
+            if settle_instead_of_release:
+                settled = await ledger.settle(
+                    reservation_id=attempt_id,
+                    actual_units=actual_units,
+                    outcome="failed_charged",
+                    reason_code=error_code,
+                )
+                if settled is None:
+                    return None
+                _entry, quote = settled
+                return quote.to_receipt_fields()
+            released = await ledger.release(
+                reservation_id=attempt_id,
+                outcome="failed_after_accept",
+                reason_code=error_code,
+            )
+            if released is None:
+                return None
+            return {
+                "price_card_version": released.price_card_version,
+                "pricing_mode": released.pricing_mode,
+                "cost_basis": "synthetic_price_card",
+                "currency": "CNY",
+                "credits": 0,
+                "released_credits": released.credits,
+                "estimated_cost": 0.0,
+                "estimated_cost_cny": "0.000000",
+                "cost_per_credit_cny": str(released.cost_per_credit_cny),
+                "cost_cap_breach_post_hoc": False,
+                "usage_estimated": False,
+                "live_charge_applied": False,
+            }
 
     async def mark_submit_unreconciled(
         self,
@@ -666,6 +903,59 @@ class DbVideoProjectStepJournal:
                 error_code=error_code,
                 error_detail=error_detail,
             )
+
+    async def _reserve_ledger_in_session(
+        self,
+        session: AsyncSession,
+        *,
+        attempt_id: UUID,
+        project_id: UUID,
+        step_key: str,
+        operation: SubmitOperation,
+        idempotency_key: str,
+        provider: str,
+        model: str,
+        units: dict[str, Any],
+        resolution: str | None,
+        limits: BudgetLimits,
+    ) -> None:
+        ledger = PointsLedgerService(
+            session,
+            tenant_id=self._tenant_id,
+            registry=self._price_card_registry,
+            price_card_version=self._price_card_version,
+        )
+        summary = await ledger.repository.get_project_summary(project_id)
+        project_credit_used = summary.credits_reserved_active + summary.credits_settled
+        try:
+            # Scope ledger idempotency key per attempt so legitimate retries after
+            # pre-acceptance rejection or confirm_not_charged get a fresh reserve entry,
+            # while duplicate calls for the same attempt remain idempotent.
+            ledger_idempotency_key = f"{idempotency_key}:{attempt_id}"[:128]
+            await ledger.reserve(
+                reservation_id=attempt_id,
+                idempotency_key=ledger_idempotency_key,
+                scope_type="video_project",
+                operation=operation,
+                provider=provider,
+                model=model,
+                units=units,
+                resolution=resolution,
+                project_id=project_id,
+                step_key=step_key,
+                attempt_id=attempt_id,
+                project_credit_limit=limits.max_credits,
+                project_credit_used=project_credit_used,
+                lock_tenant=False,  # Already locked in fixed order before video_projects.
+                metadata={"submit_idempotency_key": idempotency_key},
+            )
+        except (
+            BudgetExceeded,
+            CostCapExceeded,
+            PriceCardModelUnpriced,
+            LiveChargeLockedError,
+        ) as exc:
+            raise JournalSubmitBlocked(exc.code, str(exc)) from exc
 
     async def _lock_and_verify_lease(
         self,
@@ -709,7 +999,7 @@ class DbVideoProjectStepJournal:
             if item.operation != operation or item.step_key != step_key:
                 continue
             if (
-                operation == "tts"
+                operation in {"tts", "text"}
                 and input_digest is not None
                 and item.input_digest is not None
                 and item.input_digest != input_digest

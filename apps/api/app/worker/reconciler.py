@@ -1,5 +1,6 @@
 import argparse
 import asyncio
+import json
 import logging
 from uuid import UUID
 
@@ -15,6 +16,7 @@ from app.application.outbox import (
     retry_dead_outbox,
     retry_dead_video_project_outbox,
 )
+from app.application.points_reconciliation import PointsLedgerReconciliationService
 from app.observability.logging import configure_logging
 from app.observability.metrics import METRICS_REGISTRY
 from app.settings import settings
@@ -133,6 +135,55 @@ async def retry_dead_letter_video_project(project_id: UUID, *, tenant_id: UUID) 
         await engine.dispose()
 
 
+async def reconcile_points_ledger(
+    *,
+    tenant_id: UUID,
+    report_date: str | None = None,
+    as_json: bool = False,
+) -> int:
+    engine = create_async_engine(settings.database_url, poolclass=NullPool)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        with tenant_scope(tenant_id):
+            async with factory() as session:
+                report = await PointsLedgerReconciliationService(session).run(
+                    report_date=report_date
+                )
+        payload = {
+            "tenant_id": str(report.tenant_id),
+            "report_date": report.report_date,
+            "ok": report.ok,
+            "total_entries_checked": report.total_entries_checked,
+            "total_reservations_checked": report.total_reservations_checked,
+            "discrepancies": [
+                {
+                    "kind": item.kind,
+                    "reservation_id": str(item.reservation_id) if item.reservation_id else None,
+                    "project_id": str(item.project_id) if item.project_id else None,
+                    "job_id": str(item.job_id) if item.job_id else None,
+                    "step_key": item.step_key,
+                    "operation": item.operation,
+                    "detail": item.detail,
+                    "metadata": item.metadata,
+                }
+                for item in report.discrepancies
+            ],
+        }
+        if as_json:
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+        else:
+            LOGGER.info(
+                "points ledger reconciliation tenant_id=%s date=%s ok=%s discrepancies=%s",
+                report.tenant_id,
+                report.report_date,
+                report.ok,
+                len(report.discrepancies),
+            )
+        return 0 if report.ok else 1
+    finally:
+        await engine.dispose()
+
+
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Outbox reconciler operator commands")
     commands = parser.add_subparsers(dest="command")
@@ -142,6 +193,11 @@ def parse_args() -> argparse.Namespace:
     target.add_argument("--project-id", type=UUID)
     retry.add_argument("--tenant-id", type=UUID, required=True)
     retry.add_argument("--confirm", choices=["DEAD_LETTER_RETRY"], required=True)
+
+    reconcile_pts = commands.add_parser("reconcile-points-ledger")
+    reconcile_pts.add_argument("--tenant-id", type=UUID, required=True)
+    reconcile_pts.add_argument("--date", dest="report_date", default=None)
+    reconcile_pts.add_argument("--json", dest="as_json", action="store_true")
     return parser.parse_args()
 
 
@@ -155,5 +211,15 @@ if __name__ == "__main__":
             asyncio.run(
                 retry_dead_letter_video_project(args.project_id, tenant_id=args.tenant_id)
             )
+    elif args.command == "reconcile-points-ledger":
+        raise SystemExit(
+            asyncio.run(
+                reconcile_points_ledger(
+                    tenant_id=args.tenant_id,
+                    report_date=args.report_date,
+                    as_json=args.as_json,
+                )
+            )
+        )
     else:
         asyncio.run(run_forever())
