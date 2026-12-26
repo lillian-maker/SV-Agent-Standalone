@@ -1,7 +1,16 @@
+# Production pull-only Docker Compose stack (M3-5 / D5=A).
+# Never builds images on production hosts. For local builds/drills, layer
+# infra/docker-compose.prod.build.yml:
+#   docker compose -f infra/docker-compose.prod.yml -f infra/docker-compose.prod.build.yml build
+#
+# Container healthchecks intentionally probe /health/live (liveness only) so
+# transient DB/COS outages do not trigger restart loops. Use /health/ready for
+# traffic routing, rollback validation, and alerting.
+
 x-api-environment: &api-environment
   REM_ENVIRONMENT: production
   REM_DATABASE_URL: ${REM_DATABASE_URL:-postgresql+asyncpg://reverse_engineer_mode:${REM_POSTGRES_PASSWORD:?set REM_POSTGRES_PASSWORD or REM_DATABASE_URL}@postgres:5432/reverse_engineer_mode}
-  REM_REDIS_URL: redis://redis:6379/0
+  REM_REDIS_URL: ${REM_REDIS_URL:-redis://:${REM_REDIS_PASSWORD:?set REM_REDIS_PASSWORD}@redis:6379/0}
   REM_CREDENTIAL_ENCRYPTION_KEY: ${REM_CREDENTIAL_ENCRYPTION_KEY:?set REM_CREDENTIAL_ENCRYPTION_KEY}
   REM_ACCESS_TOKEN: ${REM_ACCESS_TOKEN:-}
   REM_ACCESS_TOKEN_PREVIOUS: ${REM_ACCESS_TOKEN_PREVIOUS:-}
@@ -82,6 +91,7 @@ x-api-environment: &api-environment
   REM_COS_LEGACY_READ_PREFIXES: ${REM_COS_LEGACY_READ_PREFIXES:-}
   REM_COS_PRESIGN_TTL_SECONDS: ${REM_COS_PRESIGN_TTL_SECONDS:-900}
   REM_COS_MOTION_REFERENCE_PRESIGN_TTL_SECONDS: ${REM_COS_MOTION_REFERENCE_PRESIGN_TTL_SECONDS:-900}
+  REM_COS_ENDPOINT_URL: ${REM_COS_ENDPOINT_URL:-}
   REM_MEDIA_DOWNLOAD_MAX_BYTES: ${REM_MEDIA_DOWNLOAD_MAX_BYTES:-536870912}
   REM_TTS_MAX_AUDIO_BYTES: ${REM_TTS_MAX_AUDIO_BYTES:-20971520}
   REM_MEDIA_CONTACT_SHEET_TIMEOUT_SECONDS: ${REM_MEDIA_CONTACT_SHEET_TIMEOUT_SECONDS:-15}
@@ -90,6 +100,15 @@ x-api-environment: &api-environment
   REM_SAGEPACK_SIGNING_PRIVATE_KEY_FILE: ${REM_SAGEPACK_SIGNING_PRIVATE_KEY_FILE:-}
   REM_SAGEPACK_PUBLIC_KEY_RING_FILE: ${REM_SAGEPACK_PUBLIC_KEY_RING_FILE:-}
   REM_OAUTH_PROTECTED_RESOURCE_ISSUER: ${REM_OAUTH_PROTECTED_RESOURCE_ISSUER:-}
+  # Observability, readiness probes, and global paid-call kill switch (M3-5).
+  REM_PAID_CALLS_ENABLED: ${REM_PAID_CALLS_ENABLED:-true}
+  REM_PAID_CALLS_REDIS_KEY: ${REM_PAID_CALLS_REDIS_KEY:-rem:ops:paid_calls_enabled}
+  REM_METRICS_SCRAPE_TOKEN: ${REM_METRICS_SCRAPE_TOKEN:?set REM_METRICS_SCRAPE_TOKEN}
+  REM_HEALTH_READY_CACHE_TTL_SECONDS: ${REM_HEALTH_READY_CACHE_TTL_SECONDS:-2.0}
+  REM_HEALTH_READY_REQUIRE_WORKER: ${REM_HEALTH_READY_REQUIRE_WORKER:-true}
+  REM_HEALTH_READY_REQUIRE_REDIS: ${REM_HEALTH_READY_REQUIRE_REDIS:-true}
+  REM_LOG_FORMAT: ${REM_LOG_FORMAT:-json}
+  REM_LOG_LEVEL: ${REM_LOG_LEVEL:-INFO}
 
 x-logging: &default-logging
   driver: json-file
@@ -102,6 +121,23 @@ services:
     image: postgres:17-alpine
     profiles: ["local-db"]
     restart: unless-stopped
+    cpus: 1.50
+    mem_limit: 2048m
+    mem_reservation: 512m
+    pids_limit: 256
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    tmpfs:
+      - /run/postgresql:size=16m
+      - /tmp:size=64m
     environment:
       POSTGRES_DB: reverse_engineer_mode
       POSTGRES_USER: reverse_engineer_mode
@@ -118,6 +154,40 @@ services:
   redis:
     image: redis:7-alpine
     restart: unless-stopped
+    cpus: 0.50
+    mem_limit: 384m
+    mem_reservation: 128m
+    pids_limit: 64
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - SETGID
+      - SETUID
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --appendfsync
+      - everysec
+      - --dir
+      - /data
+      - --maxmemory
+      - ${REM_REDIS_MAXMEMORY:-256mb}
+      - --maxmemory-policy
+      - noeviction
+      - --requirepass
+      - ${REM_REDIS_PASSWORD:?set REM_REDIS_PASSWORD}
+    environment:
+      REDISCLI_AUTH: ${REM_REDIS_PASSWORD:?set REM_REDIS_PASSWORD}
+    volumes:
+      - redis-data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -126,26 +196,41 @@ services:
     logging: *default-logging
 
   migrate:
-    build:
-      context: ..
-      dockerfile: apps/api/Dockerfile
-    image: sv-agent-api:prod
+    image: ${REM_API_IMAGE:-sv-agent-api}:${REM_IMAGE_TAG:-prod}
+    cpus: 0.50
+    mem_limit: 512m
+    mem_reservation: 128m
+    pids_limit: 64
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
     command: ["alembic", "-c", "apps/api/alembic.ini", "upgrade", "head"]
     environment: *api-environment
     depends_on:
       postgres:
         condition: service_healthy
         required: false
+    logging: *default-logging
 
   api:
-    build:
-      context: ..
-      dockerfile: apps/api/Dockerfile
-    image: sv-agent-api:prod
+    image: ${REM_API_IMAGE:-sv-agent-api}:${REM_IMAGE_TAG:-prod}
     restart: unless-stopped
     init: true
+    cpus: 1.00
+    mem_limit: 1024m
+    mem_reservation: 256m
+    pids_limit: 128
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=256m,noexec,nosuid
     environment: *api-environment
     volumes:
       - outputs-data:/workspace/outputs
@@ -153,8 +238,9 @@ services:
       default:
         aliases:
           - sv-agent-api
+    # Liveness only (coordinator mod #2): transient DB/COS failures must not restart the container.
     healthcheck:
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=2)"]
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/live', timeout=2)"]
       interval: 10s
       timeout: 3s
       retries: 20
@@ -166,14 +252,20 @@ services:
     logging: *default-logging
 
   worker:
-    build:
-      context: ..
-      dockerfile: apps/api/Dockerfile
-    image: sv-agent-api:prod
+    image: ${REM_API_IMAGE:-sv-agent-api}:${REM_IMAGE_TAG:-prod}
     restart: unless-stopped
     init: true
+    cpus: 2.00
+    mem_limit: 2048m
+    mem_reservation: 512m
+    pids_limit: 256
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=512m,noexec,nosuid
     command: ["celery", "-A", "app.worker.celery_app:celery_app", "worker", "--loglevel=INFO", "--concurrency=2"]
     environment: *api-environment
     volumes:
@@ -191,14 +283,20 @@ services:
     logging: *default-logging
 
   reconciler:
-    build:
-      context: ..
-      dockerfile: apps/api/Dockerfile
-    image: sv-agent-api:prod
+    image: ${REM_API_IMAGE:-sv-agent-api}:${REM_IMAGE_TAG:-prod}
     restart: unless-stopped
     init: true
+    cpus: 0.25
+    mem_limit: 256m
+    mem_reservation: 64m
+    pids_limit: 64
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
     command: ["python", "-m", "app.worker.reconciler"]
     environment: *api-environment
     depends_on:
@@ -209,16 +307,23 @@ services:
     logging: *default-logging
 
   web:
-    build:
-      context: ..
-      dockerfile: apps/web/Dockerfile
-      args:
-        VITE_BASE_PATH: ${VITE_BASE_PATH:-/}
-        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
-    image: sv-agent-web:prod
+    image: ${REM_WEB_IMAGE:-sv-agent-web}:${REM_IMAGE_TAG:-prod}
     restart: unless-stopped
+    cpus: 0.50
+    mem_limit: 256m
+    mem_reservation: 64m
+    pids_limit: 64
     security_opt:
       - no-new-privileges:true
+    cap_drop:
+      - ALL
+    # read_only disabled on web: nginx entrypoint renders /etc/nginx/conf.d/default.conf
+    # and 30-embed-config.sh writes /usr/share/nginx/html/embed-config.json at startup.
+    # Container remains unprivileged (USER nginx, uid 101) with cap_drop: [ALL] and no-new-privileges.
+    tmpfs:
+      - /tmp:size=64m,uid=101,gid=101
+      - /var/cache/nginx:size=128m,uid=101,gid=101
+      - /var/log/nginx:size=64m,uid=101,gid=101
     environment:
       REM_WEB_FRAME_ANCESTORS: ${REM_WEB_FRAME_ANCESTORS:-'none'}
     ports:
@@ -235,4 +340,5 @@ services:
 
 volumes:
   postgres-data:
+  redis-data:
   outputs-data:

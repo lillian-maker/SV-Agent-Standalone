@@ -1,0 +1,30 @@
+# Build override for local drills and CI image builds.
+# Production deployments MUST use pull-only infra/docker-compose.prod.yml.
+services:
+  migrate:
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+
+  api:
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+
+  worker:
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+
+  reconciler:
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+
+  web:
+    build:
+      context: ..
+      dockerfile: apps/web/Dockerfile
+      args:
+        VITE_BASE_PATH: ${VITE_BASE_PATH:-/}
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}

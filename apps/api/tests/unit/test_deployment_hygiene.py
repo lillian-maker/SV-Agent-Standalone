@@ -27,6 +27,8 @@ FULL_PROD_ENV = {
     "REM_IDENTITY_HASH_KEY": "prod-identity-hash-key-placeholder",
     "REM_RESOURCE_TICKET_SECRET": "prod-resource-ticket-secret-placeholder",
     "REM_POSTGRES_PASSWORD": "prod-postgres-password-placeholder",
+    "REM_REDIS_PASSWORD": "prod-redis-password-placeholder",
+    "REM_METRICS_SCRAPE_TOKEN": "prod-metrics-scrape-token-placeholder",
 }
 
 
@@ -73,6 +75,8 @@ def test_prod_compose_config_succeeds_with_all_required_secrets() -> None:
         "REM_IDENTITY_HASH_KEY",
         "REM_RESOURCE_TICKET_SECRET",
         "REM_POSTGRES_PASSWORD",
+        "REM_REDIS_PASSWORD",
+        "REM_METRICS_SCRAPE_TOKEN",
     ],
 )
 def test_prod_compose_rejects_missing_or_empty_secret(missing_key: str) -> None:
@@ -119,6 +123,8 @@ def test_production_startup_rejects_insecure_or_dev_oidc_jwks_uri(
     )
     monkeypatch.setattr(settings, "identity_hash_key", SecretStr("strong-hash-key"))
     monkeypatch.setattr(settings, "resource_ticket_secret", SecretStr("strong-ticket-secret"))
+    monkeypatch.setattr(settings, "metrics_scrape_token", SecretStr("strong-metrics-token"))
+    monkeypatch.setattr(settings, "redis_url", "redis://:strong-redis-secret@redis:6379/0")
     monkeypatch.setattr(settings, "break_glass_access_enabled", False)
     monkeypatch.setattr(settings, "sage_desktop_oidc_issuer", "https://auth.example.com/oidc")
     monkeypatch.setattr(settings, "sage_desktop_oidc_audience", "sv-agent")
