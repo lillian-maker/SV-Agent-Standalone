@@ -1043,7 +1043,11 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
                 tts_provider=tts_provider,
                 tts_model=tts_model,
                 default_voice_id=settings.tencent_mps_voice_id,
-                intake=HttpMediaIntake(client, max_bytes=settings.media_download_max_bytes),
+                intake=HttpMediaIntake(
+                    client,
+                    max_bytes=settings.media_download_max_bytes,
+                    allow_private_urls=settings.private_provider_base_urls_allowed,
+                ),
                 probe=FfprobeMediaProbe(),
                 assembler=FfmpegMediaAssembler(),
                 frame_extractor=FfmpegFrameExtractor(),
