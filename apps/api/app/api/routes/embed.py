@@ -3,7 +3,11 @@ from __future__ import annotations
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Path, status
+from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.db.repositories import ScriptRepository
+from app.adapters.db.session import get_db_session
+from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.api.account_context import AccountContextDependency
 from app.api.problems import ApiProblem
 from app.api.schemas.embed import (
@@ -30,6 +34,50 @@ def get_embed_claim_store() -> EmbedClaimStore:
 EmbedClaimStoreDependency = Annotated[EmbedClaimStore, Depends(get_embed_claim_store)]
 
 
+async def _verify_claim_resource_ownership(
+    session: AsyncSession,
+    payload: EmbedClaimCreateInput,
+) -> None:
+    """Ensure referenced project/script/version IDs exist in the active tenant (CF-05)."""
+    if payload.project_id is not None:
+        project = await VideoProjectRepository(session).get(payload.project_id)
+        if project is None:
+            raise ApiProblem(
+                status=404,
+                code="VIDEO_PROJECT_NOT_FOUND",
+                title="Video project not found",
+                detail="The requested video project does not exist.",
+            )
+    if (
+        payload.script_id is not None
+        or payload.control_version_id is not None
+        or payload.variant_version_id is not None
+    ):
+        scripts = ScriptRepository(session)
+        if payload.script_id is not None:
+            generation = await scripts.get_generation(payload.script_id)
+            if generation is None:
+                raise ApiProblem(
+                    status=404,
+                    code="SCRIPT_NOT_FOUND",
+                    title="Script not found",
+                    detail="The requested script generation does not exist.",
+                )
+        for version_id in (payload.control_version_id, payload.variant_version_id):
+            if version_id is None:
+                continue
+            version = await scripts.get_version(version_id)
+            if version is None or (
+                payload.script_id is not None and version.generation_id != payload.script_id
+            ):
+                raise ApiProblem(
+                    status=404,
+                    code="SCRIPT_VERSION_NOT_FOUND",
+                    title="Script version not found",
+                    detail="The requested script version does not exist.",
+                )
+
+
 @router.post(
     "/claims",
     response_model=EmbedClaimCreatedOutput,
@@ -39,8 +87,18 @@ async def create_embed_claim(
     payload: EmbedClaimCreateInput,
     account: AccountContextDependency,
     store: EmbedClaimStoreDependency,
+    session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> EmbedClaimCreatedOutput:
     try:
+        EmbedClaimService.validate_mint_request(
+            subworkbench=payload.subworkbench,
+            project_id=payload.project_id,
+            script_id=payload.script_id,
+            control_version_id=payload.control_version_id,
+            variant_version_id=payload.variant_version_id,
+            ttl_seconds=payload.ttl_seconds,
+        )
+        await _verify_claim_resource_ownership(session, payload)
         claim = await EmbedClaimService(store).mint(
             subworkbench=payload.subworkbench,
             tenant_id=account.tenant_id,

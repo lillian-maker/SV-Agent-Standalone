@@ -14,7 +14,7 @@ import {
   type OperationRecord,
 } from "../features/operationRecovery";
 
-const IMPORT_ROUTE = "/api/v1/product-imports";
+const IMPORT_ROUTE = "/api/desktop/v1/product-imports";
 
 function importUrl(record: OperationRecord) {
   const body = record.request.body as { url?: unknown };

@@ -27,7 +27,7 @@ type GenerationInput = {
 const DEFAULT_DURATION_OPTIONS = [15, 30, 45];
 
 function generationRoute(productId: string) {
-  return `/api/v1/products/${productId}/script-generations`;
+  return `/api/desktop/v1/products/${productId}/script-generations`;
 }
 
 function promotionIsActive(fact: ProductFact, now = Date.now()) {

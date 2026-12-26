@@ -331,7 +331,7 @@ describe("generation jobs", () => {
     // request is still in flight, so the newest unknown record is not the
     // attempt this page is about to fail.
     const stale = beginOperation("script_generation", {
-      route: "/api/v1/products/product-1/script-generations",
+      route: "/api/desktop/v1/products/product-1/script-generations",
       body: {
         target_duration_seconds: 45,
         language: "zh-CN",

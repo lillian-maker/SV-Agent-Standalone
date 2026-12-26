@@ -1,5 +1,6 @@
 import asyncio
 import json
+import logging
 from dataclasses import replace
 from decimal import Decimal, InvalidOperation
 from html import unescape
@@ -26,6 +27,7 @@ ALLOWED_CONTENT_TYPES = (
     "application/json",
     "application/ld+json",
 )
+LOGGER = logging.getLogger(__name__)
 
 
 class ProductDataMissing(Exception):
@@ -145,7 +147,8 @@ def _offer(value: object) -> tuple[Decimal | None, str | None]:
     raw_price = offer.get("price") or offer.get("lowPrice")
     try:
         amount = Decimal(str(raw_price)) if raw_price is not None else None
-    except InvalidOperation:
+    except InvalidOperation as exc:
+        LOGGER.debug("Ignoring invalid Schema.org offer price", extra={"error": type(exc).__name__})
         amount = None
     raw_currency = offer.get("priceCurrency")
     currency = str(raw_currency).strip().upper() if raw_currency else None
@@ -156,14 +159,15 @@ def parse_schema_org_product(document: str) -> ParsedProduct:
     nodes: list[dict[str, Any]] = []
     try:
         nodes.extend(_walk_json_ld(json.loads(document)))
-    except json.JSONDecodeError:
-        pass
+    except json.JSONDecodeError as exc:
+        LOGGER.debug("Schema.org document is not raw JSON", extra={"error": type(exc).__name__})
     collector = _JsonLdCollector()
     collector.feed(document)
     for block in collector.blocks:
         try:
             nodes.extend(_walk_json_ld(json.loads(block)))
-        except json.JSONDecodeError:
+        except json.JSONDecodeError as exc:
+            LOGGER.debug("Skipping malformed JSON-LD block", extra={"error": type(exc).__name__})
             continue
     if not nodes:
         raise ProductDataMissing("No Schema.org Product JSON-LD was found")
@@ -266,7 +270,8 @@ class SchemaOrgProductConnector:
         async def validate_image(image_url: str) -> str | None:
             try:
                 return (await self.guard.validate(image_url, strip_tracking=True)).url
-            except SourceFetchBlocked:
+            except SourceFetchBlocked as exc:
+                LOGGER.debug("Filtered blocked Schema.org image URL", extra={"code": exc.code})
                 return None
 
         validated = await asyncio.gather(

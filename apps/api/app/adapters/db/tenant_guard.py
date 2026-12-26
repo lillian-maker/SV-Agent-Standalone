@@ -108,13 +108,17 @@ def _statement_touches_direct_tenant_table(statement: Any) -> bool:
         return False
     # Check column descriptions / tables referenced in Core/ORM DML and SELECT.
     tables: set[str] = set()
-    get_final_froms = getattr(statement, "get_final_froms", None)
-    if callable(get_final_froms):
-        with suppress(AttributeError, TypeError):
-            for item in get_final_froms():
-                name = getattr(item, "name", None)
-                if isinstance(name, str):
-                    tables.add(name)
+    # Skip get_final_froms() on DISTINCT ON statements to avoid SQLAlchemy
+    # SADeprecationWarning; get_children() traversal below inspects all table nodes.
+    distinct_on = getattr(statement, "_distinct_on", None)
+    if not distinct_on:
+        get_final_froms = getattr(statement, "get_final_froms", None)
+        if callable(get_final_froms):
+            with suppress(AttributeError, TypeError):
+                for item in get_final_froms():
+                    name = getattr(item, "name", None)
+                    if isinstance(name, str):
+                        tables.add(name)
     table = getattr(statement, "table", None)
     if table is not None:
         name = getattr(table, "name", None)
