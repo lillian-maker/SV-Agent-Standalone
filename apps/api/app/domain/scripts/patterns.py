@@ -6,12 +6,12 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.domain.scripts.audience import AudienceProfileKey, audience_context
 
-PATTERN_CONTRACT_VERSION = "p1.3c"
+PATTERN_CONTRACT_VERSION: Literal["p1.3c"] = "p1.3c"
 _COMPILED_PATTERN_CONTRACT_VERSIONS = frozenset(
     {"p1.3a", "p1.3b", PATTERN_CONTRACT_VERSION}
 )
 PatternLanguage = Literal["en", "zh-CN"]
-SUPPORTED_PATTERN_LANGUAGES = ("en", "zh-CN")
+SUPPORTED_PATTERN_LANGUAGES: tuple[PatternLanguage, ...] = ("en", "zh-CN")
 _SUPPORTED_LANGUAGES = frozenset(SUPPORTED_PATTERN_LANGUAGES)
 _FACT_BOUND_FIELDS = (
     "voiceover",

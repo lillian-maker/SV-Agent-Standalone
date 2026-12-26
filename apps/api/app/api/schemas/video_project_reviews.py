@@ -7,11 +7,16 @@ from pydantic import BaseModel, Field
 from app.application.video_project_reviews import VideoProjectReview
 from app.domain.video.review import ReviewCheck, ReviewFacts
 
+ReviewVerdict = Literal["pass", "warn", "fail"]
+HumanReviewDecision = Literal["pass", "revise", "reject"]
+FactBindingModeValue = Literal["bound", "exempt", "legacy_unbound"]
+FactGateStageValue = Literal["preflight", "script", "voiceover", "subtitle"]
+
 
 class ReviewCheckOutput(BaseModel):
     key: str
     label: str
-    status: str
+    status: ReviewVerdict
     observed: Any
     threshold: Any
     detail: str
@@ -34,23 +39,60 @@ class ReviewFactsOutput(BaseModel):
     receipts_redacted: bool
     artifact_present: bool
     artifact_sha256_matches: bool
-    fact_binding_mode: str = "legacy_unbound"
+    fact_binding_mode: FactBindingModeValue = "legacy_unbound"
     fact_traceability_valid: bool | None = None
     fact_claim_count: int = 0
+
+
+class HumanReviewOutput(BaseModel):
+    reviewer: str
+    decision: HumanReviewDecision
+    notes: str = ""
+    technical_verdict: ReviewVerdict
+
+
+class FactClaimEvidenceOutput(BaseModel):
+    kind: str | None = None
+    locator: str | None = None
+    excerpt: str | None = None
+
+
+class FactGateClaimOutput(BaseModel):
+    claim_index: int | None = None
+    stage: FactGateStageValue
+    step_key: str
+    location: str
+    claim_text: str
+    fact_id: str
+    fact_snapshot_id: str
+    fact_claim_type: str
+    fact_status: str
+    evidence: FactClaimEvidenceOutput = Field(default_factory=FactClaimEvidenceOutput)
+
+
+class FactTraceabilityOutput(BaseModel):
+    binding_mode: FactBindingModeValue
+    product_id: str | None = None
+    fact_snapshot_id: str | None = None
+    snapshot_digest: str | None = None
+    selected_fact_ids: list[str] = Field(default_factory=list)
+    excluded_fact_ids: list[str] = Field(default_factory=list)
+    all_bound_facts_valid: bool | None = None
+    claims: list[FactGateClaimOutput] = Field(default_factory=list)
 
 
 class VideoProjectReviewOutput(BaseModel):
     project_id: UUID
     scene_key: str
-    verdict: Literal["pass", "warn", "fail"]
+    verdict: ReviewVerdict
     checks: list[ReviewCheckOutput]
     facts: ReviewFactsOutput
-    human_review: dict[str, Any] | None
+    human_review: HumanReviewOutput | None
     artifact_present: bool
     subtitle_present: bool
     fact_snapshot_id: UUID | None = None
-    fact_binding_mode: Literal["bound", "exempt", "legacy_unbound"] = "legacy_unbound"
-    fact_traceability: dict[str, Any] = Field(default_factory=dict)
+    fact_binding_mode: FactBindingModeValue = "legacy_unbound"
+    fact_traceability: FactTraceabilityOutput
     created_at: datetime
 
 
@@ -64,7 +106,7 @@ def _check_output(check: ReviewCheck) -> ReviewCheckOutput:
     return ReviewCheckOutput(
         key=check.key,
         label=check.label,
-        status=check.status,
+        status=cast(ReviewVerdict, check.status),
         observed=check.observed,
         threshold=check.threshold,
         detail=check.detail,
@@ -89,9 +131,31 @@ def _facts_output(facts: ReviewFacts) -> ReviewFactsOutput:
         receipts_redacted=facts.receipts_redacted,
         artifact_present=facts.artifact_present,
         artifact_sha256_matches=facts.artifact_sha256_matches,
-        fact_binding_mode=facts.fact_binding_mode,
+        fact_binding_mode=cast(FactBindingModeValue, facts.fact_binding_mode),
         fact_traceability_valid=facts.fact_traceability_valid,
         fact_claim_count=facts.fact_claim_count,
+    )
+
+
+def _human_review_output(raw: dict[str, Any] | None) -> HumanReviewOutput | None:
+    if not raw:
+        return None
+    return HumanReviewOutput(
+        reviewer=str(raw.get("reviewer") or ""),
+        decision=cast(HumanReviewDecision, raw.get("decision")),
+        notes=str(raw.get("notes") or ""),
+        technical_verdict=cast(ReviewVerdict, raw.get("technical_verdict")),
+    )
+
+
+def _fact_traceability_output(review: VideoProjectReview) -> FactTraceabilityOutput:
+    if review.fact_traceability:
+        return FactTraceabilityOutput.model_validate(review.fact_traceability)
+    return FactTraceabilityOutput(
+        binding_mode=cast(FactBindingModeValue, review.fact_binding_mode),
+        fact_snapshot_id=(
+            str(review.fact_snapshot_id) if review.fact_snapshot_id is not None else None
+        ),
     )
 
 
@@ -101,16 +165,14 @@ def video_project_review_output(
     return VideoProjectReviewOutput(
         project_id=review.project_id,
         scene_key=review.scene_key,
-        verdict=cast(Literal["pass", "warn", "fail"], review.verdict),
+        verdict=cast(ReviewVerdict, review.verdict),
         checks=[_check_output(check) for check in review.checks],
         facts=_facts_output(review.facts),
-        human_review=review.human_review,
+        human_review=_human_review_output(review.human_review),
         artifact_present=review.artifact_present,
         subtitle_present=review.subtitle_present,
         fact_snapshot_id=review.fact_snapshot_id,
-        fact_binding_mode=cast(
-            Literal["bound", "exempt", "legacy_unbound"], review.fact_binding_mode
-        ),
-        fact_traceability=review.fact_traceability or {},
+        fact_binding_mode=cast(FactBindingModeValue, review.fact_binding_mode),
+        fact_traceability=_fact_traceability_output(review),
         created_at=review.created_at,
     )

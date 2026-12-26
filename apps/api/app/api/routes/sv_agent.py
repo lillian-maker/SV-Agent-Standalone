@@ -18,7 +18,7 @@ from app.api.schemas.sv_agent import (
     EvidenceArtifactGraphOutput,
     EvidenceArtifactNodeOutput,
     EvidenceArtifactWorkspaceOutput,
-    EvidenceComparisonOutput,
+    EvidenceComparisonUnavailableOutput,
     EvidencePlaneOutput,
     EvidenceSourceOutput,
     EvidenceSubjectOutput,
@@ -235,7 +235,7 @@ async def get_task_evidence_artifacts(
             )
             for plane in projection.evidence_planes
         ],
-        comparison=EvidenceComparisonOutput(
+        comparison=EvidenceComparisonUnavailableOutput(
             state=projection.comparison.state,
             public_code=projection.comparison.public_code,
             script_ref=projection.comparison.script_ref,
