@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, useEffect, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
 
 import { ApiProblem, api } from "../api/client";
 import type { EmbedClaimResolvedOutput, EmbedSubworkbench } from "../api/embed";
+import { RouteChunkBoundary } from "../components/RouteChunkBoundary";
 import { PRODUCT_IDENTITY } from "../config/productIdentity";
 import {
   fetchAllowedFrameAncestors,
@@ -16,9 +17,16 @@ import {
   type InMemoryEmbedAuthHandle,
 } from "../features/embed/embedBridge";
 import { applyTheme, resolveInitialTheme } from "../features/theme/theme";
-import { CompareVersionsPage } from "./CompareVersionsPage";
-import { MediaAssetsPage } from "./MediaAssetsPage";
-import { VideoProjectPage } from "./VideoProjectPage";
+
+const CompareVersionsPage = lazy(() =>
+  import("./CompareVersionsPage").then((m) => ({ default: m.CompareVersionsPage })),
+);
+const MediaAssetsPage = lazy(() =>
+  import("./MediaAssetsPage").then((m) => ({ default: m.MediaAssetsPage })),
+);
+const VideoProjectPage = lazy(() =>
+  import("./VideoProjectPage").then((m) => ({ default: m.VideoProjectPage })),
+);
 
 const SUBWORKBENCH_LABELS: Record<EmbedSubworkbench, string> = {
   review: "成片审片与质检",
@@ -222,6 +230,7 @@ export function EmbedWorkbenchPage() {
           </section>
         )}
 
+        <RouteChunkBoundary resetKey={rawSub}>
         {state.status === "ready" &&
           state.claim.subworkbench === "review" &&
           state.claim.project_id && (
@@ -289,6 +298,7 @@ export function EmbedWorkbenchPage() {
         {state.status === "ready" && state.claim.subworkbench === "assets" && (
           <MediaAssetsPage embedded />
         )}
+        </RouteChunkBoundary>
       </main>
     </div>
   );

@@ -1,7 +1,12 @@
 import { expect, test } from "@playwright/test";
 
 import { runA11yAudit } from "./a11yAudit";
-import { E2E_OIDC_BASE_URL, injectAccessToken } from "./auth";
+import {
+  E2E_BILLING_ACCOUNT_ID,
+  E2E_OIDC_BASE_URL,
+  injectAccessToken,
+  mintE2eBearerToken,
+} from "./auth";
 
 async function provisionSyntheticTenant(sub: string) {
   const tokenRes = await fetch(`${E2E_OIDC_BASE_URL}/dev/token`, {
@@ -20,7 +25,13 @@ async function provisionSyntheticTenant(sub: string) {
   };
   const accountsRes = await fetch(
     `${process.env.E2E_BASE_URL ?? "http://127.0.0.1:5173"}/api/desktop/v1/auth/accounts`,
-    { headers: { Authorization: `Bearer ${token}` } },
+    {
+      headers: {
+        Authorization: `Bearer ${token}`,
+        // Isolate per-run device fingerprint so 3 consecutive runs stay within D-69 IP/hour limit (3/h).
+        "X-Device-Fingerprint": `m33-e2e-${sub}`,
+      },
+    },
   );
   expect(accountsRes.ok).toBe(true);
   const accountsBody = (await accountsRes.json()) as {
@@ -38,7 +49,11 @@ test.describe("M3-3 cold-start setup wizard, fake provider first project, and bi
   }) => {
     const suffix = `${Date.now()}-${Math.floor(Math.random() * 10000)}`;
     const tenantA = await provisionSyntheticTenant(`m33-e2e-a-${suffix}`);
-    const tenantB = await provisionSyntheticTenant(`m33-e2e-b-${suffix}`);
+    // Reuse pre-seeded dev-e2e tenant as Tenant B (consumes 0 provisioning quota).
+    const tenantB = {
+      token: await mintE2eBearerToken(),
+      billingAccountId: E2E_BILLING_ACCOUNT_ID,
+    };
 
     await injectAccessToken(page, tenantA.token, tenantA.billingAccountId);
 
@@ -78,27 +93,16 @@ test.describe("M3-3 cold-start setup wizard, fake provider first project, and bi
     await expect(page).toHaveURL(/\/video-projects\/[0-9a-f-]+$/);
 
     // Run through FAST_MODE steps (fast_draft -> seedance_clips -> assemble_final -> audit)
-    for (let i = 0; i < 6; i += 1) {
-      const statusText = await page.locator("body").innerText();
-      if (statusText.includes("已完成") && !statusText.includes("运行下一步")) {
-        break;
-      }
-      const runNext = page.getByRole("button", { name: "运行下一步" });
-      if (await runNext.isVisible().catch(() => false)) {
-        if (await runNext.isEnabled().catch(() => false)) {
-          await runNext.click();
-        }
-      }
-      await page.waitForTimeout(1500);
-    }
-
-    // Wait for project ledger entries to be recorded by worker (at least text step settled)
     const projectUrl = page.url();
     const projectId = projectUrl.split("/").at(-1) ?? "";
     expect(projectId).toMatch(/^[0-9a-f-]+$/);
     await expect
       .poll(
         async () => {
+          const runNext = page.getByRole("button", { name: "运行下一步" });
+          if ((await runNext.isVisible().catch(() => false)) && (await runNext.isEnabled().catch(() => false))) {
+            await runNext.click();
+          }
           const res = await page.request.get(
             `/api/desktop/v1/video-projects/${projectId}/ledger`,
             {
@@ -134,7 +138,7 @@ test.describe("M3-3 cold-start setup wizard, fake provider first project, and bi
       await pageB.goto("/settings/providers");
       await expect(pageB.getByTestId("verify-status-tokenhub")).toHaveText("未配置");
       await pageB.goto("/billing");
-      await expect(pageB.getByTestId("project-usage-empty")).toBeVisible();
+      await expect(pageB.getByTestId("billing-synthetic-notice")).toBeVisible();
       await expect(pageB.getByTestId(`project-usage-row-${projectId}`)).toHaveCount(0);
     } finally {
       await ctxB.close();

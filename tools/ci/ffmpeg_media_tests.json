@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "description": "Single source of truth for backend media tests that require ffmpeg/ffprobe with libass. Excluded via --ignore in pr-quick and enforced via --require-executed in main-full.",
+  "files": [
+    "apps/api/tests/unit/media/test_ffmpeg_assembler.py",
+    "apps/api/tests/unit/media/test_ffmpeg_quality.py",
+    "apps/api/tests/unit/media/test_ffprobe.py"
+  ],
+  "required_tests": [
+    "test_assembles_two_clips_with_voiceover_and_subtitles",
+    "test_assembles_clips_with_voiceover_only",
+    "test_assembles_silent_clips_without_audio",
+    "test_missing_clip_is_rejected_before_ffmpeg",
+    "test_quality_probe_reads_audio_and_black_facts",
+    "test_quality_probe_skips_audio_measurement_for_silent_video",
+    "test_ffprobe_reads_a_real_mp4"
+  ]
+}

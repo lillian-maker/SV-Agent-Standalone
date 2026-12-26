@@ -1,0 +1,72 @@
+# Synthetic E2E overlay layered on top of infra/docker-compose.prod.yml and
+# infra/docker-compose.prod.build.yml (--profile local-db).
+#
+# Strict allowlist enforced by infra/tests/test_e2e_overlay_security.py:
+# - Never overrides read_only, cap_drop, cap_add, security_opt, privileged,
+#   user, cpus, mem_limit, mem_reservation, pids_limit, tmpfs, or volumes.
+# - Sets REM_ENVIRONMENT=staging solely so local dev-oidc HTTP JWKS and fake
+#   provider URLs are permitted without weakening production startup guards.
+# - Keeps REM_STORE_WORKFLOW_LIVE_CHARGE_ENABLED=false.
+# - Binds exposed ports strictly to 127.0.0.1 loopback.
+
+services:
+  dev-oidc:
+    build:
+      context: ..
+      dockerfile: apps/api/Dockerfile
+    image: ${REM_API_IMAGE:-sv-agent-api}:${REM_IMAGE_TAG:-prod}
+    command: ["python", "-m", "tools.ops.local_oidc_dev_issuer"]
+    environment:
+      DEV_OIDC_ISSUER: ${REM_SAGE_DESKTOP_OIDC_ISSUER:-http://dev-oidc:8090}
+      DEV_OIDC_AUDIENCE: ${REM_SAGE_DESKTOP_OIDC_AUDIENCE:-sv-agent-local}
+      DEV_OIDC_PORT: "8090"
+    ports:
+      - "127.0.0.1:${DEV_OIDC_PORT:-8090}:8090"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8090/health', timeout=2)"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  migrate:
+    command: ["sh", "-c", "alembic -c apps/api/alembic.ini upgrade head && python -m tools.ops.ensure_dev_tenant"]
+    environment:
+      REM_ENVIRONMENT: staging
+      REM_ACCESS_TOKEN_TENANT_ID: ${REM_ACCESS_TOKEN_TENANT_ID:-22222222-2222-4222-8222-222222222222}
+      REM_SAGE_DESKTOP_OIDC_ISSUER: ${REM_SAGE_DESKTOP_OIDC_ISSUER:-http://dev-oidc:8090}
+      REM_IDENTITY_HASH_KEY: ${REM_IDENTITY_HASH_KEY:?set REM_IDENTITY_HASH_KEY}
+      REM_STORE_WORKFLOW_LIVE_CHARGE_ENABLED: "false"
+
+  api:
+    environment:
+      REM_ENVIRONMENT: staging
+      REM_ALLOW_PRIVATE_PROVIDER_BASE_URLS: "true"
+      REM_SAGE_DESKTOP_JWKS_ALLOW_PRIVATE_URLS: "true"
+      REM_SAGE_DESKTOP_OIDC_ISSUER: ${REM_SAGE_DESKTOP_OIDC_ISSUER:-http://dev-oidc:8090}
+      REM_SAGE_DESKTOP_OIDC_JWKS_URI: ${REM_SAGE_DESKTOP_OIDC_JWKS_URI:-http://dev-oidc:8090/.well-known/jwks.json}
+      REM_SAGE_DESKTOP_OIDC_AUDIENCE: ${REM_SAGE_DESKTOP_OIDC_AUDIENCE:-sv-agent-local}
+      REM_STORE_WORKFLOW_LIVE_CHARGE_ENABLED: "false"
+    depends_on:
+      dev-oidc:
+        condition: service_healthy
+
+  worker:
+    environment:
+      REM_ENVIRONMENT: staging
+      REM_ALLOW_PRIVATE_PROVIDER_BASE_URLS: "true"
+      REM_SAGE_DESKTOP_JWKS_ALLOW_PRIVATE_URLS: "true"
+      REM_SAGE_DESKTOP_OIDC_ISSUER: ${REM_SAGE_DESKTOP_OIDC_ISSUER:-http://dev-oidc:8090}
+      REM_SAGE_DESKTOP_OIDC_JWKS_URI: ${REM_SAGE_DESKTOP_OIDC_JWKS_URI:-http://dev-oidc:8090/.well-known/jwks.json}
+      REM_SAGE_DESKTOP_OIDC_AUDIENCE: ${REM_SAGE_DESKTOP_OIDC_AUDIENCE:-sv-agent-local}
+      REM_STORE_WORKFLOW_LIVE_CHARGE_ENABLED: "false"
+
+  reconciler:
+    environment:
+      REM_ENVIRONMENT: staging
+      REM_STORE_WORKFLOW_LIVE_CHARGE_ENABLED: "false"
+
+  web:
+    environment:
+      REM_WEB_FRAME_ANCESTORS: ${REM_WEB_FRAME_ANCESTORS:-'none'}
+    ports:
+      - "127.0.0.1:${REM_WEB_BIND_PORT:-5173}:8080"

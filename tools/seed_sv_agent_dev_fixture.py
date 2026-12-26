@@ -53,9 +53,13 @@ from app.adapters.db.sv_agent_models import (
     SvRuntimeLineageLinkRecord,
     SvTaskEventRecord,
     SvTaskRecord,
-    SvTaskRevisionRecord,
     SvToolRunEventRecord,
     SvToolRunRecord,
+)
+from app.adapters.db.sv_agent_repository import _task_revision_record
+from app.adapters.db.tenant_guard import (
+    bind_session_tenant,
+    install_tenant_orm_guards,
 )
 from app.application.sv_agent.approval_replay import ApprovalReplayWorkspace
 from app.application.sv_agent.evidence_workspace import EvidenceArtifactWorkspace
@@ -147,7 +151,7 @@ def _task() -> Task:
             goal_track=GoalTrack.BRAND_VOICE_SOCIAL_RESONANCE,
             decision_question="Which baby reaction mechanism should Momcozy test first?",
             subject="Momcozy baby reaction story",
-            platform=TargetPlatform.TIKTOK,
+            platform=TargetPlatform.TIKTOK_SHOP,
             market="US",
             language="en-US",
             performance_window=PerformanceWindow(
@@ -654,11 +658,18 @@ def _task_event(
     )
 
 
-async def _add_or_verify(session: AsyncSession, *records: Any) -> tuple[int, int]:
+async def _add_or_verify(
+    session: AsyncSession, tenant_id: UUID, *records: Any
+) -> tuple[int, int]:
     created = 0
     verified = 0
     for record in records:
         mapper = record.__mapper__
+        if (
+            "tenant_id" in mapper.columns
+            and getattr(record, "tenant_id", None) is None
+        ):
+            record.tenant_id = tenant_id
         key = tuple(getattr(record, column.name) for column in mapper.primary_key)
         existing = await session.get(mapper.class_, key[0] if len(key) == 1 else key)
         if existing is None:
@@ -683,9 +694,10 @@ async def _add_or_verify(session: AsyncSession, *records: Any) -> tuple[int, int
     return created, verified
 
 
-async def _seed(session: AsyncSession) -> dict[str, dict[str, int]]:
+async def _seed(session: AsyncSession, tenant_id: UUID) -> dict[str, dict[str, int]]:
     task = _task()
-    brief_digest = canonical_digest(task.brief)
+    task_revision_record = _task_revision_record(task)
+    brief_digest = task_revision_record.brief_digest
     artifacts = _build_artifacts()
     plan_payload, plan_input_refs = _run_plan(brief_digest)
     plan_digest = canonical_digest(plan_payload)
@@ -706,7 +718,7 @@ async def _seed(session: AsyncSession) -> dict[str, dict[str, int]]:
     counts: dict[str, dict[str, int]] = {}
 
     async def add(model: str, *records: Any) -> None:
-        created, verified = await _add_or_verify(session, *records)
+        created, verified = await _add_or_verify(session, tenant_id, *records)
         entry = counts.setdefault(model, {"created": 0, "verified": 0})
         entry["created"] += created
         entry["verified"] += verified
@@ -774,23 +786,7 @@ async def _seed(session: AsyncSession) -> dict[str, dict[str, int]]:
     )
     await add(
         "sv_task_revisions",
-        SvTaskRevisionRecord(
-            task_id=task.id,
-            revision=task.revision,
-            goal_track=task.brief.goal_track.value,
-            decision_question=task.brief.decision_question,
-            subject=task.brief.subject,
-            platform=task.brief.platform.value,
-            market=task.brief.market,
-            language=task.brief.language,
-            performance_start=task.brief.performance_window.start,
-            performance_end=task.brief.performance_window.end,
-            performance_timezone=task.brief.performance_window.timezone,
-            stop_condition=task.brief.stop_condition,
-            initial_rights_state=task.brief.initial_rights_state.value,
-            brief_digest=brief_digest,
-            created_at=task.created_at,
-        ),
+        task_revision_record,
     )
     await add(
         "sv_runs",
@@ -1231,6 +1227,11 @@ async def _verify(session: AsyncSession) -> None:
 
 
 async def main() -> None:
+    install_tenant_orm_guards()
+    raw_tenant_id = (
+        os.environ.get("REM_ACCESS_TOKEN_TENANT_ID") or ""
+    ).strip() or "22222222-2222-4222-8222-222222222222"
+    tenant_id = UUID(raw_tenant_id)
     url = _resolve_database_url()
     _assert_local_dev_database(url)
     parsed = make_url(url)
@@ -1240,7 +1241,8 @@ async def main() -> None:
     session_factory = async_sessionmaker(engine, expire_on_commit=False)
     try:
         async with session_factory() as session, session.begin():
-            counts = await _seed(session)
+            bind_session_tenant(session, tenant_id)
+            counts = await _seed(session, tenant_id)
         print("\nfixture rows (created this run vs verified already present):")
         for table, entry in sorted(counts.items()):
             print(f"  {table}: created={entry['created']} verified={entry['verified']}")
@@ -1248,6 +1250,7 @@ async def main() -> None:
         total_verified = sum(entry["verified"] for entry in counts.values())
         print(f"  total: created={total_created} verified={total_verified}")
         async with session_factory() as session:
+            bind_session_tenant(session, tenant_id)
             await _verify(session)
     finally:
         await engine.dispose()

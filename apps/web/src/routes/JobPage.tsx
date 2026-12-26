@@ -12,6 +12,7 @@ import {
   useDocumentHidden,
   useJobPolling,
 } from "../features/generations/useJobPolling";
+import { useRefetchOnVisible } from "../features/polling/useVisibilityPolling";
 
 function bodyUrl(record: OperationRecord | undefined): string | null {
   const body = record?.request.body;
@@ -73,10 +74,16 @@ export function JobPage() {
         hidden,
         jobState: queryClient.getQueryData<{ state?: string }>(["job", id])?.state,
         lastEventType: query.state.data?.at(-1)?.event_type,
+        failureCount: query.state.fetchFailureCount,
       }),
   });
   const deliveryDead = events.data?.at(-1)?.event_type === "dispatch_dead_lettered";
   const job = useJobPolling(id, deliveryDead);
+  const eventsActive =
+    Boolean(id) && !deliveryDead && !isTerminalJobState(job.data?.state);
+  useRefetchOnVisible(hidden, eventsActive, () => {
+    void events.refetch();
+  });
   const observedStateRef = useRef<string | null>(null);
   useEffect(() => {
     if (!job.data) return;

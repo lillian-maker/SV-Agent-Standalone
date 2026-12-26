@@ -187,18 +187,24 @@ test.describe("M2-9 controlled embedding & theme", () => {
     expect(genRes.status()).toBe(202);
     const genJob = (await genRes.json()) as { id: string; result_id?: string | null };
     let scriptId = genJob.result_id ?? "";
-    const deadline = Date.now() + 20_000;
-    while (Date.now() < deadline) {
-      const pollRes = await request.get(`/api/desktop/v1/jobs/${genJob.id}`, {
-        headers: authHeaders,
-      });
-      expect(pollRes.status()).toBe(200);
-      const polled = (await pollRes.json()) as { state: string; result_id?: string | null };
-      if (polled.result_id) scriptId = polled.result_id;
-      if (polled.state === "succeeded") break;
-      expect(polled.state).not.toMatch(/failed/);
-      await page.waitForTimeout(300);
-    }
+    await expect
+      .poll(
+        async () => {
+          const pollRes = await request.get(`/api/desktop/v1/jobs/${genJob.id}`, {
+            headers: authHeaders,
+          });
+          expect(pollRes.status()).toBe(200);
+          const polled = (await pollRes.json()) as {
+            state: string;
+            result_id?: string | null;
+          };
+          if (polled.result_id) scriptId = polled.result_id;
+          expect(polled.state).not.toMatch(/failed/);
+          return polled.state;
+        },
+        { timeout: 20_000, intervals: [300] },
+      )
+      .toBe("succeeded");
     expect(scriptId).not.toBe("");
     const scriptRes = await request.get(`/api/desktop/v1/scripts/${scriptId}`, {
       headers: authHeaders,
@@ -302,8 +308,7 @@ test.describe("M2-9 controlled embedding & theme", () => {
           embed_path: blockedClaim.embed_path,
         }).toString(),
     );
-    await blockedPage.waitForTimeout(1000);
-    expect(cspErrors.length).toBeGreaterThan(0);
+    await expect.poll(() => cspErrors.length, { timeout: 5_000 }).toBeGreaterThan(0);
     await blockedPage.close();
   });
 });

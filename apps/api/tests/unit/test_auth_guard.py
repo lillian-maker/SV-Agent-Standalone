@@ -14,6 +14,7 @@ from pydantic import SecretStr
 
 from app.adapters.db.tenant_guard import tenant_scope
 from app.api.account_context import get_account_context
+from app.api.auth import _require_ticket_account_context
 from app.domain.tenancy import AccountContext
 from app.main import create_app
 from app.settings import settings
@@ -117,6 +118,7 @@ def _override_unit_account_context(app: object, tenant_id: UUID = _TEST_TENANT_I
             yield ctx
 
     app.dependency_overrides[get_account_context] = _fake_account_context  # type: ignore[attr-defined]
+    app.dependency_overrides[_require_ticket_account_context] = _fake_account_context  # type: ignore[attr-defined]
 
 
 def _sample_path(template: str) -> str:
@@ -548,6 +550,7 @@ async def test_resource_ticket_rejects_disallowed_paths(
 ) -> None:
     _configure_nonprod(monkeypatch)
     app = create_app()
+    _override_unit_account_context(app)
     async with AsyncClient(
         transport=ASGITransport(app=app),
         base_url="http://test",

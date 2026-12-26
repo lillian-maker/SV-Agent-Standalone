@@ -1,0 +1,51 @@
+{
+  "schema_version": "sv-agent-signoff-roster-v1",
+  "wave": "R-Wave-3",
+  "subject_sha256": null,
+  "roles": {
+    "maker": {
+      "role": "maker",
+      "signer": null,
+      "authority_basis": null,
+      "subject_sha256": null,
+      "scope": null,
+      "signed_at": null,
+      "conflict_declaration": null,
+      "evidence_refs": [],
+      "session_id": null
+    },
+    "sage_integrator": {
+      "role": "sage_integrator",
+      "signer": null,
+      "authority_basis": null,
+      "subject_sha256": null,
+      "scope": null,
+      "signed_at": null,
+      "conflict_declaration": null,
+      "evidence_refs": [],
+      "session_id": null
+    },
+    "independent_verifier": {
+      "role": "independent_verifier",
+      "signer": null,
+      "authority_basis": null,
+      "subject_sha256": null,
+      "scope": null,
+      "signed_at": null,
+      "conflict_declaration": null,
+      "evidence_refs": [],
+      "session_id": null
+    },
+    "release_signer": {
+      "role": "release_signer",
+      "signer": null,
+      "authority_basis": null,
+      "subject_sha256": null,
+      "scope": null,
+      "signed_at": null,
+      "conflict_declaration": null,
+      "evidence_refs": [],
+      "session_id": null
+    }
+  }
+}

@@ -1,31 +1,73 @@
+import { lazy } from "react";
 import { Link, Navigate, Route, Routes, useLocation, useMatch } from "react-router-dom";
 
+import { RouteChunkBoundary } from "./components/RouteChunkBoundary";
 import { StorageDegradedBanner } from "./components/StorageDegradedBanner";
 import { PRODUCT_IDENTITY } from "./config/productIdentity";
 import { AccessTokenGate } from "./features/auth/AccessTokenGate";
 import { ThemeToggle } from "./features/theme/ThemeToggle";
-import { BillingPage } from "./routes/BillingPage";
-import { EmbedWorkbenchPage } from "./routes/EmbedWorkbenchPage";
 import { NotFoundPage } from "./routes/NotFoundPage";
-import { NewProductPage } from "./routes/NewProductPage";
-import { NewTaskPage } from "./routes/NewTaskPage";
-import { CompareVersionsPage } from "./routes/CompareVersionsPage";
-import { ApprovalReplayPage } from "./routes/ApprovalReplayPage";
-import { GenerateScriptPage } from "./routes/GenerateScriptPage";
-import { EvidenceArtifactsPage } from "./routes/EvidenceArtifactsPage";
-import { JobPage } from "./routes/JobPage";
-import { MediaAssetsPage } from "./routes/MediaAssetsPage";
-import { MissionControlPage } from "./routes/MissionControlPage";
-import { ProductDetailPage } from "./routes/ProductDetailPage";
-import { ProductsPage } from "./routes/ProductsPage";
-import { ScriptPage } from "./routes/ScriptPage";
-import { SettingsPage } from "./routes/SettingsPage";
-import { StoryboardPreflightPage } from "./routes/StoryboardPreflightPage";
-import { StoryboardReviewPage } from "./routes/StoryboardReviewPage";
-import { TaskInboxPage } from "./routes/TaskInboxPage";
-import { VideoProjectPage } from "./routes/VideoProjectPage";
-import { VideoProjectsPage } from "./routes/VideoProjectsPage";
 
+const ApprovalReplayPage = lazy(() =>
+  import("./routes/ApprovalReplayPage").then((m) => ({ default: m.ApprovalReplayPage })),
+);
+const BillingPage = lazy(() =>
+  import("./routes/BillingPage").then((m) => ({ default: m.BillingPage })),
+);
+const CompareVersionsPage = lazy(() =>
+  import("./routes/CompareVersionsPage").then((m) => ({ default: m.CompareVersionsPage })),
+);
+const EmbedWorkbenchPage = lazy(() =>
+  import("./routes/EmbedWorkbenchPage").then((m) => ({ default: m.EmbedWorkbenchPage })),
+);
+const EvidenceArtifactsPage = lazy(() =>
+  import("./routes/EvidenceArtifactsPage").then((m) => ({ default: m.EvidenceArtifactsPage })),
+);
+const GenerateScriptPage = lazy(() =>
+  import("./routes/GenerateScriptPage").then((m) => ({ default: m.GenerateScriptPage })),
+);
+const JobPage = lazy(() =>
+  import("./routes/JobPage").then((m) => ({ default: m.JobPage })),
+);
+const MediaAssetsPage = lazy(() =>
+  import("./routes/MediaAssetsPage").then((m) => ({ default: m.MediaAssetsPage })),
+);
+const MissionControlPage = lazy(() =>
+  import("./routes/MissionControlPage").then((m) => ({ default: m.MissionControlPage })),
+);
+const NewProductPage = lazy(() =>
+  import("./routes/NewProductPage").then((m) => ({ default: m.NewProductPage })),
+);
+const NewTaskPage = lazy(() =>
+  import("./routes/NewTaskPage").then((m) => ({ default: m.NewTaskPage })),
+);
+const ProductDetailPage = lazy(() =>
+  import("./routes/ProductDetailPage").then((m) => ({ default: m.ProductDetailPage })),
+);
+const ProductsPage = lazy(() =>
+  import("./routes/ProductsPage").then((m) => ({ default: m.ProductsPage })),
+);
+const ScriptPage = lazy(() =>
+  import("./routes/ScriptPage").then((m) => ({ default: m.ScriptPage })),
+);
+const SettingsPage = lazy(() =>
+  import("./routes/SettingsPage").then((m) => ({ default: m.SettingsPage })),
+);
+const StoryboardPreflightPage = lazy(() =>
+  import("./routes/StoryboardPreflightPage").then((m) => ({ default: m.StoryboardPreflightPage })),
+);
+const StoryboardReviewPage = lazy(() =>
+  import("./routes/StoryboardReviewPage").then((m) => ({ default: m.StoryboardReviewPage })),
+);
+const TaskInboxPage = lazy(() =>
+  import("./routes/TaskInboxPage").then((m) => ({ default: m.TaskInboxPage })),
+);
+const VideoProjectPage = lazy(() =>
+  import("./routes/VideoProjectPage").then((m) => ({ default: m.VideoProjectPage })),
+);
+const VideoProjectsPage = lazy(() =>
+  import("./routes/VideoProjectsPage").then((m) => ({ default: m.VideoProjectsPage })),
+);
 
 function isVideoNavActive(pathname: string): boolean {
   return (
@@ -61,10 +103,12 @@ export function AppRoutes() {
 
   if (isEmbedRoute) {
     return (
-      <Routes>
-        <Route path="/embed/:subworkbench" element={<EmbedWorkbenchPage />} />
-        <Route path="/embed/*" element={<EmbedWorkbenchPage />} />
-      </Routes>
+      <RouteChunkBoundary resetKey={location.pathname}>
+        <Routes>
+          <Route path="/embed/:subworkbench" element={<EmbedWorkbenchPage />} />
+          <Route path="/embed/*" element={<EmbedWorkbenchPage />} />
+        </Routes>
+      </RouteChunkBoundary>
     );
   }
 
@@ -99,37 +143,39 @@ export function AppRoutes() {
       <StorageDegradedBanner />
       <AccessTokenGate />
       <main>
-        <Routes>
-          <Route path="/" element={<Navigate to="/video-projects" replace />} />
-          <Route path="/s1" element={<VideoProjectsPage initialSceneKey="product_direct" />} />
-          <Route path="/s2" element={<VideoProjectsPage initialSceneKey="brand_campaign" />} />
-          <Route path="/s3" element={<VideoProjectsPage initialSceneKey="influencer_remix" />} />
-          <Route path="/s4" element={<VideoProjectsPage initialSceneKey="live_shoot_to_video" />} />
-          <Route path="/s5" element={<VideoProjectsPage initialSceneKey="brand_vlog" />} />
-          <Route path="/s6" element={<VideoProjectsPage initialSceneKey="fast_mode" />} />
-          <Route path="/fast" element={<VideoProjectsPage initialSceneKey="fast_mode" />} />
-          <Route path="/products" element={<ProductsPage />} />
-          <Route path="/tasks" element={<TaskInboxPage />} />
-          <Route path="/video-projects" element={<VideoProjectsPage />} />
-          <Route path="/video-projects/:projectId" element={<VideoProjectPage />} />
-          <Route path="/assets" element={<MediaAssetsPage />} />
-          <Route path="/billing" element={<BillingPage />} />
-          <Route path="/tasks/new" element={<NewTaskPage />} />
-          <Route path="/tasks/:taskId/approval-replay" element={<ApprovalReplayPage />} />
-          <Route path="/tasks/:taskId/evidence" element={<EvidenceArtifactsPage />} />
-          <Route path="/tasks/:taskId" element={<MissionControlPage />} />
-          <Route path="/products/new" element={<NewProductPage />} />
-          <Route path="/products/:id" element={<ProductDetailPage />} />
-          <Route path="/products/:id/generate" element={<GenerateScriptPage />} />
-          <Route path="/jobs/:id" element={<JobPage />} />
-          <Route path="/scripts/:id/versions/:versionId/storyboard-preflight" element={<StoryboardPreflightPage />} />
-          <Route path="/storyboards/:id" element={<StoryboardReviewPage />} />
-          <Route path="/scripts/:id" element={<ScriptPage />} />
-          <Route path="/scripts/:id/compare" element={<CompareVersionsPage />} />
-          <Route path="/settings" element={<Navigate to="/settings/providers" replace />} />
-          <Route path="/settings/providers" element={<SettingsPage />} />
-          <Route path="*" element={<NotFoundPage />} />
-        </Routes>
+        <RouteChunkBoundary resetKey={pathname}>
+          <Routes>
+            <Route path="/" element={<Navigate to="/video-projects" replace />} />
+            <Route path="/s1" element={<VideoProjectsPage initialSceneKey="product_direct" />} />
+            <Route path="/s2" element={<VideoProjectsPage initialSceneKey="brand_campaign" />} />
+            <Route path="/s3" element={<VideoProjectsPage initialSceneKey="influencer_remix" />} />
+            <Route path="/s4" element={<VideoProjectsPage initialSceneKey="live_shoot_to_video" />} />
+            <Route path="/s5" element={<VideoProjectsPage initialSceneKey="brand_vlog" />} />
+            <Route path="/s6" element={<VideoProjectsPage initialSceneKey="fast_mode" />} />
+            <Route path="/fast" element={<VideoProjectsPage initialSceneKey="fast_mode" />} />
+            <Route path="/products" element={<ProductsPage />} />
+            <Route path="/tasks" element={<TaskInboxPage />} />
+            <Route path="/video-projects" element={<VideoProjectsPage />} />
+            <Route path="/video-projects/:projectId" element={<VideoProjectPage />} />
+            <Route path="/assets" element={<MediaAssetsPage />} />
+            <Route path="/billing" element={<BillingPage />} />
+            <Route path="/tasks/new" element={<NewTaskPage />} />
+            <Route path="/tasks/:taskId/approval-replay" element={<ApprovalReplayPage />} />
+            <Route path="/tasks/:taskId/evidence" element={<EvidenceArtifactsPage />} />
+            <Route path="/tasks/:taskId" element={<MissionControlPage />} />
+            <Route path="/products/new" element={<NewProductPage />} />
+            <Route path="/products/:id" element={<ProductDetailPage />} />
+            <Route path="/products/:id/generate" element={<GenerateScriptPage />} />
+            <Route path="/jobs/:id" element={<JobPage />} />
+            <Route path="/scripts/:id/versions/:versionId/storyboard-preflight" element={<StoryboardPreflightPage />} />
+            <Route path="/storyboards/:id" element={<StoryboardReviewPage />} />
+            <Route path="/scripts/:id" element={<ScriptPage />} />
+            <Route path="/scripts/:id/compare" element={<CompareVersionsPage />} />
+            <Route path="/settings" element={<Navigate to="/settings/providers" replace />} />
+            <Route path="/settings/providers" element={<SettingsPage />} />
+            <Route path="*" element={<NotFoundPage />} />
+          </Routes>
+        </RouteChunkBoundary>
       </main>
     </div>
   );

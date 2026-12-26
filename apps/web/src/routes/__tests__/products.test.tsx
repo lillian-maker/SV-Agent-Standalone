@@ -54,7 +54,7 @@ describe("product facts workspace", () => {
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/products/new"]} />);
 
-    await user.type(screen.getByLabelText("商品名称"), "Pulse Mix");
+    await user.type(await screen.findByLabelText("商品名称", undefined, { timeout: 5000 }), "Pulse Mix");
     await user.type(screen.getByLabelText("商品描述"), "Resealable drink mix pouch");
     await user.click(screen.getByRole("button", { name: "保存商品" }));
 
@@ -114,11 +114,14 @@ describe("product facts workspace", () => {
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/products/new"]} />);
 
-    await user.click(screen.getByRole("tab", { name: "公开 URL 导入" }));
+    await user.click(await screen.findByRole("tab", { name: "公开 URL 导入" }, { timeout: 5000 }));
     await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
     await user.click(screen.getByRole("button", { name: "开始安全导入" }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent("等待安全导入");
+    await waitFor(
+      () => expect(screen.getByRole("status")).toHaveTextContent("等待安全导入"),
+      { timeout: 5000 },
+    );
   });
 
   it("uses a fresh idempotency key after a successful URL import", async () => {
@@ -145,17 +148,23 @@ describe("product facts workspace", () => {
     );
     const user = userEvent.setup();
     const first = render(<TestApp initialEntries={["/products/new"]} />);
-    await user.click(screen.getByRole("tab", { name: "公开 URL 导入" }));
+    await user.click(await screen.findByRole("tab", { name: "公开 URL 导入" }, { timeout: 5000 }));
     await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
     await user.click(screen.getByRole("button", { name: "开始安全导入" }));
-    await screen.findByRole("status");
+    await waitFor(
+      () => expect(screen.getByRole("status")).toHaveTextContent("等待安全导入"),
+      { timeout: 5000 },
+    );
     first.unmount();
 
     render(<TestApp initialEntries={["/products/new"]} />);
-    await user.click(screen.getByRole("tab", { name: "公开 URL 导入" }));
+    await user.click(await screen.findByRole("tab", { name: "公开 URL 导入" }, { timeout: 5000 }));
     await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
     await user.click(screen.getByRole("button", { name: "开始安全导入" }));
-    await screen.findByRole("status");
+    await waitFor(
+      () => expect(screen.getByRole("status")).toHaveTextContent("等待安全导入"),
+      { timeout: 5000 },
+    );
 
     expect(keys).toHaveLength(2);
     expect(keys[0]).not.toBe(keys[1]);
@@ -187,11 +196,14 @@ describe("product facts workspace", () => {
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/products/new"]} />);
 
-    await user.click(screen.getByRole("tab", { name: "公开 URL 导入" }));
+    await user.click(await screen.findByRole("tab", { name: "公开 URL 导入" }, { timeout: 5000 }));
     await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
     await user.click(screen.getByRole("button", { name: "开始安全导入" }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent("等待安全导入");
+    await waitFor(
+      () => expect(screen.getByRole("status")).toHaveTextContent("等待安全导入"),
+      { timeout: 5000 },
+    );
     expect(submits).toHaveLength(1);
   });
 
@@ -214,7 +226,7 @@ describe("product facts workspace", () => {
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/products/new"]} />);
 
-    await user.click(screen.getByRole("tab", { name: "公开 URL 导入" }));
+    await user.click(await screen.findByRole("tab", { name: "公开 URL 导入" }, { timeout: 5000 }));
     await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
     await user.click(screen.getByRole("button", { name: "开始安全导入" }));
 
@@ -264,7 +276,7 @@ describe("product facts workspace", () => {
       );
       const user = userEvent.setup();
       const formView = render(<TestApp initialEntries={["/products/new"]} />);
-      await user.click(screen.getByRole("tab", { name: "公开 URL 导入" }));
+      await user.click(await screen.findByRole("tab", { name: "公开 URL 导入" }, { timeout: 5000 }));
       await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures
       await user.click(screen.getByRole("button", { name: "开始安全导入" }));
       expect(await screen.findByRole("alert")).toHaveTextContent(expectedChinese);
@@ -280,7 +292,7 @@ describe("product facts workspace", () => {
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/products/new"]} />);
 
-    await user.click(screen.getByRole("tab", { name: "公开 URL 导入" }));
+    await user.click(await screen.findByRole("tab", { name: "公开 URL 导入" }, { timeout: 5000 }));
     await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
     await user.click(screen.getByRole("button", { name: "开始安全导入" }));
 
@@ -316,17 +328,20 @@ describe("product facts workspace", () => {
     );
     const user = userEvent.setup();
     const first = render(<TestApp initialEntries={["/products/new"]} />);
-    await user.click(screen.getByRole("tab", { name: "公开 URL 导入" }));
+    await user.click(await screen.findByRole("tab", { name: "公开 URL 导入" }, { timeout: 5000 }));
     await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
     await user.click(screen.getByRole("button", { name: "开始安全导入" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("请求状态未知");
     first.unmount();
 
     render(<TestApp initialEntries={["/products/new"]} />);
-    await user.click(screen.getByRole("tab", { name: "公开 URL 导入" }));
+    await user.click(await screen.findByRole("tab", { name: "公开 URL 导入" }, { timeout: 5000 }));
     await user.click(await screen.findByRole("button", { name: "恢复原请求" }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent("等待安全导入");
+    await waitFor(
+      () => expect(screen.getByRole("status")).toHaveTextContent("等待安全导入"),
+      { timeout: 5000 },
+    );
     expect(requests).toHaveLength(2);
     expect(requests[1]).toEqual(requests[0]);
   });
@@ -360,14 +375,17 @@ describe("product facts workspace", () => {
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/products/new"]} />);
 
-    await user.click(screen.getByRole("tab", { name: "公开 URL 导入" }));
+    await user.click(await screen.findByRole("tab", { name: "公开 URL 导入" }, { timeout: 5000 }));
     await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
     await user.click(screen.getByRole("button", { name: "开始安全导入" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("请求状态未知");
 
     await user.click(screen.getByRole("button", { name: "恢复原请求" }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent("等待安全导入");
+    await waitFor(
+      () => expect(screen.getByRole("status")).toHaveTextContent("等待安全导入"),
+      { timeout: 5000 },
+    );
     expect(requests).toHaveLength(2);
     expect(requests[1]).toEqual(requests[0]);
   });
@@ -407,7 +425,7 @@ describe("product facts workspace", () => {
     );
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/products/new"]} />);
-    await user.click(screen.getByRole("tab", { name: "公开 URL 导入" }));
+    await user.click(await screen.findByRole("tab", { name: "公开 URL 导入" }, { timeout: 5000 }));
     await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/current"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
     await user.click(screen.getByRole("button", { name: "开始安全导入" }));
     await waitFor(() => expect(requests).toHaveLength(1));
@@ -428,7 +446,10 @@ describe("product facts workspace", () => {
 
     await user.click(screen.getByRole("button", { name: "恢复原请求" }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent("等待安全导入");
+    await waitFor(
+      () => expect(screen.getByRole("status")).toHaveTextContent("等待安全导入"),
+      { timeout: 5000 },
+    );
     expect(requests).toHaveLength(2);
     expect(requests[1]).toEqual(requests[0]);
   });
@@ -450,29 +471,32 @@ describe("product facts workspace", () => {
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/products/new"]} />);
 
-    await user.click(screen.getByRole("tab", { name: "公开 URL 导入" }));
+    await user.click(await screen.findByRole("tab", { name: "公开 URL 导入" }, { timeout: 5000 }));
     await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
     await user.click(screen.getByRole("button", { name: "开始安全导入" }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent("任务失败");
+    await waitFor(
+      () => expect(screen.getByRole("status")).toHaveTextContent("任务失败"),
+      { timeout: 5000 },
+    );
     expect(await screen.findByRole("link", { name: "返回修改 URL 后重新导入" })).toHaveAttribute(
       "href",
       "/products/new?url=https%3A%2F%2Fexample.com%2Fproduct",
     );
   });
 
-  it("prefills the URL field from a valid url query parameter", () => {
+  it("prefills the URL field from a valid url query parameter", async () => {
     // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
     render(<TestApp initialEntries={["/products/new?url=https%3A%2F%2Fexample.com%2Fp"]} />);
 
-    expect(screen.getByLabelText(/^公开商品 URL/)).toHaveValue("https://example.com/p"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
+    expect(await screen.findByLabelText(/^公开商品 URL/, undefined, { timeout: 5000 })).toHaveValue("https://example.com/p"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
   });
 
-  it("ignores a non-HTTP url query parameter", () => {
+  it("ignores a non-HTTP url query parameter", async () => {
     render(<TestApp initialEntries={["/products/new?url=javascript:alert(1)"]} />);
 
+    expect(await screen.findByLabelText("商品名称", undefined, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.queryByLabelText(/^公开商品 URL/)).not.toBeInTheDocument();
-    expect(screen.getByLabelText("商品名称")).toBeInTheDocument();
   });
 
   it("links a failed generation job back to its product", async () => {
@@ -505,7 +529,10 @@ describe("product facts workspace", () => {
     await user.click(screen.getAllByRole("button", { name: "纳入" })[0]);
     await user.click(screen.getByRole("button", { name: "创建生成任务" }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent("任务失败");
+    await waitFor(
+      () => expect(screen.getByRole("status")).toHaveTextContent("任务失败"),
+      { timeout: 5000 },
+    );
     expect(await screen.findByRole("link", { name: "返回商品详情" })).toHaveAttribute(
       "href",
       "/products/product-1",

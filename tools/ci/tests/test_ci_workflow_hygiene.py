@@ -41,7 +41,6 @@ class CiWorkflowHygieneTests(unittest.TestCase):
         raw = CI_WORKFLOW.read_text(encoding="utf-8")
         workflow = _load_workflow()
 
-        # No static YAML env block may assign a literal encryption key.
         for job_name, job in workflow.get("jobs", {}).items():
             env = job.get("env") or {}
             self.assertNotIn(
@@ -51,13 +50,21 @@ class CiWorkflowHygieneTests(unittest.TestCase):
             )
             for step in job.get("steps", []):
                 step_env = step.get("env") or {}
+                if step.get("name") in {
+                    "Start hardened production compose E2E stack",
+                    "Compose logs on failure",
+                }:
+                    self.assertEqual(
+                        step_env.get("REM_CREDENTIAL_ENCRYPTION_KEY"),
+                        "${{ env.REM_CREDENTIAL_ENCRYPTION_KEY }}",
+                    )
+                    continue
                 self.assertNotIn(
                     "REM_CREDENTIAL_ENCRYPTION_KEY",
                     step_env,
                     f"step {step.get('name')!r} defines static REM_CREDENTIAL_ENCRYPTION_KEY",
                 )
 
-        # No Fernet-shaped base64 literal anywhere in ci.yml.
         matches = FERNET_LITERAL_RE.findall(raw)
         self.assertEqual(
             matches, [], f"Found Fernet-like literal(s) in ci.yml: {len(matches)}"
@@ -65,20 +72,23 @@ class CiWorkflowHygieneTests(unittest.TestCase):
 
     def test_generates_masked_ephemeral_fernet_key_at_runtime(self) -> None:
         workflow = _load_workflow()
-        steps = workflow["jobs"]["verify"]["steps"]
-        matching = [
-            step
-            for step in steps
-            if isinstance(step.get("run"), str)
-            and "Fernet.generate_key()" in step["run"]
-            and "REM_CREDENTIAL_ENCRYPTION_KEY=" in step["run"]
-        ]
-        self.assertEqual(
-            len(matching), 1, "Expected one runtime Fernet key generation step"
-        )
-        script = matching[0]["run"]
-        self.assertIn("::add-mask::", script)
-        self.assertIn("GITHUB_ENV", script)
+        for job_name in ("pr-quick", "main-full"):
+            steps = workflow["jobs"][job_name]["steps"]
+            matching = [
+                step
+                for step in steps
+                if isinstance(step.get("run"), str)
+                and "Fernet.generate_key()" in step["run"]
+                and "REM_CREDENTIAL_ENCRYPTION_KEY" in step["run"]
+            ]
+            self.assertEqual(
+                len(matching),
+                1,
+                f"Expected one runtime Fernet key generation step in {job_name}",
+            )
+            script = matching[0]["run"]
+            self.assertIn("::add-mask::", script)
+            self.assertIn("GITHUB_ENV", script)
 
     def test_actions_pinned_to_commit_sha(self) -> None:
         uses_refs = _collect_uses(_load_workflow())
@@ -97,10 +107,30 @@ class CiWorkflowHygieneTests(unittest.TestCase):
         self.assertEqual(workflow.get("permissions"), {"contents": "read"})
         self.assertNotIn("secrets.", raw)
 
+    def test_split_gates_and_workflow_dispatch(self) -> None:
+        raw = CI_WORKFLOW.read_text(encoding="utf-8")
+        workflow = _load_workflow()
+        # PyYAML parses bare `on:` as boolean True.
+        workflow_raw: dict[Any, Any] = workflow
+        triggers = workflow_raw.get("on") or workflow_raw.get(True) or {}
+        self.assertIn("workflow_dispatch", triggers)
+        self.assertIn("pr-quick", workflow["jobs"])
+        self.assertIn("main-full", workflow["jobs"])
+        self.assertIn("tools.ci.ffmpeg_media_manifest", raw)
+        self.assertIn("docker-compose.prod.yml config", raw)
+        self.assertIn("docker-compose.e2e-overlay.yml", raw)
+        self.assertIn("tools.ci.check_acceptance_ledger", raw)
+        self.assertIn("check:bundle", raw)
+        self.assertIn("typecheck:app", raw)
+        self.assertIn("typecheck:test", raw)
+        self.assertIn("audit --audit-level=high", raw)
+        self.assertIn("test_single_head_reversibility_compose_path_and_zero_drift", raw)
+
     def test_playwright_config_enables_forbid_only_and_json_report(self) -> None:
         text = PLAYWRIGHT_CONFIG.read_text(encoding="utf-8")
         self.assertIn("forbidOnly: true", text)
         self.assertIn("test-results/e2e-report.json", text)
+        self.assertIn("retries: 0", text)
 
     def test_allowed_skips_schema_is_valid_with_reasons(self) -> None:
         data = json.loads(ALLOWED_SKIPS.read_text(encoding="utf-8"))
@@ -132,17 +162,19 @@ class CiWorkflowHygieneTests(unittest.TestCase):
     def test_ci_enforces_pinned_soul_contracts_without_worktree(self) -> None:
         raw = CI_WORKFLOW.read_text(encoding="utf-8")
         workflow = _load_workflow()
-        steps = workflow["jobs"]["verify"]["steps"]
-
-        soul_checkouts = [
-            step
-            for step in steps
-            if isinstance(step.get("with"), dict)
-            and step["with"].get("repository") == "zjgulai/Sage-Native-soul"
-        ]
-        self.assertEqual(len(soul_checkouts), 1)
-        self.assertEqual(soul_checkouts[0]["with"].get("fetch-depth"), 1)
-        self.assertEqual(soul_checkouts[0]["with"].get("persist-credentials"), False)
+        for job_name in ("pr-quick", "main-full"):
+            steps = workflow["jobs"][job_name]["steps"]
+            soul_checkouts = [
+                step
+                for step in steps
+                if isinstance(step.get("with"), dict)
+                and step["with"].get("repository") == "zjgulai/Sage-Native-soul"
+            ]
+            self.assertEqual(len(soul_checkouts), 1)
+            self.assertEqual(soul_checkouts[0]["with"].get("fetch-depth"), 1)
+            self.assertEqual(
+                soul_checkouts[0]["with"].get("persist-credentials"), False
+            )
 
         self.assertIn("SAGE_REQUIRE_CONTRACTS=1", raw)
         self.assertIn("verify-pin.mjs", raw)

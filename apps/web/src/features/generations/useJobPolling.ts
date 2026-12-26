@@ -1,9 +1,16 @@
-import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 
 import { api } from "../../api/client";
+import {
+  DEFAULT_MAX_BACKOFF_MS,
+  pollingIntervalWithBackoff,
+  useDocumentHidden,
+  useRefetchOnVisible,
+} from "../polling/useVisibilityPolling";
 
 const TERMINAL = new Set(["succeeded", "failed", "validation_failed"]);
+
+export { useDocumentHidden };
 
 export function isTerminalJobState(state: string | undefined): boolean {
   return state !== undefined && TERMINAL.has(state);
@@ -13,26 +20,22 @@ export function jobEventsPollingInterval({
   hidden,
   jobState,
   lastEventType,
+  failureCount = 0,
 }: {
   hidden: boolean;
   jobState: string | undefined;
   lastEventType: string | undefined;
+  failureCount?: number;
 }): number | false {
-  if (hidden) return false;
-  if (isTerminalJobState(jobState)) return false;
-  if (lastEventType === "dispatch_dead_lettered") return false;
-  return 1_000;
-}
-const MAX_BACKOFF_MS = 30_000;
-
-export function useDocumentHidden() {
-  const [hidden, setHidden] = useState(() => globalThis.document?.hidden ?? false);
-  useEffect(() => {
-    const update = () => setHidden(globalThis.document.hidden);
-    globalThis.document?.addEventListener("visibilitychange", update);
-    return () => globalThis.document?.removeEventListener("visibilitychange", update);
-  }, []);
-  return hidden;
+  const active =
+    !isTerminalJobState(jobState) && lastEventType !== "dispatch_dead_lettered";
+  return pollingIntervalWithBackoff({
+    active,
+    hidden,
+    baseMs: 1_000,
+    failureCount,
+    maxMs: DEFAULT_MAX_BACKOFF_MS,
+  });
 }
 
 export function jobPollingInterval({
@@ -46,23 +49,34 @@ export function jobPollingInterval({
   state: string | undefined;
   failureCount: number;
 }): number | false {
-  if (pause || hidden || (state && TERMINAL.has(state))) return false;
-  return Math.min(1_000 * 2 ** failureCount, MAX_BACKOFF_MS);
+  const active = !pause && !(state && TERMINAL.has(state));
+  return pollingIntervalWithBackoff({
+    active,
+    hidden,
+    baseMs: 1_000,
+    failureCount,
+    maxMs: DEFAULT_MAX_BACKOFF_MS,
+  });
 }
 
 export function useJobPolling(jobId: string, pause = false) {
   const hidden = useDocumentHidden();
-  return useQuery({
+  const query = useQuery({
     queryKey: ["job", jobId],
     queryFn: ({ signal }) => api.getJob(jobId, { signal }),
     enabled: Boolean(jobId) && !hidden && !pause,
-    refetchInterval: (query) => {
-      return jobPollingInterval({
+    refetchInterval: (q) =>
+      jobPollingInterval({
         pause,
         hidden,
-        state: query.state.data?.state,
-        failureCount: query.state.fetchFailureCount,
-      });
-    },
+        state: q.state.data?.state,
+        failureCount: q.state.fetchFailureCount,
+      }),
   });
+  const active =
+    Boolean(jobId) && !pause && !isTerminalJobState(query.data?.state);
+  useRefetchOnVisible(hidden, active, () => {
+    void query.refetch();
+  });
+  return query;
 }

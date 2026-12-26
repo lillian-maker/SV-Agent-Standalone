@@ -7,7 +7,12 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from tools.ci.check_zero_skips import ParsedReport, parse_junit, parse_vitest_json
+from tools.ci.check_zero_skips import (
+    ParsedReport,
+    parse_junit,
+    parse_playwright_json,
+    parse_vitest_json,
+)
 
 SCHEMA_VERSION = "sv-agent-gate-result-v1"
 
@@ -28,6 +33,36 @@ def _suite_entry(name: str, report: ParsedReport) -> dict[str, Any]:
     }
 
 
+def _parse_named_path(raw: str) -> tuple[str, Path]:
+    if "=" not in raw:
+        raise ValueError(f"Expected NAME=PATH, got {raw!r}")
+    name, path_str = raw.split("=", 1)
+    name = name.strip()
+    path_str = path_str.strip()
+    if not name or not path_str:
+        raise ValueError(f"Expected non-empty NAME=PATH, got {raw!r}")
+    return name, Path(path_str)
+
+
+def _parse_stage(raw: str) -> dict[str, Any]:
+    if "=" not in raw:
+        raise ValueError(f"Expected NAME=pass|fail, got {raw!r}")
+    name, status = raw.split("=", 1)
+    name = name.strip()
+    status = status.strip().lower()
+    if not name or status not in {"pass", "fail"}:
+        raise ValueError(f"Expected NAME=pass|fail, got {raw!r}")
+    ok = status == "pass"
+    return {
+        "name": name,
+        "ok": ok,
+        "total": 1,
+        "passed": 1 if ok else 0,
+        "failed": 0 if ok else 1,
+        "skipped": 0,
+    }
+
+
 def build_gate_result(
     *,
     pin_path: Path,
@@ -37,6 +72,10 @@ def build_gate_result(
     infra_junit: Path,
     mode: str = "ci",
     scope: str = "SV-Agent",
+    extra_junits: list[tuple[str, Path]] | None = None,
+    extra_vitests: list[tuple[str, Path]] | None = None,
+    extra_playwrights: list[tuple[str, Path]] | None = None,
+    stages: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     pin_data = json.loads(pin_path.read_text(encoding="utf-8"))
     if not isinstance(pin_data, dict):
@@ -56,7 +95,20 @@ def build_gate_result(
     )
     infra_suite = _suite_entry("infra-contracts", parse_junit(infra_junit))
 
-    suites = [pin_suite, backend_suite, frontend_suite, infra_suite]
+    suites: list[dict[str, Any]] = [
+        pin_suite,
+        backend_suite,
+        frontend_suite,
+        infra_suite,
+    ]
+    for name, path in extra_junits or []:
+        suites.append(_suite_entry(name, parse_junit(path)))
+    for name, path in extra_vitests or []:
+        suites.append(_suite_entry(name, parse_vitest_json(path)))
+    for name, path in extra_playwrights or []:
+        suites.append(_suite_entry(name, parse_playwright_json(path)))
+    suites.extend(stages or [])
+
     summary = {
         "total": sum(int(s["total"]) for s in suites),
         "passed": sum(int(s["passed"]) for s in suites),
@@ -102,12 +154,44 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--backend-junit", required=True, type=Path)
     parser.add_argument("--frontend-json", required=True, type=Path)
     parser.add_argument("--infra-junit", required=True, type=Path)
-    parser.add_argument("--mode", default="ci", choices=("ci", "local"))
+    parser.add_argument(
+        "--extra-junit",
+        action="append",
+        default=[],
+        help="Additional JUnit suite in NAME=PATH form (repeatable).",
+    )
+    parser.add_argument(
+        "--extra-vitest",
+        action="append",
+        default=[],
+        help="Additional Vitest JSON suite in NAME=PATH form (repeatable).",
+    )
+    parser.add_argument(
+        "--extra-playwright",
+        action="append",
+        default=[],
+        help="Additional Playwright JSON suite in NAME=PATH form (repeatable).",
+    )
+    parser.add_argument(
+        "--stage",
+        action="append",
+        default=[],
+        help="Discrete check result in NAME=pass|fail form (repeatable).",
+    )
+    parser.add_argument(
+        "--mode",
+        default="ci",
+        choices=("ci", "local", "pr-quick", "main-full"),
+    )
     parser.add_argument("--scope", default="SV-Agent")
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args(argv)
 
     try:
+        extra_junits = [_parse_named_path(item) for item in args.extra_junit]
+        extra_vitests = [_parse_named_path(item) for item in args.extra_vitest]
+        extra_playwrights = [_parse_named_path(item) for item in args.extra_playwright]
+        stages = [_parse_stage(item) for item in args.stage]
         report = build_gate_result(
             pin_path=args.pin,
             pin_ok=bool(args.pin_ok),
@@ -116,6 +200,10 @@ def main(argv: list[str] | None = None) -> int:
             infra_junit=args.infra_junit,
             mode=args.mode,
             scope=args.scope,
+            extra_junits=extra_junits,
+            extra_vitests=extra_vitests,
+            extra_playwrights=extra_playwrights,
+            stages=stages,
         )
         emit_gate_result(report, args.out)
     except (OSError, json.JSONDecodeError, TypeError, ValueError) as exc:
@@ -126,7 +214,7 @@ def main(argv: list[str] | None = None) -> int:
     verdict = "PASS" if report["ok"] else "FAIL"
     print(
         f"[gate-result] {verdict} -> {args.out} "
-        f"(total={summary['total']} passed={summary['passed']} "
+        f"(mode={report['mode']} total={summary['total']} passed={summary['passed']} "
         f"failed={summary['failed']} skipped={summary['skipped']} "
         f"requireNoSkip={str(report['requireNoSkip']).lower()})"
     )
