@@ -6,6 +6,8 @@ DEFAULT_MAX_IMAGES = 4
 DEFAULT_MAX_VIDEO_SECONDS = 30.0
 DEFAULT_MAX_TTS_CHARACTERS = 2000
 DEFAULT_MAX_PAID_SUBMITS = 6
+DEFAULT_MAX_TEXT_CALLS = 20
+DEFAULT_MAX_CREDITS = 500
 
 
 @dataclass(frozen=True, slots=True)
@@ -14,6 +16,8 @@ class BudgetLimits:
     max_video_seconds: float = DEFAULT_MAX_VIDEO_SECONDS
     max_tts_characters: int = DEFAULT_MAX_TTS_CHARACTERS
     max_paid_submits: int = DEFAULT_MAX_PAID_SUBMITS
+    max_text_calls: int = DEFAULT_MAX_TEXT_CALLS
+    max_credits: int = DEFAULT_MAX_CREDITS
 
     def __post_init__(self) -> None:
         if self.max_images < 0:
@@ -24,6 +28,10 @@ class BudgetLimits:
             raise ValueError("max_tts_characters must be non-negative")
         if self.max_paid_submits < 0:
             raise ValueError("max_paid_submits must be non-negative")
+        if self.max_text_calls < 0:
+            raise ValueError("max_text_calls must be non-negative")
+        if self.max_credits < 0:
+            raise ValueError("max_credits must be non-negative")
 
 
 @dataclass(frozen=True, slots=True)
@@ -32,6 +40,7 @@ class ProjectUsage:
     video_seconds: float = 0.0
     tts_characters: int = 0
     paid_submits: int = 0
+    text_calls: int = 0
 
     def with_projection(
         self,
@@ -40,12 +49,14 @@ class ProjectUsage:
         video_seconds: float = 0.0,
         tts_characters: int = 0,
         submit: bool = True,
+        text_calls: int = 0,
     ) -> "ProjectUsage":
         return ProjectUsage(
             images=self.images + images,
             video_seconds=self.video_seconds + video_seconds,
             tts_characters=self.tts_characters + tts_characters,
             paid_submits=self.paid_submits + (1 if submit else 0),
+            text_calls=self.text_calls + text_calls,
         )
 
 
@@ -63,12 +74,14 @@ def assert_budget(
     video_seconds: float = 0.0,
     tts_characters: int = 0,
     submit: bool = True,
+    text_calls: int = 0,
 ) -> None:
     projected = usage.with_projection(
         images=images,
         video_seconds=video_seconds,
         tts_characters=tts_characters,
         submit=submit,
+        text_calls=text_calls,
     )
     if images > 0 and projected.images > limits.max_images:
         raise BudgetExceeded(
@@ -93,6 +106,12 @@ def assert_budget(
             f"Project paid submits {projected.paid_submits} exceed "
             f"limit {limits.max_paid_submits}.",
         )
+    if text_calls > 0 and projected.text_calls > limits.max_text_calls:
+        raise BudgetExceeded(
+            "BUDGET_TEXT_CALL_LIMIT",
+            f"Project text calls {projected.text_calls} exceed "
+            f"limit {limits.max_text_calls}.",
+        )
 
 
 def usage_from_events(
@@ -102,20 +121,36 @@ def usage_from_events(
     video_seconds = 0.0
     tts_characters = 0
     paid_submits = 0
+    text_calls = 0
     for event_type, payload in events:
+        if event_type.endswith("text_submit_attempted"):
+            text_calls += 1
+            continue
         if event_type.endswith("submit_attempted"):
             paid_submits += 1
             continue
+        # Only pre-acceptance rejections (charged=False) refund submit counters.
         if event_type.endswith("submit_rejected") and payload.get("charged") is False:
-            paid_submits = max(0, paid_submits - 1)
+            if payload.get("operation") == "text":
+                text_calls = max(0, text_calls - 1)
+            else:
+                paid_submits = max(0, paid_submits - 1)
             continue
         if (
             event_type.endswith("submit_reconciled")
             and payload.get("resolution") == "confirm_not_charged"
         ):
-            paid_submits = max(0, paid_submits - 1)
+            if payload.get("operation") == "text":
+                text_calls = max(0, text_calls - 1)
+            else:
+                paid_submits = max(0, paid_submits - 1)
             continue
         if not event_type.endswith("provider_completed"):
+            continue
+        # Failed calls (whether rejected or post-accept terminal failure) MUST NOT
+        # burn output unit caps (images/video_seconds/tts_characters).
+        # Post-accept failures also NEVER refund paid_submits/text_calls.
+        if payload.get("status") == "failed":
             continue
         operation = payload.get("operation")
         units = payload.get("units")
@@ -131,10 +166,13 @@ def usage_from_events(
         video_seconds=video_seconds,
         tts_characters=tts_characters,
         paid_submits=paid_submits,
+        text_calls=text_calls,
     )
 
 
 def budget_snapshot(limits: BudgetLimits, usage: ProjectUsage) -> dict[str, Any]:
+    """Legacy 4-dimension snapshot kept stable for M1-3 compatibility tests."""
+
     def remaining(limit: float, used: float) -> float:
         return max(0.0, float(limit - used))
 
@@ -166,6 +204,55 @@ def budget_snapshot(limits: BudgetLimits, usage: ProjectUsage) -> dict[str, Any]
                 usage.paid_submits,
             ),
         },
+    }
+
+
+def detailed_budget_snapshot(
+    limits: BudgetLimits,
+    usage: ProjectUsage,
+    *,
+    credits_reserved: int = 0,
+    credits_settled: int = 0,
+    effective_credit_limit: int | None = None,
+) -> dict[str, Any]:
+    """Extended 6-dimension budget snapshot with exact exceeded_dimensions list."""
+
+    def remaining(limit: float, used: float) -> float:
+        return max(0.0, float(limit - used))
+
+    credit_used = max(0, credits_reserved) + max(0, credits_settled)
+    credit_limit = (
+        limits.max_credits if effective_credit_limit is None else effective_credit_limit
+    )
+
+    usage_map: dict[str, float] = {
+        "images": usage.images,
+        "video_seconds": usage.video_seconds,
+        "tts_characters": usage.tts_characters,
+        "paid_submits": usage.paid_submits,
+        "text_calls": usage.text_calls,
+        "credits": credit_used,
+    }
+    limits_map: dict[str, float] = {
+        "images": limits.max_images,
+        "video_seconds": limits.max_video_seconds,
+        "tts_characters": limits.max_tts_characters,
+        "paid_submits": limits.max_paid_submits,
+        "text_calls": limits.max_text_calls,
+        "credits": credit_limit,
+    }
+    remaining_map: dict[str, float | None] = {
+        key: remaining(limits_map[key], usage_map[key]) for key in limits_map
+    }
+    exceeded_dimensions = [
+        key for key, rem in remaining_map.items() if rem is not None and rem <= 0
+    ]
+    return {
+        "usage": usage_map,
+        "limits": limits_map,
+        "remaining": remaining_map,
+        "exceeded_dimensions": exceeded_dimensions,
+        "exhausted": bool(exceeded_dimensions),
     }
 
 
