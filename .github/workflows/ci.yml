@@ -41,6 +41,7 @@ jobs:
       REM_DATABASE_URL: postgresql+asyncpg://reverse_engineer_mode:local-development-only@localhost:5432/reverse_engineer_mode
       REM_REDIS_URL: redis://localhost:6379/0
       TEST_DATABASE_URL: postgresql+asyncpg://reverse_engineer_mode:local-development-only@localhost:5432/reverse_engineer_mode
+      SV_CONCURRENCY_TEST_DATABASE_URL: postgresql+asyncpg://reverse_engineer_mode:local-development-only@localhost:5432/reverse_engineer_mode_concurrency
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -115,8 +116,10 @@ jobs:
           uv run --project apps/api python -m unittest tools.momcozy_assets.tests.test_aggregate_index -v
       - name: Backend quick migration, static checks, and non-FFmpeg unit/contract/API tests
         run: |
+          uv run --project apps/api python -m tools.ci.prepare_concurrency_db
           uv run --project apps/api alembic -c apps/api/alembic.ini upgrade head
           uv run --project apps/api alembic -c apps/api/alembic.ini check
+          REM_DATABASE_URL="$SV_CONCURRENCY_TEST_DATABASE_URL" uv run --project apps/api alembic -c apps/api/alembic.ini upgrade head
           uv run --project apps/api ruff check apps/api migrations infra/tests
           uv run --project apps/api mypy apps/api/app
           mkdir -p test-results
@@ -483,6 +486,7 @@ jobs:
           REM_WEB_BIND_PORT: "5173"
           DEV_OIDC_PORT: "8090"
         run: |
+          unset REM_DATABASE_URL REM_REDIS_URL
           docker compose -p sv-agent-e2e \
             -f infra/docker-compose.prod.yml \
             -f infra/docker-compose.prod.build.yml \
@@ -570,6 +574,7 @@ jobs:
           REM_RESOURCE_TICKET_SECRET: ${{ env.E2E_RESOURCE_TICKET_SECRET }}
           REM_METRICS_SCRAPE_TOKEN: ${{ env.E2E_METRICS_SCRAPE_TOKEN }}
         run: |
+          unset REM_DATABASE_URL REM_REDIS_URL
           docker compose -p sv-agent-e2e \
             -f infra/docker-compose.prod.yml \
             -f infra/docker-compose.prod.build.yml \
