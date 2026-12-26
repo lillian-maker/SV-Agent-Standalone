@@ -9,7 +9,7 @@ from app.ports.video_project_journal import UnreconciledSubmit
 
 
 class PendingReconciliationOutput(BaseModel):
-    operation: Literal["video", "image", "tts"]
+    operation: Literal["video", "image", "tts", "text"]
     step_key: str
     attempt_id: UUID | None
     legacy_attempt_sequence: int | None
@@ -24,10 +24,10 @@ class ReconciliationRecordOutput(BaseModel):
     id: UUID
     project_id: UUID
     step_key: str
-    operation: Literal["video", "image", "tts"]
+    operation: Literal["video", "image", "tts", "text"]
     attempt_id: UUID | None
     legacy_attempt_sequence: int | None
-    resolution: Literal["attach_task_id", "confirm_not_charged"]
+    resolution: Literal["attach_task_id", "confirm_not_charged", "confirm_charged"]
     has_external_task_id: bool
     operator: str
     evidence: str
@@ -43,7 +43,7 @@ class ReconciliationStateOutput(BaseModel):
 class ReconciliationInput(BaseModel):
     attempt_id: UUID | None = None
     legacy_attempt_sequence: int | None = None
-    resolution: Literal["attach_task_id", "confirm_not_charged"]
+    resolution: Literal["attach_task_id", "confirm_not_charged", "confirm_charged"]
     external_task_id: str | None = Field(default=None, max_length=128)
     operator: str = Field(min_length=1, max_length=128)
     evidence: str = Field(min_length=1, max_length=4000)

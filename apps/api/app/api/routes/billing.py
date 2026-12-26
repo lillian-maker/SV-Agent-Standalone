@@ -1,9 +1,11 @@
+from decimal import Decimal
 from typing import Annotated
 
 import httpx
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.db.points_ledger_repository import PointsLedgerRepository
 from app.adapters.db.session import get_db_session
 from app.adapters.providers.tencent_billing import TencentBillingClient
 from app.api.problems import ApiProblem
@@ -11,7 +13,12 @@ from app.api.schemas.billing import (
     BillingProductOutput,
     BillingSummaryOutput,
     BillingTotalOutput,
+    LedgerDiscrepancyOutput,
+    LedgerReconciliationReportOutput,
+    ProjectsUsageOutput,
+    ProjectUsageAttributionOutput,
 )
+from app.application.points_reconciliation import PointsLedgerReconciliationService
 from app.application.provider_credential_factory import (
     build_provider_credential_service,
 )
@@ -25,6 +32,7 @@ from app.ports.billing import (
     BillingRateLimited,
     BillingUnavailable,
 )
+from app.settings import settings
 
 router = APIRouter(tags=["billing"])
 
@@ -123,5 +131,89 @@ async def billing_summary(
                 total_cost=product.total_cost,
             )
             for product in summary.products
+        ],
+    )
+
+
+@router.get(
+    "/api/v1/billing/projects-usage",
+    response_model=ProjectsUsageOutput,
+)
+async def billing_projects_usage(
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    month: Annotated[
+        str | None, Query(pattern=r"^\d{4}-(0[1-9]|1[0-2])$")
+    ] = None,
+) -> ProjectsUsageOutput:
+    """Tenant-scoped project-level points and cost attribution for BillingPage (M3-3)."""
+    rows = await PointsLedgerRepository(session).list_tenant_project_usage(month=month)
+    total_reserved = sum(item.credits_reserved_active for item in rows)
+    total_settled = sum(item.credits_settled for item in rows)
+    total_released = sum(item.credits_released for item in rows)
+    total_cost = sum(
+        (item.estimated_cost_cny for item in rows if item.estimated_cost_cny is not None),
+        Decimal(0),
+    ).quantize(Decimal("0.000001"))
+    return ProjectsUsageOutput(
+        month=month,
+        currency="CNY",
+        live_charge_enabled=settings.store_workflow_live_charge_enabled,
+        total_credits_reserved_active=total_reserved,
+        total_credits_settled=total_settled,
+        total_credits_released=total_released,
+        total_estimated_cost_cny=str(total_cost),
+        projects=[
+            ProjectUsageAttributionOutput(
+                project_id=item.project_id,
+                project_title=item.project_title,
+                scene_key=item.scene_key,
+                credits_reserved_active=item.credits_reserved_active,
+                credits_settled=item.credits_settled,
+                credits_released=item.credits_released,
+                estimated_cost_cny=(
+                    None if item.estimated_cost_cny is None else str(item.estimated_cost_cny)
+                ),
+                price_card_versions=list(item.price_card_versions),
+                pricing_mode=item.pricing_mode,
+                is_legacy_unpriced=item.is_legacy_unpriced,
+                entry_count=item.entry_count,
+                last_entry_at=item.last_entry_at,
+            )
+            for item in rows
+        ],
+    )
+
+
+@router.get(
+    "/api/v1/billing/ledger/reconciliation",
+    response_model=LedgerReconciliationReportOutput,
+)
+async def billing_ledger_reconciliation(
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    report_date: Annotated[
+        str | None,
+        Query(alias="date", pattern=r"^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$"),
+    ] = None,
+) -> LedgerReconciliationReportOutput:
+    """Governance-only daily reconciliation report for points_ledger_entries."""
+    report = await PointsLedgerReconciliationService(session).run(report_date=report_date)
+    return LedgerReconciliationReportOutput(
+        tenant_id=report.tenant_id,
+        report_date=report.report_date,
+        ok=report.ok,
+        total_entries_checked=report.total_entries_checked,
+        total_reservations_checked=report.total_reservations_checked,
+        discrepancies=[
+            LedgerDiscrepancyOutput(
+                kind=item.kind,
+                reservation_id=item.reservation_id,
+                project_id=item.project_id,
+                job_id=item.job_id,
+                step_key=item.step_key,
+                operation=item.operation,
+                detail=item.detail,
+                metadata=item.metadata,
+            )
+            for item in report.discrepancies
         ],
     )

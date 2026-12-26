@@ -24,9 +24,13 @@ class TextGenerationResult(BaseModel):
     usage: dict[str, Any] | None = None
 
 
+SubmitOutcome = Literal["not_accepted", "unknown"]
+
+
 class TextProviderError(Exception):
     code = "TEXT_PROVIDER_ERROR"
     default_allow_fallback: bool = True
+    default_submit_outcome: SubmitOutcome = "unknown"
 
     def __init__(
         self,
@@ -34,42 +38,52 @@ class TextProviderError(Exception):
         *,
         attempt_count: int = 1,
         allow_fallback: bool | None = None,
+        submit_outcome: SubmitOutcome | None = None,
     ) -> None:
         super().__init__(message)
         self.attempt_count = attempt_count
         self.allow_fallback: bool = (
             self.default_allow_fallback if allow_fallback is None else allow_fallback
         )
+        self.submit_outcome: SubmitOutcome = (
+            self.default_submit_outcome if submit_outcome is None else submit_outcome
+        )
 
 
 class TextProviderRateLimited(TextProviderError):
     code = "TEXT_PROVIDER_RATE_LIMITED"
     default_allow_fallback: bool = True
+    default_submit_outcome: SubmitOutcome = "not_accepted"
 
 
 class TextProviderUnavailable(TextProviderError):
     code = "TEXT_PROVIDER_UNAVAILABLE"
     default_allow_fallback: bool = True
+    default_submit_outcome: SubmitOutcome = "unknown"
 
 
 class TextProviderAuthError(TextProviderUnavailable):
     code = "TEXT_PROVIDER_AUTH_FAILED"
     default_allow_fallback: bool = False
+    default_submit_outcome: SubmitOutcome = "not_accepted"
 
 
 class TextInputUnsupported(TextProviderError):
     code = "TEXT_INPUT_UNSUPPORTED"
     default_allow_fallback: bool = False
+    default_submit_outcome: SubmitOutcome = "not_accepted"
 
 
 class TextOutputInvalid(TextProviderError):
     code = "TEXT_OUTPUT_INVALID"
     default_allow_fallback: bool = True
+    default_submit_outcome: SubmitOutcome = "unknown"
 
 
 class TextBudgetExceeded(TextProviderError):
     code = "TEXT_BUDGET_EXCEEDED"
     default_allow_fallback: bool = False
+    default_submit_outcome: SubmitOutcome = "not_accepted"
 
 
 class TextProvider(Protocol):

@@ -27,6 +27,15 @@ from app.application.video_poll_service import (
     VideoPollService,
     VideoPollTimeout,
 )
+from app.domain.billing.price_card import (
+    DEFAULT_PRICE_CARD_VERSION,
+    BillingOperation,
+    PriceCardError,
+    estimate_text_tokens,
+    extract_text_usage_tokens,
+    get_default_price_card_registry,
+    normalize_image_resolution,
+)
 from app.domain.common.canonical import canonical_digest
 from app.domain.tenancy.errors import TenantContextRequiredError
 from app.domain.video.assets import AssetKind, StorageSyncState, VideoProjectAsset
@@ -742,13 +751,16 @@ class VideoProjectStepExecutor:
             return await self._assemble(project, fact_bundle=fact_bundle)
         if step.key is StepKey.SEEDANCE_CLIPS:
             return await self._video(project, step, lease_token=lease_token)
-        return await self._text(project, step, fact_bundle=fact_bundle)
+        return await self._text(
+            project, step, lease_token=lease_token, fact_bundle=fact_bundle
+        )
 
     async def _text(
         self,
         project: VideoProject,
         step: VideoProjectStep,
         *,
+        lease_token: UUID | None = None,
         fact_bundle: FactSnapshotBundle | None = None,
     ) -> dict[str, Any]:
         asset = await self._require_step_asset(project, step)
@@ -757,22 +769,124 @@ class VideoProjectStepExecutor:
             if asset is not None and step.key is StepKey.VIDEO_ANALYSIS
             else ()
         )
-        try:
-            result = await self.text_provider.generate(
-                TextGenerationRequest(
-                    system_prompt=(
-                        "You are one step in an evidence-first short-video workflow. "
-                        "Return only JSON matching the schema. Use only the supplied brief "
-                        "and previous step outputs. Do not invent product claims."
-                    ),
-                    user_prompt=_text_prompt(project, step, fact_bundle=fact_bundle),
-                    json_schema=_schema_for(step.key, fact_bound=fact_bundle is not None),
-                    max_tokens=2500,
-                    image_data_uris=image_data_uris,
+        system_prompt = (
+            "You are one step in an evidence-first short-video workflow. "
+            "Return only JSON matching the schema. Use only the supplied brief "
+            "and previous step outputs. Do not invent product claims."
+        )
+        user_prompt = _text_prompt(project, step, fact_bundle=fact_bundle)
+        request = TextGenerationRequest(
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            json_schema=_schema_for(step.key, fact_bound=fact_bundle is not None),
+            max_tokens=2500,
+            image_data_uris=image_data_uris,
+        )
+        provider_label = getattr(self.text_provider, "provider_label", "text")
+        model_hint = _resolve_text_model_hint(self.text_provider)
+        input_digest = canonical_digest(
+            {
+                "step": step.key.value,
+                "system_prompt": system_prompt,
+                "user_prompt": user_prompt,
+                "max_tokens": request.max_tokens,
+                "image_count": len(image_data_uris),
+                "model": model_hint,
+            }
+        )
+        idempotency_key = _short_idempotency_key(project.id, step.key.value, input_digest)
+        est_prompt_tokens, max_output_tokens = estimate_text_tokens(
+            f"{system_prompt}\n{user_prompt}",
+            max_output_tokens=request.max_tokens,
+        )
+        reserve_text = getattr(self.journal, "reserve_text_submit", None)
+        attempt_id: UUID | None = None
+        if callable(reserve_text):
+            try:
+                reservation = await reserve_text(
+                    project.id,
+                    step.key.value,
+                    input_digest=input_digest,
+                    idempotency_key=idempotency_key,
+                    provider=provider_label,
+                    model=model_hint,
+                    estimated_prompt_tokens=est_prompt_tokens,
+                    max_output_tokens=max_output_tokens,
+                    limits=self.budget_limits,
+                    lease_token=lease_token,
                 )
-            )
+            except JournalSubmitBlocked as exc:
+                raise StepBlocked(exc.code, str(exc)) from exc
+            attempt_id = reservation.attempt_id
+
+        try:
+            result = await self.text_provider.generate(request)
         except TextProviderError as exc:
-            raise StepExecutionFailed(exc.code, str(exc)) from exc
+            outcome = getattr(exc, "submit_outcome", "unknown")
+            if outcome == "not_accepted":
+                if attempt_id is not None:
+                    await self.journal.mark_submit_rejected(
+                        attempt_id,
+                        project_id=project.id,
+                        step_key=step.key.value,
+                        operation="text",
+                        error_code=exc.code,
+                        error_detail=str(exc),
+                    )
+                raise StepExecutionFailed(exc.code, str(exc)) from exc
+            if attempt_id is not None:
+                await self.journal.mark_submit_unreconciled(
+                    attempt_id,
+                    error_code=exc.code,
+                    error_detail=str(exc),
+                )
+            raise StepBlocked(
+                "TEXT_SUBMIT_UNRECONCILED",
+                "Text LLM submit outcome is unknown. Reconcile it before retrying.",
+            ) from exc
+        except Exception as exc:
+            if attempt_id is not None:
+                await self.journal.mark_submit_unreconciled(
+                    attempt_id,
+                    error_code="TEXT_SUBMIT_UNRECONCILED",
+                    error_detail=str(exc),
+                )
+            raise
+
+        # Provider returned 200 content: settle real token usage BEFORE output parsing / fact gate
+        # so already-incurred LLM costs are never lost.
+        used_in, used_out, usage_estimated = extract_text_usage_tokens(
+            result.usage,
+            prompt_text=f"{system_prompt}\n{user_prompt}",
+            output_text=result.content,
+        )
+        text_units = {
+            "prompt_tokens": used_in,
+            "completion_tokens": used_out,
+        }
+        if attempt_id is not None:
+            await self.journal.mark_submit_accepted(attempt_id)
+        cost_receipt = await self._settle_cost_receipt(
+            attempt_id=attempt_id,
+            operation="text",
+            model=result.model or model_hint,
+            units=text_units,
+            resolution=None,
+            usage_estimated=usage_estimated,
+        )
+        await self.journal.record_provider_completed(
+            project.id,
+            step.key.value,
+            {
+                "operation": "text",
+                "provider": provider_label,
+                "model": result.model,
+                "task_id": None,
+                "units": text_units,
+                "status": "succeeded",
+                **cost_receipt,
+            },
+        )
         try:
             parsed = json.loads(result.content)
         except (json.JSONDecodeError, ValueError) as exc:
@@ -834,6 +948,56 @@ class VideoProjectStepExecutor:
                 )
             output["fact_gate"] = gate.to_dict()
         return output
+
+    async def _settle_cost_receipt(
+        self,
+        *,
+        attempt_id: UUID | None,
+        operation: BillingOperation,
+        model: str,
+        units: dict[str, Any],
+        resolution: str | None = None,
+        usage_estimated: bool = False,
+    ) -> dict[str, Any]:
+        mark_succeeded = getattr(self.journal, "mark_submit_succeeded", None)
+        if attempt_id is not None and callable(mark_succeeded):
+            receipt = await mark_succeeded(
+                attempt_id,
+                actual_units=units,
+                resolution=resolution,
+                usage_estimated=usage_estimated,
+            )
+            if isinstance(receipt, dict):
+                return receipt
+        return _price_card_cost_fallback(
+            operation=operation,
+            model=model,
+            units=units,
+            resolution=resolution,
+            usage_estimated=usage_estimated,
+        )
+
+    async def _fail_after_accept_receipt(
+        self,
+        *,
+        attempt_id: UUID | None,
+        error_code: str,
+        error_detail: str,
+        settle_instead_of_release: bool,
+        actual_units: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        mark_failed = getattr(self.journal, "mark_submit_failed_after_accept", None)
+        if attempt_id is not None and callable(mark_failed):
+            receipt = await mark_failed(
+                attempt_id,
+                error_code=error_code,
+                error_detail=error_detail,
+                settle_instead_of_release=settle_instead_of_release,
+                actual_units=actual_units,
+            )
+            if isinstance(receipt, dict):
+                return receipt
+        return {}
 
     async def _check_budget(
         self,
@@ -1136,9 +1300,23 @@ class VideoProjectStepExecutor:
                 duration_seconds=float(duration),
                 limits=self.budget_limits,
                 lease_token=lease_token,
+                resolution=resolution,
+            )
+        except TypeError:
+            reservation = await self.journal.reserve_video_submit(
+                project.id,
+                step.key.value,
+                input_digest=input_digest,
+                idempotency_key=idempotency_key,
+                provider=provider_label,
+                model=spec.model_id,
+                duration_seconds=float(duration),
+                limits=self.budget_limits,
+                lease_token=lease_token,
             )
         except JournalSubmitBlocked as exc:
             raise StepBlocked(exc.code, str(exc)) from exc
+        video_attempt_id: UUID | None = reservation.attempt_id
         if reservation.kind == "resume":
             assert reservation.submission is not None
             submission = reservation.submission
@@ -1231,6 +1409,27 @@ class VideoProjectStepExecutor:
         except VideoPollTimeout as exc:
             raise StepExecutionFailed(exc.code, str(exc)) from exc
         except VideoPollFailed as exc:
+            # Post-acceptance terminal failure: release credits ONLY, never refund paid_submits.
+            fail_receipt = await self._fail_after_accept_receipt(
+                attempt_id=video_attempt_id,
+                error_code=exc.code,
+                error_detail=str(exc),
+                settle_instead_of_release=False,
+            )
+            await self.journal.record_provider_completed(
+                project.id,
+                step.key.value,
+                {
+                    "operation": "video",
+                    "provider": submission.provider,
+                    "model": submission.model,
+                    "task_id": submission.task_id,
+                    "units": {},
+                    "status": "failed",
+                    "error_code": exc.code,
+                    **fail_receipt,
+                },
+            )
             raise StepExecutionFailed(exc.code, str(exc)) from exc
         stable_path = clips_dir / f"{StepKey.SEEDANCE_CLIPS.value}.mp4"
         shutil.copyfile(result.artifact.path, stable_path)
@@ -1242,6 +1441,14 @@ class VideoProjectStepExecutor:
             project_id=project.id,
             step_key=step.key.value,
         )
+        video_units = {"seconds": result.artifact.duration_seconds}
+        cost_receipt = await self._settle_cost_receipt(
+            attempt_id=video_attempt_id,
+            operation="video",
+            model=result.submission.model,
+            units=video_units,
+            resolution=resolution,
+        )
         await self.journal.record_provider_completed(
             project.id,
             step.key.value,
@@ -1250,12 +1457,12 @@ class VideoProjectStepExecutor:
                 "provider": result.submission.provider,
                 "model": result.submission.model,
                 "task_id": result.submission.task_id,
-                "units": {"seconds": result.artifact.duration_seconds},
+                "units": video_units,
                 "storage_path": clip_storage_path,
                 "sha256": result.artifact.sha256,
                 "storage_sync": storage_sync,
                 "status": "succeeded",
-                **_unpriced_cost(),
+                **cost_receipt,
             },
         )
         return {
@@ -1325,8 +1532,9 @@ class VideoProjectStepExecutor:
         )
         submission: ImageSubmission | None = None
         resumed = False
+        image_attempt_id: UUID | None = None
         if self.image_task_provider is not None:
-            result, submission, resumed = await self._image_task(
+            result, submission, resumed, image_attempt_id = await self._image_task(
                 project,
                 step,
                 request,
@@ -1335,21 +1543,89 @@ class VideoProjectStepExecutor:
             )
         else:
             assert self.image_provider is not None
-            await self._check_budget(
-                project,
-                images=count,
-                submit=False,
+            sync_provider_label = getattr(self.image_provider, "provider_label", "image")
+            idempotency_key = request.idempotency_key or _short_idempotency_key(
+                project.id, step.key.value, input_digest
             )
+            try:
+                reservation = await self.journal.reserve_image_submit(
+                    project.id,
+                    step.key.value,
+                    input_digest=input_digest,
+                    idempotency_key=idempotency_key,
+                    provider=sync_provider_label,
+                    model=request.model,
+                    image_count=count,
+                    limits=self.budget_limits,
+                    lease_token=lease_token,
+                    resolution=normalize_image_resolution(size),
+                )
+            except TypeError:
+                reservation = await self.journal.reserve_image_submit(
+                    project.id,
+                    step.key.value,
+                    input_digest=input_digest,
+                    idempotency_key=idempotency_key,
+                    provider=sync_provider_label,
+                    model=request.model,
+                    image_count=count,
+                    limits=self.budget_limits,
+                    lease_token=lease_token,
+                )
+            except JournalSubmitBlocked as exc:
+                raise StepBlocked(exc.code, str(exc)) from exc
+            image_attempt_id = reservation.attempt_id
             try:
                 result = await self.image_provider.generate(request)
             except ImageProviderError as exc:
-                raise StepExecutionFailed(exc.code, str(exc)) from exc
+                if exc.submit_outcome == "not_accepted":
+                    if image_attempt_id is not None:
+                        await self.journal.mark_submit_rejected(
+                            image_attempt_id,
+                            project_id=project.id,
+                            step_key=step.key.value,
+                            operation="image",
+                            error_code=exc.code,
+                            error_detail=str(exc),
+                        )
+                    raise StepExecutionFailed(exc.code, str(exc)) from exc
+                if image_attempt_id is not None:
+                    await self.journal.mark_submit_unreconciled(
+                        image_attempt_id,
+                        error_code=exc.code,
+                        error_detail=str(exc),
+                    )
+                raise StepBlocked(
+                    "IMAGE_SUBMIT_UNRECONCILED",
+                    "Image submit outcome is unknown. Reconcile the provider task before retrying.",
+                ) from exc
+            except Exception as exc:
+                if image_attempt_id is not None:
+                    await self.journal.mark_submit_unreconciled(
+                        image_attempt_id,
+                        error_code="IMAGE_SUBMIT_UNRECONCILED",
+                        error_detail=str(exc),
+                    )
+                raise
+            if image_attempt_id is not None:
+                await self.journal.mark_submit_accepted(
+                    image_attempt_id,
+                    external_task_id=result.provider_task_id,
+                )
         images = await self._persist_images(project, step, result)
         storage_sync = _aggregate_storage_sync([image["storage_sync"] for image in images])
         provider_label = (
             submission.provider
             if submission is not None
             else getattr(self.image_provider, "provider_label", "image")
+        )
+        image_units = {"images": len(images)} if not resumed else {}
+        cost_receipt = await self._settle_cost_receipt(
+            attempt_id=image_attempt_id if not resumed else None,
+            operation="image",
+            model=result.model,
+            units=image_units,
+            resolution=normalize_image_resolution(size),
         )
         await self.journal.record_provider_completed(
             project.id,
@@ -1361,12 +1637,12 @@ class VideoProjectStepExecutor:
                 "task_id": (
                     submission.task_id if submission is not None else result.provider_task_id
                 ),
-                "units": {"images": len(images)} if not resumed else {},
+                "units": image_units,
                 "resumed": resumed,
                 "storage_paths": [image["storage_path"] for image in images],
                 "storage_sync": storage_sync,
                 "status": "succeeded",
-                **_unpriced_cost(),
+                **cost_receipt,
             },
         )
         return {
@@ -1389,7 +1665,7 @@ class VideoProjectStepExecutor:
         *,
         input_digest: str,
         lease_token: UUID | None = None,
-    ) -> tuple[ImageGenerationResult, ImageSubmission, bool]:
+    ) -> tuple[ImageGenerationResult, ImageSubmission, bool, UUID | None]:
         assert self.image_task_provider is not None
         provider_label = getattr(
             self.image_task_provider,
@@ -1410,15 +1686,28 @@ class VideoProjectStepExecutor:
                 image_count=request.n,
                 limits=self.budget_limits,
                 lease_token=lease_token,
+                resolution=normalize_image_resolution(request.size),
+            )
+        except TypeError:
+            reservation = await self.journal.reserve_image_submit(
+                project.id,
+                step.key.value,
+                input_digest=input_digest,
+                idempotency_key=idempotency_key,
+                provider=provider_label,
+                model=request.model,
+                image_count=request.n,
+                limits=self.budget_limits,
+                lease_token=lease_token,
             )
         except JournalSubmitBlocked as exc:
             raise StepBlocked(exc.code, str(exc)) from exc
         resumed = reservation.kind == "resume"
+        attempt_id: UUID | None = reservation.attempt_id
         if resumed:
             assert reservation.submission is not None
             submission = reservation.submission
         else:
-            attempt_id = reservation.attempt_id
             try:
                 submission = await self.image_task_provider.submit(request)
             except ImageProviderError as exc:
@@ -1507,6 +1796,14 @@ class VideoProjectStepExecutor:
                     request,
                 )
         except ImageProviderError as exc:
+            # Post-acceptance terminal failure: release credits only (never refund paid_submits)
+            # and keep output unit usage at 0 via status="failed".
+            fail_receipt = await self._fail_after_accept_receipt(
+                attempt_id=attempt_id if not resumed else None,
+                error_code=exc.code,
+                error_detail=str(exc),
+                settle_instead_of_release=False,
+            )
             await self.journal.record_provider_completed(
                 project.id,
                 step.key.value,
@@ -1519,11 +1816,11 @@ class VideoProjectStepExecutor:
                     "resumed": resumed,
                     "status": "failed",
                     "error_code": exc.code,
-                    **_unpriced_cost(),
+                    **fail_receipt,
                 },
             )
             raise StepExecutionFailed(exc.code, str(exc)) from exc
-        return result, submission, resumed
+        return result, submission, resumed, attempt_id
 
     async def _persist_images(
         self,
@@ -1713,6 +2010,28 @@ class VideoProjectStepExecutor:
             result.duration_seconds is not None
             and result.duration_seconds > target_duration + _TTS_DURATION_TOLERANCE_SECONDS
         ):
+            # Q2=A: TTS already synthesized and incurred real cost -> settle ledger,
+            # mark status="failed" so output unit caps are NOT burned, never refund paid_submits.
+            tts_fail_units = {
+                "characters": len(text),
+                "seconds": result.duration_seconds,
+            }
+            tts_fail_receipt = await self._fail_after_accept_receipt(
+                attempt_id=attempt_id,
+                error_code="TTS_AUDIO_TOO_LONG",
+                error_detail=(
+                    f"Voiceover {result.duration_seconds:.2f}s exceeded "
+                    f"target {target_duration:.2f}s."
+                ),
+                settle_instead_of_release=True,
+                actual_units=tts_fail_units,
+            )
+            if not tts_fail_receipt:
+                tts_fail_receipt = _price_card_cost_fallback(
+                    operation="tts",
+                    model=result.model,
+                    units=tts_fail_units,
+                )
             await self.journal.record_provider_completed(
                 project.id,
                 StepKey.TTS_AUDIO.value,
@@ -1721,13 +2040,10 @@ class VideoProjectStepExecutor:
                     "provider": provider_label,
                     "model": result.model,
                     "task_id": None,
-                    "units": {
-                        "characters": len(text),
-                        "seconds": result.duration_seconds,
-                    },
+                    "units": tts_fail_units,
                     "status": "failed",
                     "error_code": "TTS_AUDIO_TOO_LONG",
-                    **_unpriced_cost(),
+                    **tts_fail_receipt,
                 },
             )
             raise StepExecutionFailed(
@@ -1774,6 +2090,13 @@ class VideoProjectStepExecutor:
                 "units": units,
             },
         )
+        tts_cost_receipt = await self._settle_cost_receipt(
+            attempt_id=attempt_id,
+            operation="tts",
+            model=result.model,
+            units=units,
+            resolution=None,
+        )
         await self.journal.record_provider_completed(
             project.id,
             StepKey.TTS_AUDIO.value,
@@ -1787,7 +2110,7 @@ class VideoProjectStepExecutor:
                 "sha256": data["sha256"],
                 "storage_sync": storage_sync,
                 "status": "succeeded",
-                **_unpriced_cost(),
+                **tts_cost_receipt,
             },
         )
         output: dict[str, Any] = {
@@ -2048,6 +2371,55 @@ def _aggregate_storage_sync(states: list[StorageSyncState]) -> StorageSyncState:
     if states and all(state == "synced" for state in states):
         return "synced"
     return "local_only"
+
+
+def _resolve_text_model_hint(provider: object) -> str:
+    used = getattr(provider, "used_model", None)
+    if isinstance(used, str) and used.strip():
+        return used.strip()
+    providers = getattr(provider, "_providers", None)
+    if isinstance(providers, (list, tuple)) and providers:
+        first = providers[0]
+        if isinstance(first, (list, tuple)) and len(first) >= 2 and isinstance(first[1], str):
+            return first[1].strip()
+    model = getattr(provider, "model", None)
+    if isinstance(model, str) and model.strip():
+        return model.strip()
+    return "fake-text"
+
+
+def _price_card_cost_fallback(
+    *,
+    operation: BillingOperation,
+    model: str,
+    units: dict[str, Any],
+    resolution: str | None = None,
+    usage_estimated: bool = False,
+) -> dict[str, Any]:
+    try:
+        quote = get_default_price_card_registry().quote(
+            operation=operation,
+            model=model,
+            units=units,
+            resolution=resolution,
+            enforce_cost_cap=False,
+            usage_estimated=usage_estimated,
+        )
+        return quote.to_receipt_fields()
+    except PriceCardError:
+        return {
+            "price_card_version": DEFAULT_PRICE_CARD_VERSION,
+            "pricing_mode": "synthetic",
+            "cost_basis": "unpriced_model",
+            "currency": "CNY",
+            "credits": 0,
+            "estimated_cost": None,
+            "estimated_cost_cny": None,
+            "cost_per_credit_cny": None,
+            "cost_cap_breach_post_hoc": False,
+            "usage_estimated": usage_estimated,
+            "live_charge_applied": False,
+        }
 
 
 def _unpriced_cost() -> dict[str, Any]:

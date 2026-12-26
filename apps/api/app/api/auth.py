@@ -178,6 +178,14 @@ ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
     ("GET", "/api/v1/billing/summary"): RouteAuthPolicy(
         "desktop.commerce.read", "required_fail_closed"
     ),
+    ("GET", "/api/v1/billing/projects-usage"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/billing/ledger/reconciliation"): RouteAuthPolicy(
+        "desktop.commerce.read",
+        "required_fail_closed",
+        require_governance_role=True,
+    ),
     ("GET", "/api/v1/creative-patterns"): RouteAuthPolicy(
         "desktop.commerce.read", "required_fail_closed"
     ),
@@ -291,6 +299,9 @@ ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
         "desktop.commerce.read", "required_fail_closed"
     ),
     ("GET", "/api/v1/video-projects/{project_id}/budget"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/video-projects/{project_id}/ledger"): RouteAuthPolicy(
         "desktop.commerce.read", "required_fail_closed"
     ),
     ("GET", "/api/v1/video-projects/{project_id}/receipts"): RouteAuthPolicy(
@@ -581,6 +592,12 @@ def _validate_production_jwks_uri(jwks_uri: str) -> None:
 
 def validate_startup_security(cfg: Settings) -> None:
     """Fail fast in production if required OIDC/ticket/hash secrets or break-glass vars are missing."""
+    # Wave-4 live charge protection lock applies in ALL environments (D-87.3 / DEC-M3-02).
+    if cfg.store_workflow_live_charge_enabled:
+        raise RuntimeError(
+            "REM_STORE_WORKFLOW_LIVE_CHARGE_ENABLED is locked (Wave-4 guard) "
+            "and must remain false until formal store-official activation."
+        )
     if cfg.environment != "production":
         return
 
