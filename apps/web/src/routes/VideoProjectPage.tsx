@@ -6,8 +6,10 @@ import { AuthorizedVideo } from "../features/auth/AuthorizedVideo";
 import {
   ApiProblem,
   api,
-  apiUrl,
+  getAuthorizedMediaUrl,
+  getMediaDirectUrl,
   type FactGateReport,
+  type MediaResource,
   type VideoGateDecision,
   type VideoProject,
   type VideoProjectReceipt,
@@ -240,14 +242,14 @@ export function VideoProjectPage() {
   const [reviewNotes, setReviewNotes] = useState("");
   const project = useQuery({
     queryKey: ["video-project", projectId],
-    queryFn: () => api.getVideoProject(projectId),
+    queryFn: ({ signal }) => api.getVideoProject(projectId, { signal }),
     enabled: Boolean(projectId),
     refetchInterval: (query) =>
       query.state.data?.status === "running" ? 2000 : false,
   });
   const receipts = useQuery({
     queryKey: ["video-project-receipts", projectId],
-    queryFn: () => api.getVideoProjectReceipts(projectId),
+    queryFn: ({ signal }) => api.getVideoProjectReceipts(projectId, { signal }),
     enabled: Boolean(projectId),
     refetchInterval: project.data?.status === "running" ? 3000 : false,
   });
@@ -269,7 +271,7 @@ export function VideoProjectPage() {
   );
   const review = useQuery({
     queryKey: ["video-project-review", projectId],
-    queryFn: () => api.getVideoProjectReview(projectId),
+    queryFn: ({ signal }) => api.getVideoProjectReview(projectId, { signal }),
     enabled: Boolean(projectId) && hasArtifact,
   });
   const reviewData = review.data;
@@ -306,7 +308,7 @@ export function VideoProjectPage() {
     : [];
   const budget = useQuery({
     queryKey: ["video-project-budget", projectId],
-    queryFn: () => api.getVideoProjectBudget(projectId),
+    queryFn: ({ signal }) => api.getVideoProjectBudget(projectId, { signal }),
     enabled: Boolean(projectId),
     refetchInterval: anyStepRunning ? 3000 : false,
   });
@@ -319,7 +321,7 @@ export function VideoProjectPage() {
   );
   const reconciliations = useQuery({
     queryKey: ["video-project-reconciliations", projectId],
-    queryFn: () => api.getVideoProjectReconciliations(projectId),
+    queryFn: ({ signal }) => api.getVideoProjectReconciliations(projectId, { signal }),
     enabled: Boolean(projectId) && isGateRejectedForQuery,
   });
   const [clockNowMs, setClockNowMs] = useState(() => Date.now());
@@ -669,7 +671,9 @@ export function VideoProjectPage() {
           <div>
             <h2>成片预览</h2>
           </div>
-          <AuthorizedVideo path={`/api/v1/video-projects/${data.id}/artifact`} />
+          <AuthorizedVideo
+            resource={{ kind: "video_project_artifact", projectId: data.id }}
+          />
         </div>
       )}
 
@@ -795,13 +799,19 @@ export function VideoProjectPage() {
           </p>
           <a
             className="button button-secondary"
-            href={apiUrl(`/api/v1/video-projects/${data.id}/review/bundle`)}
+            href={getMediaDirectUrl({
+              kind: "video_project_review_bundle",
+              projectId: data.id,
+            })}
             onClick={(event) => {
               event.preventDefault();
-              const path = `/api/v1/video-projects/${data.id}/review/bundle`;
-              void api.issueResourceTicket(path).then(() => {
+              const resource: MediaResource = {
+                kind: "video_project_review_bundle",
+                projectId: data.id,
+              };
+              void getAuthorizedMediaUrl(resource).then((url) => {
                 const link = document.createElement("a");
-                link.href = apiUrl(path);
+                link.href = url;
                 link.click();
               });
             }}
@@ -845,9 +855,9 @@ export function VideoProjectPage() {
                   </>
                 ) : null}
               </p>
-              {review.data.fact_traceability.claims.length > 0 ? (
+              {(review.data.fact_traceability.claims ?? []).length > 0 ? (
                 <ul>
-                  {review.data.fact_traceability.claims.map((claim, idx) => (
+                  {(review.data.fact_traceability.claims ?? []).map((claim, idx) => (
                     <li key={`${claim.fact_id}-${claim.stage}-${idx}`}>
                       <span>
                         [{FACT_STAGE_LABELS[claim.stage] ?? claim.stage}]{" "}
@@ -855,7 +865,7 @@ export function VideoProjectPage() {
                       </span>{" "}
                       <small>
                         → 事实 <code>{claim.fact_id.slice(0, 8)}</code>（
-                        {claim.fact_status} · {claim.evidence.locator ?? "—"}）
+                        {claim.fact_status} · {claim.evidence?.locator ?? "—"}）
                       </small>
                     </li>
                   ))}
@@ -1039,14 +1049,22 @@ export function VideoProjectPage() {
                       {(asset.size_bytes / 1024 / 1024).toFixed(1)}MB
                     </span>
                     <a
-                      href={apiUrl(`/api/v1/video-projects/${data.id}/assets/${asset.id}/file`)}
+                      href={getMediaDirectUrl({
+                        kind: "video_project_asset",
+                        projectId: data.id,
+                        assetId: asset.id,
+                      })}
                       target="_blank"
                       rel="noreferrer"
                       onClick={(event) => {
                         event.preventDefault();
-                        const path = `/api/v1/video-projects/${data.id}/assets/${asset.id}/file`;
-                        void api.issueResourceTicket(path).then(() => {
-                          window.open(apiUrl(path), "_blank", "noreferrer");
+                        const resource: MediaResource = {
+                          kind: "video_project_asset",
+                          projectId: data.id,
+                          assetId: asset.id,
+                        };
+                        void getAuthorizedMediaUrl(resource).then((url) => {
+                          window.open(url, "_blank", "noreferrer");
                         });
                       }}
                     >

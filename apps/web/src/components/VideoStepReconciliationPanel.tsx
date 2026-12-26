@@ -54,7 +54,7 @@ export function VideoStepReconciliationPanel({
 
   const reconciliations = useQuery({
     queryKey: ["video-project-reconciliations", projectId],
-    queryFn: () => api.getVideoProjectReconciliations(projectId),
+    queryFn: ({ signal }) => api.getVideoProjectReconciliations(projectId, { signal }),
     enabled: Boolean(projectId),
   });
 

@@ -1,35 +1,49 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { api, apiUrl } from "../../api/client";
+import {
+  buildMediaPath,
+  getAuthorizedMediaUrl,
+  isAbortError,
+  type MediaResource,
+} from "../../api/client";
 
-type TicketState = {
-  key: string;
-  status: "ready" | "error";
-};
+type TicketState =
+  | { key: string; status: "ready"; url: string }
+  | { key: string; status: "error" };
 
-export function AuthorizedVideo({ path }: { path: string }) {
+export function AuthorizedVideo({ resource }: { resource: MediaResource }) {
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<TicketState | null>(null);
-  const requestKey = `${path}#${attempt}`;
+  const resourceRef = useRef(resource);
+  const resourceKey = buildMediaPath(resource);
+  const requestKey = `${resourceKey}#${attempt}`;
 
   useEffect(() => {
-    let active = true;
-    api
-      .issueResourceTicket(path)
-      .then(() => {
-        if (active) setState({ key: requestKey, status: "ready" });
+    resourceRef.current = resource;
+  });
+
+  useEffect(() => {
+    const controller = new AbortController();
+    getAuthorizedMediaUrl(resourceRef.current, { signal: controller.signal })
+      .then((url) => {
+        if (!controller.signal.aborted) {
+          setState({ key: requestKey, status: "ready", url });
+        }
       })
-      .catch(() => {
-        if (active) setState({ key: requestKey, status: "error" });
+      .catch((error: unknown) => {
+        if (controller.signal.aborted || isAbortError(error)) {
+          return;
+        }
+        setState({ key: requestKey, status: "error" });
       });
     return () => {
-      active = false;
+      controller.abort();
     };
-  }, [path, requestKey]);
+  }, [resourceKey, requestKey]);
 
-  const currentStatus = state?.key === requestKey ? state.status : "loading";
+  const current = state?.key === requestKey ? state : null;
 
-  if (currentStatus === "error") {
+  if (current?.status === "error") {
     return (
       <div className="inline-error" role="alert">
         <span>媒体访问票据获取失败，请确认访问凭据有效后重试。</span>{" "}
@@ -44,9 +58,9 @@ export function AuthorizedVideo({ path }: { path: string }) {
     );
   }
 
-  if (currentStatus === "loading") {
+  if (current?.status !== "ready") {
     return <p className="muted">正在准备成片预览…</p>;
   }
 
-  return <video controls src={apiUrl(path)} />;
+  return <video controls src={current.url} />;
 }

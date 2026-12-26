@@ -54,7 +54,7 @@ export function useJobPolling(jobId: string, pause = false) {
   const hidden = useDocumentHidden();
   return useQuery({
     queryKey: ["job", jobId],
-    queryFn: () => api.getJob(jobId),
+    queryFn: ({ signal }) => api.getJob(jobId, { signal }),
     enabled: Boolean(jobId) && !hidden && !pause,
     refetchInterval: (query) => {
       return jobPollingInterval({

@@ -23,9 +23,9 @@ export function StoryboardReviewPage() {
   const { id = "" } = useParams();
   const queryClient = useQueryClient();
   const [reason, setReason] = useState("");
-  const storyboard = useQuery({ queryKey: ["storyboard", id], queryFn: () => api.getStoryboard(id), enabled: Boolean(id) });
-  const preview = useQuery({ queryKey: ["storyboard-preview", id], queryFn: () => api.getStoryboardPreview(id), enabled: Boolean(id) });
-  const approval = useQuery({ queryKey: ["storyboard-approval", id], queryFn: () => api.getStoryboardApproval(id), enabled: Boolean(id) });
+  const storyboard = useQuery({ queryKey: ["storyboard", id], queryFn: ({ signal }) => api.getStoryboard(id, { signal }), enabled: Boolean(id) });
+  const preview = useQuery({ queryKey: ["storyboard-preview", id], queryFn: ({ signal }) => api.getStoryboardPreview(id, { signal }), enabled: Boolean(id) });
+  const approval = useQuery({ queryKey: ["storyboard-approval", id], queryFn: ({ signal }) => api.getStoryboardApproval(id, { signal }), enabled: Boolean(id) });
   const decide = useMutation({
     mutationFn: (decision: "approved" | "rejected") => api.createStoryboardApproval(id, { decision, ...(reason.trim() ? { reason: reason.trim() } : {}) }, operationKey(id, decision, reason)),
     onSuccess: async () => {

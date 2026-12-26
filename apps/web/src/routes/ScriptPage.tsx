@@ -2,7 +2,13 @@ import { useMemo, useState, type MouseEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useParams, useSearchParams } from "react-router-dom";
 
-import { ApiProblem, api, apiUrl } from "../api/client";
+import {
+  ApiProblem,
+  api,
+  getAuthorizedMediaUrl,
+  getMediaDirectUrl,
+  type MediaResource,
+} from "../api/client";
 import {
   factRebindOperation,
   latestFactRebindOperation,
@@ -28,7 +34,7 @@ export function ScriptPage() {
   const queryClient = useQueryClient();
   const [bindings, setBindings] = useState<Record<string, string>>({});
   const [fallbackNoticeDismissed, setFallbackNoticeDismissed] = useState(false);
-  const script = useQuery({ queryKey: ["script", id], queryFn: () => api.getScript(id), enabled: Boolean(id) });
+  const script = useQuery({ queryKey: ["script", id], queryFn: ({ signal }) => api.getScript(id, { signal }), enabled: Boolean(id) });
   const requestedVersionId = params.get("version");
   const selectedId = requestedVersionId ?? script.data?.versions.at(-1)?.id;
   const version = script.data?.versions.find((item) => item.id === selectedId) ?? script.data?.versions.at(-1);
@@ -104,23 +110,27 @@ export function ScriptPage() {
   if (script.isPending) return <section className="page"><div className="state-card">正在读取脚本版本…</div></section>;
   if (script.isError || !version) return <section className="page"><div className="state-card state-error">脚本尚无可查看版本。</div></section>;
 
-  const exportPath = `/api/v1/scripts/${id}/versions/${version.id}/export`;
-  const exportBase = apiUrl(exportPath);
+  const exportResource = (format: "json" | "markdown"): MediaResource => ({
+    kind: "script_export",
+    scriptId: id,
+    versionId: version.id,
+    format,
+  });
   const triggerTicketedExport = async (
     event: MouseEvent<HTMLAnchorElement>,
     format: "json" | "markdown",
   ) => {
     event.preventDefault();
-    await api.issueResourceTicket(exportPath);
+    const url = await getAuthorizedMediaUrl(exportResource(format));
     const link = document.createElement("a");
-    link.href = `${exportBase}?format=${format}`;
+    link.href = url;
     link.click();
   };
   const deriveError = derive.error as ApiProblem | Error | null;
   const factsReady = readyFacts.length === selectedFacts.length;
   return (
     <section className="page page-wide script-page">
-      <div className="page-heading"><div><h1>结构化脚本</h1><p>脚本 {id.slice(0, 8)} · {script.data.generation.pattern_key}@{script.data.generation.pattern_version} · {version.draft.target_duration_seconds}s · {version.draft.audience}</p></div><div className="export-actions"><a className="button" href={`${exportBase}?format=json`} onClick={(event) => { void triggerTicketedExport(event, "json"); }}>导出 JSON</a><a className="button button-primary" href={`${exportBase}?format=markdown`} onClick={(event) => { void triggerTicketedExport(event, "markdown"); }}>导出 Markdown</a></div></div>
+      <div className="page-heading"><div><h1>结构化脚本</h1><p>脚本 {id.slice(0, 8)} · {script.data.generation.pattern_key}@{script.data.generation.pattern_version} · {version.draft.target_duration_seconds}s · {version.draft.audience}</p></div><div className="export-actions"><a className="button" href={getMediaDirectUrl(exportResource("json"))} onClick={(event) => { void triggerTicketedExport(event, "json"); }}>导出 JSON</a><a className="button button-primary" href={getMediaDirectUrl(exportResource("markdown"))} onClick={(event) => { void triggerTicketedExport(event, "markdown"); }}>导出 Markdown</a></div></div>
       {versionFallback && !fallbackNoticeDismissed && <div className="state-card recovery-card" role="status">
         <strong>该版本不存在，已显示最新版</strong>
         <p>请求的版本 <code>{requestedVersionId}</code> 不在该脚本的版本列表中；当前显示的是最新版本，导出与重绑均作用于它。</p>

@@ -64,7 +64,7 @@ export function JobPage() {
   const hidden = useDocumentHidden();
   const events = useQuery({
     queryKey: ["job-events", id],
-    queryFn: () => api.getJobEvents(id),
+    queryFn: ({ signal }) => api.getJobEvents(id, { signal }),
     enabled: Boolean(id) && !hidden,
     // The job main query shares the ["job", id] cache entry with useJobPolling;
     // once that state is terminal the event stream has nothing new to deliver.

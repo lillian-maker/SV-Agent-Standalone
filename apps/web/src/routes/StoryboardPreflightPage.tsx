@@ -28,7 +28,7 @@ export function StoryboardPreflightPage() {
   const navigate = useNavigate();
   const preflight = useQuery({
     queryKey: ["storyboard-preflight", id, versionId],
-    queryFn: () => api.getStoryboardPreflight(id, versionId),
+    queryFn: ({ signal }) => api.getStoryboardPreflight(id, versionId, { signal }),
     enabled: Boolean(id && versionId),
   });
   const createStoryboard = useMutation({
