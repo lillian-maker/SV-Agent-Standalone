@@ -604,7 +604,10 @@ async def test_q3_scope_split_negative_gates_tenant_isolation_dedup_and_reuse(
         await seed_b.commit()
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-        list_a = await client.get("/api/desktop/v1/media-assets", headers=headers_a)
+        list_a = await client.get(
+            f"/api/desktop/v1/media-assets?product_id={product_a}",
+            headers=headers_a,
+        )
         assert list_a.status_code == 200
         items_a = list_a.json()["items"]
         assert len(items_a) == 3
@@ -613,7 +616,7 @@ async def test_q3_scope_split_negative_gates_tenant_isolation_dedup_and_reuse(
         images_a = [x for x in items_a if x["asset_kind"] == "keyframe_image"]
         assert sum(1 for x in images_a if x["content_duplicate_of_id"] is not None) == 1
         dedup_a = await client.get(
-            "/api/desktop/v1/media-assets?asset_kind=keyframe_image&deduplicate=true",
+            f"/api/desktop/v1/media-assets?product_id={product_a}&asset_kind=keyframe_image&deduplicate=true",
             headers=headers_a,
         )
         assert len(dedup_a.json()["items"]) == 1
