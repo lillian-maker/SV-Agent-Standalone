@@ -8,6 +8,7 @@ import {
   type ProviderSetting,
 } from "../api/client";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { DiagnosticBundleSection } from "../components/DiagnosticBundleSection";
 import {
   safeSessionGetItem,
   safeSessionRemoveItem,
@@ -311,6 +312,7 @@ export function SettingsPage() {
           />
         ))}
       </div>
+      <DiagnosticBundleSection />
     </section>
   );
 }

@@ -392,3 +392,72 @@ S1-S6 六个场景均已完成技术门和人工验收；技术 warn、人工结
 
 - 随仓 Prometheus 告警规则与测试：`infra/observability/alerts.yml`、`infra/observability/alerts_test.yml`、`infra/observability/prometheus.example.yml`、`infra/observability/alertmanager.example.yml`。
 - 一页式 SLO 与值班应急模板：[SLO 与值班应急 Runbook](slo-oncall-runbook.md)。
+
+## 18. M3-4 数据层升级、并发建索引与 `CF-04` 预检检查单
+
+### 18.1 上线前必跑：`CF-04` 两条只读预检 SQL
+
+> **重要**：上线前必须在目标库运行以下两条只读预检 SQL。**任一条返回非 0 行时立即停止上线并找协调人裁决**；严禁在迁移中静默修改历史数据。
+
+```sql
+-- CF-04 Read-Only Precheck #1: scan video_projects.steps->output->fact_gate->claims[]
+-- for missing/null/invalid required fields of FactGateClaimOutput
+SELECT
+    vp.id AS project_id,
+    vp.tenant_id,
+    step_elem->>'key' AS step_key,
+    claim_idx - 1 AS claim_index,
+    claim_elem
+FROM video_projects vp
+CROSS JOIN LATERAL jsonb_array_elements(vp.steps) AS step_elem
+CROSS JOIN LATERAL jsonb_array_elements(
+    CASE
+        WHEN jsonb_typeof(step_elem->'output'->'fact_gate'->'claims') = 'array'
+        THEN step_elem->'output'->'fact_gate'->'claims'
+        ELSE '[]'::jsonb
+    END
+) WITH ORDINALITY AS c(claim_elem, claim_idx)
+WHERE
+    jsonb_typeof(claim_elem) <> 'object'
+    OR NULLIF(claim_elem->>'stage', '') IS NULL
+    OR claim_elem->>'stage' NOT IN ('script', 'storyboard', 'tts', 'subtitle')
+    OR claim_elem->>'step_key' IS NULL
+    OR claim_elem->>'location' IS NULL
+    OR claim_elem->>'claim_text' IS NULL
+    OR claim_elem->>'fact_id' IS NULL
+    OR claim_elem->>'fact_snapshot_id' IS NULL
+    OR claim_elem->>'fact_claim_type' IS NULL
+    OR claim_elem->>'fact_status' IS NULL;
+
+-- CF-04 Read-Only Precheck #2: scan human_review events for null required fields
+SELECT
+    e.sequence,
+    e.project_id,
+    e.payload
+FROM video_project_events e
+WHERE e.event_type = 'video.project.human_review_recorded'
+  AND (
+      NULLIF(e.payload->>'reviewer', '') IS NULL
+      OR NULLIF(e.payload->>'decision', '') IS NULL
+      OR NULLIF(e.payload->>'technical_verdict', '') IS NULL
+  );
+```
+
+### 18.2 并发建索引（`0032` `CREATE INDEX CONCURRENTLY`）运维步骤
+
+- 迁移 `0032` 在 Alembic `op.get_context().autocommit_block()` 内执行 `CREATE INDEX CONCURRENTLY IF NOT EXISTS`，可直接通过 `docker compose` / `alembic upgrade head` 自动迁移路径运行，避免大表建索引持 `SHARE` 锁阻塞线上写流量。
+- 升级前建议设置会话级 `lock_timeout`（如 `5s`），并确认无长时间未提交事务阻塞 `CONCURRENTLY` 等待阶段。
+- 升级完成后执行只读校验，确保无 `INVALID` 残留索引：
+  ```sql
+  SELECT relname, indexrelid::regclass, indisvalid
+  FROM pg_index
+  JOIN pg_class ON pg_class.oid = pg_index.indrelid
+  WHERE NOT indisvalid;
+  ```
+- 若有中断导致 `indisvalid = false`，执行 `DROP INDEX CONCURRENTLY <index_name>;` 后重新执行对应 `CREATE INDEX CONCURRENTLY IF NOT EXISTS` 语句。
+
+### 18.3 诊断包导出、`CF-06` 切换与 24 小时泄漏浸泡
+
+- **本地脱敏诊断包（`D-83`）**：`POST /api/desktop/v1/diagnostics/bundle` 仅面向工作区治理角色（`owner` / `billing_admin`），零外发、严格白名单投影，仅由用户在设置页主动点击触发下载 ZIP。
+- **`CF-06` Redis 键前缀切换**：`embed_claims.py` 键前缀由 `pvw:embed-claim:` / `pvw:embed-claim-consumed:` 统一改为 `rem:embed-claim:` / `rem:embed-claim-consumed:`。已签发未消费的一次性票据最长有效期为 300 秒，切换瞬间正在嵌入打开中的旧票据会在过期后自然失效，可直接切换。
+- **24 小时资源泄漏浸泡验证（人工项）**：详见 [资源泄漏检测说明](leak-detection.md)。

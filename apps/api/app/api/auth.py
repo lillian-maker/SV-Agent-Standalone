@@ -193,6 +193,11 @@ ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
         "required_fail_closed",
         require_governance_role=True,
     ),
+    ("POST", "/api/v1/diagnostics/bundle"): RouteAuthPolicy(
+        "desktop.commerce.read",
+        "required_fail_closed",
+        require_governance_role=True,
+    ),
     ("GET", "/api/v1/creative-patterns"): RouteAuthPolicy(
         "desktop.commerce.read", "required_fail_closed"
     ),

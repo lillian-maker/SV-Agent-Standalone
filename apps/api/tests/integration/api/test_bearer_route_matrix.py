@@ -123,10 +123,10 @@ async def test_all_70_routes_declare_scope_and_enforce_contract_rejection_codes(
         | MCP_SELF_GUARDED_ROUTES
         | METRICS_SELF_GUARDED_ROUTES
     )
-    # 80 ROUTE_AUTH_POLICIES (77 M2-integration + 3 M3-1 billing/ledger)
+    # 81 ROUTE_AUTH_POLICIES (80 + 1 M3-4 diagnostics bundle)
     # + 2 health GET + 2 /.well-known/oauth-protected-resource GET + 2 /mcp/v1 POST
-    # + 1 /metrics GET = 87
-    assert len(routes) == 87
+    # + 1 /metrics GET = 88
+    assert len(routes) == 88
     exempt_seen = 0
     public_oauth_seen = 0
     mcp_self_guarded_seen = 0
@@ -151,7 +151,8 @@ async def test_all_70_routes_declare_scope_and_enforce_contract_rejection_codes(
     assert public_oauth_seen == 2
     assert mcp_self_guarded_seen == 2
     assert metrics_self_guarded_seen == 1
-    assert len(ROUTE_AUTH_POLICIES) == 80
+    assert len(ROUTE_AUTH_POLICIES) == 81
+    assert ("POST", "/api/v1/diagnostics/bundle") in ROUTE_AUTH_POLICIES
     assert ("GET", "/api/v1/video-projects/{project_id}/ledger") in ROUTE_AUTH_POLICIES
     assert ("GET", "/api/v1/billing/projects-usage") in ROUTE_AUTH_POLICIES
     assert ("GET", "/api/v1/billing/ledger/reconciliation") in ROUTE_AUTH_POLICIES
