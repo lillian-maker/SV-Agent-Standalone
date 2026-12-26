@@ -12,7 +12,7 @@ from app.adapters.db.sv_agent_models import (
     SvToolRunRecord,
 )
 from app.adapters.db.tenant_guard import resolve_session_tenant
-from app.domain.common.canonical import canonical_digest
+from app.domain.common.canonical import CanonicalJsonVersion, canonical_digest
 from app.domain.sv_agent.errors import (
     JournalIntegrityError,
     RunNotFound,
@@ -190,7 +190,8 @@ class SvToolRunRepository:
                 run_revision=tool_run.run_revision,
                 attempt_token=tool_run.attempt_token,
                 payload=payload,
-                payload_digest=canonical_digest(payload),
+                payload_digest=canonical_digest(payload, version=CanonicalJsonVersion.STRICT_V2),
+                canonical_version=CanonicalJsonVersion.STRICT_V2.value,
                 initiated_by_kind=initiated_by.kind.value,
                 initiated_by_ref=initiated_by.ref,
                 executed_by_kind=executed_by.kind.value,

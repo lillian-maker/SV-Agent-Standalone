@@ -245,6 +245,12 @@ class ScriptGenerationRecord(Base):
 
 class ScriptVersionRecord(Base):
     __tablename__ = "script_versions"
+    __table_args__ = (
+        CheckConstraint(
+            "canonical_version IN ('legacy_strip_v1', 'strict_v2')",
+            name="ck_script_versions_canonical_version",
+        ),
+    )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
     generation_id: Mapped[UUID] = mapped_column(
@@ -260,6 +266,9 @@ class ScriptVersionRecord(Base):
     reason_code: Mapped[str | None] = mapped_column(String(64))
     operation_key: Mapped[str | None] = mapped_column(String(255))
     operation_input_digest: Mapped[str | None] = mapped_column(String(64))
+    canonical_version: Mapped[str] = mapped_column(
+        String(24), nullable=False, server_default=text("'legacy_strip_v1'")
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -272,6 +281,10 @@ class StoryboardVersionRecord(Base):
             "script_version_id",
             "operation_key",
             name="uq_storyboard_version_operation",
+        ),
+        CheckConstraint(
+            "canonical_version IN ('legacy_strip_v1', 'strict_v2')",
+            name="ck_storyboard_versions_canonical_version",
         ),
     )
 
@@ -296,6 +309,9 @@ class StoryboardVersionRecord(Base):
     preflight_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     storyboard_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     preview_contract_version: Mapped[str] = mapped_column(String(32), nullable=False)
+    canonical_version: Mapped[str] = mapped_column(
+        String(24), nullable=False, server_default=text("'legacy_strip_v1'")
+    )
     operation_key: Mapped[str] = mapped_column(String(255), nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
