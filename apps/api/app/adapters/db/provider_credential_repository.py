@@ -13,6 +13,10 @@ class ProviderCredentialRepository:
         self._session = session
         self._tenant_id = resolve_session_tenant(session, tenant_id)
 
+    @property
+    def tenant_id(self) -> UUID:
+        return self._tenant_id
+
     async def list(self) -> list[ProviderCredentialRecord]:
         result = await self._session.execute(
             select(ProviderCredentialRecord)

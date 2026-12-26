@@ -3,6 +3,7 @@
 # REM_REVIEW_* and REM_COS_*.
 x-api-environment: &api-environment
   REM_ENVIRONMENT: ${REM_ENVIRONMENT:-development}
+  REM_ALLOW_PRIVATE_PROVIDER_BASE_URLS: ${REM_ALLOW_PRIVATE_PROVIDER_BASE_URLS:-true}
   REM_DATABASE_URL: postgresql+asyncpg://reverse_engineer_mode:local-development-only@postgres:5432/reverse_engineer_mode
   REM_REDIS_URL: redis://redis:6379/0
   REM_SCRIPT_PROVIDER: ${REM_SCRIPT_PROVIDER:-deterministic}

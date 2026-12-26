@@ -39,12 +39,14 @@ class HttpMediaIntake:
         max_bytes: int = 512 * 1024 * 1024,
         max_redirects: int = 3,
         total_timeout_seconds: float = 120.0,
+        allow_private_urls: bool = False,
     ) -> None:
         self.client = client
         self.guard = guard or SsrfGuard()
         self.max_bytes = max_bytes
         self.max_redirects = max_redirects
         self.total_timeout_seconds = total_timeout_seconds
+        self.allow_private_urls = allow_private_urls
 
     async def download(self, url: str, destination_dir: Path) -> DownloadedMedia:
         destination_dir.mkdir(parents=True, exist_ok=True)
@@ -60,6 +62,8 @@ class HttpMediaIntake:
                     url,
                     max_redirects=self.max_redirects,
                     timeout=httpx.Timeout(self.total_timeout_seconds, connect=10),
+                    allow_private=self.allow_private_urls,
+                    allow_custom_port=self.allow_private_urls,
                 ) as (response, _validated):
                     if response.status_code >= 400:
                         raise MediaIntakeUnavailable(

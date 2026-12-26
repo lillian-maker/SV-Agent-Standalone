@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -11,6 +11,7 @@ from app.adapters.db.session import get_db_session
 from app.adapters.db.tenant_guard import bind_session_tenant, tenant_scope
 from app.api.auth import (
     BILLING_ACCOUNT_HEADER,
+    ROUTE_AUTH_POLICIES,
     RouteAuthPolicy,
     authenticate_principal_for_request,
     build_audit_request_context,
@@ -25,11 +26,47 @@ from app.domain.identity.hashing import (
 )
 from app.domain.tenancy import (
     AccountContext,
+    AuthenticatedPrincipal,
     TenantContextError,
 )
-from app.settings import settings
+from app.settings import Settings, settings
 
 _GOVERNANCE_ROLES: frozenset[str] = frozenset({"owner", "billing_admin"})
+SettingsWriteAccessMode = Literal["oidc_governance", "settings_token_required", "forbidden"]
+
+
+def is_governance_role_allowed(
+    principal: AuthenticatedPrincipal,
+    context: AccountContext,
+    policy: RouteAuthPolicy,
+) -> bool:
+    """Single source of truth for governance-role checks."""
+    if not policy.require_governance_role:
+        return True
+    if principal.auth_source != "oidc_bearer":
+        return True
+    return context.role in _GOVERNANCE_ROLES
+
+
+def evaluate_settings_write_access(
+    principal: AuthenticatedPrincipal | None,
+    context: AccountContext | None,
+    *,
+    cfg: Settings = settings,
+) -> tuple[SettingsWriteAccessMode, bool]:
+    """Compute settings write access mode using the exact PUT/DELETE/POST test policy."""
+    if principal is None or context is None:
+        return "forbidden", False
+    write_policy = ROUTE_AUTH_POLICIES[("PUT", "/api/v1/settings/providers/{provider_key}")]
+    try:
+        check_scope_and_role(principal, write_policy, cfg=cfg)
+    except IdentityAuthError:
+        return "forbidden", False
+    if not is_governance_role_allowed(principal, context, write_policy):
+        return "forbidden", False
+    if principal.auth_source == "oidc_bearer":
+        return "oidc_governance", True
+    return "settings_token_required", True
 
 
 async def resolve_request_account_context(
@@ -80,11 +117,7 @@ async def resolve_request_account_context(
         # End the read-only lookup autobegin so route handlers can open session.begin().
         await session.rollback()
 
-    if (
-        policy.require_governance_role
-        and principal.auth_source == "oidc_bearer"
-        and context.role not in _GOVERNANCE_ROLES
-    ):
+    if not is_governance_role_allowed(principal, context, policy):
         raise ApiProblem(
             status=403,
             code="ROLE_FORBIDDEN",

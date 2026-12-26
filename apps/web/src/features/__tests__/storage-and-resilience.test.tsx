@@ -82,7 +82,45 @@ describe("fail-soft storage and degradation banner", () => {
         HttpResponse.json({
           providers: [],
           encryption_configured: true,
-          write_protected: false,
+          write_protected: true,
+          write_access_mode: "oidc_governance",
+          can_write_settings: true,
+          paid_calls_enabled: true,
+          paid_calls_source: "env",
+          live_charge_enabled: false,
+          setup_wizard: {
+            requirements: [],
+            scenes: [],
+            fast_mode_ready: false,
+            all_scenes_ready: false,
+            ready_for_first_project: false,
+          },
+        }),
+      ),
+      http.get("/api/desktop/v1/billing/projects-usage", () =>
+        HttpResponse.json({
+          month: "2026-12",
+          current_month: "2026-12",
+          previous_month: "2026-11",
+          period_timezone: "UTC",
+          currency: "CNY",
+          live_charge_enabled: false,
+          total_credits_reserved_active: 0,
+          total_credits_settled: 0,
+          total_credits_released: 0,
+          total_estimated_cost_cny: "0.000000",
+          projects: [],
+        }),
+      ),
+      http.get("/api/desktop/v1/billing/summary", () =>
+        HttpResponse.json({
+          month: "2026-12",
+          ready: 0,
+          currency: "CNY",
+          total: null,
+          products: [],
+          source: "tencent_billing",
+          attention: "Monthly product totals.",
         }),
       ),
       http.get("/api/desktop/v1/tasks", () =>
@@ -122,6 +160,14 @@ describe("fail-soft storage and degradation banner", () => {
       screen.getByText(/当前环境无法访问浏览器本地存储/),
     ).toBeVisible();
     view3.unmount();
+
+    resetStorageDegradedForTests();
+    const view4 = render(<TestApp initialEntries={["/billing"]} />);
+    expect(await screen.findByRole("heading", { name: "账单对账" })).toBeVisible();
+    expect(
+      screen.getByText(/当前环境无法访问浏览器本地存储/),
+    ).toBeVisible();
+    view4.unmount();
   });
 
   it("handles QuotaExceededError / SecurityError on sessionStorage methods fail-soft", async () => {
@@ -132,6 +178,18 @@ describe("fail-soft storage and degradation banner", () => {
           providers: [],
           encryption_configured: true,
           write_protected: true,
+          write_access_mode: "settings_token_required",
+          can_write_settings: true,
+          paid_calls_enabled: true,
+          paid_calls_source: "env",
+          live_charge_enabled: false,
+          setup_wizard: {
+            requirements: [],
+            scenes: [],
+            fast_mode_ready: false,
+            all_scenes_ready: false,
+            ready_for_first_project: false,
+          },
         }),
       ),
     );

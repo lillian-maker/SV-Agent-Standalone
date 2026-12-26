@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from typing import Annotated, Any
 
 import httpx
@@ -7,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.adapters.connectors.ssrf import SsrfGuard
 from app.adapters.db.session import get_db_session
 from app.adapters.providers.tencent_mps_tts import TencentMpsTtsProvider
+from app.api.account_context import evaluate_settings_write_access
 from app.api.auth import constant_time_token_matches
 from app.api.problems import ApiProblem
 from app.api.routes.product_imports import get_ssrf_guard
@@ -16,24 +18,54 @@ from app.api.schemas.provider_settings import (
     ProviderSettingOutput,
     ProviderSettingUpdateInput,
     ProviderTestOutput,
+    SetupWizardOutput,
+    SetupWizardRequirementOutput,
+    SetupWizardSceneReadinessOutput,
     TtsVoiceListOutput,
     TtsVoiceOutput,
 )
+from app.application.paid_calls_guard import is_paid_calls_enabled
 from app.application.provider_credential_factory import (
     build_provider_credential_service,
     credential_cipher,
 )
 from app.application.provider_credentials import ProviderSettingView
+from app.application.provider_probe_store import (
+    DEFAULT_PROBE_COOLDOWN_SECONDS,
+    ProbeVerificationRecord,
+    ProviderProbeStore,
+    RedisProviderProbeStore,
+)
 from app.domain.providers.credentials import ProviderKey
 from app.domain.providers.errors import (
     CredentialEncryptionUnavailable,
     ProviderCredentialInvalid,
     ProviderTestUnsupported,
 )
+from app.domain.video.scenes import SCENE_CATALOG, SceneKey
 from app.ports.tts_provider import TtsProviderError
 from app.settings import settings
 
 router = APIRouter(tags=["settings"])
+
+_DEFAULT_PROBE_STORE = RedisProviderProbeStore()
+
+# Grounded directly in worker/tasks.py:904-906,930 & domain/video/scenes.py:
+# - text.generate routes vod -> tokenhub; video strictly requires tokenhub.
+# - keyframe/thumbnail images use tencent_vod_aigc (S1, S2, S5).
+# - voiceover TTS uses tencent_mps (S1-S5).
+_SCENE_REQUIRED_PROVIDERS: dict[SceneKey, tuple[str, ...]] = {
+    SceneKey.FAST_MODE: ("tokenhub",),
+    SceneKey.S1_PRODUCT_DIRECT: ("tokenhub", "tencent_vod_aigc", "tencent_mps"),
+    SceneKey.S2_BRAND_CAMPAIGN: ("tokenhub", "tencent_vod_aigc", "tencent_mps"),
+    SceneKey.S3_INFLUENCER_REMIX: ("tokenhub", "tencent_mps"),
+    SceneKey.S4_LIVE_SHOOT: ("tokenhub", "tencent_mps"),
+    SceneKey.S5_BRAND_VLOG: ("tokenhub", "tencent_vod_aigc", "tencent_mps"),
+}
+
+
+def get_probe_store() -> ProviderProbeStore:
+    return _DEFAULT_PROBE_STORE
 
 
 def _write_protected() -> bool:
@@ -77,6 +109,82 @@ def _output(view: ProviderSettingView) -> ProviderSettingOutput:
         enabled=view.enabled,
         revision=view.revision,
         updated_at=view.updated_at,
+        probe_supported=view.probe_supported,
+        probe_proof_scope=view.probe_proof_scope,
+        manual_verification_hint=view.manual_verification_hint,
+        verification_status=view.verification_status,
+        verified_at=view.verified_at,
+        last_probe_category=view.last_probe_category,
+        last_probe_detail=view.last_probe_detail,
+    )
+
+
+def _build_setup_wizard(views: list[ProviderSettingView]) -> SetupWizardOutput:
+    by_key = {view.provider_key: view for view in views}
+
+    def _status(key: str) -> str:
+        item = by_key.get(key)
+        return item.verification_status if item is not None else "unconfigured"
+
+    requirements = [
+        SetupWizardRequirementOutput(
+            key="text_and_video",
+            title="文本与视频主通道（TokenHub）",
+            provider_key="tokenhub",
+            required_for=["FAST", "S1", "S2", "S3", "S4", "S5"],
+            optional_backup_provider_keys=["vod"],
+            status=by_key["tokenhub"].verification_status,
+            description=(
+                "当前运行路由中文本候选为 vod → tokenhub，视频生成固定使用 TokenHub；"
+                "配置并验证 TokenHub 即可解锁快速模式（FAST）。"
+            ),
+        ),
+        SetupWizardRequirementOutput(
+            key="image",
+            title="关键帧与封面生图（腾讯云 VOD AIGC）",
+            provider_key="tencent_vod_aigc",
+            required_for=["S1", "S2", "S5"],
+            status=by_key["tencent_vod_aigc"].verification_status,
+            description="用于 S1/S2/S5 关键帧与封面图生成，填写 SubAppId:SecretId:SecretKey。",
+        ),
+        SetupWizardRequirementOutput(
+            key="voice",
+            title="视频旁白配音（腾讯云 MPS TTS）",
+            provider_key="tencent_mps",
+            required_for=["S1", "S2", "S3", "S4", "S5"],
+            status=by_key["tencent_mps"].verification_status,
+            description="用于 S1–S5 旁白语音合成，填写 SecretId:SecretKey。",
+        ),
+    ]
+
+    scenes: list[SetupWizardSceneReadinessOutput] = []
+    for scene in SCENE_CATALOG:
+        required = list(_SCENE_REQUIRED_PROVIDERS[scene.key])
+        missing = [key for key in required if _status(key) == "unconfigured"]
+        unverified = [key for key in required if _status(key) == "configured_unverified"]
+        scenes.append(
+            SetupWizardSceneReadinessOutput(
+                scene_code=scene.code,
+                scene_key=scene.key.value,
+                label=scene.label,
+                required_providers=required,
+                missing_providers=missing,
+                unverified_providers=unverified,
+                ready=not missing and not unverified,
+            )
+        )
+
+    fast_ready = _status("tokenhub") == "verified"
+    all_ready = all(
+        _status(key) == "verified"
+        for key in ("tokenhub", "tencent_vod_aigc", "tencent_mps")
+    )
+    return SetupWizardOutput(
+        requirements=requirements,
+        scenes=scenes,
+        fast_mode_ready=fast_ready,
+        all_scenes_ready=all_ready,
+        ready_for_first_project=fast_ready,
     )
 
 
@@ -115,16 +223,32 @@ def _problem(exc: Exception) -> ApiProblem:
     response_model=ProviderSettingListOutput,
 )
 async def list_provider_settings(
+    request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    probe_store: Annotated[ProviderProbeStore, Depends(get_probe_store)],
 ) -> ProviderSettingListOutput:
     try:
-        views = await build_provider_credential_service(session).list_settings()
+        views = await build_provider_credential_service(
+            session, probe_store=probe_store
+        ).list_settings()
     except (CredentialEncryptionUnavailable, ProviderCredentialInvalid) as exc:
         raise _problem(exc) from exc
+    principal = getattr(request.state, "auth_principal", None)
+    account_context = getattr(request.state, "account_context", None)
+    write_access_mode, can_write_settings = evaluate_settings_write_access(
+        principal, account_context, cfg=settings
+    )
+    paid_calls_enabled, paid_calls_source = await is_paid_calls_enabled()
     return ProviderSettingListOutput(
         providers=[_output(view) for view in views],
         encryption_configured=credential_cipher() is not None,
         write_protected=_write_protected(),
+        write_access_mode=write_access_mode,
+        can_write_settings=can_write_settings,
+        paid_calls_enabled=paid_calls_enabled,
+        paid_calls_source=paid_calls_source,
+        live_charge_enabled=settings.store_workflow_live_charge_enabled,
+        setup_wizard=_build_setup_wizard(views),
     )
 
 
@@ -138,8 +262,11 @@ async def upsert_provider_setting(
     payload: ProviderSettingUpdateInput,
     session: Annotated[AsyncSession, Depends(get_db_session)],
     guard: Annotated[SsrfGuard, Depends(get_ssrf_guard)],
+    probe_store: Annotated[ProviderProbeStore, Depends(get_probe_store)],
 ) -> ProviderSettingOutput:
-    service = build_provider_credential_service(session, ssrf_guard=guard)
+    service = build_provider_credential_service(
+        session, ssrf_guard=guard, probe_store=probe_store
+    )
     try:
         async with session.begin():
             view = await service.upsert(
@@ -151,7 +278,13 @@ async def upsert_provider_setting(
             )
     except (CredentialEncryptionUnavailable, ProviderCredentialInvalid) as exc:
         raise _problem(exc) from exc
-    return _output(view)
+    await probe_store.clear_verification(service.tenant_id, provider_key)
+    refreshed = await service.list_settings()
+    current = next(
+        (item for item in refreshed if item.provider_key == provider_key.value),
+        view,
+    )
+    return _output(current)
 
 
 @router.delete(
@@ -162,9 +295,12 @@ async def upsert_provider_setting(
 async def delete_provider_setting(
     provider_key: ProviderKey,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    probe_store: Annotated[ProviderProbeStore, Depends(get_probe_store)],
 ) -> ProviderDeleteOutput:
+    service = build_provider_credential_service(session, probe_store=probe_store)
     async with session.begin():
-        deleted = await build_provider_credential_service(session).delete(provider_key)
+        deleted = await service.delete(provider_key)
+    await probe_store.clear_verification(service.tenant_id, provider_key)
     return ProviderDeleteOutput(provider_key=provider_key.value, deleted=deleted)
 
 
@@ -177,54 +313,63 @@ async def test_provider_setting(
     provider_key: ProviderKey,
     session: Annotated[AsyncSession, Depends(get_db_session)],
     guard: Annotated[SsrfGuard, Depends(get_ssrf_guard)],
+    probe_store: Annotated[ProviderProbeStore, Depends(get_probe_store)],
 ) -> ProviderTestOutput:
-    service = build_provider_credential_service(session, ssrf_guard=guard)
+    service = build_provider_credential_service(
+        session, ssrf_guard=guard, probe_store=probe_store
+    )
     try:
+        resolved = await service.resolve_with_metadata(provider_key)
+        if resolved is None:
+            raise ProviderCredentialInvalid("This provider has no stored or environment key.")
+        credential, revision = resolved
+        await service.validate_base_url(credential.base_url)
+
+        acquired, retry_after = await probe_store.acquire_cooldown(
+            service.tenant_id,
+            provider_key,
+            cooldown_seconds=DEFAULT_PROBE_COOLDOWN_SECONDS,
+        )
+        if not acquired:
+            raise ApiProblem(
+                status=429,
+                code="PROVIDER_RATE_LIMITED",
+                title="Provider test rate limited",
+                detail=f"探活请求过于频繁，请在 {retry_after} 秒后再试。",
+                headers={"Retry-After": str(retry_after)},
+            )
+
         async with httpx.AsyncClient(
             timeout=settings.provider_test_timeout_seconds, trust_env=False
         ) as client:
-            if provider_key is ProviderKey.TENCENT_MPS:
-                credential = await service.resolve(provider_key)
-                if credential is None:
-                    raise ProviderCredentialInvalid(
-                        "This provider has no stored or environment key."
-                    )
-                validated_base_url = await service.validate_base_url(credential.base_url)
-                provider = TencentMpsTtsProvider(
-                    client=client,
-                    base_url=validated_base_url,
-                    secret=credential.api_key,
-                    timeout_seconds=settings.provider_test_timeout_seconds,
-                    max_audio_bytes=settings.tts_max_audio_bytes,
-                    guard=guard,
-                )
-                try:
-                    voices = await provider.describe_voices(page_size=1)
-                except TtsProviderError as exc:
-                    return ProviderTestOutput(
-                        provider_key=provider_key.value,
-                        ok=False,
-                        detail=str(exc),
-                    )
-                return ProviderTestOutput(
-                    provider_key=provider_key.value,
-                    ok=True,
-                    detail=(
-                        "Tencent Cloud MPS accepted the credential; "
-                        f"{len(voices)} system voice(s) visible."
-                    ),
-                )
-            result = await service.test(provider_key, client)
+            result = await service.test(provider_key, client, resolved=resolved)
     except (
         CredentialEncryptionUnavailable,
         ProviderCredentialInvalid,
         ProviderTestUnsupported,
     ) as exc:
         raise _problem(exc) from exc
+
+    checked_at = result.checked_at or datetime.now(UTC)
+    fingerprint = service.fingerprint_for_credential(credential, revision=revision)
+    await probe_store.set_verification(
+        service.tenant_id,
+        provider_key,
+        ProbeVerificationRecord(
+            fingerprint=fingerprint,
+            ok=result.ok,
+            category=result.category,
+            detail=result.detail,
+            checked_at=checked_at,
+        ),
+    )
     return ProviderTestOutput(
         provider_key=result.provider_key,
         ok=result.ok,
         detail=result.detail,
+        category=result.category,
+        checked_at=checked_at,
+        proof_scope=result.proof_scope,
     )
 
 

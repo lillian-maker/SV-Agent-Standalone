@@ -1,6 +1,7 @@
 import { encodePathSegment, request } from "./http";
 import type {
   BillingSummary,
+  ProjectsUsage,
   ProviderDeleteResult,
   ProviderSetting,
   ProviderSettingList,
@@ -26,6 +27,13 @@ export const settingsApi = {
   getBillingSummary: (month: string, options?: RequestOptions) =>
     request<BillingSummary>(
       `/api/v1/billing/summary?month=${encodeURIComponent(month)}`,
+      { signal: options?.signal },
+    ),
+  getBillingProjectsUsage: (month?: string | null, options?: RequestOptions) =>
+    request<ProjectsUsage>(
+      month
+        ? `/api/v1/billing/projects-usage?month=${encodeURIComponent(month)}`
+        : "/api/v1/billing/projects-usage",
       { signal: options?.signal },
     ),
   updateProviderSetting: (

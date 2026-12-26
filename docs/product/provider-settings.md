@@ -53,7 +53,7 @@ python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().d
 | `GET` | `/api/v1/settings/providers` | 返回 11 个 provider、掩码、来源、`encryption_configured`、`write_protected` |
 | `PUT` | `/api/v1/settings/providers/{provider_key}` | 保存 base URL、模型、密钥、启用状态；省略 `api_key` 时保留旧密文 |
 | `DELETE` | `/api/v1/settings/providers/{provider_key}` | 删除数据库记录，环境变量回退仍然生效 |
-| `POST` | `/api/v1/settings/providers/{provider_key}/test` | 文本 provider 调用 `/models`；`tencent_mps` 调用 `DescribeVoices` 验证 SecretId/SecretKey；`tencent_vod_aigc` 不提供连接测试，由生图任务验证 |
+| `POST` | `/api/v1/settings/providers/{provider_key}/test` | 全部 11 个 Provider 均提供免费只读探活（均走 SSRF 防护、超时、`trust_env=False` 与 10 秒冷却限流，返回固定中文分类结果，不透传原始响应体/邮箱/余额）：文本/中继与 `seedance` 调用 `GET /models`（Anthropic `/v1/models`）；`tencent_vod_aigc` 调用 `DescribeTasks`（`Limit=1`）；`tencent_mps` 调用 `DescribeVoices`（`PageSize=1`）；`siliconflow` 调用 `GET /user/info`；`elevenlabs` 调用 `GET /user`；`poyo` 调用 `GET {origin}/api/user/balance` |
 | `GET` | `/api/v1/settings/providers/tencent_mps/voices` | 返回已验证音色和 `DescribeVoices` 系统音色；系统音色的 `compatible` 为 `null`，需逐个 smoke |
 
 写入可选要求 `X-Settings-Token`，对应 `REM_SETTINGS_WRITE_TOKEN`。读取永远不需要令牌。
