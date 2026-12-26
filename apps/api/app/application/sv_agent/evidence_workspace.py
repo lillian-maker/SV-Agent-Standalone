@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Any, Literal, cast
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -328,9 +328,19 @@ class EvidenceWindow:
     basis: Literal["artifact_observation", "task_scope"]
 
 
+EvidenceSubjectState = Literal[
+    "exact_snapshot",
+    "reviewed_snapshot_selection",
+    "reviewed_family_context",
+    "unresolved",
+    "conflict",
+    "not_applicable",
+]
+
+
 @dataclass(frozen=True, slots=True)
 class EvidenceSubject:
-    state: str
+    state: EvidenceSubjectState
     market: str | None
     locale: str | None
     limitations: tuple[str, ...]
@@ -1211,7 +1221,7 @@ def _parse_subject(value: object) -> EvidenceSubject:
     if locale is not None and (not isinstance(locale, str) or _LOCALE.fullmatch(locale) is None):
         raise JournalIntegrityError("evidence_workspace_artifact_subject_invalid")
     return EvidenceSubject(
-        state=state,
+        state=cast(EvidenceSubjectState, state),
         market=market,
         locale=locale,
         limitations=_strings(

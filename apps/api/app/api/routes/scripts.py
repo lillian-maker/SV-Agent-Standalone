@@ -18,6 +18,8 @@ from app.adapters.db.session import get_db_session
 from app.api.problems import ApiProblem
 from app.api.routes.jobs import job_output
 from app.api.schemas.scripts import (
+    CreativePatternContractOutput,
+    CreativePatternOutput,
     DeriveVersionInput,
     JobOutput,
     ScriptFactContractItem,
@@ -694,7 +696,7 @@ async def compare_script_versions(
             title="Script version not found",
             detail="Both versions must belong to the requested script.",
         )
-    return VersionDiffOutput(**diff_versions(left_version.draft, right_version.draft))
+    return VersionDiffOutput.model_validate(diff_versions(left_version.draft, right_version.draft))
 
 
 @router.get("/api/v1/scripts/{script_id}/versions/{version_id}/export")
@@ -729,28 +731,30 @@ async def export_script_version(
 
 # Compiled once at import: the input is the static pattern registry and the
 # compiled definitions are frozen, so the response body is constant.
-_CREATIVE_PATTERNS_RESPONSE: list[dict[str, object]] = [
-    {
-        "key": item.key,
-        "version": item.version,
-        "name": item.name,
-        "hook_type": item.hook_type,
-        "supported_durations": item.supported_durations,
-        "supported_languages": SUPPORTED_PATTERN_LANGUAGES,
-        "contracts": [
-            compile_pattern(
-                item.key,
-                duration_seconds=duration_seconds,
-                language=language,
-            ).model_dump(mode="json")
+_CREATIVE_PATTERNS_RESPONSE: list[CreativePatternOutput] = [
+    CreativePatternOutput(
+        key=item.key,
+        version=item.version,
+        name=item.name,
+        hook_type=item.hook_type,
+        supported_durations=list(item.supported_durations),
+        supported_languages=list(SUPPORTED_PATTERN_LANGUAGES),
+        contracts=[
+            CreativePatternContractOutput.model_validate(
+                compile_pattern(
+                    item.key,
+                    duration_seconds=duration_seconds,
+                    language=language,
+                ).model_dump()
+            )
             for duration_seconds in item.supported_durations
             for language in SUPPORTED_PATTERN_LANGUAGES
         ],
-    }
+    )
     for item in CREATIVE_PATTERNS
 ]
 
 
-@router.get("/api/v1/creative-patterns")
-async def list_creative_patterns() -> list[dict[str, object]]:
+@router.get("/api/v1/creative-patterns", response_model=list[CreativePatternOutput])
+async def list_creative_patterns() -> list[CreativePatternOutput]:
     return _CREATIVE_PATTERNS_RESPONSE

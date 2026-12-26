@@ -153,6 +153,10 @@ class CiWorkflowHygieneTests(unittest.TestCase):
         self.assertIn("tools.ci.emit_gate_result", raw)
         self.assertIn("generate-evidence-bundle.mjs", raw)
 
+    def test_ci_enforces_openapi_typescript_drift_check(self) -> None:
+        raw = CI_WORKFLOW.read_text(encoding="utf-8")
+        self.assertIn("tools.ci.generate_openapi_types --check", raw)
+
 
 if __name__ == "__main__":
     unittest.main()

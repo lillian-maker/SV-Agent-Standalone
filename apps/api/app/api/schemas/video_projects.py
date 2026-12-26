@@ -4,18 +4,18 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-from app.domain.video.assets import StorageSyncState, VideoProjectAsset
+from app.domain.video.assets import AssetKind, StorageSyncState, VideoProjectAsset
 from app.domain.video.contracts import scene_requires_motion_video
-from app.domain.video.projects import VideoProject
-from app.domain.video.scenes import SceneDefinition, SceneKey
+from app.domain.video.projects import VideoProject, VideoProjectStatus, VideoStepStatus
+from app.domain.video.scenes import SceneDefinition, SceneInputKind, SceneKey
 
 
 class SceneInputOutput(BaseModel):
     key: str
     label: str
-    kind: str
+    kind: SceneInputKind
     asset_kind: str | None
-    required: bool = True
+    required: bool
 
 
 class SceneStepOutput(BaseModel):
@@ -26,7 +26,7 @@ class SceneStepOutput(BaseModel):
 
 
 class VideoSceneOutput(BaseModel):
-    key: str
+    key: SceneKey
     code: str
     label: str
     description: str
@@ -64,7 +64,7 @@ class VideoProjectStepOutput(BaseModel):
     key: str
     label: str
     gate_after: str | None
-    status: str
+    status: VideoStepStatus
     output: dict[str, Any] | None
     error_code: str | None
     error_message: str | None
@@ -81,7 +81,7 @@ class VideoProjectBudgetOutput(BaseModel):
 
 class VideoProjectAssetOutput(BaseModel):
     id: UUID
-    kind: str
+    kind: AssetKind
     sha256: str
     mime_type: str
     size_bytes: int
@@ -96,16 +96,16 @@ class VideoProjectAssetOutput(BaseModel):
 
 class VideoProjectOutput(BaseModel):
     id: UUID
-    scene_key: str
+    scene_key: SceneKey
     title: str
     brief: dict[str, Any]
-    status: str
+    status: VideoProjectStatus
     current_step_index: int
     steps: list[VideoProjectStepOutput]
     revision: int
     created_at: datetime
     updated_at: datetime
-    assets: list[VideoProjectAssetOutput] = Field(default_factory=list)
+    assets: list[VideoProjectAssetOutput]
     product_id: UUID | None = None
     fact_snapshot_id: UUID | None = None
     fact_binding_mode: Literal["bound", "exempt", "legacy_unbound"] = "legacy_unbound"
@@ -170,7 +170,7 @@ class MotionReferenceUploadOutput(BaseModel):
 def video_scene_output(scene: SceneDefinition) -> VideoSceneOutput:
     requires_motion = scene_requires_motion_video(scene.key)
     return VideoSceneOutput(
-        key=scene.key.value,
+        key=scene.key,
         code=scene.code,
         label=scene.label,
         description=scene.description,
@@ -178,7 +178,7 @@ def video_scene_output(scene: SceneDefinition) -> VideoSceneOutput:
             SceneInputOutput(
                 key=item.key,
                 label=item.label,
-                kind=item.kind.value,
+                kind=item.kind,
                 asset_kind=item.asset_kind,
                 required=item.required
                 or (item.key == "motion_video_url" and requires_motion),
@@ -203,17 +203,17 @@ def video_scene_output(scene: SceneDefinition) -> VideoSceneOutput:
 def video_project_output(project: VideoProject) -> VideoProjectOutput:
     return VideoProjectOutput(
         id=project.id,
-        scene_key=project.scene.value,
+        scene_key=project.scene,
         title=project.title,
         brief=project.brief,
-        status=project.status.value,
+        status=project.status,
         current_step_index=project.current_step_index,
         steps=[
             VideoProjectStepOutput(
                 key=step.key.value,
                 label=step.label,
                 gate_after=step.gate_after.value if step.gate_after else None,
-                status=step.status.value,
+                status=step.status,
                 output=step.output,
                 error_code=step.error_code,
                 error_message=step.error_message,
@@ -239,7 +239,7 @@ def video_project_asset_output(
 ) -> VideoProjectAssetOutput:
     return VideoProjectAssetOutput(
         id=asset.id,
-        kind=asset.kind.value,
+        kind=asset.kind,
         sha256=asset.sha256,
         mime_type=asset.mime_type,
         size_bytes=asset.size_bytes,

@@ -216,7 +216,7 @@ export function MissionControlPage() {
   const { taskId } = useParams<"taskId">();
   const workspace = useQuery({
     queryKey: ["tasks", "mission-control", taskId],
-    queryFn: () => api.getSvAgentMissionControl(taskId!),
+    queryFn: ({ signal }) => api.getSvAgentMissionControl(taskId!, { signal }),
     enabled: Boolean(taskId),
   });
   const [intent, setIntent] = useState<AgentCommandIntent>("request_evidence");

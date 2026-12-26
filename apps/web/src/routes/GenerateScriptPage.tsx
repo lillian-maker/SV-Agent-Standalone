@@ -54,7 +54,7 @@ export function GenerateScriptPage() {
   );
   const [productQuery, patternsQuery] = useQueries({
     queries: [
-      { queryKey: ["product", id], queryFn: () => api.getProduct(id), enabled: Boolean(id) },
+      { queryKey: ["product", id], queryFn: ({ signal }) => api.getProduct(id, { signal }), enabled: Boolean(id) },
       { queryKey: ["creative-patterns"], queryFn: api.getPatterns },
     ],
   });

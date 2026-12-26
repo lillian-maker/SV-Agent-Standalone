@@ -8,6 +8,7 @@ from app.domain.jobs.entities import JobState, JobType
 from app.domain.products.entities import FactStatus
 from app.domain.scripts.audience import AudienceProfileKey
 from app.domain.scripts.models import ScriptDraft, ValidationReport
+from app.domain.scripts.patterns import CompiledPatternDefinition, PatternLanguage
 
 
 class ScriptGenerationInput(BaseModel):
@@ -121,10 +122,37 @@ class ScriptOutput(BaseModel):
     fact_contract: ScriptFactContractOutput
 
 
+class CreativePatternContractOutput(CompiledPatternDefinition):
+    contract_version: Literal["p1.3a", "p1.3b", "p1.3c"]
+
+
+class CreativePatternOutput(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    key: str
+    version: str
+    name: str
+    hook_type: str
+    supported_durations: list[int]
+    supported_languages: list[PatternLanguage]
+    contracts: list[CreativePatternContractOutput]
+
+
+class VersionDiffEntryOutput(BaseModel):
+    path: str
+    value: Any
+
+
+class VersionDiffChangeOutput(BaseModel):
+    path: str
+    left: Any
+    right: Any
+
+
 class VersionDiffOutput(BaseModel):
-    added: list[dict[str, Any]]
-    removed: list[dict[str, Any]]
-    changed: list[dict[str, Any]]
+    added: list[VersionDiffEntryOutput]
+    removed: list[VersionDiffEntryOutput]
+    changed: list[VersionDiffChangeOutput]
 
 
 class StoryboardVersionOutput(BaseModel):

@@ -1,8 +1,8 @@
 from datetime import date, datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.application.sv_agent.approval_replay import (
     ApprovalDecisionState,
@@ -146,6 +146,26 @@ class MissionBlockerOutput(BaseModel):
     source_ref: str
 
 
+AgentCommandIntent = Literal[
+    "provide_input",
+    "request_plan",
+    "request_evidence",
+    "revise_plan",
+    "advance",
+    "resume_recovery",
+    "stop",
+]
+
+EvidenceSubjectState = Literal[
+    "exact_snapshot",
+    "reviewed_snapshot_selection",
+    "reviewed_family_context",
+    "unresolved",
+    "conflict",
+    "not_applicable",
+]
+
+
 class MissionNextSafeActionOutput(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -153,7 +173,7 @@ class MissionNextSafeActionOutput(BaseModel):
     label: str
     reason: str
     reason_code: str
-    interaction_intent: str | None
+    interaction_intent: AgentCommandIntent | None
     basis_refs: list[str]
     explicit_non_effects: list[str]
     execution_available: Literal[False]
@@ -239,7 +259,7 @@ class EvidenceWorkspaceRunOutput(BaseModel):
 class EvidenceSubjectOutput(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    state: str
+    state: EvidenceSubjectState
     market: str | None
     locale: str | None
     limitations: list[str]
@@ -309,7 +329,18 @@ class EvidencePlaneOutput(BaseModel):
     limitations: list[str]
 
 
-class EvidenceComparisonOutput(BaseModel):
+class EvidenceComparisonAvailableOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    state: Literal["available"]
+    public_code: str
+    script_ref: str
+    control_version_ref: str
+    variant_version_ref: str
+    limitations: list[str]
+
+
+class EvidenceComparisonUnavailableOutput(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     state: Literal["unavailable"]
@@ -318,6 +349,12 @@ class EvidenceComparisonOutput(BaseModel):
     control_version_ref: None
     variant_version_ref: None
     limitations: list[str]
+
+
+EvidenceComparisonOutput = Annotated[
+    EvidenceComparisonAvailableOutput | EvidenceComparisonUnavailableOutput,
+    Field(discriminator="state"),
+]
 
 
 class EvidenceArtifactWorkspaceOutput(BaseModel):

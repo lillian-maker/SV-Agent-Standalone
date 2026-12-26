@@ -1,8 +1,11 @@
 import { QueryClient } from "@tanstack/react-query";
 
-import { ApiProblem } from "./api/client";
+import { ApiProblem, isAbortError } from "./api/client";
 
 export function shouldRetryQuery(failureCount: number, error: unknown): boolean {
+  if (isAbortError(error)) {
+    return false;
+  }
   if (
     error instanceof ApiProblem &&
     error.problem.status >= 400 &&

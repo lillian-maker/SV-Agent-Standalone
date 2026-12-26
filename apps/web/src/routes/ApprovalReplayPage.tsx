@@ -226,7 +226,7 @@ export function ApprovalReplayPage() {
   const { taskId } = useParams<"taskId">();
   const workspace = useQuery({
     queryKey: ["tasks", "approval-replay", taskId],
-    queryFn: () => api.getSvAgentApprovalReplay(taskId!),
+    queryFn: ({ signal }) => api.getSvAgentApprovalReplay(taskId!, { signal }),
     enabled: Boolean(taskId),
   });
 

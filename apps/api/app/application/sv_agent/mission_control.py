@@ -164,13 +164,24 @@ class MissionBlocker:
     source_ref: str
 
 
+AgentCommandIntent = Literal[
+    "provide_input",
+    "request_plan",
+    "request_evidence",
+    "revise_plan",
+    "advance",
+    "resume_recovery",
+    "stop",
+]
+
+
 @dataclass(frozen=True, slots=True)
 class MissionNextSafeAction:
     kind: str
     label: str
     reason: str
     reason_code: str
-    interaction_intent: str | None
+    interaction_intent: AgentCommandIntent | None
     basis_refs: tuple[str, ...]
     explicit_non_effects: tuple[str, ...] = _NON_EFFECTS
     execution_available: Literal[False] = False
@@ -1405,7 +1416,7 @@ def _next_action(
             interaction_intent="request_evidence",
             basis_refs=basis_refs,
         )
-    by_state: dict[RunState, tuple[str, str, str, str, str | None]] = {
+    by_state: dict[RunState, tuple[str, str, str, str, AgentCommandIntent | None]] = {
         RunState.DRAFT: (
             "preview_request_plan",
             "Preview a plan request",

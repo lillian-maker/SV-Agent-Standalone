@@ -358,7 +358,7 @@ export function ProductDetailPage() {
   const { id = "" } = useParams();
   const [replacingFact, setReplacingFact] = useState<ProductFact | null>(null);
   const claimInputRef = useRef<HTMLInputElement | null>(null);
-  const product = useQuery({ queryKey: ["product", id], queryFn: () => api.getProduct(id), enabled: Boolean(id) });
+  const product = useQuery({ queryKey: ["product", id], queryFn: ({ signal }) => api.getProduct(id, { signal }), enabled: Boolean(id) });
   if (product.isPending) return <section className="page"><div className="state-card">正在恢复商品快照…</div></section>;
   if (product.isError) return <section className="page"><div className="state-card state-error">商品不存在或暂时无法读取。</div></section>;
   const data = product.data;

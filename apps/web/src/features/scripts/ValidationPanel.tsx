@@ -27,8 +27,8 @@ function FindingRow({ finding }: { finding: ValidationFinding }) {
 }
 
 export function ValidationPanel({ acceptable, findings }: { acceptable: boolean; findings: ValidationFinding[] }) {
-  const blocking = findings.filter((finding) => finding.severity === "blocking");
-  const nonBlocking = findings.filter((finding) => finding.severity !== "blocking");
+  const blocking = findings.filter((finding) => (finding.severity ?? "blocking") === "blocking");
+  const nonBlocking = findings.filter((finding) => (finding.severity ?? "blocking") !== "blocking");
   return (
     <section className={`validation-panel ${acceptable ? "validation-ok" : "validation-blocked"}`}>
       <div className="validation-title">

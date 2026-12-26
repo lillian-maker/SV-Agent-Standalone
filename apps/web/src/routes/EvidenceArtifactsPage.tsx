@@ -242,7 +242,7 @@ export function EvidenceArtifactsPage() {
   const { taskId } = useParams<"taskId">();
   const workspace = useQuery({
     queryKey: ["tasks", "evidence-artifacts", taskId],
-    queryFn: () => api.getSvAgentEvidenceArtifacts(taskId!),
+    queryFn: ({ signal }) => api.getSvAgentEvidenceArtifacts(taskId!, { signal }),
     enabled: Boolean(taskId),
   });
 

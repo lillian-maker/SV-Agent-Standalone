@@ -32,7 +32,7 @@ export function BillingPage() {
   const [submittedMonth, setSubmittedMonth] = useState("");
   const billing = useQuery({
     queryKey: ["billing-summary", submittedMonth],
-    queryFn: () => api.getBillingSummary(submittedMonth),
+    queryFn: ({ signal }) => api.getBillingSummary(submittedMonth, { signal }),
     enabled: Boolean(submittedMonth),
     retry: false,
   });
@@ -116,7 +116,7 @@ export function BillingPage() {
               <strong>
                 {formatCnyAmount(
                   billing.data.total?.real_total_cost,
-                  billing.data.currency,
+                  billing.data.currency ?? "CNY",
                 )}
               </strong>
             </div>
@@ -125,7 +125,7 @@ export function BillingPage() {
               <strong>
                 {formatCnyAmount(
                   billing.data.total?.cash_pay_amount,
-                  billing.data.currency,
+                  billing.data.currency ?? "CNY",
                 )}
               </strong>
             </div>

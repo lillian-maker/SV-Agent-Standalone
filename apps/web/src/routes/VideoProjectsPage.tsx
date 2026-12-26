@@ -2,9 +2,9 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
-import { ApiProblem, api, type SceneInput } from "../api/client";
+import { ApiProblem, api, type SceneInput, type VideoScene } from "../api/client";
 
-const SCENE_ALIASES: Record<string, string> = {
+const SCENE_ALIASES: Record<string, VideoScene["key"]> = {
   s1: "product_direct",
   product_direct: "product_direct",
   s2: "brand_campaign",
@@ -60,7 +60,7 @@ function readFileAsDataUri(file: File): Promise<string> {
   });
 }
 
-function resolveSceneKey(raw: string | null | undefined): string {
+function resolveSceneKey(raw: string | null | undefined): VideoScene["key"] {
   if (!raw) return "product_direct";
   return SCENE_ALIASES[raw.trim().toLowerCase()] ?? "product_direct";
 }
@@ -170,7 +170,7 @@ export function VideoProjectsPage({
   });
   const snapshots = useQuery({
     queryKey: ["product-snapshots", selectedProductId],
-    queryFn: () => api.listProductSnapshots(selectedProductId),
+    queryFn: ({ signal }) => api.listProductSnapshots(selectedProductId, { signal }),
     enabled: Boolean(selectedProductId),
   });
   const uploadMotion = useMutation({

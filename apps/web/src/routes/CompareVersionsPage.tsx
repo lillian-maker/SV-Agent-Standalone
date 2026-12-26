@@ -105,12 +105,12 @@ function LegacyVersionComparison({ id, left, right }: { id: string; left: string
   const referencesValid = Boolean(id && left && right);
   const comparison = useQuery({
     queryKey: ["script-diff", id, left, right],
-    queryFn: () => api.compareVersions(id, left, right),
+    queryFn: ({ signal }) => api.compareVersions(id, left, right, { signal }),
     enabled: referencesValid,
   });
   const script = useQuery({
     queryKey: ["script", id],
-    queryFn: () => api.getScript(id),
+    queryFn: ({ signal }) => api.getScript(id, { signal }),
     enabled: referencesValid,
   });
   const factLookup = useMemo<FactLookup>(() => new Map(
@@ -138,7 +138,7 @@ function CreativeComparison({ id, control, variant }: { id: string; control: str
   const [lens, setLens] = useState<"script" | "storyboard" | "asset">("script");
   const comparison = useQuery({
     queryKey: ["creative-comparison", id, control, variant],
-    queryFn: () => api.getCreativeComparison(id, control, variant),
+    queryFn: ({ signal }) => api.getCreativeComparison(id, control, variant, { signal }),
     enabled: referencesValid,
   });
   const factLookup = useMemo<FactLookup>(() => {

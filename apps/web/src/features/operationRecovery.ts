@@ -1,4 +1,9 @@
-import { ApiProblem, ApiResponseParseError, ApiTransportError } from "../api/client";
+import {
+  ApiProblem,
+  ApiResponseParseError,
+  ApiTransportError,
+  isAbortError,
+} from "../api/client";
 import { PRODUCT_IDENTITY } from "../config/productIdentity";
 
 export type RecoverableOperationKind = "product_import" | "script_generation";
@@ -257,6 +262,7 @@ export function findUnknownOperation(
 // A 4xx rejection carries the server's stated reason, so only genuinely
 // unconfirmed outcomes (transport, parse, or 5xx) may enter the unknown state.
 export function isUnknownOperationFailure(error: unknown): boolean {
+  if (isAbortError(error)) return false;
   if (error instanceof ApiTransportError) return true;
   if (error instanceof ApiResponseParseError) return true;
   if (error instanceof ApiProblem) return error.problem.status >= 500;
