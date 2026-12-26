@@ -258,10 +258,10 @@ async def test_all_registered_routes_plus_dynamic_probe_reject_unauthenticated_r
                 assert _AUTH_TOKEN not in res_query.text
 
     # 2 exempt health endpoints + 4 public RFC 9728 /.well-known/oauth-protected-resource probes (GET/HEAD x 2);
-    # 80 declared routes in ROUTE_AUTH_POLICIES (77 M2-integration + 3 M3-1 billing/ledger)
-    # + 2 /mcp/v1 (no-slash + slash) + 1 /metrics (self-guarded) + 1 dynamic probe = 84.
+    # 87 declared routes in ROUTE_AUTH_POLICIES (77 M2-integration + 3 M3-1 billing/ledger + 7 M3-2 media-assets)
+    # + 2 /mcp/v1 (no-slash + slash) + 1 /metrics (self-guarded) + 1 dynamic probe = 91.
     assert exempt_seen == 6
-    assert checked == 84
+    assert checked == 91
 
 
 @pytest.mark.parametrize(

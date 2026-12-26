@@ -15,6 +15,7 @@ export const ALLOWED_EMBED_SUBWORKBENCHES: readonly EmbedSubworkbench[] = [
   "review",
   "timeline-diff",
   "media-upload",
+  "assets",
 ] as const;
 
 const MATTER_REF_PATTERN = /^mr_[A-Za-z0-9_-]{16,128}$/;
@@ -38,7 +39,10 @@ export function isAllowedEmbedSubworkbench(
   value: string | undefined | null,
 ): value is EmbedSubworkbench {
   return (
-    value === "review" || value === "timeline-diff" || value === "media-upload"
+    value === "review" ||
+    value === "timeline-diff" ||
+    value === "media-upload" ||
+    value === "assets"
   );
 }
 

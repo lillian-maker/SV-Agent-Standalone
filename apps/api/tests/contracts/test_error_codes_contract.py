@@ -141,9 +141,9 @@ def test_error_code_mapping_covers_all_app_codes() -> None:
     mapped = set(ERROR_CODE_MAPPINGS.keys())
     missing = sorted(discovered - mapped)
     assert missing == [], f"Unmapped error codes in apps/api/app: {missing}"
-    assert len(MAPPED_ERROR_CODES) == 218
+    assert len(MAPPED_ERROR_CODES) == 224
     assert len(GAP_ERROR_CODES) == 61
-    assert len(mapped) == 279
+    assert len(mapped) == 285
 
 
 def test_soul_envelope_code_field_is_open_string_supporting_d2_path_2() -> None:

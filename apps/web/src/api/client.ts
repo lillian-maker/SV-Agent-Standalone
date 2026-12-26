@@ -1,5 +1,6 @@
 import { authApi } from "./auth";
 import { embedApi } from "./embed";
+import { mediaAssetsApi } from "./mediaAssets";
 import { productsApi } from "./products";
 import { scriptsApi } from "./scripts";
 import { settingsApi } from "./settings";
@@ -27,6 +28,7 @@ export type * from "./types";
 export const api = {
   ...authApi,
   ...embedApi,
+  ...mediaAssetsApi,
   ...videoProjectsApi,
   ...settingsApi,
   ...tasksApi,

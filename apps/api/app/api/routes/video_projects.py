@@ -94,6 +94,15 @@ from app.domain.video.budget import (
     usage_from_events,
 )
 from app.domain.video.contracts import scene_requires_motion_video
+from app.domain.video.media_assets import (
+    MediaAssetArchivedError,
+    MediaAssetError,
+    MediaAssetNotFoundError,
+    MediaAssetReviewNotPassedError,
+    MediaAssetRightsBlockedError,
+    MediaAssetUnavailableError,
+    ReusedAssetSelection,
+)
 from app.domain.video.projects import (
     FactBindingRequired,
     FactSelectionInvalid,
@@ -608,9 +617,15 @@ async def create_video_project(
         account_context.user_id
         or (getattr(principal, "actor_id", None) if principal is not None else None)
     )
+    output_root = Path(settings.video_project_output_dir).resolve()
+    store = _object_store(output_root)
     try:
         async with session.begin():
-            project = await VideoProjectService(session).create(
+            project = await VideoProjectService(
+                session,
+                output_root=output_root,
+                object_store=store,
+            ).create(
                 VideoProjectCommand(
                     scene=payload.scene_key,
                     title=payload.title,
@@ -624,10 +639,42 @@ async def create_video_project(
                     ),
                     excluded_fact_ids=tuple(payload.excluded_fact_ids),
                     created_by_user_id=creator_id,
+                    reused_assets=tuple(
+                        ReusedAssetSelection(asset_id=item.asset_id, role=item.role)
+                        for item in payload.reused_assets
+                    ),
                 )
             )
     except ProductNotFoundError as exc:
         raise _product_not_found() from exc
+    except MediaAssetNotFoundError as exc:
+        raise ApiProblem(
+            status=404,
+            code=exc.code,
+            title="Media asset not found",
+            detail="The requested media asset does not exist.",
+        ) from exc
+    except (MediaAssetReviewNotPassedError, MediaAssetRightsBlockedError) as exc:
+        raise ApiProblem(
+            status=403,
+            code=exc.code,
+            title="Media asset reuse blocked",
+            detail=str(exc),
+        ) from exc
+    except (MediaAssetArchivedError, MediaAssetUnavailableError) as exc:
+        raise ApiProblem(
+            status=409,
+            code=exc.code,
+            title="Media asset unavailable",
+            detail=str(exc),
+        ) from exc
+    except MediaAssetError as exc:
+        raise ApiProblem(
+            status=422,
+            code=exc.code,
+            title="Invalid reused media asset",
+            detail=str(exc),
+        ) from exc
     except (
         FactBindingRequired,
         FactSnapshotNotReady,
@@ -1168,14 +1215,21 @@ async def update_video_project_brief(
 async def decide_gate(
     project_id: UUID,
     payload: VideoProjectDecisionInput,
+    request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    account_context: AccountContextDependency,
 ) -> VideoProjectOutput:
+    principal = getattr(request.state, "auth_principal", None)
+    actor = account_context.user_id or (
+        getattr(principal, "actor_id", None) if principal is not None else None
+    )
     try:
         async with session.begin():
             project = await VideoProjectRunner(session).decide_gate(
                 project_id,
                 decision=payload.decision,
                 rationale=payload.rationale,
+                actor_id=actor,
             )
     except VideoProjectNotFound as exc:
         raise _not_found(exc) from exc

@@ -27,10 +27,11 @@ afterEach(() => {
 });
 
 describe("embedBridge security & protocol", () => {
-  it("allows only the 3 heavy-interaction media sub-workbenches", () => {
+  it("allows only the 4 controlled sub-workbenches (review, timeline-diff, media-upload, assets)", () => {
     expect(isAllowedEmbedSubworkbench("review")).toBe(true);
     expect(isAllowedEmbedSubworkbench("timeline-diff")).toBe(true);
     expect(isAllowedEmbedSubworkbench("media-upload")).toBe(true);
+    expect(isAllowedEmbedSubworkbench("assets")).toBe(true);
     expect(isAllowedEmbedSubworkbench("billing")).toBe(false);
     expect(isAllowedEmbedSubworkbench("tasks")).toBe(false);
     expect(isAllowedEmbedSubworkbench("settings")).toBe(false);

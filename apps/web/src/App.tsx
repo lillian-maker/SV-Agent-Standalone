@@ -14,6 +14,7 @@ import { ApprovalReplayPage } from "./routes/ApprovalReplayPage";
 import { GenerateScriptPage } from "./routes/GenerateScriptPage";
 import { EvidenceArtifactsPage } from "./routes/EvidenceArtifactsPage";
 import { JobPage } from "./routes/JobPage";
+import { MediaAssetsPage } from "./routes/MediaAssetsPage";
 import { MissionControlPage } from "./routes/MissionControlPage";
 import { ProductDetailPage } from "./routes/ProductDetailPage";
 import { ProductsPage } from "./routes/ProductsPage";
@@ -86,6 +87,7 @@ export function AppRoutes() {
         </Link>
         <nav aria-label="主导航">
           <Link to="/video-projects" {...navLinkProps(isVideoNavActive(pathname))}>视频工作台</Link>
+          <Link to="/assets" {...navLinkProps(pathname.startsWith("/assets"))}>资产库</Link>
           <Link to="/tasks" {...navLinkProps(pathname.startsWith("/tasks"))}>任务中心</Link>
           <Link to="/products" {...navLinkProps(isProductsNavActive(pathname))}>商品事实</Link>
           <Link to="/billing" {...navLinkProps(pathname.startsWith("/billing"))}>账单</Link>
@@ -110,6 +112,7 @@ export function AppRoutes() {
           <Route path="/tasks" element={<TaskInboxPage />} />
           <Route path="/video-projects" element={<VideoProjectsPage />} />
           <Route path="/video-projects/:projectId" element={<VideoProjectPage />} />
+          <Route path="/assets" element={<MediaAssetsPage />} />
           <Route path="/billing" element={<BillingPage />} />
           <Route path="/tasks/new" element={<NewTaskPage />} />
           <Route path="/tasks/:taskId/approval-replay" element={<ApprovalReplayPage />} />

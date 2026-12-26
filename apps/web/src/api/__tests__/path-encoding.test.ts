@@ -50,6 +50,30 @@ describe("Path parameter encoding (table-driven across all parameterized API met
     expectedMethod: string;
     call: () => Promise<unknown>;
   }> = [
+    {
+      name: "getMediaAsset",
+      expectedUrl: `/api/desktop/v1/media-assets/${ENC}`,
+      expectedMethod: "GET",
+      call: () => api.getMediaAsset(SPECIAL),
+    },
+    {
+      name: "updateMediaAsset",
+      expectedUrl: `/api/desktop/v1/media-assets/${ENC}`,
+      expectedMethod: "PATCH",
+      call: () => api.updateMediaAsset(SPECIAL, { tags: ["demo"] }),
+    },
+    {
+      name: "archiveMediaAsset",
+      expectedUrl: `/api/desktop/v1/media-assets/${ENC}/archive`,
+      expectedMethod: "POST",
+      call: () => api.archiveMediaAsset(SPECIAL),
+    },
+    {
+      name: "unarchiveMediaAsset",
+      expectedUrl: `/api/desktop/v1/media-assets/${ENC}/unarchive`,
+      expectedMethod: "POST",
+      call: () => api.unarchiveMediaAsset(SPECIAL),
+    },
     // productsApi (6)
     {
       name: "getProduct",
@@ -367,6 +391,11 @@ describe("Path parameter encoding (table-driven across all parameterized API met
       name: "video_generation_artifact",
       resource: { kind: "video_generation_artifact", generationId: SPECIAL },
       expected: `/api/v1/video-generations/${ENC}/artifact`,
+    },
+    {
+      name: "media_asset_file",
+      resource: { kind: "media_asset_file", assetId: SPECIAL },
+      expected: `/api/v1/media-assets/${ENC}/file`,
     },
   ];
 

@@ -86,6 +86,20 @@ def test_project_json_whitelist_exact_keys_and_drops_unknown_fields() -> None:
         "motion_video_url": COS_URL,
         "product_url": "https://example.com/product?variant=99&token=secret",
         "reference_images": [OSS_URL],
+        "reused_assets": [
+            {
+                "asset_id": "11111111-1111-4111-8111-111111111199",
+                "role": "keyframe_reference",
+                "asset_kind": "keyframe_image",
+                "source_project_id": "22222222-2222-4222-8222-222222222299",
+                "source_product_id": "33333333-3333-4333-8333-333333333399",
+                "source_fact_snapshot_id": "44444444-4444-4444-8444-444444444499",
+                "sha256": "c" * 64,
+                "object_key": "tenants/secret/internal/path.png",
+                "url": COS_URL,
+                "extra_reused_secret": "SHOULD_NOT_APPEAR",
+            }
+        ],
         # Unknown non-whitelisted fields must be dropped
         "api_key": "SHOULD_NOT_APPEAR",
         "extra_nested": {"q-signature": "SHOULD_NOT_APPEAR"},
