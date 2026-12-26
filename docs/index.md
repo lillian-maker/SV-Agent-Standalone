@@ -44,7 +44,7 @@
 - [Paid submit fencing and reconciliation](adr/0009-paid-submit-fencing-and-reconciliation.md)：M1-3 资金防线决策，涵盖执行租约、单事务原子预占、DB 部分唯一索引、严格三桶错误分类、预算 `0` 禁止、不可变人工对账闭环与路由参数加固。
 - [Default-deny access guard and resource tickets](adr/0010-default-deny-access-guard-and-resource-tickets.md)：默认拒绝 ASGI 鉴权护栏、fail-closed 写令牌、生产文档关闭、短时效资源绑定 HttpOnly 票据与 M2 Bearer 替换边界。
 - [Video outbox, bounded worker, and parallel API retirement](adr/0011-video-outbox-bounded-worker-and-parallel-api-retirement.md)：M1-4 任务可靠性决策，涵盖 `video_project_outbox_events`、`worker_dead_letters`、Celery 有界重试/超时/可见性超时、长轮询短任务重新入队、`POST /api/v1/video-generations` 退役（`410 Gone`）与对象存储 `local_only_degraded` 降级观测。
-- [Media asset library](adr/0016-media-asset-library.md)：M3-2 成片资产库决策，涵盖 `media_assets`、`asset_renditions`、`media_asset_events`、双层 `sha256` 去重、版权权限分层、复用回源、独立回填 CLI、`/assets` 与 `/embed/assets`。
+- [Media asset library](adr/0017-media-asset-library.md)：M3-2 成片资产库决策，涵盖 `media_assets`、`asset_renditions`、`media_asset_events`、双层 `sha256` 去重、版权权限分层、复用回源、独立回填 CLI、`/assets` 与 `/embed/assets`。
 - [Implemented decisions](decisions/)：P0/P1/P2 已实施合同与回归边界，保留原日期。
 
 ## Research and evidence

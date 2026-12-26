@@ -50,6 +50,8 @@ class OpenAICompatibleScriptProvider:
         self.max_tokens = max_tokens
         self.temperature = temperature
         self.last_attempt_count = 0
+        self.last_usage: dict[str, Any] | None = None
+        self.provider_label = "openai_compatible"
 
     async def generate(self, request: ScriptGenerationRequest) -> ScriptDraft:
         system_content = (
@@ -151,6 +153,8 @@ class OpenAICompatibleScriptProvider:
             response.raise_for_status()
             body = response.json()
             content = body["choices"][0]["message"]["content"]
+            usage = body.get("usage")
+            self.last_usage = usage if isinstance(usage, dict) else None
         except (httpx.HTTPStatusError, KeyError, IndexError, TypeError, ValueError) as exc:
             raise ProviderUnavailable("Provider returned an unusable response") from exc
         if not isinstance(content, str):

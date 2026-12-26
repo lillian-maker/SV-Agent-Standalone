@@ -11,6 +11,7 @@ from app.adapters.db.video_project_submit_repository import (
     ACTIVE_ATTEMPT_STATUSES,
     VideoProjectSubmitRepository,
 )
+from app.application.points_ledger import PointsLedgerService
 from app.application.video_project_journal import (
     find_legacy_unreconciled_items,
     find_unreconciled_items,
@@ -21,7 +22,7 @@ from app.domain.video.contracts import validate_task_id, video_route
 from app.domain.video.projects import VideoProjectStatus, VideoStepStatus
 from app.ports.video_project_journal import UnreconciledSubmit
 
-ReconciliationResolution = Literal["attach_task_id", "confirm_not_charged"]
+ReconciliationResolution = Literal["attach_task_id", "confirm_not_charged", "confirm_charged"]
 
 
 class ReconciliationNotFound(Exception):
@@ -109,7 +110,8 @@ class VideoProjectReconciliationService:
                 raise ReconciliationInvalid(str(exc)) from exc
         elif command.external_task_id and command.external_task_id.strip():
             raise ReconciliationInvalid(
-                "external_task_id must be omitted when resolution is confirm_not_charged."
+                "external_task_id must be omitted when resolution is "
+                f"{command.resolution}."
             )
 
         idempotency_key = command.idempotency_key.strip() if command.idempotency_key else None
@@ -213,16 +215,31 @@ class VideoProjectReconciliationService:
             ) from exc
 
         if command.attempt_id is not None:
-            new_status = (
-                "reconciled_attached"
-                if command.resolution == "attach_task_id"
-                else "reconciled_not_charged"
-            )
+            new_status = {
+                "attach_task_id": "reconciled_attached",
+                "confirm_not_charged": "reconciled_not_charged",
+                "confirm_charged": "reconciled_charged",
+            }[command.resolution]
             await self._submits.update_attempt(
                 command.attempt_id,
                 status=new_status,
                 external_task_id=external_task_id,
             )
+            ledger = PointsLedgerService(self._session)
+            if command.resolution == "confirm_not_charged":
+                await ledger.release(
+                    reservation_id=command.attempt_id,
+                    outcome="reconciled_not_charged",
+                    reconciliation_id=record.id,
+                    reason_code="MANUAL_CONFIRM_NOT_CHARGED",
+                )
+            elif command.resolution == "confirm_charged":
+                await ledger.settle(
+                    reservation_id=command.attempt_id,
+                    outcome="reconciled_charged",
+                    reconciliation_id=record.id,
+                    reason_code="MANUAL_CONFIRM_CHARGED",
+                )
 
         await self._projects.append_event(
             project_id,

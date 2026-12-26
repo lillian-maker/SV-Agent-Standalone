@@ -118,17 +118,26 @@ def _raise_for_status(response: httpx.Response) -> None:
         return
     message = _provider_message(response)
     if response.status_code == 429:
-        raise TextProviderRateLimited(message, allow_fallback=True)
+        raise TextProviderRateLimited(
+            message, allow_fallback=True, submit_outcome="not_accepted"
+        )
     if response.status_code == 402:
-        raise TextBudgetExceeded(message, allow_fallback=False)
+        raise TextBudgetExceeded(
+            message, allow_fallback=False, submit_outcome="not_accepted"
+        )
     if response.status_code in (400, 422):
-        raise TextInputUnsupported(message, allow_fallback=False)
+        raise TextInputUnsupported(
+            message, allow_fallback=False, submit_outcome="not_accepted"
+        )
     if response.status_code in (401, 403):
         raise TextProviderAuthError(
             "Text provider authentication failed.",
             allow_fallback=False,
+            submit_outcome="not_accepted",
         )
-    raise TextProviderUnavailable(message, allow_fallback=True)
+    raise TextProviderUnavailable(
+        message, allow_fallback=False, submit_outcome="unknown"
+    )
 
 
 def _provider_message(response: httpx.Response) -> str:

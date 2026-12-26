@@ -1,9 +1,7 @@
 """Add tenant-scoped media_assets, asset_renditions, and media_asset_events tables.
 
 Expand-only migration for M3-2 (TODO-P1-20 / PROD-019).
-Note: Named 0031_media_asset_library to avoid colliding with M3-1's 0030_points_ledger_and_pricing.
-Temporarily parented on 0029_tighten_sv_task_head_guard until M3-1/M3-5 merge into
-sv/M3-integration, at which point down_revision will be reparented via git merge.
+Parented on M3-1's 0030_points_ledger_and_pricing.
 """
 
 from collections.abc import Sequence
@@ -13,7 +11,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision: str = "0031_media_asset_library"
-down_revision: str | None = "0029_tighten_sv_task_head_guard"
+down_revision: str | None = "0030_points_ledger_and_pricing"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

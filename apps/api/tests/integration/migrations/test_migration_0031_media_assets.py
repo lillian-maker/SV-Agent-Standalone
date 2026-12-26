@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
 
 REPO_ROOT = Path(__file__).resolve().parents[5]
 API_DIR = REPO_ROOT / "apps" / "api"
-PREV_REVISION = "0029_tighten_sv_task_head_guard"
+PREV_REVISION = "0030_points_ledger_and_pricing"
 THIS_REVISION = "0031_media_asset_library"
 
 
@@ -37,10 +37,11 @@ async def test_migration_0031_roundtrip_constraints_and_immutable_triggers() -> 
     db_url = os.environ.get("TEST_DATABASE_URL") or os.environ.get("REM_DATABASE_URL")
     assert db_url, "TEST_DATABASE_URL is required"
 
+    _run_alembic(db_url, "upgrade", "0029_tighten_sv_task_head_guard")
     _run_alembic(db_url, "upgrade", PREV_REVISION)
-    _run_alembic(db_url, "upgrade", "head")
+    _run_alembic(db_url, "upgrade", THIS_REVISION)
     _run_alembic(db_url, "downgrade", PREV_REVISION)
-    _run_alembic(db_url, "upgrade", "head")
+    _run_alembic(db_url, "upgrade", THIS_REVISION)
 
     engine: AsyncEngine = create_async_engine(db_url)
     try:

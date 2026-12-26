@@ -457,6 +457,24 @@ export interface components {
     };
     JobState: "queued" | "fetching" | "parsing" | "generating" | "validating" | "succeeded" | "failed" | "validation_failed";
     JobType: "product_import" | "script_generation";
+    LedgerDiscrepancyOutput: {
+      detail: string;
+      job_id?: string | null;
+      kind: "dangling_reservation" | "event_ledger_mismatch" | "price_card_recalc_drift" | "cost_cap_breach_post_hoc";
+      metadata: Record<string, unknown>;
+      operation?: string | null;
+      project_id?: string | null;
+      reservation_id?: string | null;
+      step_key?: string | null;
+    };
+    LedgerReconciliationReportOutput: {
+      discrepancies: Array<components["schemas"]["LedgerDiscrepancyOutput"]>;
+      ok: boolean;
+      report_date: string;
+      tenant_id: string;
+      total_entries_checked: number;
+      total_reservations_checked: number;
+    };
     ManualProductInput: {
       category_path?: Array<string>;
       description?: string | null;
@@ -738,7 +756,7 @@ export interface components {
       error_detail: string | null;
       legacy_attempt_sequence: number | null;
       model: string | null;
-      operation: "video" | "image" | "tts";
+      operation: "video" | "image" | "tts" | "text";
       provider: string | null;
       status: string;
       step_key: string;
@@ -747,6 +765,30 @@ export interface components {
       end: string;
       start: string;
       timezone: string;
+    };
+    PointsLedgerEntryOutput: {
+      cost_cap_breach_post_hoc?: boolean;
+      cost_per_credit_cny: string;
+      created_at: string;
+      credits: number;
+      entry_type: "reserve" | "settle" | "release";
+      estimated_cost_cny: string;
+      id: string;
+      live_charge_applied: boolean;
+      model: string;
+      operation: "text" | "image" | "video" | "tts";
+      outcome: string;
+      price_card_version: string;
+      pricing_mode: "synthetic" | "live";
+      provider: string;
+      reason_code?: string | null;
+      reporting_mode: string;
+      reservation_id: string;
+      scope_type: "video_project" | "script_generation" | "standalone";
+      sequence: number;
+      step_key?: string | null;
+      units: Record<string, unknown>;
+      usage_estimated?: boolean;
     };
     PriceInput: {
       amount: number | string;
@@ -805,6 +847,30 @@ export interface components {
       selected_facts: Array<components["schemas"]["ComparisonFact"]>;
       snapshot_id: string;
       status: "pass" | "blocked";
+    };
+    ProjectUsageAttributionOutput: {
+      credits_released: number;
+      credits_reserved_active: number;
+      credits_settled: number;
+      entry_count: number;
+      estimated_cost_cny: string | null;
+      is_legacy_unpriced: boolean;
+      last_entry_at: string | null;
+      price_card_versions: Array<string>;
+      pricing_mode: "synthetic" | "live" | "legacy_unpriced";
+      project_id: string;
+      project_title: string;
+      scene_key: string;
+    };
+    ProjectsUsageOutput: {
+      currency?: string;
+      live_charge_enabled?: boolean;
+      month?: string | null;
+      projects: Array<components["schemas"]["ProjectUsageAttributionOutput"]>;
+      total_credits_released: number;
+      total_credits_reserved_active: number;
+      total_credits_settled: number;
+      total_estimated_cost_cny: string;
     };
     PromotionFactInput: {
       evidence_excerpt: string;
@@ -879,7 +945,7 @@ export interface components {
       model?: string | null;
       operator: string;
       provider?: string | null;
-      resolution: "attach_task_id" | "confirm_not_charged";
+      resolution: "attach_task_id" | "confirm_not_charged" | "confirm_charged";
     };
     ReconciliationRecordOutput: {
       attempt_id: string | null;
@@ -888,10 +954,10 @@ export interface components {
       has_external_task_id: boolean;
       id: string;
       legacy_attempt_sequence: number | null;
-      operation: "video" | "image" | "tts";
+      operation: "video" | "image" | "tts" | "text";
       operator: string;
       project_id: string;
-      resolution: "attach_task_id" | "confirm_not_charged";
+      resolution: "attach_task_id" | "confirm_not_charged" | "confirm_charged";
       step_key: string;
     };
     ReconciliationStateOutput: {
@@ -1289,8 +1355,18 @@ export interface components {
       title?: string | null;
     };
     VideoProjectBudgetOutput: {
+      credits_released?: number;
+      credits_reserved?: number;
+      credits_settled?: number;
+      estimated_cost_cny?: string | null;
+      exceeded_dimensions?: Array<string>;
       exhausted: boolean;
+      is_legacy_unpriced?: boolean;
       limits: Record<string, number>;
+      live_charge_enabled?: boolean;
+      price_card_version?: string | null;
+      price_card_versions?: Array<string>;
+      pricing_mode?: "synthetic" | "live" | "legacy_unpriced";
       remaining: Record<string, number | null>;
       usage: Record<string, number>;
     };
@@ -1314,6 +1390,19 @@ export interface components {
       scene_key: components["schemas"]["SceneKey"];
       selected_fact_ids?: Array<string> | null;
       title: string;
+    };
+    VideoProjectLedgerOutput: {
+      credits_released: number;
+      credits_reserved_active: number;
+      credits_settled: number;
+      entries: Array<components["schemas"]["PointsLedgerEntryOutput"]>;
+      entry_count: number;
+      estimated_cost_cny: string | null;
+      is_legacy_unpriced: boolean;
+      live_charge_enabled: boolean;
+      price_card_versions: Array<string>;
+      pricing_mode: "synthetic" | "live" | "legacy_unpriced";
+      project_id: string;
     };
     VideoProjectOutput: {
       assets: Array<components["schemas"]["VideoProjectAssetOutput"]>;
@@ -1460,6 +1549,8 @@ export type JobEventOutput = components["schemas"]["JobEventOutput"];
 export type JobOutput = components["schemas"]["JobOutput"];
 export type JobState = components["schemas"]["JobState"];
 export type JobType = components["schemas"]["JobType"];
+export type LedgerDiscrepancyOutput = components["schemas"]["LedgerDiscrepancyOutput"];
+export type LedgerReconciliationReportOutput = components["schemas"]["LedgerReconciliationReportOutput"];
 export type ManualProductInput = components["schemas"]["ManualProductInput"];
 export type MediaAssetDetailOutput = components["schemas"]["MediaAssetDetailOutput"];
 export type MediaAssetEventOutput = components["schemas"]["MediaAssetEventOutput"];
@@ -1492,6 +1583,7 @@ export type PatternPhaseDefinition = components["schemas"]["PatternPhaseDefiniti
 export type PatternShotDefinition = components["schemas"]["PatternShotDefinition"];
 export type PendingReconciliationOutput = components["schemas"]["PendingReconciliationOutput"];
 export type PerformanceWindowOutput = components["schemas"]["PerformanceWindowOutput"];
+export type PointsLedgerEntryOutput = components["schemas"]["PointsLedgerEntryOutput"];
 export type PriceInput = components["schemas"]["PriceInput"];
 export type PrimaryMechanism = components["schemas"]["PrimaryMechanism"];
 export type ProductFactOutput = components["schemas"]["ProductFactOutput"];
@@ -1501,6 +1593,8 @@ export type ProductOutput = components["schemas"]["ProductOutput"];
 export type ProductSnapshotOutput = components["schemas"]["ProductSnapshotOutput"];
 export type ProductSnapshotWithFactsOutput = components["schemas"]["ProductSnapshotWithFactsOutput"];
 export type ProductTruthGateProjection = components["schemas"]["ProductTruthGateProjection"];
+export type ProjectUsageAttributionOutput = components["schemas"]["ProjectUsageAttributionOutput"];
+export type ProjectsUsageOutput = components["schemas"]["ProjectsUsageOutput"];
 export type PromotionFactInput = components["schemas"]["PromotionFactInput"];
 export type PromotionRender = components["schemas"]["PromotionRender"];
 export type PromotionValue = components["schemas"]["PromotionValue"];
@@ -1576,6 +1670,7 @@ export type VideoProjectBudgetOutput = components["schemas"]["VideoProjectBudget
 export type VideoProjectDecisionInput = components["schemas"]["VideoProjectDecisionInput"];
 export type VideoProjectDuplicateInput = components["schemas"]["VideoProjectDuplicateInput"];
 export type VideoProjectInput = components["schemas"]["VideoProjectInput"];
+export type VideoProjectLedgerOutput = components["schemas"]["VideoProjectLedgerOutput"];
 export type VideoProjectOutput = components["schemas"]["VideoProjectOutput"];
 export type VideoProjectReceiptOutput = components["schemas"]["VideoProjectReceiptOutput"];
 export type VideoProjectReviewInput = components["schemas"]["VideoProjectReviewInput"];
@@ -1733,6 +1828,48 @@ export interface paths {
         "200": {
           content: {
             "application/json": components["schemas"]["RevokeSessionOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/billing/ledger/reconciliation": {
+    get: {
+      parameters: {
+        query: {
+          date?: string | null;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["LedgerReconciliationReportOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/billing/projects-usage": {
+    get: {
+      parameters: {
+        query: {
+          month?: string | null;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["ProjectsUsageOutput"];
           };
         };
         "422": {
@@ -3211,6 +3348,27 @@ export interface paths {
         "201": {
           content: {
             "application/json": components["schemas"]["VideoProjectOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/video-projects/{project_id}/ledger": {
+    get: {
+      parameters: {
+        path: {
+          project_id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["VideoProjectLedgerOutput"];
           };
         };
         "422": {

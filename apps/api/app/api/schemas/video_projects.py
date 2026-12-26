@@ -86,6 +86,55 @@ class VideoProjectBudgetOutput(BaseModel):
     limits: dict[str, float]
     remaining: dict[str, float | None]
     exhausted: bool
+    exceeded_dimensions: list[str] = Field(default_factory=list)
+    credits_reserved: int = 0
+    credits_settled: int = 0
+    credits_released: int = 0
+    estimated_cost_cny: str | None = None
+    price_card_version: str | None = None
+    price_card_versions: list[str] = Field(default_factory=list)
+    pricing_mode: Literal["synthetic", "live", "legacy_unpriced"] = "legacy_unpriced"
+    is_legacy_unpriced: bool = False
+    live_charge_enabled: bool = False
+
+
+class PointsLedgerEntryOutput(BaseModel):
+    id: UUID
+    sequence: int
+    reservation_id: UUID
+    entry_type: Literal["reserve", "settle", "release"]
+    scope_type: Literal["video_project", "script_generation", "standalone"]
+    step_key: str | None = None
+    operation: Literal["text", "image", "video", "tts"]
+    provider: str
+    model: str
+    price_card_version: str
+    pricing_mode: Literal["synthetic", "live"]
+    live_charge_applied: bool
+    credits: int
+    estimated_cost_cny: str
+    cost_per_credit_cny: str
+    units: dict[str, Any]
+    outcome: str
+    reason_code: str | None = None
+    reporting_mode: str
+    cost_cap_breach_post_hoc: bool = False
+    usage_estimated: bool = False
+    created_at: datetime
+
+
+class VideoProjectLedgerOutput(BaseModel):
+    project_id: UUID
+    entry_count: int
+    credits_reserved_active: int
+    credits_settled: int
+    credits_released: int
+    estimated_cost_cny: str | None
+    price_card_versions: list[str]
+    pricing_mode: Literal["synthetic", "live", "legacy_unpriced"]
+    is_legacy_unpriced: bool
+    live_charge_enabled: bool
+    entries: list[PointsLedgerEntryOutput]
 
 
 class VideoProjectAssetOutput(BaseModel):

@@ -8,6 +8,7 @@ from app.adapters.db import (  # noqa: F401
     media_asset_models,
     models,
     motion_reference_models,
+    points_ledger_models,
     provider_credential_models,
     sv_agent_models,
     tenant_models,
@@ -89,14 +90,14 @@ def _inherits_tenant_via_restrict_fks(table_name: str) -> bool:
     return False
 
 
-def test_metadata_covers_all_48_orm_tables_with_tenant_ownership() -> None:
+def test_metadata_covers_all_50_orm_tables_with_tenant_ownership() -> None:
     all_tables = frozenset(Base.metadata.tables.keys())
     expected_all = GOVERNANCE_TABLES | DIRECT_TENANT_BUSINESS_TABLES | EXPECTED_INHERITED_TABLES
     assert len(GOVERNANCE_TABLES) == 9
-    assert len(DIRECT_TENANT_BUSINESS_TABLES) == 13
+    assert len(DIRECT_TENANT_BUSINESS_TABLES) == 15
     assert len(EXPECTED_INHERITED_TABLES) == 26
-    # 48 ORM tables + alembic_version = 49 database tables.
-    assert len(all_tables) == 48
+    # 50 ORM tables + alembic_version = 51 database tables.
+    assert len(all_tables) == 50
     assert all_tables == expected_all
 
 

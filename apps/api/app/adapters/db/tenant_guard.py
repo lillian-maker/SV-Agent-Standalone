@@ -14,6 +14,7 @@ from app.adapters.db import governance_models as _governance_models  # noqa: F40
 from app.adapters.db import identity_models as _identity_models  # noqa: F401
 from app.adapters.db import media_asset_models as _media_asset_models  # noqa: F401
 from app.adapters.db import motion_reference_models as _motion_reference_models  # noqa: F401
+from app.adapters.db import points_ledger_models as _points_ledger_models  # noqa: F401
 from app.adapters.db import tenant_models as _tenant_models  # noqa: F401
 from app.domain.tenancy.errors import (
     TenantContextMismatchError,
@@ -38,6 +39,8 @@ DIRECT_TENANT_BUSINESS_TABLES: frozenset[str] = frozenset(
         "motion_reference_presets",
         "governance_signoff_records",
         "media_assets",
+        "tenant_points_accounts",
+        "points_ledger_entries",
     }
 )
 

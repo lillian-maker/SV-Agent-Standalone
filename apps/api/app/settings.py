@@ -3,10 +3,13 @@ from typing import Any, Literal
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.domain.billing.price_card import DEFAULT_PRICE_CARD_VERSION
 from app.domain.common.product_identity import load_product_identity
 from app.domain.video.budget import (
+    DEFAULT_MAX_CREDITS,
     DEFAULT_MAX_IMAGES,
     DEFAULT_MAX_PAID_SUBMITS,
+    DEFAULT_MAX_TEXT_CALLS,
     DEFAULT_MAX_TTS_CHARACTERS,
     DEFAULT_MAX_VIDEO_SECONDS,
     BudgetLimits,
@@ -95,6 +98,19 @@ class Settings(BaseSettings):
         ge=0,
         le=1000,
     )
+    video_project_budget_max_text_calls: int = Field(
+        default=DEFAULT_MAX_TEXT_CALLS,
+        ge=0,
+        le=1000,
+    )
+    video_project_budget_max_credits: int = Field(
+        default=DEFAULT_MAX_CREDITS,
+        ge=0,
+        le=1_000_000,
+    )
+    price_card_version: str = DEFAULT_PRICE_CARD_VERSION
+    # Wave-4 live charge protection lock (D-87.3 / DEC-M3-02). MUST remain False.
+    store_workflow_live_charge_enabled: bool = False
     video_project_execution_lease_seconds: int = Field(default=900, ge=30, le=7200)
     video_poll_interval_seconds: float = Field(default=10, ge=1, le=120)
     video_max_polls: int = Field(default=60, ge=1, le=240)
@@ -187,6 +203,20 @@ class Settings(BaseSettings):
             return DEFAULT_MAX_PAID_SUBMITS
         return value
 
+    @field_validator("video_project_budget_max_text_calls", mode="before")
+    @classmethod
+    def _default_max_text_calls_when_unset(cls, value: Any) -> Any:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return DEFAULT_MAX_TEXT_CALLS
+        return value
+
+    @field_validator("video_project_budget_max_credits", mode="before")
+    @classmethod
+    def _default_max_credits_when_unset(cls, value: Any) -> Any:
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return DEFAULT_MAX_CREDITS
+        return value
+
     def parsed_cos_legacy_read_prefixes(self) -> tuple[str, ...]:
         seen: list[str] = []
         active = self.cos_prefix.strip().strip("/")
@@ -203,6 +233,8 @@ class Settings(BaseSettings):
             max_video_seconds=self.video_project_budget_max_video_seconds,
             max_tts_characters=self.video_project_budget_max_tts_characters,
             max_paid_submits=self.video_project_budget_max_paid_submits,
+            max_text_calls=self.video_project_budget_max_text_calls,
+            max_credits=self.video_project_budget_max_credits,
         )
 
 

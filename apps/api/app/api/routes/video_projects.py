@@ -20,6 +20,7 @@ from app.adapters.db.motion_reference_repository import (
     MotionPresetConflictError,
     MotionReferencePresetRepository,
 )
+from app.adapters.db.points_ledger_repository import PointsLedgerRepository
 from app.adapters.db.session import get_db_session
 from app.adapters.db.video_project_models import VideoProjectEventRecord
 from app.adapters.db.video_project_repository import VideoProjectRepository
@@ -48,12 +49,14 @@ from app.api.schemas.video_projects import (
     MotionReferencePresetInput,
     MotionReferencePresetOutput,
     MotionReferenceUploadOutput,
+    PointsLedgerEntryOutput,
     VideoProjectAssetOutput,
     VideoProjectBriefUpdateInput,
     VideoProjectBudgetOutput,
     VideoProjectDecisionInput,
     VideoProjectDuplicateInput,
     VideoProjectInput,
+    VideoProjectLedgerOutput,
     VideoProjectOutput,
     VideoProjectReceiptOutput,
     VideoProjectSkipInput,
@@ -87,7 +90,7 @@ from app.application.video_projects import (
 from app.domain.sv_agent.errors import SeparationOfDutiesViolation
 from app.domain.video.assets import AssetKind
 from app.domain.video.budget import (
-    budget_snapshot,
+    detailed_budget_snapshot,
     usage_from_events,
 )
 from app.domain.video.contracts import scene_requires_motion_video
@@ -825,19 +828,99 @@ async def get_project_budget(
         await VideoProjectService(session).get(project_id)
     except VideoProjectNotFound as exc:
         raise _not_found(exc) from exc
+    # Same unbounded query used by DbVideoProjectStepJournal._usage_in_session.
     records = await VideoProjectRepository(session).list_budget_events(project_id)
     usage = usage_from_events((record.event_type, record.payload) for record in records)
-    snapshot = budget_snapshot(
+    ledger_summary = await PointsLedgerRepository(session).get_project_summary(project_id)
+    snapshot = detailed_budget_snapshot(
         settings.video_project_budget_limits(),
         usage,
+        credits_reserved=ledger_summary.credits_reserved_active,
+        credits_settled=ledger_summary.credits_settled,
     )
-    remaining = snapshot["remaining"]
-    exhausted = any(value is not None and value <= 0 for value in remaining.values())
     return VideoProjectBudgetOutput(
         usage=snapshot["usage"],
         limits=snapshot["limits"],
-        remaining=remaining,
-        exhausted=exhausted,
+        remaining=snapshot["remaining"],
+        exhausted=snapshot["exhausted"],
+        exceeded_dimensions=snapshot["exceeded_dimensions"],
+        credits_reserved=ledger_summary.credits_reserved_active,
+        credits_settled=ledger_summary.credits_settled,
+        credits_released=ledger_summary.credits_released,
+        estimated_cost_cny=(
+            None
+            if ledger_summary.is_legacy_unpriced
+            else str(ledger_summary.estimated_cost_cny)
+        ),
+        price_card_version=ledger_summary.latest_price_card_version,
+        price_card_versions=list(ledger_summary.price_card_versions),
+        pricing_mode=ledger_summary.pricing_mode,
+        is_legacy_unpriced=ledger_summary.is_legacy_unpriced,
+        live_charge_enabled=settings.store_workflow_live_charge_enabled,
+    )
+
+
+@router.get(
+    "/api/v1/video-projects/{project_id}/ledger",
+    response_model=VideoProjectLedgerOutput,
+)
+async def get_project_ledger(
+    project_id: UUID,
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> VideoProjectLedgerOutput:
+    try:
+        await VideoProjectService(session).get(project_id)
+    except VideoProjectNotFound as exc:
+        raise _not_found(exc) from exc
+    ledger_repo = PointsLedgerRepository(session)
+    summary = await ledger_repo.get_project_summary(project_id)
+    records = await ledger_repo.list_project_entries(project_id)
+    return VideoProjectLedgerOutput(
+        project_id=project_id,
+        entry_count=summary.entry_count,
+        credits_reserved_active=summary.credits_reserved_active,
+        credits_settled=summary.credits_settled,
+        credits_released=summary.credits_released,
+        estimated_cost_cny=(
+            None if summary.is_legacy_unpriced else str(summary.estimated_cost_cny)
+        ),
+        price_card_versions=list(summary.price_card_versions),
+        pricing_mode=summary.pricing_mode,
+        is_legacy_unpriced=summary.is_legacy_unpriced,
+        live_charge_enabled=settings.store_workflow_live_charge_enabled,
+        entries=[
+            PointsLedgerEntryOutput(
+                id=rec.id,
+                sequence=rec.sequence,
+                reservation_id=rec.reservation_id,
+                entry_type=rec.entry_type,  # type: ignore[arg-type]
+                scope_type=rec.scope_type,  # type: ignore[arg-type]
+                step_key=rec.step_key,
+                operation=rec.operation,  # type: ignore[arg-type]
+                provider=rec.provider,
+                model=rec.model,
+                price_card_version=rec.price_card_version,
+                pricing_mode="live" if rec.pricing_mode == "live" else "synthetic",
+                live_charge_applied=rec.live_charge_applied,
+                credits=rec.credits,
+                estimated_cost_cny=str(rec.estimated_cost_cny),
+                cost_per_credit_cny=str(rec.cost_per_credit_cny),
+                units=dict(rec.units or {}),
+                outcome=rec.outcome,
+                reason_code=rec.reason_code,
+                reporting_mode=rec.reporting_mode,
+                cost_cap_breach_post_hoc=bool(
+                    isinstance(rec.entry_metadata, dict)
+                    and rec.entry_metadata.get("cost_cap_breach_post_hoc")
+                ),
+                usage_estimated=bool(
+                    isinstance(rec.entry_metadata, dict)
+                    and rec.entry_metadata.get("usage_estimated")
+                ),
+                created_at=rec.created_at,
+            )
+            for rec in records
+        ],
     )
 
 

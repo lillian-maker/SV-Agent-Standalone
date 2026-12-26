@@ -457,8 +457,37 @@ export function VideoProjectPage({
     !activeStepRunning &&
     !activeBlockedByAsset;
 
+  const budgetExhausted = Boolean(budget.data?.exhausted);
+  const budgetExceededSet = new Set<string>(
+    budget.data?.exceeded_dimensions && budget.data.exceeded_dimensions.length > 0
+      ? budget.data.exceeded_dimensions
+      : budget.data
+        ? Object.entries(budget.data.remaining)
+            .filter(([, rem]) => rem !== null && rem <= 0)
+            .map(([key]) => key)
+        : [],
+  );
+  const BUDGET_DIMENSION_LABELS: Record<string, string> = {
+    images: "图像",
+    video_seconds: "视频秒数",
+    tts_characters: "TTS 字符",
+    paid_submits: "付费提交",
+    text_calls: "文本调用",
+    credits: "点数",
+  };
+  const exceededLabels = Array.from(budgetExceededSet).map(
+    (dim) => BUDGET_DIMENSION_LABELS[dim] ?? dim,
+  );
+  const formatLimit = (limit: number | undefined, suffix = "") => {
+    if (limit === undefined) return "—";
+    if (limit === 0) return `0${suffix}（已禁止）`;
+    return `${limit}${suffix}`;
+  };
+
+  const effectiveAutoAdvance = autoAdvance && !budgetExhausted;
+
   useEffect(() => {
-    if (!autoAdvance || !projectData) return;
+    if (!effectiveAutoAdvance || !projectData) return;
     if (
       projectData.status === "awaiting_approval" ||
       projectData.status === "completed" ||
@@ -471,7 +500,7 @@ export function VideoProjectPage({
       run.mutate();
     }
   }, [
-    autoAdvance,
+    effectiveAutoAdvance,
     projectData,
     activeBlockedByAsset,
     activeCanRun,
@@ -668,7 +697,7 @@ export function VideoProjectPage({
                       ? "步骤正在执行，页面会自动刷新。"
                       : data.status === "completed"
                         ? "请查看成片预览与下方质量评审面板。"
-                        : autoAdvance && activeCanRun
+                        : effectiveAutoAdvance && activeCanRun
                           ? "已开启连续推进，将在遇到下一个人工 Gate 或完成时自动暂停。"
                           : "非 Gate 步骤可一键连续运行至下一个人工 Gate。"}
             {paidCallsInSpan > 0 && !activeStepRunning && !isGate && activeCanRun
@@ -682,15 +711,15 @@ export function VideoProjectPage({
               className="button button-secondary"
               type="button"
               onClick={() => {
-                const next = !autoAdvance;
+                const next = !effectiveAutoAdvance;
                 setAutoAdvance(next);
                 if (next && activeCanRun && !run.isPending) {
                   run.mutate();
                 }
               }}
-              disabled={activeBlockedByAsset}
+              disabled={activeBlockedByAsset || budgetExhausted}
             >
-              {autoAdvance && (activeCanRun || activeStepRunning)
+              {effectiveAutoAdvance && (activeCanRun || activeStepRunning)
                 ? "停止自动运行"
                 : "连续运行至下一个 Gate"}
             </button>
@@ -716,48 +745,95 @@ export function VideoProjectPage({
       )}
 
       {budget.data && (
-        <div className="project-budget">
-          <div>
-            <span>图像</span>
+        <div className="project-budget" data-testid="project-budget-panel">
+          <div
+            data-dimension="images"
+            data-exceeded={budgetExceededSet.has("images") ? "true" : "false"}
+            className={budgetExceededSet.has("images") ? "budget-exceeded" : undefined}
+          >
+            <span>图像{budgetExceededSet.has("images") ? "（已触顶）" : ""}</span>
             <strong>
               {budget.data.usage.images ?? 0} /{" "}
-              {budget.data.limits.images > 0
-                ? budget.data.limits.images
-                : "不限"}
+              {formatLimit(budget.data.limits.images)}
             </strong>
           </div>
-          <div>
-            <span>视频秒数</span>
+          <div
+            data-dimension="video_seconds"
+            data-exceeded={budgetExceededSet.has("video_seconds") ? "true" : "false"}
+            className={budgetExceededSet.has("video_seconds") ? "budget-exceeded" : undefined}
+          >
+            <span>视频秒数{budgetExceededSet.has("video_seconds") ? "（已触顶）" : ""}</span>
             <strong>
               {(budget.data.usage.video_seconds ?? 0).toFixed(1)}s /{" "}
-              {budget.data.limits.video_seconds > 0
-                ? `${budget.data.limits.video_seconds.toFixed(0)}s`
-                : "不限"}
+              {budget.data.limits.video_seconds === 0
+                ? "0s（已禁止）"
+                : budget.data.limits.video_seconds !== undefined
+                  ? `${budget.data.limits.video_seconds.toFixed(0)}s`
+                  : "—"}
             </strong>
           </div>
-          <div>
-            <span>TTS 字符</span>
+          <div
+            data-dimension="tts_characters"
+            data-exceeded={budgetExceededSet.has("tts_characters") ? "true" : "false"}
+            className={budgetExceededSet.has("tts_characters") ? "budget-exceeded" : undefined}
+          >
+            <span>TTS 字符{budgetExceededSet.has("tts_characters") ? "（已触顶）" : ""}</span>
             <strong>
               {budget.data.usage.tts_characters ?? 0} /{" "}
-              {budget.data.limits.tts_characters > 0
-                ? budget.data.limits.tts_characters
-                : "不限"}
+              {formatLimit(budget.data.limits.tts_characters)}
             </strong>
           </div>
-          <div>
-            <span>付费提交</span>
+          <div
+            data-dimension="paid_submits"
+            data-exceeded={budgetExceededSet.has("paid_submits") ? "true" : "false"}
+            className={budgetExceededSet.has("paid_submits") ? "budget-exceeded" : undefined}
+          >
+            <span>付费提交{budgetExceededSet.has("paid_submits") ? "（已触顶）" : ""}</span>
             <strong>
               {budget.data.usage.paid_submits ?? 0} /{" "}
-              {budget.data.limits.paid_submits > 0
-                ? budget.data.limits.paid_submits
-                : "不限"}
+              {formatLimit(budget.data.limits.paid_submits)}
             </strong>
           </div>
+          {budget.data.limits.text_calls !== undefined && (
+            <div
+              data-dimension="text_calls"
+              data-exceeded={budgetExceededSet.has("text_calls") ? "true" : "false"}
+              className={budgetExceededSet.has("text_calls") ? "budget-exceeded" : undefined}
+            >
+              <span>文本调用{budgetExceededSet.has("text_calls") ? "（已触顶）" : ""}</span>
+              <strong>
+                {budget.data.usage.text_calls ?? 0} /{" "}
+                {formatLimit(budget.data.limits.text_calls)}
+              </strong>
+            </div>
+          )}
+          {budget.data.limits.credits !== undefined && (
+            <div
+              data-dimension="credits"
+              data-exceeded={budgetExceededSet.has("credits") ? "true" : "false"}
+              className={budgetExceededSet.has("credits") ? "budget-exceeded" : undefined}
+            >
+              <span>点数{budgetExceededSet.has("credits") ? "（已触顶）" : ""}</span>
+              <strong>
+                {budget.data.usage.credits ?? 0} /{" "}
+                {formatLimit(budget.data.limits.credits)}
+              </strong>
+              <small className="budget-meta">
+                {budget.data.is_legacy_unpriced
+                  ? "历史未计价"
+                  : budget.data.price_card_version
+                    ? `价卡 ${budget.data.price_card_version} · 合成计量 ¥${budget.data.estimated_cost_cny ?? "0.000000"}`
+                    : "合成计量"}
+              </small>
+            </div>
+          )}
         </div>
       )}
-      {budget.data?.exhausted && (
-        <p className="provider-notice">
-          项目付费用量已达配置上限。已有任务仍可恢复，新的付费调用会在提交前被拒绝。
+      {budgetExhausted && (
+        <p className="provider-notice budget-exhausted-banner" role="alert">
+          项目付费用量已达配置上限
+          {exceededLabels.length > 0 ? `（超限项：${exceededLabels.join("、")}）` : ""}
+          。已有任务仍可恢复，新的付费调用会在提交前被拒绝，自动推进已停止。
         </p>
       )}
 
@@ -1175,7 +1251,7 @@ export function VideoProjectPage({
                     className="button button-primary"
                     type="button"
                     onClick={() => run.mutate()}
-                    disabled={run.isPending || activeBlockedByAsset}
+                    disabled={run.isPending || activeBlockedByAsset || budgetExhausted}
                   >
                     {run.isPending ? "提交中…" : "运行下一步"}
                   </button>

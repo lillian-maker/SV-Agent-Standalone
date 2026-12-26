@@ -1,4 +1,4 @@
-# ADR 0016：成片资产库（Media Asset Library）
+# ADR 0017：成片资产库（Media Asset Library）
 
 - 状态：已接受并实施（M3-2，`TODO-P1-20` / `PROD-019`）
 - 日期：2026-12-26
@@ -23,5 +23,5 @@
 
 ## 迁移与合并说明
 
-- 为避免与 M3-1 的 `0030_points_ledger_and_pricing` 冲突，本迁移命名为 `0031_media_asset_library`。
+- 本迁移命名为 `0031_media_asset_library`，`down_revision` 指向 M3-1 的 `0030_points_ledger_and_pricing`。
 - 所有物理删除均被 PostgreSQL 触发器禁止，仅支持软归档。

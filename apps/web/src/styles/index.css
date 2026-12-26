@@ -466,8 +466,12 @@
 .review-form { display: grid; gap: 10px; border-top: 1px dashed var(--sage-border-default); padding-top: 12px; }
 .review-form label { display: grid; gap: 5px; font-size: var(--sage-text-xs); font-weight: 700; }
 .review-form input, .review-form select, .review-form textarea { border: 1px solid var(--sage-border-default); background: var(--sage-bg-surface); color: var(--sage-text-primary); border-radius: var(--sage-radius-control); padding: 8px; }
-.project-budget, .project-quality { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--sage-border-default); border: 1px solid var(--sage-border-default); border-radius: var(--sage-radius-panel); margin: 18px 0; overflow: hidden; }
+.project-budget, .project-quality { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 140px), 1fr)); gap: 1px; background: var(--sage-border-default); border: 1px solid var(--sage-border-default); border-radius: var(--sage-radius-panel); margin: 18px 0; overflow: hidden; }
 .project-budget div, .project-quality div { background: var(--sage-bg-subtle); padding: 12px 14px; display: grid; gap: 4px; }
+.project-budget div.budget-exceeded { background: var(--sage-status-error-bg); box-shadow: inset 0 0 0 1px var(--sage-status-error); }
+.project-budget div.budget-exceeded span, .project-budget div.budget-exceeded strong { color: var(--sage-status-error); }
+.project-budget .budget-meta { color: var(--sage-text-muted); font-size: var(--sage-text-xs); }
+.budget-exhausted-banner { border-color: var(--sage-status-error); background: var(--sage-status-error-bg); color: var(--sage-status-error); }
 .project-budget span, .project-quality span { color: var(--sage-text-secondary); font-size: var(--sage-text-xs); }
 .project-budget strong { font-size: var(--sage-text-md); }
 .project-quality strong { font-size: 16px; }
