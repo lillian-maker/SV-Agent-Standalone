@@ -1030,11 +1030,10 @@ async def test_legacy_unbound_runs_and_binding_columns_immutable_via_repo_and_pa
 
     # Direct SQL UPDATE hits the immutable trigger.
     with pytest.raises(DBAPIError, match="immutable"):
-        await db_session.execute(
-            text("UPDATE video_projects SET fact_binding_mode = 'exempt' WHERE id = :id"),
-            {"id": bound_id},
-        )
-    # Wait: ensure caller transaction stays clean via rollback after expected error.
-    await db_session.rollback()
+        async with db_session.begin_nested():
+            await db_session.execute(
+                text("UPDATE video_projects SET fact_binding_mode = 'exempt' WHERE id = :id"),
+                {"id": bound_id},
+            )
     row = await db_session.get(VideoProjectRecord, bound_id)
-    assert row is None or row.fact_binding_mode == "bound"
+    assert row is not None and row.fact_binding_mode == "bound"

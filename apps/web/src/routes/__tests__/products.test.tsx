@@ -434,7 +434,7 @@ describe("product facts workspace", () => {
     // request is still in flight, so the newest unknown record is not the
     // attempt this page is about to fail.
     const stale = beginOperation("product_import", {
-      route: "/api/v1/product-imports",
+      route: "/api/desktop/v1/product-imports",
       body: { url: "https://example.com/stale" }, // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
     });
     markOperationUnknown(stale.idempotency_key);

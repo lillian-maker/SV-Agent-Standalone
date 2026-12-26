@@ -34,8 +34,8 @@ ALLOWED_EMBED_SUBWORKBENCHES: frozenset[str] = frozenset(
 DEFAULT_CLAIM_TTL_SECONDS = 120
 MIN_CLAIM_TTL_SECONDS = 30
 MAX_CLAIM_TTL_SECONDS = 300
-_KEY_PREFIX = "pvw:embed-claim:"
-_CONSUMED_PREFIX = "pvw:embed-claim-consumed:"
+_KEY_PREFIX = "rem:embed-claim:"
+_CONSUMED_PREFIX = "rem:embed-claim-consumed:"
 
 
 class EmbedClaimError(Exception):
@@ -262,18 +262,16 @@ class EmbedClaimService:
     def __init__(self, store: EmbedClaimStore) -> None:
         self._store = store
 
-    async def mint(
-        self,
+    @staticmethod
+    def validate_mint_request(
         *,
         subworkbench: str,
-        tenant_id: UUID,
-        user_id: str,
         project_id: UUID | None = None,
         script_id: UUID | None = None,
         control_version_id: UUID | None = None,
         variant_version_id: UUID | None = None,
         ttl_seconds: int = DEFAULT_CLAIM_TTL_SECONDS,
-    ) -> EmbedClaim:
+    ) -> None:
         if subworkbench not in ALLOWED_EMBED_SUBWORKBENCHES:
             raise EmbedClaimError(
                 status=422,
@@ -304,6 +302,27 @@ class EmbedClaimService:
                 title="Missing version diff references",
                 detail="Sub-workbench 'timeline-diff' requires script_id, control_version_id, and variant_version_id.",
             )
+
+    async def mint(
+        self,
+        *,
+        subworkbench: str,
+        tenant_id: UUID,
+        user_id: str,
+        project_id: UUID | None = None,
+        script_id: UUID | None = None,
+        control_version_id: UUID | None = None,
+        variant_version_id: UUID | None = None,
+        ttl_seconds: int = DEFAULT_CLAIM_TTL_SECONDS,
+    ) -> EmbedClaim:
+        self.validate_mint_request(
+            subworkbench=subworkbench,
+            project_id=project_id,
+            script_id=script_id,
+            control_version_id=control_version_id,
+            variant_version_id=variant_version_id,
+            ttl_seconds=ttl_seconds,
+        )
 
         matter_ref = f"mr_{secrets.token_urlsafe(24)}"
         expires_at = datetime.now(UTC) + timedelta(seconds=ttl_seconds)

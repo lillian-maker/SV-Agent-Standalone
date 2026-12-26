@@ -1619,12 +1619,14 @@ async def test_worker_reloads_fact_status_when_saving_result(
         _worker_factory(db_session), RejectingFactProvider(db_session, fact_id)
     ).run(UUID(str(job["id"])))
 
-    assert version_id is not None
+    # TECH-021: _save_result re-checks fact status under FOR UPDATE and fails closed
+    # with FACTS_NOT_READY instead of persisting a version bound to a rejected fact.
+    assert version_id is None
     stored_job = await client.get(f"/api/v1/jobs/{job['id']}")
     script = await client.get(f"/api/v1/scripts/{job['result_id']}")
-    findings = script.json()["versions"][0]["validation_report"]["findings"]
-    assert stored_job.json()["state"] == "validation_failed"
-    assert any(item["rule_id"] == "FACT_UNCONFIRMED" for item in findings)
+    assert stored_job.json()["state"] == "failed"
+    assert stored_job.json()["error_code"] == "FACTS_NOT_READY"
+    assert script.json()["versions"] == []
 
 
 async def test_worker_rechecks_fact_status_before_calling_provider(

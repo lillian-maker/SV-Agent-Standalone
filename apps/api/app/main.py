@@ -25,6 +25,7 @@ from app.api.problems import (
     validation_problem_handler,
 )
 from app.api.routes.billing import router as billing_router
+from app.api.routes.diagnostics import router as diagnostics_router
 from app.api.routes.embed import router as embed_router
 from app.api.routes.governance import router as governance_router
 from app.api.routes.jobs import router as jobs_router
@@ -132,6 +133,7 @@ def create_app() -> FastAPI:
     application.include_router(product_imports_router, dependencies=tenant_deps)
     application.include_router(provider_settings_router, dependencies=tenant_deps)
     application.include_router(billing_router, dependencies=tenant_deps)
+    application.include_router(diagnostics_router, dependencies=tenant_deps)
     application.include_router(jobs_router, dependencies=tenant_deps)
     application.include_router(scripts_router, dependencies=tenant_deps)
     application.include_router(sv_agent_router, dependencies=tenant_deps)

@@ -1959,6 +1959,17 @@ export interface paths {
       };
     };
   };
+  "/api/v1/diagnostics/bundle": {
+    post: {
+      responses: {
+        "200": {
+          content: {
+            "application/json": unknown;
+          };
+        };
+      };
+    };
+  };
   "/api/v1/embed/claims": {
     post: {
       requestBody: {

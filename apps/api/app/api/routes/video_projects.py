@@ -30,7 +30,7 @@ from app.adapters.media.magic import validate_video_dimensions, validate_video_m
 from app.adapters.storage.object_store import DualWriteObjectStore, build_object_store
 from app.adapters.storage.tenant_paths import (
     parse_tenant_motion_reference_key,
-    resolve_within_root,
+    resolve_within_subdir,
     tenant_motion_reference_relative_path,
     validate_project_storage_path,
 )
@@ -453,6 +453,7 @@ async def download_motion_reference(
     output_root = Path(settings.video_project_output_dir).resolve()
     store = _object_store(output_root)
     relative_path = tenant_motion_reference_relative_path(account_context.tenant_id, filename)
+    expected_subdir = f"tenants/{account_context.tenant_id}/motion-references"
     path = await store.materialize(relative_path)
     # Read-only compatibility for pre-M2-2 legacy motion references is restricted
     # strictly to the explicitly configured REM_LEGACY_TENANT_ID.
@@ -461,18 +462,24 @@ async def download_motion_reference(
         and settings.legacy_tenant_id
         and settings.legacy_tenant_id.strip() == str(account_context.tenant_id)
     ):
+        expected_subdir = "motion-references"
         legacy_relative = f"motion-references/{filename}"
         path = await store.materialize(legacy_relative)
-    if path is None or not path.is_relative_to(output_root) or not path.is_file():
+    resolved = (
+        resolve_within_subdir(output_root, expected_subdir, path)
+        if path is not None
+        else None
+    )
+    if resolved is None:
         raise ApiProblem(
             status=404,
             code="MEDIA_ASSET_NOT_FOUND",
             title="Media asset not found",
             detail="The requested motion reference does not exist.",
         )
-    suffix = path.suffix.lower()
+    suffix = resolved.suffix.lower()
     media_type = _MOTION_SUFFIX_MIME.get(suffix, "video/mp4")
-    return FileResponse(path, media_type=media_type, filename=filename)
+    return FileResponse(resolved, media_type=media_type, filename=filename)
 
 
 async def _validate_brief_motion_url(
@@ -801,8 +808,18 @@ async def download_project_asset(
             detail="The stored media asset is unavailable.",
         )
     output_root = Path(settings.video_project_output_dir).resolve()
+    expected_subdir = (
+        f"tenants/{account_context.tenant_id}/{project_id}"
+        if safe_rel.startswith("tenants/")
+        else f"{project_id}"
+    )
     path = await _object_store(output_root).materialize(safe_rel)
-    if path is None or resolve_within_root(output_root, safe_rel) is None or not path.is_file():
+    resolved = (
+        resolve_within_subdir(output_root, expected_subdir, path)
+        if path is not None
+        else None
+    )
+    if resolved is None:
         raise ApiProblem(
             status=404,
             code="MEDIA_ASSET_NOT_FOUND",
@@ -810,9 +827,9 @@ async def download_project_asset(
             detail="The stored media asset is unavailable.",
         )
     return FileResponse(
-        path,
+        resolved,
         media_type=asset.mime_type,
-        filename=f"{asset.id}{path.suffix}",
+        filename=f"{asset.id}{resolved.suffix}",
     )
 
 
@@ -1269,8 +1286,18 @@ async def download_project_artifact(
             detail="The stored project artifact is unavailable.",
         )
     output_root = Path(settings.video_project_output_dir).resolve()
+    expected_subdir = (
+        f"tenants/{account_context.tenant_id}/{project.id}"
+        if safe_rel.startswith("tenants/")
+        else f"{project.id}"
+    )
     path = await _object_store(output_root).materialize(safe_rel)
-    if path is None or resolve_within_root(output_root, safe_rel) is None or not path.is_file():
+    resolved = (
+        resolve_within_subdir(output_root, expected_subdir, path)
+        if path is not None
+        else None
+    )
+    if resolved is None:
         raise ApiProblem(
             status=404,
             code="VIDEO_PROJECT_ARTIFACT_NOT_FOUND",
@@ -1278,9 +1305,9 @@ async def download_project_artifact(
             detail="The stored project artifact is unavailable.",
         )
     return FileResponse(
-        path,
+        resolved,
         media_type="video/mp4",
-        filename=f"{project.id}{path.suffix or '.mp4'}",
+        filename=f"{project.id}{resolved.suffix or '.mp4'}",
     )
 
 

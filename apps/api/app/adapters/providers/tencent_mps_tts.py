@@ -2,6 +2,7 @@ import asyncio
 import base64
 import binascii
 import json
+import logging
 from typing import Any
 from urllib.parse import urlparse
 
@@ -33,6 +34,7 @@ from app.ports.tts_provider import (
 _SERVICE = "mps"
 _VERSION = "2019-06-12"
 _MAX_AUDIO_BYTES = 20 * 1024 * 1024
+LOGGER = logging.getLogger(__name__)
 _AUDIO_STREAM_CHUNK_BYTES = 65536
 _MIME_BY_FORMAT = {
     "mp3": "audio/mpeg",
@@ -249,7 +251,8 @@ def _duration_seconds(value: object) -> float | None:
         return None
     try:
         payload = json.loads(value)
-    except (json.JSONDecodeError, ValueError):
+    except (json.JSONDecodeError, ValueError) as exc:
+        LOGGER.debug("Ignoring malformed Tencent MPS duration JSON", extra={"error": type(exc).__name__})
         return None
     if not isinstance(payload, dict):
         return None
@@ -258,7 +261,8 @@ def _duration_seconds(value: object) -> float | None:
         return None
     try:
         return float(duration)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError) as exc:
+        LOGGER.debug("Ignoring non-numeric Tencent MPS duration", extra={"error": type(exc).__name__})
         return None
 
 

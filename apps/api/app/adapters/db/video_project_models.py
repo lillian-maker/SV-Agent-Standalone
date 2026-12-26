@@ -61,6 +61,12 @@ class VideoProjectRecord(Base):
             name="ck_video_projects_fact_binding_consistency",
         ),
         Index("ix_video_projects_tenant_created", "tenant_id", "created_at"),
+        Index(
+            "ix_video_projects_tenant_status_created",
+            "tenant_id",
+            "status",
+            "created_at",
+        ),
         Index("ix_video_projects_tenant_snapshot", "tenant_id", "fact_snapshot_id"),
     )
 
@@ -171,6 +177,33 @@ class VideoProjectEventRecord(Base):
             "ix_video_project_events_project_sequence",
             "project_id",
             "sequence",
+        ),
+        Index(
+            "ix_vpe_project_type_step",
+            "project_id",
+            "event_type",
+            text("(payload->>'step')"),
+        ),
+        Index(
+            "uq_vpe_tts_submit_attempted",
+            "project_id",
+            text("(payload->>'step')"),
+            text("COALESCE(payload->>'input_digest', '')"),
+            text("COALESCE(payload->>'attempt_id', 'legacy')"),
+            unique=True,
+            postgresql_where=text("event_type = 'video.project.tts_submit_attempted'"),
+        ),
+        Index(
+            "uq_vpe_video_image_submit_attempted",
+            "project_id",
+            "event_type",
+            text("(payload->>'step')"),
+            text("COALESCE(payload->>'attempt_id', 'legacy')"),
+            unique=True,
+            postgresql_where=text(
+                "event_type IN ('video.project.video_submit_attempted', "
+                "'video.project.image_submit_attempted')"
+            ),
         ),
     )
 
@@ -368,6 +401,21 @@ class VideoProjectOutboxEventRecord(Base):
         ),
         CheckConstraint("delivery_attempt_count >= 0", name="ck_vpoe_attempt_count"),
         CheckConstraint("manual_retry_count >= 0", name="ck_vpoe_manual_retry_count"),
+        CheckConstraint(
+            "(delivery_state = 'pending' AND lease_token IS NULL "
+            "AND lease_expires_at IS NULL AND published_at IS NULL "
+            "AND dead_letter_code IS NULL AND dead_lettered_at IS NULL) "
+            "OR (delivery_state = 'leased' AND lease_token IS NOT NULL "
+            "AND lease_expires_at IS NOT NULL AND published_at IS NULL "
+            "AND dead_letter_code IS NULL AND dead_lettered_at IS NULL) "
+            "OR (delivery_state = 'published' AND lease_token IS NULL "
+            "AND lease_expires_at IS NULL AND published_at IS NOT NULL "
+            "AND dead_letter_code IS NULL AND dead_lettered_at IS NULL) "
+            "OR (delivery_state = 'dead' AND lease_token IS NULL "
+            "AND lease_expires_at IS NULL AND published_at IS NULL "
+            "AND dead_letter_code IS NOT NULL AND dead_lettered_at IS NOT NULL)",
+            name="ck_vpoe_delivery_fields",
+        ),
         UniqueConstraint(
             "project_id",
             "project_revision",

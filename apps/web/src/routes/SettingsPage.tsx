@@ -8,6 +8,7 @@ import {
   type ProviderSetting,
 } from "../api/client";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { DiagnosticBundleSection } from "../components/DiagnosticBundleSection";
 import { ErrorStateCard } from "../components/ErrorStateCard";
 import { ProviderSetupWizard } from "../components/ProviderSetupWizard";
 import {
@@ -406,6 +407,7 @@ export function SettingsPage() {
           />
         ))}
       </div>
+      <DiagnosticBundleSection />
     </section>
   );
 }

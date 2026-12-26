@@ -314,3 +314,24 @@ def test_frame_ancestors_defaults_to_none_across_nginx_and_proxy() -> None:
     assert 'frame-ancestors ${REM_WEB_FRAME_ANCESTORS};' in web_nginx
     assert "frame-ancestors 'none';" in reverse_proxy
     assert "frame-ancestors 'self'" not in reverse_proxy
+
+
+def test_x_frame_options_conditional_on_allowlist_and_well_known_dedups_cache_control() -> None:
+    web_nginx = _strip_comments(WEB_NGINX_CONF.read_text(encoding="utf-8"))
+    reverse_proxy = _strip_comments(REVERSE_PROXY_CONF.read_text(encoding="utf-8"))
+    assert 'map "${REM_WEB_FRAME_ANCESTORS}" $sage_x_frame_options' in web_nginx
+    assert 'default "";' in web_nginx
+    assert '"\'none\'" "DENY";' in web_nginx
+    assert "add_header X-Frame-Options $sage_x_frame_options always;" in web_nginx
+
+    for conf_name, raw in (
+        (WEB_NGINX_CONF.name, web_nginx),
+        (REVERSE_PROXY_CONF.name, reverse_proxy),
+    ):
+        wk_blocks = [
+            body
+            for header, body in _parse_location_blocks(raw)
+            if "/.well-known/oauth-protected-resource" in header
+        ]
+        assert len(wk_blocks) == 1, conf_name
+        assert "proxy_hide_header Cache-Control;" in wk_blocks[0], conf_name

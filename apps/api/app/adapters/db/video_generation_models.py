@@ -41,6 +41,12 @@ class VideoGenerationRecord(Base):
             name="uq_video_generations_tenant_idempotency",
         ),
         Index("ix_video_generations_tenant_created", "tenant_id", "created_at"),
+        Index(
+            "ix_video_generations_tenant_status_created",
+            "tenant_id",
+            "status",
+            "created_at",
+        ),
         CheckConstraint(f"scene_key IN ({_SCENE_KEYS})", name="ck_video_generations_scene"),
         CheckConstraint(f"status IN ({_STATUSES})", name="ck_video_generations_status"),
         CheckConstraint(f"model IN ({_MODELS})", name="ck_video_generations_model"),

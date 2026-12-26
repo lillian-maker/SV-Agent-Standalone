@@ -19,6 +19,7 @@ from app.adapters.db.tenant_guard import get_active_tenant_id
 from app.adapters.storage.tenant_paths import (
     extract_motion_key_from_cos_url,
     parse_tenant_motion_reference_key,
+    resolve_within_subdir,
     tenant_project_relative_prefix,
     validate_project_storage_path,
 )
@@ -564,6 +565,7 @@ class VideoProjectStepExecutor:
         project_id: UUID | None = None,
     ) -> Path | None:
         tenant_id = self._effective_tenant_id()
+        expected_subdir: str | None = None
         if tenant_id is not None and project_id is not None:
             safe_rel = validate_project_storage_path(
                 storage_path,
@@ -573,15 +575,26 @@ class VideoProjectStepExecutor:
             if safe_rel is None:
                 return None
             storage_path = safe_rel
+            expected_subdir = (
+                f"tenants/{tenant_id}/{project_id}"
+                if safe_rel.startswith("tenants/")
+                else f"{project_id}"
+            )
         root = self.output_root.resolve()
         candidate = (root / storage_path).resolve()
-        if candidate.is_file() and candidate.is_relative_to(root):
+        if expected_subdir is not None:
+            local = resolve_within_subdir(root, expected_subdir, root / storage_path)
+            if local is not None:
+                return local
+        elif candidate.is_file() and candidate.is_relative_to(root):
             return candidate
         if self.object_store is None:
             return None
         materialized = await self.object_store.materialize(storage_path)
         if materialized is None:
             return None
+        if expected_subdir is not None:
+            return resolve_within_subdir(root, expected_subdir, materialized)
         resolved = materialized.resolve()
         if resolved.is_file() and resolved.is_relative_to(root):
             return resolved

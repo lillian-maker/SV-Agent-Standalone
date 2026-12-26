@@ -125,10 +125,21 @@ def _refusal_response(request: Request, code: str, status: int) -> JSONResponse:
     )
 
 
-@router.api_route("/.well-known/oauth-protected-resource", methods=["GET", "HEAD"])
-@router.api_route(
+@router.get(
+    "/.well-known/oauth-protected-resource",
+    operation_id="oauth_protected_resource_metadata_get",
+)
+@router.head(
+    "/.well-known/oauth-protected-resource",
+    operation_id="oauth_protected_resource_metadata_head",
+)
+@router.get(
     "/.well-known/oauth-protected-resource/{subpath:path}",
-    methods=["GET", "HEAD"],
+    operation_id="oauth_protected_resource_metadata_subpath_get",
+)
+@router.head(
+    "/.well-known/oauth-protected-resource/{subpath:path}",
+    operation_id="oauth_protected_resource_metadata_subpath_head",
 )
 async def oauth_protected_resource_metadata(
     request: Request,
@@ -154,8 +165,8 @@ async def oauth_protected_resource_metadata(
     return JSONResponse(status_code=200, content=body, headers=headers)
 
 
-@router.options("/mcp/v1")
-@router.options("/mcp/v1/")
+@router.options("/mcp/v1", operation_id="mcp_options_noslash")
+@router.options("/mcp/v1/", operation_id="mcp_options_slash")
 async def mcp_options(request: Request) -> Response:
     req_id = get_request_id(request)
     return Response(
@@ -164,8 +175,8 @@ async def mcp_options(request: Request) -> Response:
     )
 
 
-@router.post("/mcp/v1")
-@router.post("/mcp/v1/")
+@router.post("/mcp/v1", operation_id="mcp_dispatch_noslash")
+@router.post("/mcp/v1/", operation_id="mcp_dispatch_slash")
 async def mcp_dispatch(
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
@@ -224,6 +235,12 @@ async def mcp_dispatch(
             principal=principal,
             session=session,
         )
+    in_transaction = getattr(session, "in_transaction", None)
+    if callable(in_transaction) and in_transaction():
+        if 200 <= status_code < 300:
+            await session.commit()
+        else:
+            await session.rollback()
     return JSONResponse(
         status_code=status_code,
         content=payload,

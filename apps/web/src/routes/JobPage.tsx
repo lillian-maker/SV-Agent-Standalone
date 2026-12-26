@@ -26,7 +26,7 @@ function bodyUrl(record: OperationRecord | undefined): string | null {
 function generationProductId(record: OperationRecord | undefined): string | null {
   const route = record?.request.route;
   if (typeof route !== "string") return null;
-  const match = route.match(/\/api\/v1\/products\/([^/]+)\/script-generations/);
+  const match = route.match(/\/api\/(?:desktop\/)?v1\/products\/([^/]+)\/script-generations/);
   return match ? match[1] : null;
 }
 
