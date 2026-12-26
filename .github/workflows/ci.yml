@@ -202,7 +202,12 @@ jobs:
             --require-executed test_all_44_pinned_files_loadable_and_hashes_match \
             --require-executed test_verify_pin_mjs_passes_and_catches_all_three_tamper_vectors \
             --require-executed test_all_22_schemas_are_valid_draft_2020_12_with_unique_ids_and_local_refs \
-            --require-executed test_gate_result_passes_soul_evidence_bundle_and_sync_checks
+            --require-executed test_gate_result_passes_soul_evidence_bundle_and_sync_checks \
+            --require-executed test_d04_05_scanner_zero_hard_blocks_across_seller_surfaces
+          uv run --project apps/api python -m tools.ci.scan_seller_sanitization \
+            --soul-root "$SOUL_CONTRACTS_ROOT" \
+            --web-dist apps/web/dist \
+            --summary-file "$GITHUB_STEP_SUMMARY"
           npm --prefix apps/web test -- --run --no-allowOnly --reporter=default --reporter=json --outputFile.json=test-results/contracts-frontend-report.json src/contracts
           uv run --project apps/api python -m tools.ci.check_zero_skips \
             --suite contracts-frontend \
