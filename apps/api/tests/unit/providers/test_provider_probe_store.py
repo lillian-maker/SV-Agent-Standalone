@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -44,7 +45,9 @@ def test_fingerprint_uses_full_api_key_not_last4() -> None:
     )
     assert fp_old != fp_new_same_last4
     assert not fingerprints_match(fp_old, fp_new_same_last4)
-    assert "9999" not in fp_old
+    assert re.fullmatch(r"[0-9a-f]{64}", fp_old)
+    assert re.fullmatch(r"[0-9a-f]{64}", fp_new_same_last4)
+    assert "sk-old-secret-9999" not in fp_old
     assert "sk-old" not in fp_old
 
 
