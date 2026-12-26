@@ -26,6 +26,62 @@ function provider(overrides: Partial<ProviderSetting>): ProviderSetting {
     enabled: false,
     revision: null,
     updated_at: null,
+    probe_supported: true,
+    probe_proof_scope: "免费 GET /models：验证凭据有效与模型列表可读。",
+    manual_verification_hint: null,
+    verification_status: "unconfigured",
+    verified_at: null,
+    last_probe_category: null,
+    last_probe_detail: null,
+    ...overrides,
+  };
+}
+
+function makeWizard(overrides: Partial<ProviderSettingList["setup_wizard"]> = {}) {
+  return {
+    requirements: [
+      {
+        key: "text_and_video",
+        title: "文本与视频主通道（TokenHub）",
+        provider_key: "tokenhub",
+        required_for: ["FAST", "S1", "S2", "S3", "S4", "S5"],
+        optional_backup_provider_keys: ["vod"],
+        status: "unconfigured" as const,
+        description: "配好 TokenHub 即可解锁快速模式（FAST）。",
+      },
+      {
+        key: "image",
+        title: "关键帧与封面生图（腾讯云 VOD AIGC）",
+        provider_key: "tencent_vod_aigc",
+        required_for: ["S1", "S2", "S5"],
+        optional_backup_provider_keys: [],
+        status: "unconfigured" as const,
+        description: "用于关键帧与封面图生成。",
+      },
+      {
+        key: "voice",
+        title: "视频旁白配音（腾讯云 MPS TTS）",
+        provider_key: "tencent_mps",
+        required_for: ["S1", "S2", "S3", "S4", "S5"],
+        optional_backup_provider_keys: [],
+        status: "unconfigured" as const,
+        description: "用于旁白配音合成。",
+      },
+    ],
+    scenes: [
+      {
+        scene_code: "FAST",
+        scene_key: "fast_mode",
+        label: "快速模式",
+        required_providers: ["tokenhub"],
+        missing_providers: ["tokenhub"],
+        unverified_providers: [],
+        ready: false,
+      },
+    ],
+    fast_mode_ready: false,
+    all_scenes_ready: false,
+    ready_for_first_project: false,
     ...overrides,
   };
 }
@@ -38,6 +94,7 @@ function fixture(overrides: Partial<ProviderSettingList> = {}): ProviderSettingL
         masked_key: "****abcd",
         source: "environment",
         enabled: true,
+        verification_status: "configured_unverified",
       }),
       provider({
         provider_key: "openai",
@@ -50,7 +107,13 @@ function fixture(overrides: Partial<ProviderSettingList> = {}): ProviderSettingL
       }),
     ],
     encryption_configured: true,
-    write_protected: false,
+    write_protected: true,
+    write_access_mode: "oidc_governance",
+    can_write_settings: true,
+    paid_calls_enabled: true,
+    paid_calls_source: "env",
+    live_charge_enabled: false,
+    setup_wizard: makeWizard(),
     ...overrides,
   };
 }
@@ -69,6 +132,7 @@ describe("provider settings", () => {
 
     expect(await screen.findByText("DeepSeek")).toBeVisible();
     expect(screen.getByText("****abcd")).toBeVisible();
+    expect(screen.getByTestId("setup-wizard")).toBeVisible();
     expect(sawAuthorization).toBeNull();
   });
 
@@ -88,6 +152,7 @@ describe("provider settings", () => {
             source: "database",
             enabled: true,
             revision: 1,
+            verification_status: "configured_unverified",
           }),
         );
       }),
@@ -110,23 +175,26 @@ describe("provider settings", () => {
     const deletes: string[] = [];
     server.use(
       http.get("/api/desktop/v1/settings/providers", () =>
-        HttpResponse.json(fixture({
-          providers: [
-            provider({
-              provider_key: "openai",
-              label: "OpenAI compatible",
-              kinds: ["text", "image"],
-              base_url: "https://api.openai.com/v1",
-              model: "gpt-4o",
-              candidate_models: ["gpt-4o", "gpt-4.1"],
-              configured: true,
-              masked_key: "****1234",
-              source: "database",
-              enabled: true,
-              revision: 1,
-            }),
-          ],
-        })),
+        HttpResponse.json(
+          fixture({
+            providers: [
+              provider({
+                provider_key: "openai",
+                label: "OpenAI compatible",
+                kinds: ["text", "image"],
+                base_url: "https://api.openai.com/v1",
+                model: "gpt-4o",
+                candidate_models: ["gpt-4o", "gpt-4.1"],
+                configured: true,
+                masked_key: "****1234",
+                source: "database",
+                enabled: true,
+                revision: 1,
+                verification_status: "configured_unverified",
+              }),
+            ],
+          }),
+        ),
       ),
       http.delete("/api/desktop/v1/settings/providers/:providerKey", ({ params }) => {
         deletes.push(String(params.providerKey));
@@ -151,23 +219,26 @@ describe("provider settings", () => {
     const deletes: string[] = [];
     server.use(
       http.get("/api/desktop/v1/settings/providers", () =>
-        HttpResponse.json(fixture({
-          providers: [
-            provider({
-              provider_key: "openai",
-              label: "OpenAI compatible",
-              kinds: ["text", "image"],
-              base_url: "https://api.openai.com/v1",
-              model: "gpt-4o",
-              candidate_models: ["gpt-4o", "gpt-4.1"],
-              configured: true,
-              masked_key: "****1234",
-              source: "database",
-              enabled: true,
-              revision: 1,
-            }),
-          ],
-        })),
+        HttpResponse.json(
+          fixture({
+            providers: [
+              provider({
+                provider_key: "openai",
+                label: "OpenAI compatible",
+                kinds: ["text", "image"],
+                base_url: "https://api.openai.com/v1",
+                model: "gpt-4o",
+                candidate_models: ["gpt-4o", "gpt-4.1"],
+                configured: true,
+                masked_key: "****1234",
+                source: "database",
+                enabled: true,
+                revision: 1,
+                verification_status: "configured_unverified",
+              }),
+            ],
+          }),
+        ),
       ),
       http.delete("/api/desktop/v1/settings/providers/:providerKey", ({ params }) => {
         deletes.push(String(params.providerKey));
@@ -188,7 +259,15 @@ describe("provider settings", () => {
 
   it("distinguishes an unchanged key from a newly saved key and explains write protection", async () => {
     server.use(
-      http.get("/api/desktop/v1/settings/providers", () => HttpResponse.json(fixture({ write_protected: true }))),
+      http.get("/api/desktop/v1/settings/providers", () =>
+        HttpResponse.json(
+          fixture({
+            write_protected: true,
+            write_access_mode: "settings_token_required",
+            can_write_settings: true,
+          }),
+        ),
+      ),
       http.put("/api/desktop/v1/settings/providers/deepseek", () =>
         HttpResponse.json(
           provider({
@@ -197,6 +276,7 @@ describe("provider settings", () => {
             source: "database",
             enabled: true,
             revision: 1,
+            verification_status: "configured_unverified",
           }),
         ),
       ),
@@ -212,10 +292,7 @@ describe("provider settings", () => {
     const testButtons = screen.getAllByRole("button", { name: "测试连接" });
     expect(testButtons[0]).toBeDisabled();
 
-    await user.type(
-      screen.getByLabelText(/^设置写入令牌/),
-      "write-token",
-    );
+    await user.type(screen.getByLabelText(/^设置写入令牌/), "write-token");
     await user.click(saveButtons[0]);
 
     expect(await screen.findByText("已保存，密钥未改动。")).toBeVisible();
@@ -223,7 +300,114 @@ describe("provider settings", () => {
     await user.type(screen.getAllByLabelText("API Key")[0], "sk-new-1234");
     await user.click(saveButtons[0]);
 
-    expect(await screen.findByText("已保存新密钥（尾号 ****abcd）。")).toBeVisible();
+    expect(await screen.findByText(/已保存新密钥（尾号 \*\*\*\*abcd）/)).toBeVisible();
     expect(screen.queryByDisplayValue("sk-new-1234")).toBeNull();
+  });
+
+  it("disables save when encryption key is missing and displays kill switch & readonly live-charge lock", async () => {
+    server.use(
+      http.get("/api/desktop/v1/settings/providers", () =>
+        HttpResponse.json(
+          fixture({
+            encryption_configured: false,
+            paid_calls_enabled: false,
+            paid_calls_source: "redis_override",
+            live_charge_enabled: false,
+            write_access_mode: "oidc_governance",
+            can_write_settings: true,
+          }),
+        ),
+      ),
+    );
+
+    render(<TestApp initialEntries={["/settings/providers"]} />);
+
+    expect(await screen.findByTestId("encryption-missing-warning")).toBeVisible();
+    expect(screen.getByTestId("paid-calls-kill-switch-banner")).toHaveTextContent(
+      "PAID_CALLS_DISABLED",
+    );
+    expect(screen.getByTestId("live-charge-lock-banner")).toHaveTextContent(
+      "REM_STORE_WORKFLOW_LIVE_CHARGE_ENABLED=false",
+    );
+    // No toggle/checkbox to enable live charge or paid calls kill switch
+    expect(screen.queryByRole("checkbox", { name: /LIVE_CHARGE|PAID_CALLS/i })).toBeNull();
+    // Save buttons must all be disabled when encryption key is missing
+    for (const btn of screen.getAllByRole("button", { name: "保存" })) {
+      expect(btn).toBeDisabled();
+    }
+  });
+
+  it("shows tiered wizard readiness and supports read-only forbidden mode", async () => {
+    server.use(
+      http.get("/api/desktop/v1/settings/providers", () =>
+        HttpResponse.json(
+          fixture({
+            write_access_mode: "forbidden",
+            can_write_settings: false,
+            setup_wizard: makeWizard({
+              fast_mode_ready: true,
+              all_scenes_ready: false,
+              ready_for_first_project: true,
+            }),
+          }),
+        ),
+      ),
+    );
+
+    render(<TestApp initialEntries={["/settings/providers"]} />);
+
+    expect(await screen.findByTestId("settings-readonly-banner")).toBeVisible();
+    expect(screen.getByRole("link", { name: "去新建第一个项目（快速模式）" })).toHaveAttribute(
+      "href",
+      "/s6",
+    );
+    for (const btn of screen.getAllByRole("button", { name: "保存" })) {
+      expect(btn).toBeDisabled();
+    }
+    expect(screen.queryByLabelText(/^设置写入令牌/)).toBeNull();
+  });
+
+  it("renders probe button for image/video/voice providers and shows cooldown errors", async () => {
+    server.use(
+      http.get("/api/desktop/v1/settings/providers", () =>
+        HttpResponse.json(
+          fixture({
+            providers: [
+              provider({
+                provider_key: "tencent_vod_aigc",
+                label: "Tencent Cloud VOD AIGC",
+                kinds: ["image"],
+                configured: true,
+                masked_key: "****4321",
+                source: "database",
+                enabled: true,
+                revision: 1,
+                verification_status: "configured_unverified",
+              }),
+            ],
+          }),
+        ),
+      ),
+      http.post("/api/desktop/v1/settings/providers/tencent_vod_aigc/test", () =>
+        HttpResponse.json(
+          {
+            type: "/problems/provider_rate_limited",
+            title: "Provider test rate limited",
+            status: 429,
+            detail: "探活请求过于频繁，请在 8 秒后再试。",
+            code: "PROVIDER_RATE_LIMITED",
+            request_id: "req-1",
+          },
+          { status: 429 },
+        ),
+      ),
+    );
+
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/settings/providers"]} />);
+
+    await screen.findByText("Tencent Cloud VOD AIGC");
+    await user.click(screen.getByRole("button", { name: "测试连接" }));
+    expect(await screen.findByText("探活请求过于频繁，请在 8 秒后再试。")).toBeVisible();
   });
 });

@@ -14,6 +14,7 @@ import type {
   VideoProjectBudget,
   VideoProjectDuplicateInput,
   VideoProjectInput,
+  VideoProjectLedger,
   VideoProjectReceipt,
   VideoProjectReview,
   VideoProjectReviewInput,
@@ -89,6 +90,11 @@ export const videoProjectsApi = {
   getVideoProjectBudget: (id: string, options?: RequestOptions) =>
     request<VideoProjectBudget>(
       `/api/v1/video-projects/${encodePathSegment(id)}/budget`,
+      { signal: options?.signal },
+    ),
+  getVideoProjectLedger: (id: string, options?: RequestOptions) =>
+    request<VideoProjectLedger>(
+      `/api/v1/video-projects/${encodePathSegment(id)}/ledger`,
       { signal: options?.signal },
     ),
   getVideoProjectReconciliations: (id: string, options?: RequestOptions) =>

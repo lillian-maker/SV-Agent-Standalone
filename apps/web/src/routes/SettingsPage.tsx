@@ -8,11 +8,16 @@ import {
   type ProviderSetting,
 } from "../api/client";
 import { ConfirmDialog } from "../components/ConfirmDialog";
+import { ErrorStateCard } from "../components/ErrorStateCard";
+import { ProviderSetupWizard } from "../components/ProviderSetupWizard";
 import {
   safeSessionGetItem,
   safeSessionRemoveItem,
   safeSessionSetItem,
 } from "../features/operationRecovery";
+import {
+  formatTimeZh,
+} from "../features/sv-agent/labels";
 
 const KIND_LABELS: Record<ProviderKind, string> = {
   text: "文本",
@@ -20,6 +25,12 @@ const KIND_LABELS: Record<ProviderKind, string> = {
   video: "视频",
   voice: "配音",
   music: "音乐",
+};
+
+const VERIFY_LABELS: Record<"unconfigured" | "configured_unverified" | "verified", string> = {
+  unconfigured: "未配置",
+  configured_unverified: "已配置未验证",
+  verified: "已验证",
 };
 
 const TOKEN_STORAGE_KEY = "settings-write-token";
@@ -38,10 +49,14 @@ function ProviderCard({
   setting,
   writeToken,
   canWrite,
+  encryptionConfigured,
+  writeAccessMode,
 }: {
   setting: ProviderSetting;
   writeToken: string;
   canWrite: boolean;
+  encryptionConfigured: boolean;
+  writeAccessMode: "oidc_governance" | "settings_token_required" | "forbidden";
 }) {
   const queryClient = useQueryClient();
   const [baseUrl, setBaseUrl] = useState(setting.base_url);
@@ -68,7 +83,7 @@ function ProviderCard({
       setApiKey("");
       setNotice(
         enteredKey
-          ? `已保存新密钥（尾号 ${result.masked_key ?? "···"}）。`
+          ? `已保存新密钥（尾号 ${result.masked_key ?? "···"}）。请点击“测试连接”重新验证。`
           : "已保存，密钥未改动。",
       );
       await queryClient.invalidateQueries({ queryKey: ["provider-settings"] });
@@ -78,7 +93,10 @@ function ProviderCard({
   const test = useMutation({
     mutationFn: () =>
       api.testProviderSetting(setting.provider_key, writeToken || undefined),
-    onSuccess: (result) => setNotice(result.detail),
+    onSuccess: async (result) => {
+      setNotice(result.detail);
+      await queryClient.invalidateQueries({ queryKey: ["provider-settings"] });
+    },
   });
 
   const remove = useMutation({
@@ -95,31 +113,57 @@ function ProviderCard({
     setConfirmClearOpen(true);
   }
 
-  const supportsTest =
-    setting.kinds.includes("text") || setting.provider_key === "tencent_mps";
+  const probeSupported = setting.probe_supported ?? true;
+  const verificationStatus =
+    setting.verification_status ??
+    (setting.configured && setting.enabled ? "configured_unverified" : "unconfigured");
+  const canSave = canWrite && encryptionConfigured;
   const error = problemMessage(save.error ?? test.error ?? remove.error);
   const pending = save.isPending || test.isPending || remove.isPending;
 
   return (
-    <article className="provider-card">
+    <article
+      className="provider-card"
+      id={`provider-card-${setting.provider_key}`}
+      data-provider-key={setting.provider_key}
+    >
       <header>
         <div>
           <h2>{setting.label}</h2>
           <p>{setting.kinds.map((kind) => KIND_LABELS[kind]).join(" · ")} · {setting.role}</p>
         </div>
-        <span className={setting.configured ? "provider-state provider-state-on" : "provider-state"}>
-          {setting.configured
-            ? setting.source === "environment"
-              ? "环境变量"
-              : "已配置"
-            : "未配置"}
-        </span>
+        <div className="provider-badges">
+          <span className={setting.configured ? "provider-state provider-state-on" : "provider-state"}>
+            {setting.configured
+              ? setting.source === "environment"
+                ? "环境变量"
+                : "已配置"
+              : "未配置"}
+          </span>
+          <span
+            className={`provider-verify-badge provider-verify-${verificationStatus}`}
+            data-testid={`verify-status-${setting.provider_key}`}
+          >
+            {VERIFY_LABELS[verificationStatus]}
+          </span>
+        </div>
       </header>
 
       {setting.configured && (
         <p className="provider-masked">
           当前密钥 <code>{setting.masked_key}</code>
           {setting.revision !== null ? ` · 版本 ${setting.revision}` : ""}
+          {setting.verified_at ? ` · 验证于 ${formatTimeZh(setting.verified_at)}` : ""}
+        </p>
+      )}
+
+      {setting.probe_proof_scope && (
+        <p className="provider-hint">{setting.probe_proof_scope}</p>
+      )}
+      {!probeSupported && (
+        <p className="provider-hint">
+          <strong>不支持免费探活</strong>
+          {setting.manual_verification_hint ? `：${setting.manual_verification_hint}` : ""}
         </p>
       )}
 
@@ -196,8 +240,17 @@ function ProviderCard({
         启用此 provider
       </label>
 
-      {!canWrite && (
+      {!encryptionConfigured && (
+        <p className="provider-hint">
+          未配置加密密钥 <code>REM_CREDENTIAL_ENCRYPTION_KEY</code>，保存已禁用。
+        </p>
+      )}
+
+      {!canWrite && writeAccessMode === "settings_token_required" && (
         <p className="provider-hint">已在服务端写保护；输入写入令牌后可操作。</p>
+      )}
+      {!canWrite && writeAccessMode === "forbidden" && (
+        <p className="provider-hint">当前角色无治理写权限，仅可只读查看配置。</p>
       )}
 
       <div className="provider-actions">
@@ -205,11 +258,11 @@ function ProviderCard({
           className="button button-primary"
           type="button"
           onClick={() => save.mutate()}
-          disabled={!canWrite || pending}
+          disabled={!canSave || pending}
         >
           {save.isPending ? "保存中…" : "保存"}
         </button>
-        {supportsTest && (
+        {probeSupported && (
           <button
             className="button button-secondary"
             type="button"
@@ -231,7 +284,9 @@ function ProviderCard({
         )}
       </div>
 
-      {notice && <p className="provider-notice">{notice}</p>}
+      {(notice || setting.last_probe_detail) && (
+        <p className="provider-notice">{notice ?? setting.last_probe_detail}</p>
+      )}
       {error && <p className="provider-error">{error}</p>}
       <ConfirmDialog
         open={confirmClearOpen}
@@ -262,7 +317,24 @@ export function SettingsPage() {
     else safeSessionRemoveItem(TOKEN_STORAGE_KEY);
   };
 
-  const canWrite = !settings.data?.write_protected || writeToken.trim().length > 0;
+  const writeAccessMode = settings.data?.write_access_mode ?? "settings_token_required";
+  const serverCanWrite = settings.data?.can_write_settings ?? true;
+  const canWrite = (() => {
+    if (!settings.data) return false;
+    if (!serverCanWrite || writeAccessMode === "forbidden") return false;
+    if (writeAccessMode === "oidc_governance") return true;
+    return writeToken.trim().length > 0;
+  })();
+  const encryptionConfigured = Boolean(settings.data?.encryption_configured);
+
+  const jumpToProvider = (providerKey: string) => {
+    const el = document.getElementById(`provider-card-${providerKey}`);
+    if (el) {
+      el.scrollIntoView({ behavior: "smooth", block: "center" });
+      const firstInput = el.querySelector<HTMLInputElement>("input[type='password']");
+      firstInput?.focus({ preventScroll: true });
+    }
+  };
 
   return (
     <section className="page page-wide settings-page">
@@ -275,19 +347,33 @@ export function SettingsPage() {
 
       {settings.isPending && <div className="state-card">正在读取 provider 配置…</div>}
       {settings.isError && (
-        <div className="state-card state-error">
-          provider 配置读取失败：{problemMessage(settings.error)}
-        </div>
+        <ErrorStateCard
+          title="provider 配置读取失败"
+          message={problemMessage(settings.error) ?? "请稍后重试。"}
+          code={settings.error instanceof ApiProblem ? settings.error.problem.code : undefined}
+          onRetry={() => void settings.refetch()}
+        />
       )}
 
       {settings.data && !settings.data.encryption_configured && (
-        <div className="settings-warning">
-          服务端尚未设置 <code>REM_CREDENTIAL_ENCRYPTION_KEY</code>，因此无法保存密钥。
-          生成方式：<code>python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"</code>
+        <div className="settings-warning" role="alert" data-testid="encryption-missing-warning">
+          <strong>保存已禁用：服务端未配置加密密钥</strong>
+          <span>
+            服务端尚未设置 <code>REM_CREDENTIAL_ENCRYPTION_KEY</code>，因此无法加密保存或更新任何 Provider 配置。
+            请在服务端生成密钥并重启服务后刷新本页：
+          </span>
+          <code>python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"</code>
         </div>
       )}
 
-      {settings.data?.write_protected && (
+      {settings.data && writeAccessMode === "forbidden" && (
+        <div className="settings-warning" role="status" data-testid="settings-readonly-banner">
+          <strong>只读模式</strong>
+          <span>当前登录角色不具备治理写权限（需租户所有者或财务管理员），无法保存密钥或触发探活。</span>
+        </div>
+      )}
+
+      {settings.data && writeAccessMode === "settings_token_required" && (
         <label className="settings-token">
           设置写入令牌
           <input
@@ -301,6 +387,13 @@ export function SettingsPage() {
         </label>
       )}
 
+      {settings.data && (
+        <ProviderSetupWizard
+          data={settings.data}
+          onJumpToProvider={jumpToProvider}
+        />
+      )}
+
       <div className="provider-grid">
         {settings.data?.providers.map((provider) => (
           <ProviderCard
@@ -308,6 +401,8 @@ export function SettingsPage() {
             setting={provider}
             writeToken={writeToken}
             canWrite={canWrite}
+            encryptionConfigured={encryptionConfigured}
+            writeAccessMode={writeAccessMode}
           />
         ))}
       </div>

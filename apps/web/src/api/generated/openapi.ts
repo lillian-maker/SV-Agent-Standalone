@@ -729,8 +729,11 @@ export interface components {
     };
     ProjectsUsageOutput: {
       currency?: string;
+      current_month?: string;
       live_charge_enabled?: boolean;
       month?: string | null;
+      period_timezone?: "UTC";
+      previous_month?: string;
       projects: Array<components["schemas"]["ProjectUsageAttributionOutput"]>;
       total_credits_released: number;
       total_credits_reserved_active: number;
@@ -764,8 +767,14 @@ export interface components {
     };
     ProviderKey: "tokenhub" | "vod" | "deepseek" | "openai" | "anthropic" | "poyo" | "seedance" | "siliconflow" | "tencent_mps" | "tencent_vod_aigc" | "elevenlabs";
     ProviderSettingListOutput: {
+      can_write_settings?: boolean;
       encryption_configured: boolean;
+      live_charge_enabled?: boolean;
+      paid_calls_enabled?: boolean;
+      paid_calls_source?: string;
       providers: Array<components["schemas"]["ProviderSettingOutput"]>;
+      setup_wizard: components["schemas"]["SetupWizardOutput"];
+      write_access_mode?: "oidc_governance" | "settings_token_required" | "forbidden";
       write_protected: boolean;
     };
     ProviderSettingOutput: {
@@ -775,13 +784,20 @@ export interface components {
       enabled: boolean;
       kinds: Array<"text" | "image" | "video" | "voice" | "music">;
       label: string;
+      last_probe_category?: "ok" | "auth_error" | "rate_limited" | "quota_exceeded" | "timeout" | "network_error" | "endpoint_error" | "unsupported" | null;
+      last_probe_detail?: string | null;
+      manual_verification_hint?: string | null;
       masked_key: string | null;
       model: string;
+      probe_proof_scope?: string;
+      probe_supported?: boolean;
       provider_key: string;
       revision: number | null;
       role: string;
       source: "database" | "environment" | null;
       updated_at: string | null;
+      verification_status?: "unconfigured" | "configured_unverified" | "verified";
+      verified_at?: string | null;
     };
     ProviderSettingUpdateInput: {
       api_key?: string | null;
@@ -790,8 +806,11 @@ export interface components {
       model: string;
     };
     ProviderTestOutput: {
+      category?: "ok" | "auth_error" | "rate_limited" | "quota_exceeded" | "timeout" | "network_error" | "endpoint_error" | "unsupported";
+      checked_at?: string | null;
       detail: string;
       ok: boolean;
+      proof_scope?: string;
       provider_key: string;
     };
     ReadinessProjection: {
@@ -1004,6 +1023,31 @@ export interface components {
       tag_suffix: string;
       title: string;
       visual: string;
+    };
+    SetupWizardOutput: {
+      all_scenes_ready: boolean;
+      fast_mode_ready: boolean;
+      ready_for_first_project: boolean;
+      requirements: Array<components["schemas"]["SetupWizardRequirementOutput"]>;
+      scenes: Array<components["schemas"]["SetupWizardSceneReadinessOutput"]>;
+    };
+    SetupWizardRequirementOutput: {
+      description: string;
+      key: string;
+      optional_backup_provider_keys?: Array<string>;
+      provider_key: string;
+      required_for: Array<string>;
+      status: "unconfigured" | "configured_unverified" | "verified";
+      title: string;
+    };
+    SetupWizardSceneReadinessOutput: {
+      label: string;
+      missing_providers: Array<string>;
+      ready: boolean;
+      required_providers: Array<string>;
+      scene_code: string;
+      scene_key: string;
+      unverified_providers: Array<string>;
     };
     SpeakingRateDefinition: {
       max: number;
@@ -1481,6 +1525,9 @@ export type ScriptShot = components["schemas"]["ScriptShot"];
 export type ScriptVersionOutput = components["schemas"]["ScriptVersionOutput"];
 export type SemanticDifference = components["schemas"]["SemanticDifference"];
 export type ServerOwnedCopyDefinition = components["schemas"]["ServerOwnedCopyDefinition"];
+export type SetupWizardOutput = components["schemas"]["SetupWizardOutput"];
+export type SetupWizardRequirementOutput = components["schemas"]["SetupWizardRequirementOutput"];
+export type SetupWizardSceneReadinessOutput = components["schemas"]["SetupWizardSceneReadinessOutput"];
 export type SpeakingRateDefinition = components["schemas"]["SpeakingRateDefinition"];
 export type StageKey = components["schemas"]["StageKey"];
 export type StageStatus = components["schemas"]["StageStatus"];

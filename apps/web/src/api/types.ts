@@ -11,6 +11,13 @@ import type {
   BillingSummaryOutput,
   BillingTotalOutput,
   CandidateProjection,
+  PointsLedgerEntryOutput,
+  ProjectUsageAttributionOutput,
+  ProjectsUsageOutput,
+  SetupWizardOutput,
+  SetupWizardRequirementOutput,
+  SetupWizardSceneReadinessOutput,
+  VideoProjectLedgerOutput,
   ComparisonFact as GeneratedComparisonFact,
   ComparisonFinding as GeneratedComparisonFinding,
   CreativeComparisonProjection as GeneratedCreativeComparisonProjection,
@@ -284,6 +291,13 @@ export type TtsVoiceList = TtsVoiceListOutput;
 export type BillingTotal = BillingTotalOutput;
 export type BillingProductTotal = BillingProductOutput;
 export type BillingSummary = BillingSummaryOutput;
+export type ProjectsUsage = ProjectsUsageOutput;
+export type ProjectUsageAttribution = ProjectUsageAttributionOutput;
+export type PointsLedgerEntry = PointsLedgerEntryOutput;
+export type VideoProjectLedger = VideoProjectLedgerOutput;
+export type SetupWizard = SetupWizardOutput;
+export type SetupWizardRequirement = SetupWizardRequirementOutput;
+export type SetupWizardSceneReadiness = SetupWizardSceneReadinessOutput;
 
 export type MotionReferencePreset = MotionReferencePresetOutput;
 export type MotionReferencePresetInput = GeneratedMotionReferencePresetInput;
