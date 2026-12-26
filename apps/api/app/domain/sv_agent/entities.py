@@ -1,9 +1,21 @@
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from enum import StrEnum
+from typing import Any
 from uuid import UUID, uuid4
 
+from app.domain.common.canonical import CanonicalJsonVersion
+from app.domain.common.operating_scope import (
+    MAX_DATE_SPAN_DAYS,
+    InvalidOperatingScopeError,
+    StoreExecutionPeriodDateRange,
+    StoreExecutionScope,
+    validate_execution_channel,
+    validate_iana_timezone,
+    validate_iso_market_code,
+)
 from app.domain.sv_agent.errors import (
+    InvalidOperatingScope,
     InvalidReplicationAxis,
     InvalidRunRevision,
     InvalidRunTransition,
@@ -18,10 +30,33 @@ class GoalTrack(StrEnum):
 
 
 class TargetPlatform(StrEnum):
-    TIKTOK = "tiktok"
-    INSTAGRAM = "instagram"
+    AMAZON = "amazon"
+    SHOPIFY = "shopify"
+    TIKTOK_SHOP = "tiktok_shop"
+    META_ADS = "meta_ads"
+    TIKTOK_ADS = "tiktok_ads"
+    GOOGLE_ADS = "google_ads"
     YOUTUBE = "youtube"
+    INSTAGRAM = "instagram"
+    REDDIT = "reddit"
+    # Legacy read-only values preserved for historical sv_task_revisions rows.
+    TIKTOK = "tiktok"
     OTHER = "other"
+
+
+STRICT_TARGET_PLATFORMS: frozenset[TargetPlatform] = frozenset(
+    {
+        TargetPlatform.AMAZON,
+        TargetPlatform.SHOPIFY,
+        TargetPlatform.TIKTOK_SHOP,
+        TargetPlatform.META_ADS,
+        TargetPlatform.TIKTOK_ADS,
+        TargetPlatform.GOOGLE_ADS,
+        TargetPlatform.YOUTUBE,
+        TargetPlatform.INSTAGRAM,
+        TargetPlatform.REDDIT,
+    }
+)
 
 
 class RightsState(StrEnum):
@@ -112,6 +147,10 @@ class PerformanceWindow:
         if not self.timezone.strip():
             raise ValueError("performance_window_timezone_required")
 
+    @property
+    def span_days(self) -> int:
+        return (self.end - self.start).days
+
 
 @dataclass(frozen=True, slots=True)
 class TaskBrief:
@@ -124,6 +163,8 @@ class TaskBrief:
     performance_window: PerformanceWindow
     stop_condition: str
     initial_rights_state: RightsState
+    operating_scope: StoreExecutionScope | None = None
+    scope_migration_status: str = "native"
 
     def __post_init__(self) -> None:
         if not isinstance(self.goal_track, GoalTrack):
@@ -134,6 +175,12 @@ class TaskBrief:
             raise InvalidTaskBrief("performance_window_invalid")
         if not isinstance(self.initial_rights_state, RightsState):
             raise InvalidTaskBrief("initial_rights_state_invalid")
+        if self.scope_migration_status not in {
+            "native",
+            "backfilled_legacy",
+            "needs_manual_scope",
+        }:
+            raise InvalidOperatingScope("scope_migration_status_invalid")
         required_fields = (
             self.decision_question,
             self.subject,
@@ -145,6 +192,10 @@ class TaskBrief:
             raise InvalidTaskBrief("task_brief_field_required")
         if len(self.market) != 2 or not self.market.isalpha() or not self.market.isupper():
             raise InvalidTaskBrief("market_invalid")
+        if self.operating_scope is not None and not isinstance(
+            self.operating_scope, StoreExecutionScope
+        ):
+            raise InvalidOperatingScope("operating_scope_invalid")
 
     @classmethod
     def create(
@@ -159,6 +210,9 @@ class TaskBrief:
         performance_window: PerformanceWindow,
         stop_condition: str,
         initial_rights_state: RightsState,
+        operating_scope: StoreExecutionScope | None = None,
+        brand: tuple[str, ...] = ("workspace-default",),
+        scope_migration_status: str = "native",
     ) -> "TaskBrief":
         if not isinstance(goal_track, GoalTrack):
             raise InvalidTaskBrief("goal_track_invalid")
@@ -179,6 +233,49 @@ class TaskBrief:
             raise InvalidTaskBrief("task_brief_field_required")
         if len(normalized["market"]) != 2 or not normalized["market"].isalpha():
             raise InvalidTaskBrief("market_invalid")
+
+        resolved_scope: StoreExecutionScope | None
+        if scope_migration_status == "native":
+            if platform not in STRICT_TARGET_PLATFORMS:
+                raise InvalidOperatingScope(
+                    f"platform '{platform.value}' is not in the closed 9-channel execution scope"
+                )
+            try:
+                validate_iso_market_code(normalized["market"])
+                validate_execution_channel(platform.value)
+                validate_iana_timezone(performance_window.timezone)
+            except InvalidOperatingScopeError as exc:
+                raise InvalidOperatingScope(str(exc)) from exc
+            if performance_window.span_days > MAX_DATE_SPAN_DAYS:
+                raise InvalidOperatingScope(
+                    f"performance_window span exceeds {MAX_DATE_SPAN_DAYS} days"
+                )
+            if operating_scope is None:
+                try:
+                    resolved_scope = StoreExecutionScope(
+                        schema_version="1.0",
+                        brand=brand,
+                        market=(normalized["market"],),
+                        channel=(platform.value,),
+                        product="*",
+                        period=StoreExecutionPeriodDateRange(
+                            mode="date_range",
+                            start_date=performance_window.start.isoformat(),
+                            end_date=performance_window.end.isoformat(),
+                        ),
+                        campaign="none",
+                    ).normalized()
+                except Exception as exc:
+                    raise InvalidOperatingScope(str(exc)) from exc
+            else:
+                if not isinstance(operating_scope, StoreExecutionScope):
+                    raise InvalidOperatingScope("operating_scope_invalid")
+                resolved_scope = operating_scope.normalized()
+        else:
+            resolved_scope = (
+                operating_scope.normalized() if operating_scope is not None else None
+            )
+
         return cls(
             goal_track=goal_track,
             decision_question=normalized["decision_question"],
@@ -189,7 +286,39 @@ class TaskBrief:
             performance_window=performance_window,
             stop_condition=normalized["stop_condition"],
             initial_rights_state=initial_rights_state,
+            operating_scope=resolved_scope,
+            scope_migration_status=scope_migration_status,
         )
+
+
+def task_brief_digest_payload(
+    brief: TaskBrief,
+    *,
+    version: CanonicalJsonVersion,
+) -> dict[str, Any]:
+    """Return the canonical digest payload for a TaskBrief under *version*.
+
+    ``LEGACY_STRIP_V1`` excludes the newly added 6-dim scope fields so historical
+    ``brief_digest`` values written before M2-6 verify cleanly without rewriting history.
+    """
+    payload: dict[str, Any] = {
+        "goal_track": brief.goal_track.value,
+        "decision_question": brief.decision_question,
+        "subject": brief.subject,
+        "platform": brief.platform.value,
+        "market": brief.market,
+        "language": brief.language,
+        "performance_window": {
+            "start": brief.performance_window.start,
+            "end": brief.performance_window.end,
+            "timezone": brief.performance_window.timezone,
+        },
+        "stop_condition": brief.stop_condition,
+        "initial_rights_state": brief.initial_rights_state.value,
+    }
+    if version is CanonicalJsonVersion.STRICT_V2 and brief.operating_scope is not None:
+        payload["operating_scope"] = brief.operating_scope.to_contract_dict()
+    return payload
 
 
 @dataclass(frozen=True, slots=True)
@@ -304,7 +433,8 @@ _RUN_TRANSITIONS: dict[RunState, frozenset[RunState]] = {
         }
     ),
     RunState.BLOCKED: frozenset({RunState.PLANNING, RunState.STOPPED}),
-    RunState.FAILED: frozenset({RunState.PLANNING, RunState.STOPPED}),
+    # Terminal per sage-access-plan-v1 (allowed_to: []). Recovery creates a new Run.
+    RunState.FAILED: frozenset(),
 }
 
 
@@ -319,6 +449,7 @@ class Run:
     creative_dimension: CreativeDimension | None
     created_at: datetime
     updated_at: datetime
+    supersedes_run_id: UUID | None = None
 
     def __post_init__(self) -> None:
         if self.task_revision < 1:
@@ -327,6 +458,8 @@ class Run:
             raise InvalidRunRevision("run revision must be positive")
         if not isinstance(self.state, RunState):
             raise InvalidRunTransition("run_state_invalid")
+        if self.supersedes_run_id is not None and self.supersedes_run_id == self.id:
+            raise InvalidRunTransition("run_cannot_supersede_itself")
         if (self.primary_mechanism is None) != (self.creative_dimension is None):
             raise InvalidReplicationAxis("replication_axis_incomplete")
         if self.primary_mechanism is not None:
@@ -359,6 +492,7 @@ class Run:
         task_revision: int,
         id: UUID | None = None,
         created_at: datetime | None = None,
+        supersedes_run_id: UUID | None = None,
     ) -> "Run":
         if task_revision < 1:
             raise InvalidTaskRevision("task_revision must be positive")
@@ -373,6 +507,29 @@ class Run:
             creative_dimension=None,
             created_at=now,
             updated_at=now,
+            supersedes_run_id=supersedes_run_id,
+        )
+
+    @classmethod
+    def new_retry_from(
+        cls,
+        failed_run: "Run",
+        *,
+        task_revision: int | None = None,
+        id: UUID | None = None,
+        created_at: datetime | None = None,
+    ) -> "Run":
+        """Create a replacement Run from a terminal FAILED Run (never mutating the failed Run)."""
+        if failed_run.state is not RunState.FAILED:
+            raise InvalidRunTransition(
+                f"retry run requires a failed run, got {failed_run.state}"
+            )
+        return cls.new(
+            task_id=failed_run.task_id,
+            task_revision=task_revision if task_revision is not None else failed_run.task_revision,
+            id=id,
+            created_at=created_at,
+            supersedes_run_id=failed_run.id,
         )
 
     def transition_to(self, state: RunState) -> "Run":

@@ -8,7 +8,7 @@ from types import MappingProxyType
 from typing import Any
 from uuid import UUID
 
-from app.domain.common.canonical import canonical_digest
+from app.domain.common.canonical import CanonicalJsonVersion, verify_canonical_digest
 from app.domain.sv_agent.errors import (
     EventDigestMismatch,
     EventSchemaUnsupported,
@@ -211,6 +211,7 @@ class ReplayEntry:
     run_revision: int | None
     payload: Mapping[str, Any]
     payload_digest: str
+    canonical_version: CanonicalJsonVersion = CanonicalJsonVersion.LEGACY_STRIP_V1
 
     def __post_init__(self) -> None:
         if self.event_sequence < 1 or self.task_revision < 1:
@@ -226,8 +227,10 @@ class ReplayEntry:
         }[self.stream]
         if not isinstance(self.event_type, expected_type):
             raise EventSchemaUnsupported("event_stream_type_mismatch")
+        resolved_version = CanonicalJsonVersion(self.canonical_version)
+        object.__setattr__(self, "canonical_version", resolved_version)
         normalized = validate_event_payload(self.payload)
-        if canonical_digest(normalized) != self.payload_digest:
+        if not verify_canonical_digest(normalized, self.payload_digest, version=resolved_version):
             raise EventDigestMismatch("event_payload_digest_mismatch")
         object.__setattr__(self, "payload", MappingProxyType(normalized))
 

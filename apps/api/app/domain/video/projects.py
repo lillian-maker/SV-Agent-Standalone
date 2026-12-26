@@ -176,6 +176,7 @@ class VideoProject:
     fact_binding_mode: FactBindingMode = FactBindingMode.LEGACY_UNBOUND
     selected_fact_ids: tuple[UUID, ...] = ()
     excluded_fact_ids: tuple[UUID, ...] = ()
+    created_by_user_id: str | None = None
 
     @classmethod
     def create(
@@ -190,6 +191,7 @@ class VideoProject:
         fact_binding_mode: FactBindingMode = FactBindingMode.LEGACY_UNBOUND,
         selected_fact_ids: tuple[UUID, ...] = (),
         excluded_fact_ids: tuple[UUID, ...] = (),
+        created_by_user_id: str | None = None,
     ) -> "VideoProject":
         definition = scene_definition(scene)
         _validate_scene_brief(scene, brief)
@@ -227,6 +229,7 @@ class VideoProject:
             fact_binding_mode=fact_binding_mode,
             selected_fact_ids=selected_fact_ids,
             excluded_fact_ids=excluded_fact_ids,
+            created_by_user_id=created_by_user_id,
         )
 
     @property
@@ -483,6 +486,7 @@ class VideoProject:
         fact_binding_mode: FactBindingMode | None = None,
         selected_fact_ids: tuple[UUID, ...] | None = None,
         excluded_fact_ids: tuple[UUID, ...] | None = None,
+        created_by_user_id: str | None = None,
     ) -> "VideoProject":
         next_title = (
             title.strip()
@@ -510,6 +514,9 @@ class VideoProject:
             fact_binding_mode=target_mode,
             selected_fact_ids=target_selected,
             excluded_fact_ids=target_excluded,
+            created_by_user_id=(
+                self.created_by_user_id if created_by_user_id is None else created_by_user_id
+            ),
         )
 
     def _advance(self, step: VideoProjectStep, timestamp: datetime) -> "VideoProject":
