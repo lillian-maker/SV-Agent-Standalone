@@ -103,9 +103,12 @@ class Settings(BaseSettings):
     cos_region: str = "ap-singapore"
     cos_secret_id: SecretStr | None = None
     cos_secret_key: SecretStr | None = None
-    cos_prefix: str = "sv-agent/prod/media"
+    cos_prefix: str = Field(
+        default_factory=lambda: load_product_identity().default_cos_prefix
+    )
+    cos_legacy_read_prefixes: str = ""
     cos_presign_ttl_seconds: int = Field(default=900, ge=60, le=86400)
-    cos_motion_reference_presign_ttl_seconds: int = Field(default=86400, ge=60, le=86400)
+    cos_motion_reference_presign_ttl_seconds: int = Field(default=900, ge=60, le=900)
     outbox_max_delivery_attempts: int = Field(default=10, ge=1, le=1_000)
     outbox_max_delivery_age_seconds: int = Field(default=3_600, ge=60, le=604_800)
     outbox_retry_base_seconds: int = Field(default=5, ge=1, le=3_600)
@@ -183,6 +186,16 @@ class Settings(BaseSettings):
         if value is None or (isinstance(value, str) and not value.strip()):
             return DEFAULT_MAX_PAID_SUBMITS
         return value
+
+    def parsed_cos_legacy_read_prefixes(self) -> tuple[str, ...]:
+        seen: list[str] = []
+        active = self.cos_prefix.strip().strip("/")
+        for raw in self.cos_legacy_read_prefixes.split(","):
+            cleaned = raw.strip().strip("/")
+            if not cleaned or cleaned == active or cleaned in seen:
+                continue
+            seen.append(cleaned)
+        return tuple(seen)
 
     def video_project_budget_limits(self) -> BudgetLimits:
         return BudgetLimits(

@@ -1248,7 +1248,17 @@ export interface MotionReferencePreset {
   label: string;
   description: string;
   duration_seconds: number;
-  motion_video_url: string;
+  object_key: string;
+  storage_scope: "tenant" | "raw";
+}
+
+export interface MotionReferencePresetInput {
+  preset_key: string;
+  label: string;
+  description?: string;
+  duration_seconds: number;
+  object_key: string;
+  storage_scope?: "tenant";
 }
 
 export interface MotionReferenceUpload {
@@ -1258,8 +1268,9 @@ export interface MotionReferenceUpload {
   duration_seconds: number | null;
   width: number | null;
   height: number | null;
-  motion_video_url: string;
-  storage_backend: "cos" | "local";
+  object_key: string;
+  download_path: string;
+  storage_backend: "cos" | "local" | "local_only_degraded";
 }
 
 function settingsHeaders(token: string | undefined): Record<string, string> {
@@ -1277,6 +1288,16 @@ export const api = {
   listMotionReferencePresets: () =>
     request<MotionReferencePreset[]>(
       "/api/v1/video-projects/motion-references/presets",
+    ),
+  createMotionReferencePreset: (input: MotionReferencePresetInput) =>
+    request<MotionReferencePreset>(
+      "/api/v1/video-projects/motion-references/presets",
+      { method: "POST", body: JSON.stringify(input) },
+    ),
+  deleteMotionReferencePreset: (presetKey: string) =>
+    request<void>(
+      `/api/v1/video-projects/motion-references/presets/${encodeURIComponent(presetKey)}`,
+      { method: "DELETE" },
     ),
   uploadMotionReference: (file: File) => {
     const form = new FormData();

@@ -114,6 +114,10 @@ def missing_brief_inputs(
         if item.kind is SceneInputKind.ASSET or not required:
             continue
         value = brief.get(item.key)
+        if item.key == "motion_video_url":
+            object_key = brief.get("motion_reference_object_key")
+            if isinstance(object_key, str) and object_key.strip():
+                continue
         if isinstance(value, str) and value.strip():
             continue
         if isinstance(value, (list, tuple)) and any(

@@ -2,7 +2,7 @@ import hashlib
 import logging
 import os
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, File, Form, Query, Request, UploadFile, status
@@ -16,6 +16,10 @@ from app.adapters.connectors.ssrf import (
     SsrfGuard,
     validate_motion_video_url,
 )
+from app.adapters.db.motion_reference_repository import (
+    MotionPresetConflictError,
+    MotionReferencePresetRepository,
+)
 from app.adapters.db.session import get_db_session
 from app.adapters.db.video_project_models import VideoProjectEventRecord
 from app.adapters.db.video_project_repository import VideoProjectRepository
@@ -24,6 +28,7 @@ from app.adapters.media.ffprobe import FfprobeMediaProbe
 from app.adapters.media.magic import validate_video_dimensions, validate_video_magic
 from app.adapters.storage.object_store import DualWriteObjectStore, build_object_store
 from app.adapters.storage.tenant_paths import (
+    parse_tenant_motion_reference_key,
     resolve_within_root,
     tenant_motion_reference_relative_path,
     validate_project_storage_path,
@@ -40,6 +45,7 @@ from app.api.schemas.video_project_reviews import (
     video_project_review_output,
 )
 from app.api.schemas.video_projects import (
+    MotionReferencePresetInput,
     MotionReferencePresetOutput,
     MotionReferenceUploadOutput,
     VideoProjectAssetOutput,
@@ -107,15 +113,6 @@ router = APIRouter(tags=["video-projects"])
 router.include_router(reconciliation_router)
 LOGGER = logging.getLogger(__name__)
 
-_M5_OFFICIAL_MOTION_RAW_KEY = (
-    "sv-agent/prod/motion-references/m5-day-in-life-70-80/"
-    "263e67da39b321dad809185623addd8b64a05a3960cd4b3e1f208be7baa2374e.mp4"
-)
-_M5_OFFICIAL_SHOP_VIDEO_URL = (
-    "https://momcozy.com/cdn/shop/videos/c/vp/"
-    "d972ce4574f344c98b771af038922b47/"
-    "d972ce4574f344c98b771af038922b47.HD-1080p-2.5Mbps-86740812.mp4?v=0"
-)
 _MOTION_SUFFIX_MIME = {
     ".mp4": "video/mp4",
     ".mov": "video/quicktime",
@@ -138,6 +135,7 @@ def _object_store(output_root: Path) -> DualWriteObjectStore:
             else ""
         ),
         prefix=settings.cos_prefix,
+        legacy_read_prefixes=settings.parsed_cos_legacy_read_prefixes(),
         default_presign_ttl_seconds=settings.cos_presign_ttl_seconds,
     )
 
@@ -168,31 +166,131 @@ async def list_video_scenes() -> list[VideoSceneOutput]:
     return [video_scene_output(scene) for scene in SCENE_CATALOG]
 
 
+def _motion_reference_not_found() -> ApiProblem:
+    return ApiProblem(
+        status=404,
+        code="MOTION_REFERENCE_NOT_FOUND",
+        title="Motion reference not found",
+        detail="The requested motion reference does not exist.",
+    )
+
+
+def _motion_preset_not_found() -> ApiProblem:
+    return ApiProblem(
+        status=404,
+        code="MOTION_PRESET_NOT_FOUND",
+        title="Motion reference preset not found",
+        detail="The requested motion reference preset does not exist.",
+    )
+
+
+def _motion_preset_output(
+    preset: object,
+) -> MotionReferencePresetOutput:
+    from app.adapters.db.motion_reference_models import MotionReferencePresetRecord
+
+    assert isinstance(preset, MotionReferencePresetRecord)
+    scope: Literal["tenant", "raw"] = "raw" if preset.storage_scope == "raw" else "tenant"
+    return MotionReferencePresetOutput(
+        key=preset.preset_key,
+        label=preset.label,
+        description=preset.description,
+        duration_seconds=preset.duration_seconds,
+        object_key=preset.object_key,
+        storage_scope=scope,
+    )
+
+
 @router.get(
     "/api/v1/video-projects/motion-references/presets",
     response_model=list[MotionReferencePresetOutput],
 )
-async def list_motion_reference_presets() -> list[MotionReferencePresetOutput]:
-    output_root = Path(settings.video_project_output_dir).resolve()
-    store = _object_store(output_root)
-    # Exception to 900s default: S3 motion-control URLs are signed when listing presets
-    # or uploading and stored in brief.motion_video_url; the executor reads that URL
-    # directly without re-signing after upstream LLM steps and the human Script Gate.
-    # Default stays 86400s (configurable, 60..86400) to avoid regressions while the
-    # review bundle whitelist projection closes the primary leak surface.
-    signed = store.presign_raw_key(
-        _M5_OFFICIAL_MOTION_RAW_KEY,
-        ttl_seconds=settings.cos_motion_reference_presign_ttl_seconds,
-    )
-    return [
-        MotionReferencePresetOutput(
-            key="m5_day_in_life_10s",
-            label="Momcozy M5 官方日常动作参考（10s 竖屏）",
-            description="来自 Momcozy M5 Smart 官方产品页日常片段（已授权内部验收参考）",
-            duration_seconds=10.0,
-            motion_video_url=signed or _M5_OFFICIAL_SHOP_VIDEO_URL,
+async def list_motion_reference_presets(
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> list[MotionReferencePresetOutput]:
+    presets = await MotionReferencePresetRepository(session).list_active()
+    return [_motion_preset_output(preset) for preset in presets]
+
+
+@router.post(
+    "/api/v1/video-projects/motion-references/presets",
+    response_model=MotionReferencePresetOutput,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_motion_reference_preset(
+    payload: MotionReferencePresetInput,
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+    account_context: AccountContextDependency,
+) -> MotionReferencePresetOutput:
+    if payload.storage_scope != "tenant":
+        raise ApiProblem(
+            status=422,
+            code="MOTION_REFERENCE_INVALID",
+            title="Motion reference invalid",
+            detail="Only tenant-scoped motion reference presets may be created via the API.",
         )
-    ]
+    raw_key = payload.object_key.strip()
+    if raw_key.lower().startswith(("http://", "https://")) or "?" in raw_key or "\\" in raw_key:
+        raise ApiProblem(
+            status=422,
+            code="MOTION_REFERENCE_INVALID",
+            title="Motion reference invalid",
+            detail="Preset object_key must be a tenant object key, not a URL.",
+        )
+    parsed = parse_tenant_motion_reference_key(raw_key)
+    if parsed is None:
+        raise ApiProblem(
+            status=422,
+            code="MOTION_REFERENCE_INVALID",
+            title="Motion reference invalid",
+            detail="Preset object_key must match tenants/{tenant_id}/motion-references/{filename}.",
+        )
+    owner_tenant_id, filename = parsed
+    if owner_tenant_id != account_context.tenant_id:
+        raise _motion_reference_not_found()
+    if Path(filename).suffix.lower() not in _MOTION_SUFFIX_MIME:
+        raise ApiProblem(
+            status=422,
+            code="MOTION_REFERENCE_INVALID",
+            title="Motion reference invalid",
+            detail="Preset object_key must reference a supported video file.",
+        )
+    output_root = Path(settings.video_project_output_dir).resolve()
+    materialized = await _object_store(output_root).materialize(raw_key)
+    if materialized is None or not materialized.is_file():
+        raise _motion_reference_not_found()
+    try:
+        async with session.begin():
+            preset = await MotionReferencePresetRepository(session).create(
+                preset_key=payload.preset_key.strip(),
+                label=payload.label.strip(),
+                description=payload.description.strip(),
+                object_key=raw_key,
+                storage_scope="tenant",
+                duration_seconds=payload.duration_seconds,
+            )
+    except MotionPresetConflictError as exc:
+        raise ApiProblem(
+            status=409,
+            code="MOTION_PRESET_CONFLICT",
+            title="Motion reference preset conflict",
+            detail=str(exc),
+        ) from exc
+    return _motion_preset_output(preset)
+
+
+@router.delete(
+    "/api/v1/video-projects/motion-references/presets/{preset_key}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def delete_motion_reference_preset(
+    preset_key: str,
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> None:
+    async with session.begin():
+        deleted = await MotionReferencePresetRepository(session).soft_delete(preset_key)
+    if not deleted:
+        raise _motion_preset_not_found()
 
 
 @router.post(
@@ -303,20 +401,7 @@ async def upload_motion_reference(
                     "error_detail": str(exc)[:500],
                 },
             )
-        # Exception to 900s default: S3 motion-control URLs are signed when listing presets
-        # or uploading and stored in brief.motion_video_url; the executor reads that URL
-        # directly without re-signing after upstream LLM steps and the human Script Gate.
-        # Default stays 86400s (configurable, 60..86400) to avoid regressions while the
-        # review bundle whitelist projection closes the primary leak surface.
-        presigned = (
-            None
-            if storage_degraded
-            else store.presign_get(
-                relative_path,
-                ttl_seconds=settings.cos_motion_reference_presign_ttl_seconds,
-            )
-        )
-        fallback_url = str(request.url_for("download_motion_reference", filename=filename))
+        download_path = f"/api/v1/video-projects/motion-references/{filename}"
         return MotionReferenceUploadOutput(
             filename=filename,
             sha256=sha256,
@@ -324,11 +409,12 @@ async def upload_motion_reference(
             duration_seconds=probed.duration_seconds,
             width=probed.width,
             height=probed.height,
-            motion_video_url=presigned or fallback_url,
+            object_key=relative_path,
+            download_path=download_path,
             storage_backend=(
                 "local_only_degraded"
                 if storage_degraded
-                else ("cos" if presigned else "local")
+                else ("cos" if store.remote_enabled else "local")
             ),
         )
     finally:
@@ -439,6 +525,57 @@ def _fact_binding_problem(exc: Exception) -> ApiProblem:
     )
 
 
+async def _validate_brief_motion_object_key(
+    brief: dict[str, object],
+    session: AsyncSession,
+    tenant_id: UUID,
+) -> None:
+    raw_value = brief.get("motion_reference_object_key")
+    if raw_value is None:
+        return
+    if not isinstance(raw_value, str):
+        raise ApiProblem(
+            status=422,
+            code="MOTION_REFERENCE_INVALID",
+            title="Motion reference invalid",
+            detail="brief.motion_reference_object_key must be a tenant object key.",
+        )
+    key = raw_value.strip()
+    if not key:
+        return
+    if (
+        key.lower().startswith(("http://", "https://"))
+        or "?" in key
+        or "\\" in key
+        or ".." in key.split("/")
+        or any(ord(ch) < 32 for ch in key)
+    ):
+        raise ApiProblem(
+            status=422,
+            code="MOTION_REFERENCE_INVALID",
+            title="Motion reference invalid",
+            detail="brief.motion_reference_object_key must be an object key, not a URL.",
+        )
+    parsed = parse_tenant_motion_reference_key(key)
+    if parsed is not None:
+        owner_tenant_id, filename = parsed
+        if owner_tenant_id != tenant_id:
+            raise _motion_reference_not_found()
+        if Path(filename).suffix.lower() not in _MOTION_SUFFIX_MIME:
+            raise ApiProblem(
+                status=422,
+                code="MOTION_REFERENCE_INVALID",
+                title="Motion reference invalid",
+                detail="brief.motion_reference_object_key must reference a supported video file.",
+            )
+        return
+    # Allow ops-seeded raw presets explicitly owned by the active tenant.
+    preset = await MotionReferencePresetRepository(session).get_active_by_object_key(key)
+    await session.rollback()
+    if preset is None:
+        raise _motion_reference_not_found()
+
+
 @router.post(
     "/api/v1/video-projects",
     response_model=VideoProjectOutput,
@@ -448,7 +585,13 @@ async def create_video_project(
     payload: VideoProjectInput,
     session: Annotated[AsyncSession, Depends(get_db_session)],
     guard: Annotated[SsrfGuard, Depends(get_ssrf_guard)],
+    account_context: AccountContextDependency,
 ) -> VideoProjectOutput:
+    await _validate_brief_motion_object_key(
+        payload.brief,
+        session,
+        account_context.tenant_id,
+    )
     await _validate_brief_motion_url(
         payload.scene_key.value,
         payload.brief,
@@ -881,7 +1024,13 @@ async def update_video_project_brief(
     payload: VideoProjectBriefUpdateInput,
     session: Annotated[AsyncSession, Depends(get_db_session)],
     guard: Annotated[SsrfGuard, Depends(get_ssrf_guard)],
+    account_context: AccountContextDependency,
 ) -> VideoProjectOutput:
+    await _validate_brief_motion_object_key(
+        payload.brief,
+        session,
+        account_context.tenant_id,
+    )
     await _validate_brief_motion_url(
         "",
         payload.brief,

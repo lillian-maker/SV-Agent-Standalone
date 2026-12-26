@@ -418,11 +418,12 @@ describe("video projects workspace", () => {
       http.get("/api/desktop/v1/video-projects/motion-references/presets", () =>
         HttpResponse.json([
           {
-            key: "m5_day_in_life_10s",
-            label: "Momcozy M5 官方日常动作参考（10s 竖屏）",
-            description: "官方日常片段",
+            key: "workspace_demo_10s",
+            label: "工作区通用动作参考（10s 竖屏）",
+            description: "租户自定义动作参考片段",
             duration_seconds: 10.0,
-            motion_video_url: "https://cos.example.com/m5-motion.mp4", // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
+            object_key: "tenants/22222222-2222-4222-8222-222222222222/motion-references/demo.mp4",
+            storage_scope: "tenant",
           },
         ]),
       ),
@@ -441,12 +442,14 @@ describe("video projects workspace", () => {
     const user = userEvent.setup();
     const first = render(<TestApp initialEntries={["/s3"]} />);
     const presetButton = await screen.findByRole("button", {
-      name: /选用：Momcozy M5 官方日常动作参考/,
+      name: /选用：工作区通用动作参考/,
     });
     await user.click(presetButton);
-    expect(screen.getByLabelText(/动作参考视频 URL/)).toHaveValue(
-      "https://cos.example.com/m5-motion.mp4", // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
-    );
+    expect(
+      await screen.findByText(
+        "tenants/22222222-2222-4222-8222-222222222222/motion-references/demo.mp4",
+      ),
+    ).toBeVisible();
     first.unmount();
 
     render(<TestApp initialEntries={["/s1"]} />);
@@ -701,7 +704,10 @@ describe("video projects workspace", () => {
     await user.type(screen.getByLabelText("行动引导文案"), "Shop now");
 
     expect(
-      screen.getByText(/当前 S3 主模型需要动作参考视频 URL（必填）/),
+      screen.getByText(/当前 S3 主模型需要动作参考视频/),
+    ).toBeVisible();
+    expect(
+      screen.getByText(/当前工作区暂无动作参考预设/),
     ).toBeVisible();
     expect(screen.getByRole("button", { name: "创建项目" })).toBeDisabled();
     expect(posts).toBe(0);

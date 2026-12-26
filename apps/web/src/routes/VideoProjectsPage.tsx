@@ -128,6 +128,7 @@ export function VideoProjectsPage({
     null,
   );
   const [motionFile, setMotionFile] = useState<File | null>(null);
+  const [motionReferenceObjectKey, setMotionReferenceObjectKey] = useState("");
   const [selectedProductId, setSelectedProductId] = useState("");
   const [selectedSnapshotId, setSelectedSnapshotId] = useState("");
   const [selectedFactIds, setSelectedFactIds] = useState<string[] | null>(null);
@@ -136,6 +137,7 @@ export function VideoProjectsPage({
     // resolved scene actually changes, so same-scene clicks and reloads keep values.
     setAppliedSceneKey(sceneKey);
     setValues({});
+    setMotionReferenceObjectKey("");
     setFormValidationError(null);
     // Reference images belong to one scene's brief; a scene switch must not
     // leak them into another scene's create payload.
@@ -174,9 +176,10 @@ export function VideoProjectsPage({
   const uploadMotion = useMutation({
     mutationFn: (file: File) => api.uploadMotionReference(file),
     onSuccess: (result) => {
+      setMotionReferenceObjectKey(result.object_key);
       setValues((current) => ({
         ...current,
-        motion_video_url: result.motion_video_url,
+        motion_video_url: "",
       }));
       setMotionFile(null);
     },
@@ -211,6 +214,9 @@ export function VideoProjectsPage({
               .map((input) => [input.key, inputValue(values[input.key], input)])
               .filter(([, value]) => value !== undefined),
           ),
+          ...(motionReferenceObjectKey.trim()
+            ? { motion_reference_object_key: motionReferenceObjectKey.trim() }
+            : {}),
           ...(prompt.trim() ? { prompt: prompt.trim() } : {}),
           ...(voiceId.trim() ? { voice_id: voiceId.trim() } : {}),
           ...(REFERENCE_IMAGE_SCENES.has(sceneKey) && referenceImages.length > 0
@@ -280,9 +286,13 @@ export function VideoProjectsPage({
     selectedScene?.inputs.filter((input) => input.kind !== "asset") ?? [];
   const assetInputs =
     selectedScene?.inputs.filter((input) => input.kind === "asset") ?? [];
-  const missingInputs = textInputs.filter(
-    (input) => input.required && !(values[input.key] ?? "").trim(),
-  );
+  const missingInputs = textInputs.filter((input) => {
+    if (!input.required) return false;
+    if (input.key === "motion_video_url" && motionReferenceObjectKey.trim()) {
+      return false;
+    }
+    return !(values[input.key] ?? "").trim();
+  });
   const factBindingRequired = selectedScene?.fact_binding_required !== false;
   const hasPartialBinding =
     Boolean(selectedProductId) !== Boolean(selectedSnapshotId);
@@ -530,34 +540,61 @@ export function VideoProjectsPage({
                     }))
                   }
                   placeholder={`填写${input.label}`}
-                  required={input.required}
+                  required={
+                    input.required &&
+                    !(
+                      input.key === "motion_video_url" &&
+                      motionReferenceObjectKey.trim()
+                    )
+                  }
                 />
               )}
             </label>
             {input.key === "motion_video_url" && (
               <div className="motion-reference-controls">
-                {input.required && !(values[input.key] ?? "").trim() && (
-                  <p className="provider-notice" role="status">
-                    当前 S3 主模型需要动作参考视频 URL（必填），请填写链接、选用预设或上传动作参考视频后再创建项目。
-                  </p>
-                )}
-                <div className="motion-reference-actions">
-                  {(motionPresets.data ?? []).map((preset) => (
+                {input.required &&
+                  !(values[input.key] ?? "").trim() &&
+                  !motionReferenceObjectKey.trim() && (
+                    <p className="provider-notice" role="status">
+                      当前 S3 主模型需要动作参考视频，请上传动作参考视频、选用本工作区预设或填写公开 HTTPS 链接后再创建项目。
+                    </p>
+                  )}
+                {motionReferenceObjectKey.trim() && (
+                  <p className="provider-hint" role="status">
+                    已绑定工作区动作参考对象：<code>{motionReferenceObjectKey}</code>（执行期实时签发短效地址）{" "}
                     <button
-                      key={preset.key}
                       className="button button-secondary"
                       type="button"
-                      onClick={() =>
-                        setValues((current) => ({
-                          ...current,
-                          motion_video_url: preset.motion_video_url,
-                        }))
-                      }
+                      onClick={() => setMotionReferenceObjectKey("")}
                     >
-                      选用：{preset.label}
+                      清除
                     </button>
-                  ))}
-                </div>
+                  </p>
+                )}
+                {(motionPresets.data ?? []).length === 0 ? (
+                  <p className="provider-hint">
+                    当前工作区暂无动作参考预设。请直接上传 MP4/MOV/WEBM/M4V 视频文件，或填写公开 HTTPS 动作参考链接。
+                  </p>
+                ) : (
+                  <div className="motion-reference-actions">
+                    {(motionPresets.data ?? []).map((preset) => (
+                      <button
+                        key={preset.key}
+                        className="button button-secondary"
+                        type="button"
+                        onClick={() => {
+                          setMotionReferenceObjectKey(preset.object_key);
+                          setValues((current) => ({
+                            ...current,
+                            motion_video_url: "",
+                          }));
+                        }}
+                      >
+                        选用：{preset.label}
+                      </button>
+                    ))}
+                  </div>
+                )}
                 <div className="voice-input-row">
                   <input
                     type="file"

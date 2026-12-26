@@ -640,7 +640,11 @@ def _project_brief(brief: Mapping[str, Any]) -> dict[str, Any]:
         brand = _project_brand_package(brief["brand_package"])
         if brand is not None:
             projected["brand_package"] = brand
-    motion_ref = _safe_media_ref(brief.get("motion_reference_ref") or brief.get("motion_video_url"))
+    motion_ref = _safe_media_ref(
+        brief.get("motion_reference_ref")
+        or brief.get("motion_reference_object_key")
+        or brief.get("motion_video_url")
+    )
     if motion_ref is not None:
         projected["motion_reference_ref"] = motion_ref
     product_ref = _safe_media_ref(brief.get("product_ref") or brief.get("product_url"))

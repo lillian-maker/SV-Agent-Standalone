@@ -331,6 +331,13 @@ ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
     ("POST", "/api/v1/video-projects/motion-references"): RouteAuthPolicy(
         "desktop.store", "required_fail_closed"
     ),
+    ("POST", "/api/v1/video-projects/motion-references/presets"): RouteAuthPolicy(
+        "desktop.store", "required_fail_closed"
+    ),
+    (
+        "DELETE",
+        "/api/v1/video-projects/motion-references/presets/{preset_key}",
+    ): RouteAuthPolicy("desktop.store", "required_fail_closed"),
     ("POST", "/api/v1/video-projects/{project_id}/assets"): RouteAuthPolicy(
         "desktop.store", "required_fail_closed"
     ),

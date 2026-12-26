@@ -568,10 +568,7 @@ async def test_motion_reference_presets_and_upload_round_trip(
     monkeypatch.setattr(FfprobeMediaProbe, "probe", fake_probe)
     presets = await client.get("/api/v1/video-projects/motion-references/presets")
     assert presets.status_code == 200
-    items = presets.json()
-    assert len(items) == 1
-    assert items[0]["key"] == "m5_day_in_life_10s"
-    assert items[0]["motion_video_url"].startswith("https://")
+    assert presets.json() == []
 
     uploaded = await client.post(
         "/api/v1/video-projects/motion-references",
@@ -581,9 +578,11 @@ async def test_motion_reference_presets_and_upload_round_trip(
     payload = uploaded.json()
     assert payload["duration_seconds"] == 8.0
     assert payload["width"] == 720
-    assert payload["motion_video_url"].endswith(payload["filename"])
+    assert payload["object_key"].endswith(f"/motion-references/{payload['filename']}")
+    assert payload["download_path"] == f"/api/v1/video-projects/motion-references/{payload['filename']}"
+    assert "motion_video_url" not in payload
 
-    downloaded = await client.get(f"/api/v1/video-projects/motion-references/{payload['filename']}")
+    downloaded = await client.get(payload["download_path"])
     assert downloaded.status_code == 200
     assert downloaded.content == mp4_bytes
 
@@ -1027,26 +1026,28 @@ async def test_update_brief_allowed_after_revise_and_blocked_when_terminal(
     assert events[0].payload["updated_keys"] == ["prompt"]
 
 
-async def test_motion_reference_presign_uses_configured_ttl(
+async def test_motion_reference_upload_returns_object_key_without_long_presign_ttl(
     client: AsyncClient,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from pydantic import SecretStr
+    from pydantic import SecretStr, ValidationError
 
     from app.adapters.storage.object_store import DualWriteObjectStore
     from app.ports.object_store import StoredObject
+    from app.settings import Settings
 
     monkeypatch.setattr(video_project_routes.settings, "video_project_output_dir", str(tmp_path))
     monkeypatch.setattr(video_project_routes.settings, "cos_bucket", "demo-1250000000")
     monkeypatch.setattr(video_project_routes.settings, "cos_region", "ap-singapore")
     monkeypatch.setattr(video_project_routes.settings, "cos_secret_id", SecretStr("AKIDtest"))
     monkeypatch.setattr(video_project_routes.settings, "cos_secret_key", SecretStr("secret-key"))
-    assert video_project_routes.settings.cos_motion_reference_presign_ttl_seconds == 86400
+    assert video_project_routes.settings.cos_motion_reference_presign_ttl_seconds == 900
 
-    recorded_ttls: list[tuple[str, int | None]] = []
-    orig_presign_raw = DualWriteObjectStore.presign_raw_key
-    orig_presign_get = DualWriteObjectStore.presign_get
+    with pytest.raises(ValidationError):
+        Settings(cos_motion_reference_presign_ttl_seconds=901)
+
+    presign_calls: list[tuple[str, int | None]] = []
 
     def spy_presign_raw(
         self: DualWriteObjectStore,
@@ -1054,8 +1055,8 @@ async def test_motion_reference_presign_uses_configured_ttl(
         *,
         ttl_seconds: int | None = None,
     ) -> str | None:
-        recorded_ttls.append(("raw", ttl_seconds))
-        return orig_presign_raw(self, raw_key, ttl_seconds=ttl_seconds)
+        presign_calls.append(("raw", ttl_seconds))
+        return None
 
     def spy_presign_get(
         self: DualWriteObjectStore,
@@ -1063,8 +1064,8 @@ async def test_motion_reference_presign_uses_configured_ttl(
         *,
         ttl_seconds: int | None = None,
     ) -> str | None:
-        recorded_ttls.append(("get", ttl_seconds))
-        return orig_presign_get(self, relative_path, ttl_seconds=ttl_seconds)
+        presign_calls.append(("get", ttl_seconds))
+        return None
 
     async def fake_put_file(
         self: DualWriteObjectStore,
@@ -1099,7 +1100,7 @@ async def test_motion_reference_presign_uses_configured_ttl(
 
     presets = await client.get("/api/v1/video-projects/motion-references/presets")
     assert presets.status_code == 200
-    assert "q-signature=" in presets.json()[0]["motion_video_url"]
+    assert presets.json() == []
 
     mp4_bytes = b"\x00\x00\x00\x18ftypisom\x00\x00\x02\x00isomiso2motion-video"
     uploaded = await client.post(
@@ -1107,65 +1108,31 @@ async def test_motion_reference_presign_uses_configured_ttl(
         files={"file": ("motion.mp4", mp4_bytes, "video/mp4")},
     )
     assert uploaded.status_code == 201
-    assert uploaded.json()["storage_backend"] == "cos"
-    assert "q-signature=" in uploaded.json()["motion_video_url"]
-    assert recorded_ttls == [("raw", 86400), ("get", 86400)]
+    payload = uploaded.json()
+    assert payload["storage_backend"] == "cos"
+    assert "object_key" in payload
+    assert "q-signature=" not in payload["object_key"]
+    assert presign_calls == []
 
-    # Cross-behavior (d): the 86400s COS presigned URL passes M1-2 public URL validation.
-    from app.adapters.connectors.ssrf import SsrfGuard, validate_motion_video_url
-    from app.api.routes.product_imports import get_ssrf_guard
-    from app.main import app
-
-    class _PublicResolver:
-        async def resolve(self, host: str) -> tuple[str, ...]:
-            return ("93.184.216.34",)
-
-    presigned_motion_url = uploaded.json()["motion_video_url"]
-    validated_url = await validate_motion_video_url(
-        presigned_motion_url,
-        SsrfGuard(_PublicResolver()),
-    )
-    assert validated_url == presigned_motion_url
-    app.dependency_overrides[get_ssrf_guard] = lambda: SsrfGuard(_PublicResolver())
     binding = await _seed_bound_fact(client)
-    try:
-        created = await client.post(
-            "/api/v1/video-projects",
-            json={
-                **binding,
-                "scene_key": "product_direct",
-                "title": "Presigned motion URL project",
-                "brief": {
-                    "product_name": "Bottle warmer",
-                    "selling_points": ["fast heating"],
-                    "usage_scene": "night feed",
-                    "tone": "warm",
-                    "duration_seconds": 4,
-                    "motion_video_url": presigned_motion_url,
-                },
+    created = await client.post(
+        "/api/v1/video-projects",
+        json={
+            **binding,
+            "scene_key": "product_direct",
+            "title": "Object key motion project",
+            "brief": {
+                "product_name": "Bottle warmer",
+                "selling_points": ["fast heating"],
+                "usage_scene": "night feed",
+                "tone": "warm",
+                "duration_seconds": 4,
+                "motion_reference_object_key": payload["object_key"],
             },
-        )
-    finally:
-        app.dependency_overrides.pop(get_ssrf_guard, None)
+        },
+    )
     assert created.status_code == 201
-
-    recorded_ttls.clear()
-    monkeypatch.setattr(
-        video_project_routes.settings,
-        "cos_motion_reference_presign_ttl_seconds",
-        1800,
-    )
-    presets_override = await client.get("/api/v1/video-projects/motion-references/presets")
-    assert presets_override.status_code == 200
-    assert "q-signature=" in presets_override.json()[0]["motion_video_url"]
-
-    uploaded_override = await client.post(
-        "/api/v1/video-projects/motion-references",
-        files={"file": ("motion.mp4", mp4_bytes, "video/mp4")},
-    )
-    assert uploaded_override.status_code == 201
-    assert "q-signature=" in uploaded_override.json()["motion_video_url"]
-    assert recorded_ttls == [("raw", 1800), ("get", 1800)]
+    assert created.json()["brief"]["motion_reference_object_key"] == payload["object_key"]
 
 
 async def test_private_motion_url_rejected_before_lease_or_submit_attempt(

@@ -17,6 +17,8 @@ from app.adapters.connectors.ssrf import (
 )
 from app.adapters.db.tenant_guard import get_active_tenant_id
 from app.adapters.storage.tenant_paths import (
+    extract_motion_key_from_cos_url,
+    parse_tenant_motion_reference_key,
     tenant_project_relative_prefix,
     validate_project_storage_path,
 )
@@ -443,6 +445,8 @@ class VideoProjectStepExecutor:
         tenant_id: UUID | None = None,
         require_tenant_for_paths: bool = False,
         fact_loader: Callable[[VideoProject], Awaitable[FactSnapshotBundle | None]] | None = None,
+        motion_reference_presign_ttl_seconds: int = 900,
+        motion_preset_scope_loader: Callable[[str], Awaitable[str | None]] | None = None,
     ) -> None:
         self.text_provider = text_provider
         self.video_provider = video_provider
@@ -471,6 +475,11 @@ class VideoProjectStepExecutor:
         self.tenant_id = tenant_id
         self.require_tenant_for_paths = require_tenant_for_paths
         self.fact_loader = fact_loader
+        self.motion_reference_presign_ttl_seconds = min(
+            max(60, motion_reference_presign_ttl_seconds),
+            900,
+        )
+        self.motion_preset_scope_loader = motion_preset_scope_loader
 
     def _effective_tenant_id(self) -> UUID | None:
         return self.tenant_id if self.tenant_id is not None else get_active_tenant_id()
@@ -901,6 +910,124 @@ class VideoProjectStepExecutor:
             data_uris.append(f"data:image/jpeg;base64,{encoded}")
         return tuple(data_uris)
 
+    async def _resolve_motion_reference(
+        self,
+        project: VideoProject,
+    ) -> tuple[str | None, str | None]:
+        """Resolve a motion reference to (short_lived_url, stable_digest_anchor).
+
+        DEC-M2-02 / ACC-001:
+        1. Prefer ``brief.motion_reference_object_key`` and JIT presign <= 900s.
+        2. For legacy ``brief.motion_video_url``: if it parses to a COS key owned
+           by the active tenant, convert to JIT presign <= 900s; cross-tenant COS
+           keys fail closed; otherwise validate as a public HTTPS URL via SsrfGuard.
+        """
+        raw_object_key = project.brief.get("motion_reference_object_key")
+        if isinstance(raw_object_key, str) and raw_object_key.strip():
+            key = raw_object_key.strip()
+            if (
+                key.lower().startswith(("http://", "https://"))
+                or "?" in key
+                or "\\" in key
+                or ".." in key.split("/")
+            ):
+                raise StepBlocked(
+                    "MOTION_REFERENCE_INVALID",
+                    "brief.motion_reference_object_key must be a valid object key.",
+                )
+            ttl = self.motion_reference_presign_ttl_seconds
+            parsed = parse_tenant_motion_reference_key(key)
+            if parsed is not None:
+                owner_tenant_id, _filename = parsed
+                active_tenant_id = self._effective_tenant_id()
+                if active_tenant_id is not None and owner_tenant_id != active_tenant_id:
+                    raise StepBlocked(
+                        "MOTION_REFERENCE_INVALID",
+                        "Motion reference object key does not belong to the active tenant.",
+                    )
+                signed = (
+                    self.object_store.presign_get(key, ttl_seconds=ttl)
+                    if self.object_store is not None
+                    else None
+                )
+            else:
+                scope: str | None = None
+                if self.motion_preset_scope_loader is not None:
+                    scope = await self.motion_preset_scope_loader(key)
+                if scope is None:
+                    raise StepBlocked(
+                        "MOTION_REFERENCE_INVALID",
+                        "Motion reference object key is not registered for this tenant.",
+                    )
+                presign_raw = getattr(self.object_store, "presign_raw_key", None)
+                if scope == "raw" and callable(presign_raw):
+                    signed = presign_raw(key, ttl_seconds=ttl)
+                elif self.object_store is not None:
+                    signed = self.object_store.presign_get(key, ttl_seconds=ttl)
+                else:
+                    signed = None
+            if not signed:
+                raise StepBlocked(
+                    "MOTION_REFERENCE_STORE_UNAVAILABLE",
+                    "Object storage is unavailable for JIT motion reference signing.",
+                )
+            try:
+                validated = await validate_motion_video_url(signed, self.ssrf_guard)
+            except SourceFetchBlocked as exc:
+                raise StepBlocked(
+                    "MOTION_URL_INVALID",
+                    "Signed motion reference URL failed public URL validation.",
+                ) from exc
+            return validated, f"object_key:{key}"
+
+        legacy_url = _motion_video_url(project)
+        if legacy_url is None:
+            return None, None
+        cos_host = getattr(self.object_store, "cos_host", None)
+        if isinstance(cos_host, str) and cos_host and self.object_store is not None:
+            cos_prefix = str(getattr(self.object_store, "cos_prefix", ""))
+            legacy_prefixes = tuple(getattr(self.object_store, "legacy_read_prefixes", ()))
+            extracted = extract_motion_key_from_cos_url(
+                legacy_url,
+                cos_host=cos_host,
+                prefixes=(cos_prefix, *legacy_prefixes),
+            )
+            if extracted is not None:
+                owner_tenant_id, rel_key, raw_key, matched_legacy = extracted
+                active_tenant_id = self._effective_tenant_id()
+                if active_tenant_id is not None and owner_tenant_id != active_tenant_id:
+                    raise StepBlocked(
+                        "MOTION_REFERENCE_INVALID",
+                        "Motion reference URL does not belong to the active tenant.",
+                    )
+                ttl = self.motion_reference_presign_ttl_seconds
+                presign_raw = getattr(self.object_store, "presign_raw_key", None)
+                if matched_legacy and callable(presign_raw):
+                    resigned = presign_raw(raw_key, ttl_seconds=ttl)
+                else:
+                    resigned = self.object_store.presign_get(rel_key, ttl_seconds=ttl)
+                if not resigned:
+                    raise StepBlocked(
+                        "MOTION_REFERENCE_STORE_UNAVAILABLE",
+                        "Object storage is unavailable for JIT motion reference signing.",
+                    )
+                try:
+                    validated = await validate_motion_video_url(resigned, self.ssrf_guard)
+                except SourceFetchBlocked as exc:
+                    raise StepBlocked(
+                        "MOTION_URL_INVALID",
+                        "Signed motion reference URL failed public URL validation.",
+                    ) from exc
+                return validated, f"object_key:{rel_key}"
+        try:
+            validated = await validate_motion_video_url(legacy_url, self.ssrf_guard)
+        except SourceFetchBlocked as exc:
+            raise StepBlocked(
+                "MOTION_URL_INVALID",
+                "brief.motion_video_url must be a public https URL.",
+            ) from exc
+        return validated, legacy_url
+
     async def _source_video_first_frame_data_uri(
         self,
         project: VideoProject,
@@ -945,17 +1072,18 @@ class VideoProjectStepExecutor:
     ) -> dict[str, Any]:
         route = video_route(project.scene)
         spec = video_model(route.primary)
-        motion_video_url = (
-            await _validated_motion_video_url(project, self.ssrf_guard)
-            if spec.motion_control
-            else None
-        )
+        motion_video_url: str | None = None
+        motion_reference_digest: str | None = None
+        if spec.motion_control:
+            motion_video_url, motion_reference_digest = await self._resolve_motion_reference(
+                project
+            )
         first_frame_url = await self._resolve_first_image_data_uri(project)
         if spec.motion_control:
             if motion_video_url is None:
                 raise StepBlocked(
                     "MOTION_INPUT_REQUIRED",
-                    "Set brief.motion_video_url to a public http(s) motion reference video.",
+                    "Set brief.motion_reference_object_key or brief.motion_video_url.",
                 )
             if first_frame_url is None:
                 first_frame_url = await self._source_video_first_frame_data_uri(project)
@@ -973,7 +1101,8 @@ class VideoProjectStepExecutor:
             "resolution": resolution,
             "aspect_ratio": aspect_ratio,
             "has_first_frame": first_frame_url is not None,
-            "motion_video_url": motion_video_url,
+            # Anchor idempotency on stable object_key rather than volatile JIT URLs (DEC-M2-02).
+            "motion_reference": motion_reference_digest,
         }
         input_digest = canonical_digest(digest_payload)
         idempotency_key = _short_idempotency_key(project.id, StepKey.SEEDANCE_CLIPS.value, input_digest)

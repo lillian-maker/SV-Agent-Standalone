@@ -1,7 +1,13 @@
 from __future__ import annotations
 
+import re
 from pathlib import Path
+from urllib.parse import unquote, urlparse
 from uuid import UUID
+
+_TENANT_MOTION_KEY_RE = re.compile(
+    r"^tenants/([0-9a-fA-F-]{36})/motion-references/([^/\\?#\x00-\x1f]+)$"
+)
 
 
 def tenant_project_relative_prefix(tenant_id: UUID, project_id: UUID) -> str:
@@ -10,6 +16,55 @@ def tenant_project_relative_prefix(tenant_id: UUID, project_id: UUID) -> str:
 
 def tenant_motion_reference_relative_path(tenant_id: UUID, filename: str) -> str:
     return f"tenants/{tenant_id}/motion-references/{filename}"
+
+
+def parse_tenant_motion_reference_key(
+    object_key: str,
+) -> tuple[UUID, str] | None:
+    """Parse ``tenants/{uuid}/motion-references/{filename}`` safely."""
+    normalized = _normalize_rel_path(object_key)
+    if normalized is None:
+        return None
+    match = _TENANT_MOTION_KEY_RE.match(normalized)
+    if match is None:
+        return None
+    filename = match.group(2)
+    if filename.startswith("."):
+        return None
+    try:
+        parsed_tenant = UUID(match.group(1))
+    except ValueError:
+        return None
+    return parsed_tenant, filename
+
+
+def extract_motion_key_from_cos_url(
+    url: str,
+    *,
+    cos_host: str,
+    prefixes: tuple[str, ...],
+) -> tuple[UUID, str, str, bool] | None:
+    """Extract (owner_tenant_id, relative_key, raw_key, matched_legacy) from a COS URL.
+
+    Returns None when the URL does not point to this COS host or does not match
+    a ``tenants/{uuid}/motion-references/{filename}`` key under any known prefix.
+    """
+    parsed = urlparse(url)
+    if parsed.scheme != "https" or parsed.hostname != cos_host.lower():
+        return None
+    path = unquote(parsed.path).lstrip("/")
+    ordered = [(p.strip().strip("/"), idx > 0) for idx, p in enumerate(prefixes) if p.strip("/")]
+    for prefix, is_legacy in ordered:
+        marker = f"{prefix}/"
+        if path.startswith(marker):
+            relative = path[len(marker) :]
+            parsed_key = parse_tenant_motion_reference_key(relative)
+            if parsed_key is not None:
+                return parsed_key[0], relative, path, is_legacy
+    parsed_key = parse_tenant_motion_reference_key(path)
+    if parsed_key is not None:
+        return parsed_key[0], path, path, False
+    return None
 
 
 def _normalize_rel_path(storage_path: str) -> str | None:

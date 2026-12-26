@@ -11,10 +11,12 @@ from uuid import uuid4
 
 import httpx
 
+from app.domain.common.product_identity import load_product_identity
 from app.ports.object_store import ObjectStore, ObjectStoreError, StoredObject
 
 _CHUNK_SIZE = 1024 * 1024
 DEFAULT_PRESIGN_TTL_SECONDS = 900
+DEFAULT_COS_PREFIX = load_product_identity().default_cos_prefix
 LOGGER = logging.getLogger(__name__)
 
 
@@ -167,7 +169,8 @@ class CosHttpObjectStore:
         region: str,
         secret_id: str,
         secret_key: str,
-        prefix: str = "sv-agent/prod/media",
+        prefix: str = DEFAULT_COS_PREFIX,
+        legacy_read_prefixes: tuple[str, ...] = (),
         default_presign_ttl_seconds: int = DEFAULT_PRESIGN_TTL_SECONDS,
         client: httpx.AsyncClient | None = None,
     ) -> None:
@@ -176,12 +179,25 @@ class CosHttpObjectStore:
         self._secret_id = secret_id.strip()
         self._secret_key = secret_key.strip()
         self._prefix = prefix.strip().strip("/")
+        self._legacy_read_prefixes = tuple(
+            cleaned
+            for item in legacy_read_prefixes
+            if (cleaned := item.strip().strip("/")) and cleaned != self._prefix
+        )
         self._default_presign_ttl_seconds = max(60, default_presign_ttl_seconds)
         self._client = client
 
     @property
     def host(self) -> str:
         return f"{self._bucket}.cos.{self._region}.myqcloud.com"
+
+    @property
+    def prefix(self) -> str:
+        return self._prefix
+
+    @property
+    def legacy_read_prefixes(self) -> tuple[str, ...]:
+        return self._legacy_read_prefixes
 
     def object_key(self, relative_path: str, *, raw_key: bool = False) -> str:
         cleaned = "/".join(
@@ -323,52 +339,70 @@ class CosHttpObjectStore:
         that case.
         """
         key = self.object_key(relative_path, raw_key=raw_key)
-        uri_path = "/" + quote(key, safe="/-_.~")
-        authorization, _ = self._sign("get", uri_path, ttl_seconds=900)
-        headers = {"Host": self.host, "Authorization": authorization}
-        url = f"https://{self.host}{uri_path}"
+        candidate_keys = [key]
+        if not raw_key and self._legacy_read_prefixes:
+            cleaned = "/".join(
+                part
+                for part in relative_path.strip().lstrip("/").split("/")
+                if part and part not in {".", ".."}
+            )
+            if cleaned:
+                for legacy_prefix in self._legacy_read_prefixes:
+                    legacy_key = (
+                        cleaned
+                        if cleaned.startswith(f"{legacy_prefix}/")
+                        else f"{legacy_prefix}/{cleaned}"
+                    )
+                    if legacy_key not in candidate_keys:
+                        candidate_keys.append(legacy_key)
 
         def _open_temp() -> tuple[Path, IO[bytes]]:
             destination.parent.mkdir(parents=True, exist_ok=True)
             temp_path = destination.parent / f".tmp-{uuid4().hex}"
             return temp_path, temp_path.open("wb")
 
-        temp_path, handle = await asyncio.to_thread(_open_temp)
-        digest = hashlib.sha256()
-        size = 0
-        committed = False
-        try:
-            if self._client is not None:
-                stream_context = self._client.stream("GET", url, headers=headers)
-            else:
-                stream_context = httpx.AsyncClient(
-                    timeout=180, trust_env=False
-                ).stream("GET", url, headers=headers)
-            async with stream_context as response:
-                if response.status_code == 404:
-                    return None
-                if response.status_code >= 400:
-                    raise ObjectStoreError(
-                        "COS_DOWNLOAD_FAILED",
-                        f"COS download failed with HTTP {response.status_code}.",
-                    )
-                async for chunk in response.aiter_bytes(_CHUNK_SIZE):
-                    await asyncio.to_thread(handle.write, chunk)
-                    size += len(chunk)
-                    digest.update(chunk)
-            await asyncio.to_thread(handle.close)
-            await asyncio.to_thread(temp_path.replace, destination)
-            committed = True
-        finally:
-            if not committed:
+        for candidate_key in candidate_keys:
+            uri_path = "/" + quote(candidate_key, safe="/-_.~")
+            authorization, _ = self._sign("get", uri_path, ttl_seconds=900)
+            headers = {"Host": self.host, "Authorization": authorization}
+            url = f"https://{self.host}{uri_path}"
+            temp_path, handle = await asyncio.to_thread(_open_temp)
+            digest = hashlib.sha256()
+            size = 0
+            committed = False
+            try:
+                if self._client is not None:
+                    stream_context = self._client.stream("GET", url, headers=headers)
+                else:
+                    stream_context = httpx.AsyncClient(
+                        timeout=180, trust_env=False
+                    ).stream("GET", url, headers=headers)
+                async with stream_context as response:
+                    if response.status_code == 404:
+                        continue
+                    if response.status_code >= 400:
+                        raise ObjectStoreError(
+                            "COS_DOWNLOAD_FAILED",
+                            f"COS download failed with HTTP {response.status_code}.",
+                        )
+                    async for chunk in response.aiter_bytes(_CHUNK_SIZE):
+                        await asyncio.to_thread(handle.write, chunk)
+                        size += len(chunk)
+                        digest.update(chunk)
                 await asyncio.to_thread(handle.close)
-                await asyncio.to_thread(temp_path.unlink, True)
-        return StoredObject(
-            key=key,
-            sha256=digest.hexdigest(),
-            size_bytes=size,
-            content_type="application/octet-stream",
-        )
+                await asyncio.to_thread(temp_path.replace, destination)
+                committed = True
+            finally:
+                if not committed:
+                    await asyncio.to_thread(handle.close)
+                    await asyncio.to_thread(temp_path.unlink, True)
+            return StoredObject(
+                key=candidate_key,
+                sha256=digest.hexdigest(),
+                size_bytes=size,
+                content_type="application/octet-stream",
+            )
+        return None
 
     def presign_get(
         self,
@@ -423,6 +457,18 @@ class DualWriteObjectStore(ObjectStore):
     @property
     def remote_enabled(self) -> bool:
         return self._remote is not None
+
+    @property
+    def cos_host(self) -> str | None:
+        return self._remote.host if self._remote is not None else None
+
+    @property
+    def cos_prefix(self) -> str:
+        return self._remote.prefix if self._remote is not None else ""
+
+    @property
+    def legacy_read_prefixes(self) -> tuple[str, ...]:
+        return self._remote.legacy_read_prefixes if self._remote is not None else ()
 
     async def put_file(
         self,
@@ -524,7 +570,8 @@ def build_object_store(
     region: str = "ap-singapore",
     secret_id: str = "",
     secret_key: str = "",
-    prefix: str = "sv-agent/prod/media",
+    prefix: str = DEFAULT_COS_PREFIX,
+    legacy_read_prefixes: tuple[str, ...] = (),
     default_presign_ttl_seconds: int = DEFAULT_PRESIGN_TTL_SECONDS,
     client: httpx.AsyncClient | None = None,
 ) -> DualWriteObjectStore:
@@ -541,6 +588,7 @@ def build_object_store(
             secret_id=secret_id,
             secret_key=secret_key,
             prefix=prefix,
+            legacy_read_prefixes=legacy_read_prefixes,
             default_presign_ttl_seconds=default_presign_ttl_seconds,
             client=client,
         )

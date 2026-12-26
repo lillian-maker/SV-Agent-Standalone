@@ -137,12 +137,22 @@ class VideoProjectDecisionInput(BaseModel):
         return self
 
 
+class MotionReferencePresetInput(BaseModel):
+    preset_key: str = Field(min_length=1, max_length=128, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9._-]*$")
+    label: str = Field(min_length=1, max_length=160)
+    description: str = Field(default="", max_length=1000)
+    duration_seconds: float = Field(gt=0, le=300)
+    object_key: str = Field(min_length=1, max_length=512)
+    storage_scope: str = Field(default="tenant", max_length=16)
+
+
 class MotionReferencePresetOutput(BaseModel):
     key: str
     label: str
     description: str
     duration_seconds: float
-    motion_video_url: str
+    object_key: str
+    storage_scope: Literal["tenant", "raw"]
 
 
 class MotionReferenceUploadOutput(BaseModel):
@@ -152,7 +162,8 @@ class MotionReferenceUploadOutput(BaseModel):
     duration_seconds: float | None
     width: int | None
     height: int | None
-    motion_video_url: str
+    object_key: str
+    download_path: str
     storage_backend: Literal["cos", "local", "local_only_degraded"]
 
 

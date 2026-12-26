@@ -4,6 +4,7 @@ from alembic import context
 from app.adapters.db import (  # noqa: F401
     identity_models,
     models,
+    motion_reference_models,
     provider_credential_models,
     sv_agent_models,
     tenant_models,

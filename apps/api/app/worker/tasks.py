@@ -991,6 +991,7 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
                     else ""
                 ),
                 prefix=settings.cos_prefix,
+                legacy_read_prefixes=settings.parsed_cos_legacy_read_prefixes(),
                 # Reuse the task-scoped client so COS calls share one
                 # connection pool instead of a fresh TLS handshake each time.
                 client=client,
@@ -1001,6 +1002,17 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
                 assert isinstance(target_project, VideoProject)
                 async with factory() as fact_session, fact_session.begin():
                     return await verify_bound_facts_for_update(fact_session, target_project)
+
+            async def _load_motion_preset_scope(object_key: str) -> str | None:
+                from app.adapters.db.motion_reference_repository import (
+                    MotionReferencePresetRepository,
+                )
+
+                async with factory() as preset_session:
+                    preset = await MotionReferencePresetRepository(
+                        preset_session
+                    ).get_active_by_object_key(object_key)
+                    return preset.storage_scope if preset is not None else None
 
             executor = VideoProjectStepExecutor(
                 text_provider=text_provider,
@@ -1026,6 +1038,8 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
                 tenant_id=get_active_tenant_id(),
                 require_tenant_for_paths=True,
                 fact_loader=_load_project_facts,  # type: ignore[arg-type]
+                motion_reference_presign_ttl_seconds=settings.cos_motion_reference_presign_ttl_seconds,
+                motion_preset_scope_loader=_load_motion_preset_scope,
             )
             await VideoProjectWorker(
                 factory,

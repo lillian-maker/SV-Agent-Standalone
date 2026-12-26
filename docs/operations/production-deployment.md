@@ -295,3 +295,15 @@ S1-S6 六个场景均已完成技术门和人工验收；技术 warn、人工结
 - 已实跑并验证：两库 `pg_restore --list` 通过（sv_agent 227 TOC、ai_video 107 TOC）。
 - `/opt/sv-agent/ops/reconcile_pink_uploads.py`（root cron 每日 04:45 dry-run，`--apply` 手动回传）对账本地 `uploads/` 与 COS `pink-uploads/`；已 `--apply` 补齐 3 个历史缺失文件，当前 `RECONCILE_CLEAN`。
 - 生命周期规则已生效（2026-11-09 客户在主账号补授权后）：`pink-uploads-ia-90d` — 前缀 `sv-agent/prod/uploads/pink-uploads/`，90 天转 STANDARD_IA；与既有 4 条规则合并后回读验证通过。注意桶级 lifecycle 读写需要 `Content-MD5` 头，备份脚本的 `cos_request` 已支持 `extra_headers` 并保留该能力。
+
+## 15. M2-5 去代号化、COS 前缀切换与 JIT 短效签名 SOP
+
+- **对象存储默认前缀变更**：新写入统一使用中性前缀 `REM_COS_PREFIX=product-video-workbench/media`。
+- **存量部署只读兼容（零搬迁、零删除）**：从历史版本升级的存量环境**必须**显式配置：
+  ```bash
+  REM_COS_LEGACY_READ_PREFIXES=sv-agent/prod/media
+  ```
+  主前缀读取返回 `404` 时，服务端仅在已通过租户鉴权与数据库属主校验后，按顺序从旧前缀只读回源，不搬迁、不删除任何已有对象。
+- **动作参考短效签名（`DEC-M2-02` / `ACC-001`）**：`REM_COS_MOTION_REFERENCE_PRESIGN_TTL_SECONDS` 默认值与上限均已收紧为 `900` 秒（不再签发 24h 长效 URL 存入项目 `brief`）；动作参考改为保存对象键并在执行期 JIT 签发。
+- **Provider User-Agent**：`REM_PROVIDER_USER_AGENT` 默认值改为 `product-video-workbench/0.1.0`，可通过环境变量覆盖。
+- **数据库迁移**：新增 `0027_motion_reference_presets`（零种子数据，空表起步）；升级后如需给特定租户配置 `storage_scope='raw'` 历史共享预设，仅允许运维通过数据库或管理脚本写入，API 严禁创建 `raw` 作用域预设。

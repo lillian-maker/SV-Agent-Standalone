@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import ORMExecuteState, Session
 
 from app.adapters.db import identity_models as _identity_models  # noqa: F401
+from app.adapters.db import motion_reference_models as _motion_reference_models  # noqa: F401
 from app.adapters.db import tenant_models as _tenant_models  # noqa: F401
 from app.domain.tenancy.errors import (
     TenantContextMismatchError,
@@ -32,6 +33,7 @@ DIRECT_TENANT_BUSINESS_TABLES: frozenset[str] = frozenset(
         "video_generations",
         "sv_tasks",
         "sv_command_receipts",
+        "motion_reference_presets",
     }
 )
 

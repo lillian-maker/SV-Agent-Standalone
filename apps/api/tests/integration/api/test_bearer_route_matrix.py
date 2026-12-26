@@ -116,9 +116,9 @@ async def test_all_70_routes_declare_scope_and_enforce_contract_rejection_codes(
 
     routes = _iter_routes(app)
     non_desktop_oidc = EXEMPT_ROUTES | PUBLIC_OAUTH_METADATA_ROUTES | MCP_SELF_GUARDED_ROUTES
-    # 69 ROUTE_AUTH_POLICIES (67 M2-3 + 1 /review/sagepack + 1 /products/{id}/snapshots)
-    # + 2 health GET + 2 /.well-known/oauth-protected-resource GET + 2 /mcp/v1 POST = 75
-    assert len(routes) == 75
+    # 71 ROUTE_AUTH_POLICIES (69 M2-7 + 2 motion preset CRUD)
+    # + 2 health GET + 2 /.well-known/oauth-protected-resource GET + 2 /mcp/v1 POST = 77
+    assert len(routes) == 77
     exempt_seen = 0
     public_oauth_seen = 0
     mcp_self_guarded_seen = 0
@@ -138,9 +138,14 @@ async def test_all_70_routes_declare_scope_and_enforce_contract_rejection_codes(
     assert exempt_seen == 2
     assert public_oauth_seen == 2
     assert mcp_self_guarded_seen == 2
-    assert len(ROUTE_AUTH_POLICIES) == 69
+    assert len(ROUTE_AUTH_POLICIES) == 71
     assert ("GET", "/api/v1/video-projects/{project_id}/review/sagepack") in ROUTE_AUTH_POLICIES
     assert ("GET", "/api/v1/products/{product_id}/snapshots") in ROUTE_AUTH_POLICIES
+    assert ("POST", "/api/v1/video-projects/motion-references/presets") in ROUTE_AUTH_POLICIES
+    assert (
+        "DELETE",
+        "/api/v1/video-projects/motion-references/presets/{preset_key}",
+    ) in ROUTE_AUTH_POLICIES
 
     # Mount a dynamic undeclared probe route to verify default-deny on missing scope metadata.
     probe_router = APIRouter()
