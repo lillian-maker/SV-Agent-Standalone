@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.domain.video.assets import AssetKind, StorageSyncState, VideoProjectAsset
 from app.domain.video.contracts import scene_requires_motion_video
+from app.domain.video.media_assets import MediaAssetReuseRole
 from app.domain.video.projects import VideoProject, VideoProjectStatus, VideoStepStatus
 from app.domain.video.scenes import SceneDefinition, SceneInputKind, SceneKey
 
@@ -35,6 +36,13 @@ class VideoSceneOutput(BaseModel):
     fact_binding_required: bool = True
 
 
+class ReusedAssetInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    asset_id: UUID
+    role: MediaAssetReuseRole
+
+
 class VideoProjectInput(BaseModel):
     scene_key: SceneKey
     title: str = Field(min_length=1, max_length=500)
@@ -43,6 +51,7 @@ class VideoProjectInput(BaseModel):
     fact_snapshot_id: UUID | None = None
     selected_fact_ids: list[UUID] | None = None
     excluded_fact_ids: list[UUID] = Field(default_factory=list)
+    reused_assets: list[ReusedAssetInput] = Field(default_factory=list, max_length=4)
 
 
 class VideoProjectDuplicateInput(BaseModel):

@@ -6,7 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
-EmbedSubworkbenchSchema = Literal["review", "timeline-diff", "media-upload"]
+EmbedSubworkbenchSchema = Literal["review", "timeline-diff", "media-upload", "assets"]
 
 
 class EmbedClaimCreateInput(BaseModel):

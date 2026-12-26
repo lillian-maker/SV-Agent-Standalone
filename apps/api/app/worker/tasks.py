@@ -1014,6 +1014,34 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
                     ).get_active_by_object_key(object_key)
                     return preset.storage_scope if preset is not None else None
 
+            async def _validate_reused_asset(
+                asset_id: UUID,
+                role: str,
+            ) -> tuple[bool, str | None]:
+                from app.adapters.db.media_asset_repository import MediaAssetRepository
+                from app.domain.video.media_assets import (
+                    MediaAssetReuseRole,
+                    check_asset_reusable,
+                )
+
+                async with factory() as reuse_session:
+                    record = await MediaAssetRepository(reuse_session).get(asset_id)
+                if record is None:
+                    return False, "MEDIA_ASSET_NOT_FOUND"
+                try:
+                    reuse_role = MediaAssetReuseRole(role)
+                except ValueError:
+                    return False, "MEDIA_ASSET_REUSE_INCOMPATIBLE"
+                return check_asset_reusable(
+                    asset_kind=record.asset_kind,
+                    storage_status=record.storage_status,
+                    review_verdict=record.review_verdict,
+                    rights_status=record.rights_status,
+                    rights_expires_at=record.rights_expires_at,
+                    archived_at=record.archived_at,
+                    role=reuse_role,
+                )
+
             executor = VideoProjectStepExecutor(
                 text_provider=text_provider,
                 video_provider=video_provider,
@@ -1040,11 +1068,14 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
                 fact_loader=_load_project_facts,  # type: ignore[arg-type]
                 motion_reference_presign_ttl_seconds=settings.cos_motion_reference_presign_ttl_seconds,
                 motion_preset_scope_loader=_load_motion_preset_scope,
+                reused_asset_validator=_validate_reused_asset,
             )
             await VideoProjectWorker(
                 factory,
                 executor,
                 lease_ttl_seconds=settings.video_project_execution_lease_seconds,
+                output_root=output_root,
+                object_store=object_store,
             ).execute_current(project_id)
         return str(project_id)
     finally:

@@ -119,7 +119,7 @@ async def test_all_70_routes_declare_scope_and_enforce_contract_rejection_codes(
     non_desktop_oidc = EXEMPT_ROUTES | PUBLIC_OAUTH_METADATA_ROUTES | MCP_SELF_GUARDED_ROUTES
     # 77 ROUTE_AUTH_POLICIES (75 M2-8 + 2 embed claims)
     # + 2 health GET + 2 /.well-known/oauth-protected-resource GET + 2 /mcp/v1 POST = 83
-    assert len(routes) == 83
+    assert len(routes) == 90
     exempt_seen = 0
     public_oauth_seen = 0
     mcp_self_guarded_seen = 0
@@ -139,7 +139,7 @@ async def test_all_70_routes_declare_scope_and_enforce_contract_rejection_codes(
     assert exempt_seen == 2
     assert public_oauth_seen == 2
     assert mcp_self_guarded_seen == 2
-    assert len(ROUTE_AUTH_POLICIES) == 77
+    assert len(ROUTE_AUTH_POLICIES) == 84
     assert ("POST", "/api/v1/embed/claims") in ROUTE_AUTH_POLICIES
     assert ("POST", "/api/v1/embed/claims/{matter_ref}/resolve") in ROUTE_AUTH_POLICIES
     assert ("GET", "/api/v1/video-projects/{project_id}/review/sagepack") in ROUTE_AUTH_POLICIES

@@ -259,7 +259,7 @@ async def test_all_registered_routes_plus_dynamic_probe_reject_unauthenticated_r
     # 77 declared routes in ROUTE_AUTH_POLICIES (75 M2-8 + 2 embed claims)
     # + 2 /mcp/v1 (no-slash + slash) + 1 dynamic probe = 80.
     assert exempt_seen == 6
-    assert checked == 80
+    assert checked == 87
 
 
 @pytest.mark.parametrize(

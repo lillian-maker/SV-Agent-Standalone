@@ -25,10 +25,10 @@ from uuid import UUID
 
 from redis.asyncio import Redis
 
-EmbedSubworkbench = Literal["review", "timeline-diff", "media-upload"]
+EmbedSubworkbench = Literal["review", "timeline-diff", "media-upload", "assets"]
 
 ALLOWED_EMBED_SUBWORKBENCHES: frozenset[str] = frozenset(
-    {"review", "timeline-diff", "media-upload"}
+    {"review", "timeline-diff", "media-upload", "assets"}
 )
 
 DEFAULT_CLAIM_TTL_SECONDS = 120
@@ -279,7 +279,7 @@ class EmbedClaimService:
                 status=422,
                 code="EMBED_SUBWORKBENCH_INVALID",
                 title="Invalid embed sub-workbench",
-                detail="Only review, timeline-diff, and media-upload support embedded mode.",
+                detail="Only review, timeline-diff, media-upload, and assets support embedded mode.",
             )
         if ttl_seconds < MIN_CLAIM_TTL_SECONDS or ttl_seconds > MAX_CLAIM_TTL_SECONDS:
             raise EmbedClaimError(
@@ -336,7 +336,7 @@ class EmbedClaimService:
                 status=422,
                 code="EMBED_SUBWORKBENCH_INVALID",
                 title="Invalid embed sub-workbench",
-                detail="Only review, timeline-diff, and media-upload support embedded mode.",
+                detail="Only review, timeline-diff, media-upload, and assets support embedded mode.",
             )
 
         peeked = await self._store.get(matter_ref)

@@ -118,6 +118,12 @@ def missing_brief_inputs(
             object_key = brief.get("motion_reference_object_key")
             if isinstance(object_key, str) and object_key.strip():
                 continue
+            reused_assets = brief.get("reused_assets")
+            if isinstance(reused_assets, list) and any(
+                isinstance(entry, dict) and entry.get("role") == "motion_reference"
+                for entry in reused_assets
+            ):
+                continue
         if isinstance(value, str) and value.strip():
             continue
         if isinstance(value, (list, tuple)) and any(

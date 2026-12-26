@@ -142,6 +142,7 @@ _TICKET_RESOURCE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"^/api/v1/video-projects/[0-9a-fA-F-]+/review/bundle$"),
     re.compile(r"^/api/v1/video-projects/[0-9a-fA-F-]+/review/sagepack$"),
     re.compile(r"^/api/v1/video-projects/[0-9a-fA-F-]+/assets/[0-9a-fA-F-]+/file$"),
+    re.compile(r"^/api/v1/media-assets/[0-9a-fA-F-]+/file$"),
     re.compile(r"^/api/v1/video-projects/motion-references/(?!\.)[^/\\?#]+$"),
     re.compile(r"^/api/v1/video-generations/[0-9a-fA-F-]+/artifact$"),
 )
@@ -360,6 +361,27 @@ ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
         "desktop.store", "required_fail_closed"
     ),
     ("POST", "/api/v1/video-projects/{project_id}/duplicate"): RouteAuthPolicy(
+        "desktop.store", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/media-assets"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/media-assets/products"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/media-assets/{asset_id}"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/media-assets/{asset_id}/file"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("PATCH", "/api/v1/media-assets/{asset_id}"): RouteAuthPolicy(
+        "desktop.store", "required_fail_closed"
+    ),
+    ("POST", "/api/v1/media-assets/{asset_id}/archive"): RouteAuthPolicy(
+        "desktop.store", "required_fail_closed"
+    ),
+    ("POST", "/api/v1/media-assets/{asset_id}/unarchive"): RouteAuthPolicy(
         "desktop.store", "required_fail_closed"
     ),
     ("POST", "/api/v1/video-projects/{project_id}/run-next"): RouteAuthPolicy(

@@ -18,6 +18,7 @@ from app.adapters.db.repositories import ProductRepository
 from app.adapters.db.tenant_guard import resolve_session_tenant
 from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.adapters.storage.tenant_paths import validate_project_storage_path
+from app.application.media_assets import MediaAssetService
 from app.application.video_project_executor import target_video_duration
 from app.domain.common.safe_projection import assert_safe_projection_value
 from app.domain.governance.signoff import assert_two_way_separation
@@ -88,6 +89,7 @@ REVIEW_BUNDLE_BRIEF_KEYS: frozenset[str] = frozenset(
         "motion_reference_ref",
         "product_ref",
         "reference_image_refs",
+        "reused_asset_refs",
     }
 )
 REVIEW_BUNDLE_BRAND_PACKAGE_KEYS: frozenset[str] = frozenset(
@@ -491,6 +493,12 @@ class VideoProjectReviewService:
                 "technical_verdict": review.verdict,
             },
         )
+        await MediaAssetService(self._session).sync_project_human_review(
+            project_id,
+            technical_verdict=review.verdict,
+            human_review_decision=decision,
+            reviewer=reviewer.strip(),
+        )
         return await self.get(project_id)
 
     async def bundle(self, project_id: UUID) -> Path:
@@ -678,6 +686,30 @@ def _project_brief(brief: Mapping[str, Any]) -> dict[str, Any]:
             image_refs.append(ref)
     if image_refs:
         projected["reference_image_refs"] = image_refs
+    reused = brief.get("reused_assets")
+    if isinstance(reused, list):
+        reused_refs: list[dict[str, Any]] = []
+        for item in reused:
+            if not isinstance(item, Mapping):
+                continue
+            ref_entry: dict[str, Any] = {}
+            for field in (
+                "asset_id",
+                "role",
+                "asset_kind",
+                "source_project_id",
+                "source_product_id",
+                "source_fact_snapshot_id",
+                "sha256",
+            ):
+                if field in item:
+                    sanitized = _sanitize_scalar(item[field])
+                    if sanitized is not None:
+                        ref_entry[field] = sanitized
+            if ref_entry:
+                reused_refs.append(ref_entry)
+        if reused_refs:
+            projected["reused_asset_refs"] = reused_refs
     return projected
 
 

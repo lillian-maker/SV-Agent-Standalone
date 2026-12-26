@@ -447,6 +447,8 @@ class VideoProjectStepExecutor:
         fact_loader: Callable[[VideoProject], Awaitable[FactSnapshotBundle | None]] | None = None,
         motion_reference_presign_ttl_seconds: int = 900,
         motion_preset_scope_loader: Callable[[str], Awaitable[str | None]] | None = None,
+        reused_asset_validator: Callable[[UUID, str], Awaitable[tuple[bool, str | None]]]
+        | None = None,
     ) -> None:
         self.text_provider = text_provider
         self.video_provider = video_provider
@@ -480,6 +482,7 @@ class VideoProjectStepExecutor:
             900,
         )
         self.motion_preset_scope_loader = motion_preset_scope_loader
+        self.reused_asset_validator = reused_asset_validator
 
     def _effective_tenant_id(self) -> UUID | None:
         return self.tenant_id if self.tenant_id is not None else get_active_tenant_id()
@@ -639,6 +642,51 @@ class VideoProjectStepExecutor:
                 if len(payload) > 10 * 1024 * 1024:
                     continue
                 mime_type = str(image.get("mime_type") or _sniff_image_mime(payload))
+                encoded = base64.b64encode(payload).decode("ascii")
+                return f"data:{mime_type};base64,{encoded}"
+        reused_assets = project.brief.get("reused_assets")
+        if isinstance(reused_assets, list):
+            for entry in reused_assets:
+                if not isinstance(entry, dict) or entry.get("role") != "keyframe_reference":
+                    continue
+                raw_asset_id = entry.get("asset_id")
+                raw_source_project_id = entry.get("source_project_id")
+                raw_object_key = entry.get("object_key")
+                if not (
+                    isinstance(raw_asset_id, str)
+                    and isinstance(raw_source_project_id, str)
+                    and isinstance(raw_object_key, str)
+                ):
+                    continue
+                try:
+                    asset_uuid = UUID(raw_asset_id)
+                    source_project_uuid = UUID(raw_source_project_id)
+                except ValueError:
+                    raise StepBlocked(
+                        "MEDIA_ASSET_NOT_FOUND",
+                        "Reused keyframe asset reference is invalid.",
+                    )
+                if self.reused_asset_validator is not None:
+                    ok, block_code = await self.reused_asset_validator(
+                        asset_uuid, "keyframe_reference"
+                    )
+                    if not ok:
+                        raise StepBlocked(
+                            block_code or "MEDIA_ASSET_RIGHTS_BLOCKED",
+                            "Reused keyframe asset is no longer eligible for execution.",
+                        )
+                candidate = await self._materialize_path(
+                    raw_object_key, project_id=source_project_uuid
+                )
+                if candidate is None:
+                    raise StepBlocked(
+                        "MEDIA_ASSET_UNAVAILABLE",
+                        "Reused keyframe asset file is unavailable.",
+                    )
+                payload = candidate.read_bytes()
+                if len(payload) > 10 * 1024 * 1024:
+                    continue
+                mime_type = str(entry.get("mime_type") or _sniff_image_mime(payload))
                 encoded = base64.b64encode(payload).decode("ascii")
                 return f"data:{mime_type};base64,{encoded}"
         return None
@@ -982,6 +1030,74 @@ class VideoProjectStepExecutor:
 
         legacy_url = _motion_video_url(project)
         if legacy_url is None:
+            reused_assets = project.brief.get("reused_assets")
+            if isinstance(reused_assets, list):
+                for entry in reused_assets:
+                    if not isinstance(entry, dict) or entry.get("role") != "motion_reference":
+                        continue
+                    raw_asset_id = entry.get("asset_id")
+                    raw_source_project_id = entry.get("source_project_id")
+                    raw_object_key = entry.get("object_key")
+                    if not (
+                        isinstance(raw_asset_id, str)
+                        and isinstance(raw_source_project_id, str)
+                        and isinstance(raw_object_key, str)
+                    ):
+                        continue
+                    try:
+                        asset_uuid = UUID(raw_asset_id)
+                        source_project_uuid = UUID(raw_source_project_id)
+                    except ValueError as exc:
+                        raise StepBlocked(
+                            "MEDIA_ASSET_NOT_FOUND",
+                            "Reused motion asset reference is invalid.",
+                        ) from exc
+                    if self.reused_asset_validator is not None:
+                        ok, block_code = await self.reused_asset_validator(
+                            asset_uuid, "motion_reference"
+                        )
+                        if not ok:
+                            raise StepBlocked(
+                                block_code or "MEDIA_ASSET_RIGHTS_BLOCKED",
+                                "Reused motion asset is no longer eligible for execution.",
+                            )
+                    active_tenant_id = self._effective_tenant_id()
+                    if active_tenant_id is not None:
+                        safe_rel = validate_project_storage_path(
+                            raw_object_key,
+                            tenant_id=active_tenant_id,
+                            project_id=source_project_uuid,
+                        )
+                        if safe_rel is None:
+                            raise StepBlocked(
+                                "MEDIA_ASSET_NOT_FOUND",
+                                "Reused motion asset does not belong to the active tenant.",
+                            )
+                    else:
+                        safe_rel = raw_object_key
+                    if self.object_store is None:
+                        raise StepBlocked(
+                            "MOTION_REFERENCE_STORE_UNAVAILABLE",
+                            "Object storage is unavailable for JIT reused asset signing.",
+                        )
+                    signed = self.object_store.presign_get(
+                        safe_rel,
+                        ttl_seconds=self.motion_reference_presign_ttl_seconds,
+                    )
+                    if not signed:
+                        raise StepBlocked(
+                            "MOTION_REFERENCE_STORE_UNAVAILABLE",
+                            "Object storage is unavailable for JIT reused asset signing.",
+                        )
+                    try:
+                        validated = await validate_motion_video_url(signed, self.ssrf_guard)
+                    except SourceFetchBlocked as exc:
+                        raise StepBlocked(
+                            "MOTION_URL_INVALID",
+                            "Signed reused motion asset URL failed public URL validation.",
+                        ) from exc
+                    sha_anchor = str(entry.get("sha256") or "")
+                    return validated, f"reused_asset:{asset_uuid}:{sha_anchor}"
             return None, None
         cos_host = getattr(self.object_store, "cos_host", None)
         if isinstance(cos_host, str) and cos_host and self.object_store is not None:
@@ -1266,6 +1382,7 @@ class VideoProjectStepExecutor:
                 "prompt": prompt,
                 "storage_path": clip_storage_path,
                 "sha256": result.artifact.sha256,
+                "size_bytes": stable_path.stat().st_size,
                 "duration_seconds": result.artifact.duration_seconds,
                 "width": result.artifact.width,
                 "height": result.artifact.height,
@@ -1916,11 +2033,13 @@ class VideoProjectStepExecutor:
                 )
             )
         storage_sync = _aggregate_storage_sync(sync_states)
+        subtitle_bytes = subtitle_path.read_bytes() if subtitle_path is not None else None
         output: dict[str, Any] = {
             "step": StepKey.ASSEMBLE_FINAL.value,
             "data": {
                 "storage_path": final_storage_path,
                 "sha256": result.sha256,
+                "size_bytes": result.path.stat().st_size,
                 "duration_seconds": result.duration_seconds,
                 "width": result.width,
                 "height": result.height,
@@ -1930,6 +2049,14 @@ class VideoProjectStepExecutor:
                 "audio_truncated": audio_truncated,
                 "has_subtitles": subtitle_path is not None,
                 "subtitle_path": subtitle_storage_path,
+                "subtitle_sha256": (
+                    hashlib.sha256(subtitle_bytes).hexdigest()
+                    if subtitle_bytes is not None
+                    else None
+                ),
+                "subtitle_size_bytes": (
+                    len(subtitle_bytes) if subtitle_bytes is not None else None
+                ),
                 "subtitle_cue_count": subtitle_cue_count,
                 "quality": quality,
                 "storage_sync": storage_sync,
