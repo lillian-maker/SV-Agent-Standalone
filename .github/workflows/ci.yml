@@ -396,21 +396,29 @@ jobs:
             --require-executed test_env_example_has_no_duplicate_keys_and_prod_compose_forwards_all_tuning_vars \
             --require-executed test_10_concurrent_direct_reserve_video_submit_allows_exactly_one \
             --require-executed test_single_head_reversibility_compose_path_and_zero_drift
-      - name: pip-audit trial (non-blocking)
-        continue-on-error: true
+      - name: pip-audit (blocking)
         run: |
+          set -euo pipefail
+          uv export --project apps/api --frozen --no-hashes --no-dev --no-emit-project -o /tmp/m3-reqs.txt
+          ignore_args=$(uv run --project apps/api python -m tools.ci.pip_audit_ignores --pip-audit-args)
+          set +e
+          # shellcheck disable=SC2086
+          audit_output=$(uvx pip-audit -r /tmp/m3-reqs.txt --progress-spinner off $ignore_args 2>&1)
+          audit_rc=$?
+          set -e
+          rm -f /tmp/m3-reqs.txt
           {
-            echo "### pip-audit trial (non-blocking)"
+            echo "### pip-audit (blocking)"
             echo '```text'
-            uv export --project apps/api --frozen --no-hashes --no-dev --no-emit-project -o /tmp/m36-reqs.txt
-            if uvx pip-audit -r /tmp/m36-reqs.txt --progress-spinner off 2>&1; then
+            printf '%s\n' "$audit_output"
+            if [ "$audit_rc" -eq 0 ]; then
               echo "RESULT=CLEAN"
             else
-              echo "RESULT=FINDINGS_OR_ERROR"
+              echo "RESULT=FAILED (exit=$audit_rc)"
             fi
-            rm -f /tmp/m36-reqs.txt
             echo '```'
           } | tee -a "$GITHUB_STEP_SUMMARY"
+          exit "$audit_rc"
       - name: Frontend dependencies and npm audit (blocking high+)
         run: |
           npm --prefix apps/web ci

@@ -8,6 +8,8 @@ from typing import Any
 
 import yaml  # type: ignore[import-untyped]
 
+from tools.ci.pip_audit_ignores import DEFAULT_IGNORES_PATH, load_and_validate_ignores
+
 REPO_ROOT = Path(__file__).parents[3]
 CI_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "ci.yml"
 PLAYWRIGHT_CONFIG = REPO_ROOT / "apps" / "web" / "playwright.config.ts"
@@ -212,12 +214,30 @@ class CiWorkflowHygieneTests(unittest.TestCase):
         self.assertNotIn("--strict-head", main_full_runs)
         self.assertIn("tools/repo_slimming/tests", main_full_runs)
 
+        pr_quick_steps = workflow["jobs"]["pr-quick"]["steps"]
+        self.assertEqual(
+            [
+                step
+                for step in pr_quick_steps
+                if "pip-audit" in str(step.get("name", ""))
+            ],
+            [],
+        )
+        self.assertNotIn("pip-audit", pr_quick_runs)
+
         pip_audit_steps = [
             step for step in main_full_steps if "pip-audit" in str(step.get("name", ""))
         ]
         self.assertEqual(len(pip_audit_steps), 1)
-        self.assertTrue(pip_audit_steps[0].get("continue-on-error"))
-        self.assertIn("--no-emit-project", pip_audit_steps[0].get("run", ""))
+        self.assertFalse(bool(pip_audit_steps[0].get("continue-on-error")))
+        pip_audit_run = pip_audit_steps[0].get("run", "")
+        self.assertIn("--no-emit-project", pip_audit_run)
+        self.assertIn("tools.ci.pip_audit_ignores", pip_audit_run)
+        self.assertNotIn("--ignore-vuln", pip_audit_run)
+        self.assertIn('exit "$audit_rc"', pip_audit_run)
+
+    def test_pip_audit_ignores_file_is_valid_and_empty(self) -> None:
+        self.assertEqual(load_and_validate_ignores(DEFAULT_IGNORES_PATH), [])
 
 
 if __name__ == "__main__":

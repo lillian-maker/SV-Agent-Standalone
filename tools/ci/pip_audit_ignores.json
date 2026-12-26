@@ -1,0 +1,5 @@
+{
+  "schema_version": 1,
+  "description": "Explicitly approved pip-audit vulnerability exemptions for main-full. Keep empty whenever upstream fixes exist. Every entry must declare id, reason, reachability, and expires_on (YYYY-MM-DD).",
+  "ignores": []
+}
