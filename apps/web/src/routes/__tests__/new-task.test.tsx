@@ -309,24 +309,22 @@ describe("SV-Agent New Task brief", () => {
     server.use(
       http.get("/api/desktop/v1/tasks", () => HttpResponse.json(emptyInbox)),
     );
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
-    try {
-      const user = userEvent.setup();
-      render(<TestApp initialEntries={["/tasks/new"]} />);
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/tasks/new"]} />);
 
-      await user.type(screen.getByLabelText("主题"), "离开前未保存的主题");
-      await user.click(screen.getByRole("link", { name: "← 返回 Task 收件箱" }));
+    await user.type(screen.getByLabelText("主题"), "离开前未保存的主题");
+    await user.click(screen.getByRole("link", { name: "← 返回 Task 收件箱" }));
 
-      expect(confirmSpy).toHaveBeenCalledWith(
-        "当前草稿尚未保存，离开将丢失已填写内容。确定离开吗？",
-      );
-      expect(
-        screen.getByRole("heading", { name: "新建复刻任务草稿" }),
-      ).toBeVisible();
-      expect(screen.getByLabelText("主题")).toHaveValue("离开前未保存的主题");
-    } finally {
-      confirmSpy.mockRestore();
-    }
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText("当前草稿尚未保存，离开将丢失已填写内容。确定离开吗？"),
+    ).toBeVisible();
+    await user.click(within(dialog).getByRole("button", { name: "继续编辑" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      screen.getByRole("heading", { name: "新建复刻任务草稿" }),
+    ).toBeVisible();
+    expect(screen.getByLabelText("主题")).toHaveValue("离开前未保存的主题");
   });
 
   it("leaves without prompting after the draft was saved", async () => {
@@ -336,78 +334,64 @@ describe("SV-Agent New Task brief", () => {
         return HttpResponse.json({ detail: "unexpected mutation" }, { status: 500 });
       }),
     );
-    const confirmSpy = vi.spyOn(window, "confirm");
-    try {
-      const user = userEvent.setup();
-      render(<TestApp initialEntries={["/tasks/new"]} />);
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/tasks/new"]} />);
 
-      await user.type(screen.getByLabelText("主题"), "已保存的草稿主题");
-      await user.type(
-        screen.getByLabelText("决策问题"),
-        "哪种反应机制值得继续研究？",
-      );
-      await user.type(
-        screen.getByLabelText("公开参考链接"),
-        "https://www.tiktok.com/@reference/video/111",
-      );
-      await user.type(screen.getByLabelText("观察开始日期"), "2026-10-05");
-      await user.type(screen.getByLabelText("观察结束日期"), "2026-10-10");
-      await user.click(
-        screen.getByRole("checkbox", { name: /权利仍需单独人工确认/ }),
-      );
-      await user.click(
-        screen.getByRole("checkbox", { name: /儿童安全仍需单独人工确认/ }),
-      );
-      await user.click(screen.getByRole("button", { name: "暂存到当前标签页" }));
+    await user.type(screen.getByLabelText("主题"), "已保存的草稿主题");
+    await user.type(
+      screen.getByLabelText("决策问题"),
+      "哪种反应机制值得继续研究？",
+    );
+    await user.type(
+      screen.getByLabelText("公开参考链接"),
+      "https://www.tiktok.com/@reference/video/111",
+    );
+    await user.type(screen.getByLabelText("观察开始日期"), "2026-10-05");
+    await user.type(screen.getByLabelText("观察结束日期"), "2026-10-10");
+    await user.click(
+      screen.getByRole("checkbox", { name: /权利仍需单独人工确认/ }),
+    );
+    await user.click(
+      screen.getByRole("checkbox", { name: /儿童安全仍需单独人工确认/ }),
+    );
+    await user.click(screen.getByRole("button", { name: "暂存到当前标签页" }));
 
-      expect(
-        await screen.findByRole("heading", { name: "Task 与决定收件箱" }),
-      ).toBeVisible();
-      expect(confirmSpy).not.toHaveBeenCalled();
-    } finally {
-      confirmSpy.mockRestore();
-    }
+    expect(
+      await screen.findByRole("heading", { name: "Task 与决定收件箱" }),
+    ).toBeVisible();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("navigates away when the unsaved-leave confirm is accepted", async () => {
     server.use(
       http.get("/api/desktop/v1/tasks", () => HttpResponse.json(emptyInbox)),
     );
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
-    try {
-      const user = userEvent.setup();
-      render(<TestApp initialEntries={["/tasks/new"]} />);
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/tasks/new"]} />);
 
-      await user.type(screen.getByLabelText("主题"), "确认放弃这条草稿");
-      await user.click(screen.getByRole("link", { name: "← 返回 Task 收件箱" }));
+    await user.type(screen.getByLabelText("主题"), "确认放弃这条草稿");
+    await user.click(screen.getByRole("link", { name: "← 返回 Task 收件箱" }));
 
-      expect(confirmSpy).toHaveBeenCalledTimes(1);
-      expect(
-        await screen.findByRole("heading", { name: "Task 与决定收件箱" }),
-      ).toBeVisible();
-    } finally {
-      confirmSpy.mockRestore();
-    }
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "离开并丢弃" }));
+    expect(
+      await screen.findByRole("heading", { name: "Task 与决定收件箱" }),
+    ).toBeVisible();
   });
 
   it("never prompts when leaving a clean form", async () => {
     server.use(
       http.get("/api/desktop/v1/tasks", () => HttpResponse.json(emptyInbox)),
     );
-    const confirmSpy = vi.spyOn(window, "confirm");
-    try {
-      const user = userEvent.setup();
-      render(<TestApp initialEntries={["/tasks/new"]} />);
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/tasks/new"]} />);
 
-      await user.click(screen.getByRole("link", { name: "← 返回 Task 收件箱" }));
+    await user.click(screen.getByRole("link", { name: "← 返回 Task 收件箱" }));
 
-      expect(confirmSpy).not.toHaveBeenCalled();
-      expect(
-        await screen.findByRole("heading", { name: "Task 与决定收件箱" }),
-      ).toBeVisible();
-    } finally {
-      confirmSpy.mockRestore();
-    }
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(
+      await screen.findByRole("heading", { name: "Task 与决定收件箱" }),
+    ).toBeVisible();
   });
 
   it("warns about unsaved changes when the tab is closed", async () => {

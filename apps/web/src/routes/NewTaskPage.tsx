@@ -1,6 +1,7 @@
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import {
   generateClientId,
   getSafeSessionStorage,
@@ -110,6 +111,8 @@ export function NewTaskPage() {
   );
   const [error, setError] = useState<string | null>(null);
   const [invalidField, setInvalidField] = useState<string | null>(null);
+  const [pendingLeaveAnchor, setPendingLeaveAnchor] =
+    useState<HTMLAnchorElement | null>(null);
 
   const missingRequiredFields = [
     { id: "task-subject", label: "主题", missing: !subject.trim() },
@@ -193,9 +196,8 @@ export function NewTaskPage() {
       event.preventDefault();
       event.returnValue = "";
     };
-    let allowNextClick = false;
     const interceptNavigationClick = (event: MouseEvent) => {
-      if (allowNextClick || event.defaultPrevented || event.button !== 0) return;
+      if (event.defaultPrevented || event.button !== 0) return;
       if (event.metaKey || event.altKey || event.ctrlKey || event.shiftKey) return;
       if (!(event.target instanceof Element)) return;
       const anchor = event.target.closest("a[href]");
@@ -212,13 +214,7 @@ export function NewTaskPage() {
         return;
       }
       event.preventDefault();
-      if (!window.confirm(leaveConfirmMessage)) return;
-      allowNextClick = true;
-      try {
-        anchor.click();
-      } finally {
-        allowNextClick = false;
-      }
+      setPendingLeaveAnchor(anchor);
     };
     document.addEventListener("click", interceptNavigationClick, true);
     window.addEventListener("beforeunload", preventUnload);
@@ -227,6 +223,17 @@ export function NewTaskPage() {
       window.removeEventListener("beforeunload", preventUnload);
     };
   }, [dirty]);
+
+  function confirmLeave() {
+    const anchor = pendingLeaveAnchor;
+    setPendingLeaveAnchor(null);
+    if (!anchor) return;
+    setBaseline(JSON.stringify(readFormContent()));
+    const href = anchor.getAttribute("href");
+    if (href) {
+      navigate(href);
+    }
+  }
 
   function invalidFieldProps(fieldId: string) {
     return invalidField === fieldId
@@ -470,6 +477,16 @@ export function NewTaskPage() {
           <button className="button button-primary" type="submit">暂存到当前标签页</button>
         </div>
       </form>
+      <ConfirmDialog
+        open={pendingLeaveAnchor !== null}
+        title="离开当前草稿？"
+        description={leaveConfirmMessage}
+        confirmLabel="离开并丢弃"
+        cancelLabel="继续编辑"
+        variant="danger"
+        onConfirm={confirmLeave}
+        onCancel={() => setPendingLeaveAnchor(null)}
+      />
     </section>
   );
 }

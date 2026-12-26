@@ -129,9 +129,14 @@ def _version_output(record: ScriptVersionRecord) -> ScriptVersionOutput:
     )
 
 
-def _storyboard_output(record: StoryboardVersionRecord) -> StoryboardVersionOutput:
+def _storyboard_output(
+    record: StoryboardVersionRecord,
+    *,
+    script_id: UUID | None = None,
+) -> StoryboardVersionOutput:
     return StoryboardVersionOutput(
         id=record.id,
+        script_id=script_id,
         script_version_id=record.script_version_id,
         snapshot_id=record.snapshot_id,
         selected_fact_ids=[UUID(item) for item in record.selected_fact_ids],
@@ -441,7 +446,7 @@ async def create_storyboard(
         ) from exc
     if not stored.created:
         response.status_code = status.HTTP_200_OK
-    return _storyboard_output(stored.record)
+    return _storyboard_output(stored.record, script_id=script_id)
 
 
 @router.get("/api/v1/storyboards/{storyboard_id}", response_model=StoryboardVersionOutput)
@@ -450,7 +455,12 @@ async def get_storyboard(
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> StoryboardVersionOutput:
     try:
-        return _storyboard_output(await StoryboardReviewService(session).get(storyboard_id))
+        record = await StoryboardReviewService(session).get(storyboard_id)
+        script_version = await session.get(ScriptVersionRecord, record.script_version_id)
+        return _storyboard_output(
+            record,
+            script_id=script_version.generation_id if script_version is not None else None,
+        )
     except StoryboardNotFoundError as exc:
         raise ApiProblem(
             status=404,

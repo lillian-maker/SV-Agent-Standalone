@@ -7,22 +7,14 @@ import {
   type ApprovalDecision,
   type ApprovalGateKind,
   type ApprovalReplayProjection,
-  type EvidenceArtifactType,
   type ReplayTimelineKind,
 } from "../api/client";
+import {
+  ARTIFACT_TYPE_LABELS as artifactLabels,
+  NON_EFFECT_LABELS as nonEffectLabels,
+  formatTimeZh as formatTime,
+} from "../features/sv-agent/labels";
 import "../features/sv-agent/styles/approval-replay.css";
-
-const artifactLabels: Record<EvidenceArtifactType, string> = {
-  reference_bundle: "参考素材包",
-  decomposition_map: "内容拆解图",
-  pattern_hypothesis: "爆款机制假设",
-  replication_plan: "复刻计划",
-  fact_map: "事实绑定图",
-  replication_contract: "复刻合同",
-  adaptation_package: "品牌适配包",
-  media_integrity_record: "媒体完整性记录",
-  replication_finding: "复刻结论",
-};
 
 const decisionLabels: Record<ApprovalDecision, string> = {
   approve: "批准",
@@ -38,14 +30,6 @@ const timelineLabels: Record<ReplayTimelineKind, string> = {
   approval_request: "批准请求",
   tool_run: "ToolRun",
   decision: "人工决定",
-};
-
-const nonEffectLabels: Record<string, string> = {
-  does_not_write_postgresql: "不会写入 PostgreSQL。",
-  does_not_decide_approvals: "不会代替人工作出批准决定。",
-  does_not_advance_task_or_run: "不会推进 Task 或 Run。",
-  does_not_call_providers: "不会调用模型或其他供应商。",
-  does_not_render_or_publish: "不会生成、渲染或发布视频。",
 };
 
 const gateKindLabels: Record<ApprovalGateKind, string> = {
@@ -112,13 +96,6 @@ function StatementText({ statement }: { statement: string }) {
     return <>{keyLabel}：<code>{value}</code></>;
   }
   return <>{keyLabel}：{value}</>;
-}
-
-function formatTime(value: string) {
-  return new Intl.DateTimeFormat("zh-CN", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(value));
 }
 
 function ListBlock({
@@ -395,7 +372,7 @@ export function ApprovalReplayPage() {
         </section>
 
         <div className="approval-layout">
-          <main className="approval-main">
+          <div className="approval-main">
             <section className="approval-requests" aria-label="批准请求">
               <div className="approval-section-heading">
                 <div>
@@ -473,7 +450,7 @@ export function ApprovalReplayPage() {
                 </div>
               )}
             </section>
-          </main>
+          </div>
 
           <aside className="approval-side" aria-label="回放边界">
             <section>

@@ -9,6 +9,7 @@ import {
   getMediaDirectUrl,
   type MediaResource,
 } from "../api/client";
+import { ErrorStateCard } from "../components/ErrorStateCard";
 import {
   factRebindOperation,
   latestFactRebindOperation,
@@ -108,7 +109,21 @@ export function ScriptPage() {
   });
 
   if (script.isPending) return <section className="page"><div className="state-card">正在读取脚本版本…</div></section>;
-  if (script.isError || !version) return <section className="page"><div className="state-card state-error">脚本尚无可查看版本。</div></section>;
+  if (script.isError) {
+    const problem = script.error instanceof ApiProblem ? script.error.problem : null;
+    return (
+      <section className="page">
+        <Link className="back-link" to="/products">← 返回商品事实</Link>
+        <ErrorStateCard
+          title="脚本读取失败"
+          message={problem?.detail ?? "无法读取脚本详情，请稍后重试。"}
+          code={problem?.code}
+          onRetry={() => void script.refetch()}
+        />
+      </section>
+    );
+  }
+  if (!version) return <section className="page"><Link className="back-link" to="/products">← 返回商品事实</Link><div className="empty-state compact"><h2>脚本尚无可查看版本</h2><p>请先生成脚本版本后再回到此处审阅。</p></div></section>;
 
   const exportResource = (format: "json" | "markdown"): MediaResource => ({
     kind: "script_export",

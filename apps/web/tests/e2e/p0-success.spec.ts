@@ -6,7 +6,6 @@ import { injectAccessToken } from "./auth";
 // the e2e happy paths always take the affirmative branch.
 test.beforeEach(async ({ page }) => {
   await injectAccessToken(page);
-  page.on("dialog", (dialog) => dialog.accept());
 });
 
 test("manual facts produce, approve, and export an acceptable script", async ({ page }) => {
@@ -19,6 +18,7 @@ test("manual facts produce, approve, and export an acceptable script", async ({ 
   await page.getByRole("button", { name: "确认" }).click();
   await expect(page.getByText("已确认")).toBeVisible();
   await page.getByRole("button", { name: "锁定" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "确定锁定" }).click();
   await expect(page.getByText("已锁定")).toBeVisible();
 
   await page.getByRole("link", { name: "生成脚本" }).click();

@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useMemo, useState } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 
 import {
   ApiProblem,
@@ -229,5 +229,18 @@ export function CompareVersionsPage({ embeddedParams }: CompareVersionsPageProps
   const control = embeddedParams?.control ?? params.get("control") ?? params.get("left") ?? "";
   const variant = embeddedParams?.variant ?? params.get("variant") ?? params.get("right") ?? "";
   const labEnabled = import.meta.env.VITE_CREATIVE_COMPARISON_LAB !== "false";
-  return labEnabled ? <CreativeComparison id={id} control={control} variant={variant} /> : <LegacyVersionComparison id={id} left={control} right={variant} />;
+  return (
+    <>
+      {!embeddedParams && id && (
+        <div className="page page-wide">
+          <Link className="back-link" to={`/scripts/${id}`}>← 返回脚本详情</Link>
+        </div>
+      )}
+      {labEnabled ? (
+        <CreativeComparison id={id} control={control} variant={variant} />
+      ) : (
+        <LegacyVersionComparison id={id} left={control} right={variant} />
+      )}
+    </>
+  );
 }

@@ -33,7 +33,8 @@ export function StoryboardPreflightPage() {
   });
   const createStoryboard = useMutation({
     mutationFn: () => api.createStoryboard(id, versionId, generateClientId()),
-    onSuccess: (storyboard) => navigate(`/storyboards/${storyboard.id}`),
+    onSuccess: (storyboard) =>
+      navigate(`/storyboards/${storyboard.id}`, { state: { scriptId: id } }),
   });
   const createError = createStoryboard.error as ApiProblem | null;
   if (preflight.isPending) return <section className="page"><div className="state-card">正在重检事实与分镜合同…</div></section>;

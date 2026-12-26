@@ -13,8 +13,8 @@ test.beforeAll(async () => {
   AUTH_HEADERS = await getE2eAuthHeaders();
 });
 
-test.beforeEach(async ({ page }) => {
-  page.on("dialog", (dialog) => dialog.accept());
+test.beforeEach(async () => {
+  // Confirmations now render in-page ConfirmDialog modals instead of window.confirm.
 });
 
 async function createScriptWithTwoVersions(
@@ -365,6 +365,7 @@ test("DoD #7: creates regular facts, confirms to enable generation, and replaces
 
   await page.goto(`/products/${productId}`);
   await page.getByRole("button", { name: "锁定" }).first().click();
+  await page.getByRole("dialog").getByRole("button", { name: "确定锁定" }).click();
   await expect(page.getByText("已锁定", { exact: true }).first()).toBeVisible();
 
   await page.getByRole("button", { name: "基于此条创建替代事实" }).click();

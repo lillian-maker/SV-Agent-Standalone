@@ -23,14 +23,15 @@ describe("product fact lock confirmation", () => {  it("does not lock a fact whe
         return HttpResponse.json({});
       }),
     );
-    const confirm = vi.fn().mockReturnValue(false);
-    vi.stubGlobal("confirm", confirm);
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/products/product-1"]} />);
 
     await user.click(await screen.findByRole("button", { name: "锁定" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(LOCK_CONFIRM_TEXT);
+    await user.click(dialog.querySelector(".button-secondary") as HTMLButtonElement);
 
-    expect(confirm).toHaveBeenCalledWith(LOCK_CONFIRM_TEXT);
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(transitions).toHaveLength(0);
   });
 
@@ -45,11 +46,12 @@ describe("product fact lock confirmation", () => {  it("does not lock a fact whe
         return HttpResponse.json({});
       }),
     );
-    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/products/product-1"]} />);
 
     await user.click(await screen.findByRole("button", { name: "锁定" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(dialog.querySelector(".button-danger") as HTMLButtonElement);
 
     await waitFor(() => expect(transitions).toHaveLength(1));
     expect(transitions[0]).toEqual({ factId: "fact-1", status: "locked" });

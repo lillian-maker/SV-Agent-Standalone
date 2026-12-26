@@ -1,8 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { FormEvent, useRef, useState } from "react";
+import { FormEvent, useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { ApiProblem, FactStatus, ProductFact, api } from "../api/client";
+import { ConfirmDialog } from "../components/ConfirmDialog";
+import { ErrorStateCard } from "../components/ErrorStateCard";
 import { generateClientId } from "../features/operationRecovery";
 
 const STATUS_LABEL: Record<FactStatus, string> = {
@@ -45,14 +47,14 @@ function FactRow({
   onCreateReplacement: (fact: ProductFact) => void;
 }) {
   const queryClient = useQueryClient();
+  const [confirmLockOpen, setConfirmLockOpen] = useState(false);
   const transition = useMutation({
     mutationFn: (status: FactStatus) => api.transitionFact(productId, fact.id, status),
     onSuccess: async () => queryClient.invalidateQueries({ queryKey: ["product", productId] }),
   });
   const error = errorMessage(transition.error);
   function lockFact() {
-    if (!window.confirm("锁定后不可撤销，锁定的事实才能支撑商品宣称。确定锁定这条事实吗？")) return;
-    transition.mutate("locked");
+    setConfirmLockOpen(true);
   }
   return (
     <article className="fact-row">
@@ -102,6 +104,18 @@ function FactRow({
         )}
       </div>
       {error && <div className="inline-error" role="alert">{error}</div>}
+      <ConfirmDialog
+        open={confirmLockOpen}
+        title="锁定商品事实"
+        description="锁定后不可撤销，锁定的事实才能支撑商品宣称。确定锁定这条事实吗？"
+        confirmLabel="确定锁定"
+        variant="danger"
+        onConfirm={() => {
+          setConfirmLockOpen(false);
+          transition.mutate("locked");
+        }}
+        onCancel={() => setConfirmLockOpen(false)}
+      />
     </article>
   );
 }
@@ -124,19 +138,21 @@ function ManualFactForm({
   const [evidenceExcerpt, setEvidenceExcerpt] = useState("");
   const [validationError, setValidationError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [appliedReplacementId, setAppliedReplacementId] = useState<string | null>(null);
+  const appliedReplacementIdRef = useRef<string | null>(null);
 
-  if (replacingFact && appliedReplacementId !== replacingFact.id) {
-    setAppliedReplacementId(replacingFact.id);
-    setClaimType(normalizeClaimType(replacingFact.claim_type));
-    setClaim(replacingFact.claim);
-    setEvidenceExcerpt(replacingFact.evidence_excerpt);
-    setDetailValue("");
-    setValidationError(null);
-    setNotice(null);
-  } else if (!replacingFact && appliedReplacementId !== null) {
-    setAppliedReplacementId(null);
-  }
+  useEffect(() => {
+    if (replacingFact && appliedReplacementIdRef.current !== replacingFact.id) {
+      appliedReplacementIdRef.current = replacingFact.id;
+      setClaimType(normalizeClaimType(replacingFact.claim_type));
+      setClaim(replacingFact.claim);
+      setEvidenceExcerpt(replacingFact.evidence_excerpt);
+      setDetailValue("");
+      setValidationError(null);
+      setNotice(null);
+    } else if (!replacingFact && appliedReplacementIdRef.current !== null) {
+      appliedReplacementIdRef.current = null;
+    }
+  }, [replacingFact]);
 
   const create = useMutation({
     mutationFn: () => {
@@ -321,6 +337,9 @@ function PromotionFactForm({ productId }: { productId: string }) {
   const [evidence, setEvidence] = useState("");
   const fromValid = effectiveFrom === "" || timestampIsValid(effectiveFrom);
   const toValid = effectiveTo === "" || timestampIsValid(effectiveTo);
+  const rangeInvalid =
+    Boolean(effectiveFrom && effectiveTo && fromValid && toValid) &&
+    Date.parse(effectiveTo) <= Date.parse(effectiveFrom);
   const create = useMutation({
     mutationFn: () => api.createPromotionFact(productId, {
       value: kind === "percent_off"
@@ -328,10 +347,18 @@ function PromotionFactForm({ productId }: { productId: string }) {
         : { schema_version: "promotion-v1", kind, amount, currency: "USD", market: PROMOTION_SCOPE.market, channel: PROMOTION_SCOPE.channel, timezone: PROMOTION_SCOPE.timezone, effective_from: effectiveFrom, effective_to: effectiveTo },
       evidence_excerpt: evidence,
     }, generateClientId()),
-    onSuccess: async () => queryClient.invalidateQueries({ queryKey: ["product", productId] }),
+    onSuccess: async () => {
+      setPercent("");
+      setAmount("");
+      setEffectiveFrom("");
+      setEffectiveTo("");
+      setEvidence("");
+      await queryClient.invalidateQueries({ queryKey: ["product", productId] });
+    },
   });
   function submit(event: FormEvent) {
     event.preventDefault();
+    if (!fromValid || !toValid || rangeInvalid) return;
     create.mutate();
   }
   return <form className="editor-form promotion-fact-form" onSubmit={submit}>
@@ -342,15 +369,18 @@ function PromotionFactForm({ productId }: { productId: string }) {
     </p>
     <div className="field-row"><label>优惠类型<select value={kind} onChange={(event) => setKind(event.target.value as typeof kind)}><option value="percent_off">百分比优惠</option><option value="amount_off">固定金额优惠</option></select></label><label>{kind === "percent_off" ? "百分比" : "金额（USD）"}<input required inputMode="decimal" value={kind === "percent_off" ? percent : amount} onChange={(event) => kind === "percent_off" ? setPercent(event.target.value) : setAmount(event.target.value)} /></label></div>
     <div className="field-row">
-      <label>开始（含 UTC offset）<input required placeholder="2026-08-14T09:00:00-07:00" value={effectiveFrom} onChange={(event) => setEffectiveFrom(event.target.value)} aria-invalid={!fromValid} /></label>
-      <label>结束（含 UTC offset）<input required placeholder="2026-08-15T23:59:59-07:00" value={effectiveTo} onChange={(event) => setEffectiveTo(event.target.value)} aria-invalid={!toValid} /></label>
+      <label>开始（含 UTC offset）<input required placeholder="2026-08-14T09:00:00-07:00" value={effectiveFrom} onChange={(event) => setEffectiveFrom(event.target.value)} aria-invalid={!fromValid || rangeInvalid} /></label>
+      <label>结束（含 UTC offset）<input required placeholder="2026-08-15T23:59:59-07:00" value={effectiveTo} onChange={(event) => setEffectiveTo(event.target.value)} aria-invalid={!toValid || rangeInvalid} /></label>
     </div>
     {(!fromValid || !toValid) && (
       <p className="inline-error" role="alert">时间格式需为含时区偏移的 ISO 8601，例如 2026-08-14T09:00:00-07:00；修正后再提交。</p>
     )}
+    {rangeInvalid && (
+      <p className="inline-error" role="alert">结束时间必须晚于开始时间。</p>
+    )}
     <label>人工证据摘录<textarea required value={evidence} onChange={(event) => setEvidence(event.target.value)} /></label>
     {create.error instanceof Error && <div className="inline-error" role="alert">{create.error.message}</div>}
-    <div className="form-actions"><button className="button button-secondary" disabled={create.isPending || !fromValid || !toValid}>添加 Promotion Fact</button></div>
+    <div className="form-actions"><button className="button button-secondary" disabled={create.isPending || !fromValid || !toValid || rangeInvalid}>添加 Promotion Fact</button></div>
   </form>;
 }
 
@@ -360,7 +390,20 @@ export function ProductDetailPage() {
   const claimInputRef = useRef<HTMLInputElement | null>(null);
   const product = useQuery({ queryKey: ["product", id], queryFn: ({ signal }) => api.getProduct(id, { signal }), enabled: Boolean(id) });
   if (product.isPending) return <section className="page"><div className="state-card">正在恢复商品快照…</div></section>;
-  if (product.isError) return <section className="page"><div className="state-card state-error">商品不存在或暂时无法读取。</div></section>;
+  if (product.isError) {
+    const problem = product.error instanceof ApiProblem ? product.error.problem : null;
+    return (
+      <section className="page">
+        <Link className="back-link" to="/products">← 返回商品</Link>
+        <ErrorStateCard
+          title="商品读取失败"
+          message={problem?.detail ?? "商品不存在或暂时无法读取。"}
+          code={problem?.code}
+          onRetry={() => void product.refetch()}
+        />
+      </section>
+    );
+  }
   const data = product.data;
   const readyFacts = data.facts.filter((fact) => fact.status === "confirmed" || fact.status === "locked").length;
   function handleCreateReplacement(fact: ProductFact) {

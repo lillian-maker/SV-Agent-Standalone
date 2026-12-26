@@ -7,6 +7,7 @@ import {
   type ProviderKind,
   type ProviderSetting,
 } from "../api/client";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import {
   safeSessionGetItem,
   safeSessionRemoveItem,
@@ -48,6 +49,7 @@ function ProviderCard({
   const [apiKey, setApiKey] = useState("");
   const [enabled, setEnabled] = useState(setting.enabled);
   const [notice, setNotice] = useState<string | null>(null);
+  const [confirmClearOpen, setConfirmClearOpen] = useState(false);
 
   const save = useMutation({
     mutationFn: () =>
@@ -90,8 +92,7 @@ function ProviderCard({
   });
 
   function removeSetting() {
-    if (!window.confirm("将删除已保存的密钥；若环境变量配置了同 Provider 凭据，将自动改用环境变量。确定清除吗？")) return;
-    remove.mutate();
+    setConfirmClearOpen(true);
   }
 
   const supportsTest =
@@ -232,6 +233,18 @@ function ProviderCard({
 
       {notice && <p className="provider-notice">{notice}</p>}
       {error && <p className="provider-error">{error}</p>}
+      <ConfirmDialog
+        open={confirmClearOpen}
+        title="清除服务端密钥"
+        description="将删除已保存的密钥；若环境变量配置了同 Provider 凭据，将自动改用环境变量。确定清除吗？"
+        confirmLabel="确定清除"
+        variant="danger"
+        onConfirm={() => {
+          setConfirmClearOpen(false);
+          remove.mutate();
+        }}
+        onCancel={() => setConfirmClearOpen(false)}
+      />
     </article>
   );
 }

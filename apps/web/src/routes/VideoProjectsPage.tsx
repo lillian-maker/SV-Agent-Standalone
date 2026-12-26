@@ -115,7 +115,7 @@ export function VideoProjectsPage({
     rawSceneParam != null &&
     rawSceneParam.trim() !== "" &&
     SCENE_ALIASES[rawSceneParam.trim().toLowerCase()] === undefined;
-  const [appliedSceneKey, setAppliedSceneKey] = useState(sceneKey);
+  const appliedSceneKeyRef = useRef(sceneKey);
   const [title, setTitle] = useState("");
   const [prompt, setPrompt] = useState("");
   const [voiceId, setVoiceId] = useState("");
@@ -132,19 +132,18 @@ export function VideoProjectsPage({
   const [selectedProductId, setSelectedProductId] = useState("");
   const [selectedSnapshotId, setSelectedSnapshotId] = useState("");
   const [selectedFactIds, setSelectedFactIds] = useState<string[] | null>(null);
-  if (appliedSceneKey !== sceneKey) {
-    // Scene routes keep this page mounted; reset per-scene inputs only when the
-    // resolved scene actually changes, so same-scene clicks and reloads keep values.
-    setAppliedSceneKey(sceneKey);
+  useEffect(() => {
+    if (appliedSceneKeyRef.current === sceneKey) return;
+    appliedSceneKeyRef.current = sceneKey;
     setValues({});
     setMotionReferenceObjectKey("");
     setFormValidationError(null);
-    // Reference images belong to one scene's brief; a scene switch must not
-    // leak them into another scene's create payload.
-    referenceImages.forEach((item) => URL.revokeObjectURL(item.previewUrl));
-    setReferenceImages([]);
+    setReferenceImages((current) => {
+      current.forEach((item) => URL.revokeObjectURL(item.previewUrl));
+      return [];
+    });
     setReferenceImageError(null);
-  }
+  }, [sceneKey]);
   const scenes = useQuery({
     queryKey: ["video-scenes"],
     queryFn: api.listVideoScenes,
@@ -272,13 +271,24 @@ export function VideoProjectsPage({
       return;
     }
     setReferenceImageError(null);
+    const createdUrls: string[] = [];
     void Promise.all(
-      selectedFiles.map(async (file) => ({
-        name: file.name,
-        dataUri: await readFileAsDataUri(file),
-        previewUrl: URL.createObjectURL(file),
-      })),
-    ).then(replaceReferenceImages);
+      selectedFiles.map(async (file) => {
+        const dataUri = await readFileAsDataUri(file);
+        const previewUrl = URL.createObjectURL(file);
+        createdUrls.push(previewUrl);
+        return {
+          name: file.name,
+          dataUri,
+          previewUrl,
+        };
+      }),
+    )
+      .then(replaceReferenceImages)
+      .catch(() => {
+        createdUrls.forEach((url) => URL.revokeObjectURL(url));
+        setReferenceImageError("参考图读取失败，请重新选择有效的图片文件。");
+      });
   }
 
   const selectedScene = scenes.data?.find((scene) => scene.key === sceneKey);

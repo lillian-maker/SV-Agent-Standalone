@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 
 import { ApiProblem, api } from "../api/client";
+import { ErrorStateCard } from "../components/ErrorStateCard";
 import {
   generateClientId,
   safeSessionGetItem,
@@ -21,6 +22,7 @@ function operationKey(storyboardId: string, decision: "approved" | "rejected", r
 
 export function StoryboardReviewPage() {
   const { id = "" } = useParams();
+  const location = useLocation();
   const queryClient = useQueryClient();
   const [reason, setReason] = useState("");
   const storyboard = useQuery({ queryKey: ["storyboard", id], queryFn: ({ signal }) => api.getStoryboard(id, { signal }), enabled: Boolean(id) });
@@ -35,13 +37,35 @@ export function StoryboardReviewPage() {
   if (storyboard.isPending || preview.isPending || approval.isPending) return <section className="page"><div className="state-card">正在恢复审核版分镜…</div></section>;
   if (storyboard.isError || preview.isError || approval.isError || !storyboard.data || !preview.data || !approval.data) {
     const error = (storyboard.error ?? preview.error ?? approval.error) as ApiProblem | null;
-    return <section className="page"><div className="state-card state-error" role="alert">{error?.message ?? "审核版分镜不可用。"}</div></section>;
+    return (
+      <section className="page">
+        <Link className="back-link" to="/products">← 返回商品事实</Link>
+        <ErrorStateCard
+          title="审核版分镜不可用"
+          message={error?.message ?? "无法读取审核版分镜，请稍后重试。"}
+          code={error instanceof ApiProblem ? error.problem.code : undefined}
+          onRetry={() => {
+            void storyboard.refetch();
+            void preview.refetch();
+            void approval.refetch();
+          }}
+        />
+      </section>
+    );
   }
   const current = approval.data;
   const decisionError = decide.error as ApiProblem | null;
+  const backScriptId =
+    (location.state as { scriptId?: string } | null)?.scriptId ??
+    storyboard.data.script_id ??
+    null;
   return (
     <section className="page page-wide storyboard-page storyboard-review-page">
-      <Link className="back-link" to="/products">← 返回商品事实</Link>
+      {backScriptId ? (
+        <Link className="back-link" to={`/scripts/${backScriptId}`}>← 返回脚本详情</Link>
+      ) : (
+        <Link className="back-link" to="/products">← 返回商品事实</Link>
+      )}
       <div className="page-heading">
         <div><h1>审核版分镜</h1><p>此处是零成本、可重放的镜头合同预览；商品图片只作快照引用，不代表媒体生成或视觉质检通过。</p></div>
         <strong className={`preflight-status approval-${current.status}`}>{current.status === "approved" ? "已批准用于未来报价门禁" : current.status === "rejected" ? "已拒绝" : current.status === "stale" ? "批准已失效" : "等待本地审核"}</strong>

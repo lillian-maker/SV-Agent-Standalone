@@ -1,4 +1,4 @@
-import { NavLink, Navigate, Route, Routes, useMatch } from "react-router-dom";
+import { NavLink, Navigate, Route, Routes, useLocation, useMatch } from "react-router-dom";
 
 import { StorageDegradedBanner } from "./components/StorageDegradedBanner";
 import { PRODUCT_IDENTITY } from "./config/productIdentity";
@@ -6,6 +6,7 @@ import { AccessTokenGate } from "./features/auth/AccessTokenGate";
 import { ThemeToggle } from "./features/theme/ThemeToggle";
 import { BillingPage } from "./routes/BillingPage";
 import { EmbedWorkbenchPage } from "./routes/EmbedWorkbenchPage";
+import { NotFoundPage } from "./routes/NotFoundPage";
 import { NewProductPage } from "./routes/NewProductPage";
 import { NewTaskPage } from "./routes/NewTaskPage";
 import { CompareVersionsPage } from "./routes/CompareVersionsPage";
@@ -25,7 +26,34 @@ import { VideoProjectPage } from "./routes/VideoProjectPage";
 import { VideoProjectsPage } from "./routes/VideoProjectsPage";
 
 
+function isVideoNavActive(pathname: string): boolean {
+  return (
+    pathname === "/" ||
+    pathname.startsWith("/video-projects") ||
+    /^\/s[1-6](?:\/|$)/.test(pathname) ||
+    pathname === "/fast" ||
+    pathname.startsWith("/fast/")
+  );
+}
+
+function isProductsNavActive(pathname: string): boolean {
+  return (
+    pathname.startsWith("/products") ||
+    pathname.startsWith("/scripts") ||
+    pathname.startsWith("/storyboards") ||
+    pathname.startsWith("/jobs")
+  );
+}
+
+function navLinkProps(active: boolean) {
+  return {
+    className: () => (active ? "active" : ""),
+    "aria-current": active ? ("page" as const) : undefined,
+  };
+}
+
 export function AppRoutes() {
+  const location = useLocation();
   const isEmbedRoute = Boolean(useMatch("/embed/*"));
   const showLegacyFactoryLink =
     import.meta.env.VITE_SHOW_LEGACY_FACTORY_LINK === "true";
@@ -39,6 +67,8 @@ export function AppRoutes() {
     );
   }
 
+  const { pathname } = location;
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -51,11 +81,11 @@ export function AppRoutes() {
           <span>{PRODUCT_IDENTITY.display_name_zh}</span>
         </NavLink>
         <nav aria-label="主导航">
-          <NavLink to="/video-projects">视频工作台</NavLink>
-          <NavLink to="/tasks">任务中心</NavLink>
-          <NavLink to="/products">商品事实</NavLink>
-          <NavLink to="/billing">账单</NavLink>
-          <NavLink to="/settings/providers">设置</NavLink>
+          <NavLink to="/video-projects" {...navLinkProps(isVideoNavActive(pathname))}>视频工作台</NavLink>
+          <NavLink to="/tasks" {...navLinkProps(pathname.startsWith("/tasks"))}>任务中心</NavLink>
+          <NavLink to="/products" {...navLinkProps(isProductsNavActive(pathname))}>商品事实</NavLink>
+          <NavLink to="/billing" {...navLinkProps(pathname.startsWith("/billing"))}>账单</NavLink>
+          <NavLink to="/settings/providers" {...navLinkProps(pathname.startsWith("/settings"))}>设置</NavLink>
           {showLegacyFactoryLink && <a href="/">短视频工厂</a>}
           <ThemeToggle />
         </nav>
@@ -91,6 +121,7 @@ export function AppRoutes() {
           <Route path="/scripts/:id/compare" element={<CompareVersionsPage />} />
           <Route path="/settings" element={<Navigate to="/settings/providers" replace />} />
           <Route path="/settings/providers" element={<SettingsPage />} />
+          <Route path="*" element={<NotFoundPage />} />
         </Routes>
       </main>
     </div>

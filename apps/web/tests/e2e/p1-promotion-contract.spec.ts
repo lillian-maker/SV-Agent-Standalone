@@ -6,7 +6,6 @@ import { injectAccessToken } from "./auth";
 // takes the affirmative branch.
 test.beforeEach(async ({ page }) => {
   await injectAccessToken(page);
-  page.on("dialog", (dialog) => dialog.accept());
 });
 
 test("an active Promotion Fact is final-CTA-only and invalidates approval when rejected", async ({ page }) => {
@@ -17,6 +16,7 @@ test("an active Promotion Fact is final-CTA-only and invalidates approval when r
 
   await page.getByRole("button", { name: "确认" }).click();
   await page.getByRole("button", { name: "锁定" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "确定锁定" }).click();
   const productUrl = page.url();
 
   const start = "2000-01-01T00:00:00-08:00";

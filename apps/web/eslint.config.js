@@ -8,6 +8,8 @@ const restrictedStorageMessage =
   "Use the fail-soft wrappers in src/features/operationRecovery.ts instead of accessing browser storage directly.";
 const restrictedUuidMessage =
   "Use generateClientId() from src/features/operationRecovery.ts instead of calling randomUUID() directly.";
+const restrictedConfirmMessage =
+  "Use ConfirmDialog from src/components/ConfirmDialog.tsx instead of window.confirm().";
 
 export default tseslint.config(
   { ignores: ["dist", "playwright-report", "test-results"] },
@@ -24,6 +26,7 @@ export default tseslint.config(
         "error",
         { name: "sessionStorage", message: restrictedStorageMessage },
         { name: "localStorage", message: restrictedStorageMessage },
+        { name: "confirm", message: restrictedConfirmMessage },
       ],
       "no-restricted-properties": [
         "error",
@@ -33,6 +36,9 @@ export default tseslint.config(
         { object: "globalThis", property: "localStorage", message: restrictedStorageMessage },
         { object: "self", property: "sessionStorage", message: restrictedStorageMessage },
         { object: "self", property: "localStorage", message: restrictedStorageMessage },
+        { object: "window", property: "confirm", message: restrictedConfirmMessage },
+        { object: "globalThis", property: "confirm", message: restrictedConfirmMessage },
+        { object: "self", property: "confirm", message: restrictedConfirmMessage },
         { property: "randomUUID", message: restrictedUuidMessage },
       ],
     },

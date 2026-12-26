@@ -4,36 +4,23 @@ import { Link, useParams } from "react-router-dom";
 import {
   api,
   type EvidenceArtifactsProjection,
-  type EvidenceArtifactType,
   type EvidenceAvailabilityState,
   type EvidencePlaneKind,
   type EvidenceSubjectSummary,
   type EvidenceWindowSummary,
 } from "../api/client";
+import {
+  ARTIFACT_STATUS_LABELS,
+  ARTIFACT_TYPE_LABELS as artifactLabels,
+  NON_EFFECT_LABELS as nonEffectLabels,
+  formatTimeZh as formatTime,
+} from "../features/sv-agent/labels";
 import "../features/sv-agent/styles/evidence-artifacts.css";
 
-const artifactLabels: Record<EvidenceArtifactType, string> = {
-  reference_bundle: "参考素材包",
-  decomposition_map: "内容拆解图",
-  pattern_hypothesis: "爆款机制假设",
-  replication_plan: "复刻计划",
-  fact_map: "事实绑定图",
-  replication_contract: "不可变复刻合同",
-  adaptation_package: "品牌适配包",
-  media_integrity_record: "媒体完整性记录",
-  replication_finding: "复刻结论",
-};
-
-const artifactStatusLabels: Record<EvidenceArtifactsProjection["graph"]["nodes"][number]["status"], string> = {
-  draft: "草稿",
-  validated: "已校验",
-  awaiting_approval: "等待人工决定",
-  blocked: "已阻断",
-  approved: "已批准",
-  stale: "已失效",
-  superseded: "已被新版替代",
-  final_with_limits: "有限制完成",
-};
+const artifactStatusLabels = ARTIFACT_STATUS_LABELS as Record<
+  EvidenceArtifactsProjection["graph"]["nodes"][number]["status"],
+  string
+>;
 
 const evidenceLevelLabels: Record<EvidenceArtifactsProjection["graph"]["nodes"][number]["evidence_level"], string> = {
   fact: "直接事实",
@@ -91,14 +78,6 @@ const subjectLabels: Record<EvidenceSubjectSummary["state"], string> = {
   not_applicable: "本任务不需要商品主体绑定",
 };
 
-const nonEffectLabels: Record<string, string> = {
-  does_not_write_postgresql: "不会写入 PostgreSQL 或推进 Task / Run。",
-  does_not_read_filesystem_or_private_assets: "不会读取本地文件系统或私有素材库。",
-  does_not_bind_external_evidence_packages: "不会自动绑定外部 Performance、Experiment 或 Asset 证据包。",
-  does_not_infer_control_or_variant_versions: "不会猜测 Control / Variant，也不会把 generic ID 当成 ScriptVersion。",
-  does_not_render_or_publish: "不会生成、渲染、上传或发布视频。",
-};
-
 const graphCopy: Record<string, string[]> = {
   RUN_NOT_STARTED: ["尚未创建权威 Run，因此没有可展示的产物图谱。"],
   ARTIFACT_GRAPH_EMPTY: ["当前 Run 还没有已校验的版本化产物。"],
@@ -129,13 +108,6 @@ function localizedPlaneLimitations(
 function formatWindow(window: EvidenceWindowSummary | null) {
   if (!window) return "没有已绑定的观察时间窗";
   return `${window.start} 至 ${window.end}`;
-}
-
-function formatTime(value: string) {
-  return new Intl.DateTimeFormat("zh-CN", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(value));
 }
 
 const validatedArtifactStatuses: ReadonlySet<
@@ -341,7 +313,7 @@ export function EvidenceArtifactsPage() {
         </section>
 
         <div className="evidence-layout">
-          <main className="evidence-main">
+          <div className="evidence-main">
             <section className="evidence-graph" aria-label="产物依赖图谱">
               <div className="evidence-section-heading">
                 <div>
@@ -414,7 +386,7 @@ export function EvidenceArtifactsPage() {
                 ))}
               </div>
             </section>
-          </main>
+          </div>
 
           <aside className="evidence-side" aria-label="证据边界">
             <section className="evidence-comparison">

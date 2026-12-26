@@ -7,7 +7,12 @@ import type {
   TaskInboxOrderingReason,
 } from "../api/client";
 import { api } from "../api/client";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { getSafeSessionStorage } from "../features/operationRecovery";
+import {
+  RUN_STATE_LABELS,
+  formatTimeZh as formatTime,
+} from "../features/sv-agent/labels";
 import {
   clearUnreadableBrowserDrafts as clearUnreadableBrowserTaskDrafts,
   readBrowserTaskDraftsFrom,
@@ -50,12 +55,7 @@ const orderingReasons: Record<TaskInboxOrderingReason, string> = {
   run_not_started: "Task 已保存，但还没有 active Run",
 };
 
-function formatTime(value: string) {
-  return new Intl.DateTimeFormat("zh-CN", {
-    dateStyle: "medium",
-    timeStyle: "short",
-  }).format(new Date(value));
-}
+
 
 export function TaskInboxPage() {
   const location = useLocation();
@@ -67,6 +67,11 @@ export function TaskInboxPage() {
   // draftTick forces the memoized sessionStorage reads below to rerun so they
   // pick up the result of a local clear mutation.
   const [draftTick, setDraftTick] = useState(0);
+  const [confirmAction, setConfirmAction] = useState<
+    | { kind: "legacy"; draftId: string }
+    | { kind: "unreadable" }
+    | null
+  >(null);
   // `void draftTick` marks the intentional non-render dependency: these reads
   // rerun only when a local clear mutation bumps the tick, not on every render.
   const localDrafts = useMemo(() => {
@@ -81,15 +86,22 @@ export function TaskInboxPage() {
     localDrafts.invalidDraftIgnored || newTaskDrafts.invalidDraftIgnored;
 
   function clearLegacyDraft(draftId: string) {
-    if (!window.confirm("将删除这条旧版本地草稿，服务器 Task 不受影响。确定删除吗？")) return;
-    removeBrowserTaskDraft(getSafeSessionStorage(), draftId);
-    setDraftTick((tick) => tick + 1);
+    setConfirmAction({ kind: "legacy", draftId });
   }
 
   function clearUnreadableDrafts() {
-    if (!window.confirm("将清除无法读取的本地草稿数据，服务器 Task 不受影响。确定清除吗？")) return;
-    clearUnreadableBrowserTaskDrafts(getSafeSessionStorage());
-    clearUnreadableBrowserNewTaskDrafts(getSafeSessionStorage());
+    setConfirmAction({ kind: "unreadable" });
+  }
+
+  function handleConfirmDraftAction() {
+    if (!confirmAction) return;
+    if (confirmAction.kind === "legacy") {
+      removeBrowserTaskDraft(getSafeSessionStorage(), confirmAction.draftId);
+    } else {
+      clearUnreadableBrowserTaskDrafts(getSafeSessionStorage());
+      clearUnreadableBrowserNewTaskDrafts(getSafeSessionStorage());
+    }
+    setConfirmAction(null);
     setDraftTick((tick) => tick + 1);
   }
   function toggleFilter(filter: SummaryFilter) {
@@ -229,7 +241,9 @@ export function TaskInboxPage() {
                 <div className="task-inbox-card-meta">
                   <span>{item.goal_track === "product_replication" ? "产品复刻" : "品牌声量"}</span>
                   <span>Task revision {item.task_revision}</span>
-                  {item.run_state && <span>Run · {item.run_state}</span>}
+                  {item.run_state && (
+                    <span>Run · {RUN_STATE_LABELS[item.run_state] ?? item.run_state}</span>
+                  )}
                 </div>
                 <h3>{item.subject}</h3>
                 <p>{item.decision_question}</p>
@@ -313,6 +327,20 @@ export function TaskInboxPage() {
           </div>
         )}
       </section>
+
+      <ConfirmDialog
+        open={confirmAction !== null}
+        title={confirmAction?.kind === "legacy" ? "删除旧版本地草稿" : "清除无法读取的本地数据"}
+        description={
+          confirmAction?.kind === "legacy"
+            ? "将删除这条旧版本地草稿，服务器 Task 不受影响。确定删除吗？"
+            : "将清除无法读取的本地草稿数据，服务器 Task 不受影响。确定清除吗？"
+        }
+        confirmLabel={confirmAction?.kind === "legacy" ? "确定删除" : "确定清除"}
+        variant="danger"
+        onConfirm={handleConfirmDraftAction}
+        onCancel={() => setConfirmAction(null)}
+      />
     </section>
   );
 }

@@ -70,7 +70,6 @@ describe("product facts workspace", () => {
   });
 
   it("shows a locked fact conflict beside the fact", async () => {
-    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
     server.use(
       http.patch("/api/desktop/v1/products/:productId/facts/:factId", () =>
         HttpResponse.json(
@@ -90,6 +89,8 @@ describe("product facts workspace", () => {
     render(<TestApp initialEntries={["/products/product-1"]} />);
 
     await user.click(await screen.findByRole("button", { name: "锁定" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(dialog.querySelector(".button-danger") as HTMLButtonElement);
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Locked facts cannot be changed in place.",
@@ -113,7 +114,7 @@ describe("product facts workspace", () => {
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/products/new"]} />);
 
-    await user.click(screen.getByRole("button", { name: "公开 URL 导入" }));
+    await user.click(screen.getByRole("tab", { name: "公开 URL 导入" }));
     await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
     await user.click(screen.getByRole("button", { name: "开始安全导入" }));
 
@@ -144,14 +145,14 @@ describe("product facts workspace", () => {
     );
     const user = userEvent.setup();
     const first = render(<TestApp initialEntries={["/products/new"]} />);
-    await user.click(screen.getByRole("button", { name: "公开 URL 导入" }));
+    await user.click(screen.getByRole("tab", { name: "公开 URL 导入" }));
     await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
     await user.click(screen.getByRole("button", { name: "开始安全导入" }));
     await screen.findByRole("status");
     first.unmount();
 
     render(<TestApp initialEntries={["/products/new"]} />);
-    await user.click(screen.getByRole("button", { name: "公开 URL 导入" }));
+    await user.click(screen.getByRole("tab", { name: "公开 URL 导入" }));
     await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
     await user.click(screen.getByRole("button", { name: "开始安全导入" }));
     await screen.findByRole("status");
@@ -186,7 +187,7 @@ describe("product facts workspace", () => {
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/products/new"]} />);
 
-    await user.click(screen.getByRole("button", { name: "公开 URL 导入" }));
+    await user.click(screen.getByRole("tab", { name: "公开 URL 导入" }));
     await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
     await user.click(screen.getByRole("button", { name: "开始安全导入" }));
 
@@ -213,7 +214,7 @@ describe("product facts workspace", () => {
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/products/new"]} />);
 
-    await user.click(screen.getByRole("button", { name: "公开 URL 导入" }));
+    await user.click(screen.getByRole("tab", { name: "公开 URL 导入" }));
     await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
     await user.click(screen.getByRole("button", { name: "开始安全导入" }));
 
@@ -263,7 +264,7 @@ describe("product facts workspace", () => {
       );
       const user = userEvent.setup();
       const formView = render(<TestApp initialEntries={["/products/new"]} />);
-      await user.click(screen.getByRole("button", { name: "公开 URL 导入" }));
+      await user.click(screen.getByRole("tab", { name: "公开 URL 导入" }));
       await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures
       await user.click(screen.getByRole("button", { name: "开始安全导入" }));
       expect(await screen.findByRole("alert")).toHaveTextContent(expectedChinese);
@@ -279,7 +280,7 @@ describe("product facts workspace", () => {
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/products/new"]} />);
 
-    await user.click(screen.getByRole("button", { name: "公开 URL 导入" }));
+    await user.click(screen.getByRole("tab", { name: "公开 URL 导入" }));
     await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
     await user.click(screen.getByRole("button", { name: "开始安全导入" }));
 
@@ -315,14 +316,14 @@ describe("product facts workspace", () => {
     );
     const user = userEvent.setup();
     const first = render(<TestApp initialEntries={["/products/new"]} />);
-    await user.click(screen.getByRole("button", { name: "公开 URL 导入" }));
+    await user.click(screen.getByRole("tab", { name: "公开 URL 导入" }));
     await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
     await user.click(screen.getByRole("button", { name: "开始安全导入" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("请求状态未知");
     first.unmount();
 
     render(<TestApp initialEntries={["/products/new"]} />);
-    await user.click(screen.getByRole("button", { name: "公开 URL 导入" }));
+    await user.click(screen.getByRole("tab", { name: "公开 URL 导入" }));
     await user.click(await screen.findByRole("button", { name: "恢复原请求" }));
 
     expect(await screen.findByRole("status")).toHaveTextContent("等待安全导入");
@@ -359,7 +360,7 @@ describe("product facts workspace", () => {
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/products/new"]} />);
 
-    await user.click(screen.getByRole("button", { name: "公开 URL 导入" }));
+    await user.click(screen.getByRole("tab", { name: "公开 URL 导入" }));
     await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
     await user.click(screen.getByRole("button", { name: "开始安全导入" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("请求状态未知");
@@ -406,7 +407,7 @@ describe("product facts workspace", () => {
     );
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/products/new"]} />);
-    await user.click(screen.getByRole("button", { name: "公开 URL 导入" }));
+    await user.click(screen.getByRole("tab", { name: "公开 URL 导入" }));
     await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/current"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
     await user.click(screen.getByRole("button", { name: "开始安全导入" }));
     await waitFor(() => expect(requests).toHaveLength(1));
@@ -449,7 +450,7 @@ describe("product facts workspace", () => {
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/products/new"]} />);
 
-    await user.click(screen.getByRole("button", { name: "公开 URL 导入" }));
+    await user.click(screen.getByRole("tab", { name: "公开 URL 导入" }));
     await user.type(screen.getByLabelText(/^公开商品 URL/), "https://example.com/product"); // taste-skill-ignore: RFC 2606 reserved domain for fixtures, not user-visible data
     await user.click(screen.getByRole("button", { name: "开始安全导入" }));
 

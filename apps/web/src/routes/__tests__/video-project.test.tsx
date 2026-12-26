@@ -1,7 +1,7 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 
 import type { VideoProject, VideoProjectStep } from "../../api/client";
 import { TestApp } from "../../test/TestApp";
@@ -161,7 +161,7 @@ describe("video project workspace", () => {
     );
 
     await waitFor(() => expect(runCalls).toBe(1));
-    expect(await screen.findByText("查看输出")).toBeVisible();
+    expect(await screen.findByText("查看技术详情")).toBeVisible();
     expect(screen.getByRole("button", { name: "运行下一步" })).toBeVisible();
   });
 
@@ -250,16 +250,17 @@ describe("video project workspace", () => {
         },
       ),
     );
-    const confirm = vi.fn().mockReturnValue(false);
-    vi.stubGlobal("confirm", confirm);
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/video-projects/project-1"]} />);
 
     await user.click(await screen.findByRole("button", { name: "终止归档" }));
-
-    expect(confirm).toHaveBeenCalledWith(
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(
       "终止归档后项目将变为只读终态且不可恢复，已产生的素材与费用不会退回；后续可复制为新项目。确定终止归档吗？",
     );
+    await user.click(dialog.querySelector(".button-secondary") as HTMLButtonElement);
+
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(decisions).toHaveLength(0);
     expect(
       screen.getByRole("button", { name: "审批通过" }),
@@ -296,11 +297,12 @@ describe("video project workspace", () => {
         },
       ),
     );
-    vi.stubGlobal("confirm", vi.fn().mockReturnValue(true));
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/video-projects/project-1"]} />);
 
     await user.click(await screen.findByRole("button", { name: "终止归档" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(dialog.querySelector(".button-danger") as HTMLButtonElement);
 
     await waitFor(() => expect(decisions).toHaveLength(1));
     expect(decisions[0]).toEqual({ decision: "rejected" });
@@ -880,8 +882,6 @@ describe("video project workspace", () => {
 
   it("requires a skip reason and sends it with the skip request", async () => {
     const skips: Array<{ reason: unknown }> = [];
-    const confirm = vi.fn();
-    vi.stubGlobal("confirm", confirm);
     server.use(
       http.get("/api/desktop/v1/video-projects/project-1", () =>
         HttpResponse.json(project()),
@@ -922,7 +922,7 @@ describe("video project workspace", () => {
 
     await waitFor(() => expect(skips).toHaveLength(1));
     expect(skips[0]).toEqual({ reason: "不需要该步骤" });
-    expect(confirm).not.toHaveBeenCalled();
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(
       await screen.findByRole("button", { name: "跳过当前步骤" }),
     ).toBeDisabled();
@@ -953,8 +953,6 @@ describe("video project workspace", () => {
         );
       }),
     );
-    const confirm = vi.fn().mockReturnValue(false);
-    vi.stubGlobal("confirm", confirm);
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/video-projects/project-1"]} />);
 
@@ -964,13 +962,17 @@ describe("video project workspace", () => {
     );
     await user.click(screen.getByRole("button", { name: "跳过当前步骤" }));
 
-    expect(confirm).toHaveBeenCalledWith(
+    let dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(
       "合规步骤用于权利与儿童安全检查，跳过将削弱证据链。确定跳过吗？",
     );
+    await user.click(dialog.querySelector(".button-secondary") as HTMLButtonElement);
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(skips).toHaveLength(0);
 
-    confirm.mockReturnValue(true);
     await user.click(screen.getByRole("button", { name: "跳过当前步骤" }));
+    dialog = await screen.findByRole("dialog");
+    await user.click(dialog.querySelector(".button-danger") as HTMLButtonElement);
 
     await waitFor(() => expect(skips).toHaveLength(1));
   });
@@ -1296,8 +1298,6 @@ describe("video project workspace", () => {
         },
       ),
     );
-    const confirm = vi.fn().mockReturnValue(false);
-    vi.stubGlobal("confirm", confirm);
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/video-projects/project-1"]} />);
 
@@ -1310,13 +1310,17 @@ describe("video project workspace", () => {
     expect(reviseButton).toBeEnabled();
 
     await user.click(reviseButton);
-    expect(confirm).toHaveBeenCalledWith(
+    let dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(
       "退回修改将重跑当前步骤，上游已付费产物保留。确定退回吗？",
     );
+    await user.click(dialog.querySelector(".button-secondary") as HTMLButtonElement);
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(decisions).toHaveLength(0);
 
-    confirm.mockReturnValue(true);
     await user.click(screen.getByRole("button", { name: "退回修改" }));
+    dialog = await screen.findByRole("dialog");
+    await user.click(dialog.querySelector(".button-danger") as HTMLButtonElement);
 
     await waitFor(() => expect(decisions).toHaveLength(1));
     expect(decisions[0]).toEqual({

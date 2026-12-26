@@ -133,18 +133,18 @@ describe("provider settings", () => {
         return HttpResponse.json({ provider_key: String(params.providerKey), deleted: true });
       }),
     );
-    const confirm = vi.fn().mockReturnValue(true);
-    vi.stubGlobal("confirm", confirm);
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/settings/providers"]} />);
     await screen.findByText("OpenAI compatible");
 
     await user.click(screen.getByRole("button", { name: "清除" }));
-
-    await waitFor(() => expect(deletes).toEqual(["openai"]));
-    expect(confirm).toHaveBeenCalledWith(
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog).toHaveTextContent(
       "将删除已保存的密钥；若环境变量配置了同 Provider 凭据，将自动改用环境变量。确定清除吗？",
     );
+    await user.click(dialog.querySelector(".button-danger") as HTMLButtonElement);
+
+    await waitFor(() => expect(deletes).toEqual(["openai"]));
   });
 
   it("keeps the stored key when the user declines the clear confirmation", async () => {
@@ -174,13 +174,15 @@ describe("provider settings", () => {
         return HttpResponse.json({ provider_key: String(params.providerKey), deleted: true });
       }),
     );
-    vi.stubGlobal("confirm", vi.fn().mockReturnValue(false));
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/settings/providers"]} />);
     await screen.findByText("OpenAI compatible");
 
     await user.click(screen.getByRole("button", { name: "清除" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(dialog.querySelector(".button-secondary") as HTMLButtonElement);
 
+    expect(screen.queryByRole("dialog")).toBeNull();
     expect(deletes).toHaveLength(0);
   });
 

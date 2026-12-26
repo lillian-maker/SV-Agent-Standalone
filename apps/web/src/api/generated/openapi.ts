@@ -1016,6 +1016,7 @@ export interface components {
       phase_sequence: Array<string>;
       preflight_digest: string;
       preview_contract_version: string;
+      script_id?: string | null;
       script_version_id: string;
       selected_fact_ids: Array<string>;
       snapshot_id: string;

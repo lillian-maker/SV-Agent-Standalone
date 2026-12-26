@@ -3,6 +3,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { AuthorizedVideo } from "../features/auth/AuthorizedVideo";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import {
   ApiProblem,
   api,
@@ -24,6 +25,15 @@ const SCENES: Record<string, { code: string; label: string }> = {
   live_shoot_to_video: { code: "S4", label: "实拍素材生成" },
   brand_vlog: { code: "S5", label: "品牌VLOG" },
   fast_mode: { code: "FAST", label: "快速模式" },
+};
+
+const SCENE_ROUTES: Record<string, string> = {
+  product_direct: "/s1",
+  brand_campaign: "/s2",
+  influencer_remix: "/s3",
+  live_shoot_to_video: "/s4",
+  brand_vlog: "/s5",
+  fast_mode: "/s6",
 };
 
 const PROJECT_STATUS: Record<string, string> = {
@@ -244,6 +254,9 @@ export function VideoProjectPage({
     open: boolean;
   } | null>(null);
   const [reviewNotes, setReviewNotes] = useState("");
+  const [confirmAction, setConfirmAction] = useState<
+    "skip_compliance" | "revise_gate" | "reject_gate" | null
+  >(null);
   const project = useQuery({
     queryKey: ["video-project", projectId],
     queryFn: ({ signal }) => api.getVideoProject(projectId, { signal }),
@@ -584,28 +597,40 @@ export function VideoProjectPage({
             ) : null}
           </p>
         </div>
-        <Link className="button button-secondary" to="/video-projects">
-          返回场景
-        </Link>
+        {!embedMode && (
+          <Link
+            className="button button-secondary"
+            to={SCENE_ROUTES[data.scene_key] ?? "/video-projects"}
+          >
+            返回{scene.label}场景
+          </Link>
+        )}
       </div>
 
-      <div className="project-progress">
-        <span>
-          当前步骤 {Math.min(data.current_step_index + 1, data.steps.length)} / {data.steps.length}
-        </span>
-        <div>
-          <i
-            style={{
-              width: `${Math.round(
-                (Math.min(data.current_step_index, data.steps.length) /
-                  Math.max(data.steps.length, 1)) *
-                  100,
-              )}%`,
-            }}
-          />
-        </div>
-        {current && <strong>{current.label}</strong>}
-      </div>
+      {(() => {
+        const completedSteps = data.steps.filter(
+          (step) => step.status === "completed" || step.status === "skipped",
+        ).length;
+        const totalSteps = data.steps.length;
+        const percent = Math.round((completedSteps / Math.max(totalSteps, 1)) * 100);
+        return (
+          <div className="project-progress">
+            <span>
+              已完成 {completedSteps} / {totalSteps} 步
+            </span>
+            <div
+              role="progressbar"
+              aria-label="项目执行进度"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={percent}
+            >
+              <i style={{ width: `${percent}%` }} />
+            </div>
+            {current && <strong>{current.label}</strong>}
+          </div>
+        );
+      })()}
 
       <section className="project-action-bar" aria-label="当前下一步行动">
         <div className="project-action-summary">
@@ -1022,16 +1047,23 @@ export function VideoProjectPage({
                   </div>
                 );
               })()}
-              {step.output && (
-                <details>
-                  <summary>查看输出</summary>
-                  <pre>{JSON.stringify(step.output, null, 2)}</pre>
-                </details>
-              )}
               {step.error_code && (
                 <p className="provider-error">
-                  {step.error_code} · {step.error_message}
+                  {step.error_message || "步骤执行失败，请查看技术详情。"}
                 </p>
+              )}
+              {(step.output || step.error_code) && (
+                <details>
+                  <summary>查看技术详情</summary>
+                  {step.error_code && (
+                    <p className="error-state-meta">
+                      错误码：<code>{step.error_code}</code>
+                    </p>
+                  )}
+                  {step.output && (
+                    <pre>{JSON.stringify(step.output, null, 2)}</pre>
+                  )}
+                </details>
               )}
             </article>
           ))}
@@ -1199,12 +1231,8 @@ export function VideoProjectPage({
                 className="button button-secondary"
                 type="button"
                 onClick={() => {
-                  if (
-                    current.key === COMPLIANCE_STEP_KEY &&
-                    !window.confirm(
-                      "合规步骤用于权利与儿童安全检查，跳过将削弱证据链。确定跳过吗？",
-                    )
-                  ) {
+                  if (current.key === COMPLIANCE_STEP_KEY) {
+                    setConfirmAction("skip_compliance");
                     return;
                   }
                   skip.mutate();
@@ -1242,16 +1270,7 @@ export function VideoProjectPage({
               <button
                 className="button button-secondary"
                 type="button"
-                onClick={() => {
-                  if (
-                    !window.confirm(
-                      "退回修改将重跑当前步骤，上游已付费产物保留。确定退回吗？",
-                    )
-                  ) {
-                    return;
-                  }
-                  decide.mutate("revise");
-                }}
+                onClick={() => setConfirmAction("revise_gate")}
                 disabled={decide.isPending || !rationale.trim()}
               >
                 退回修改
@@ -1262,16 +1281,7 @@ export function VideoProjectPage({
               <button
                 className="button button-secondary provider-danger"
                 type="button"
-                onClick={() => {
-                  if (
-                    !window.confirm(
-                      "终止归档后项目将变为只读终态且不可恢复，已产生的素材与费用不会退回；后续可复制为新项目。确定终止归档吗？",
-                    )
-                  ) {
-                    return;
-                  }
-                  decide.mutate("rejected");
-                }}
+                onClick={() => setConfirmAction("reject_gate")}
                 disabled={decide.isPending}
               >
                 终止归档
@@ -1463,6 +1473,44 @@ export function VideoProjectPage({
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={confirmAction !== null}
+        title={
+          confirmAction === "skip_compliance"
+            ? "跳过合规步骤"
+            : confirmAction === "revise_gate"
+              ? "退回修改"
+              : "终止归档项目"
+        }
+        description={
+          confirmAction === "skip_compliance"
+            ? "合规步骤用于权利与儿童安全检查，跳过将削弱证据链。确定跳过吗？"
+            : confirmAction === "revise_gate"
+              ? "退回修改将重跑当前步骤，上游已付费产物保留。确定退回吗？"
+              : "终止归档后项目将变为只读终态且不可恢复，已产生的素材与费用不会退回；后续可复制为新项目。确定终止归档吗？"
+        }
+        confirmLabel={
+          confirmAction === "skip_compliance"
+            ? "确定跳过"
+            : confirmAction === "revise_gate"
+              ? "确定退回"
+              : "确定终止归档"
+        }
+        variant="danger"
+        onConfirm={() => {
+          const action = confirmAction;
+          setConfirmAction(null);
+          if (action === "skip_compliance") {
+            skip.mutate();
+          } else if (action === "revise_gate") {
+            decide.mutate("revise");
+          } else if (action === "reject_gate") {
+            decide.mutate("rejected");
+          }
+        }}
+        onCancel={() => setConfirmAction(null)}
+      />
     </section>
   );
 }

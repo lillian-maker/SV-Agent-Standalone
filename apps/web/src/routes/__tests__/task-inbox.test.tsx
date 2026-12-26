@@ -1,7 +1,7 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { http, HttpResponse } from "msw";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
 import { TestApp } from "../../test/TestApp";
 import { server } from "../../test/server";
@@ -173,22 +173,20 @@ describe("SV-Agent Task and Decision Inbox", () => {
       http.get("/api/desktop/v1/tasks", () => HttpResponse.json(emptyInbox)),
     );
     seedLegacyDraft("draft-legacy-1", "Legacy bedtime reaction idea");
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
-    try {
-      const user = userEvent.setup();
-      render(<TestApp initialEntries={["/tasks"]} />);
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/tasks"]} />);
 
-      const drafts = screen.getByRole("region", { name: "浏览器本地草稿" });
-      await user.click(within(drafts).getByRole("button", { name: "清除草稿" }));
+    const drafts = screen.getByRole("region", { name: "浏览器本地草稿" });
+    await user.click(within(drafts).getByRole("button", { name: "清除草稿" }));
 
-      expect(confirmSpy).toHaveBeenCalledWith(
-        "将删除这条旧版本地草稿，服务器 Task 不受影响。确定删除吗？",
-      );
-      expect(within(drafts).getByText("Legacy bedtime reaction idea")).toBeVisible();
-      expect(readBrowserTaskDrafts(window.sessionStorage).drafts).toHaveLength(1);
-    } finally {
-      confirmSpy.mockRestore();
-    }
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText("将删除这条旧版本地草稿，服务器 Task 不受影响。确定删除吗？"),
+    ).toBeVisible();
+    await user.click(within(dialog).getByRole("button", { name: "取消" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(within(drafts).getByText("Legacy bedtime reaction idea")).toBeVisible();
+    expect(readBrowserTaskDrafts(window.sessionStorage).drafts).toHaveLength(1);
   });
 
   it("removes only the legacy draft card when the clear confirm is accepted", async () => {
@@ -196,23 +194,20 @@ describe("SV-Agent Task and Decision Inbox", () => {
       http.get("/api/desktop/v1/tasks", () => HttpResponse.json(emptyInbox)),
     );
     seedLegacyDraft("draft-legacy-1", "Legacy bedtime reaction idea");
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
-    try {
-      const user = userEvent.setup();
-      render(<TestApp initialEntries={["/tasks"]} />);
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/tasks"]} />);
 
-      const drafts = screen.getByRole("region", { name: "浏览器本地草稿" });
-      await user.click(within(drafts).getByRole("button", { name: "清除草稿" }));
+    const drafts = screen.getByRole("region", { name: "浏览器本地草稿" });
+    await user.click(within(drafts).getByRole("button", { name: "清除草稿" }));
 
-      expect(confirmSpy).toHaveBeenCalledWith(
-        "将删除这条旧版本地草稿，服务器 Task 不受影响。确定删除吗？",
-      );
-      expect(within(drafts).queryByText("Legacy bedtime reaction idea")).toBeNull();
-      expect(within(drafts).getByText("当前没有可显示的本地草稿。")).toBeVisible();
-      expect(readBrowserTaskDrafts(window.sessionStorage).drafts).toHaveLength(0);
-    } finally {
-      confirmSpy.mockRestore();
-    }
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText("将删除这条旧版本地草稿，服务器 Task 不受影响。确定删除吗？"),
+    ).toBeVisible();
+    await user.click(within(dialog).getByRole("button", { name: "确定删除" }));
+    expect(within(drafts).queryByText("Legacy bedtime reaction idea")).toBeNull();
+    expect(within(drafts).getByText("当前没有可显示的本地草稿。")).toBeVisible();
+    expect(readBrowserTaskDrafts(window.sessionStorage).drafts).toHaveLength(0);
   });
 
   it("clears unreadable local draft data from the banner action when confirmed", async () => {
@@ -220,28 +215,25 @@ describe("SV-Agent Task and Decision Inbox", () => {
       http.get("/api/desktop/v1/tasks", () => HttpResponse.json(emptyInbox)),
     );
     window.sessionStorage.setItem("product-video-workbench.task-drafts/v1", "{not-json");
-    const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
-    try {
-      const user = userEvent.setup();
-      render(<TestApp initialEntries={["/tasks"]} />);
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/tasks"]} />);
 
-      expect(
-        await screen.findByText("已忽略无法安全读取的本地草稿；服务器 Task 不受影响。"),
-      ).toBeVisible();
-      await user.click(
-        screen.getByRole("button", { name: "清除无法读取的本地数据" }),
-      );
+    expect(
+      await screen.findByText("已忽略无法安全读取的本地草稿；服务器 Task 不受影响。"),
+    ).toBeVisible();
+    await user.click(
+      screen.getByRole("button", { name: "清除无法读取的本地数据" }),
+    );
 
-      expect(confirmSpy).toHaveBeenCalledWith(
-        "将清除无法读取的本地草稿数据，服务器 Task 不受影响。确定清除吗？",
-      );
-      expect(
-        screen.queryByText("已忽略无法安全读取的本地草稿；服务器 Task 不受影响。"),
-      ).toBeNull();
-      expect(window.sessionStorage.getItem("product-video-workbench.task-drafts/v1")).toBeNull();
-    } finally {
-      confirmSpy.mockRestore();
-    }
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      within(dialog).getByText("将清除无法读取的本地草稿数据，服务器 Task 不受影响。确定清除吗？"),
+    ).toBeVisible();
+    await user.click(within(dialog).getByRole("button", { name: "确定清除" }));
+    expect(
+      screen.queryByText("已忽略无法安全读取的本地草稿；服务器 Task 不受影响。"),
+    ).toBeNull();
+    expect(window.sessionStorage.getItem("product-video-workbench.task-drafts/v1")).toBeNull();
   });
 
   it("does not render zero counts or empty-state when the API fetch fails", async () => {

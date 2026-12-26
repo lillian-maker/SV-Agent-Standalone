@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { ApiProblem, api } from "../api/client";
+import { ErrorStateCard } from "../components/ErrorStateCard";
 
 function currentMonth(): string {
   return new Date().toISOString().slice(0, 7);
@@ -93,9 +94,12 @@ export function BillingPage() {
       )}
 
       {billing.isError && !permissionRequired && (
-        <div className="state-card state-error">
-          账单读取失败：{problemMessage(billing.error)}
-        </div>
+        <ErrorStateCard
+          title="账单读取失败"
+          message={problemMessage(billing.error) ?? "请稍后重试查询账单。"}
+          code={billing.error instanceof ApiProblem ? billing.error.problem.code : undefined}
+          onRetry={() => void billing.refetch()}
+        />
       )}
 
       {billing.data && (

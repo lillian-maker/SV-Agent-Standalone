@@ -157,6 +157,7 @@ class VersionDiffOutput(BaseModel):
 
 class StoryboardVersionOutput(BaseModel):
     id: UUID
+    script_id: UUID | None = None
     script_version_id: UUID
     snapshot_id: UUID
     selected_fact_ids: list[UUID]

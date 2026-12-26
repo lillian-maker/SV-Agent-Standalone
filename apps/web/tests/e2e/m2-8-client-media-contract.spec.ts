@@ -56,10 +56,10 @@ test("M2-8 Bearer media access: download, image display, and ticketed video play
   await page.getByLabel("商品描述").fill("The lid locks tightly");
   await page.getByRole("button", { name: "保存商品" }).click();
   await expect(page.getByRole("heading", { name: "M2-8 Media E2E" })).toBeVisible();
-  page.on("dialog", (dialog) => dialog.accept());
   await page.getByRole("button", { name: "确认" }).click();
   await expect(page.getByText("已确认")).toBeVisible();
   await page.getByRole("button", { name: "锁定" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "确定锁定" }).click();
   await expect(page.getByText("已锁定")).toBeVisible();
 
   await page.getByRole("link", { name: "生成脚本" }).click();

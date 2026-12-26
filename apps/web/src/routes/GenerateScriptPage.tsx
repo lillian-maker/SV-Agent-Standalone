@@ -1,8 +1,9 @@
 import { useMutation, useQueries } from "@tanstack/react-query";
 import { FormEvent, useMemo, useState } from "react";
-import { useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams } from "react-router-dom";
 
 import { ApiProblem, ApiResponseParseError, api, type ProductFact } from "../api/client";
+import { ErrorStateCard } from "../components/ErrorStateCard";
 import {
   beginOperation,
   findUnknownOperation,
@@ -43,6 +44,7 @@ export function GenerateScriptPage() {
   const navigate = useNavigate();
   const [duration, setDuration] = useState(15);
   const [language, setLanguage] = useState("en");
+  const [nowMs] = useState(() => Date.now());
   const [audience, setAudience] = useState<GenerationInput["audience"]>("general");
   const [pattern, setPattern] = useState("problem_solution");
   const [selectedFactIds, setSelectedFactIds] = useState<string[]>([]);
@@ -65,8 +67,8 @@ export function GenerateScriptPage() {
   const promotionFacts = useMemo(
     () => (productQuery.data?.facts ?? [])
       .filter((fact) => (fact.status === "confirmed" || fact.status === "locked") && fact.claim_type === "promotion")
-      .map((fact) => ({ fact, active: promotionIsActive(fact) })),
-    [productQuery.data],
+      .map((fact) => ({ fact, active: promotionIsActive(fact, nowMs) })),
+    [nowMs, productQuery.data],
   );
   const selectedFacts = useMemo(
     () => selectedFactIds.map((id) => readyFacts.find((fact) => fact.id === id)).filter(Boolean),
@@ -87,11 +89,17 @@ export function GenerateScriptPage() {
     ).sort((a, b) => a - b);
     return durations.length > 0 ? durations : DEFAULT_DURATION_OPTIONS;
   }, [patternsQuery.data, patternsQuery.isPending, selectedPattern]);
+  const effectiveDuration = durationOptions.includes(duration)
+    ? duration
+    : (durationOptions[0] ?? duration);
   const patternDefinition = useMemo(
     () => selectedPattern
-      ?.contracts.find((item) => item.duration_seconds === duration && item.language === language),
-    [duration, language, selectedPattern],
+      ?.contracts.find((item) => item.duration_seconds === effectiveDuration && item.language === language),
+    [effectiveDuration, language, selectedPattern],
   );
+  const promotionAllowed =
+    patternDefinition?.cta_policy.mode === "server_promotion_final_cta";
+  const effectivePromotionFactId = promotionAllowed ? promotionFactId : null;
   const patternBudgetWeight = patternDefinition?.shots.reduce(
     (total, shot) => total + shot.budget_weight,
     0,
@@ -117,13 +125,13 @@ export function GenerateScriptPage() {
     });
   }
   const generationInput: GenerationInput = {
-    target_duration_seconds: duration,
+    target_duration_seconds: effectiveDuration,
     language,
     audience,
     creative_pattern_key: pattern,
     selected_fact_ids: selectedFactIds,
     excluded_fact_ids: excludedFactIds,
-    promotion_fact_id: promotionFactId,
+    promotion_fact_id: effectivePromotionFactId,
   };
   const generation = useMutation({
     mutationFn: async (operation: OperationRecord) => {
@@ -177,21 +185,29 @@ export function GenerateScriptPage() {
     const error = (productQuery.error ?? patternsQuery.error) as ApiProblem | null;
     return (
       <section className="page">
-        <div className="state-card state-error" role="alert">
-          {error?.message ?? "生成合同加载失败，请稍后重试。"}
-        </div>
+        <Link className="back-link" to={id ? `/products/${id}` : "/products"}>← 返回商品详情</Link>
+        <ErrorStateCard
+          title="生成合同加载失败"
+          message={error?.message ?? "生成合同加载失败，请稍后重试。"}
+          code={error instanceof ApiProblem ? error.problem.code : undefined}
+          onRetry={() => {
+            void productQuery.refetch();
+            void patternsQuery.refetch();
+          }}
+        />
       </section>
     );
   }
   return (
     <section className="page form-page">
+      <Link className="back-link" to={`/products/${id}`}>← 返回商品详情</Link>
       <h1>配置事实脚本</h1>
       <p className="lede">选择顺序就是事实优先级；排除项会写入本次生成的可追溯 deny-set。</p>
       <form className="editor-form" onSubmit={submit}>
         <div className="field-row generation-fields">
-          <label>目标时长<select value={duration} onChange={(event) => setDuration(Number(event.target.value))}>{durationOptions.map((option) => <option key={option} value={option}>{option} 秒</option>)}</select></label>
+          <label>目标时长<select value={effectiveDuration} onChange={(event) => setDuration(Number(event.target.value))}>{durationOptions.map((option) => <option key={option} value={option}>{option} 秒</option>)}</select></label>
           <label>语言<select value={language} onChange={(event) => setLanguage(event.target.value)}><option value="en">English</option><option value="zh-CN">简体中文</option></select></label>
-          <label>创意结构<select value={pattern} onChange={(event) => setPattern(event.target.value)}>{patternsQuery.data?.map((item) => <option key={item.key} value={item.key}>{item.name}</option>)}</select></label>
+          <label>创意结构<select value={pattern} onChange={(event) => { setPattern(event.target.value); setPromotionFactId(null); }}>{patternsQuery.data?.map((item) => <option key={item.key} value={item.key}>{item.name}</option>)}</select></label>
         </div>
         <label>受众创意槽<select value={audience} onChange={(event) => setAudience(event.target.value as GenerationInput["audience"])}><option value="general">通用日常</option><option value="study_routine">学习日常</option><option value="work_routine">工作日常</option><option value="home_routine">居家日常</option><option value="on_the_go">出行日常</option></select></label>
         {patternDefinition ? <section className="pattern-contract-preview" aria-label="冻结 Pattern 合同">

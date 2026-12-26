@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { FormEvent, useState } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { ApiResponseParseError, api } from "../api/client";
 import { formatProductImportError } from "../features/products/importErrors";
@@ -127,13 +127,40 @@ export function NewProductPage() {
 
   return (
     <section className="page form-page">
+      <Link className="back-link" to="/products">← 返回商品列表</Link>
       <h1>建立商品事实源</h1>
       <p className="lede">信息会保存为不可变快照；后续修改将创建新版本。</p>
       <div className="segmented" role="tablist" aria-label="商品来源">
-        <button type="button" className={mode === "manual" ? "active" : ""} onClick={() => setMode("manual")}>手动录入</button>
-        <button type="button" className={mode === "url" ? "active" : ""} onClick={() => setMode("url")}>公开 URL 导入</button>
+        <button
+          type="button"
+          role="tab"
+          id="tab-manual"
+          aria-selected={mode === "manual"}
+          aria-controls="panel-product-source"
+          className={mode === "manual" ? "active" : ""}
+          onClick={() => setMode("manual")}
+        >
+          手动录入
+        </button>
+        <button
+          type="button"
+          role="tab"
+          id="tab-url"
+          aria-selected={mode === "url"}
+          aria-controls="panel-product-source"
+          className={mode === "url" ? "active" : ""}
+          onClick={() => setMode("url")}
+        >
+          公开 URL 导入
+        </button>
       </div>
-      <form className="editor-form" onSubmit={submit}>
+      <form
+        className="editor-form"
+        id="panel-product-source"
+        role="tabpanel"
+        aria-labelledby={mode === "manual" ? "tab-manual" : "tab-url"}
+        onSubmit={submit}
+      >
         {mode === "manual" ? (
           <>
             <label>商品名称<input required value={title} onChange={(event) => setTitle(event.target.value)} placeholder="例如 Pulse Mix" /></label>
