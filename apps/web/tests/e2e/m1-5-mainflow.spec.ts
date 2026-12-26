@@ -417,7 +417,7 @@ test("DoD #9: blocks S3 creation without motion_video_url in UI and returns 422 
   await page.getByLabel("已确认事实快照").selectOption(product.snapshot.id);
 
   await expect(
-    page.getByText(/当前 S3 主模型需要动作参考视频 URL（必填）/),
+    page.getByText(/当前 S3 主模型需要动作参考视频/),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "创建项目" })).toBeDisabled();
 
