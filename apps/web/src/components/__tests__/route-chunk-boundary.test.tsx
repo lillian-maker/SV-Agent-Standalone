@@ -1,4 +1,5 @@
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { lazy } from "react";
 import { describe, expect, it, vi } from "vitest";
 
@@ -19,15 +20,35 @@ describe("RouteChunkBoundary", () => {
     expect(screen.getByRole("status")).toHaveTextContent("正在加载页面…");
   });
 
-  it("renders ErrorBoundary recovery UI when a lazy route chunk fails to load", async () => {
+  it("shows update refresh prompt and reloads when a stale chunk returns 404 / ChunkLoadError", async () => {
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const onReload = vi.fn();
     const BrokenComponent = lazy(() =>
-      Promise.reject(new Error("ChunkLoadError: failed to fetch dynamic module")),
+      Promise.reject(new Error("ChunkLoadError: failed to fetch dynamically imported module")),
+    );
+
+    const user = userEvent.setup();
+    render(
+      <RouteChunkBoundary resetKey="/broken-chunk" onReload={onReload}>
+        <BrokenComponent />
+      </RouteChunkBoundary>,
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("页面已更新，请刷新");
+    await user.click(screen.getByRole("button", { name: "刷新页面" }));
+    expect(onReload).toHaveBeenCalledTimes(1);
+    errorSpy.mockRestore();
+  });
+
+  it("renders generic ErrorBoundary recovery UI for non-chunk render failures", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const FailingComponent = lazy(() =>
+      Promise.reject(new Error("Unexpected render boom")),
     );
 
     render(
-      <RouteChunkBoundary resetKey="/broken">
-        <BrokenComponent />
+      <RouteChunkBoundary resetKey="/broken-generic">
+        <FailingComponent />
       </RouteChunkBoundary>,
     );
 

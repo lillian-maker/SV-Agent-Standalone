@@ -281,7 +281,9 @@ describe("generation jobs", () => {
 
     await user.click(screen.getByRole("button", { name: "恢复原请求" }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent("正在生成");
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveTextContent("正在生成");
+    });
     expect(requests).toHaveLength(2);
     expect(requests[1]).toEqual(requests[0]);
   });
@@ -351,7 +353,9 @@ describe("generation jobs", () => {
 
     await user.click(screen.getByRole("button", { name: "恢复原请求" }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent("正在生成");
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveTextContent("正在生成");
+    });
     expect(requests).toHaveLength(2);
     expect(requests[1]).toEqual(requests[0]);
   });
@@ -370,7 +374,9 @@ describe("generation jobs", () => {
     );
     render(<TestApp initialEntries={["/jobs/job-1"]} />);
 
-    expect(await screen.findByRole("status")).toHaveTextContent("正在生成");
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveTextContent("正在生成");
+    });
     expect(await screen.findByText("脚本包含无证据声明", {}, { timeout: 4000 })).toBeVisible();
     expect(screen.getByRole("status")).toHaveTextContent("校验未通过");
     expect(await screen.findByLabelText("任务实际阶段")).toHaveTextContent("正在生成");
@@ -394,7 +400,9 @@ describe("generation jobs", () => {
     );
     render(<TestApp initialEntries={["/jobs/job-dead"]} />);
 
-    expect(await screen.findByRole("status")).toHaveTextContent("投递暂停");
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveTextContent("投递暂停");
+    });
     expect(screen.getByText("需要运维恢复")).toBeVisible();
     expect(screen.queryByRole("button", { name: /重新投递/ })).not.toBeInTheDocument();
   });
@@ -437,7 +445,9 @@ describe("generation jobs", () => {
     await user.click(screen.getAllByRole("button", { name: "纳入" })[0]);
     await user.click(screen.getByRole("button", { name: "创建生成任务" }));
 
-    expect(await screen.findByRole("status")).toHaveTextContent("正在生成");
+    await waitFor(() => {
+      expect(screen.getByRole("status")).toHaveTextContent("正在生成");
+    });
     expect(keys).toHaveLength(1);
   });
 });

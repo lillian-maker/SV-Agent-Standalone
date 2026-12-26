@@ -5,16 +5,18 @@ import { ErrorBoundary } from "./ErrorBoundary";
 export interface RouteChunkBoundaryProps {
   resetKey?: string;
   loadingLabel?: string;
+  onReload?: () => void;
   children: ReactNode;
 }
 
 export function RouteChunkBoundary({
   resetKey,
   loadingLabel = "正在加载页面…",
+  onReload,
   children,
 }: RouteChunkBoundaryProps) {
   return (
-    <ErrorBoundary key={resetKey}>
+    <ErrorBoundary key={resetKey} onReload={onReload}>
       <Suspense
         fallback={
           <section className="page" role="status" aria-live="polite">
