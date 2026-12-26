@@ -17,12 +17,14 @@ import {
 } from "../features/embed/embedBridge";
 import { applyTheme, resolveInitialTheme } from "../features/theme/theme";
 import { CompareVersionsPage } from "./CompareVersionsPage";
+import { MediaAssetsPage } from "./MediaAssetsPage";
 import { VideoProjectPage } from "./VideoProjectPage";
 
 const SUBWORKBENCH_LABELS: Record<EmbedSubworkbench, string> = {
   review: "成片审片与质检",
   "timeline-diff": "分镜时间轴与版本对比",
   "media-upload": "大文件素材上传与裁剪",
+  assets: "成片资产库",
 };
 
 type EmbedState =
@@ -283,6 +285,10 @@ export function EmbedWorkbenchPage() {
               }}
             />
           )}
+
+        {state.status === "ready" && state.claim.subworkbench === "assets" && (
+          <MediaAssetsPage embedded />
+        )}
       </main>
     </div>
   );
