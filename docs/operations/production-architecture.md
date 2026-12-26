@@ -1,7 +1,7 @@
 # 生产架构规划
 
-> 更新日期：2026-11-09  
-> 状态：目标架构未全部实施；Phase 1（COS 双写与 motion-references）已实现（见下文 §11）。本文把 `<PUBLIC_DOMAIN>` 双工作区视为当前主产品生产面：`/` 保留 Short Video Factory，`/console/` 提供工作台。
+> 更新日期：2026-12-26  
+> 状态：M1–M3 生产加固核心已落地（COS 双写与 `REM_COS_LEGACY_READ_PREFIXES` 只读回源、多租户与 Desktop Bearer、迁移至 `0032_data_align_mcp_idempotency`、JSON stdout 日志、`/metrics` 与告警规则、`infra/ops/` 备份/对账/回滚脚本、`release-images.yml`、`REM_PAID_CALLS_ENABLED` 急停）。旧粉台四阶段退役见 [`legacy-pink-console-retirement.md`](legacy-pink-console-retirement.md)。本文保留部分早期目标拓扑说明，真实域名、桶名与服务器路径均以占位符 `<PUBLIC_DOMAIN>` / `<EDGE_NETWORK>` / `<OPS_SCRIPTS_DIR>` 代替。
 
 ## 1. 目标
 
@@ -11,7 +11,7 @@
 - COS 保存原始素材、生成图、音频、视频、成片和临时评审包；本地只做缓存。
 - 腾讯云服务器负责 API、worker、reconciler、web 和 edge；数据库与对象存储不暴露公网。
 - 生产部署、迁移、备份、回滚和监控有明确边界，不依赖某台机器的本地目录。
-- 当前公开无登录的访问风险继续保留，但网络、限流、密钥和费用边界不能继续裸奔。
+- 当前公开访问的临时风险已由默认拒绝 Desktop Bearer 鉴权护栏（[ADR 0013](../adr/0013-desktop-bearer-identity-and-revocation.md)）取代，但网络限流、密钥轮换和费用熔断仍需保持。
 
 ## 2. 当前状态
 
@@ -19,14 +19,14 @@
 | --- | --- | --- |
 | Edge | 腾讯云服务器上的共享 nginx，`/` 旧站，`/console/` SV-Agent | 单机；公开访问；上传体限制曾为约 1 MB |
 | Compute | 单台 Docker Compose：api、worker、reconciler、redis、web | worker 与 API 共享 CPU/内存；ffmpeg 可能拖慢 API |
-| PostgreSQL | 腾讯云 PG 的独立 `sv_agent` 库，迁移到 `0019_video_project_assets` | 角色、备份/PITR、连接池、监控需要固化 |
-| Object storage | 本地 `outputs-data` Docker volume；COS 桶可达但尚未接入 | 单点故障；不能直接被 provider 拉取；扩容和迁移困难 |
+| PostgreSQL | 托管 PG 的独立 `sv_agent` 库，迁移唯一 head 为 `0032_data_align_mcp_idempotency`（`alembic check` 0 漂移） | 角色、PITR 演练与连接池告警按生产环境持续验证 |
+| Object storage | **已实现 COS 双写**（`DualWriteObjectStore` + `REM_COS_LEGACY_READ_PREFIXES` 只读回源），本地卷仅作缓存 | 需专用 CAM 子账号与版本控制/生命周期持续巡检 |
 | COS bucket | 已验证可读写；已有 `media/` 前缀；当前 ACL 仅根账号 FULL_CONTROL，版本控制未开启 | 需要专用 CAM 子账号、独立 `sv-agent/` 前缀、版本控制和生命周期 |
 | Media metadata | `video_project_assets` 和 `assemble_final` 保存本地 `storage_path` | 路径绑定单机；没有 bucket/key 语义 |
 | Reference images | 部分 `brief.reference_images` 直接存 base64 data URI | 膨胀 PostgreSQL；重复存储；难以复用和审计 |
 | Secrets | 服务器 `.env`、Fernet 加密的 provider 凭据；COS 接入凭据已收到 | 需要最小权限、轮换和集中管理；不要把根账号 key 写入应用 |
-| Observability | Docker JSON 日志、healthcheck、production smoke | 没有集中日志、指标和付费调用告警 |
-| Deploy | 服务器本地构建/启动 Compose | 需要 TCR 镜像、迁移 gate、回滚和可重复发布 |
+| Observability | **已实现 JSON stdout 日志、鉴权 `/metrics` 与随仓 Prometheus 告警规则**（M3-5）；`/health/ready` 全依赖检查 | 接入真实外部日志/告警通道（CLS/值班通知）为人工配置项 |
+| Deploy | **已实现 `release-images.yml`（按 SHA tag）与 pull-only `docker-compose.prod.yml`**，配套 `infra/ops/` 备份/对账/回滚脚本 | 真实 TCR 凭据与生产恢复 RPO/RTO 演练为人工验证项 |
 
 ## 3. 目标拓扑
 
@@ -189,7 +189,7 @@ sv-agent/
 ### 6.4 Provider 访问
 
 - 图片：VOD AIGC 继续接受 data URI 时可以不落临时 URL；大图优先存 COS，执行时生成短期 data URI 或签名 URL。
-- 视频/动作参考：生成 presigned GET URL，TTL 大于 provider 最大任务时长，建议 24 小时；provider 必须能在无 Cookie、无登录的情况下拉取。
+- 视频/动作参考：改为保存对象键并在执行期 **JIT 签发短效 presigned GET URL（默认与上限 `900s`，`DEC-M2-02` / `ADR 0014`）**，不再将 24h 长效 URL 存入项目 `brief`。
 - 如果 provider 不接受签名 URL，使用专用 `provider-inputs/` 公共读前缀，key 不可猜测，任务结束后删除；这是例外，不作为默认。
 - 所有 URL 在日志中脱敏；不记录签名参数、AK/SK 或完整对象路径。
 

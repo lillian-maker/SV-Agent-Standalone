@@ -334,7 +334,7 @@ SV-Agent shell
 ## 2026-11-09 复查附录
 
 > 复查会话：`.audit/ux-walkthrough-6d.todo.md`（含基线、单元台账与协调记录）。
-> 本节只记录已验证事实。截图证据在 `/tmp/ux-walk-6d/`，可用与上文相同的 inspect 命令复现（端口 4199）。
+> 本节只记录已验证事实。截图证据原存本机临时目录 `<LEGACY_VISUAL_AUDIT_DIR>`，可用与上文相同的 inspect 命令复现（端口 4199）。
 
 ### 环境变化
 

@@ -1,46 +1,45 @@
-# SV-Agent — 把带货短视频生产变成一条可审计的自动化流水线
+# 商品短视频工作台（Product Video Workbench）
 
-录入一个商品，系统自动产出脚本、分镜、配音、成片；系统质检后交人工评审留档，每个版本、每笔花费都可追溯。本仓是从 [`Lute_AI_Video`](https://github.com/zjgulai/Lute_AI_Video)（已归档）提炼能力重写的第二代系统，基于 FactFrame 运行时——商品事实、内容版本与执行状态全程可追溯，Momcozy 为主品牌工作区。
+> 说明：本仓历史上曾使用旧代号 `SV-Agent` / `FactFrame`，卖家面与对外产品身份已于 M2-5（[ADR 0014](docs/adr/0014-seller-surface-debranding-and-tenant-motion-presets.md)）统一收敛至单一配置源 [`config/product-identity.json`](config/product-identity.json)。
 
-> 私有仓 · [![CI](https://github.com/zjgulai/SV-Agent/actions/workflows/ci.yml/badge.svg)](https://github.com/zjgulai/SV-Agent/actions/workflows/ci.yml) · 生产：<https://video.luteos.com/console/> · 旧仓 `Lute_AI_Video`、`reverse_engineer_mode` 均已归档，本仓为唯一活跃版本库
+录入一个商品，系统自动产出脚本、分镜、配音、成片；系统质检后交人工评审留档，每个版本、每笔消耗与审批都可追溯。本仓为私有活跃版本库（旧仓 `Lute_AI_Video`、`reverse_engineer_mode` 均已归档）。
+
+> 私有仓 · 生产域名占位：`<PUBLIC_DOMAIN>`（由运维负责人持有，严禁写入真实域名、桶名或服务器路径）
 
 ## 1. 解决什么问题
 
 | 业务痛点 | 系统给什么 |
 | --- | --- |
-| 出片慢、贵、质量看人 | 六场景流水线（S1-S6）：脚本 → 商品图 → 视频 → 配音 → 合成自动执行，每一步有门禁 |
-| 爆款方法论在人脑里，人走能力就走 | 复刻 SOP、工具链与案例库沉淀在仓库：KleanPal 案例 172 条成片与全过程产物可查证 |
+| 出片慢、贵、质量看人 | **S1–S5 + FAST** 六场景流水线（`/s6` 为 `/fast` 前端兼容别名）：脚本 → 商品图 → 视频 → 配音 → 合成自动执行，每步有门禁与商品事实绑定 |
+| 爆款方法论在人脑里，人走能力就走 | 复刻 SOP、工具链与脱敏净室台账沉淀在仓库；重体积商业媒体按 [ADR 0006](docs/adr/0006-separate-public-synthetic-ci-from-private-asset-validation.md) 修订迁移至版本化私有对象存储 |
 | 质量与合规靠自觉 | 13 项自动质检 + 禁止性声明校验 + 人工评审留档，机器不自说自话，结论有据可查 |
 
 ## 2. 能做什么（按使用旅程）
 
-**① 录入商品** — 手动填写，或粘贴公开商品页链接自动导入（仅限公开结构化数据，内置 SSRF 防护）。系统为商品建立事实账本（提议 / 确认 / 驳回 / 锁定），只有确认过的事实才允许写进产品声明——从源头挡住「瞎承诺」。
+**① 录入商品** — 手动填写，或粘贴公开商品页链接自动导入（仅限公开结构化数据，内置 IP Pinning SSRF 防护与受控重定向）。系统为商品建立事实账本（提议 / 确认 / 驳回 / 锁定），只有确认或锁定的事实才允许进入产品声明与视频出片。
 
-**② 生成内容** — 选场景一键出片：文本脚本 → 腾讯云 VOD AIGC 商品图 → 首帧视频生成（TokenHub 五模型路由）→ 腾讯云 MPS TTS 配音 → ffmpeg 合成加字幕。任务中断重跑不重复扣费；每个成品都能查到用了哪个模型、花了多少额度。
+**② 生成内容** — 选 `S1–S5 + FAST` 场景一键出片：文本脚本 → 腾讯云 VOD AIGC 商品图 → 首帧视频生成（多模型路由）→ 腾讯云 MPS TTS 配音 → ffmpeg 合成加字幕。执行期采用租约/CAS、Outbox 可靠投递与单事务幂等预占；失败重试不产生重复扣费。
 
-**③ 审核把关** — 自动质检 13 项（静音、黑屏、音量、字幕等），不合格不放行；成片连同字幕、质检报告、脱敏回执打包成评审包，供人工过目并留档结论。
+**③ 审核把关** — 自动质检 13 项（静音、黑屏、音量、字幕等），不合格不放行；成片连同字幕、脱敏回执与质检报告打包成评审包，供人工过目并留档结论。已通过成片进入多租户成片资产库（`/assets`）。
 
-**④ 费用可控** — 每个项目默认硬顶：4 张生成图、30 秒生成视频、2000 字配音、6 次付费提交，超限自动停；腾讯云账单在 `/billing` 页按产品对账，花在哪里一目了然。
+**④ 费用与点数控制** — 每项目默认硬顶（4 张图、30 秒视频、2000 字配音、6 次付费提交）并辅以全局急停开关 `REM_PAID_CALLS_ENABLED`；M3-1（[ADR 0016](docs/adr/0016-points-ledger-versioned-pricing-and-budget-attribution.md)）已落地可审计点数账本与版本化合成价卡（真实扣费保护锁 `REM_STORE_WORKFLOW_LIVE_CHARGE_ENABLED` 默认关闭）；`/billing` 页展示腾讯云月度产品账单（受 CAM 只读权限 `403 BILLING_PERMISSION_REQUIRED` 边界约束）与项目级消耗明细。
 
-**⑤ 复盘追溯** — 脚本、分镜、成片全版本只增不改地保存，支持字段级对比与导出；每个项目的时间线、预算用量、评审结论随时可查。
+**⑤ 复盘追溯** — 脚本、分镜、成片全版本只增不改地保存，支持字段级对比与导出；每个项目的时间线、预算用量、评审结论与诊断包随时可查。
 
-## 3. 实际业务价值
+## 3. 生产与退役过渡状态
 
-- **生产提效**：从商品录入到成片全流程自动执行，六个场景均已在生产环境真实出片并完成人工评审留档（2026-11-08/09 生产运行记录），不是概念验证。
-- **成本可控**：花钱有硬顶、超限自动停、账单可对账，不会失控扣费。
-- **重试不重复计费**：生成任务断点续跑、提交防重，失败重试不产生第二笔费用。
-- **合规留痕**：违规声明被系统直接拒绝；每个成片有评审包存档，谁批的、批了什么可查。
-- **知识资产化**：244 个商品素材 bundle、复刻案例库、方法论 SOP 全部在仓库内，可检索、可复用、不随人员流动丢失。
-
-## 4. 生产环境
-
-生产为同一域名双工作区：<https://video.luteos.com/console/> 提供本仓的 SV-Agent 审计工作台与 S1-S6 生产台；根路径为旧版粉台 Short Video Factory（独立部署，源码快照在 `outputs/pink-console-server-patches/`）。部署、验收、备份与回滚 runbook 见 [`docs/operations/production-deployment.md`](docs/operations/production-deployment.md)。只读探活：
+- **当前过渡形态**：生产同域并存旧版粉台（根路径 `/`）与本仓新版工作台（`/console/`）。
+- **四阶段零停机切流退役**：仓内已备妥根路径切流模板（`infra/nginx-root-cutover.conf`）、退役说明页（`infra/legacy-retired-archive.html`）、原子切流/快速回滚脚本（`infra/ops/{cutover,rollback}_root_nginx.sh`）及完整手册 [`docs/operations/legacy-pink-console-retirement.md`](docs/operations/legacy-pink-console-retirement.md)。真实生产切流与停机为人工操作，需 14 天观察期与 `D-77` `release_signer` 签认。
+- 只读探活（切流前默认 `console` 模式；切流后使用 `--mode root`）：
 
 ```bash
-uv run --project apps/api python tools/production_smoke.py --base-url https://video.luteos.com/console
+export REM_BEARER_TOKEN="<oidc-bearer-jwt>"
+export REM_BILLING_ACCOUNT_ID="<billing-account-uuid>"
+uv run --project apps/api python tools/production_smoke.py --base-url https://<PUBLIC_DOMAIN>/console
+uv run --project apps/api python tools/production_smoke.py --base-url https://<PUBLIC_DOMAIN> --mode root
 ```
 
-## 5. 快速开始（本地）
+## 4. 快速开始（本地）
 
 前置：Docker Desktop/Engine + Compose；宿主机开发另需 Python 3.12、uv 0.11.14、Node 22.12–22.x。
 
@@ -49,7 +48,7 @@ cp .env.example .env
 docker compose -f infra/docker-compose.yml up -d --build
 ```
 
-- Web: <http://localhost:5173> · OpenAPI: <http://localhost:8000/docs> · 健康: `/health/live`、`/health/ready`
+- Web: <http://localhost:5173> · OpenAPI: <http://localhost:8000/docs>（生产环境关闭）· 健康: `/health/live`、`/health/ready`
 - 默认 provider 为确定性实现，不发外部模型请求，零成本试用
 
 宿主机开发：
@@ -63,46 +62,51 @@ npm --prefix apps/web ci && npm --prefix apps/web run dev
 uv run --project apps/api celery -A app.worker.celery_app:celery_app worker --loglevel=INFO
 ```
 
-**Provider 密钥**：在 <http://localhost:5173/settings/providers> 配置（TokenHub、腾讯云 VOD 中转、DeepSeek、OpenAI、Anthropic、poyo.ai、Seedance、SiliconFlow、ElevenLabs 等）。密钥加密入库，接口只返回掩码；详见 [`docs/product/provider-settings.md`](docs/product/provider-settings.md)。
+**Provider 密钥**：在 <http://localhost:5173/settings/providers> 配置（共 11 个 Provider，全部支持免费只读探活与最小可用配置向导）。密钥经 Fernet 加密入库，接口只返回末四位掩码；详见 [`docs/product/provider-settings.md`](docs/product/provider-settings.md)。
 
-## 6. 测试与验证
+## 5. 测试与验证
 
-| 门禁 | 内容 | 基线（2026-12-05） |
+| 门禁 | 内容 | 口径（`c1a22cb` 基线） |
 | --- | --- | --- |
-| 后端 | ruff + mypy + 全量 pytest（一次性库） | 989 过 / 8 跳过，全绿 |
-| 前端 | eslint + tsc + vitest + build | 191 测试全过，全绿 |
-| 契约 | viral_replication 契约/oracle、momcozy 合成、oumomo | 全绿 |
-| 线上 | production_smoke `/console` | 5/5（根路径 404 为已知存量） |
+| 后端 | `ruff` + `mypy` + 全量 `pytest`（双 PG 库 + `alembic check` 0 漂移） | 宿主机 `1802/0/7`（仅缺 `ffmpeg`）；CI 零跳过 |
+| 前端 | `eslint` + `tsc` + `vitest` + `build` + D04-05 扫描 | `354/0/0`，`npm audit` `0` 漏洞，`hard_block=0` |
+| 契约 | `Sage-Native-soul` Epoch `1.4`（44 份锁定契约，fail-closed） | 后端 `93/0/0`、前端 `22/0/0`、infra `8/0/0` |
+| 端到端 | Playwright E2E（隔离 Compose 栈，原生 Chromium） | `17/0/0`（M3-6 扩充全链路 E2E 中） |
+| 切流演练 | `infra/docker-compose.cutover-drill.yml` + `production_smoke --mode root` | 切流 `1s`、回滚 `<1s`（11/11 全绿） |
 
-完整命令见 [`docs/development/testing.md`](docs/development/testing.md)。注意口径：CI 绿 ≠ 真实素材库验收 ≠ 生产验收 ≠ 发布/商业授权。
+完整命令与故障排查见 [`docs/development/testing.md`](docs/development/testing.md)。口径纪律：CI 绿 ≠ 真实素材库验收 ≠ 生产验收 ≠ 发布/商业授权。
 
-## 7. 仓库导览与文档
+## 6. 仓库导览与文档
 
 | 目录 | 职责 |
 | --- | --- |
 | `apps/api` · `apps/web` | FastAPI 后端 + React 工作台 |
-| `tools/` | video_smoke、viral_replication(+oracle)、momcozy_assets、oumomo_experiments 等确定性工具 |
-| `infra/` · `migrations/` | docker compose（开发/生产/边缘）+ Alembic 迁移链（至 `0019`） |
-| `docs/` | 活文档：架构、产品、运维、研究、决策、ADR |
-| `sites/` · `.agents/` | 公开静态体验 · Agent skills 与 workflows |
-| `outputs/` | 证据资产：Momcozy 素材库、KleanPal 案例、生成图归档、粉台快照（2026-12-05 起随仓跟踪；p0/p1 回执仍本地） |
+| `tools/` | `ci/`、`repo_slimming/`、`ops/`、`production_smoke.py`、`video_smoke/`、`viral_replication(+oracle)/`、`momcozy_assets/`、`oumomo_experiments/` |
+| `infra/` · `migrations/` | Docker Compose（开发/生产/边缘/演练）、Nginx 模板、运维脚本与 Alembic 迁移链（唯一 head `0032_data_align_mcp_idempotency`） |
+| `docs/` | 活文档：架构、产品、运维、研究、决策、ADR (`0001`–`0017`) |
+| `sites/` · `.agents/` | 公开静态体验（`dist/` 过渡归档）· Agent skills 与 workflows |
+| `outputs/` | 净室文本台账（商业媒体与补丁快照按 `ADR 0006` 修订解除跟踪迁至私有冷备） |
 | `.ua/` | 能力图谱（仅导航，不是事实源） |
 
-Agent 从 [`AGENTS.md`](AGENTS.md) 进入（安全规则 + 任务路由）；人类读者从 [`docs/index.md`](docs/index.md) 开始；路线图见 [`docs/product/roadmap.md`](docs/product/roadmap.md)；关键决策见 [ADR 0006](docs/adr/0006-separate-public-synthetic-ci-from-private-asset-validation.md)（公开 CI / 私有资产隔离）、[ADR 0007](docs/adr/0007-sv-agent-task-runtime-and-authorization.md)（Task 运行时与授权）、[ADR 0008](docs/adr/0008-video-generation-runtime.md)（视频生成运行时）。
+Agent 从 [`AGENTS.md`](AGENTS.md) 进入；人类读者从 [`docs/index.md`](docs/index.md) 开始；关键运维手册见：
+- [`docs/operations/production-deployment.md`](docs/operations/production-deployment.md)（部署与验收）
+- [`docs/operations/legacy-pink-console-retirement.md`](docs/operations/legacy-pink-console-retirement.md)（旧粉台四阶段退役）
+- [`docs/operations/media-archive-upload-runbook.md`](docs/operations/media-archive-upload-runbook.md)（商业媒体冷备上传与校验）
+- [`docs/operations/git-history-rewrite-runbook.md`](docs/operations/git-history-rewrite-runbook.md)（历史重写瘦身预案，仅文档）
+- [`docs/operations/slo-oncall-runbook.md`](docs/operations/slo-oncall-runbook.md)（SLO / 值班速查模板）
+- [`docs/operations/leak-detection.md`](docs/operations/leak-detection.md)（资源泄漏探测与 24h 浸泡）
 
-## 8. 安全与边界
+## 7. 安全与边界
 
-- **谁能用**：应用当前无登录、账号、计费与社交发布层；公开部署必须配 `REM_SETTINGS_WRITE_TOKEN`（保护 provider 设置写入）、nginx 限流与安全组（只放行 22/80/443）。
-- **钱怎么控**：每项目硬顶 + 超限 fail closed + 提交防重；密钥加密存储、接口只回掩码、回执脱敏 provider task id。
-- **内容怎么合规**：违规声明系统拒绝；发布永远人工把关——`provider succeeded` ≠ 内容、权利、商业或发布验收，系统不自动发布任何内容。
+- **鉴权与多租户**：默认拒绝 ASGI 鉴权护栏 + Desktop Bearer v1.2（RS/ES 非对称 JWT + `X-Billing-Account` + 注销永久墓碑 + `v3` 资源绑定 HttpOnly 票据）；详见 [ADR 0012](docs/adr/0012-multi-tenant-data-foundation.md)、[ADR 0013](docs/adr/0013-desktop-bearer-identity-and-revocation.md)。
+- **平行入口退役**：`POST /api/v1/video-generations` 已于 [ADR 0011](docs/adr/0011-video-outbox-bounded-worker-and-parallel-api-retirement.md) 退役（返回 `410 Gone`），统一收敛至 `POST /api/v1/video-projects`。
+- **钱怎么控**：每项目硬顶 + 单事务预占 + 人工对账闭环 + `REM_PAID_CALLS_ENABLED` 急停 + `REM_STORE_WORKFLOW_LIVE_CHARGE_ENABLED=false` Wave-4 锁。
 - **事实从哪来**：PostgreSQL 是唯一业务事实源；Redis/Celery 结果、研究文件、生成资产与图谱都不能替代它。
-- **公开 CI**：只使用已提交的合成 fixtures；真实素材验收只发生在本地 Private Gate。
-- **⚠️ 本仓现为私有。若将来转公开，必须先清理：生产地址、`outputs/` 商业素材与快照（见 ADR 0006）、历史提交中的敏感物（需重写历史）。**
+- **内容怎么合规**：违规声明系统拒绝；发布永远人工把关——`provider succeeded` ≠ 内容、权利、商业或发布验收，系统不自动发布任何内容。
+- **托管 CI**：严格只使用已提交的合成 fixtures；商业媒体按 [ADR 0006](docs/adr/0006-separate-public-synthetic-ci-from-private-asset-validation.md) 修订迁移至版本化私有对象存储。
 
-## 9. 当前状态与路线图
+## 8. 当前状态
 
-**已完成并验收**：S1-S6 六场景生产技术门 + 人工评审留档（2026-11-08/09 生产运行记录）；SV-Agent 审计工作台只读五屏（任务收件箱、新建任务、任务详情、证据工件、审批回放）；双工作台生产部署与只读探活全过；CI 修复后持续全绿。
-
-**进行中 / 待决策**：`video-generations` API 去留（全项目体检 115 条的最后一条）；Decision Brief（洞察与表现决策简报）实施（设计已选定）；根路径接管与粉台下线路径；`.ua` 能力图谱重扫。
-
-交付台账见 [`docs/product/sv-agent-implementation-tickets.md`](docs/product/sv-agent-implementation-tickets.md)。
+- **M1–M2 已封版**：安全兜底、防超扣租约/对账、Outbox 可靠投递、`video-generations` 退役、Epoch `1.4` 契约锁、多租户底座、Desktop Bearer、去代号化与 FactFrame 强绑定、受控嵌入与主题 Token 均已合入。
+- **M3 已合入核心能力**：点数账本与合成价卡（`0030`）、成片资产库（`0031`）、配置向导与 11-Provider 探活、数据层对齐与 MCP 幂等落库（`0032`，`alembic check` 0 漂移）、JSON 日志/`/metrics`/告警/`infra/ops/`、文档漂移清零与退役/瘦身方案准备。
+- **待人工与后续窗口**：真实 `outputs/` 清单生成与私有 COS 上传校验 → 合并解除跟踪草稿 PR → 批准窗口历史重写 → 生产根路径切流与 14 天观察 → `D-77` 签认退役；Decision Brief 已按 `ADR-REC-04` 延后至 M3+。

@@ -11,7 +11,7 @@
 - `private_gate.py`：只读核验新鲜 Aggregate Index、已发布 current release 与固定无敏感字段基线；它不发布、不修复，也不更新基线。
 - `tests/`：覆盖完整素材包、敏感标识拒绝、单组归档和 ZIP 安全解包。
 
-真实输出必须保存在被 Git 忽略的 `outputs/momcozy-content-assets/`。每个素材目录只保存 `asset.*`、`prompt.md`、`recipe.json`、`provenance.json`、`qa.md` 与 `hashes.sha256`；不得写入原始平台任务 ID、签名 URL、Cookie、授权头或账号信息。
+真实输出应保存于私有对象存储冷备（本地工作区路径 `outputs/momcozy-content-assets/` 遵循 `ADR 0006` 2026-12-26 修订，不再随托管 CI 检出分发；解除跟踪过渡期详见 `docs/operations/media-archive-upload-runbook.md`）。每个素材目录只保存 `asset.*`、`prompt.md`、`recipe.json`、`provenance.json`、`qa.md` 与 `hashes.sha256`；不得写入原始平台任务 ID、签名 URL、Cookie、授权头或账号信息。
 
 ## 验证
 

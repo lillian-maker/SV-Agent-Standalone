@@ -481,7 +481,7 @@ Track only `.ua/knowledge-graph.json`, `.ua/fingerprints.json`, `.ua/meta.json`,
 ## Troubleshooting
 
 - `DEPENDENCY_UNAVAILABLE`: inspect PostgreSQL health and `REM_DATABASE_URL`.
-- Job remains queued: inspect the worker and Redis, then query the Job API; do not infer state from Redis alone. If its latest event is `dispatch_dead_lettered`, do not replay it from an HTTP client. A deployment operator may run `python -m app.worker.reconciler retry-dead-letter --job-id <uuid> --confirm DEAD_LETTER_RETRY` (or `--project-id <uuid>` for a dead-lettered `video_project_outbox_events` dispatch) in the reconciler environment.
+- Job remains queued: inspect the worker and Redis, then query the Job API; do not infer state from Redis alone. If its latest event is `dispatch_dead_lettered`, do not replay it from an HTTP client. A deployment operator may run `python -m app.worker.reconciler retry-dead-letter --tenant-id <uuid> --job-id <uuid> --confirm DEAD_LETTER_RETRY` (or `--project-id <uuid>` for a dead-lettered `video_project_outbox_events` dispatch) in the reconciler environment.
 - `POST /api/v1/video-generations` returns `410 Gone` (`VIDEO_GENERATIONS_RETIRED`); use `POST /api/v1/video-projects` with `scene_key='fast_mode'` instead. The three `GET` routes remain available for historical records.
 - URL import blocked: use manual input. Do not weaken SSRF validation for local/private hosts.
 - uv-installed source contains binary/NUL data: run a full locked, no-cache reinstall: `rtk uv sync --project apps/api --python 3.12 --all-extras --reinstall --no-cache`.
@@ -496,7 +496,7 @@ rtk env TEST_DATABASE_URL=postgresql+asyncpg://reverse_engineer_mode:local-devel
 rtk npm --prefix apps/web test -- --run src/routes/__tests__/settings-providers.test.tsx
 ```
 
-The integration gate needs migrations `0013_provider_credentials`, `0017_tencent_mps_provider` and `0018_tencent_vod_aigc_provider`. It proves masking, ciphertext storage, key preservation on update, environment fallback, optional write-token behavior and unauthenticated reads. It does not prove a live provider call, video generation, deployment or production acceptance.
+The integration gate needs migrations `0013_provider_credentials`, `0017_tencent_mps_provider`, `0018_tencent_vod_aigc_provider` and multi-tenant migrations `0022`–`0024`. It proves masking, ciphertext storage, key preservation on update, environment fallback, tenant isolation and Desktop Bearer / optional break-glass write-token enforcement. It does not prove a live provider call, video generation, deployment or production acceptance.
 
 ## Video generation gates
 
@@ -514,7 +514,7 @@ PostgreSQL integration tests for the head, append-only events, idempotency and a
 rtk env TEST_DATABASE_URL=postgresql+asyncpg://reverse_engineer_mode:local-development-only@localhost:55432/rem_test uv run --project apps/api python -m pytest apps/api/tests/integration/test_video_generation_repository.py apps/api/tests/integration/api/test_video_generations.py -q
 ```
 
-These require migrations `0014_video_generations` and `0015_video_generation_inputs`. A green unit suite does not prove the PostgreSQL runtime, the Celery dispatch, the worker or the real provider.
+These verify historical read-only endpoints from migrations `0014_video_generations` and `0015_video_generation_inputs` (`POST /api/v1/video-generations` is retired with `410 Gone` per `ADR 0011`; active creation uses `POST /api/v1/video-projects`). A green unit suite does not prove the PostgreSQL runtime, the Celery dispatch, the worker or the real provider.
 
 One controlled paid smoke:
 
@@ -528,7 +528,7 @@ rtk uv run --project apps/api python tools/video_smoke/run.py \
 First-frame image smoke:
 
 ```bash
-rtk uv run --project apps/api python tools/video_smoke/run.py   --model pixverse-video-c1 --prompt "The product rotates slowly"   --duration 1 --resolution 360p   --first-frame sites/viral-replication-workbench/dist/cases/kleanpal/stills/S01.png   --confirm-paid
+rtk uv run --project apps/api python tools/video_smoke/run.py   --model pixverse-video-c1 --prompt "The product rotates slowly"   --duration 1 --resolution 360p   --first-frame <path/to/first-frame.png>   --confirm-paid
 ```
 
 Motion control requires a public HTTPS motion video and an authorized subject image:
@@ -751,7 +751,7 @@ rtk env REM_POSTGRES_PASSWORD=test-only REM_CREDENTIAL_ENCRYPTION_KEY=test-only 
 rtk uv run --project apps/api python -m pytest apps/api/tests/unit/tools/test_production_smoke.py -q
 export REM_ACCESS_TOKEN=...
 rtk uv run --project apps/api python tools/production_smoke.py \
-  --base-url https://video.luteos.com
+  --base-url https://<PUBLIC_DOMAIN> --mode root
 ```
 
 Pass the access token through `REM_ACCESS_TOKEN` (or specify another environment variable name with `--access-token-env <VAR>`) rather than as a raw CLI flag; `production_smoke.py` attaches `X-Access-Token` to every request and never prints the token plaintext. When no token is supplied and an endpoint returns `401`, it prints an actionable hint naming the expected environment variable.
@@ -769,13 +769,20 @@ rtk env REM_DATABASE_URL=postgresql+asyncpg://user:pass@host:5432/sv_agent \
   -f infra/docker-compose.prod.edge.yml config
 ```
 
-The build must reference `/console/assets/`, and the compose config must attach web to `lighthouse_ai_video_net` via `infra/docker-compose.prod.edge.yml`. The app is served at `https://video.luteos.com/console/`, while the old Short Video Factory remains at `/`.
+The build must reference `/console/assets/`, and the compose config must attach web to `<EDGE_NETWORK>` via `infra/docker-compose.prod.edge.yml`. During the transition period the app is served at `https://<PUBLIC_DOMAIN>/console/` while the legacy Short Video Factory remains at `/`. After root cutover (`docs/operations/legacy-pink-console-retirement.md`), the root image serves `/` and `/console/*` redirects permanently.
 
-Production acceptance on 2026-11-08: both `/` and `/console/` returned 200; the `sv-agent-prod` stack ran API, worker, reconciler, Redis and web against the managed `sv_agent` database at migration `0019`; the read-only smoke passed 5/5; one real S2 run produced a 6.033-second 720×1280 h264+aac artifact with 3 subtitle cues, `audio_truncated=false`, 9 redacted receipts and budget usage of 1 image, 6.04 video seconds, 65 TTS characters and 3 paid submits. Human review remains pending.
+Historical production acceptance on 2026-11-08: both `/` and `/console/` returned 200; the stack ran against managed `sv_agent` at migration `0019` (current head is `0032_data_align_mcp_idempotency`); the read-only smoke passed 5/5; one real S2 run produced a 6.033-second 720×1280 h264+aac artifact with 3 subtitle cues, `audio_truncated=false`, 9 redacted receipts and budget usage of 1 image, 6.04 video seconds, 65 TTS characters and 3 paid submits. Human review remains pending.
 
 `docker-compose.prod.yml` keeps PostgreSQL, Redis and API off host ports and binds web only to `127.0.0.1:${REM_WEB_BIND_PORT:-8080}`. The local Postgres service is behind the `local-db` profile; production uses `REM_DATABASE_URL` for the managed `sv_agent` database. The host reverse proxy must terminate TLS and enforce the chosen access boundary; the current decision is public access with nginx rate limiting and `REM_SETTINGS_WRITE_TOKEN`. `production_smoke.py` is read-only and checks health, the six scenes, masked provider keys, the billing gate and project-list reads. With `--project-id`, it also checks budget, review and receipt redaction.
 
-A local production-like stack was run under the separate Compose project `sv-agent-prod` and removed afterward. Six services were healthy, migrations reached `0019_video_project_assets`, web served the React shell on `127.0.0.1:8080`, API had no host port, the read-only smoke passed 5/5, and a file written to the outputs volume survived an API/worker restart. This proves the compose topology locally, not `video.luteos.com` deployment, DNS/TLS, the access boundary or a paid production run.
+A local production-like stack was run under a separate Compose project and removed afterward. Six services were healthy, historical migrations reached `0019_video_project_assets` (current head `0032_data_align_mcp_idempotency`), web served the React shell on `127.0.0.1:8080`, API had no host port, the read-only smoke passed 5/5, and a file written to the outputs volume survived an API/worker restart. This proves the compose topology locally, not `<PUBLIC_DOMAIN>` deployment, DNS/TLS, the access boundary or a paid production run.
+
+## Documentation consistency, repo slimming, and isolated clean-room tests (M3-7)
+
+- **Doc consistency check**: `uv run --project apps/api python -m tools.ci.check_doc_consistency [--check-ua] [--strict-head]` scans living docs for sensitive ops metadata, validates local relative Markdown links, and optionally validates `.ua/` graph integrity and freshness.
+- **Media archive slimming tools (synthetic tests only)**: `uv run --project apps/api python -m unittest discover -s tools/repo_slimming/tests -v`.
+- **Root-cutover smoke mode**: `tools/production_smoke.py --mode root` verifies root SPA serving, `/console/*` `301`, `/console/health/ready` compat, explicit `301`/`410` legacy routes (zero silent `404`), and `/metrics` returning `404`.
+- **Oumomo clean-room experiment tests (`SUP-012`)**: public tests run via `uv run --project apps/api python -m unittest discover -s tools/oumomo_experiments/tests -v`; private validator tests referencing `outputs/.../validate_evidence.py` are isolated under `tools/oumomo_experiments/private_tests/` (see `tools/oumomo_experiments/README.md`).
 
 ## CI zero-skip and configuration parity gates
 

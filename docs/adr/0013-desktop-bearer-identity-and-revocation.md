@@ -2,7 +2,7 @@
 
 - 状态：已接受并实施（M2-3，`TODO-P0-01` / `TECH-004` / `PROD-008` / `SEC-001` / `DEC-M2-14`）
 - 日期：2026-12-26
-- 关联决策：[ADR 0010](0010-default-deny-access-and-credential-boundaries.md)、[ADR 0012](0012-multi-tenant-data-foundation.md)
+- 关联决策：[ADR 0010](0010-default-deny-access-guard-and-resource-tickets.md)、[ADR 0012](0012-multi-tenant-data-foundation.md)
 
 ## 背景
 

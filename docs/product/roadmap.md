@@ -1,5 +1,7 @@
 # Capability Fusion Roadmap
 
+> **2026-12-26 状态更新（M3-7）**：以下主体为历史能力融合阶段路线图。目前 M1（安全兜底、防超扣、Outbox、`video-generations` 退役）、M2（Epoch `1.4` 契约锁、多租户、Desktop Bearer、去代号化、FactFrame 强绑定、受控嵌入与主题）及 M3（点数账本 `0030`、成片资产库 `0031`、配置向导/探活、数据层对齐与 MCP 幂等 `0032`、可观测/急停/`infra/ops/`、文档与退役/瘦身方案）核心代码已落地（参见 [ADR 0009](../adr/0009-paid-submit-fencing-and-reconciliation.md) ～ [ADR 0017](../adr/0017-media-asset-library.md)）。**Decision Brief 已按 `ADR-REC-04` 延后至 M3+**；真实冷备上传、历史重写、生产切流、真实价卡与 `D-77` 四方签认仍为人工放行前提。
+
 ## Current closeout
 
 The local fusion baseline now includes the read-only Creative Comparison Projection, Momcozy Aggregate Index, local Private Gate and a selected design for the compare-bound Insight & Performance Decision Brief. The Decision Brief remains design-only: no reviewed package, runtime adapter, database table, tenant/auth, ranking, video generation, RenderJob or publishing was added.

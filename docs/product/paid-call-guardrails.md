@@ -1,7 +1,7 @@
 # 付费调用护栏
 
-> 更新日期：2026-12-25  
-> 状态：项目级用量上限、单事务原子预占、`0` 严格禁止语义、明确拒绝/未扣费对账返还、预算查询 API 和前端用量面板已实现（见 [ADR 0009](../adr/0009-paid-submit-fencing-and-reconciliation.md)）。
+> 更新日期：2026-12-26  
+> 状态：项目级用量上限、单事务原子预占、`0` 严格禁止语义、明确拒绝/未扣费对账返还、预算查询 API、前端用量面板、点数账本与版本化合成价卡（[ADR 0016](../adr/0016-points-ledger-versioned-pricing-and-budget-attribution.md)）及全局付费急停开关 **`REM_PAID_CALLS_ENABLED`**（M3-5）已实现。Wave-4 真实扣费开关 `REM_STORE_WORKFLOW_LIVE_CHARGE_ENABLED` 保持默认 **`false`**。
 
 ## 1. 目标
 

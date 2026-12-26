@@ -1,8 +1,8 @@
 # 腾讯云账单对账
 
-> 更新日期：2026-11-09
+> 更新日期：2026-12-26
 >
-> 状态：账单 API adapter、查询接口和前端页面已实现；费用对账按 2026-11-09 决策暂缓，当前不申请 CAM 财务权限，不阻塞场景验收。
+> 状态：账单 API adapter、查询接口和前端 `/billing` 页面已实现；腾讯云月度产品账单仍受 CAM 财务只读权限（`403 BILLING_PERMISSION_REQUIRED`）约束。**补充（M3-1 / M3-3）**：本仓已另行落地可审计点数账本与版本化合成价卡（见 [ADR 0016](../adr/0016-points-ledger-versioned-pricing-and-budget-attribution.md)，`REM_STORE_WORKFLOW_LIVE_CHARGE_ENABLED` 默认 `false`），`/billing` 页已支持默认最近账期预填、空态指引与项目级点数/用量明细展示。
 
 ## 1. 目标
 

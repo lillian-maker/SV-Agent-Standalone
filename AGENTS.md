@@ -13,7 +13,7 @@ Start at `docs/index.md`, then read only the routes relevant to the task:
 6. `docs/research/oumomo/evidence-index.md` for clean-room experiment work.
 7. `tools/momcozy_assets/README.md` and ADR 0006 plus the local scoped index/report for Momcozy asset or Private Gate work.
 8. `docs/research/leap/public-report-evidence.md` plus the Content Performance Intelligence context for external performance or creative-direction work.
-9. `docs/product/insight-performance-projection-design.md` for the selected compare-bound Decision Brief, subject binding, missing-value semantics and reviewed-package gates.
+9. `docs/product/insight-performance-projection-design.md` for the deferred Decision Brief design boundary (`ADR-REC-04`, deferred past M1/M2; only v1 `CreativeComparisonLab` and `safe_projection.py` exist in code).
 10. `docs/product/project-skill-system.md` and `$factframe-workflows` when a task spans multiple capability contexts or needs project workflow routing.
 11. `docs/product/viral-replication-execution.md`, `docs/product/viral-replication-graph-consistency.md` and `.agents/workflows/viral-replication/README.md` when the task concerns viral replication SOPs, skills, fixtures, graph consistency or workflow routing.
 12. `docs/product/sv-agent-ui-ux-taste-audit.md` for SV-Agent shell, responsive navigation, information hierarchy, state-system or visual acceptance work.
@@ -32,7 +32,7 @@ Inspect `git status --short --branch` before writes. Preserve unrelated changes.
 - `.ua/knowledge-graph.json` is generated navigation. It never proves runtime, deployment, data quality or production acceptance by itself.
 - Track `.ua/knowledge-graph.json`, `.ua/fingerprints.json`, `.ua/meta.json`, `.ua/config.json` and `.ua/.understandignore`; do not track `.ua/intermediate/`, `.ua/tmp/` or `.ua/.trash-*`.
 - Regenerate the graph after path, module, dependency or long-lived documentation changes. Reject dangling edges and stale `meta.json`.
-- An ignored path is not automatically garbage, and tracked evidence under `outputs/` is never disposable. Preserve `outputs/momcozy-content-assets/`, Oumomo artifacts and scoring degradations unless an exact evidence-aware deletion is approved.
+- An ignored path is not automatically garbage, and tracked evidence under `outputs/` is never disposable. Small clean-room text evidence (`outputs/oumomo-reverse-engineering/` excluding media) and manifests remain tracked, while commercial media and heavy archives migrate to versioned private object storage under `ADR 0006` (2026-12-26 revision); never delete evidence without an exact evidence-aware approval.
 - When moving documents, update `docs/index.md`, cross-links, `AGENTS.md` routing and any relevant graph freshness instructions in the same change.
 
 ## Non-negotiable boundaries
@@ -45,8 +45,8 @@ Inspect `git status --short --branch` before writes. Preserve unrelated changes.
 - Do not expose model private reasoning. Persist inputs, typed outputs, validation findings and factual execution state only.
 - URL import is limited to public HTTP/HTTPS Schema.org Product data and must retain SSRF checks.
 - Never commit `.env`, credentials, cookies, private URLs, raw full webpages, databases, Redis state or generated test artifacts.
-- Keep the real Momcozy library out of public CI: it is tracked in this private repository since 2026-12-05 by owner decision. Public CI may use only committed Synthetic Fixtures; its success cannot be reported as real-library acceptance. Keep local automation paths, IDs, credentials and receipts out of tracked docs and the capability graph.
-- Do not add account, billing, ranking, video generation or social publishing scope without a new approved design.
+- Keep the real Momcozy library out of public/hosted CI: per `ADR 0006` (2026-12-26 revision), commercial media tracked since 2026-12-05 is transitioning out of Git tracking to versioned private object storage with SHA-256 manifests. Do not commit new commercial media to `outputs/`. Public CI may use only committed Synthetic Fixtures; its success cannot be reported as real-library acceptance. Keep local automation paths, IDs, credentials and receipts out of tracked docs and the capability graph.
+- Maintain account/multi-tenant identity (`ADR 0012`/`0013`), video generation (`ADR 0008`/`0009`/`0011`), and the points ledger (`ADR 0016`, Wave-4 live-charge locked) strictly within their approved designs. Do not add ranking, social publishing, or unlock Wave-4 live charging without a new approved design.
 
 ## Development method
 

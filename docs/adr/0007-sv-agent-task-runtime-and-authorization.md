@@ -410,3 +410,11 @@ persistence/CAS/idempotency 和 factual replay 通过本地测试。它不表示
 并原子追加 CommandReceipt 与 DecisionEvent。当前没有可信 host verifier 或 Storyboard target
 resolver，因此本补记不把 SV-301 标为完成，也不改变公开写入、controlled write、部署、发布、
 权利、商业或 production acceptance 的排除边界。
+
+## 2026-12-26 修订补记（M3-7 / `PROD-022`）
+
+以下变更已由后续已接受 ADR 正式落地（不改写上方历史决策正文）：
+
+1. **HTTP 只读路由与去代号硬切**：原提案中的 4 个只读 `GET` 路由已挂载并经 M2-5 / [ADR 0014](0014-seller-surface-debranding-and-tenant-motion-presets.md) 硬切至 `/api/v1/tasks*`（对外网关入口 `/api/desktop/v1/tasks*`）；旧 `/api/v1/sv-agent/*` 路径已返回 `404`。
+2. **多租户与身份鉴权**：原“无登录/无租户”前提已由 [ADR 0012](0012-multi-tenant-data-foundation.md)（多租户数据底座 `0022`–`0024`）与 [ADR 0013](0013-desktop-bearer-identity-and-revocation.md)（Desktop Bearer v1.2 验签、默认拒绝鉴权、吊销与注销墓碑 `0025`）升级取代。
+3. **执行范围、状态重放与三权互斥签认**：[ADR 0015](0015-execution-scope-replay-canonical-v2-and-separation-of-duties.md)（`0028` + `0029`）已落地 6 维 `StoreExecutionScope`、`failed` 终态守卫、严格规范化 `strict_v2` 以及不可变 `governance_signoff_records` 三权互斥签认表；[ADR 0016](0016-points-ledger-versioned-pricing-and-budget-attribution.md) 与 [ADR 0017](0017-media-asset-library.md) 另补充点数账本（Wave-4 实扣默认关闭）与成片资产库。

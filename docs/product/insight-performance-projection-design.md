@@ -2,7 +2,9 @@
 
 ## Status
 
-`design selected — Gate D1 contract-only implementation complete locally; Gate D2 runtime binding not started`
+`deferred beyond M1/M2 (ADR-REC-04) — design retained for reference; Gate D1 contract module comparison_evidence.py has been removed and Decision Brief is not implemented in current code`
+
+> **2026-12-26 状态修订（M3-7 / `PROD-022`）**：本设计按 `ADR-REC-04` 明确延后至 M3+，不再宣称“Gate D1 已在本地完成”。`apps/` 与 `tools/` 中已无 `comparison_evidence.py`、`ComparisonEvidenceReader`、`decision_brief` 或 `creative-comparison-view-v2` 实现；当前代码仅保留独立安全投影模块 `apps/api/app/domain/common/safe_projection.py` 与 v1 只读 `CreativeComparisonLab`。
 
 本方案关闭 Roadmap 中“只读 Insight Projection 是否有足够用户价值”的判断，并同时收敛 Read-only Performance Signal Projection 的产品形态。Gate D1 已在当前工作区实现 typed Evidence Package contracts、validator、Synthetic Fixture 与 unavailable/in-memory reader；它仍未创建 migration、route、database table、runtime connector、descriptor reader、reviewed binding registry 或私有素材访问，也不代表 CI、部署或 production acceptance。
 
@@ -536,7 +538,7 @@ Production UI 延续 Variant C 的信息层级，但不复制 prototype fixture�
 - 产品价值与 selected interface 已闭合；
 - 没有 runtime、schema files、package、migration 或 external access。
 
-### Gate D1 — contract-only implementation, separately approve
+### Gate D1 — deferred design reference (not active in current code)
 
 - 已定义 context-specific package models、closed enums、validator 和 committed Synthetic Fixture；
 - 已建立 `Unavailable` 与 `InMemory` adapters；Synthetic Fixture 保留 Leap 已审核的公开 window、观察值与缺失语义，但不是 runtime package 或生产验收；

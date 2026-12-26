@@ -1,5 +1,7 @@
 # SV-Agent Implementation Tickets
 
+> **2026-12-26 状态摘要（M3-7 / `PROD-022`）**：本文件记录早期 `SV-*` 任务台账（含进行中的 `SV-301` 决策核）。后续 M1–M3 工程交付（视频生产 `S1–S5 + FAST`、防超扣租约/对账、Outbox、默认拒绝鉴权与多租户、Desktop Bearer、去代号路由 `/api/v1/tasks*`、6 维范围与三权签认、点数账本 `0030`、成片资产库 `0031`、配置向导/探活、数据层对齐与 MCP 幂等 `0032`、可观测/急停）请以 [`docs/adr/`](../adr/)（`0008`–`0017`）与 [`docs/index.md`](../index.md) 为权威索引。
+
 Status: Batch 1, SV-101 through SV-103, bounded SV-104A/B, SV-105 and SV-201 through SV-205 are complete and validated locally; SV-005 is accepted; Git, remote CI, deployment and production status must be verified independently
 Architecture authority: `docs/product/sv-agent-native-agent-spec.md`
 Runtime implementation includes the domain kernel, internal persistence/read seams, pure planning/evaluation, one public read-only Task Inbox, a browser-local New Task brief, read-only Mission Control, Evidence and Artifact, and Approval and Replay workspaces; public writes, durable plan execution and authorization remain inactive.

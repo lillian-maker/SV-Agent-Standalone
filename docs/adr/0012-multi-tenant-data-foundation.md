@@ -2,7 +2,7 @@
 
 - 状态：已接受并实施（M2-2，`TODO-P0-01` / `PROD-008` / `TECH-004`）
 - 日期：2026-12-26
-- 关联决策：[ADR 0002](0002-persistence-and-migrations.md)、[ADR 0007](0007-sv-agent-task-runtime-and-authorization.md)、[ADR 0010](0010-default-deny-access-and-credential-boundaries.md)、[ADR 0011](0011-video-outbox-bounded-worker-and-parallel-api-retirement.md)
+- 关联决策：[ADR 0002](0002-business-facts-remain-postgresql-authoritative.md)、[ADR 0007](0007-sv-agent-task-runtime-and-authorization.md)、[ADR 0010](0010-default-deny-access-guard-and-resource-tickets.md)、[ADR 0011](0011-video-outbox-bounded-worker-and-parallel-api-retirement.md)
 
 ## 背景
 

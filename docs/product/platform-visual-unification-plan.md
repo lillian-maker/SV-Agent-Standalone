@@ -1,8 +1,8 @@
 # 平台视觉统一方案（粉色控制台 × SV-Agent 工作台）
 
-> 日期：2026-11-10
-> 状态：已批准并实施 Phase A-C（2026-11-10，提交 418a27f / d9f3534 / 56f9c07）；平台级验收记录见 `outputs/pink-console-server-patches/2026-11-10/INDEX.md`
-> 证据：`/tmp/ux-walk-6d/pink-root/`、`/tmp/ux-walk-6d/pink-works/`（生产实测三视口）、`outputs/pink-console-server-patches/2026-11-09/INDEX.md`、`docs/product/sv-agent-ui-ux-taste-audit.md`
+> 日期：2026-11-10（2026-12-26 标注为 `superseded`）
+> 状态：**`superseded`（已被取代）** — 原 Phase A（将旧粉台源码收编入本仓）未实施，旧粉台改为四阶段零停机退役（见 [`docs/operations/legacy-pink-console-retirement.md`](../operations/legacy-pink-console-retirement.md)）；工作台视觉系统已于 M2-9 迁移至 `--sage-*` 语义浅/暗 Token（`apps/web/src/styles/platform-tokens.css`）。以下正文保留作历史方案记录。
+> 证据：`<LEGACY_VISUAL_AUDIT_DIR>`（历史本机截图）、`docs/product/sv-agent-ui-ux-taste-audit.md`
 
 ## 问题
 
@@ -10,7 +10,7 @@
 
 ## 代码与部署现状（实测确认）
 
-- 粉色控制台：Next.js 前端 + FastAPI 后端，源码在**生产服务器** `/opt/ai-video/web`，不在本仓。服务器非 git 检出，前端经源码重建（42 chunks）并以 `docker-compose.prod.yml` 管理。路由：`/`（品牌落地）、`/works`、`/library`、`/settings`、`/toolbox`、`/admin/dashboard`。
+- 粉色控制台：Next.js 前端 + FastAPI 后端，源码在**生产服务器** `<LEGACY_WEB_ROOT>`，不在本仓。路由：`/`（品牌落地）、`/works`、`/library`、`/settings`、`/toolbox`、`/admin/dashboard`。
 - SV-Agent 工作台：本仓 `apps/web`（React + Vite），经 nginx 挂在 `/console`。已完成 Framed Sheet 方向收敛（token 地基、0 设计 lint FAIL、扁平低彩度）。
 - 两端共享 nginx 边缘与同域，但无共享样式资产、无共享组件、无共同 token 来源。
 

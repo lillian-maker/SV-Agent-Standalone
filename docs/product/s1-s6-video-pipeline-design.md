@@ -1,12 +1,12 @@
-# S1-S6 视频生成链路设计
+# S1–S5 + FAST 视频生成链路设计
 
-> 更新日期：2026-11-08
+> 更新日期：2026-12-26（保留原文件名 `s1-s6-video-pipeline-design.md` 以避免历史链接失效；代码权威枚举为 **`S1–S5 + FAST`**，`/s6` 仅作 `/fast` 前端兼容别名）
 >
-> 状态：**Phase 1 后端已实施**。P1.3 已加入场景输入目录、S2/S5 专属提示与 S5 专属 schema；P1.5 已加入 `video_project_assets`、受控上传/ffprobe、视觉抽帧分析和 S3/S4 素材驱动链路；P1.6 已加入 S4 字幕/品牌包装、S3 商品链接 CTA、S5 六视图契约和媒体质量事实。TokenHub 文生视频、首帧/首尾帧、参考图/参考视频、Kling 动作控制请求映射、异步任务轮询、PostgreSQL head + append-only 事件、受控媒体接收、SHA-256 与 ffprobe 已落地。PixVerse C1、Kling V3、Kling V4、MiniMax H3 的文生与图生模式已通过真实 smoke；Kling V4 Omni 参考图模式已通过。动作控制的真实 smoke 需要已授权的公网动作视频。图像已改接腾讯云 VOD AIGC：`CreateAigcImageTask` + `DescribeTaskDetail`，`OG:image2_high` 已通过 1024×1024、1440×2560 真实 smoke，并跑通 `keyframe_images → seedance_clips` 首帧链路（PixVerse C1 360×640、1.04 秒）。TTS 已改接腾讯云 MPS `TextToSpeech`（TTS-L1，TC3-HMAC-SHA256），adapter、单测、TTS 步骤与合成音轨已实现；真实 smoke 已通过 `tts-l1-v3` + `5mZxJZhSmJTjL7GoYfYI`：工具生成 2.688 秒 MP3，executor 生成 3.168 秒 MP3，并与真实 PixVerse 片段合成 360×640、1.03 秒、有音轨 MP4。P1 已加时长绑定：`scripts` 输出短 `voiceover`，4 秒目标真实合成 2.856 秒；TTS 超长以 `TTS_AUDIO_TOO_LONG` fail closed；`assemble_final` 记录 `voiceover_duration_seconds`、`video_duration_seconds` 和 `audio_truncated`。已加入 provider 回执与图像/TTS 幂等事件，图像任务可恢复，TTS 可按文本 digest 复用音频。`tts-l1-multilingual_v2` 被底层 `t2a-v2` 拒绝，系统 `s1_` 音色与 TTS-L1 模型的兼容性仍需逐场景验证。S1-S6 项目编排、步骤 Gate、React 工作区和真实 executor 已实现：文本步骤用 `vod/gpt-5.5`（备选 `tokenhub/deepseek-v4-flash`），视频步骤用场景的 TokenHub 路由，`assemble_final` 用 ffmpeg。Fast 模式已跑通真实成片：gpt-5.5 草稿 → PixVerse C1 片段 → ffmpeg 合成 → gpt-5.5 审计，输出 720×1280、3.03 秒 MP4。S3 已加入可选 `motion_video_url` 和 source-video 首帧提取；2026-11-09 用官方 source 和 motion reference 在生产跑通，技术 verdict `pass`，客户已记录人工 pass。 S1-S6 六个场景均已在生产完成技术门和人工验收；S5/S4 保留 silence warn，S6 使用静音例外，S3 接受 3.733 秒成片。
+> 状态：**已上线运行并经 M1–M3 加固**。除 2026-11-08/09 初始真实链路验证外，后续已完成：单事务租约/预占与人工对账（`ADR 0009`）、Outbox 与平行入口 `video-generations` 退役（`ADR 0011`）、多租户与租户级动作参考预设 + JIT `≤900s` 签发（`ADR 0012`/`0014`）、FactFrame `confirmed/locked` 事实强绑定（M2-7）、点数账本与合成价卡（`ADR 0016`）、成片资产库（`ADR 0017`）及全局急停开关 `REM_PAID_CALLS_ENABLED`（M3-5）。COS 双写与 `REM_COS_LEGACY_READ_PREFIXES` 只读回源已就绪。
 
 ## 1. 目标
 
-把 Short Video Factory（当前工作台 `https://video.luteos.com/`；旧域名 `video.lute-tlz-dddd.top` 已废弃）的六个创作场景接入 SV-Agent，让每个场景都能从一份 brief 跑到可预览的成片。
+把历史 Short Video Factory（`<PUBLIC_DOMAIN>`；旧域名 `<DEPRECATED_DOMAIN>` 已废弃）的六个创作场景（`S1–S5 + FAST`）接入本仓工作台，让每个场景都能从一份绑定事实快照的 brief 跑到可预览的成片。
 
 | 编号 | 场景 | 内部 key | 核心输入 |
 | --- | --- | --- | --- |
@@ -49,7 +49,7 @@ strategy → scripts ─[Gate 1 脚本]→ compliance → storyboards
 | `VideoAsset` | 受控媒体 | id、project_id、kind、storage_path、sha256、mime、duration、width、height |
 | `VideoApproval` | Gate 决策 | id、project_id、gate_key、decision、actor、rationale、created_at |
 
-业务事实仍以 PostgreSQL 为准；Redis/Celery 只负责调度。媒体文件落在受控目录（默认 `outputs/video-projects/<project_id>/`，gitignored），数据库只存相对路径与 digest。
+业务事实仍以 PostgreSQL 为准；Redis/Celery 只负责调度。运行时媒体产物优先双写私有对象存储（本地缓存默认 `outputs/video-projects/<project_id>/`，不入库，遵循 [ADR 0006](../adr/0006-separate-public-synthetic-ci-from-private-asset-validation.md) 2026-12-26 修订），数据库只存相对对象键与 digest。
 
 ## 3.1 时长绑定与音频事实
 

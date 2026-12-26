@@ -1,5 +1,7 @@
 # SV-Agent Native Agent Specification
 
+> **2026-12-26 边界修订补记（M3-7 / `PROD-022`）**：本文定义 `SVRuntime` 任务编排内核的原始契约。需区分内核本身与整个仓库现状：① 本仓已上线 **`S1–S5 + FAST`** 视频生产流水线（`ADR 0008`/`0009`/`0011`/`0017`）、可审计点数账本与合成价卡（`ADR 0016`，Wave-4 实扣默认关闭）、多租户与 Desktop Bearer 鉴权（`ADR 0012`/`0013`）；② 4 条只读 Task 路由已落地并经 M2-5 / `ADR 0014` 硬切为 `/api/v1/tasks*`（对外 `/api/desktop/v1/tasks*`，旧 `/api/v1/sv-agent/*` 返回 `404`）；③ 6 维 `StoreExecutionScope`、重放与 `governance_signoff_records` 三权互斥签认已于 `ADR 0015` 落地。以下正文保留原内核契约，社交发布与未批准排名仍不在范围内。
+
 Status: active implementation contract; SV-101 through SV-103, bounded SV-104A/B, SV-105 and SV-201 through SV-205 complete locally; SV-301 ReplicationContract decision core implemented but not composed
 UX decision: A - Task Mission Control is selected
 Batch 1 kernel status: implemented and validated in the repository baseline
@@ -46,7 +48,7 @@ FactFrame remains responsible for Product Truth, immutable Script and Storyboard
 - A version-bound HumanApproval interface.
 - A replay projection that exposes inputs, typed outputs, factual state, errors, and decisions without private model reasoning.
 
-### Explicitly out of scope
+### Explicitly out of scope (for the `SVRuntime` orchestration kernel itself; see 2026-12-26 note above for repo-level video/tenant/ledger capabilities)
 
 - RenderJob, video generation, keyframe generation as a production capability, or final-media creation.
 - Account connection, social upload, publishing, ranking, billing, or checkout.
@@ -241,7 +243,7 @@ Free-form conversation must compile into one of the allowed interactions. Before
 
 ## 9. HTTP contract proposal
 
-These routes are a proposed application boundary, not an authorization to add migrations or expose public write endpoints.
+These routes are the historical proposal (superseded by M2-5 / `ADR 0014`: the 4 read-only GET endpoints are now served at `/api/v1/tasks*` and `/api/desktop/v1/tasks*`; old `/api/v1/sv-agent/*` returns `404`).
 
 ```text
 POST /api/v1/sv-agent/tasks
