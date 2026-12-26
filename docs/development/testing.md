@@ -384,11 +384,18 @@ rtk docker compose -f infra/docker-compose.yml exec -T postgres dropdb -U revers
 ## Frontend gates
 
 ```bash
+rtk uv run --project apps/api python -m tools.ci.generate_openapi_types --check
 rtk npm --prefix apps/web ci
 rtk npm --prefix apps/web run lint
 rtk npm --prefix apps/web run typecheck
 rtk npm --prefix apps/web test -- --run
 rtk npm --prefix apps/web run build
+```
+
+When backend request or response models change, regenerate `apps/web/src/api/generated/openapi.ts` offline (this does not require `/openapi.json` to be exposed at runtime and works even in production mode):
+
+```bash
+rtk uv run --project apps/api python -m tools.ci.generate_openapi_types
 ```
 
 MSW replaces HTTP only. Tests render the real router, QueryClient, forms and resource states. The recovery cases must cover a `202` whose body is HTML or malformed JSON with a safe Job `Location`, plus a transport failure followed by a browser-session reload and exact idempotency-key/body replay. Fact-bound revision tests must assert the client only sends `fact_bindings` plus an idempotency key, never title, free copy or timeline fields. They must never assert or render a proxy response body. Polling tests cover terminal/dead-letter stop, hidden-page pause and bounded read backoff.
