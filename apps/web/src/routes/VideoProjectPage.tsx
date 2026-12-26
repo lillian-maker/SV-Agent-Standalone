@@ -5,6 +5,11 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { AuthorizedVideo } from "../features/auth/AuthorizedVideo";
 import { ConfirmDialog } from "../components/ConfirmDialog";
 import {
+  pollingIntervalWithBackoff,
+  useDocumentHidden,
+  useRefetchOnVisible,
+} from "../features/polling/useVisibilityPolling";
+import {
   ApiProblem,
   api,
   getAuthorizedMediaUrl,
@@ -257,18 +262,35 @@ export function VideoProjectPage({
   const [confirmAction, setConfirmAction] = useState<
     "skip_compliance" | "revise_gate" | "reject_gate" | null
   >(null);
+  const hidden = useDocumentHidden();
   const project = useQuery({
     queryKey: ["video-project", projectId],
     queryFn: ({ signal }) => api.getVideoProject(projectId, { signal }),
     enabled: Boolean(projectId),
     refetchInterval: (query) =>
-      query.state.data?.status === "running" ? 2000 : false,
+      pollingIntervalWithBackoff({
+        active: query.state.data?.status === "running",
+        hidden,
+        baseMs: 2000,
+        failureCount: query.state.fetchFailureCount,
+      }),
   });
+  const projectRunning = project.data?.status === "running";
   const receipts = useQuery({
     queryKey: ["video-project-receipts", projectId],
     queryFn: ({ signal }) => api.getVideoProjectReceipts(projectId, { signal }),
     enabled: Boolean(projectId),
-    refetchInterval: project.data?.status === "running" ? 3000 : false,
+    refetchInterval: (query) =>
+      pollingIntervalWithBackoff({
+        active: projectRunning,
+        hidden,
+        baseMs: 3000,
+        failureCount: query.state.fetchFailureCount,
+      }),
+  });
+  useRefetchOnVisible(hidden, Boolean(projectId) && projectRunning, () => {
+    void project.refetch();
+    void receipts.refetch();
   });
   const scenes = useQuery({
     queryKey: ["video-scenes"],
@@ -327,7 +349,16 @@ export function VideoProjectPage({
     queryKey: ["video-project-budget", projectId],
     queryFn: ({ signal }) => api.getVideoProjectBudget(projectId, { signal }),
     enabled: Boolean(projectId),
-    refetchInterval: anyStepRunning ? 3000 : false,
+    refetchInterval: (query) =>
+      pollingIntervalWithBackoff({
+        active: anyStepRunning,
+        hidden,
+        baseMs: 3000,
+        failureCount: query.state.fetchFailureCount,
+      }),
+  });
+  useRefetchOnVisible(hidden, Boolean(projectId) && anyStepRunning, () => {
+    void budget.refetch();
   });
   const currentForQuery = project.data?.steps[project.data.current_step_index];
   const isGateRejectedForQuery = Boolean(
@@ -343,15 +374,21 @@ export function VideoProjectPage({
   });
   const [clockNowMs, setClockNowMs] = useState(() => Date.now());
   useEffect(() => {
-    if (!anyStepRunning) return;
+    if (!anyStepRunning || hidden) return;
     const timer = window.setInterval(() => setClockNowMs(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, [anyStepRunning]);
+  }, [anyStepRunning, hidden]);
+  useRefetchOnVisible(hidden, anyStepRunning, () => {
+    setClockNowMs(Date.now());
+  });
 
   const update = (data: VideoProject) => {
     queryClient.setQueryData(["video-project", projectId], data);
     void queryClient.invalidateQueries({
       queryKey: ["video-project-budget", projectId],
+    });
+    void queryClient.invalidateQueries({
+      queryKey: ["video-project-receipts", projectId],
     });
   };
   const run = useMutation({
@@ -381,6 +418,12 @@ export function VideoProjectPage({
       void queryClient.invalidateQueries({
         queryKey: ["video-project-budget", projectId],
       });
+      void queryClient.invalidateQueries({
+        queryKey: ["video-project-receipts", projectId],
+      });
+      void queryClient.invalidateQueries({
+        queryKey: ["video-project-reconciliations", projectId],
+      });
     },
   });
   const duplicate = useMutation({
@@ -409,10 +452,9 @@ export function VideoProjectPage({
       file: File;
       autoStart?: boolean;
     }) => api.uploadVideoProjectAsset(projectId, kind, file),
-    onSuccess: (_asset, variables) => {
+    onSuccess: async (_asset, variables) => {
       setAssetFile(null);
-      void project.refetch();
-      void queryClient.invalidateQueries({
+      await queryClient.invalidateQueries({
         queryKey: ["video-project", projectId],
       });
       if (variables.autoStart) {
@@ -485,6 +527,8 @@ export function VideoProjectPage({
   };
 
   const effectiveAutoAdvance = autoAdvance && !budgetExhausted;
+  const runMutate = run.mutate;
+  const runIsPending = run.isPending;
 
   useEffect(() => {
     if (!effectiveAutoAdvance || !projectData) return;
@@ -496,15 +540,16 @@ export function VideoProjectPage({
     ) {
       return;
     }
-    if (activeCanRun && !run.isPending) {
-      run.mutate();
+    if (activeCanRun && !runIsPending) {
+      runMutate();
     }
   }, [
     effectiveAutoAdvance,
     projectData,
     activeBlockedByAsset,
     activeCanRun,
-    run,
+    runIsPending,
+    runMutate,
   ]);
 
   if (project.isPending) {

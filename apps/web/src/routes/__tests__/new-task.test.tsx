@@ -30,7 +30,7 @@ describe("SV-Agent New Task brief", () => {
     render(<TestApp initialEntries={["/tasks/new"]} />);
 
     expect(
-      screen.getByRole("heading", { name: "新建复刻任务草稿" }),
+      await screen.findByRole("heading", { name: "新建复刻任务草稿" }, { timeout: 5000 }),
     ).toBeVisible();
     await user.click(
       screen.getByRole("radio", { name: /^品牌声量 \/ Social Resonance/ }),
@@ -77,6 +77,7 @@ describe("SV-Agent New Task brief", () => {
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/tasks/new"]} />);
 
+    await screen.findByRole("heading", { name: "新建复刻任务草稿" }, { timeout: 5000 });
     expect(screen.queryByLabelText("Product Snapshot ID")).toBeNull();
     await user.click(screen.getByRole("radio", { name: "包含产品声明" }));
     expect(screen.getByLabelText("Product Snapshot ID")).toBeRequired();
@@ -91,7 +92,7 @@ describe("SV-Agent New Task brief", () => {
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/tasks/new"]} />);
 
-    await user.click(screen.getByRole("radio", { name: /^产品复刻/ }));
+    await user.click(await screen.findByRole("radio", { name: /^产品复刻/ }, { timeout: 5000 }));
     await user.type(screen.getByLabelText("主题"), "M5 Smart 爆款复刻");
     await user.type(
       screen.getByLabelText("决策问题"),
@@ -182,7 +183,7 @@ describe("SV-Agent New Task brief", () => {
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/tasks/new"]} />);
 
-    await user.type(screen.getByLabelText("主题"), "   ");
+    await user.type(await screen.findByLabelText("主题", undefined, { timeout: 5000 }), "   ");
     await user.type(screen.getByLabelText("决策问题"), "哪种反应机制值得继续研究？");
     await user.type(
       screen.getByLabelText("公开参考链接"),
@@ -213,7 +214,7 @@ describe("SV-Agent New Task brief", () => {
       const user = userEvent.setup();
       render(<TestApp initialEntries={["/tasks/new"]} />);
 
-      await user.type(screen.getByLabelText("主题"), "宝宝反应声量任务");
+      await user.type(await screen.findByLabelText("主题", undefined, { timeout: 5000 }), "宝宝反应声量任务");
       await user.type(screen.getByLabelText("决策问题"), "哪种反应机制值得继续研究？");
       await user.type(
         screen.getByLabelText("公开参考链接"),
@@ -282,7 +283,7 @@ describe("SV-Agent New Task brief", () => {
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/tasks/new"]} />);
 
-    await user.type(screen.getByLabelText("主题"), "替换损坏草稿");
+    await user.type(await screen.findByLabelText("主题", undefined, { timeout: 5000 }), "替换损坏草稿");
     await user.type(screen.getByLabelText("决策问题"), "能否恢复安全的本地草稿？");
     await user.type(
       screen.getByLabelText("公开参考链接"),
@@ -312,7 +313,7 @@ describe("SV-Agent New Task brief", () => {
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/tasks/new"]} />);
 
-    await user.type(screen.getByLabelText("主题"), "离开前未保存的主题");
+    await user.type(await screen.findByLabelText("主题", undefined, { timeout: 5000 }), "离开前未保存的主题");
     await user.click(screen.getByRole("link", { name: "← 返回 Task 收件箱" }));
 
     const dialog = await screen.findByRole("dialog");
@@ -337,7 +338,7 @@ describe("SV-Agent New Task brief", () => {
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/tasks/new"]} />);
 
-    await user.type(screen.getByLabelText("主题"), "已保存的草稿主题");
+    await user.type(await screen.findByLabelText("主题", undefined, { timeout: 5000 }), "已保存的草稿主题");
     await user.type(
       screen.getByLabelText("决策问题"),
       "哪种反应机制值得继续研究？",
@@ -369,7 +370,7 @@ describe("SV-Agent New Task brief", () => {
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/tasks/new"]} />);
 
-    await user.type(screen.getByLabelText("主题"), "确认放弃这条草稿");
+    await user.type(await screen.findByLabelText("主题", undefined, { timeout: 5000 }), "确认放弃这条草稿");
     await user.click(screen.getByRole("link", { name: "← 返回 Task 收件箱" }));
 
     const dialog = await screen.findByRole("dialog");
@@ -386,7 +387,7 @@ describe("SV-Agent New Task brief", () => {
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/tasks/new"]} />);
 
-    await user.click(screen.getByRole("link", { name: "← 返回 Task 收件箱" }));
+    await user.click(await screen.findByRole("link", { name: "← 返回 Task 收件箱" }, { timeout: 5000 }));
 
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(
@@ -398,7 +399,7 @@ describe("SV-Agent New Task brief", () => {
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/tasks/new"]} />);
 
-    await user.type(screen.getByLabelText("主题"), "关闭标签页前未保存");
+    await user.type(await screen.findByLabelText("主题", undefined, { timeout: 5000 }), "关闭标签页前未保存");
 
     const event = new Event("beforeunload", { cancelable: true });
     window.dispatchEvent(event);
@@ -409,7 +410,7 @@ describe("SV-Agent New Task brief", () => {
     const user = userEvent.setup();
     render(<TestApp initialEntries={["/tasks/new"]} />);
 
-    const preview = screen.getByRole("complementary", { name: "草稿处理范围" });
+    const preview = await screen.findByRole("complementary", { name: "草稿处理范围" }, { timeout: 5000 });
     expect(
       within(preview).getByText(
         "还缺 7 项：主题、决策问题、公开参考链接、观察开始日期、观察结束日期、权利确认勾选、儿童安全确认勾选",
@@ -465,11 +466,11 @@ describe("SV-Agent New Task brief", () => {
     expect(within(preview).getByText("必填已齐")).toBeVisible();
   });
 
-  it("renders exactly one submit button across the page", () => {
+  it("renders exactly one submit button across the page", async () => {
     render(<TestApp initialEntries={["/tasks/new"]} />);
 
     expect(
-      screen.getAllByRole("button", { name: "暂存到当前标签页" }),
+      await screen.findAllByRole("button", { name: "暂存到当前标签页" }, { timeout: 5000 }),
     ).toHaveLength(1);
     expect(document.querySelectorAll('button[type="submit"]')).toHaveLength(1);
   });

@@ -72,7 +72,7 @@ describe("script versions", () => {
   it("renders after a pending script request resolves", async () => {
     server.use(
       http.get("/api/desktop/v1/scripts/script-1", async () => {
-        await delay(50);
+        await delay(150);
         return HttpResponse.json({
           generation: { id: "script-1", snapshot_id: "snapshot-1", selected_fact_ids: ["fact-1"], excluded_fact_ids: [], configuration: {}, pattern_key: "problem_solution", pattern_version: "1.0", provider: "deterministic", model: "deterministic-v1", prompt_contract_version: "1.0", input_digest: "a".repeat(64), created_at: "2026-08-10T12:00:00Z" },
           versions: [{
@@ -87,7 +87,7 @@ describe("script versions", () => {
 
     render(<TestApp initialEntries={["/scripts/script-1"]} />);
 
-    expect(screen.getByText("正在读取脚本版本…")).toBeVisible();
+    expect(await screen.findByText("正在读取脚本版本…")).toBeVisible();
     expect(await screen.findByRole("heading", { name: "结构化脚本" })).toBeVisible();
   });
 

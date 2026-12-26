@@ -486,7 +486,7 @@ describe("SV-Agent Evidence and Artifacts", () => {
     await user.click(link);
 
     expect(await screen.findByRole("heading", { name: "创意对比实验台" })).toBeVisible();
-    const ledger = screen.getByRole("region", { name: "Difference Ledger" });
+    const ledger = await screen.findByRole("region", { name: "Difference Ledger" });
     expect(within(ledger).getByText("titles[0]")).toBeVisible();
     expect(within(ledger).getByText("Original hook")).toBeVisible();
     expect(within(ledger).getByText("Revised hook")).toBeVisible();

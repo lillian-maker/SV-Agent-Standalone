@@ -1,0 +1,199 @@
+import fs from "node:fs";
+import path from "node:path";
+import zlib from "node:zlib";
+
+const DEFAULT_MAX_ENTRY_JS_RAW_BYTES = 340_000;
+const DEFAULT_MAX_ENTRY_JS_GZIP_BYTES = 110_000;
+const DEFAULT_MAX_ENTRY_CSS_RAW_BYTES = 75_000;
+const DEFAULT_MAX_ENTRY_CSS_GZIP_BYTES = 14_000;
+
+function parseArgs(argv) {
+  const opts = {
+    distDir: path.resolve(import.meta.dirname, "..", "dist"),
+    maxEntryJsRaw: DEFAULT_MAX_ENTRY_JS_RAW_BYTES,
+    maxEntryJsGzip: DEFAULT_MAX_ENTRY_JS_GZIP_BYTES,
+    maxEntryCssRaw: DEFAULT_MAX_ENTRY_CSS_RAW_BYTES,
+    maxEntryCssGzip: DEFAULT_MAX_ENTRY_CSS_GZIP_BYTES,
+    json: false,
+  };
+  for (let i = 0; i < argv.length; i += 1) {
+    const flag = argv[i];
+    const next = argv[i + 1];
+    if (flag === "--dist" && next) {
+      opts.distDir = path.resolve(next);
+      i += 1;
+    } else if (flag === "--max-js-raw" && next) {
+      opts.maxEntryJsRaw = Number(next);
+      i += 1;
+    } else if (flag === "--max-js-gzip" && next) {
+      opts.maxEntryJsGzip = Number(next);
+      i += 1;
+    } else if (flag === "--max-css-raw" && next) {
+      opts.maxEntryCssRaw = Number(next);
+      i += 1;
+    } else if (flag === "--max-css-gzip" && next) {
+      opts.maxEntryCssGzip = Number(next);
+      i += 1;
+    } else if (flag === "--json") {
+      opts.json = true;
+    }
+  }
+  return opts;
+}
+
+function normalizeAssetRel(rawHref) {
+  const withoutQuery = rawHref.split("?")[0].split("#")[0];
+  const assetsIdx = withoutQuery.indexOf("/assets/");
+  if (assetsIdx !== -1) {
+    return withoutQuery.slice(assetsIdx + 1);
+  }
+  if (withoutQuery.startsWith("./")) {
+    return withoutQuery.slice(2);
+  }
+  return withoutQuery.replace(/^\/+/, "");
+}
+
+function measureFile(filePath) {
+  const buf = fs.readFileSync(filePath);
+  const gzipBuf = zlib.gzipSync(buf, { level: 9 });
+  return { raw: buf.length, gzip: gzipBuf.length };
+}
+
+function formatKb(bytes) {
+  return `${(bytes / 1000).toFixed(2)} kB`;
+}
+
+function collectEntryAssets(indexHtml) {
+  const jsSet = new Set();
+  const cssSet = new Set();
+
+  const scriptRe = /<script\b[^>]*\bsrc=["']([^"']+\.js(?:\?[^"']*)?)["'][^>]*>/gi;
+  for (const match of indexHtml.matchAll(scriptRe)) {
+    jsSet.add(normalizeAssetRel(match[1]));
+  }
+  const preloadRe = /<link\b[^>]*\brel=["']modulepreload["'][^>]*\bhref=["']([^"']+\.js(?:\?[^"']*)?)["'][^>]*>/gi;
+  for (const match of indexHtml.matchAll(preloadRe)) {
+    jsSet.add(normalizeAssetRel(match[1]));
+  }
+  const cssRe = /<link\b[^>]*\brel=["']stylesheet["'][^>]*\bhref=["']([^"']+\.css(?:\?[^"']*)?)["'][^>]*>/gi;
+  for (const match of indexHtml.matchAll(cssRe)) {
+    cssSet.add(normalizeAssetRel(match[1]));
+  }
+
+  return {
+    js: [...jsSet].sort(),
+    css: [...cssSet].sort(),
+  };
+}
+
+function main() {
+  const opts = parseArgs(process.argv.slice(2));
+  const indexPath = path.join(opts.distDir, "index.html");
+  if (!fs.existsSync(indexPath)) {
+    console.error(`[bundle-budget] FAIL: missing ${indexPath}`);
+    process.exit(1);
+  }
+
+  const indexHtml = fs.readFileSync(indexPath, "utf-8");
+  const entry = collectEntryAssets(indexHtml);
+  const assetsDir = path.join(opts.distDir, "assets");
+  const allAssets = fs.existsSync(assetsDir)
+    ? fs.readdirSync(assetsDir).filter((name) => name.endsWith(".js") || name.endsWith(".css")).sort()
+    : [];
+
+  let entryJsRaw = 0;
+  let entryJsGzip = 0;
+  const entryJsDetails = [];
+  for (const rel of entry.js) {
+    const full = path.join(opts.distDir, rel);
+    if (!fs.existsSync(full)) {
+      console.error(`[bundle-budget] FAIL: entry JS missing on disk: ${rel}`);
+      process.exit(1);
+    }
+    const size = measureFile(full);
+    entryJsRaw += size.raw;
+    entryJsGzip += size.gzip;
+    entryJsDetails.push({ file: rel, ...size });
+  }
+
+  let entryCssRaw = 0;
+  let entryCssGzip = 0;
+  const entryCssDetails = [];
+  for (const rel of entry.css) {
+    const full = path.join(opts.distDir, rel);
+    if (!fs.existsSync(full)) {
+      console.error(`[bundle-budget] FAIL: entry CSS missing on disk: ${rel}`);
+      process.exit(1);
+    }
+    const size = measureFile(full);
+    entryCssRaw += size.raw;
+    entryCssGzip += size.gzip;
+    entryCssDetails.push({ file: rel, ...size });
+  }
+
+  const lazyJsChunks = allAssets
+    .filter((name) => name.endsWith(".js") && !entry.js.includes(`assets/${name}`))
+    .map((name) => ({ file: `assets/${name}`, ...measureFile(path.join(assetsDir, name)) }));
+
+  const violations = [];
+  if (entryJsDetails.length === 0) {
+    violations.push("No entry JS asset found in index.html");
+  }
+  if (entryJsRaw > opts.maxEntryJsRaw) {
+    violations.push(
+      `Entry JS raw ${entryJsRaw} B (${formatKb(entryJsRaw)}) exceeds budget ${opts.maxEntryJsRaw} B (${formatKb(opts.maxEntryJsRaw)}) by ${entryJsRaw - opts.maxEntryJsRaw} B`,
+    );
+  }
+  if (entryJsGzip > opts.maxEntryJsGzip) {
+    violations.push(
+      `Entry JS gzip ${entryJsGzip} B (${formatKb(entryJsGzip)}) exceeds budget ${opts.maxEntryJsGzip} B (${formatKb(opts.maxEntryJsGzip)}) by ${entryJsGzip - opts.maxEntryJsGzip} B`,
+    );
+  }
+  if (entryCssRaw > opts.maxEntryCssRaw) {
+    violations.push(
+      `Entry CSS raw ${entryCssRaw} B (${formatKb(entryCssRaw)}) exceeds budget ${opts.maxEntryCssRaw} B (${formatKb(opts.maxEntryCssRaw)}) by ${entryCssRaw - opts.maxEntryCssRaw} B`,
+    );
+  }
+  if (entryCssGzip > opts.maxEntryCssGzip) {
+    violations.push(
+      `Entry CSS gzip ${entryCssGzip} B (${formatKb(entryCssGzip)}) exceeds budget ${opts.maxEntryCssGzip} B (${formatKb(opts.maxEntryCssGzip)}) by ${entryCssGzip - opts.maxEntryCssGzip} B`,
+    );
+  }
+
+  const report = {
+    ok: violations.length === 0,
+    entryJs: { raw: entryJsRaw, gzip: entryJsGzip, budgetRaw: opts.maxEntryJsRaw, budgetGzip: opts.maxEntryJsGzip, files: entryJsDetails },
+    entryCss: { raw: entryCssRaw, gzip: entryCssGzip, budgetRaw: opts.maxEntryCssRaw, budgetGzip: opts.maxEntryCssGzip, files: entryCssDetails },
+    lazyJsChunkCount: lazyJsChunks.length,
+    lazyJsChunks,
+    violations,
+  };
+
+  if (opts.json) {
+    process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);
+  } else {
+    console.log(
+      `[bundle-budget] entry JS: ${formatKb(entryJsRaw)} raw / ${formatKb(entryJsGzip)} gzip ` +
+        `(budget: ${formatKb(opts.maxEntryJsRaw)} raw / ${formatKb(opts.maxEntryJsGzip)} gzip, files=${entryJsDetails.length})`,
+    );
+    console.log(
+      `[bundle-budget] entry CSS: ${formatKb(entryCssRaw)} raw / ${formatKb(entryCssGzip)} gzip ` +
+        `(budget: ${formatKb(opts.maxEntryCssRaw)} raw / ${formatKb(opts.maxEntryCssGzip)} gzip, files=${entryCssDetails.length})`,
+    );
+    console.log(`[bundle-budget] lazy JS chunks: ${lazyJsChunks.length}`);
+    for (const chunk of lazyJsChunks) {
+      console.log(`  - ${chunk.file}: ${formatKb(chunk.raw)} raw / ${formatKb(chunk.gzip)} gzip`);
+    }
+    if (violations.length > 0) {
+      for (const msg of violations) {
+        console.error(`[bundle-budget] FAIL: ${msg}`);
+      }
+    } else {
+      console.log("[bundle-budget] PASS");
+    }
+  }
+
+  process.exit(violations.length === 0 ? 0 : 1);
+}
+
+main();
