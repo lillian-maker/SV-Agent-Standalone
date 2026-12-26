@@ -80,17 +80,16 @@ export function ProductsPage() {
       )}
       {all.length > 0 && (
         <>
-          <label style={{ display: "grid", gap: 9, marginTop: 32, fontSize: 13, fontWeight: 700 }}>
+          <label className="products-search">
             搜索商品
             <input
               type="search"
               value={query}
               placeholder="按名称或描述搜索"
               onChange={(event) => setQuery(event.target.value)}
-              style={{ border: "1px solid #bfc6bd", background: "#fbfbf7", padding: 14 }}
             />
           </label>
-          <div className="segmented" aria-label="事实状态筛选" style={{ marginTop: 18 }}>
+          <div className="segmented products-filter-bar" aria-label="事实状态筛选">
             {STATUS_FILTERS.map(({ key, label }) => (
               <button
                 key={key}

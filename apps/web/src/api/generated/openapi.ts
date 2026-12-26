@@ -193,6 +193,31 @@ export interface components {
       fact_bindings: Array<components["schemas"]["FactBindingInput"]>;
     };
     EffectClass: "read" | "write";
+    EmbedClaimCreateInput: {
+      control_version_id?: string | null;
+      project_id?: string | null;
+      script_id?: string | null;
+      subworkbench: string;
+      ttl_seconds?: number;
+      variant_version_id?: string | null;
+    };
+    EmbedClaimCreatedOutput: {
+      embed_path: string;
+      expires_at: string;
+      matter_ref: string;
+      subworkbench: "review" | "timeline-diff" | "media-upload";
+    };
+    EmbedClaimResolveInput: {
+      subworkbench?: string | null;
+    };
+    EmbedClaimResolvedOutput: {
+      control_version_id?: string | null;
+      matter_ref: string;
+      project_id?: string | null;
+      script_id?: string | null;
+      subworkbench: "review" | "timeline-diff" | "media-upload";
+      variant_version_id?: string | null;
+    };
     EvidenceArtifactEdgeOutput: {
       kind: "declared_input" | "runtime_verified";
       source_ref: string;
@@ -1254,6 +1279,10 @@ export type CtaPolicyDefinition = components["schemas"]["CtaPolicyDefinition"];
 export type DeleteAccountOutput = components["schemas"]["DeleteAccountOutput"];
 export type DeriveVersionInput = components["schemas"]["DeriveVersionInput"];
 export type EffectClass = components["schemas"]["EffectClass"];
+export type EmbedClaimCreateInput = components["schemas"]["EmbedClaimCreateInput"];
+export type EmbedClaimCreatedOutput = components["schemas"]["EmbedClaimCreatedOutput"];
+export type EmbedClaimResolveInput = components["schemas"]["EmbedClaimResolveInput"];
+export type EmbedClaimResolvedOutput = components["schemas"]["EmbedClaimResolvedOutput"];
 export type EvidenceArtifactEdgeOutput = components["schemas"]["EvidenceArtifactEdgeOutput"];
 export type EvidenceArtifactGraphOutput = components["schemas"]["EvidenceArtifactGraphOutput"];
 export type EvidenceArtifactNodeOutput = components["schemas"]["EvidenceArtifactNodeOutput"];
@@ -1585,6 +1614,53 @@ export interface paths {
         "200": {
           content: {
             "application/json": Array<components["schemas"]["CreativePatternOutput"]>;
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/embed/claims": {
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["EmbedClaimCreateInput"];
+        };
+      };
+      responses: {
+        "201": {
+          content: {
+            "application/json": components["schemas"]["EmbedClaimCreatedOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/embed/claims/{matter_ref}/resolve": {
+    post: {
+      parameters: {
+        path: {
+          matter_ref: string;
+        };
+      };
+      requestBody?: {
+        content: {
+          "application/json": components["schemas"]["EmbedClaimResolveInput"] | null;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["EmbedClaimResolvedOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
           };
         };
       };

@@ -212,13 +212,22 @@ function CreativeComparison({ id, control, variant }: { id: string; control: str
   );
 }
 
-export function CompareVersionsPage() {
-  const { id = "" } = useParams();
+export interface CompareVersionsPageProps {
+  embeddedParams?: {
+    scriptId: string;
+    control: string;
+    variant: string;
+  };
+}
+
+export function CompareVersionsPage({ embeddedParams }: CompareVersionsPageProps = {}) {
+  const { id: routeId = "" } = useParams();
   const [params] = useSearchParams();
   // Canonical query params are `control` and `variant`.
   // Fall back to `left` and `right` for transitional compatibility with legacy links.
-  const control = params.get("control") ?? params.get("left") ?? "";
-  const variant = params.get("variant") ?? params.get("right") ?? "";
+  const id = embeddedParams?.scriptId ?? routeId;
+  const control = embeddedParams?.control ?? params.get("control") ?? params.get("left") ?? "";
+  const variant = embeddedParams?.variant ?? params.get("variant") ?? params.get("right") ?? "";
   const labEnabled = import.meta.env.VITE_CREATIVE_COMPARISON_LAB !== "false";
   return labEnabled ? <CreativeComparison id={id} control={control} variant={variant} /> : <LegacyVersionComparison id={id} left={control} right={variant} />;
 }

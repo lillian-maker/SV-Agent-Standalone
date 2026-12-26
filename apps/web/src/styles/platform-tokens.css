@@ -1,23 +1,125 @@
-/* Platform visual unification token layer (docs/product/platform-visual-unification-plan.md).
-   Shared with the pink console; apps/web has no other :root token source. */
-:root {
-  --ground: #fdf5f3;        /* 粉米，比纯粉浅，承接两端现有底 */
-  --surface: #ffffff;
-  --surface-tint: #fbf7f5;
-  --border: #e8d9d6;        /* 粉灰细边 */
-  --text: #24211f;
-  --muted: #6f6560;
-  --brand-accent: #c93e55;  /* 玫瑰粉，主按钮/激活/品牌（c93e55：白字 4.87:1 过 AA） */
-  --brand-accent-ink: #ffffff;
-  --brand-accent-soft: #fbe4e8; /* chip/激活底 */
-  --status-ok: #3f7a4e; --status-ok-bg: #e6f3ea;
-  --status-warn: #8a6116; --status-warn-bg: #fdf3df;
-  --status-error: #a63a30; --status-error-bg: #fbeae7;
-  --radius-control: 8px;
-  --radius-panel: 12px;
-  --radius-sheet: 16px;
-  --font-sans: "Avenir Next", "Segoe UI", sans-serif;
-  --font-mono: ui-monospace, "SF Mono", Menlo, monospace; /* taste-skill-ignore: token reserved for code/ID styling, which the mono rule permits */
-  /* apps/web layout constant, not part of the two-end shared set */
-  --gutter: 24px;
+/* Semantic Design Token Layer — Temporary Neutral Baseline (DEC-M2-09).
+   ---------------------------------------------------------------------------
+   Until the official Sage Design System token package is released, this file
+   provides a complete, namespaced (--sage-*) light and dark token baseline
+   verified against WCAG 2.1 AA (>= 4.5:1 normal text, >= 3.0:1 UI/focus).
+   When official Sage tokens are published, replace ONLY this file.
+   Embedded sub-workbenches run in isolated documents (iframe / WebView),
+   never injected directly into the host DOM.
+*/
+
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+
+  /* Surfaces */
+  --sage-bg-canvas: #f6f7f9;
+  --sage-bg-surface: #ffffff;
+  --sage-bg-subtle: #eef1f5;
+  --sage-bg-inverse: #171c22;
+
+  /* Borders */
+  --sage-border-default: #d5dce4;
+  --sage-border-strong: #9aa5b4;
+
+  /* Typography colors */
+  --sage-text-primary: #141920;
+  --sage-text-secondary: #4a5565;
+  --sage-text-inverse: #f4f7fa;
+  --sage-text-inverse-muted: #c6d0dc;
+
+  /* Brand / action accent */
+  --sage-accent: #1d5fd6;
+  --sage-accent-hover: #174eb2;
+  --sage-accent-ink: #ffffff;
+  --sage-accent-soft: #e6effc;
+
+  /* Focus ring */
+  --sage-focus-ring: #1d5fd6;
+  --sage-focus-ring-soft: rgba(29, 95, 214, 0.25);
+
+  /* Semantic status */
+  --sage-status-ok: #1b6b3a;
+  --sage-status-ok-bg: #e7f5ec;
+  --sage-status-warn: #855200;
+  --sage-status-warn-bg: #fef3db;
+  --sage-status-error: #b42318;
+  --sage-status-error-bg: #fdecec;
+
+  /* Media & overlay */
+  --sage-media-bg: #0f1318;
+  --sage-backdrop: rgba(15, 20, 28, 0.56);
+  --sage-shadow-sticky: 0 -8px 24px rgba(15, 20, 28, 0.12);
+
+  /* Spacing scale */
+  --sage-space-1: 4px;
+  --sage-space-2: 8px;
+  --sage-space-3: 12px;
+  --sage-space-4: 16px;
+  --sage-space-5: 20px;
+  --sage-space-6: 24px;
+  --sage-space-7: 28px;
+  --sage-space-8: 32px;
+  --sage-gutter: 24px;
+
+  /* Type scale (minimum readable text is 12px) */
+  --sage-text-xs: 12px;
+  --sage-text-sm: 13px;
+  --sage-text-base: 14px;
+  --sage-text-md: 15px;
+  --sage-text-lg: 18px;
+  --sage-text-xl: 22px;
+  --sage-text-2xl: clamp(24px, 3vw, 32px);
+
+  /* Radii */
+  --sage-radius-control: 8px;
+  --sage-radius-panel: 12px;
+  --sage-radius-sheet: 16px;
+
+  /* Font stacks */
+  --sage-font-sans: "Avenir Next", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --sage-font-mono: ui-monospace, "SF Mono", Menlo, monospace; /* taste-skill-ignore: token reserved for code/ID styling */
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --sage-bg-canvas: #0f141a;
+  --sage-bg-surface: #171e26;
+  --sage-bg-subtle: #202935;
+  --sage-bg-inverse: #253040;
+
+  /* Borders */
+  --sage-border-default: #303c4c;
+  --sage-border-strong: #53647a;
+
+  /* Typography colors */
+  --sage-text-primary: #eef2f7;
+  --sage-text-secondary: #a8b5c6;
+  --sage-text-inverse: #f4f7fa;
+  --sage-text-inverse-muted: #c2cedc;
+
+  /* Brand / action accent */
+  --sage-accent: #6ea8ff;
+  --sage-accent-hover: #8bbaff;
+  --sage-accent-ink: #0b1422;
+  --sage-accent-soft: #1b2d47;
+
+  /* Focus ring */
+  --sage-focus-ring: #6ea8ff;
+  --sage-focus-ring-soft: rgba(110, 168, 255, 0.32);
+
+  /* Semantic status */
+  --sage-status-ok: #6ee7a0;
+  --sage-status-ok-bg: #133020;
+  --sage-status-warn: #f6c453;
+  --sage-status-warn-bg: #35270b;
+  --sage-status-error: #ff8a80;
+  --sage-status-error-bg: #3b1718;
+
+  /* Media & overlay */
+  --sage-media-bg: #070a0e;
+  --sage-backdrop: rgba(4, 7, 12, 0.72);
+  --sage-shadow-sticky: 0 -8px 24px rgba(0, 0, 0, 0.35);
 }

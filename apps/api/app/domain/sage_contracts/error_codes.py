@@ -2265,6 +2265,38 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         seller_message='事件流版本不连续：事件版本出现跳号或乱序，已阻断重放。',
         category="exact",
     ),
+    "EMBED_CLAIM_NOT_FOUND": ErrorCodeMapping(
+        internal_code="EMBED_CLAIM_NOT_FOUND",
+        soul_code="NOT_FOUND",
+        is_gap=False,
+        default_http_status=404,
+        seller_message="嵌入凭证不存在或无权访问。",
+        category="embed_claim",
+    ),
+    "EMBED_CLAIM_EXPIRED": ErrorCodeMapping(
+        internal_code="EMBED_CLAIM_EXPIRED",
+        soul_code="CLAIM_TICKET_EXPIRED",
+        is_gap=False,
+        default_http_status=410,
+        seller_message="嵌入凭证已过期或已被使用，请从主工作台重新打开。",
+        category="embed_claim",
+    ),
+    "EMBED_SUBWORKBENCH_INVALID": ErrorCodeMapping(
+        internal_code="EMBED_SUBWORKBENCH_INVALID",
+        soul_code="INVALID_REQUEST",
+        is_gap=False,
+        default_http_status=422,
+        seller_message="请求的子台类型不支持受控嵌入模式。",
+        category="embed_claim",
+    ),
+    "EMBED_SUBWORKBENCH_MISMATCH": ErrorCodeMapping(
+        internal_code="EMBED_SUBWORKBENCH_MISMATCH",
+        soul_code="FORBIDDEN",
+        is_gap=False,
+        default_http_status=403,
+        seller_message="嵌入凭证与当前打开的子台类型不匹配。",
+        category="embed_claim",
+    ),
 }
 
 GAP_ERROR_CODES: frozenset[str] = frozenset(

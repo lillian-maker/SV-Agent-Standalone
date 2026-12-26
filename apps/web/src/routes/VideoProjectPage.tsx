@@ -110,13 +110,8 @@ const PAID_PROVIDER_KINDS = new Set(["image", "video", "voice", "music"]);
 
 const FINAL_ASSEMBLY_STEP_KEY = "assemble_final";
 
-const ENUM_FALLBACK_STYLE = {
-  color: "#7b847e",
-  fontFamily: "monospace",
-} as const;
-
 function enumLabel(map: Record<string, string>, value: string): ReactNode {
-  return map[value] ?? <code style={ENUM_FALLBACK_STYLE}>{value}</code>;
+  return map[value] ?? <code className="enum-fallback">{value}</code>;
 }
 
 function stepSkipReason(step: VideoProjectStep): string | null {
@@ -220,8 +215,17 @@ function stepFactGate(step: VideoProjectStep): FactGateReport | null {
   return candidate as FactGateReport;
 }
 
-export function VideoProjectPage() {
-  const { projectId = "" } = useParams();
+export interface VideoProjectPageProps {
+  embeddedProjectId?: string;
+  embedMode?: "review" | "media-upload";
+}
+
+export function VideoProjectPage({
+  embeddedProjectId,
+  embedMode,
+}: VideoProjectPageProps = {}) {
+  const { projectId: routeProjectId = "" } = useParams();
+  const projectId = embeddedProjectId ?? routeProjectId;
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const [reason, setReason] = useState("");
@@ -550,7 +554,10 @@ export function VideoProjectPage() {
   );
 
   return (
-    <section className="page page-wide video-project-page">
+    <section
+      className="page page-wide video-project-page"
+      data-embed-mode={embedMode}
+    >
       <div className="page-heading">
         <div>
           <h1>{data.title}</h1>

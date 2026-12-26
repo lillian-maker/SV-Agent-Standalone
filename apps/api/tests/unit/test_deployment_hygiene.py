@@ -166,6 +166,20 @@ def test_web_dockerfile_and_nginx_use_unprivileged_port_8080() -> None:
     assert "listen 80;" not in nginx_conf
 
 
+def test_frame_ancestors_defaults_to_none_in_deployment_configs() -> None:
+    dockerfile = WEB_DOCKERFILE.read_text(encoding="utf-8")
+    env_example = ENV_EXAMPLE.read_text(encoding="utf-8")
+    prod_compose = PROD_COMPOSE.read_text(encoding="utf-8")
+    dev_compose = (REPO_ROOT / "infra" / "docker-compose.yml").read_text(encoding="utf-8")
+    reverse_proxy = (REPO_ROOT / "infra" / "reverse-proxy.example.conf").read_text(encoding="utf-8")
+
+    assert "ENV REM_WEB_FRAME_ANCESTORS=\"'none'\"" in dockerfile
+    assert "REM_WEB_FRAME_ANCESTORS='none'" in env_example
+    assert "REM_WEB_FRAME_ANCESTORS: ${REM_WEB_FRAME_ANCESTORS:-'none'}" in prod_compose
+    assert "REM_WEB_FRAME_ANCESTORS: ${REM_WEB_FRAME_ANCESTORS:-'none'}" in dev_compose
+    assert "frame-ancestors 'none';" in reverse_proxy
+
+
 def test_ops_docs_contain_no_environment_metadata() -> None:
     forbidden_patterns = [
         r"video\.luteos\.com",

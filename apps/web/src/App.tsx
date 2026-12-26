@@ -1,9 +1,11 @@
-import { NavLink, Navigate, Route, Routes } from "react-router-dom";
+import { NavLink, Navigate, Route, Routes, useMatch } from "react-router-dom";
 
 import { StorageDegradedBanner } from "./components/StorageDegradedBanner";
 import { PRODUCT_IDENTITY } from "./config/productIdentity";
 import { AccessTokenGate } from "./features/auth/AccessTokenGate";
+import { ThemeToggle } from "./features/theme/ThemeToggle";
 import { BillingPage } from "./routes/BillingPage";
+import { EmbedWorkbenchPage } from "./routes/EmbedWorkbenchPage";
 import { NewProductPage } from "./routes/NewProductPage";
 import { NewTaskPage } from "./routes/NewTaskPage";
 import { CompareVersionsPage } from "./routes/CompareVersionsPage";
@@ -24,8 +26,19 @@ import { VideoProjectsPage } from "./routes/VideoProjectsPage";
 
 
 export function AppRoutes() {
+  const isEmbedRoute = Boolean(useMatch("/embed/*"));
   const showLegacyFactoryLink =
     import.meta.env.VITE_SHOW_LEGACY_FACTORY_LINK === "true";
+
+  if (isEmbedRoute) {
+    return (
+      <Routes>
+        <Route path="/embed/:subworkbench" element={<EmbedWorkbenchPage />} />
+        <Route path="/embed/*" element={<EmbedWorkbenchPage />} />
+      </Routes>
+    );
+  }
+
   return (
     <div className="app-shell">
       <header className="topbar">
@@ -44,6 +57,7 @@ export function AppRoutes() {
           <NavLink to="/billing">账单</NavLink>
           <NavLink to="/settings/providers">设置</NavLink>
           {showLegacyFactoryLink && <a href="/">短视频工厂</a>}
+          <ThemeToggle />
         </nav>
       </header>
       <StorageDegradedBanner />

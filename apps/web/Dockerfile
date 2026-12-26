@@ -11,13 +11,19 @@ ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
 RUN npm run build
 
 FROM nginx:1.29-alpine
+ENV REM_WEB_FRAME_ANCESTORS="'none'"
+ENV NGINX_ENVSUBST_FILTER="^REM_WEB_"
 RUN sed -i 's|^user\s\+nginx;|# user nginx;|' /etc/nginx/nginx.conf \
  && sed -i 's|^pid\s\+/var/run/nginx.pid;|pid /tmp/nginx.pid;|' /etc/nginx/nginx.conf \
  && sed -i 's|^pid\s\+/run/nginx.pid;|pid /tmp/nginx.pid;|' /etc/nginx/nginx.conf \
- && mkdir -p /var/cache/nginx /var/log/nginx /tmp/nginx \
- && chown -R nginx:nginx /var/cache/nginx /var/log/nginx /tmp/nginx /etc/nginx/conf.d /usr/share/nginx/html
-COPY --chown=nginx:nginx apps/web/nginx.conf /etc/nginx/conf.d/default.conf
+ && mkdir -p /var/cache/nginx /var/log/nginx /tmp/nginx /etc/nginx/templates \
+ && chown -R nginx:nginx /var/cache/nginx /var/log/nginx /tmp/nginx /etc/nginx/conf.d /etc/nginx/templates /usr/share/nginx/html
+COPY --chown=nginx:nginx apps/web/nginx.conf /etc/nginx/templates/default.conf.template
+COPY --chown=nginx:nginx apps/web/30-embed-config.sh /docker-entrypoint.d/30-embed-config.sh
 COPY --from=build --chown=nginx:nginx /workspace/apps/web/dist /usr/share/nginx/html
+RUN chmod +x /docker-entrypoint.d/30-embed-config.sh \
+ && envsubst '${REM_WEB_FRAME_ANCESTORS}' < /etc/nginx/templates/default.conf.template > /etc/nginx/conf.d/default.conf \
+ && chown nginx:nginx /etc/nginx/conf.d/default.conf
 USER nginx
 EXPOSE 8080
 HEALTHCHECK --interval=5s --timeout=3s --retries=20 CMD wget -q -O - http://127.0.0.1:8080/ >/dev/null || exit 1

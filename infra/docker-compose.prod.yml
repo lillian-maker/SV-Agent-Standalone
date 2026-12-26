@@ -219,6 +219,8 @@ services:
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
+    environment:
+      REM_WEB_FRAME_ANCESTORS: ${REM_WEB_FRAME_ANCESTORS:-'none'}
     ports:
       - "127.0.0.1:${REM_WEB_BIND_PORT:-8080}:8080"
     healthcheck:

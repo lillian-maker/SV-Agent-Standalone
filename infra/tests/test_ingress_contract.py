@@ -306,3 +306,11 @@ def test_web_nginx_preserves_unprivileged_8080_and_250m_upload_limit() -> None:
     assert "listen 8080;" in raw
     assert "client_max_body_size 250m;" in raw
     assert "proxy_read_timeout 600s;" in raw
+
+
+def test_frame_ancestors_defaults_to_none_across_nginx_and_proxy() -> None:
+    web_nginx = WEB_NGINX_CONF.read_text(encoding="utf-8")
+    reverse_proxy = REVERSE_PROXY_CONF.read_text(encoding="utf-8")
+    assert 'frame-ancestors ${REM_WEB_FRAME_ANCESTORS};' in web_nginx
+    assert "frame-ancestors 'none';" in reverse_proxy
+    assert "frame-ancestors 'self'" not in reverse_proxy

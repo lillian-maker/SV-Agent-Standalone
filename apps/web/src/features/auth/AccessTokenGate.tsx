@@ -96,10 +96,9 @@ export function AccessTokenGate() {
 
   return (
     <section
-      className="state-card state-error"
+      className="state-card state-error auth-gate"
       role="alert"
       aria-live="assertive"
-      style={{ margin: "16px auto", maxWidth: "1200px" }}
     >
       <strong>{failureHeading(authFailure)}</strong>
       <p>
@@ -117,16 +116,7 @@ export function AccessTokenGate() {
         )}
       </p>
       {showCredentialForm ? (
-        <form
-          onSubmit={handleSubmit}
-          style={{
-            display: "flex",
-            gap: "8px",
-            flexWrap: "wrap",
-            alignItems: "center",
-            marginTop: "8px",
-          }}
-        >
+        <form className="auth-gate-form" onSubmit={handleSubmit}>
           <input
             type="password"
             aria-label="访问凭据"
@@ -151,7 +141,7 @@ export function AccessTokenGate() {
           </button>
         </form>
       ) : (
-        <div style={{ marginTop: "8px" }}>
+        <div className="auth-gate-actions">
           <button className="button button-secondary" type="button" onClick={() => clearUnauthorized()}>
             关闭提示
           </button>

@@ -184,6 +184,8 @@ services:
       context: ..
       dockerfile: apps/web/Dockerfile
     image: reverse-engineer-mode-web:local
+    environment:
+      REM_WEB_FRAME_ANCESTORS: ${REM_WEB_FRAME_ANCESTORS:-'none'}
     ports:
       - "5173:8080"
     depends_on:

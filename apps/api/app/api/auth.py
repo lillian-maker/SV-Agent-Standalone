@@ -251,6 +251,12 @@ ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
     ("GET", "/api/v1/governance/signoffs/{signoff_id}"): RouteAuthPolicy(
         "desktop.commerce.read", "required_fail_closed"
     ),
+    ("POST", "/api/v1/embed/claims"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("POST", "/api/v1/embed/claims/{matter_ref}/resolve"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
     ("GET", "/api/v1/tasks/{task_id}/matter-replay"): RouteAuthPolicy(
         "desktop.commerce.read", "required_fail_closed"
     ),

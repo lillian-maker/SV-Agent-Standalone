@@ -30,6 +30,10 @@ PROD_API_ENV_EXEMPTIONS: dict[str, str] = {
     "REM_WEB_BIND_PORT": (
         "Host port binding for the web container; not read by the API/worker process."
     ),
+    "REM_WEB_FRAME_ANCESTORS": (
+        "Nginx CSP frame-ancestors allowlist consumed by the web container; "
+        "not read by the API/worker process."
+    ),
     "VITE_BASE_PATH": (
         "Frontend Vite build-time argument (web.build.args); not read by the API/worker process."
     ),

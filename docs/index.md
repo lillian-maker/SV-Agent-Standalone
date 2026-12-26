@@ -7,6 +7,7 @@
 - [Project layout](architecture/project-layout.md)：Agent 项目目录、CRAFT 语义映射、入口和不可破坏的边界。
 - [SV-Agent project layout proposal](architecture/sv-agent-project-layout-proposal.md)：记录已实施的 application/Web locality、scoped guides、导航清理，以及剩余条件式目录门和回滚边界。
 - [System architecture](architecture/system-overview.md)：当前运行组件、事实边界、数据流和未来门禁。
+- [Sage shell embed integration](architecture/sage-shell-embed-integration.md)：DEC-M2-08/09 受控 HTTPS 嵌入协议（3 个子工作台、一次性零凭据 `matter_ref`、`REM_WEB_FRAME_ANCESTORS` 默认 `'none'` 与语义化主题 token 替换说明）。
 - [Capability model](product/capability-model.md)：从商品事实到实验、素材和决策的综合能力图谱。
 - [Momcozy insight storyline](product/momcozy-insight-storyline.md)：主品牌洞察如何由数据和证据逐层形成。
 - [Capability comparison](product/capability-comparison.md)：FactFrame、Oumomo、Momcozy 和已取证 Leap 报告的能力对比。
