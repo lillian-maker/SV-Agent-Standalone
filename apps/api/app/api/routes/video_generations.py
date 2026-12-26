@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db.session import get_db_session
 from app.adapters.storage.tenant_paths import (
-    resolve_within_root,
+    resolve_within_subdir,
     validate_video_generation_storage_path,
 )
 from app.api.account_context import AccountContextDependency
@@ -108,8 +108,13 @@ async def download_video_artifact(
             detail="The stored video artifact is unavailable.",
         )
     output_root = Path(settings.video_output_dir).resolve()
-    path = resolve_within_root(output_root, safe_rel)
-    if path is None or not path.is_file():
+    expected_subdir = (
+        f"tenants/{account_context.tenant_id}/{generation.id}"
+        if safe_rel.startswith("tenants/")
+        else f"{generation.id}"
+    )
+    path = resolve_within_subdir(output_root, expected_subdir, output_root / safe_rel)
+    if path is None:
         raise ApiProblem(
             status=404,
             code="VIDEO_ARTIFACT_NOT_FOUND",

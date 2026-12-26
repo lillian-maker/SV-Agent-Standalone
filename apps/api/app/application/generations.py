@@ -496,7 +496,11 @@ class GenerationWorker:
             facts: dict[UUID, ProductFact] = {}
             for raw_id in generation.selected_fact_ids:
                 fact = selected_by_id.get(UUID(raw_id))
-                if fact is None or fact.snapshot_id != generation.snapshot_id:
+                if (
+                    fact is None
+                    or fact.snapshot_id != generation.snapshot_id
+                    or fact.status not in {FactStatus.CONFIRMED, FactStatus.LOCKED}
+                ):
                     raise FactsNotReadyError(str(raw_id))
                 facts[fact.id] = fact
             excluded_by_id = await products.get_facts(

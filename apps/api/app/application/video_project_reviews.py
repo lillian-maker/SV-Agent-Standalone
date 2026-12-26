@@ -5,6 +5,7 @@ import re
 import tempfile
 import zipfile
 from collections.abc import Mapping
+from contextlib import suppress
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
@@ -17,7 +18,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.adapters.db.repositories import ProductRepository
 from app.adapters.db.tenant_guard import resolve_session_tenant
 from app.adapters.db.video_project_repository import VideoProjectRepository
-from app.adapters.storage.tenant_paths import validate_project_storage_path
+from app.adapters.storage.tenant_paths import (
+    resolve_within_subdir,
+    validate_project_storage_path,
+)
 from app.application.video_project_executor import target_video_duration
 from app.domain.common.safe_projection import assert_safe_projection_value
 from app.domain.governance.signoff import assert_two_way_separation
@@ -376,15 +380,20 @@ class VideoProjectReviewService:
         )
         if safe_rel is None:
             return None
+        expected_subdir = (
+            f"tenants/{tenant_id}/{project_id}"
+            if safe_rel.startswith("tenants/")
+            else f"{project_id}"
+        )
         local = _resolve(safe_rel, self._output_root)
         if local is not None:
-            return local
+            return resolve_within_subdir(self._output_root, expected_subdir, local)
         if self._object_store is not None:
             materialized = await self._object_store.materialize(safe_rel)
             if materialized is not None:
-                resolved = materialized.resolve()
-                if resolved.is_file() and resolved.is_relative_to(self._output_root):
-                    return resolved
+                return resolve_within_subdir(
+                    self._output_root, expected_subdir, materialized
+                )
         return None
 
     async def get(self, project_id: UUID) -> VideoProjectReview:
@@ -468,10 +477,10 @@ class VideoProjectReviewService:
         decision: str,
         notes: str | None,
     ) -> VideoProjectReview:
-        review = await self.get(project_id)
-        project = await self._repository.get(project_id)
+        project = await self._repository.get_for_update(project_id)
         if project is None:
             raise VideoProjectReviewNotFound("The video project does not exist.")
+        review = await self.get(project_id)
         if project.created_by_user_id is not None:
             assert_two_way_separation(
                 producer=project.created_by_user_id,
@@ -494,10 +503,10 @@ class VideoProjectReviewService:
         return await self.get(project_id)
 
     async def bundle(self, project_id: UUID) -> Path:
-        review = await self.get(project_id)
-        project = await self._repository.get(project_id)
+        project = await self._repository.get_for_update(project_id)
         if project is None:
             raise VideoProjectReviewNotFound("The video project does not exist.")
+        review = await self.get(project_id)
         data = _assemble_data(project)
         artifact = await self._resolve_path(data.get("storage_path"), project_id=project_id)
         if artifact is None:
@@ -541,36 +550,48 @@ class VideoProjectReviewService:
                     artifact,
                     Path(work_dir) / "contact-sheet.jpg",
                 )
+                temp_cache = artifact.parent / f".contact-sheet-{os.getpid()}-{id(generated)}.tmp"
                 try:
-                    temp_cache = artifact.parent / f".contact-sheet-{os.getpid()}-{id(generated)}.tmp"
                     temp_cache.write_bytes(generated.read_bytes())
                     temp_cache.replace(cached_contact)
                     contact = cached_contact
                 except OSError:
+                    with suppress(OSError):
+                        temp_cache.unlink(missing_ok=True)
                     contact = generated
             descriptor, zip_path = tempfile.mkstemp(
                 prefix=f"review-{project_id}-",
                 suffix=".zip",
             )
-            os.close(descriptor)
-            with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
-                archive.write(artifact, "final.mp4")
-                if captions_text is not None:
-                    archive.writestr("captions.srt", captions_text)
-                archive.write(contact, "contact-sheet.jpg")
-                archive.writestr(
-                    "review.json",
-                    json.dumps(review_payload, ensure_ascii=False, indent=2),
-                )
-                archive.writestr(
-                    "receipts.json",
-                    json.dumps(receipts_payload, ensure_ascii=False, indent=2),
-                )
-                archive.writestr(
-                    "project.json",
-                    json.dumps(project_payload, ensure_ascii=False, indent=2),
-                )
-            return Path(zip_path)
+            fd_open = True
+            try:
+                os.close(descriptor)
+                fd_open = False
+                with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as archive:
+                    archive.write(artifact, "final.mp4")
+                    if captions_text is not None:
+                        archive.writestr("captions.srt", captions_text)
+                    archive.write(contact, "contact-sheet.jpg")
+                    archive.writestr(
+                        "review.json",
+                        json.dumps(review_payload, ensure_ascii=False, indent=2),
+                    )
+                    archive.writestr(
+                        "receipts.json",
+                        json.dumps(receipts_payload, ensure_ascii=False, indent=2),
+                    )
+                    archive.writestr(
+                        "project.json",
+                        json.dumps(project_payload, ensure_ascii=False, indent=2),
+                    )
+                return Path(zip_path)
+            except BaseException:
+                if fd_open:
+                    with suppress(OSError):
+                        os.close(descriptor)
+                with suppress(FileNotFoundError, OSError):
+                    os.unlink(zip_path)
+                raise
 
 
 def _redact_urls_in_text(text: str) -> str:

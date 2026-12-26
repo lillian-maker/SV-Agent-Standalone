@@ -121,3 +121,29 @@ def resolve_within_root(output_root: Path, relative_path: str) -> Path | None:
     if not candidate.is_relative_to(resolved_root) or candidate == resolved_root:
         return None
     return candidate
+
+
+def resolve_within_subdir(
+    output_root: Path,
+    subdir_rel: str,
+    candidate: Path,
+) -> Path | None:
+    """Resolve ``candidate`` and enforce strict containment inside ``output_root/subdir_rel``.
+
+    Rejects symlink escapes targeting files outside the tenant/project/category directory.
+    """
+    normalized_subdir = _normalize_rel_path(subdir_rel)
+    if normalized_subdir is None:
+        return None
+    resolved_root = output_root.resolve()
+    allowed_dir = (resolved_root / normalized_subdir).resolve()
+    if not allowed_dir.is_relative_to(resolved_root) or allowed_dir == resolved_root:
+        return None
+    resolved_candidate = candidate.resolve()
+    if (
+        not resolved_candidate.is_relative_to(allowed_dir)
+        or resolved_candidate == allowed_dir
+        or not resolved_candidate.is_file()
+    ):
+        return None
+    return resolved_candidate
