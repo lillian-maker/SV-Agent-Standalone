@@ -238,22 +238,17 @@ export function MissionControlPage() {
     ? formatTime(new Date(workspace.dataUpdatedAt).toISOString())
     : null;
 
-  if (workspace.isError || !data) {
+  if (!data) {
     return (
       <section className="mission-control-page">
         <div className="mission-control-frame">
           <header className="mission-control-hero">
             <div>
               <Link className="back-link" to="/tasks">← 返回 Task 收件箱</Link>
-              <h1>{data ? data.task.subject : "Mission Control"}</h1>
-              {data && <p>{data.task.decision_question}</p>}
+              <h1>Mission Control</h1>
             </div>
             <div className="mission-control-authority">
               <strong>PostgreSQL 权威状态</strong>
-              {data && <span>Task revision {data.task.task_revision}</span>}
-              {data && (
-                <span>{data.run ? `Run · ${runStateLabels[data.run.state] ?? data.run.state}` : "尚未创建 Run"}</span>
-              )}
               {lastSuccessAt && <span>数据截至：{lastSuccessAt}</span>}
             </div>
           </header>
@@ -333,6 +328,20 @@ export function MissionControlPage() {
             {lastSuccessAt && <span>数据截至：{lastSuccessAt}</span>}
           </div>
         </header>
+
+        {workspace.isError && (
+          <div className="state-card state-error recovery-card" role="alert">
+            <p>权威状态刷新失败，以下仍为上次成功读取的内容。没有 Task、Run 或审批被修改。</p>
+            <button
+              className="button button-secondary"
+              type="button"
+              onClick={() => void workspace.refetch()}
+            >
+              重试读取
+            </button>
+            {lastSuccessAt && <p>上次成功读取：{lastSuccessAt}</p>}
+          </div>
+        )}
 
         <div className="mission-control-grid">
           <div className="mission-control-main">

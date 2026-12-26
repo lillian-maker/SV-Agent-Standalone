@@ -98,7 +98,7 @@ describe("SV-Agent Task and Decision Inbox", () => {
     expect(within(persisted).getByText("等待你的决定")).toBeVisible();
     expect(within(persisted).getByText(/排序原因：当前有人类决定待处理/)).toBeVisible();
     expect(
-      within(persisted).getByRole("link", { name: "前往决定" }),
+      within(persisted).getByRole("link", { name: "查看审批回放（只读）" }),
     ).toHaveAttribute(
       "href",
       "/tasks/24000000-0000-0000-0000-000000000001/approval-replay",
@@ -400,7 +400,34 @@ describe("SV-Agent Task and Decision Inbox", () => {
       "href",
       "/tasks/24000000-0000-0000-0000-0000000000aa",
     );
-    expect(within(persisted).queryByRole("link", { name: "前往决定" })).toBeNull();
+    expect(within(persisted).queryByRole("link", { name: "查看审批回放（只读）" })).toBeNull();
+  });
+
+  it("shows an empty-filter state with a clear action when a filter matches zero tasks", async () => {
+    server.use(
+      http.get("/api/desktop/v1/tasks", () =>
+        HttpResponse.json({
+          ...emptyInbox,
+          items: [
+            inboxItem({
+              task_id: "24000000-0000-0000-0000-0000000000bb",
+              subject: "Only needs decision",
+              lane: "needs_decision",
+            }),
+          ],
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={["/tasks"]} />);
+    expect(await screen.findByText("Only needs decision")).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: /运行中/ }));
+    expect(await screen.findByText("当前筛选下没有匹配的 Task")).toBeVisible();
+
+    const persisted = screen.getByRole("region", { name: "已保存的 Task" });
+    await user.click(within(persisted).getByRole("button", { name: "清除筛选" }));
+    expect(await screen.findByText("Only needs decision")).toBeVisible();
   });
 
   it("disables the summary filter cards while the task query is in error state", async () => {

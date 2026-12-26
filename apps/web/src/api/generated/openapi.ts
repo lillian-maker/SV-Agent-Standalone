@@ -2497,6 +2497,11 @@ export interface paths {
         path: {
           task_id: string;
         };
+        query: {
+          after_sequence?: number | null;
+          limit?: number;
+          through_sequence?: number | null;
+        };
       };
       responses: {
         "200": {

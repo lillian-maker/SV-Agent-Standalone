@@ -204,7 +204,26 @@ class ApprovalReplayWorkspace:
         self._session = session
         self._tenant_id = resolve_session_tenant(session, tenant_id)
 
-    async def inspect(self, task_id: UUID) -> ApprovalReplayProjection:
+    async def inspect(
+        self,
+        task_id: UUID,
+        *,
+        after_sequence: int | None = None,
+        through_sequence: int | None = None,
+        limit: int = _MAX_TIMELINE_ENTRIES,
+    ) -> ApprovalReplayProjection:
+        if not 1 <= limit <= _MAX_TIMELINE_ENTRIES:
+            raise ValueError("replay_query_invalid")
+        if after_sequence is not None and after_sequence < 0:
+            raise ValueError("replay_query_invalid")
+        if through_sequence is not None and through_sequence < 1:
+            raise ValueError("replay_query_invalid")
+        if (
+            after_sequence is not None
+            and through_sequence is not None
+            and after_sequence >= through_sequence
+        ):
+            raise ValueError("replay_query_invalid")
         task, task_revision = await self._load_task(task_id)
         run = await self._load_run(task)
         task_snapshot = _TaskSnapshot(
@@ -227,16 +246,23 @@ class ApprovalReplayWorkspace:
         )
         repository = SvAgentRepository(self._session)
         boundary_page = await repository.read_replay(ReplayQuery(task_id=task.id, limit=1))
-        through_sequence = boundary_page.snapshot_through_sequence
+        live_through_sequence = boundary_page.snapshot_through_sequence
         snapshot_event_count = boundary_page.snapshot_event_count
-        if through_sequence < 1:
+        if live_through_sequence < 1:
             raise JournalIntegrityError("approval_replay_event_boundary_missing")
+        effective_through = (
+            through_sequence if through_sequence is not None else live_through_sequence
+        )
+        if effective_through > live_through_sequence:
+            raise ValueError("replay_query_invalid")
+        if after_sequence is not None and after_sequence >= effective_through:
+            raise ValueError("replay_query_invalid")
 
         approval_rows, approvals_truncated = await self._load_approvals(
             task.id,
-            through_sequence,
+            effective_through,
         )
-        decisions = await self._load_decisions(approval_rows, through_sequence)
+        decisions = await self._load_decisions(approval_rows, effective_through)
         approvals = tuple(
             [
                 await self._project_approval(
@@ -249,18 +275,19 @@ class ApprovalReplayWorkspace:
         replay = await repository.read_replay(
             ReplayQuery(
                 task_id=task.id,
-                through_sequence=through_sequence,
-                limit=_MAX_TIMELINE_ENTRIES,
+                after_sequence=after_sequence,
+                through_sequence=effective_through,
+                limit=limit,
             )
         )
         timeline_entries = tuple(
             [await self._project_timeline_entry(entry) for entry in replay.entries]
         )
-        await self._assert_approval_journal_complete(task.id, through_sequence)
+        await self._assert_approval_journal_complete(task.id, live_through_sequence)
         await self._assert_snapshot_unchanged(
             task_snapshot,
             run_snapshot,
-            through_sequence,
+            live_through_sequence,
             snapshot_event_count,
         )
 

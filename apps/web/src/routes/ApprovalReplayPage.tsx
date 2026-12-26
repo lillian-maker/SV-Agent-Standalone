@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import {
@@ -229,6 +230,17 @@ export function ApprovalReplayPage() {
     queryFn: ({ signal }) => api.getSvAgentApprovalReplay(taskId!, { signal }),
     enabled: Boolean(taskId),
   });
+  const [pagedEntries, setPagedEntries] = useState<
+    ApprovalReplayProjection["timeline"]["entries"]
+  >([]);
+  const [pagedCursor, setPagedCursor] = useState<{
+    taskId: string;
+    snapshotThrough: number;
+    nextAfter: number | null;
+    truncated: boolean;
+  } | null>(null);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
 
   if (!taskId) {
     return <div className="page state-card state-error" role="alert">Task 标识缺失。</div>;
@@ -242,7 +254,7 @@ export function ApprovalReplayPage() {
     ? formatTime(new Date(workspace.dataUpdatedAt).toISOString())
     : null;
 
-  if (workspace.isError || !data) {
+  if (!data) {
     return (
       <section className="approval-page">
         <div className="approval-frame">
@@ -251,19 +263,16 @@ export function ApprovalReplayPage() {
               <Link className="back-link" to={`/tasks/${encodeURIComponent(taskId)}`}>
                 ← 返回 Mission Control
               </Link>
-              <h1>{data ? `${data.task.subject}的批准与回放` : "批准与回放"}</h1>
+              <h1>批准与回放</h1>
               <p>先判断批准请求是否仍然有效，再按同一事件截止点回看发生过什么。</p>
             </div>
             <div className="approval-authority">
               <strong>PostgreSQL 权威投影</strong>
-              {data && <span>Task revision {data.task.task_revision}</span>}
-              {data && (
-                <span>{data.run ? `Run revision ${data.run.run_revision}` : "尚未创建 Run"}</span>
-              )}
               {lastSuccessAt && <span>数据截至：{lastSuccessAt}</span>}
             </div>
           </header>
           <div className="state-card state-error recovery-card" role="alert">
+            <h2>批准与回放读取失败</h2>
             <p>没有批准、Task、Run 或产物被修改。</p>
             <button
               className="button button-secondary"
@@ -277,6 +286,66 @@ export function ApprovalReplayPage() {
         </div>
       </section>
     );
+  }
+
+  const activeCursor =
+    pagedCursor &&
+    pagedCursor.taskId === taskId &&
+    pagedCursor.snapshotThrough === data.timeline.snapshot_through_sequence
+      ? pagedCursor
+      : null;
+  const mergedTimelineEntries = (() => {
+    const bySeq = new Map<
+      number,
+      ApprovalReplayProjection["timeline"]["entries"][number]
+    >();
+    for (const entry of data.timeline.entries) {
+      bySeq.set(entry.event_sequence, entry);
+    }
+    if (activeCursor) {
+      for (const entry of pagedEntries) {
+        bySeq.set(entry.event_sequence, entry);
+      }
+    }
+    return [...bySeq.values()].sort((a, b) => a.event_sequence - b.event_sequence);
+  })();
+  const timelineNextAfter = activeCursor
+    ? activeCursor.nextAfter
+    : data.timeline.next_after_sequence;
+  const timelineTruncated = activeCursor
+    ? activeCursor.truncated
+    : data.timeline.truncated;
+
+  async function handleLoadMoreTimeline() {
+    if (!taskId || timelineNextAfter === null || loadingMore || !data) return;
+    const throughSequence = data.timeline.snapshot_through_sequence;
+    setLoadingMore(true);
+    setLoadMoreError(null);
+    try {
+      const nextPage = await api.getSvAgentApprovalReplay(taskId, {
+        after_sequence: timelineNextAfter,
+        through_sequence: throughSequence,
+        limit: 200,
+      });
+      setPagedEntries((prev) => {
+        const base = activeCursor ? prev : [];
+        const map = new Map(base.map((entry) => [entry.event_sequence, entry]));
+        for (const entry of nextPage.timeline.entries) {
+          map.set(entry.event_sequence, entry);
+        }
+        return [...map.values()].sort((a, b) => a.event_sequence - b.event_sequence);
+      });
+      setPagedCursor({
+        taskId,
+        snapshotThrough: throughSequence,
+        nextAfter: nextPage.timeline.next_after_sequence,
+        truncated: nextPage.timeline.truncated,
+      });
+    } catch {
+      setLoadMoreError("后续回放记录加载失败，请重试。");
+    } finally {
+      setLoadingMore(false);
+    }
   }
 
   return (
@@ -297,6 +366,21 @@ export function ApprovalReplayPage() {
             {lastSuccessAt && <span>数据截至：{lastSuccessAt}</span>}
           </div>
         </header>
+
+        {workspace.isError && (
+          <div className="state-card state-error recovery-card" role="alert">
+            <h2>批准与回放刷新失败</h2>
+            <p>以下仍为上次成功读取的内容，没有批准、Task、Run 或产物被修改。</p>
+            <button
+              className="button button-secondary"
+              type="button"
+              onClick={() => void workspace.refetch()}
+            >
+              重试读取
+            </button>
+            {lastSuccessAt && <p>上次成功读取：{lastSuccessAt}</p>}
+          </div>
+        )}
 
         <section className="approval-summary" aria-labelledby="approval-summary-heading">
           <div>
@@ -344,14 +428,14 @@ export function ApprovalReplayPage() {
                 </div>
                 <span>截至事件序号 {data.timeline.snapshot_through_sequence}</span>
               </div>
-              {data.timeline.truncated && (
+              {timelineTruncated && (
                 <p className="approval-notice" role="status">
-                  当前只显示安全上限内的回放；此页面暂不提供继续分页。
+                  当前快照还有更多历史事件；可点击下方按钮继续分页加载。
                 </p>
               )}
-              {data.timeline.entries.length > 0 ? (
+              {mergedTimelineEntries.length > 0 ? (
                 <ol>
-                  {data.timeline.entries.map((entry) => (
+                  {mergedTimelineEntries.map((entry) => (
                     <li key={entry.event_sequence}>
                       <span className="approval-timeline-marker" aria-hidden="true" />
                       <article>
@@ -372,6 +456,21 @@ export function ApprovalReplayPage() {
                 </ol>
               ) : (
                 <div className="approval-empty">当前权威快照没有可回放事件。</div>
+              )}
+              {timelineNextAfter !== null && (
+                <div className="approval-timeline-pagination">
+                  {loadMoreError && (
+                    <p className="inline-error" role="alert">{loadMoreError}</p>
+                  )}
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    disabled={loadingMore}
+                    onClick={() => void handleLoadMoreTimeline()}
+                  >
+                    {loadingMore ? "正在加载…" : "加载更多回放记录"}
+                  </button>
+                </div>
               )}
             </section>
           </main>

@@ -110,11 +110,14 @@ const graphCopy: Record<string, string[]> = {
 
 const planeCopy: Record<string, string[]> = {
   PRODUCT_TRUTH_EVIDENCE_UNAVAILABLE: ["没有可验证的 Product Snapshot / Product Fact 精确绑定。"],
+  PRODUCT_TRUTH_EVIDENCE_QUARANTINED: ["商品事实证据正在隔离复核，当前不能用于结论或宣称。"],
   PRODUCT_TRUTH_OUT_OF_SCOPE: ["本任务不包含商品声明；若以后加入声明，必须重新绑定 Product Truth。"],
   PERFORMANCE_EVIDENCE_UNAVAILABLE: ["这里只记录任务声明的时间范围，没有连接已审核的表现数据包。"],
+  PERFORMANCE_EVIDENCE_QUARANTINED: ["表现证据正在隔离复核，当前不能用于结论。"],
   EXPERIMENT_EVIDENCE_UNAVAILABLE: ["没有连接已审核的实验数据包，不能判断哪一版更好，也不能证明因果关系。"],
   EXPERIMENT_EVIDENCE_QUARANTINED: ["实验证据正在隔离复核，当前不能用于结论。"],
   ASSET_EVIDENCE_UNAVAILABLE: ["没有连接已批准的素材证据；Private Gate 也不等于商业批准。"],
+  ASSET_EVIDENCE_QUARANTINED: ["素材证据正在隔离复核，当前不能用于制作或发布。"],
 };
 
 function localizedPlaneLimitations(

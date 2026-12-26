@@ -1,7 +1,7 @@
 from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -252,9 +252,24 @@ async def get_task_evidence_artifacts(
 async def get_task_approval_replay(
     task_id: UUID,
     session: SessionDependency,
+    after_sequence: Annotated[int | None, Query(ge=0)] = None,
+    through_sequence: Annotated[int | None, Query(ge=1)] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 200,
 ) -> ApprovalReplayOutput:
     try:
-        projection = await ApprovalReplayWorkspace(session).inspect(task_id)
+        projection = await ApprovalReplayWorkspace(session).inspect(
+            task_id,
+            after_sequence=after_sequence,
+            through_sequence=through_sequence,
+            limit=limit,
+        )
+    except ValueError as exc:
+        raise ApiProblem(
+            status=422,
+            code="INVALID_REQUEST",
+            title="Invalid replay query parameters",
+            detail="The requested replay pagination parameters are invalid.",
+        ) from exc
     except TaskNotFound as exc:
         raise ApiProblem(
             status=404,

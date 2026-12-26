@@ -204,6 +204,19 @@ export function TaskInboxPage() {
             <p>你可以保存浏览器本地草稿；本页不会偷偷创建或启动服务器 Task。</p>
           </div>
         )}
+        {activeFilter && items.length > 0 && visibleItems.length === 0 && (
+          <div className="empty-state compact">
+            <h2>当前筛选下没有匹配的 Task</h2>
+            <p>可以清除筛选条件查看全部已保存记录。</p>
+            <button
+              type="button"
+              className="button button-secondary"
+              onClick={() => setActiveFilter(null)}
+            >
+              清除筛选
+            </button>
+          </div>
+        )}
         {inbox.data?.truncated && (
           <div className="state-card" role="status">
             当前按待处理类型和最近更新时间显示前 100 个 Task。
@@ -235,7 +248,7 @@ export function TaskInboxPage() {
                       : `/tasks/${encodeURIComponent(item.task_id)}`
                   }
                 >
-                  {item.lane === "needs_decision" ? "前往决定" : "打开 Mission Control"}
+                  {item.lane === "needs_decision" ? "查看审批回放（只读）" : "打开 Mission Control"}
                 </Link>
               </div>
             </article>

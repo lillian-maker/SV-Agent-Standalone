@@ -221,6 +221,7 @@ describe("SV-Agent Approval and Replay", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveClass("state-card", "state-error", "recovery-card");
+    expect(within(alert).getByRole("heading", { name: "批准与回放读取失败" })).toBeVisible();
     expect(within(alert).getByText("没有批准、Task、Run 或产物被修改。")).toBeVisible();
     expect(
       screen.getByRole("link", { name: "← 返回 Mission Control" }),
@@ -309,13 +310,85 @@ describe("SV-Agent Approval and Replay", () => {
     fireEvent(window, new Event("visibilitychange"));
 
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText("没有批准、Task、Run 或产物被修改。")).toBeVisible();
+    expect(within(alert).getByText(/没有批准、Task、Run 或产物被修改。/)).toBeVisible();
     expect(
       screen.getByRole("heading", { name: "换尿布反应挑战的批准与回放" }),
     ).toBeVisible();
     expect(screen.getByText("PostgreSQL 权威投影")).toBeVisible();
-    expect(screen.getByText("Task revision 3")).toBeVisible();
+    expect(screen.getAllByText("Task revision 3").length).toBeGreaterThan(0);
     expect(within(alert).getByText(/上次成功读取：/)).toBeVisible();
     expect(screen.getAllByText(/^数据截至：/).length).toBeGreaterThan(0);
+    // Last-good approval cards and timeline remain visible on refetch error.
+    expect(screen.getByRole("region", { name: "批准请求" })).toBeVisible();
+    expect(screen.getByRole("region", { name: "事实回放" })).toBeVisible();
+  });
+
+  it("loads additional replay entries, deduplicates overlapping sequences, and retries inline on failure", async () => {
+    let pageCalls = 0;
+    server.use(
+      http.get("/api/desktop/v1/tasks/:taskId/replay", ({ request }) => {
+        const url = new URL(request.url);
+        const after = url.searchParams.get("after_sequence");
+        if (!after) {
+          return HttpResponse.json({
+            ...workspace,
+            timeline: {
+              snapshot_through_sequence: 11,
+              next_after_sequence: 9,
+              truncated: true,
+              entries: workspace.timeline.entries,
+            },
+          });
+        }
+        pageCalls += 1;
+        expect(url.searchParams.get("through_sequence")).toBe("11");
+        if (pageCalls === 1) {
+          return HttpResponse.json({ detail: "boom" }, { status: 503 });
+        }
+        return HttpResponse.json({
+          ...workspace,
+          timeline: {
+            snapshot_through_sequence: 11,
+            next_after_sequence: null,
+            truncated: false,
+            entries: [
+              // Overlapping seq 9 should be deduplicated
+              workspace.timeline.entries[4],
+              {
+                event_sequence: 10,
+                kind: "decision",
+                event_type: "human_decision.recorded.v1",
+                summary: "后续记录 seq 10。",
+                task_revision: 3,
+                run_revision: 4,
+              },
+              {
+                event_sequence: 11,
+                kind: "decision",
+                event_type: "human_decision.recorded.v1",
+                summary: "后续记录 seq 11。",
+                task_revision: 3,
+                run_revision: 4,
+              },
+            ],
+          },
+        });
+      }),
+    );
+
+    const user = userEvent.setup();
+    render(<TestApp initialEntries={[`/tasks/${taskId}/approval-replay`]} />);
+    expect(await screen.findByText("RunPlan v2 已记录。")).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "加载更多回放记录" }));
+    expect(await screen.findByText("后续回放记录加载失败，请重试。")).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "加载更多回放记录" }));
+    expect(await screen.findByText("后续记录 seq 10。")).toBeVisible();
+    expect(screen.getByText("后续记录 seq 11。")).toBeVisible();
+    // Deduplicated: seq 5..11 = 7 items total
+    const timeline = screen.getByRole("region", { name: "事实回放" });
+    expect(within(timeline).getAllByRole("listitem")).toHaveLength(7);
+    expect(screen.queryByRole("button", { name: "加载更多回放记录" })).toBeNull();
   });
 });

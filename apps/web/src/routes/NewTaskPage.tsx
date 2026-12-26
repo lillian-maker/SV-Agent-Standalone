@@ -48,6 +48,10 @@ export function NewTaskPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const requestedDraftId = searchParams.get("draft");
+  const savedDraftCount = useMemo(
+    () => readBrowserNewTaskDraftsFrom(getSafeSessionStorage).drafts.length,
+    [],
+  );
   const initialDraft = useMemo(() => {
     if (!requestedDraftId) return null;
     return (
@@ -146,6 +150,16 @@ export function NewTaskPage() {
           },
         ]
       : []),
+    {
+      id: "rights-acknowledged",
+      label: "权利确认勾选",
+      missing: !rightsAcknowledged,
+    },
+    {
+      id: "child-safety-acknowledged",
+      label: "儿童安全确认勾选",
+      missing: !childSafetyAcknowledged,
+    },
   ].filter((field) => field.missing);
 
   function readFormContent() {
@@ -302,10 +316,11 @@ export function NewTaskPage() {
         <div>
           <h1>新建复刻任务草稿</h1>
           <p className="lede">
-            保存只写入当前浏览器标签页，不会创建服务器 Task、Run 或 Job，也不会触发 provider、审批或发布。
+            暂存仅写入当前标签页的 <code>sessionStorage</code>（关闭标签页后失效，上限 20 条），不会创建服务器 Task、Run 或 Job，也不会触发 provider、审批或发布。
           </p>
+          <p className="new-task-draft-count">当前标签页已暂存 {savedDraftCount} / 20 条草稿</p>
         </div>
-        <span>非权威 · 本机</span>
+        <span>非权威 · 当前标签页</span>
       </div>
 
       {requestedDraftId && !initialDraft && (
@@ -418,8 +433,8 @@ export function NewTaskPage() {
             <div className="new-task-boundary">
               <strong>本草稿不会批准任何事项</strong>
               <p>儿童媒体使用权、商业授权和平台发布资格必须分别由人确认。</p>
-              <label><input required type="checkbox" checked={rightsAcknowledged} onChange={(event) => setRightsAcknowledged(event.target.checked)} />权利仍需单独人工确认</label>
-              <label><input required type="checkbox" checked={childSafetyAcknowledged} onChange={(event) => setChildSafetyAcknowledged(event.target.checked)} />儿童安全仍需单独人工确认</label>
+              <label><input {...invalidFieldProps("rights-acknowledged")} id="rights-acknowledged" required type="checkbox" checked={rightsAcknowledged} onChange={(event) => setRightsAcknowledged(event.target.checked)} />权利仍需单独人工确认</label>
+              <label><input {...invalidFieldProps("child-safety-acknowledged")} id="child-safety-acknowledged" required type="checkbox" checked={childSafetyAcknowledged} onChange={(event) => setChildSafetyAcknowledged(event.target.checked)} />儿童安全仍需单独人工确认</label>
             </div>
           </fieldset>
 
@@ -452,7 +467,7 @@ export function NewTaskPage() {
 
         <div className="new-task-actions">
           {error && <div className="inline-error" id="new-task-error" role="alert">{error}</div>}
-          <button className="button button-primary" type="submit">保存到本浏览器</button>
+          <button className="button button-primary" type="submit">暂存到当前标签页</button>
         </div>
       </form>
     </section>

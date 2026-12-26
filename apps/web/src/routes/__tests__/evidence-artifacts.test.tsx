@@ -491,4 +491,32 @@ describe("SV-Agent Evidence and Artifacts", () => {
     expect(within(ledger).getByText("Original hook")).toBeVisible();
     expect(within(ledger).getByText("Revised hook")).toBeVisible();
   });
+
+  it("localizes PRODUCT_TRUTH_EVIDENCE_QUARANTINED in Chinese", async () => {
+    server.use(
+      http.get("/api/desktop/v1/tasks/:taskId/artifacts", () =>
+        HttpResponse.json({
+          ...workspace,
+          evidence_planes: [
+            {
+              kind: "product_truth",
+              state: "quarantined",
+              public_code: "PRODUCT_TRUTH_EVIDENCE_QUARANTINED",
+              subject: null,
+              window: null,
+              source: "postgresql_product_truth",
+              limitations: ["raw english fallback"],
+              proof_level: null,
+            },
+          ],
+        }),
+      ),
+    );
+    render(<TestApp initialEntries={[`/tasks/${taskId}/evidence`]} />);
+    const messages = await screen.findAllByText(
+      "商品事实证据正在隔离复核，当前不能用于结论或宣称。",
+    );
+    expect(messages[0]).toBeVisible();
+    expect(screen.queryByText("raw english fallback")).toBeNull();
+  });
 });

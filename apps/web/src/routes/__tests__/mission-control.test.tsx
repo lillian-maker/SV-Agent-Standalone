@@ -553,13 +553,16 @@ describe("SV-Agent Mission Control", () => {
     fireEvent(window, new Event("visibilitychange"));
 
     const alert = await screen.findByRole("alert");
-    expect(within(alert).getByText("权威状态读取失败。没有 Task、Run 或审批被修改。"))
-      .toBeVisible();
+    expect(
+      within(alert).getByText("权威状态刷新失败，以下仍为上次成功读取的内容。没有 Task、Run 或审批被修改。"),
+    ).toBeVisible();
     expect(screen.getByRole("heading", { name: "换尿布反应挑战" })).toBeVisible();
     expect(screen.getByText("PostgreSQL 权威状态")).toBeVisible();
     expect(screen.getByText("Task revision 3")).toBeVisible();
     expect(within(alert).getByText(/上次成功读取：/)).toBeVisible();
     expect(screen.getAllByText(/^数据截至：/).length).toBeGreaterThan(0);
+    // Last-good workspace region remains visible instead of disappearing behind error card.
+    expect(screen.getByRole("region", { name: "下一步安全动作" })).toBeVisible();
   });
 
   it("keeps an unknown Tool error safe and Chinese while retaining its stable code", async () => {

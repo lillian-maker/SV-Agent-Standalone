@@ -59,7 +59,7 @@ describe("SV-Agent New Task brief", () => {
     );
 
     expect(screen.queryByLabelText("Product Snapshot ID")).toBeNull();
-    await user.click(screen.getByRole("button", { name: "保存到本浏览器" }));
+    await user.click(screen.getByRole("button", { name: "暂存到当前标签页" }));
 
     expect(
       await screen.findByRole("heading", { name: "Task 与决定收件箱" }),
@@ -128,7 +128,7 @@ describe("SV-Agent New Task brief", () => {
       screen.getByRole("checkbox", { name: /儿童安全仍需单独人工确认/ }),
     );
 
-    await user.click(screen.getByRole("button", { name: "保存到本浏览器" }));
+    await user.click(screen.getByRole("button", { name: "暂存到当前标签页" }));
     const firstEditLink = await screen.findByRole("link", { name: "继续编辑" });
     const firstEditHref = firstEditLink.getAttribute("href");
     await user.click(firstEditLink);
@@ -166,7 +166,7 @@ describe("SV-Agent New Task brief", () => {
 
     await user.clear(screen.getByLabelText("主题"));
     await user.type(screen.getByLabelText("主题"), "M5 Smart 爆款复刻 · 更新");
-    await user.click(screen.getByRole("button", { name: "保存到本浏览器" }));
+    await user.click(screen.getByRole("button", { name: "暂存到当前标签页" }));
 
     const drafts = await screen.findByRole("region", { name: "浏览器本地草稿" });
     expect(within(drafts).queryByText("M5 Smart 爆款复刻")).toBeNull();
@@ -196,7 +196,7 @@ describe("SV-Agent New Task brief", () => {
     await user.click(
       screen.getByRole("checkbox", { name: /儿童安全仍需单独人工确认/ }),
     );
-    await user.click(screen.getByRole("button", { name: "保存到本浏览器" }));
+    await user.click(screen.getByRole("button", { name: "暂存到当前标签页" }));
 
     expect(screen.getByRole("alert")).toHaveTextContent("请检查公开链接");
     expect(screen.getByLabelText("主题")).toHaveAttribute("aria-invalid", "true");
@@ -228,7 +228,7 @@ describe("SV-Agent New Task brief", () => {
         screen.getByRole("checkbox", { name: /儿童安全仍需单独人工确认/ }),
       );
 
-      await user.click(screen.getByRole("button", { name: "保存到本浏览器" }));
+      await user.click(screen.getByRole("button", { name: "暂存到当前标签页" }));
 
       expect(screen.getByRole("alert")).toHaveTextContent(
         "浏览器阻止本地存储，草稿未保存",
@@ -296,7 +296,7 @@ describe("SV-Agent New Task brief", () => {
     await user.click(
       screen.getByRole("checkbox", { name: /儿童安全仍需单独人工确认/ }),
     );
-    await user.click(screen.getByRole("button", { name: "保存到本浏览器" }));
+    await user.click(screen.getByRole("button", { name: "暂存到当前标签页" }));
 
     const persisted = await screen.findByRole("region", { name: "已保存的 Task" });
     const drafts = screen.getByRole("region", { name: "浏览器本地草稿" });
@@ -358,7 +358,7 @@ describe("SV-Agent New Task brief", () => {
       await user.click(
         screen.getByRole("checkbox", { name: /儿童安全仍需单独人工确认/ }),
       );
-      await user.click(screen.getByRole("button", { name: "保存到本浏览器" }));
+      await user.click(screen.getByRole("button", { name: "暂存到当前标签页" }));
 
       expect(
         await screen.findByRole("heading", { name: "Task 与决定收件箱" }),
@@ -428,19 +428,24 @@ describe("SV-Agent New Task brief", () => {
     const preview = screen.getByRole("complementary", { name: "草稿处理范围" });
     expect(
       within(preview).getByText(
-        "还缺 5 项：主题、决策问题、公开参考链接、观察开始日期、观察结束日期",
+        "还缺 7 项：主题、决策问题、公开参考链接、观察开始日期、观察结束日期、权利确认勾选、儿童安全确认勾选",
       ),
     ).toBeVisible();
+    expect(screen.getByText("当前标签页已暂存 0 / 20 条草稿")).toBeVisible();
 
     await user.type(screen.getByLabelText("观察开始日期"), "2026-10-01");
     await user.type(screen.getByLabelText("观察结束日期"), "2026-10-08");
     expect(
-      within(preview).getByText("还缺 3 项：主题、决策问题、公开参考链接"),
+      within(preview).getByText(
+        "还缺 5 项：主题、决策问题、公开参考链接、权利确认勾选、儿童安全确认勾选",
+      ),
     ).toBeVisible();
 
     await user.type(screen.getByLabelText("主题"), "亲子共鸣机制研究");
     expect(
-      within(preview).getByText("还缺 2 项：决策问题、公开参考链接"),
+      within(preview).getByText(
+        "还缺 4 项：决策问题、公开参考链接、权利确认勾选、儿童安全确认勾选",
+      ),
     ).toBeVisible();
 
     await user.type(
@@ -448,13 +453,23 @@ describe("SV-Agent New Task brief", () => {
       "哪种分享机制值得进入下一轮？",
     );
     expect(
-      within(preview).getByText("还缺 1 项：公开参考链接"),
+      within(preview).getByText("还缺 3 项：公开参考链接、权利确认勾选、儿童安全确认勾选"),
     ).toBeVisible();
 
     await user.type(
       screen.getByLabelText("公开参考链接"),
       "https://www.tiktok.com/@reference/video/222",
     );
+    expect(
+      within(preview).getByText("还缺 2 项：权利确认勾选、儿童安全确认勾选"),
+    ).toBeVisible();
+
+    await user.click(screen.getByRole("checkbox", { name: /权利仍需单独人工确认/ }));
+    expect(
+      within(preview).getByText("还缺 1 项：儿童安全确认勾选"),
+    ).toBeVisible();
+
+    await user.click(screen.getByRole("checkbox", { name: /儿童安全仍需单独人工确认/ }));
     expect(within(preview).queryByText(/还缺/)).toBeNull();
     expect(within(preview).getByText("必填已齐")).toBeVisible();
 
@@ -470,7 +485,7 @@ describe("SV-Agent New Task brief", () => {
     render(<TestApp initialEntries={["/tasks/new"]} />);
 
     expect(
-      screen.getAllByRole("button", { name: "保存到本浏览器" }),
+      screen.getAllByRole("button", { name: "暂存到当前标签页" }),
     ).toHaveLength(1);
     expect(document.querySelectorAll('button[type="submit"]')).toHaveLength(1);
   });

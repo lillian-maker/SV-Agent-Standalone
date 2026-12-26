@@ -1,4 +1,5 @@
-from datetime import UTC, date, datetime
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
 import pytest
@@ -358,7 +359,11 @@ async def test_evidence_artifact_route_returns_stable_problem_details(
     status: int,
     code: str,
 ) -> None:
-    async def fail_inspection(_workspace: object, _task_id: UUID) -> None:
+    async def fail_inspection(
+        _workspace: object,
+        _task_id: UUID,
+        **_kwargs: object,
+    ) -> None:
         raise error
 
     monkeypatch.setattr(
@@ -499,7 +504,11 @@ async def test_approval_replay_route_returns_stable_problem_details(
     status: int,
     code: str,
 ) -> None:
-    async def fail_inspection(_workspace: object, _task_id: UUID) -> None:
+    async def fail_inspection(
+        _workspace: object,
+        _task_id: UUID,
+        **_kwargs: object,
+    ) -> None:
         raise error
 
     monkeypatch.setattr(
@@ -576,3 +585,72 @@ async def test_legacy_sv_agent_paths_return_404_when_authenticated(
 ) -> None:
     response = await client.get(legacy_path)
     assert response.status_code == 404
+
+
+async def test_approval_replay_route_supports_pagination_and_rejects_invalid_cursor(
+    client: AsyncClient,
+    db_session: AsyncSession,
+) -> None:
+    created_at = datetime(2026, 10, 21, 9, 0, tzinfo=UTC)
+    task = Task.new(
+        TaskBrief.create(
+            goal_track=GoalTrack.BRAND_VOICE_SOCIAL_RESONANCE,
+            decision_question="Which Momcozy baby story should be paginated?",
+            subject="Paginated Replay Task",
+            platform=TargetPlatform.TIKTOK_SHOP,
+            market="US",
+            language="en-US",
+            performance_window=PerformanceWindow(
+                start=date(2026, 10, 1),
+                end=date(2026, 10, 20),
+                timezone="America/Los_Angeles",
+            ),
+            stop_condition="Stop before provider execution or publication.",
+            initial_rights_state=RightsState.ANALYSIS_ONLY,
+        ),
+        id=UUID("24000000-0000-0000-0000-0000000000e1"),
+        created_at=created_at,
+    )
+    repo = SvAgentRepository(db_session)
+    await repo.create_task(
+        task,
+        idempotency_key="create-paginated-replay-task",
+        initiated_by=ActorStamp(kind=ActorKind.HUMAN, ref="local-reviewer"),
+        executed_by=ActorStamp(kind=ActorKind.AGENT, ref="sv-agent"),
+    )
+    revised = task.revise(
+        replace(task.brief, subject="Paginated Replay Task v2"),
+        updated_at=created_at + timedelta(seconds=1),
+    )
+    await repo.revise_task(
+        revised,
+        expected_revision=1,
+        idempotency_key="revise-paginated-replay-task",
+        initiated_by=ActorStamp(kind=ActorKind.HUMAN, ref="local-reviewer"),
+        executed_by=ActorStamp(kind=ActorKind.AGENT, ref="sv-agent"),
+    )
+
+    first = await client.get(f"/api/v1/tasks/{task.id}/replay?limit=1")
+    assert first.status_code == 200, first.text
+    first_body = first.json()["timeline"]
+    assert len(first_body["entries"]) == 1
+    assert first_body["truncated"] is True
+    assert first_body["next_after_sequence"] == first_body["entries"][0]["event_sequence"]
+
+    second = await client.get(
+        f"/api/v1/tasks/{task.id}/replay"
+        f"?after_sequence={first_body['next_after_sequence']}"
+        f"&through_sequence={first_body['snapshot_through_sequence']}"
+        f"&limit=1"
+    )
+    assert second.status_code == 200, second.text
+    second_body = second.json()["timeline"]
+    assert len(second_body["entries"]) == 1
+    assert second_body["entries"][0]["event_sequence"] > first_body["entries"][0]["event_sequence"]
+    assert second_body["truncated"] is False
+
+    invalid = await client.get(
+        f"/api/v1/tasks/{task.id}/replay?after_sequence=5&through_sequence=2"
+    )
+    assert invalid.status_code == 422
+    assert invalid.json()["code"] == "INVALID_REQUEST"
