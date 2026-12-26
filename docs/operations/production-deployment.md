@@ -336,3 +336,59 @@ S1-S6 六个场景均已完成技术门和人工验收；技术 warn、人工结
 - 被标记为 `needs_manual_scope` 的历史任务（如 `platform='other'`、`market` 为 `UK`/`EU`/`GLOBAL` 无法唯一映射或日期跨度超过 732 天）**仅阻断发起新执行（如重试创建新 Run）**，不会中断任何**已在运行中的 Run**，也不影响历史记录与回放查看。
 - 存量 `sv_command_receipts`（`canonical_version='legacy_strip_v1'`）在相同命令重放时继续按该行存储版本校验摘要，不会因新写入采用 `strict_v2` 而误判为幂等冲突。
 - `failed` 状态的 `sv_runs` 行受 PostgreSQL 触发器 `rem_guard_sv_run_head` 保护，严禁更新任何列（含 `updated_at`）；恢复执行只能通过 `create_retry_run` 创建至多一条新的 `draft` Run（由 `uq_sv_runs_supersedes_run_id` 与咨询锁保证并发唯一）。
+
+## 17. M3-5 生产运维、可观测与急停操作手册
+
+> 以下脚本（`infra/ops/`）均为 M3-5 **新写实现（非从生产服务器迁入）**，遵守 `DEC-M3-04` 与 `DEC-M3-07`。所有真实环境操作必须由运维/负责人手工执行。
+
+### 17.1 首次启用新增必填环境变量与机密
+
+1. 在私有 `.env`（权限 `0600`）中补齐以下新增必填项：
+   - `REM_REDIS_PASSWORD`：Redis `requirepass` 强随机密码（缺失时 `docker compose config` 直接失败）。
+   - `REM_METRICS_SCRAPE_TOKEN`：内部 Prometheus 抓取 `/metrics` 专用随机令牌（公网 Nginx 强制返回 `404`）。
+   - `REM_API_IMAGE` / `REM_WEB_IMAGE` / `REM_IMAGE_TAG`：指向目标镜像仓库及不可变 `sha-<commit>` 标签。
+2. 生产 `infra/docker-compose.prod.yml` 已改为严格 pull-only（无 `build:` 段）。本地演练/构建请叠加 `infra/docker-compose.prod.build.yml`：
+   ```bash
+   docker compose -f infra/docker-compose.prod.yml -f infra/docker-compose.prod.build.yml build
+   ```
+3. 发布工作流 `.github/workflows/release-images.yml` 所需的仓库配置名称与用途（只列名称，不写入真实值）：
+   - Variable `CONTAINER_REGISTRY`：镜像仓库域名（如私有 TCR 或 GHCR）。
+   - Variable `CONTAINER_NAMESPACE`：镜像命名空间路径。
+   - Secret `CONTAINER_REGISTRY_USERNAME`：具备推送权限的机器人账号名。
+   - Secret `CONTAINER_REGISTRY_PASSWORD`：对应推送凭证或访问令牌。
+
+### 17.2 基础镜像 SHA-256 摘要升级步骤
+
+`apps/api/Dockerfile` 与 `apps/web/Dockerfile` 的全部 5 个基础镜像均已按多架构 SHA-256 digest 固定。升级步骤：
+1. 使用 `docker buildx imagetools inspect <image>:<tag>` 或 registry HEAD 请求获取新多架构 manifest digest。
+2. 更新对应 Dockerfile 中的 `@sha256:<64-hex>`。
+3. 连续构建两次并比对基础层 digest 一致，且通过 `unit/media`、前端构建、`nginx -t` 及 E2E 门禁。
+
+### 17.3 全局付费急停、镜像回滚与每项回退办法
+
+- **急停开关 `REM_PAID_CALLS_ENABLED`**：与项目硬顶（M1-3）和商业扣费锁 `REM_STORE_WORKFLOW_LIVE_CHARGE_ENABLED`（M3-1）物理独立。
+  - 秒级拦停：`docker compose -p sv-agent-prod -f infra/docker-compose.prod.yml exec api python -m app.application.paid_calls_guard disable`
+  - 秒级恢复：`... paid_calls_guard enable`（或 `clear` 回退至环境变量基线）。
+- **一键镜像回滚**（数据库只前进，不做 `alembic downgrade`；`/health/ready` 的 `alembic_head` 探针允许 DB 版本等于或新于旧镜像代码 head）：
+  ```bash
+  ./infra/ops/rollback_release.sh --to-tag sha-<上一提交哈希> --env-file .env
+  ```
+- **单项配置回退**：
+  - 容器 `healthcheck` 只检查 `/health/live`，不会因数据库或 COS 短暂抖动重启容器。
+  - `REM_HEALTH_READY_REQUIRE_WORKER=false` 可临时关闭 Worker 探针（仅应急排障用）。
+  - `REM_LOG_FORMAT=text` 可在紧急情况下回退纯文本日志（默认 `json` stdout）。
+
+### 17.4 真实环境备份恢复演练与 RPO / RTO 人工验证步骤
+
+- 目标：**RPO ≤ 5 分钟**（托管库 PITR）/ **≤ 24 小时**（每日 `04:30` 逻辑备份）；**RTO ≤ 60 分钟**。
+- 新写仓内脚本：`infra/ops/backup_databases_to_cos.py`、`infra/ops/reconcile_storage.py`、`infra/ops/drill_backup_restore.sh`。
+- 真实环境人工验证步骤（不得对生产库直接 drop）：
+  1. 在隔离的预发/临时实例上执行逻辑备份或 PITR 恢复，目标为新库。
+  2. 执行 `pg_restore --list` 与 `pg_restore` 导入临时库，核对 `tenants`、`video_projects`、`alembic_version` 等关键表行计数及摘要。
+  3. 对抽样媒体对象执行 `reconcile_storage.py`（默认 `--dry-run`），确认 `RECONCILE_CLEAN`。
+  4. 记录恢复总耗时（实际 RTO）与最新备份时间戳差值（实际 RPO），填入值班复盘或季度演练台账。
+
+### 17.5 可观测与值班 Runbook
+
+- 随仓 Prometheus 告警规则与测试：`infra/observability/alerts.yml`、`infra/observability/alerts_test.yml`、`infra/observability/prometheus.example.yml`、`infra/observability/alertmanager.example.yml`。
+- 一页式 SLO 与值班应急模板：[SLO 与值班应急 Runbook](slo-oncall-runbook.md)。

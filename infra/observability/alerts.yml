@@ -1,0 +1,129 @@
+groups:
+  - name: sv_agent_readiness_and_availability
+    rules:
+      - alert: SvAgentReadinessDown
+        expr: sv_agent_readiness_status == 0
+        for: 30s
+        labels:
+          severity: critical
+          component: api
+        annotations:
+          summary: "SV-Agent /health/ready is reporting unready"
+          description: "Overall readiness gauge has been 0 for at least 30s."
+
+      - alert: SvAgentPostgresDown
+        expr: sv_agent_readiness_dependency_up{dependency="postgres"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          dependency: postgres
+        annotations:
+          summary: "PostgreSQL dependency check failing"
+          description: "PostgreSQL readiness probe has failed for at least 30s."
+
+      - alert: SvAgentAlembicSchemaBehind
+        expr: sv_agent_readiness_dependency_up{dependency="alembic_head"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          dependency: alembic_head
+        annotations:
+          summary: "Database schema revision is behind application head"
+          description: "alembic_head readiness probe has failed for at least 30s."
+
+      - alert: SvAgentRedisDown
+        expr: sv_agent_readiness_dependency_up{dependency="redis"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          dependency: redis
+        annotations:
+          summary: "Redis dependency check failing"
+          description: "Redis readiness probe has failed for at least 30s."
+
+      - alert: SvAgentCeleryWorkerDown
+        expr: sv_agent_readiness_dependency_up{dependency="celery_worker"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          dependency: celery_worker
+        annotations:
+          summary: "Celery worker ping failing"
+          description: "No Celery worker responded to ping for at least 30s."
+
+      - alert: SvAgentEncryptionKeyInvalid
+        expr: sv_agent_readiness_dependency_up{dependency="encryption_key"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          dependency: encryption_key
+        annotations:
+          summary: "Credential encryption key check failing"
+          description: "REM_CREDENTIAL_ENCRYPTION_KEY is missing or invalid for at least 30s."
+
+      - alert: SvAgentDiskNotWritable
+        expr: sv_agent_readiness_dependency_up{dependency="disk_writable"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          dependency: disk_writable
+        annotations:
+          summary: "Media output disk is not writable"
+          description: "disk_writable readiness probe has failed for at least 30s."
+
+      - alert: SvAgentObjectStoreDown
+        expr: sv_agent_readiness_dependency_up{dependency="object_store"} == 0
+        for: 30s
+        labels:
+          severity: critical
+          dependency: object_store
+        annotations:
+          summary: "Object store dependency check failing"
+          description: "COS/object store readiness probe has failed for at least 30s."
+
+  - name: sv_agent_ops_and_errors
+    rules:
+      - alert: SvAgentPaidCallsKillSwitchActive
+        expr: sv_agent_paid_calls_enabled == 0
+        for: 30s
+        labels:
+          severity: warning
+          component: kill_switch
+        annotations:
+          summary: "Global paid-call kill switch is active"
+          description: "REM_PAID_CALLS_ENABLED (or Redis override) has blocked paid provider submissions for 30s."
+
+      - alert: SvAgentHighHttp5xxRate
+        expr: |
+          (
+            sum(rate(sv_agent_http_requests_total{status_class="5xx"}[1m]))
+            /
+            clamp_min(sum(rate(sv_agent_http_requests_total[1m])), 0.001)
+          ) > 0.05
+        for: 45s
+        labels:
+          severity: critical
+          component: api
+        annotations:
+          summary: "HTTP 5xx rate exceeds 5%"
+          description: "API 5xx ratio has exceeded 5% for 45s."
+
+      - alert: SvAgentOutboxDeadLettersIncreasing
+        expr: increase(sv_agent_outbox_dead_letters_total[5m]) > 0
+        for: 30s
+        labels:
+          severity: warning
+          component: reconciler
+        annotations:
+          summary: "Outbox dead-letter count increased"
+          description: "One or more outbox messages moved to dead-letter state."
+
+      - alert: SvAgentWorkerTaskFailures
+        expr: increase(sv_agent_worker_tasks_total{outcome="failure"}[5m]) > 0
+        for: 30s
+        labels:
+          severity: warning
+          component: worker
+        annotations:
+          summary: "Celery worker task failures detected"
+          description: "One or more Celery worker tasks failed in the last 5m."

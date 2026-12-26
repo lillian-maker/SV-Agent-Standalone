@@ -27,6 +27,22 @@ PROD_API_ENV_EXEMPTIONS: dict[str, str] = {
         "Consumed by the postgres service and interpolated into REM_DATABASE_URL; "
         "the API process reads REM_DATABASE_URL."
     ),
+    "REM_REDIS_PASSWORD": (
+        "Consumed by the redis service and interpolated into REM_REDIS_URL; "
+        "the API/worker processes read REM_REDIS_URL."
+    ),
+    "REM_REDIS_MAXMEMORY": (
+        "Consumed by the redis container --maxmemory flag; not read by the API/worker process."
+    ),
+    "REM_API_IMAGE": (
+        "Container image repository reference used by Compose; not read by the API process."
+    ),
+    "REM_WEB_IMAGE": (
+        "Container image repository reference used by Compose; not read by the API process."
+    ),
+    "REM_IMAGE_TAG": (
+        "Container image SHA tag used by Compose and rollback script; not read by the API process."
+    ),
     "REM_WEB_BIND_PORT": (
         "Host port binding for the web container; not read by the API/worker process."
     ),

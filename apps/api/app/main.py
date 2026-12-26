@@ -1,9 +1,11 @@
 import logging
+import time
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import SQLAlchemyError
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.api.account_context import get_account_context
 from app.api.auth import (
@@ -13,10 +15,12 @@ from app.api.auth import (
 )
 from app.api.auth import router as auth_router
 from app.api.health import router as health_router
+from app.api.metrics import router as metrics_router
 from app.api.problems import (
     ApiProblem,
     InternalErrorMiddleware,
     api_problem_handler,
+    get_request_id,
     problem_response,
     validation_problem_handler,
 )
@@ -34,9 +38,60 @@ from app.api.routes.scripts import router as scripts_router
 from app.api.routes.sv_agent import router as sv_agent_router
 from app.api.routes.video_generations import router as video_generations_router
 from app.api.routes.video_projects import router as video_projects_router
+from app.observability.logging import bind_log_context, clear_log_context, configure_logging
+from app.observability.metrics import METRICS_REGISTRY
 from app.settings import settings
 
 LOGGER = logging.getLogger("uvicorn.error")
+
+
+class ObservabilityMiddleware:
+    """Bind request_id log context and emit low-cardinality HTTP metrics & access logs."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self._app(scope, receive, send)
+            return
+
+        request = Request(scope)
+        req_id = get_request_id(request)
+        bind_log_context(request_id=req_id)
+        method = request.method.upper()
+        start = time.monotonic()
+        status_code = 500
+
+        async def _send_wrapper(message: Message) -> None:
+            nonlocal status_code
+            if message["type"] == "http.response.start":
+                status_code = int(message["status"])
+            await send(message)
+
+        try:
+            await self._app(scope, receive, _send_wrapper)
+        finally:
+            duration_s = max(0.0, time.monotonic() - start)
+            route_obj = scope.get("route")
+            route_label = getattr(route_obj, "path", None) or "unmatched"
+            METRICS_REGISTRY.record_http_request(
+                method=method,
+                route=route_label,
+                status_code=status_code,
+                duration_seconds=duration_s,
+            )
+            LOGGER.info(
+                "http request completed",
+                extra={
+                    "event": "http_request_completed",
+                    "method": method,
+                    "route": route_label,
+                    "status_code": status_code,
+                    "duration_ms": round(duration_s * 1000.0, 2),
+                },
+            )
+            clear_log_context()
 
 
 async def database_unavailable_handler(request: Request, exc: SQLAlchemyError) -> JSONResponse:
@@ -50,6 +105,7 @@ async def database_unavailable_handler(request: Request, exc: SQLAlchemyError) -
 
 
 def create_app() -> FastAPI:
+    configure_logging(component="api")
     validate_startup_security(settings)
     is_production = settings.environment == "production"
     application = FastAPI(
@@ -63,11 +119,13 @@ def create_app() -> FastAPI:
     application.add_middleware(InternalErrorMiddleware)
     # Outermost middleware (LIFO): rewrite /api/desktop/v1/* -> /api/v1/* (DEC-M2-15).
     application.add_middleware(DesktopPathAliasMiddleware)
+    application.add_middleware(ObservabilityMiddleware)
     application.add_exception_handler(ApiProblem, api_problem_handler)  # type: ignore[arg-type]
     application.add_exception_handler(RequestValidationError, validation_problem_handler)  # type: ignore[arg-type]
     application.add_exception_handler(SQLAlchemyError, database_unavailable_handler)  # type: ignore[arg-type]
     tenant_deps = [Depends(get_account_context)]
     application.include_router(health_router)
+    application.include_router(metrics_router)
     application.include_router(auth_router)
     application.include_router(mcp_router)
     application.include_router(products_router, dependencies=tenant_deps)

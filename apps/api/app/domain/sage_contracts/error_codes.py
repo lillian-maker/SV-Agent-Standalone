@@ -2409,6 +2409,14 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         seller_message="嵌入凭证与当前打开的子台类型不匹配。",
         category="embed_claim",
     ),
+    "PAID_CALLS_DISABLED": ErrorCodeMapping(
+        internal_code="PAID_CALLS_DISABLED",
+        soul_code=None,
+        is_gap=True,
+        default_http_status=503,
+        seller_message="内容生成服务暂时暂停，请稍后重试。",
+        category="ops_kill_switch",
+    ),
 }
 
 GAP_ERROR_CODES: frozenset[str] = frozenset(

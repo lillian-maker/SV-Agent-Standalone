@@ -15,6 +15,7 @@ from app.adapters.identity.rate_limiter import InMemoryProvisioningRateLimiter
 from app.api.auth import (
     EXEMPT_ROUTES,
     MCP_SELF_GUARDED_ROUTES,
+    METRICS_SELF_GUARDED_ROUTES,
     PUBLIC_OAUTH_METADATA_ROUTES,
     ROUTE_AUTH_POLICIES,
 )
@@ -116,13 +117,20 @@ async def test_all_70_routes_declare_scope_and_enforce_contract_rejection_codes(
     app.dependency_overrides[get_db_session] = override_session
 
     routes = _iter_routes(app)
-    non_desktop_oidc = EXEMPT_ROUTES | PUBLIC_OAUTH_METADATA_ROUTES | MCP_SELF_GUARDED_ROUTES
+    non_desktop_oidc = (
+        EXEMPT_ROUTES
+        | PUBLIC_OAUTH_METADATA_ROUTES
+        | MCP_SELF_GUARDED_ROUTES
+        | METRICS_SELF_GUARDED_ROUTES
+    )
     # 87 ROUTE_AUTH_POLICIES (77 M2-integration + 3 M3-1 billing/ledger + 7 M3-2 media-assets)
-    # + 2 health GET + 2 /.well-known/oauth-protected-resource GET + 2 /mcp/v1 POST = 93
-    assert len(routes) == 93
+    # + 2 health GET + 2 /.well-known/oauth-protected-resource GET + 2 /mcp/v1 POST
+    # + 1 /metrics GET = 94
+    assert len(routes) == 94
     exempt_seen = 0
     public_oauth_seen = 0
     mcp_self_guarded_seen = 0
+    metrics_self_guarded_seen = 0
     for method, path in routes:
         if (method, path) in EXEMPT_ROUTES:
             exempt_seen += 1
@@ -133,12 +141,16 @@ async def test_all_70_routes_declare_scope_and_enforce_contract_rejection_codes(
         if (method, path) in MCP_SELF_GUARDED_ROUTES:
             mcp_self_guarded_seen += 1
             continue
+        if (method, path) in METRICS_SELF_GUARDED_ROUTES:
+            metrics_self_guarded_seen += 1
+            continue
         assert (method, path) in ROUTE_AUTH_POLICIES, (
             f"Route missing Desktop scope declaration: {method} {path}"
         )
     assert exempt_seen == 2
     assert public_oauth_seen == 2
     assert mcp_self_guarded_seen == 2
+    assert metrics_self_guarded_seen == 1
     assert len(ROUTE_AUTH_POLICIES) == 87
     assert ("GET", "/api/v1/video-projects/{project_id}/ledger") in ROUTE_AUTH_POLICIES
     assert ("GET", "/api/v1/billing/projects-usage") in ROUTE_AUTH_POLICIES

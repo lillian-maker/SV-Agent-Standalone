@@ -156,6 +156,8 @@ def _configure_nonprod(
     monkeypatch.setattr(settings, "settings_write_token", SecretStr(_WRITE_TOKEN))
     monkeypatch.setattr(settings, "settings_write_token_previous", None)
     monkeypatch.setattr(settings, "credential_encryption_key", SecretStr(_FERNET_KEY))
+    monkeypatch.setattr(settings, "metrics_scrape_token", SecretStr("unit-metrics-scrape-token"))
+    monkeypatch.setattr(settings, "redis_url", "redis://:unit-redis-pass@localhost:56379/0")
     monkeypatch.setattr(settings, "media_ticket_ttl_seconds", 120)
 
 
@@ -257,9 +259,9 @@ async def test_all_registered_routes_plus_dynamic_probe_reject_unauthenticated_r
 
     # 2 exempt health endpoints + 4 public RFC 9728 /.well-known/oauth-protected-resource probes (GET/HEAD x 2);
     # 87 declared routes in ROUTE_AUTH_POLICIES (77 M2-integration + 3 M3-1 billing/ledger + 7 M3-2 media-assets)
-    # + 2 /mcp/v1 (no-slash + slash) + 1 dynamic probe = 90.
+    # + 2 /mcp/v1 (no-slash + slash) + 1 /metrics (self-guarded) + 1 dynamic probe = 91.
     assert exempt_seen == 6
-    assert checked == 90
+    assert checked == 91
 
 
 @pytest.mark.parametrize(
@@ -271,6 +273,9 @@ async def test_all_registered_routes_plus_dynamic_probe_reject_unauthenticated_r
         ("identity_hash_key", SecretStr("   ")),
         ("resource_ticket_secret", None),
         ("resource_ticket_secret", SecretStr("   ")),
+        ("metrics_scrape_token", None),
+        ("metrics_scrape_token", SecretStr("   ")),
+        ("redis_url", "redis://redis:6379/0"),
         ("sage_desktop_oidc_issuer", None),
         ("sage_desktop_oidc_issuer", "   "),
         ("sage_desktop_oidc_jwks_uri", None),
@@ -318,6 +323,9 @@ def test_production_startup_fails_closed_when_oidc_secret_missing_or_weak(
         ("identity_hash_key", SecretStr("   ")),
         ("resource_ticket_secret", None),
         ("resource_ticket_secret", SecretStr("   ")),
+        ("metrics_scrape_token", None),
+        ("metrics_scrape_token", SecretStr("   ")),
+        ("redis_url", "redis://redis:6379/0"),
         (
             "database_url",
             "postgresql+asyncpg://reverse_engineer_mode:local-development-only@db:5432/rem",

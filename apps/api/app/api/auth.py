@@ -120,6 +120,13 @@ MCP_SELF_GUARDED_ROUTES: frozenset[tuple[str, str]] = frozenset(
     }
 )
 
+METRICS_SELF_GUARDED_ROUTES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("GET", "/metrics"),
+        ("HEAD", "/metrics"),
+    }
+)
+
 
 def is_public_oauth_metadata_route(method: str, path: str) -> bool:
     return method in {"GET", "HEAD"} and (
@@ -630,6 +637,8 @@ def validate_startup_security(cfg: Settings) -> None:
         missing.append("REM_IDENTITY_HASH_KEY")
     if not _non_blank_secrets(cfg.resource_ticket_secret):
         missing.append("REM_RESOURCE_TICKET_SECRET")
+    if not _non_blank_secrets(cfg.metrics_scrape_token):
+        missing.append("REM_METRICS_SCRAPE_TOKEN")
 
     if cfg.sage_desktop_oidc_jwks_uri and cfg.sage_desktop_oidc_jwks_uri.strip():
         _validate_production_jwks_uri(cfg.sage_desktop_oidc_jwks_uri)
@@ -655,6 +664,10 @@ def validate_startup_security(cfg: Settings) -> None:
     if "local-development-only" in cfg.database_url:
         raise RuntimeError(
             "Production startup blocked: REM_DATABASE_URL must not contain a development password."
+        )
+    if not urlsplit(cfg.redis_url).password:
+        raise RuntimeError(
+            "Production startup blocked: REM_REDIS_URL must include authentication credentials."
         )
 
     if cfg.break_glass_access_enabled:
@@ -1403,6 +1416,11 @@ class AccessGuardMiddleware:
         # `/mcp/v1` and `/mcp/v1/` enforce dedicated fail-closed Bearer-only
         # `store-mcp-api-key` auth (and CORS OPTIONS preflight) inside mcp router.
         if (method, path) in MCP_SELF_GUARDED_ROUTES:
+            await self._app(scope, receive, send)
+            return
+
+        # `/metrics` enforces dedicated fail-closed scrape-token auth inside metrics router.
+        if (method, path) in METRICS_SELF_GUARDED_ROUTES:
             await self._app(scope, receive, send)
             return
 

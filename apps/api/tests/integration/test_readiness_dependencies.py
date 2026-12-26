@@ -1,0 +1,136 @@
+"""Integration tests for M3-5 comprehensive /health/ready dependency probes."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator
+from pathlib import Path
+
+import pytest
+from cryptography.fernet import Fernet
+from httpx import ASGITransport, AsyncClient
+from pydantic import SecretStr
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.adapters.db.session import get_db_session
+from app.api import health
+from app.main import create_app
+
+
+def _make_app_with_session(session: AsyncSession) -> object:
+    app = create_app()
+
+    async def override_session() -> AsyncIterator[AsyncSession]:
+        yield session
+
+    app.dependency_overrides[get_db_session] = override_session
+    return app
+
+
+@pytest.mark.parametrize(
+    "failing_dependency",
+    [
+        "postgres",
+        "alembic_head",
+        "redis",
+        "celery_worker",
+        "encryption_key",
+        "disk_writable",
+        "object_store",
+    ],
+)
+async def test_readiness_fails_503_without_leaking_internals_when_dependency_down(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    failing_dependency: str,
+) -> None:
+    secret_marker = "super-secret-internal-host-10.99.88.77"
+    monkeypatch.setattr(health.settings, "health_ready_cache_ttl_seconds", 0.0)
+    monkeypatch.setattr(health.settings, "health_ready_require_worker", True)
+    monkeypatch.setattr(
+        health.settings,
+        "credential_encryption_key",
+        SecretStr(Fernet.generate_key().decode("ascii")),
+    )
+    monkeypatch.setattr(health.settings, "video_project_output_dir", str(tmp_path))
+
+    async def ok_check() -> str:
+        return "ok"
+
+    async def fail_check() -> str:
+        raise RuntimeError(f"boom {secret_marker}")
+
+    probes = {
+        "postgres": ok_check,
+        "alembic_head": ok_check,
+        "redis": ok_check,
+        "celery_worker": ok_check,
+        "encryption_key": ok_check,
+        "disk_writable": ok_check,
+        "object_store": ok_check,
+    }
+    probes[failing_dependency] = fail_check
+    monkeypatch.setattr(health, "build_readiness_probes", lambda _session: probes)
+
+    app = _make_app_with_session(db_session)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:  # type: ignore[arg-type]
+        resp = await client.get("/health/ready")
+        assert resp.status_code == 503
+        assert secret_marker not in resp.text
+        assert resp.json().get("request_id")
+
+        # Recover dependency and confirm return to 200
+        probes[failing_dependency] = ok_check
+        recovered = await client.get("/health/ready")
+        assert recovered.status_code == 200
+        body = recovered.json()
+        assert body["status"] == "ok"
+        assert body["checks"][failing_dependency] == "ok"
+
+
+@pytest.mark.parametrize(
+    ("db_revision", "expected_ready"),
+    [
+        ("0030_points_ledger_and_pricing", True),    # equal to code head
+        ("0031_future_forward_expand", True),        # newer than code head (rollback-safe)
+        ("0029_tighten_sv_task_head_guard", False),  # known older revision behind head
+        (None, False),                               # missing revision
+        ("", False),                                 # blank revision
+    ],
+)
+def test_alembic_revision_compatibility_equal_newer_and_behind(
+    db_revision: str | None,
+    expected_ready: bool,
+) -> None:
+    code_head, known = health.load_alembic_revision_graph()
+    assert code_head == "0030_points_ledger_and_pricing"
+    assert health.is_alembic_revision_compatible(db_revision, code_head, known) is expected_ready
+
+
+async def test_readiness_coalesces_concurrent_requests_and_caches(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(health.settings, "health_ready_cache_ttl_seconds", 5.0)
+    call_count = 0
+
+    async def slow_ok() -> str:
+        nonlocal call_count
+        call_count += 1
+        await asyncio.sleep(0.05)
+        return "ok"
+
+    monkeypatch.setattr(
+        health,
+        "build_readiness_probes",
+        lambda _session: {"postgres": slow_ok},
+    )
+    app = _make_app_with_session(db_session)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:  # type: ignore[arg-type]
+        responses = await asyncio.gather(*[client.get("/health/ready") for _ in range(5)])
+        assert all(r.status_code == 200 for r in responses)
+        assert call_count == 1
+        cached = await client.get("/health/ready")
+        assert cached.status_code == 200
+        assert call_count == 1

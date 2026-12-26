@@ -16,6 +16,7 @@ from app.adapters.identity.rate_limiter import InMemoryProvisioningRateLimiter
 from app.api.auth import (
     EXEMPT_ROUTES,
     MCP_SELF_GUARDED_ROUTES,
+    METRICS_SELF_GUARDED_ROUTES,
     PUBLIC_OAUTH_METADATA_ROUTES,
     ROUTE_AUTH_POLICIES,
     _iter_app_routes,
@@ -154,15 +155,17 @@ async def test_desktop_alias_returns_200_matches_direct_v1_and_records_prefix(
     expected_non_policy = {
         ("GET", "/health/live"),
         ("GET", "/health/ready"),
+        ("GET", "/metrics"),
         *PUBLIC_OAUTH_METADATA_ROUTES,
         ("POST", "/mcp/v1"),
         ("POST", "/mcp/v1/"),
     }
     assert len(ROUTE_AUTH_POLICIES) == 87
     assert route_keys - set(ROUTE_AUTH_POLICIES) == expected_non_policy
-    assert len(route_keys) == len(ROUTE_AUTH_POLICIES) + len(expected_non_policy) == 95
+    assert len(route_keys) == len(ROUTE_AUTH_POLICIES) + len(expected_non_policy) == 96
     assert {("GET", "/health/live"), ("GET", "/health/ready")} <= EXEMPT_ROUTES
     assert {("POST", "/mcp/v1"), ("POST", "/mcp/v1/")} <= MCP_SELF_GUARDED_ROUTES
+    assert {("GET", "/metrics")} <= METRICS_SELF_GUARDED_ROUTES
 
     # Record scope["state"] observed inside the route layer for both alias and direct paths.
     observed_states: list[tuple[str, str | None, str | None]] = []

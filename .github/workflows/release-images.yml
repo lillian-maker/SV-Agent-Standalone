@@ -1,0 +1,108 @@
+name: Release Images
+
+# Independent release workflow (M3-5 / DEC-M3-04).
+# Does NOT modify .github/workflows/ci.yml.
+# Required repository configuration to push images (names only; configure in GitHub UI):
+#   Variable: CONTAINER_REGISTRY       (e.g. ccr.ccs.tencentyun.com or ghcr.io)
+#   Variable: CONTAINER_NAMESPACE      (registry namespace / org path)
+#   Secret:   CONTAINER_REGISTRY_USERNAME
+#   Secret:   CONTAINER_REGISTRY_PASSWORD
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      push_images:
+        description: "Push built SHA-tagged images to configured registry"
+        type: boolean
+        default: false
+      vite_base_path:
+        description: "VITE_BASE_PATH build arg for web image"
+        type: string
+        default: "/"
+      vite_api_base_url:
+        description: "VITE_API_BASE_URL build arg for web image"
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    env:
+      REGISTRY: ${{ vars.CONTAINER_REGISTRY }}
+      NAMESPACE: ${{ vars.CONTAINER_NAMESPACE }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+
+      - name: Compute immutable SHA tags
+        id: tags
+        run: |
+          short_sha=$(git rev-parse --short=12 HEAD)
+          full_sha=$(git rev-parse HEAD)
+          echo "sha_short=sha-${short_sha}" >> "$GITHUB_OUTPUT"
+          echo "sha_full=sha-${full_sha}" >> "$GITHUB_OUTPUT"
+
+      - name: Determine whether registry push is enabled
+        id: push_gate
+        env:
+          REG_USER: ${{ secrets.CONTAINER_REGISTRY_USERNAME }}
+          REG_PASS: ${{ secrets.CONTAINER_REGISTRY_PASSWORD }}
+          INPUT_PUSH: ${{ github.event.inputs.push_images || 'true' }}
+        run: |
+          if [ "${INPUT_PUSH}" = "true" ] && [ -n "${REGISTRY}" ] && [ -n "${NAMESPACE}" ] && [ -n "${REG_USER}" ] && [ -n "${REG_PASS}" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            echo "api_repo=${REGISTRY}/${NAMESPACE}/sv-agent-api" >> "$GITHUB_OUTPUT"
+            echo "web_repo=${REGISTRY}/${NAMESPACE}/sv-agent-web" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "api_repo=sv-agent-api" >> "$GITHUB_OUTPUT"
+            echo "web_repo=sv-agent-web" >> "$GITHUB_OUTPUT"
+            echo "::notice::Registry secrets/vars not configured or push disabled; building images locally without push."
+          fi
+
+      - name: Build API and Web images
+        env:
+          API_REPO: ${{ steps.push_gate.outputs.api_repo }}
+          WEB_REPO: ${{ steps.push_gate.outputs.web_repo }}
+          SHA_SHORT: ${{ steps.tags.outputs.sha_short }}
+          SHA_FULL: ${{ steps.tags.outputs.sha_full }}
+          VITE_BASE_PATH: ${{ github.event.inputs.vite_base_path || '/' }}
+          VITE_API_BASE_URL: ${{ github.event.inputs.vite_api_base_url || '' }}
+        run: |
+          docker build \
+            -f apps/api/Dockerfile \
+            -t "${API_REPO}:${SHA_SHORT}" \
+            -t "${API_REPO}:${SHA_FULL}" \
+            .
+          docker build \
+            -f apps/web/Dockerfile \
+            --build-arg "VITE_BASE_PATH=${VITE_BASE_PATH}" \
+            --build-arg "VITE_API_BASE_URL=${VITE_API_BASE_URL}" \
+            -t "${WEB_REPO}:${SHA_SHORT}" \
+            -t "${WEB_REPO}:${SHA_FULL}" \
+            .
+
+      - name: Login and push SHA-tagged images
+        if: steps.push_gate.outputs.enabled == 'true'
+        env:
+          REG_USER: ${{ secrets.CONTAINER_REGISTRY_USERNAME }}
+          REG_PASS: ${{ secrets.CONTAINER_REGISTRY_PASSWORD }}
+          API_REPO: ${{ steps.push_gate.outputs.api_repo }}
+          WEB_REPO: ${{ steps.push_gate.outputs.web_repo }}
+          SHA_SHORT: ${{ steps.tags.outputs.sha_short }}
+          SHA_FULL: ${{ steps.tags.outputs.sha_full }}
+        run: |
+          printf '%s' "${REG_PASS}" | docker login "${REGISTRY}" -u "${REG_USER}" --password-stdin
+          docker push "${API_REPO}:${SHA_SHORT}"
+          docker push "${API_REPO}:${SHA_FULL}"
+          docker push "${WEB_REPO}:${SHA_SHORT}"
+          docker push "${WEB_REPO}:${SHA_FULL}"
+          docker logout "${REGISTRY}"
