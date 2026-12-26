@@ -73,7 +73,7 @@ async def test_task_inbox_route_returns_only_the_read_only_persisted_projection(
             goal_track=GoalTrack.BRAND_VOICE_SOCIAL_RESONANCE,
             decision_question="Which Momcozy baby story should be tested next?",
             subject="Momcozy baby reaction story",
-            platform=TargetPlatform.TIKTOK,
+            platform=TargetPlatform.TIKTOK_SHOP,
             market="US",
             language="en-US",
             performance_window=PerformanceWindow(
@@ -158,7 +158,7 @@ async def test_mission_control_route_returns_nested_read_only_task_projection(
             goal_track=GoalTrack.BRAND_VOICE_SOCIAL_RESONANCE,
             decision_question="Which Momcozy baby story should be tested next?",
             subject="Momcozy baby reaction story",
-            platform=TargetPlatform.TIKTOK,
+            platform=TargetPlatform.TIKTOK_SHOP,
             market="US",
             language="en-US",
             performance_window=PerformanceWindow(
@@ -207,7 +207,7 @@ async def test_mission_control_route_returns_nested_read_only_task_projection(
         "goal_track": "brand_voice_social_resonance",
         "decision_question": "Which Momcozy baby story should be tested next?",
         "subject": "Momcozy baby reaction story",
-        "platform": "tiktok",
+        "platform": "tiktok_shop",
         "market": "US",
         "language": "en-US",
         "performance_window": {
@@ -217,7 +217,13 @@ async def test_mission_control_route_returns_nested_read_only_task_projection(
         },
         "stop_condition": "Stop before provider execution or publication.",
         "initial_rights_state": "analysis_only",
+        "operating_scope": task.brief.operating_scope.to_contract_dict(),
+        "operating_scope_sha256": body["task"]["operating_scope_sha256"],
+        "scope_migration_status": "native",
+        "canonical_version": "strict_v2",
     }
+    assert isinstance(body["task"]["operating_scope_sha256"], str)
+    assert len(body["task"]["operating_scope_sha256"]) == 64
     assert body["run"] is None
     assert body["plan"] is None
     assert body["current_artifact"] is None
@@ -247,7 +253,7 @@ async def test_evidence_artifact_route_returns_a_read_only_closed_projection(
             goal_track=GoalTrack.BRAND_VOICE_SOCIAL_RESONANCE,
             decision_question="Which Momcozy baby story should be tested next?",
             subject="Momcozy baby reaction story",
-            platform=TargetPlatform.TIKTOK,
+            platform=TargetPlatform.TIKTOK_SHOP,
             market="US",
             language="en-US",
             performance_window=PerformanceWindow(
@@ -379,7 +385,7 @@ async def test_approval_replay_route_returns_a_read_only_closed_projection(
             goal_track=GoalTrack.BRAND_VOICE_SOCIAL_RESONANCE,
             decision_question="Which Momcozy baby story should be reviewed next?",
             subject="Momcozy baby reaction story",
-            platform=TargetPlatform.TIKTOK,
+            platform=TargetPlatform.TIKTOK_SHOP,
             market="US",
             language="en-US",
             performance_window=PerformanceWindow(

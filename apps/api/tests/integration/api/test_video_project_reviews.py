@@ -8,8 +8,10 @@ from uuid import UUID
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.db.video_project_models import VideoProjectRecord
 from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.adapters.media.ffmpeg_contact_sheet import FfmpegContactSheet
 from app.api.routes import video_projects as video_project_routes
@@ -60,6 +62,7 @@ async def _review_project(
     *,
     black_seconds: float = 0.0,
     task_id: str | None = None,
+    created_by_user_id: str = "usr-synthetic-creator",
 ) -> UUID:
     monkeypatch.setattr(
         video_project_routes.settings,
@@ -145,6 +148,11 @@ async def _review_project(
             **({"task_id": task_id} if task_id is not None else {}),
         },
     )
+    await session.execute(
+        update(VideoProjectRecord)
+        .where(VideoProjectRecord.id == project_id)
+        .values(created_by_user_id=created_by_user_id)
+    )
     await session.flush()
     return project_id
 
@@ -184,6 +192,31 @@ async def test_review_projection_and_human_decision(
 
     fetched = await client.get(f"/api/v1/video-projects/{project_id}/review")
     assert fetched.json()["human_review"]["decision"] == "pass"
+
+
+async def test_review_blocks_self_review_and_ignores_free_text_reviewer(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    project_id = await _review_project(
+        client,
+        db_session,
+        tmp_path,
+        monkeypatch,
+        created_by_user_id="usr-synthetic-api-test",
+    )
+    attempt = await client.post(
+        f"/api/v1/video-projects/{project_id}/review",
+        json={
+            "reviewer": "forged-other-reviewer",
+            "decision": "pass",
+            "notes": "Self-approval attempt.",
+        },
+    )
+    assert attempt.status_code == 409
+    assert attempt.json()["code"] == "SEPARATION_OF_DUTIES_VIOLATION"
 
 
 async def test_review_fails_on_black_frames_and_blocks_pass(

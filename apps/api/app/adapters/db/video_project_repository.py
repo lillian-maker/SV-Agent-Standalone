@@ -375,6 +375,7 @@ def _record(project: VideoProject, *, tenant_id: UUID) -> VideoProjectRecord:
         steps=[step.to_dict() for step in project.steps],
         current_step_index=project.current_step_index,
         revision=project.revision,
+        created_by_user_id=project.created_by_user_id,
         created_at=project.created_at,
         updated_at=project.updated_at,
     )
@@ -401,6 +402,7 @@ def _entity(
         fact_binding_mode=FactBindingMode(record.fact_binding_mode),
         selected_fact_ids=tuple(UUID(str(item)) for item in (record.selected_fact_ids or ())),
         excluded_fact_ids=tuple(UUID(str(item)) for item in (record.excluded_fact_ids or ())),
+        created_by_user_id=record.created_by_user_id,
     )
 
 

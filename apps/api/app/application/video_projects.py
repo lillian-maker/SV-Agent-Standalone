@@ -75,6 +75,7 @@ class VideoProjectCommand:
     fact_snapshot_id: UUID | None = None
     selected_fact_ids: tuple[UUID, ...] | None = None
     excluded_fact_ids: tuple[UUID, ...] = ()
+    created_by_user_id: str | None = None
 
 
 class VideoProjectService:
@@ -100,6 +101,7 @@ class VideoProjectService:
             fact_binding_mode=binding.mode,
             selected_fact_ids=binding.selected_fact_ids,
             excluded_fact_ids=binding.excluded_fact_ids,
+            created_by_user_id=command.created_by_user_id,
         )
         await self._repository.add(project)
         await self._repository.append_event(
@@ -173,6 +175,7 @@ class VideoProjectService:
             fact_binding_mode=binding.mode,
             selected_fact_ids=binding.selected_fact_ids,
             excluded_fact_ids=binding.excluded_fact_ids,
+            created_by_user_id=source.created_by_user_id,
         )
         await self._repository.add(duplicated)
         await self._repository.append_event(

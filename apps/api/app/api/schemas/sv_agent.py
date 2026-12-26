@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -88,6 +88,10 @@ class MissionTaskOutput(BaseModel):
     performance_window: PerformanceWindowOutput
     stop_condition: str
     initial_rights_state: RightsState
+    operating_scope: dict[str, Any] | None = None
+    operating_scope_sha256: str | None = None
+    scope_migration_status: Literal["native", "backfilled_legacy", "needs_manual_scope"] = "native"
+    canonical_version: Literal["legacy_strip_v1", "strict_v2"] = "strict_v2"
 
 
 class MissionRunOutput(BaseModel):

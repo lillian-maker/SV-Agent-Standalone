@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends
@@ -45,6 +45,7 @@ from app.api.schemas.sv_agent import (
 )
 from app.application.sv_agent.approval_replay import ApprovalReplayWorkspace
 from app.application.sv_agent.evidence_workspace import EvidenceArtifactWorkspace
+from app.application.sv_agent.matter_replay import MatterReplayService
 from app.application.sv_agent.mission_control import MissionControl
 from app.application.sv_agent.task_inbox import TaskInbox
 from app.domain.sv_agent.errors import (
@@ -414,6 +415,16 @@ async def get_task_mission_control(
             ),
             stop_condition=task.stop_condition,
             initial_rights_state=task.initial_rights_state,
+            operating_scope=task.operating_scope,
+            operating_scope_sha256=task.operating_scope_sha256,
+            scope_migration_status=cast(
+                Literal["native", "backfilled_legacy", "needs_manual_scope"],
+                task.scope_migration_status,
+            ),
+            canonical_version=cast(
+                Literal["legacy_strip_v1", "strict_v2"],
+                task.canonical_version,
+            ),
         ),
         run=(
             MissionRunOutput(
@@ -513,3 +524,50 @@ async def get_task_mission_control(
             ],
         ),
     )
+
+
+@router.get("/tasks/{task_id}/matter-replay")
+async def get_task_matter_replay(
+    task_id: UUID,
+    session: SessionDependency,
+) -> dict[str, Any]:
+    try:
+        return await MatterReplayService(session).export_task(task_id)
+    except TaskNotFound as exc:
+        raise ApiProblem(
+            status=404,
+            code="TASK_NOT_FOUND",
+            title="Task not found",
+            detail="The requested Task does not exist in the authoritative Task store.",
+        ) from exc
+    except EventSchemaUnsupported as exc:
+        raise ApiProblem(
+            status=500,
+            code="EVENT_SCHEMA_UNSUPPORTED",
+            title="Task replay event schema unsupported",
+            detail="The factual replay contains an event type that this runtime cannot project.",
+        ) from exc
+    except EventDigestMismatch as exc:
+        raise ApiProblem(
+            status=500,
+            code="EVENT_DIGEST_MISMATCH",
+            title="Task replay event digest mismatch",
+            detail="The factual replay contains an event whose stored digest is invalid.",
+        ) from exc
+    except JournalIntegrityError as exc:
+        raise ApiProblem(
+            status=500,
+            code="JOURNAL_INTEGRITY_ERROR",
+            title="Task journal integrity error",
+            detail=(
+                "The matter replay export cannot be projected from the "
+                "authoritative runtime journal."
+            ),
+        ) from exc
+    except SQLAlchemyError as exc:
+        raise ApiProblem(
+            status=503,
+            code="DATABASE_UNAVAILABLE",
+            title="Task database unavailable",
+            detail="The authoritative Task store is unavailable.",
+        ) from exc

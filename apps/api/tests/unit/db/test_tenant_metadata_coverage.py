@@ -3,6 +3,7 @@ from __future__ import annotations
 from sqlalchemy import UniqueConstraint
 
 from app.adapters.db import (  # noqa: F401
+    governance_models,
     identity_models,
     models,
     motion_reference_models,
@@ -27,6 +28,7 @@ GOVERNANCE_TABLES: frozenset[str] = frozenset(
         "desktop_token_revocations",
         "account_deletion_tombstones",
         "identity_audit_events",
+        "scope_backfill_audit_runs",
     }
 )
 
@@ -84,14 +86,14 @@ def _inherits_tenant_via_restrict_fks(table_name: str) -> bool:
     return False
 
 
-def test_metadata_covers_all_43_orm_tables_with_tenant_ownership() -> None:
+def test_metadata_covers_all_45_orm_tables_with_tenant_ownership() -> None:
     all_tables = frozenset(Base.metadata.tables.keys())
     expected_all = GOVERNANCE_TABLES | DIRECT_TENANT_BUSINESS_TABLES | EXPECTED_INHERITED_TABLES
-    assert len(GOVERNANCE_TABLES) == 8
-    assert len(DIRECT_TENANT_BUSINESS_TABLES) == 11
+    assert len(GOVERNANCE_TABLES) == 9
+    assert len(DIRECT_TENANT_BUSINESS_TABLES) == 12
     assert len(EXPECTED_INHERITED_TABLES) == 24
-    # 43 ORM tables + alembic_version = 44 database tables.
-    assert len(all_tables) == 43
+    # 45 ORM tables + alembic_version = 46 database tables.
+    assert len(all_tables) == 45
     assert all_tables == expected_all
 
 

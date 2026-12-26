@@ -115,6 +115,7 @@ class VideoProjectRecord(Base):
     execution_attempt_no: Mapped[int] = mapped_column(
         Integer, nullable=False, server_default=text("0")
     )
+    created_by_user_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 

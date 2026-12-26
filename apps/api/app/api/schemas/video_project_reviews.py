@@ -97,7 +97,8 @@ class VideoProjectReviewOutput(BaseModel):
 
 
 class VideoProjectReviewInput(BaseModel):
-    reviewer: str = Field(min_length=1, max_length=100)
+    # Kept optional for client compatibility; server always derives reviewer from AccountContext.
+    reviewer: str | None = Field(default=None, max_length=100)
     decision: Literal["pass", "revise", "reject"]
     notes: str | None = Field(default=None, max_length=2000)
 

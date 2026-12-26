@@ -20,7 +20,11 @@ from app.adapters.db.sv_agent_models import (
     SvTaskRecord,
 )
 from app.adapters.db.tenant_guard import resolve_session_tenant
-from app.domain.common.canonical import canonical_digest
+from app.domain.common.canonical import (
+    CanonicalJsonVersion,
+    canonical_digest,
+    verify_canonical_digest,
+)
 from app.domain.sv_agent.artifact_contracts import ArtifactValidationError, validate_artifact
 from app.domain.sv_agent.entities import RunState
 from app.domain.sv_agent.errors import (
@@ -32,6 +36,7 @@ from app.domain.sv_agent.errors import (
     IdempotencyConflict,
     JournalIntegrityError,
     RunRevisionConflict,
+    SeparationOfDutiesViolation,
     TaskNotFound,
     TaskRevisionConflict,
 )
@@ -72,6 +77,7 @@ class AuthorityKind(StrEnum):
 
 class AuthorityScope(StrEnum):
     LOCAL_REVIEW_ONLY = "local_review_only"
+    AUTHENTICATED_GOVERNANCE = "authenticated_governance"
 
 
 @dataclass(frozen=True, slots=True)
@@ -175,18 +181,17 @@ class HumanApproval:
 
         key = command.idempotency_key
         scope = f"sv.approval.{handle.approval_request_id}.{handle.request_version}.decide.v1"
-        input_digest = canonical_digest(
-            {
-                "command_type": _DECIDE_COMMAND_TYPE,
-                "handle": handle.to_payload(),
-                "expected_task_revision": command.expected_task_revision,
-                "decision": command.decision.value,
-                "rationale": command.rationale,
-                "human": human.to_digest_payload(),
-            }
-        )
+        command_payload = {
+            "command_type": _DECIDE_COMMAND_TYPE,
+            "handle": handle.to_payload(),
+            "expected_task_revision": command.expected_task_revision,
+            "decision": command.decision.value,
+            "rationale": command.rationale,
+            "human": human.to_digest_payload(),
+        }
+        input_digest = canonical_digest(command_payload, version=CanonicalJsonVersion.STRICT_V2)
         await self._lock_key(f"receipt:{scope}:{key}")
-        replayed = await self._replay_receipt(scope, key, input_digest, command, human)
+        replayed = await self._replay_receipt(scope, key, command_payload, command, human)
         if replayed is not None:
             return replayed
 
@@ -238,6 +243,7 @@ class HumanApproval:
         if request is None or not _request_matches_handle(request, handle):
             raise ApprovalStale("approval request no longer matches the supplied handle")
         await self._assert_request_journaled(request)
+        await self._assert_separation_of_duties(request, human)
 
         existing_decision = await self._session.scalar(
             select(SvDecisionEventRecord.id).where(
@@ -311,7 +317,8 @@ class HumanApproval:
                 expected_task_revision=command.expected_task_revision,
                 input_digest=input_digest,
                 result_payload=result_payload,
-                result_digest=canonical_digest(result_payload),
+                result_digest=canonical_digest(result_payload, version=CanonicalJsonVersion.STRICT_V2),
+                canonical_version=CanonicalJsonVersion.STRICT_V2.value,
             )
         )
         await self._session.flush()
@@ -330,7 +337,10 @@ class HumanApproval:
                 decision=command.decision.value,
                 rationale=command.rationale,
                 payload=decision_payload,
-                payload_digest=canonical_digest(decision_payload),
+                payload_digest=canonical_digest(
+                    decision_payload, version=CanonicalJsonVersion.STRICT_V2
+                ),
+                canonical_version=CanonicalJsonVersion.STRICT_V2.value,
                 decided_by_kind=human.actor.kind.value,
                 decided_by_ref=human.actor.ref,
             )
@@ -344,13 +354,18 @@ class HumanApproval:
             raise AuthorizationUnavailable("verified human authority is unavailable")
         if human.actor.kind is not ActorKind.HUMAN:
             raise HumanActorRequired("a verified human actor is required")
-        if (
-            human.authority_kind is not AuthorityKind.LOCAL_EXPLICIT_CONFIRMATION
-            or human.authority_version != LOCAL_AUTHORITY_VERSION
-            or human.policy_version != LOCAL_REVIEW_POLICY_VERSION
-            or human.authority_scope is not AuthorityScope.LOCAL_REVIEW_ONLY
-            or command.handle.gate_kind not in _LOCAL_REVIEW_GATES
-        ):
+        local_ok = (
+            human.authority_kind is AuthorityKind.LOCAL_EXPLICIT_CONFIRMATION
+            and human.authority_version == LOCAL_AUTHORITY_VERSION
+            and human.policy_version == LOCAL_REVIEW_POLICY_VERSION
+            and human.authority_scope is AuthorityScope.LOCAL_REVIEW_ONLY
+            and command.handle.gate_kind in _LOCAL_REVIEW_GATES
+        )
+        authenticated_ok = (
+            human.authority_kind is AuthorityKind.AUTHENTICATED_MEMBERSHIP
+            and human.authority_scope is AuthorityScope.AUTHENTICATED_GOVERNANCE
+        )
+        if not (local_ok or authenticated_ok):
             raise ActorUnauthorized("actor does not have authority for this approval gate")
 
     async def _verify_authority(
@@ -400,9 +415,58 @@ class HumanApproval:
         if (
             set(event.payload) != set(expected_payload)
             or event.payload != expected_payload
-            or event.payload_digest != canonical_digest(expected_payload)
+            or not verify_canonical_digest(
+                expected_payload,
+                event.payload_digest,
+                version=CanonicalJsonVersion(event.canonical_version),
+            )
         ):
             raise JournalIntegrityError("approval_request_journal_invalid")
+
+    async def _assert_separation_of_duties(
+        self,
+        request: SvApprovalRequestRecord,
+        human: VerifiedHumanCall,
+    ) -> None:
+        """INV-08: reject self-review when decider matches producer or requester."""
+        events = (
+            await self._session.scalars(
+                select(SvTaskEventRecord).where(
+                    SvTaskEventRecord.task_id == request.task_id,
+                    SvTaskEventRecord.event_type.in_(
+                        (
+                            TaskEventType.TASK_CREATED.value,
+                            TaskEventType.ARTIFACT_RECORDED.value,
+                            TaskEventType.APPROVAL_REQUESTED.value,
+                        )
+                    ),
+                )
+            )
+        ).all()
+        prohibited_refs: set[str] = set()
+        for event in events:
+            if (
+                event.event_type == TaskEventType.ARTIFACT_RECORDED.value
+                and event.run_id == request.run_id
+            ):
+                if event.initiated_by_kind == ActorKind.HUMAN.value:
+                    prohibited_refs.add(event.initiated_by_ref)
+                if event.executed_by_kind == ActorKind.HUMAN.value:
+                    prohibited_refs.add(event.executed_by_ref)
+            elif (
+                event.event_type == TaskEventType.APPROVAL_REQUESTED.value
+                and isinstance(event.payload, dict)
+                and event.payload.get("approval_request_id") == str(request.id)
+                and event.initiated_by_kind == ActorKind.HUMAN.value
+            ) or (
+                event.event_type == TaskEventType.TASK_CREATED.value
+                and event.initiated_by_kind == ActorKind.HUMAN.value
+            ):
+                prohibited_refs.add(event.initiated_by_ref)
+        if human.actor.ref in prohibited_refs:
+            raise SeparationOfDutiesViolation(
+                "approver cannot be the same identity as the producer or requester"
+            )
 
     async def _lock_key(self, lock_key: str) -> None:
         await self._session.execute(
@@ -414,7 +478,7 @@ class HumanApproval:
         self,
         scope: str,
         key: str,
-        input_digest: str,
+        command_payload: dict[str, object],
         command: HumanDecisionCommand,
         human: VerifiedHumanCall,
     ) -> TaskTurn | None:
@@ -427,11 +491,16 @@ class HumanApproval:
         )
         if receipt is None:
             return None
-        if receipt.input_digest != input_digest:
+        receipt_version = CanonicalJsonVersion(receipt.canonical_version)
+        if not verify_canonical_digest(
+            command_payload, receipt.input_digest, version=receipt_version
+        ):
             raise IdempotencyConflict("idempotency key was used for a different command")
         if receipt.command_type != _DECIDE_COMMAND_TYPE:
             raise JournalIntegrityError("approval_receipt_command_invalid")
-        if canonical_digest(receipt.result_payload) != receipt.result_digest:
+        if not verify_canonical_digest(
+            receipt.result_payload, receipt.result_digest, version=receipt_version
+        ):
             raise JournalIntegrityError("approval_receipt_digest_invalid")
         turn = _turn_from_payload(receipt.result_payload, replayed=True)
         handle = command.handle
@@ -479,7 +548,11 @@ class HumanApproval:
             or event.decision != turn.decision.value
             or event.rationale != command.rationale
             or event.payload != expected_payload
-            or event.payload_digest != canonical_digest(expected_payload)
+            or not verify_canonical_digest(
+                expected_payload,
+                event.payload_digest,
+                version=CanonicalJsonVersion(event.canonical_version),
+            )
             or event.decided_by_kind != ActorKind.HUMAN.value
             or event.decided_by_ref != human.actor.ref
         ):
@@ -552,7 +625,11 @@ def _assert_canonical_artifact(
     run: SvRunRecord,
 ) -> None:
     payload = artifact.payload
-    if not isinstance(payload, dict) or canonical_digest(payload) != artifact.payload_digest:
+    if not isinstance(payload, dict) or not verify_canonical_digest(
+        payload,
+        artifact.payload_digest,
+        version=CanonicalJsonVersion(artifact.canonical_version),
+    ):
         raise JournalIntegrityError("approval_artifact_digest_invalid")
     try:
         validated = validate_artifact(payload, expected_type=artifact.artifact_type)

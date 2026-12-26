@@ -307,3 +307,32 @@ S1-S6 六个场景均已完成技术门和人工验收；技术 warn、人工结
 - **动作参考短效签名（`DEC-M2-02` / `ACC-001`）**：`REM_COS_MOTION_REFERENCE_PRESIGN_TTL_SECONDS` 默认值与上限均已收紧为 `900` 秒（不再签发 24h 长效 URL 存入项目 `brief`）；动作参考改为保存对象键并在执行期 JIT 签发。
 - **Provider User-Agent**：`REM_PROVIDER_USER_AGENT` 默认值改为 `product-video-workbench/0.1.0`，可通过环境变量覆盖。
 - **数据库迁移**：新增 `0027_motion_reference_presets`（零种子数据，空表起步）；升级后如需给特定租户配置 `storage_scope='raw'` 历史共享预设，仅允许运维通过数据库或管理脚本写入，API 严禁创建 `raw` 作用域预设。
+
+## 16. M2-6 执行范围、规范化版本与三权互斥上线顺序
+
+迁移 `0028_scope_canonical_signoff` **不包含**历史数据回填逻辑，上线时必须严格按以下顺序执行：
+
+1. **备份数据库**（参考第 7 节）并确认当前 Alembic head 为唯一 `0028_scope_canonical_signoff`：
+   ```bash
+   uv run --project apps/api alembic -c apps/api/alembic.ini heads
+   ```
+2. **执行结构迁移 `0028`**（新增 `governance_signoff_records`、`scope_backfill_audit_runs`、`canonical_version`、`operating_scope`、`supersedes_run_id`、`created_by_user_id` 及 `failed` 终态触发器；元数据 DDL，不改写存量行摘要）：
+   ```bash
+   uv run --project apps/api alembic -c apps/api/alembic.ini upgrade 0028_scope_canonical_signoff
+   ```
+3. **只读演练历史范围回填**（不写入数据库、不写审计行，核对 `mapped_count` 与 `needs_manual_count`）：
+   ```bash
+   uv run --project apps/api python -m tools.ops.backfill_task_operating_scope --dry-run
+   ```
+4. **执行幂等范围回填并核查审计记录**（事务内临时禁用/恢复 `trg_sv_task_revisions_immutable`，仅更新新增的三个范围列，不改动原标量列与 `brief_digest`；每次 `--execute` 都会向不可变表 `scope_backfill_audit_runs` 追加一条审计记录，包含 `executed_at`、`processed_count`、`mapped_count`、`needs_manual_count`、`skipped_count`）：
+   ```bash
+   uv run --project apps/api python -m tools.ops.backfill_task_operating_scope --execute
+   ```
+   核对 `SELECT id, executed_at, processed_count, mapped_count, needs_manual_count, skipped_count FROM scope_backfill_audit_runs ORDER BY executed_at DESC LIMIT 5;`。
+5. **切换新版本 API / Worker 流量**。
+
+### 运行影响说明
+
+- 被标记为 `needs_manual_scope` 的历史任务（如 `platform='other'`、`market` 为 `UK`/`EU`/`GLOBAL` 无法唯一映射或日期跨度超过 732 天）**仅阻断发起新执行（如重试创建新 Run）**，不会中断任何**已在运行中的 Run**，也不影响历史记录与回放查看。
+- 存量 `sv_command_receipts`（`canonical_version='legacy_strip_v1'`）在相同命令重放时继续按该行存储版本校验摘要，不会因新写入采用 `strict_v2` 而误判为幂等冲突。
+- `failed` 状态的 `sv_runs` 行受 PostgreSQL 触发器 `rem_guard_sv_run_head` 保护，严禁更新任何列（含 `updated_at`）；恢复执行只能通过 `create_retry_run` 创建至多一条新的 `draft` Run（由 `uq_sv_runs_supersedes_run_id` 与咨询锁保证并发唯一）。

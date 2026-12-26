@@ -26,6 +26,11 @@ from app.adapters.db.base import Base
 
 _ACTOR_KIND_CHECK = "{column} IN ('human', 'agent', 'system', 'operator')"
 _DIGEST_CHECK = "{column} ~ '^[0-9a-f]{{64}}$'"
+_CANONICAL_VERSION_CHECK = "canonical_version IN ('legacy_strip_v1', 'strict_v2')"
+_STRICT_CHANNELS_SQL = (
+    "'amazon', 'shopify', 'tiktok_shop', 'meta_ads', 'tiktok_ads', "
+    "'google_ads', 'youtube', 'instagram', 'reddit'"
+)
 
 
 class SvTaskRecord(Base):
@@ -80,7 +85,8 @@ class SvTaskRevisionRecord(Base):
             name="ck_sv_task_revisions_goal_track",
         ),
         CheckConstraint(
-            "platform IN ('tiktok', 'instagram', 'youtube', 'other')",
+            f"(canonical_version = 'legacy_strip_v1' AND platform IN ('tiktok', 'instagram', 'youtube', 'other')) "
+            f"OR (canonical_version = 'strict_v2' AND platform IN ({_STRICT_CHANNELS_SQL}))",
             name="ck_sv_task_revisions_platform",
         ),
         CheckConstraint(
@@ -88,14 +94,39 @@ class SvTaskRevisionRecord(Base):
             "('confirmed_for_analysis', 'analysis_only', 'unknown', 'restricted', 'blocked')",
             name="ck_sv_task_revisions_rights_state",
         ),
-        CheckConstraint("market ~ '^[A-Z]{2}$'", name="ck_sv_task_revisions_market"),
         CheckConstraint(
-            "performance_end >= performance_start",
+            "(canonical_version = 'legacy_strip_v1' AND market ~ '^[A-Z]{2}$') "
+            "OR (canonical_version = 'strict_v2' AND market ~ '^[A-Z]{2}$' "
+            "AND market NOT IN ('UK', 'EU', 'GLOBAL'))",
+            name="ck_sv_task_revisions_market",
+        ),
+        CheckConstraint(
+            "performance_end >= performance_start AND "
+            "(canonical_version = 'legacy_strip_v1' OR (performance_end - performance_start) <= 732)",
             name="ck_sv_task_revisions_performance_window",
         ),
         CheckConstraint(
             _DIGEST_CHECK.format(column="brief_digest"),
             name="ck_sv_task_revisions_brief_digest",
+        ),
+        CheckConstraint(
+            _CANONICAL_VERSION_CHECK,
+            name="ck_sv_task_revisions_canonical_version",
+        ),
+        CheckConstraint(
+            "scope_migration_status IN ('native', 'backfilled_legacy', 'needs_manual_scope')",
+            name="ck_sv_task_revisions_scope_status",
+        ),
+        CheckConstraint(
+            "(operating_scope IS NULL AND operating_scope_sha256 IS NULL) "
+            "OR (operating_scope IS NOT NULL AND operating_scope_sha256 ~ '^[0-9a-f]{64}$')",
+            name="ck_sv_task_revisions_scope_sha_pair",
+        ),
+        CheckConstraint(
+            "canonical_version = 'legacy_strip_v1' "
+            "OR (operating_scope IS NOT NULL AND operating_scope_sha256 IS NOT NULL "
+            "AND scope_migration_status = 'native')",
+            name="ck_sv_task_revisions_scope_strict",
         ),
     )
 
@@ -116,6 +147,14 @@ class SvTaskRevisionRecord(Base):
     performance_timezone: Mapped[str] = mapped_column(String(64), nullable=False)
     stop_condition: Mapped[str] = mapped_column(Text, nullable=False)
     initial_rights_state: Mapped[str] = mapped_column(String(32), nullable=False)
+    operating_scope: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
+    operating_scope_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    scope_migration_status: Mapped[str] = mapped_column(
+        String(24), nullable=False, server_default=text("'needs_manual_scope'")
+    )
+    canonical_version: Mapped[str] = mapped_column(
+        String(24), nullable=False, server_default=text("'legacy_strip_v1'")
+    )
     brief_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
@@ -168,6 +207,16 @@ class SvRunRecord(Base):
             "'completed_with_limits', 'failed') OR primary_mechanism IS NOT NULL",
             name="ck_sv_runs_required_axis",
         ),
+        CheckConstraint(
+            "supersedes_run_id IS NULL OR supersedes_run_id <> id",
+            name="ck_sv_runs_not_self_supersede",
+        ),
+        Index(
+            "uq_sv_runs_supersedes_run_id",
+            "supersedes_run_id",
+            unique=True,
+            postgresql_where=text("supersedes_run_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
@@ -177,6 +226,11 @@ class SvRunRecord(Base):
     state: Mapped[str] = mapped_column(String(32), nullable=False)
     primary_mechanism: Mapped[str | None] = mapped_column(String(48))
     creative_dimension: Mapped[str | None] = mapped_column(String(48))
+    supersedes_run_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("sv_runs.id", ondelete="RESTRICT", name="fk_sv_runs_supersedes_run_id"),
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
@@ -206,6 +260,10 @@ class SvCommandReceiptRecord(Base):
             "octet_length(result_payload::text) <= 16384",
             name="ck_sv_command_receipts_result_size",
         ),
+        CheckConstraint(
+            _CANONICAL_VERSION_CHECK,
+            name="ck_sv_command_receipts_canonical_version",
+        ),
         Index("ix_sv_command_receipts_tenant_id", "tenant_id"),
     )
 
@@ -227,6 +285,9 @@ class SvCommandReceiptRecord(Base):
     input_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     result_payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     result_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    canonical_version: Mapped[str] = mapped_column(
+        String(24), nullable=False, server_default=text("'legacy_strip_v1'")
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -274,6 +335,10 @@ class SvTaskEventRecord(Base):
             _ACTOR_KIND_CHECK.format(column="executed_by_kind"),
             name="ck_sv_task_events_executed_by_kind",
         ),
+        CheckConstraint(
+            _CANONICAL_VERSION_CHECK,
+            name="ck_sv_task_events_canonical_version",
+        ),
         UniqueConstraint("event_sequence", name="uq_sv_task_events_event_sequence"),
         Index("ix_sv_task_events_timeline", "task_id", "event_sequence"),
     )
@@ -293,6 +358,9 @@ class SvTaskEventRecord(Base):
     run_revision: Mapped[int | None] = mapped_column(Integer)
     payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     payload_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    canonical_version: Mapped[str] = mapped_column(
+        String(24), nullable=False, server_default=text("'legacy_strip_v1'")
+    )
     initiated_by_kind: Mapped[str] = mapped_column(String(16), nullable=False)
     initiated_by_ref: Mapped[str] = mapped_column(String(255), nullable=False)
     executed_by_kind: Mapped[str] = mapped_column(String(16), nullable=False)
@@ -326,6 +394,10 @@ class SvRunPlanRecord(Base):
             _DIGEST_CHECK.format(column="plan_digest"),
             name="ck_sv_run_plans_digest",
         ),
+        CheckConstraint(
+            _CANONICAL_VERSION_CHECK,
+            name="ck_sv_run_plans_canonical_version",
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
@@ -341,6 +413,9 @@ class SvRunPlanRecord(Base):
     capability_catalog_version: Mapped[str] = mapped_column(String(64), nullable=False)
     plan_payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     plan_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    canonical_version: Mapped[str] = mapped_column(
+        String(24), nullable=False, server_default=text("'legacy_strip_v1'")
+    )
     input_refs: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
@@ -386,6 +461,10 @@ class SvArtifactRecord(Base):
             _DIGEST_CHECK.format(column="payload_digest"),
             name="ck_sv_artifacts_payload_digest",
         ),
+        CheckConstraint(
+            _CANONICAL_VERSION_CHECK,
+            name="ck_sv_artifacts_canonical_version",
+        ),
         Index("ix_sv_artifacts_task_type", "task_id", "artifact_type", "version"),
     )
 
@@ -404,6 +483,9 @@ class SvArtifactRecord(Base):
     proof_level: Mapped[str] = mapped_column(String(16), nullable=False)
     payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     payload_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    canonical_version: Mapped[str] = mapped_column(
+        String(24), nullable=False, server_default=text("'legacy_strip_v1'")
+    )
     input_refs: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, nullable=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
@@ -435,6 +517,10 @@ class SvRuntimeLineageLinkRecord(Base):
         CheckConstraint(
             "octet_length(verification_payload::text) <= 16384",
             name="ck_sv_runtime_lineage_payload_size",
+        ),
+        CheckConstraint(
+            _CANONICAL_VERSION_CHECK,
+            name="ck_sv_runtime_lineage_canonical_version",
         ),
         UniqueConstraint(
             "task_id",
@@ -470,6 +556,9 @@ class SvRuntimeLineageLinkRecord(Base):
     verifier_version: Mapped[str] = mapped_column(String(64), nullable=False)
     verification_payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     verification_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    canonical_version: Mapped[str] = mapped_column(
+        String(24), nullable=False, server_default=text("'legacy_strip_v1'")
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -652,6 +741,10 @@ class SvToolRunEventRecord(Base):
             _ACTOR_KIND_CHECK.format(column="executed_by_kind"),
             name="ck_sv_tool_run_events_executed_by_kind",
         ),
+        CheckConstraint(
+            _CANONICAL_VERSION_CHECK,
+            name="ck_sv_tool_run_events_canonical_version",
+        ),
         UniqueConstraint("event_sequence", name="uq_sv_tool_run_events_event_sequence"),
         Index("ix_sv_tool_run_events_timeline", "task_id", "event_sequence"),
     )
@@ -675,6 +768,9 @@ class SvToolRunEventRecord(Base):
     attempt_token: Mapped[int] = mapped_column(Integer, nullable=False)
     payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     payload_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    canonical_version: Mapped[str] = mapped_column(
+        String(24), nullable=False, server_default=text("'legacy_strip_v1'")
+    )
     initiated_by_kind: Mapped[str] = mapped_column(String(16), nullable=False)
     initiated_by_ref: Mapped[str] = mapped_column(String(255), nullable=False)
     executed_by_kind: Mapped[str] = mapped_column(String(16), nullable=False)
@@ -731,6 +827,10 @@ class SvDecisionEventRecord(Base):
             _DIGEST_CHECK.format(column="payload_digest"),
             name="ck_sv_decision_events_payload_digest",
         ),
+        CheckConstraint(
+            _CANONICAL_VERSION_CHECK,
+            name="ck_sv_decision_events_canonical_version",
+        ),
         UniqueConstraint("event_sequence", name="uq_sv_decision_events_event_sequence"),
         Index("ix_sv_decision_events_timeline", "task_id", "event_sequence"),
     )
@@ -755,6 +855,9 @@ class SvDecisionEventRecord(Base):
     rationale: Mapped[str | None] = mapped_column(Text)
     payload: Mapped[dict[str, Any]] = mapped_column(JSONB, nullable=False)
     payload_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    canonical_version: Mapped[str] = mapped_column(
+        String(24), nullable=False, server_default=text("'legacy_strip_v1'")
+    )
     decided_by_kind: Mapped[str] = mapped_column(String(16), nullable=False)
     decided_by_ref: Mapped[str] = mapped_column(String(255), nullable=False)
     created_at: Mapped[datetime] = mapped_column(

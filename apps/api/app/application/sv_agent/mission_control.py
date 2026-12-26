@@ -22,7 +22,8 @@ from app.adapters.db.sv_agent_models import (
     SvToolRunRecord,
 )
 from app.adapters.db.tenant_guard import resolve_session_tenant
-from app.domain.common.canonical import canonical_digest
+from app.domain.common.canonical import CanonicalJsonVersion, verify_canonical_digest
+from app.domain.common.operating_scope import parse_store_execution_scope
 from app.domain.sv_agent.artifact_contracts import ArtifactValidationError, validate_artifact
 from app.domain.sv_agent.entities import (
     CreativeDimension,
@@ -33,6 +34,7 @@ from app.domain.sv_agent.entities import (
     RunState,
     TargetPlatform,
     TaskBrief,
+    task_brief_digest_payload,
 )
 from app.domain.sv_agent.errors import InvalidRunPlan, JournalIntegrityError, TaskNotFound
 from app.domain.sv_agent.planning import (
@@ -109,6 +111,10 @@ class MissionTask:
     performance_timezone: str
     stop_condition: str
     initial_rights_state: RightsState
+    operating_scope: dict[str, Any] | None = None
+    operating_scope_sha256: str | None = None
+    scope_migration_status: str = "native"
+    canonical_version: str = "strict_v2"
 
 
 @dataclass(frozen=True, slots=True)
@@ -278,9 +284,14 @@ class MissionControl:
     async def inspect(self, task_id: UUID) -> MissionControlProjection:
         task_record, revision_record = await self._load_task(task_id)
         brief = _brief_from_record(revision_record)
-        if canonical_digest(brief) != revision_record.brief_digest:
+        revision_version = CanonicalJsonVersion(revision_record.canonical_version)
+        if not verify_canonical_digest(
+            task_brief_digest_payload(brief, version=revision_version),
+            revision_record.brief_digest,
+            version=revision_version,
+        ):
             raise JournalIntegrityError("mission_control_brief_digest_mismatch")
-        task_projection = _mission_task(task_record, brief)
+        task_projection = _mission_task(task_record, brief, revision_record)
         task_ref = f"task:{task_record.id}:r{task_record.current_revision}"
 
         if task_record.active_run_id is None:
@@ -516,7 +527,11 @@ class MissionControl:
                 run_ref,
             )
         if any(
-            canonical_digest(link.verification_payload) != link.verification_digest
+            not verify_canonical_digest(
+                link.verification_payload,
+                link.verification_digest,
+                version=CanonicalJsonVersion(link.canonical_version),
+            )
             for link in lineage_links
         ):
             raise JournalIntegrityError("mission_control_lineage_verification_digest_mismatch")
@@ -666,7 +681,11 @@ class MissionControl:
             raise JournalIntegrityError("mission_control_snapshot_changed")
 
 
-def _mission_task(record: SvTaskRecord, brief: TaskBrief) -> MissionTask:
+def _mission_task(
+    record: SvTaskRecord,
+    brief: TaskBrief,
+    revision: SvTaskRevisionRecord,
+) -> MissionTask:
     return MissionTask(
         task_id=record.id,
         task_revision=record.current_revision,
@@ -681,6 +700,14 @@ def _mission_task(record: SvTaskRecord, brief: TaskBrief) -> MissionTask:
         performance_timezone=brief.performance_window.timezone,
         stop_condition=brief.stop_condition,
         initial_rights_state=brief.initial_rights_state,
+        operating_scope=(
+            brief.operating_scope.to_contract_dict()
+            if brief.operating_scope is not None
+            else None
+        ),
+        operating_scope_sha256=revision.operating_scope_sha256,
+        scope_migration_status=revision.scope_migration_status,
+        canonical_version=revision.canonical_version,
     )
 
 
@@ -1006,7 +1033,11 @@ def _parse_plan(
     payload = record.plan_payload
     if not isinstance(payload, dict):
         raise JournalIntegrityError("mission_control_plan_payload_invalid")
-    if canonical_digest(payload) != record.plan_digest:
+    if not verify_canonical_digest(
+        payload,
+        record.plan_digest,
+        version=CanonicalJsonVersion(record.canonical_version),
+    ):
         raise JournalIntegrityError("mission_control_plan_digest_mismatch")
     if frozenset(payload) != _PLAN_PAYLOAD_KEYS:
         raise JournalIntegrityError("mission_control_plan_payload_invalid")
@@ -1138,7 +1169,11 @@ def _parse_artifact(
     task: SvTaskRecord,
     run: SvRunRecord,
 ) -> MissionArtifact:
-    if canonical_digest(record.payload) != record.payload_digest:
+    if not verify_canonical_digest(
+        record.payload,
+        record.payload_digest,
+        version=CanonicalJsonVersion(record.canonical_version),
+    ):
         raise JournalIntegrityError("mission_control_artifact_digest_mismatch")
     try:
         payload = validate_artifact(record.payload, expected_type=record.artifact_type)
@@ -1466,7 +1501,12 @@ def _next_action(
 
 def _brief_from_record(record: SvTaskRevisionRecord) -> TaskBrief:
     try:
-        return TaskBrief.create(
+        scope = (
+            parse_store_execution_scope(record.operating_scope)
+            if record.operating_scope is not None
+            else None
+        )
+        return TaskBrief(
             goal_track=GoalTrack(record.goal_track),
             decision_question=record.decision_question,
             subject=record.subject,
@@ -1480,6 +1520,8 @@ def _brief_from_record(record: SvTaskRevisionRecord) -> TaskBrief:
             ),
             stop_condition=record.stop_condition,
             initial_rights_state=RightsState(record.initial_rights_state),
+            operating_scope=scope,
+            scope_migration_status=record.scope_migration_status,
         )
     except (TypeError, ValueError) as exc:
         raise JournalIntegrityError("mission_control_task_revision_invalid") from exc

@@ -17,7 +17,8 @@ from app.adapters.db.sv_agent_models import (
     SvTaskRevisionRecord,
 )
 from app.adapters.db.tenant_guard import resolve_session_tenant
-from app.domain.common.canonical import canonical_digest
+from app.domain.common.canonical import CanonicalJsonVersion, verify_canonical_digest
+from app.domain.common.operating_scope import parse_store_execution_scope
 from app.domain.sv_agent.entities import (
     GoalTrack,
     PerformanceWindow,
@@ -25,6 +26,7 @@ from app.domain.sv_agent.entities import (
     RunState,
     TargetPlatform,
     TaskBrief,
+    task_brief_digest_payload,
 )
 from app.domain.sv_agent.errors import JournalIntegrityError
 from app.domain.sv_agent.runtime_records import ApprovalGateKind
@@ -253,6 +255,9 @@ class TaskInbox:
                     SvTaskRevisionRecord.performance_timezone,
                     SvTaskRevisionRecord.stop_condition,
                     SvTaskRevisionRecord.initial_rights_state,
+                    SvTaskRevisionRecord.operating_scope,
+                    SvTaskRevisionRecord.scope_migration_status,
+                    SvTaskRevisionRecord.canonical_version,
                     SvTaskRevisionRecord.brief_digest,
                     SvRunRecord.revision.label("active_run_revision"),
                     SvRunRecord.task_revision.label("active_run_task_revision"),
@@ -306,7 +311,12 @@ class TaskInbox:
             raise JournalIntegrityError("task_inbox_current_head_invalid")
         for row in rows:
             try:
-                brief = TaskBrief.create(
+                scope = (
+                    parse_store_execution_scope(row.operating_scope)
+                    if row.operating_scope is not None
+                    else None
+                )
+                brief = TaskBrief(
                     goal_track=GoalTrack(row.goal_track),
                     decision_question=row.decision_question,
                     subject=row.subject,
@@ -320,10 +330,17 @@ class TaskInbox:
                     ),
                     stop_condition=row.stop_condition,
                     initial_rights_state=RightsState(row.initial_rights_state),
+                    operating_scope=scope,
+                    scope_migration_status=row.scope_migration_status,
                 )
             except (TypeError, ValueError) as exc:
                 raise JournalIntegrityError("task_inbox_current_head_invalid") from exc
-            if canonical_digest(brief) != row.brief_digest:
+            row_version = CanonicalJsonVersion(row.canonical_version)
+            if not verify_canonical_digest(
+                task_brief_digest_payload(brief, version=row_version),
+                row.brief_digest,
+                version=row_version,
+            ):
                 raise JournalIntegrityError("task_inbox_brief_digest_mismatch")
 
         return TaskInboxProjection(

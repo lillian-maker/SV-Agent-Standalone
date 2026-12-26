@@ -20,6 +20,7 @@ from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.adapters.storage.tenant_paths import validate_project_storage_path
 from app.application.video_project_executor import target_video_duration
 from app.domain.common.safe_projection import assert_safe_projection_value
+from app.domain.governance.signoff import assert_two_way_separation
 from app.domain.products.entities import FactStatus
 from app.domain.video.projects import FactBindingMode, VideoProject, VideoProjectStep
 from app.domain.video.review import (
@@ -468,6 +469,14 @@ class VideoProjectReviewService:
         notes: str | None,
     ) -> VideoProjectReview:
         review = await self.get(project_id)
+        project = await self._repository.get(project_id)
+        if project is None:
+            raise VideoProjectReviewNotFound("The video project does not exist.")
+        if project.created_by_user_id is not None:
+            assert_two_way_separation(
+                producer=project.created_by_user_id,
+                reviewer=reviewer.strip(),
+            )
         if decision == "pass" and review.verdict == "fail":
             raise ReviewGateBlocked(
                 "The technical review gate has failures; record revise or reject."

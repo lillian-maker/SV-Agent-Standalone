@@ -80,3 +80,24 @@ class EventDigestMismatch(Exception):
 
 class JournalIntegrityError(Exception):
     code = "JOURNAL_INTEGRITY_ERROR"
+
+
+class InvalidOperatingScope(Exception):
+    code = "INVALID_OPERATING_SCOPE"
+
+
+class RunAlreadySuperseded(Exception):
+    code = "RUN_ALREADY_SUPERSEDED"
+
+
+class SeparationOfDutiesViolation(Exception):
+    code = "SEPARATION_OF_DUTIES_VIOLATION"
+
+
+class SignoffActorInvalid(Exception):
+    code = "SIGNOFF_ACTOR_INVALID"
+
+
+class SignoffNotFound(Exception):
+    code = "SIGNOFF_NOT_FOUND"
+

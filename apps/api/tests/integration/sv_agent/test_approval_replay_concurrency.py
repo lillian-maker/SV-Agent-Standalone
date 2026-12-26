@@ -37,7 +37,7 @@ def _task() -> Task:
             goal_track=GoalTrack.BRAND_VOICE_SOCIAL_RESONANCE,
             decision_question="Which replay boundary is internally consistent?",
             subject="Momcozy approval replay concurrency",
-            platform=TargetPlatform.TIKTOK,
+            platform=TargetPlatform.TIKTOK_SHOP,
             market="US",
             language="en-US",
             performance_window=PerformanceWindow(

@@ -25,6 +25,7 @@ from app.adapters.db.sv_agent_models import (
 )
 from app.adapters.db.sv_agent_repository import SvAgentRepository
 from app.adapters.db.tenant_guard import resolve_session_tenant
+from app.domain.common.canonical import CanonicalJsonVersion
 from app.domain.sv_agent.entities import RunState
 from app.domain.sv_agent.errors import JournalIntegrityError, TaskNotFound
 from app.domain.sv_agent.runtime_records import (
@@ -959,4 +960,5 @@ def _task_replay_entry(record: SvTaskEventRecord) -> ReplayEntry:
         run_revision=record.run_revision,
         payload=record.payload,
         payload_digest=record.payload_digest,
+        canonical_version=CanonicalJsonVersion(record.canonical_version),
     )
