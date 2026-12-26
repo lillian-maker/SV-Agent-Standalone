@@ -1,9 +1,0 @@
-{
-  "asset_sha256": "5562d1db723b038c538e3d21b52563b263a595f0be3d041e4c596aa69d4a6e87",
-  "asset_bytes": 5137778,
-  "request_sha256": "caabe54d6a2e11a574eb8171222d9d43236315a48b94ae50a7133270deb9b047",
-  "request_bytes": 6852296,
-  "runner_sha256": "87ab0d6b18a9a7ceacf28a185902e698cf1e425f7628e6138b6571474b56b13f",
-  "attempts": 0,
-  "credentials_persisted": false
-}

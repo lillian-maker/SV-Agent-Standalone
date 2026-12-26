@@ -1,9 +1,0 @@
-{
-  "changes": {
-    "S02": "remove malformed left arm only",
-    "S03": "place unsupported basket on counter"
-  },
-  "previous_artifacts": "retained",
-  "S08_master": "copied_byte_identical_from_v2",
-  "videos_pending_image_acceptance": true
-}

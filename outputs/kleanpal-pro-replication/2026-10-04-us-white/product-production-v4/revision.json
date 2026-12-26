@@ -1,7 +1,0 @@
-{
-  "previous_revision": "product-production-v3",
-  "retry_reason_S03": "terminal RequestLimitExceeded; previous task failed without media; resubmit serially with new SessionId",
-  "S03_prompt_and_image_unchanged": true,
-  "S05_correction": "hover over then touch actual central Start/Pause, main lid already closed; no assertion of closure animation",
-  "scope": "authorized local draft with disclosed limits"
-}

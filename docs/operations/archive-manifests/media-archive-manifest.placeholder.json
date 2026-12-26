@@ -1,0 +1,46 @@
+{
+  "schema": "sv-agent-media-archive-manifest-v1",
+  "status": "PLACEHOLDER_MANUAL_GENERATION_REQUIRED",
+  "merge_gate": "DO_NOT_MERGE_UNTIL_UPLOAD_AND_SHA256_VERIFY_PASS",
+  "base_commit": "<FILL_BEFORE_UPLOAD>",
+  "cos_bucket_placeholder": "<ARCHIVE_COS_BUCKET>",
+  "cos_prefix_placeholder": "<ARCHIVE_COS_PREFIX>",
+  "generated_by": "MANUAL_OPERATOR_REQUIRED_PER_DEC_M3_05",
+  "expected_untracked_groups": [
+    {
+      "path": "outputs/momcozy-content-assets",
+      "tracked_file_count_at_99a738b": 1544,
+      "retention": "private_versioned_cos"
+    },
+    {
+      "path": "outputs/kleanpal-pro-replication",
+      "tracked_file_count_at_99a738b": 798,
+      "retention": "private_versioned_cos"
+    },
+    {
+      "path": "outputs/other_img",
+      "tracked_file_count_at_99a738b": 62,
+      "retention": "private_versioned_cos"
+    },
+    {
+      "path": "outputs/pink-console-server-patches",
+      "tracked_file_count_at_99a738b": 12,
+      "retention": "private_versioned_cos"
+    },
+    {
+      "path": "outputs/oumomo-reverse-engineering/evidence/fixtures/pulse-mix.png",
+      "tracked_file_count_at_99a738b": 1,
+      "retention": "private_versioned_cos"
+    },
+    {
+      "path": "sites/viral-replication-workbench/dist",
+      "tracked_file_count_at_99a738b": 42,
+      "retention": "private_versioned_cos"
+    }
+  ],
+  "kept_tracked_text_evidence": {
+    "path": "outputs/oumomo-reverse-engineering",
+    "tracked_file_count_after_untrack": 45
+  },
+  "entries": []
+}

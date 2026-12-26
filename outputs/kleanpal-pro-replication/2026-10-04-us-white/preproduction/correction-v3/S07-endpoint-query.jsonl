@@ -1,6 +1,0 @@
-{"state": "PROCESSING", "error_code": 0, "error_code_ext": "", "query_count": 1, "elapsed_seconds": 0.152, "billing_state": "unknown"}
-{"state": "PROCESSING", "error_code": 0, "error_code_ext": "", "query_count": 2, "elapsed_seconds": 10.339, "billing_state": "unknown"}
-{"state": "PROCESSING", "error_code": 0, "error_code_ext": "", "query_count": 3, "elapsed_seconds": 20.499, "billing_state": "unknown"}
-{"state": "PROCESSING", "error_code": 0, "error_code_ext": "", "query_count": 4, "elapsed_seconds": 30.645, "billing_state": "unknown"}
-{"state": "PROCESSING", "error_code": 0, "error_code_ext": "", "query_count": 5, "elapsed_seconds": 41.116, "billing_state": "unknown"}
-{"state": "FINISH", "error_code": 0, "error_code_ext": "", "query_count": 6, "elapsed_seconds": 51.26, "billing_state": "unknown"}
