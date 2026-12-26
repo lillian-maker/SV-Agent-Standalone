@@ -7,13 +7,14 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from tests.contracts.loader import get_soul_contracts_root, load_contract_json
 from tools.ci.scan_seller_sanitization import (
     build_extra_neutrality_rules,
     load_soul_rules,
     run_scan,
     scan_text,
 )
+
+from tests.contracts.loader import get_soul_contracts_root, load_contract_json
 
 CONTRACT_FILE = "docs/contracts/sage-d04-05-seller-sanitization-v1.json"
 

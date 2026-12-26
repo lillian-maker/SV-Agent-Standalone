@@ -275,8 +275,8 @@ def _collect_object_key_findings(
     from app.domain.common.product_identity import load_product_identity
 
     identity = load_product_identity()
-    sample_tenant = UUID("00000000-0000-4000-8000-000000000001")
-    sample_project = UUID("00000000-0000-4000-8000-000000000002")
+    sample_tenant = UUID("11111111-1111-4111-8111-111111111191")
+    sample_project = UUID("11111111-1111-4111-8111-111111111192")
     values = [
         identity.default_cos_prefix,
         tenant_project_relative_prefix(sample_tenant, sample_project),
