@@ -106,7 +106,9 @@ async def test_billing_permission_is_reported_without_leaking_account_ids(
     assert response.status_code == 403
     body = response.json()
     assert body["code"] == "BILLING_PERMISSION_REQUIRED"
-    assert "finance:DescribeBillSummaryByProduct" in body["detail"]
+    assert "read-only billing permission" in body["detail"]
+    assert "DescribeBillSummaryByProduct" not in body["detail"]
+    assert "QcloudFinanceReadOnlyAccess" not in body["detail"]
     assert "9999999999" not in response.text
 
 

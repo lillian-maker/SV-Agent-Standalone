@@ -167,12 +167,12 @@ const nextActionEvidenceKinds = new Set([
 function nextActionLinkTarget(kind: string, taskId: string) {
   const encodedTaskId = encodeURIComponent(taskId);
   if (nextActionApprovalKinds.has(kind)) {
-    return { to: `/sv-agent/tasks/${encodedTaskId}/approval-replay`, label: "前往批准与回放" };
+    return { to: `/tasks/${encodedTaskId}/approval-replay`, label: "前往批准与回放" };
   }
   if (nextActionEvidenceKinds.has(kind)) {
-    return { to: `/sv-agent/tasks/${encodedTaskId}/evidence`, label: "前往证据与产物" };
+    return { to: `/tasks/${encodedTaskId}/evidence`, label: "前往证据与产物" };
   }
-  return { to: "/sv-agent/tasks", label: "前往 Task 收件箱" };
+  return { to: "/tasks", label: "前往 Task 收件箱" };
 }
 
 const blockerCopy: Record<string, string> = {  RUN_NOT_STARTED: "Task 已保存，但还没有权威 Run。",
@@ -215,7 +215,7 @@ function formatTime(value: string | null) {
 export function MissionControlPage() {
   const { taskId } = useParams<"taskId">();
   const workspace = useQuery({
-    queryKey: ["sv-agent", "mission-control", taskId],
+    queryKey: ["tasks", "mission-control", taskId],
     queryFn: () => api.getSvAgentMissionControl(taskId!),
     enabled: Boolean(taskId),
   });
@@ -244,7 +244,7 @@ export function MissionControlPage() {
         <div className="mission-control-frame">
           <header className="mission-control-hero">
             <div>
-              <Link className="back-link" to="/sv-agent/tasks">← 返回 Task 收件箱</Link>
+              <Link className="back-link" to="/tasks">← 返回 Task 收件箱</Link>
               <h1>{data ? data.task.subject : "Mission Control"}</h1>
               {data && <p>{data.task.decision_question}</p>}
             </div>
@@ -322,7 +322,7 @@ export function MissionControlPage() {
       <div className="mission-control-frame">
         <header className="mission-control-hero">
           <div>
-            <Link className="back-link" to="/sv-agent/tasks">← 返回 Task 收件箱</Link>
+            <Link className="back-link" to="/tasks">← 返回 Task 收件箱</Link>
             <h1>{data.task.subject}</h1>
             <p>{data.task.decision_question}</p>
           </div>
@@ -499,7 +499,7 @@ export function MissionControlPage() {
                     当前投影没有可恢复的 command receipt；「恢复原命令」不可用。
                   </p>
                 )}
-                <label htmlFor="command-instruction">给 SV-Agent 的说明</label>
+                <label htmlFor="command-instruction">给工作台的说明</label>
                 <textarea id="command-instruction" maxLength={1000} required rows={3} value={instruction} onChange={(event) => setInstruction(event.target.value)} />
                 <button className="button button-primary" type="submit">预览 AgentCommand</button>
               </form>
@@ -533,7 +533,7 @@ export function MissionControlPage() {
 
           <aside className="mission-control-side">
             <section className="mission-agent-explanation" aria-labelledby="agent-explanation-heading">
-              <h2 id="agent-explanation-heading">SV-Agent 当前判断</h2>
+              <h2 id="agent-explanation-heading">当前系统判断</h2>
               <p>{explanationSummary}</p>
               {data.explanation.citations.length > 0 ? (
                 <details className="mission-audit-details">
@@ -581,20 +581,20 @@ export function MissionControlPage() {
               </dl>
               <Link
                 className="button button-secondary mission-evidence-link"
-                to={`/sv-agent/tasks/${encodeURIComponent(data.task.task_id)}/evidence`}
+                to={`/tasks/${encodeURIComponent(data.task.task_id)}/evidence`}
               >
                 查看证据与产物
               </Link>
               <Link
                 className="button button-secondary mission-evidence-link"
-                to={`/sv-agent/tasks/${encodeURIComponent(data.task.task_id)}/approval-replay`}
+                to={`/tasks/${encodeURIComponent(data.task.task_id)}/approval-replay`}
               >
                 查看批准与回放
               </Link>
             </section>
 
             <section className="mission-guard">
-              <strong>SV-Agent 不会做什么</strong>
+              <strong>系统不会做什么</strong>
               <p>不会把播放量变成产品事实，不会展示私有推理，也不会绕过人工门进行生成、渲染或发布。</p>
             </section>
           </aside>

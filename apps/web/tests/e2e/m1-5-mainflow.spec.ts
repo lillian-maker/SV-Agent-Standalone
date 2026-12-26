@@ -121,7 +121,7 @@ test("DoD #3: opens compare from evidence artifacts using control/variant and st
     "Compare Flow E2E",
   );
 
-  await page.route("**/api/desktop/v1/sv-agent/tasks/e2e-task-compare/artifacts", async (route) => {
+  await page.route("**/api/desktop/v1/tasks/e2e-task-compare/artifacts", async (route) => {
     await route.fulfill({
       status: 200,
       contentType: "application/json",
@@ -160,7 +160,7 @@ test("DoD #3: opens compare from evidence artifacts using control/variant and st
     });
   });
 
-  await page.goto("/sv-agent/tasks/e2e-task-compare/evidence");
+  await page.goto("/tasks/e2e-task-compare/evidence");
   const compareLink = page.getByRole("link", { name: "打开 Control / Variant 对比" });
   await expect(compareLink).toBeVisible();
   await compareLink.click();
@@ -250,7 +250,7 @@ test("DoD #4: degrades gracefully without uncaught errors when sessionStorage th
   await expect(page.getByRole("heading", { name: "API Key 设置" })).toBeVisible();
   await expect(page.getByText(/当前环境无法访问浏览器本地存储/)).toBeVisible();
 
-  await page.getByRole("link", { name: "SV-Agent", exact: true }).click();
+  await page.getByRole("link", { name: "任务中心", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Task 与决定收件箱" })).toBeVisible();
   await expect(page.getByText(/当前环境无法访问浏览器本地存储/)).toBeVisible();
 

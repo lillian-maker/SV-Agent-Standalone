@@ -94,7 +94,7 @@ async def test_task_inbox_route_returns_only_the_read_only_persisted_projection(
         executed_by=ActorStamp(kind=ActorKind.AGENT, ref="sv-agent"),
     )
 
-    response = await client.get("/api/v1/sv-agent/tasks")
+    response = await client.get("/api/v1/tasks")
 
     assert response.status_code == 200
     assert response.json() == {
@@ -142,7 +142,7 @@ async def test_task_inbox_route_returns_stable_problem_details(
 
     monkeypatch.setattr(sv_agent_route.TaskInbox, "inspect", fail_inspection)
 
-    response = await client.get("/api/v1/sv-agent/tasks")
+    response = await client.get("/api/v1/tasks")
 
     assert response.status_code == status
     assert response.headers["content-type"] == "application/problem+json"
@@ -180,7 +180,7 @@ async def test_mission_control_route_returns_nested_read_only_task_projection(
     )
     before = await _runtime_row_counts(db_session)
 
-    response = await client.get(f"/api/v1/sv-agent/tasks/{task.id}")
+    response = await client.get(f"/api/v1/tasks/{task.id}")
 
     after = await _runtime_row_counts(db_session)
     assert response.status_code == 200
@@ -269,7 +269,7 @@ async def test_evidence_artifact_route_returns_a_read_only_closed_projection(
     )
     before = await _runtime_row_counts(db_session)
 
-    response = await client.get(f"/api/v1/sv-agent/tasks/{task.id}/artifacts")
+    response = await client.get(f"/api/v1/tasks/{task.id}/artifacts")
 
     after = await _runtime_row_counts(db_session)
     assert response.status_code == 200
@@ -330,7 +330,7 @@ async def test_evidence_artifact_route_returns_stable_task_not_found_problem(
     client: AsyncClient,
 ) -> None:
     response = await client.get(
-        "/api/v1/sv-agent/tasks/24000000-0000-0000-0000-000000000097/artifacts"
+        "/api/v1/tasks/24000000-0000-0000-0000-000000000097/artifacts"
     )
 
     assert response.status_code == 404
@@ -362,7 +362,7 @@ async def test_evidence_artifact_route_returns_stable_problem_details(
     )
 
     response = await client.get(
-        "/api/v1/sv-agent/tasks/24000000-0000-0000-0000-000000000096/artifacts"
+        "/api/v1/tasks/24000000-0000-0000-0000-000000000096/artifacts"
     )
 
     assert response.status_code == status
@@ -401,7 +401,7 @@ async def test_approval_replay_route_returns_a_read_only_closed_projection(
     )
     before = await _runtime_row_counts(db_session)
 
-    response = await client.get(f"/api/v1/sv-agent/tasks/{task.id}/replay")
+    response = await client.get(f"/api/v1/tasks/{task.id}/replay")
 
     after = await _runtime_row_counts(db_session)
     assert response.status_code == 200
@@ -465,7 +465,7 @@ async def test_approval_replay_route_returns_stable_task_not_found_problem(
     client: AsyncClient,
 ) -> None:
     response = await client.get(
-        "/api/v1/sv-agent/tasks/24000000-0000-0000-0000-000000000095/replay"
+        "/api/v1/tasks/24000000-0000-0000-0000-000000000095/replay"
     )
 
     assert response.status_code == 404
@@ -503,7 +503,7 @@ async def test_approval_replay_route_returns_stable_problem_details(
     )
 
     response = await client.get(
-        "/api/v1/sv-agent/tasks/24000000-0000-0000-0000-000000000094/replay"
+        "/api/v1/tasks/24000000-0000-0000-0000-000000000094/replay"
     )
 
     assert response.status_code == status
@@ -514,7 +514,7 @@ async def test_approval_replay_route_returns_stable_problem_details(
 async def test_mission_control_route_returns_stable_task_not_found_problem(
     client: AsyncClient,
 ) -> None:
-    response = await client.get("/api/v1/sv-agent/tasks/24000000-0000-0000-0000-000000000099")
+    response = await client.get("/api/v1/tasks/24000000-0000-0000-0000-000000000099")
 
     assert response.status_code == 404
     assert response.headers["content-type"] == "application/problem+json"
@@ -540,7 +540,7 @@ async def test_mission_control_route_returns_stable_problem_details(
 
     monkeypatch.setattr(sv_agent_route.MissionControl, "inspect", fail_inspection)
 
-    response = await client.get("/api/v1/sv-agent/tasks/24000000-0000-0000-0000-000000000098")
+    response = await client.get("/api/v1/tasks/24000000-0000-0000-0000-000000000098")
 
     assert response.status_code == status
     assert response.headers["content-type"] == "application/problem+json"
@@ -553,3 +553,20 @@ def _nested_keys(value: object) -> set[str]:
     if isinstance(value, list):
         return {nested for child in value for nested in _nested_keys(child)}
     return set()
+
+
+@pytest.mark.parametrize(
+    "legacy_path",
+    [
+        "/api/v1/sv-agent/tasks",
+        "/api/v1/sv-agent/tasks/24000000-0000-0000-0000-000000000099",
+        "/api/desktop/v1/sv-agent/tasks",
+        "/api/desktop/v1/sv-agent/tasks/24000000-0000-0000-0000-000000000099",
+    ],
+)
+async def test_legacy_sv_agent_paths_return_404_when_authenticated(
+    client: AsyncClient,
+    legacy_path: str,
+) -> None:
+    response = await client.get(legacy_path)
+    assert response.status_code == 404

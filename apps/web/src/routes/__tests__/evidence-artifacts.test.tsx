@@ -179,7 +179,7 @@ describe("SV-Agent Evidence and Artifacts", () => {
   it("shows the canonical graph and keeps four evidence planes separate", async () => {
     const methods: string[] = [];
     server.use(
-      http.get("/api/desktop/v1/sv-agent/tasks/:taskId/artifacts", ({ params, request }) => {
+      http.get("/api/desktop/v1/tasks/:taskId/artifacts", ({ params, request }) => {
         expect(params.taskId).toBe(taskId);
         methods.push(request.method);
         return HttpResponse.json(workspace);
@@ -187,7 +187,7 @@ describe("SV-Agent Evidence and Artifacts", () => {
     );
 
     const user = userEvent.setup();
-    render(<TestApp initialEntries={[`/sv-agent/tasks/${taskId}/evidence`]} />);
+    render(<TestApp initialEntries={[`/tasks/${taskId}/evidence`]} />);
 
     expect(
       await screen.findByRole("heading", { name: "换尿布反应挑战的证据与产物" }),
@@ -252,7 +252,7 @@ describe("SV-Agent Evidence and Artifacts", () => {
     expect(screen.queryByRole("link", { name: "打开 Control / Variant 对比" })).toBeNull();
     expect(screen.queryByText(/winner|胜者|赢家/i)).toBeNull();
     expect(
-      screen.getByText("不会读取本地文件系统或 Momcozy 私有素材库。"),
+      screen.getByText("不会读取本地文件系统或私有素材库。"),
     ).toBeVisible();
     expect(
       screen.getByText("不会自动绑定外部 Performance、Experiment 或 Asset 证据包。"),
@@ -266,7 +266,7 @@ describe("SV-Agent Evidence and Artifacts", () => {
 
   it("shows an empty authoritative workspace when no active Run exists", async () => {
     server.use(
-      http.get("/api/desktop/v1/sv-agent/tasks/:taskId/artifacts", () =>
+      http.get("/api/desktop/v1/tasks/:taskId/artifacts", () =>
         HttpResponse.json({
           ...workspace,
           run: null,
@@ -281,7 +281,7 @@ describe("SV-Agent Evidence and Artifacts", () => {
       ),
     );
 
-    render(<TestApp initialEntries={[`/sv-agent/tasks/${taskId}/evidence`]} />);
+    render(<TestApp initialEntries={[`/tasks/${taskId}/evidence`]} />);
 
     expect(
       await screen.findByText("尚未创建权威 Run，因此没有可展示的产物图谱。"),
@@ -294,7 +294,7 @@ describe("SV-Agent Evidence and Artifacts", () => {
     let attempts = 0;
     const methods: string[] = [];
     server.use(
-      http.get("/api/desktop/v1/sv-agent/tasks/:taskId/artifacts", ({ request }) => {
+      http.get("/api/desktop/v1/tasks/:taskId/artifacts", ({ request }) => {
         methods.push(request.method);
         attempts += 1;
         return attempts === 1
@@ -314,7 +314,7 @@ describe("SV-Agent Evidence and Artifacts", () => {
     );
 
     const user = userEvent.setup();
-    render(<TestApp initialEntries={[`/sv-agent/tasks/${taskId}/evidence`]} />);
+    render(<TestApp initialEntries={[`/tasks/${taskId}/evidence`]} />);
 
     const alert = await screen.findByRole("alert");
     expect(screen.getByRole("heading", { name: "证据与产物" })).toBeVisible();
@@ -334,7 +334,7 @@ describe("SV-Agent Evidence and Artifacts", () => {
   it("keeps task identity and last-good data when a refresh fails", async () => {
     let attempts = 0;
     server.use(
-      http.get("/api/desktop/v1/sv-agent/tasks/:taskId/artifacts", () => {
+      http.get("/api/desktop/v1/tasks/:taskId/artifacts", () => {
         attempts += 1;
         return attempts === 1
           ? HttpResponse.json(workspace)
@@ -357,7 +357,7 @@ describe("SV-Agent Evidence and Artifacts", () => {
     });
     render(
       <QueryClientProvider client={queryClient}>
-        <MemoryRouter initialEntries={[`/sv-agent/tasks/${taskId}/evidence`]}>
+        <MemoryRouter initialEntries={[`/tasks/${taskId}/evidence`]}>
           <AppRoutes />
         </MemoryRouter>
       </QueryClientProvider>,
@@ -389,7 +389,7 @@ describe("SV-Agent Evidence and Artifacts", () => {
     const controlRef = "version-control-1";
     const variantRef = "version-variant-2";
     server.use(
-      http.get("/api/desktop/v1/sv-agent/tasks/:taskId/artifacts", () =>
+      http.get("/api/desktop/v1/tasks/:taskId/artifacts", () =>
         HttpResponse.json({
           ...workspace,
           comparison: {
@@ -476,7 +476,7 @@ describe("SV-Agent Evidence and Artifacts", () => {
     );
 
     const user = userEvent.setup();
-    render(<TestApp initialEntries={[`/sv-agent/tasks/${taskId}/evidence`]} />);
+    render(<TestApp initialEntries={[`/tasks/${taskId}/evidence`]} />);
 
     const link = await screen.findByRole("link", { name: "打开 Control / Variant 对比" });
     expect(link).toHaveAttribute(

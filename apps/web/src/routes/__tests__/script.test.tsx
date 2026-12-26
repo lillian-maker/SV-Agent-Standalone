@@ -60,9 +60,9 @@ function creativeComparisonFixture() {
     variant: { version_id: variant.id, parent_version_id: control.id, created_at: variant.created_at, draft: variant.draft, stored_validation_report: control.validation_report, live_validation_report: variant.validation_report, storyboard_readiness: "blocked" },
     differences: [{ section: "script", path: "titles[0]", change: "changed", kind: "unexpected_change", control_present: true, variant_present: true, control: "Fact-led draft", variant: "A relief-first hook" }],
     product_truth_gate: { status: "pass", snapshot_id: "snapshot-1", pattern_key: "problem_solution", pattern_version: "1.0", selected_facts: script.fact_contract.selected.map((item) => ({ id: item.id, availability: "present", claim: item.claim, status: item.status })), excluded_facts: [] },
-    performance_evidence: { availability: "unavailable", source_reference: "docs/research/leap/public-report-evidence.md", limitation: "No approved machine-readable performance evidence package is connected." },
-    experiment_evidence: { availability: "unavailable", source_reference: "docs/research/oumomo/evidence-index.md", limitation: "No approved experiment manifest is connected to this comparison." },
-    asset_evidence: { availability: "unavailable", source_reference: "tools/momcozy_assets/README.md", limitation: "No approved Asset Bundle or Commercial Approval is connected." },
+    performance_evidence: { availability: "unavailable", source_reference: "unconfigured:performance-evidence", limitation: "No approved machine-readable performance evidence package is connected." },
+    experiment_evidence: { availability: "unavailable", source_reference: "unconfigured:experiment-evidence", limitation: "No approved experiment manifest is connected to this comparison." },
+    asset_evidence: { availability: "unavailable", source_reference: "unconfigured:asset-evidence", limitation: "No approved Asset Bundle or Commercial Approval is connected." },
     limitations: evidenceNeeds,
     projection_digest: "f".repeat(64),
   };

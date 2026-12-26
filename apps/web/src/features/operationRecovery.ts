@@ -1,4 +1,5 @@
 import { ApiProblem, ApiResponseParseError, ApiTransportError } from "../api/client";
+import { PRODUCT_IDENTITY } from "../config/productIdentity";
 
 export type RecoverableOperationKind = "product_import" | "script_generation";
 
@@ -21,7 +22,7 @@ export interface OperationRecord {
   updated_at: string;
 }
 
-const STORAGE_KEY = "factframe.operation-recovery.v1";
+const STORAGE_KEY = `${PRODUCT_IDENTITY.slug}.operation-recovery.v1`;
 const MAX_RECORDS = 20;
 const STORAGE_PROBE_KEY = "__sv_storage_probe__";
 

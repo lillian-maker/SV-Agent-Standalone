@@ -27,6 +27,7 @@ from app.ports.video_provider import (
     VideoSubmission,
     VideoTaskStatus,
 )
+from app.settings import settings
 
 
 class TokenHubVideoProvider:
@@ -39,11 +40,13 @@ class TokenHubVideoProvider:
         base_url: str,
         api_key: str,
         ssrf_guard: SsrfGuard | None = None,
+        user_agent: str | None = None,
     ) -> None:
         self.client = client
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.ssrf_guard = ssrf_guard or SsrfGuard()
+        self.user_agent = user_agent or settings.provider_user_agent
 
     async def submit(self, request: VideoGenerationRequest) -> VideoSubmission:
         spec = video_model(request.model)
@@ -304,7 +307,7 @@ class TokenHubVideoProvider:
         return {
             "Authorization": f"Bearer {self.api_key}",
             "Content-Type": "application/json",
-            "User-Agent": "Magpie/0.1.1255",
+            "User-Agent": self.user_agent,
         }
 
     @staticmethod

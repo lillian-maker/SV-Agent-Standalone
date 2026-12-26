@@ -1,7 +1,9 @@
 import json
+import os
 from typing import Any
 
 import httpx
+from app.domain.common.product_identity import load_product_identity
 from app.ports.image_provider import (
     ImageBudgetExceeded,
     ImageGenerationItem,
@@ -24,11 +26,17 @@ class TokenHubImageProvider:
         base_url: str,
         api_key: str,
         path: str = "/images/generations",
+        user_agent: str | None = None,
     ) -> None:
         self.client = client
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.path = path
+        self.user_agent = (
+            user_agent
+            or os.environ.get("REM_PROVIDER_USER_AGENT")
+            or load_product_identity().default_user_agent("0.1.0")
+        )
 
     async def generate(self, request: ImageGenerationRequest) -> ImageGenerationResult:
         payload: dict[str, Any] = {
@@ -46,7 +54,7 @@ class TokenHubImageProvider:
                 headers={
                     "Authorization": f"Bearer {self.api_key}",
                     "Content-Type": "application/json",
-                    "User-Agent": "Magpie/0.1.1255",
+                    "User-Agent": self.user_agent,
                 },
                 json=payload,
                 timeout=httpx.Timeout(180, connect=10),

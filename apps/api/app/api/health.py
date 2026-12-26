@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.adapters.db.session import get_db_session
 from app.api.problems import get_request_id, problem_response
 from app.application.provider_credential_factory import build_provider_credential_service
+from app.domain.common.product_identity import load_product_identity
 from app.domain.providers.errors import CredentialEncryptionUnavailable
 from app.domain.providers.model_routes import model_route
 from app.settings import settings
@@ -22,7 +23,7 @@ async def liveness(request: Request, response: Response) -> dict[str, str]:
     response.headers["X-Request-Id"] = req_id
     return {
         "status": "ok",
-        "service": "reverse-engineer-mode-api",
+        "service": load_product_identity().service_name,
         "request_id": req_id,
     }
 

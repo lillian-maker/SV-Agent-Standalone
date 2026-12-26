@@ -1,4 +1,6 @@
-export const NEW_TASK_DRAFT_STORAGE_KEY = "sv-agent-new-task-drafts/v2";
+import { PRODUCT_IDENTITY } from "../../../config/productIdentity";
+
+export const NEW_TASK_DRAFT_STORAGE_KEY = `${PRODUCT_IDENTITY.slug}.new-task-drafts/v2`;
 
 const MAX_DRAFTS = 20;
 const MAX_ENVELOPE_BYTES = 256 * 1024;

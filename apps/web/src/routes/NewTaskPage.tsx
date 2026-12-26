@@ -292,12 +292,12 @@ export function NewTaskPage() {
       return;
     }
     setBaseline(JSON.stringify(readFormContent()));
-    navigate("/sv-agent/tasks", { state: { localDraftSaved: true } });
+    navigate("/tasks", { state: { localDraftSaved: true } });
   }
 
   return (
     <section className="page page-wide new-task-page">
-      <Link className="back-link" to="/sv-agent/tasks">← 返回 Task 收件箱</Link>
+      <Link className="back-link" to="/tasks">← 返回 Task 收件箱</Link>
       <div className="new-task-heading">
         <div>
           <h1>新建复刻任务草稿</h1>
@@ -426,7 +426,7 @@ export function NewTaskPage() {
         </div>
 
         <aside className="new-task-preview" aria-label="草稿处理范围">
-          <h2>SV-Agent 将如何处理</h2>
+          <h2>工作台将如何处理</h2>
           <p>当前只记录 brief，后续才能接入参考、拆解机制并请求人工决定。</p>
           <div className="new-task-record">
             <strong>将记录</strong>

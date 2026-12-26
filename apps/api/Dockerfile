@@ -10,6 +10,7 @@ WORKDIR /workspace
 COPY --from=uv /uv /uvx /bin/
 COPY apps/api/pyproject.toml apps/api/uv.lock apps/api/
 RUN uv sync --project apps/api --frozen --no-dev --no-install-project
+COPY config/product-identity.json config/product-identity.json
 COPY apps/api apps/api
 COPY migrations migrations
 COPY tools/ops tools/ops

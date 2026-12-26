@@ -93,7 +93,7 @@ const subjectLabels: Record<EvidenceSubjectSummary["state"], string> = {
 
 const nonEffectLabels: Record<string, string> = {
   does_not_write_postgresql: "不会写入 PostgreSQL 或推进 Task / Run。",
-  does_not_read_filesystem_or_private_assets: "不会读取本地文件系统或 Momcozy 私有素材库。",
+  does_not_read_filesystem_or_private_assets: "不会读取本地文件系统或私有素材库。",
   does_not_bind_external_evidence_packages: "不会自动绑定外部 Performance、Experiment 或 Asset 证据包。",
   does_not_infer_control_or_variant_versions: "不会猜测 Control / Variant，也不会把 generic ID 当成 ScriptVersion。",
   does_not_render_or_publish: "不会生成、渲染、上传或发布视频。",
@@ -241,7 +241,7 @@ function EvidencePlane({
 export function EvidenceArtifactsPage() {
   const { taskId } = useParams<"taskId">();
   const workspace = useQuery({
-    queryKey: ["sv-agent", "evidence-artifacts", taskId],
+    queryKey: ["tasks", "evidence-artifacts", taskId],
     queryFn: () => api.getSvAgentEvidenceArtifacts(taskId!),
     enabled: Boolean(taskId),
   });
@@ -282,7 +282,7 @@ export function EvidenceArtifactsPage() {
       <div className="evidence-frame">
         <header className="evidence-hero">
           <div>
-            <Link className="back-link" to={`/sv-agent/tasks/${encodeURIComponent(taskId)}`}>
+            <Link className="back-link" to={`/tasks/${encodeURIComponent(taskId)}`}>
               ← 返回 Mission Control
             </Link>
             <h1>{data ? `${data.task.subject}的证据与产物` : "证据与产物"}</h1>
@@ -296,7 +296,7 @@ export function EvidenceArtifactsPage() {
               {workspace.dataUpdatedAt > 0 && (
                 <span>数据截至：{formatTime(new Date(workspace.dataUpdatedAt).toISOString())}</span>
               )}
-              <Link to={`/sv-agent/tasks/${encodeURIComponent(taskId)}/approval-replay`}>
+              <Link to={`/tasks/${encodeURIComponent(taskId)}/approval-replay`}>
                 查看批准与回放
               </Link>
             </div>

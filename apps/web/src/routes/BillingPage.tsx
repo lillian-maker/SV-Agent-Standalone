@@ -85,20 +85,10 @@ export function BillingPage() {
 
       {permissionRequired && (
         <div className="state-card state-error billing-permission">
-          <strong>需要腾讯云财务只读权限</strong>
+          <strong>需要财务只读权限</strong>
           <p>
-            当前 key 缺少 <code>finance:DescribeBillSummaryByProduct</code>。
-            请给 Tencent VOD AIGC 使用的子账号授予{" "}
-            <code>QcloudFinanceReadOnlyAccess</code>，或添加同名自定义策略。
+            当前账单连接凭据缺少财务只读权限，请联系管理员核对只读账单授权后重试。
           </p>
-          <a
-            className="button button-secondary"
-            href="https://console.cloud.tencent.com/cam/policy"
-            target="_blank"
-            rel="noreferrer"
-          >
-            打开 CAM 策略控制台
-          </a>
         </div>
       )}
 

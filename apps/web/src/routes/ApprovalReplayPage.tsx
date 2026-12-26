@@ -225,7 +225,7 @@ function ApprovalCard({
 export function ApprovalReplayPage() {
   const { taskId } = useParams<"taskId">();
   const workspace = useQuery({
-    queryKey: ["sv-agent", "approval-replay", taskId],
+    queryKey: ["tasks", "approval-replay", taskId],
     queryFn: () => api.getSvAgentApprovalReplay(taskId!),
     enabled: Boolean(taskId),
   });
@@ -248,7 +248,7 @@ export function ApprovalReplayPage() {
         <div className="approval-frame">
           <header className="approval-hero">
             <div>
-              <Link className="back-link" to={`/sv-agent/tasks/${encodeURIComponent(taskId)}`}>
+              <Link className="back-link" to={`/tasks/${encodeURIComponent(taskId)}`}>
                 ← 返回 Mission Control
               </Link>
               <h1>{data ? `${data.task.subject}的批准与回放` : "批准与回放"}</h1>
@@ -284,7 +284,7 @@ export function ApprovalReplayPage() {
       <div className="approval-frame">
         <header className="approval-hero">
           <div>
-            <Link className="back-link" to={`/sv-agent/tasks/${encodeURIComponent(taskId)}`}>
+            <Link className="back-link" to={`/tasks/${encodeURIComponent(taskId)}`}>
               ← 返回 Mission Control
             </Link>
             <h1>{data.task.subject}的批准与回放</h1>
@@ -390,7 +390,7 @@ export function ApprovalReplayPage() {
               <p>如果要判断一项请求是否合理，先回到证据与产物页核对版本和证据边界。</p>
               <Link
                 className="button button-secondary"
-                to={`/sv-agent/tasks/${encodeURIComponent(taskId)}/evidence`}
+                to={`/tasks/${encodeURIComponent(taskId)}/evidence`}
               >
                 查看证据与产物
               </Link>

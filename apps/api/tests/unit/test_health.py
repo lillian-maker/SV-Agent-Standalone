@@ -11,6 +11,6 @@ async def test_liveness_reports_service_identity() -> None:
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "ok"
-    assert body["service"] == "reverse-engineer-mode-api"
+    assert body["service"] == "product-video-workbench-api"
     assert body["request_id"]
     assert response.headers["x-request-id"] == body["request_id"]

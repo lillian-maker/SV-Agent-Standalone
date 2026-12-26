@@ -20,14 +20,14 @@ describe("SV-Agent New Task brief", () => {
   it("saves a Brand Voice brief locally without a Product Snapshot or server mutation", async () => {
     const methods: string[] = [];
     server.use(
-      http.all("/api/desktop/v1/sv-agent/*", ({ request }) => {
+      http.all("/api/desktop/v1/tasks*", ({ request }) => {
         methods.push(request.method);
         if (request.method === "GET") return HttpResponse.json(emptyInbox);
         return HttpResponse.json({ detail: "unexpected mutation" }, { status: 500 });
       }),
     );
     const user = userEvent.setup();
-    render(<TestApp initialEntries={["/sv-agent/tasks/new"]} />);
+    render(<TestApp initialEntries={["/tasks/new"]} />);
 
     expect(
       screen.getByRole("heading", { name: "新建复刻任务草稿" }),
@@ -75,7 +75,7 @@ describe("SV-Agent New Task brief", () => {
 
   it("requires a Product Snapshot candidate when Brand Voice introduces product claims", async () => {
     const user = userEvent.setup();
-    render(<TestApp initialEntries={["/sv-agent/tasks/new"]} />);
+    render(<TestApp initialEntries={["/tasks/new"]} />);
 
     expect(screen.queryByLabelText("Product Snapshot ID")).toBeNull();
     await user.click(screen.getByRole("radio", { name: "包含产品声明" }));
@@ -86,10 +86,10 @@ describe("SV-Agent New Task brief", () => {
 
   it("restores every Product Replication field when a saved draft is reopened", async () => {
     server.use(
-      http.get("/api/desktop/v1/sv-agent/tasks", () => HttpResponse.json(emptyInbox)),
+      http.get("/api/desktop/v1/tasks", () => HttpResponse.json(emptyInbox)),
     );
     const user = userEvent.setup();
-    render(<TestApp initialEntries={["/sv-agent/tasks/new"]} />);
+    render(<TestApp initialEntries={["/tasks/new"]} />);
 
     await user.click(screen.getByRole("radio", { name: /^产品复刻/ }));
     await user.type(screen.getByLabelText("主题"), "M5 Smart 爆款复刻");
@@ -180,7 +180,7 @@ describe("SV-Agent New Task brief", () => {
 
   it("focuses the first custom-invalid field and explains how to recover", async () => {
     const user = userEvent.setup();
-    render(<TestApp initialEntries={["/sv-agent/tasks/new"]} />);
+    render(<TestApp initialEntries={["/tasks/new"]} />);
 
     await user.type(screen.getByLabelText("主题"), "   ");
     await user.type(screen.getByLabelText("决策问题"), "哪种反应机制值得继续研究？");
@@ -211,7 +211,7 @@ describe("SV-Agent New Task brief", () => {
       });
     try {
       const user = userEvent.setup();
-      render(<TestApp initialEntries={["/sv-agent/tasks/new"]} />);
+      render(<TestApp initialEntries={["/tasks/new"]} />);
 
       await user.type(screen.getByLabelText("主题"), "宝宝反应声量任务");
       await user.type(screen.getByLabelText("决策问题"), "哪种反应机制值得继续研究？");
@@ -254,9 +254,9 @@ describe("SV-Agent New Task brief", () => {
       }),
     ],
   ])("replaces a corrupted local envelope (%s) without hiding persisted Tasks", async (_case, storedEnvelope) => {
-    window.sessionStorage.setItem("sv-agent-new-task-drafts/v2", storedEnvelope);
+    window.sessionStorage.setItem("product-video-workbench.new-task-drafts/v2", storedEnvelope);
     server.use(
-      http.get("/api/desktop/v1/sv-agent/tasks", () =>
+      http.get("/api/desktop/v1/tasks", () =>
         HttpResponse.json({
           ...emptyInbox,
           items: [
@@ -280,7 +280,7 @@ describe("SV-Agent New Task brief", () => {
       ),
     );
     const user = userEvent.setup();
-    render(<TestApp initialEntries={["/sv-agent/tasks/new"]} />);
+    render(<TestApp initialEntries={["/tasks/new"]} />);
 
     await user.type(screen.getByLabelText("主题"), "替换损坏草稿");
     await user.type(screen.getByLabelText("决策问题"), "能否恢复安全的本地草稿？");
@@ -307,12 +307,12 @@ describe("SV-Agent New Task brief", () => {
 
   it("asks before leaving an unsaved draft and keeps the input when declined", async () => {
     server.use(
-      http.get("/api/desktop/v1/sv-agent/tasks", () => HttpResponse.json(emptyInbox)),
+      http.get("/api/desktop/v1/tasks", () => HttpResponse.json(emptyInbox)),
     );
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
     try {
       const user = userEvent.setup();
-      render(<TestApp initialEntries={["/sv-agent/tasks/new"]} />);
+      render(<TestApp initialEntries={["/tasks/new"]} />);
 
       await user.type(screen.getByLabelText("主题"), "离开前未保存的主题");
       await user.click(screen.getByRole("link", { name: "← 返回 Task 收件箱" }));
@@ -331,7 +331,7 @@ describe("SV-Agent New Task brief", () => {
 
   it("leaves without prompting after the draft was saved", async () => {
     server.use(
-      http.all("/api/desktop/v1/sv-agent/*", ({ request }) => {
+      http.all("/api/desktop/v1/tasks*", ({ request }) => {
         if (request.method === "GET") return HttpResponse.json(emptyInbox);
         return HttpResponse.json({ detail: "unexpected mutation" }, { status: 500 });
       }),
@@ -339,7 +339,7 @@ describe("SV-Agent New Task brief", () => {
     const confirmSpy = vi.spyOn(window, "confirm");
     try {
       const user = userEvent.setup();
-      render(<TestApp initialEntries={["/sv-agent/tasks/new"]} />);
+      render(<TestApp initialEntries={["/tasks/new"]} />);
 
       await user.type(screen.getByLabelText("主题"), "已保存的草稿主题");
       await user.type(
@@ -371,12 +371,12 @@ describe("SV-Agent New Task brief", () => {
 
   it("navigates away when the unsaved-leave confirm is accepted", async () => {
     server.use(
-      http.get("/api/desktop/v1/sv-agent/tasks", () => HttpResponse.json(emptyInbox)),
+      http.get("/api/desktop/v1/tasks", () => HttpResponse.json(emptyInbox)),
     );
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     try {
       const user = userEvent.setup();
-      render(<TestApp initialEntries={["/sv-agent/tasks/new"]} />);
+      render(<TestApp initialEntries={["/tasks/new"]} />);
 
       await user.type(screen.getByLabelText("主题"), "确认放弃这条草稿");
       await user.click(screen.getByRole("link", { name: "← 返回 Task 收件箱" }));
@@ -392,12 +392,12 @@ describe("SV-Agent New Task brief", () => {
 
   it("never prompts when leaving a clean form", async () => {
     server.use(
-      http.get("/api/desktop/v1/sv-agent/tasks", () => HttpResponse.json(emptyInbox)),
+      http.get("/api/desktop/v1/tasks", () => HttpResponse.json(emptyInbox)),
     );
     const confirmSpy = vi.spyOn(window, "confirm");
     try {
       const user = userEvent.setup();
-      render(<TestApp initialEntries={["/sv-agent/tasks/new"]} />);
+      render(<TestApp initialEntries={["/tasks/new"]} />);
 
       await user.click(screen.getByRole("link", { name: "← 返回 Task 收件箱" }));
 
@@ -412,7 +412,7 @@ describe("SV-Agent New Task brief", () => {
 
   it("warns about unsaved changes when the tab is closed", async () => {
     const user = userEvent.setup();
-    render(<TestApp initialEntries={["/sv-agent/tasks/new"]} />);
+    render(<TestApp initialEntries={["/tasks/new"]} />);
 
     await user.type(screen.getByLabelText("主题"), "关闭标签页前未保存");
 
@@ -423,7 +423,7 @@ describe("SV-Agent New Task brief", () => {
 
   it("updates the 尚缺字段 list as required fields are filled", async () => {
     const user = userEvent.setup();
-    render(<TestApp initialEntries={["/sv-agent/tasks/new"]} />);
+    render(<TestApp initialEntries={["/tasks/new"]} />);
 
     const preview = screen.getByRole("complementary", { name: "草稿处理范围" });
     expect(
@@ -467,7 +467,7 @@ describe("SV-Agent New Task brief", () => {
   });
 
   it("renders exactly one submit button across the page", () => {
-    render(<TestApp initialEntries={["/sv-agent/tasks/new"]} />);
+    render(<TestApp initialEntries={["/tasks/new"]} />);
 
     expect(
       screen.getAllByRole("button", { name: "保存到本浏览器" }),

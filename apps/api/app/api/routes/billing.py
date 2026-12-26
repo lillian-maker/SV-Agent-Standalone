@@ -29,9 +29,8 @@ from app.ports.billing import (
 router = APIRouter(tags=["billing"])
 
 _PERMISSION_DETAIL = (
-    "The Tencent Cloud key cannot read billing data. Grant "
-    "finance:DescribeBillSummaryByProduct (QcloudFinanceReadOnlyAccess) "
-    "to the key used by Tencent VOD AIGC."
+    "The configured billing credential lacks read-only billing permission. "
+    "Contact your administrator to verify read-only billing access."
 )
 
 

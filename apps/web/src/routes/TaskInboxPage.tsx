@@ -60,7 +60,7 @@ function formatTime(value: string) {
 export function TaskInboxPage() {
   const location = useLocation();
   const inbox = useQuery({
-    queryKey: ["sv-agent", "task-inbox"],
+    queryKey: ["tasks", "task-inbox"],
     queryFn: api.listSvAgentTasks,
   });
   const [activeFilter, setActiveFilter] = useState<SummaryFilter | null>(null);
@@ -115,7 +115,7 @@ export function TaskInboxPage() {
           <h1>Task 与决定收件箱</h1>
           <p>先看哪里需要你决定、哪里正在推进、哪里被证据或运行边界挡住。</p>
         </div>
-        <Link className="button button-primary" to="/sv-agent/tasks/new">新建本地草稿</Link>
+        <Link className="button button-primary" to="/tasks/new">新建本地草稿</Link>
       </div>
 
       <div className="task-inbox-summary" role="region" aria-label="任务状态汇总">
@@ -231,8 +231,8 @@ export function TaskInboxPage() {
                 <Link
                   to={
                     item.lane === "needs_decision"
-                      ? `/sv-agent/tasks/${encodeURIComponent(item.task_id)}/approval-replay`
-                      : `/sv-agent/tasks/${encodeURIComponent(item.task_id)}`
+                      ? `/tasks/${encodeURIComponent(item.task_id)}/approval-replay`
+                      : `/tasks/${encodeURIComponent(item.task_id)}`
                   }
                 >
                   {item.lane === "needs_decision" ? "前往决定" : "打开 Mission Control"}
@@ -276,7 +276,7 @@ export function TaskInboxPage() {
                 <p>{draft.decision_question}</p>
                 <span>{draft.goal_track === "product_replication" ? "产品复刻" : "品牌声量"} · {draft.platform} · {draft.market}</span>
                 <time dateTime={draft.updated_at}>{formatTime(draft.updated_at)}</time>
-                <Link to={`/sv-agent/tasks/new?draft=${encodeURIComponent(draft.draft_id)}`}>
+                <Link to={`/tasks/new?draft=${encodeURIComponent(draft.draft_id)}`}>
                   继续编辑
                 </Link>
               </article>

@@ -85,7 +85,7 @@ describe("fail-soft storage and degradation banner", () => {
           write_protected: false,
         }),
       ),
-      http.get("/api/desktop/v1/sv-agent/tasks", () =>
+      http.get("/api/desktop/v1/tasks", () =>
         HttpResponse.json({
           schema_version: "sv-task-inbox/v1",
           authority: "postgresql",
@@ -108,7 +108,7 @@ describe("fail-soft storage and degradation banner", () => {
     view1.unmount();
 
     resetStorageDegradedForTests();
-    const view2 = render(<TestApp initialEntries={["/sv-agent/tasks"]} />);
+    const view2 = render(<TestApp initialEntries={["/tasks"]} />);
     expect(await screen.findByRole("heading", { name: "Task 与决定收件箱" })).toBeVisible();
     expect(
       screen.getByText(/当前环境无法访问浏览器本地存储/),

@@ -153,7 +153,7 @@ describe("access guard", () => {
     render(<TestApp initialEntries={["/products"]} />);
 
     expect(await screen.findByText("账号已注销，令牌已永久失效")).toBeVisible();
-    expect(window.sessionStorage.getItem("sv-agent.bearer-token")).toBeNull();
+    expect(window.sessionStorage.getItem("product-video-workbench.bearer-token")).toBeNull();
   });
 
   it("parses Soul RefusedEnvelope with X-Sage-Auth-Reason header on /api/desktop/v1/*", async () => {
@@ -180,7 +180,7 @@ describe("access guard", () => {
     render(<TestApp initialEntries={["/products"]} />);
 
     expect(await screen.findByText("账号已注销，令牌已永久失效")).toBeVisible();
-    expect(window.sessionStorage.getItem("sv-agent.bearer-token")).toBeNull();
+    expect(window.sessionStorage.getItem("product-video-workbench.bearer-token")).toBeNull();
   });
 
   it("parses Soul ErrorEnvelope on /api/desktop/v1/*", async () => {
@@ -208,7 +208,7 @@ describe("access guard", () => {
 
     expect(await screen.findByText(/当前客户端版本过低，请升级后继续/)).toBeVisible();
     expect(screen.getByText("HOST_VERSION_UNSUPPORTED")).toBeVisible();
-    expect(window.sessionStorage.getItem("sv-agent.bearer-token")).toBe("still-valid-jwt");
+    expect(window.sessionStorage.getItem("product-video-workbench.bearer-token")).toBe("still-valid-jwt");
   });
 
   it("shows non-destructive guidance on 403 without clearing valid token", async () => {
@@ -232,7 +232,7 @@ describe("access guard", () => {
     render(<TestApp initialEntries={["/products"]} />);
 
     expect(await screen.findByText("当前令牌权限范围不足（403）")).toBeVisible();
-    expect(window.sessionStorage.getItem("sv-agent.bearer-token")).toBe("still-valid-jwt");
+    expect(window.sessionStorage.getItem("product-video-workbench.bearer-token")).toBe("still-valid-jwt");
   });
 
   it("shows upgrade banner on 426 without retrying or clearing token", async () => {
@@ -259,7 +259,7 @@ describe("access guard", () => {
 
     expect(await screen.findByText("当前客户端版本过低，请升级后继续")).toBeVisible();
     expect(calls).toBe(1);
-    expect(window.sessionStorage.getItem("sv-agent.bearer-token")).toBe("valid-jwt");
+    expect(window.sessionStorage.getItem("product-video-workbench.bearer-token")).toBe("valid-jwt");
   });
 
   it("falls back to memory storage when sessionStorage throws SecurityError", async () => {

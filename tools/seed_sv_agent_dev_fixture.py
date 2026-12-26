@@ -1170,7 +1170,7 @@ async def _verify(session: AsyncSession) -> None:
         raise SystemExit(
             "verification failed: fixture task is missing from the task inbox"
         )
-    print("\n[inbox] /api/v1/sv-agent/tasks")
+    print("\n[inbox] /api/v1/tasks")
     print(f"  lane={item.lane.value} ordering_reason={item.ordering_reason.value}")
     print(
         f"  pending_decision_count={item.pending_decision_count} "
@@ -1178,7 +1178,7 @@ async def _verify(session: AsyncSession) -> None:
     )
 
     mission = await MissionControl(session).inspect(TASK_ID)
-    print("\n[mission control] /api/v1/sv-agent/tasks/{task_id}")
+    print("\n[mission control] /api/v1/tasks/{task_id}")
     assert mission.run is not None
     print(
         f"  run_state={mission.run.state.value} run_revision={mission.run.run_revision}"
@@ -1200,7 +1200,7 @@ async def _verify(session: AsyncSession) -> None:
     )
 
     evidence = await EvidenceArtifactWorkspace(session).inspect(TASK_ID)
-    print("\n[evidence & artifacts] /api/v1/sv-agent/tasks/{task_id}/artifacts")
+    print("\n[evidence & artifacts] /api/v1/tasks/{task_id}/artifacts")
     print(
         f"  graph_state={evidence.graph.state} nodes={len(evidence.graph.nodes)} "
         f"edges={len(evidence.graph.edges)}"
@@ -1214,7 +1214,7 @@ async def _verify(session: AsyncSession) -> None:
         print(f"  plane {plane.kind.value}: {plane.state.value} ({plane.public_code})")
 
     replay = await ApprovalReplayWorkspace(session).inspect(TASK_ID)
-    print("\n[approval & replay] /api/v1/sv-agent/tasks/{task_id}/replay")
+    print("\n[approval & replay] /api/v1/tasks/{task_id}/replay")
     print(
         f"  summary pending={replay.summary.pending} decided={replay.summary.decided} "
         f"stale={replay.summary.stale} decision_available={replay.decision_available}"

@@ -3,6 +3,7 @@ from typing import Any, Literal
 from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+from app.domain.common.product_identity import load_product_identity
 from app.domain.video.budget import (
     DEFAULT_MAX_IMAGES,
     DEFAULT_MAX_PAID_SUBMITS,
@@ -15,8 +16,11 @@ from app.domain.video.budget import (
 class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="REM_", env_file=".env", extra="ignore")
 
-    app_name: str = "Reverse Engineer Mode API"
+    app_name: str = Field(default_factory=lambda: load_product_identity().api_app_name)
     app_version: str = "0.1.0"
+    provider_user_agent: str = Field(
+        default_factory=lambda: load_product_identity().default_user_agent("0.1.0")
+    )
     environment: Literal["development", "test", "staging", "production"] = "development"
     allow_private_provider_base_urls: bool = False
     database_url: str = (

@@ -1422,18 +1422,18 @@ export const api = {
       `/api/v1/settings/providers/${providerKey}/test`,
       { method: "POST", headers: settingsHeaders(settingsToken) },
     ),
-  listSvAgentTasks: () => request<TaskInboxProjection>("/api/v1/sv-agent/tasks"),
+  listSvAgentTasks: () => request<TaskInboxProjection>("/api/v1/tasks"),
   getSvAgentMissionControl: (taskId: string) =>
     request<MissionControlProjection>(
-      `/api/v1/sv-agent/tasks/${encodeURIComponent(taskId)}`,
+      `/api/v1/tasks/${encodeURIComponent(taskId)}`,
     ),
   getSvAgentEvidenceArtifacts: (taskId: string) =>
     request<EvidenceArtifactsProjection>(
-      `/api/v1/sv-agent/tasks/${encodeURIComponent(taskId)}/artifacts`,
+      `/api/v1/tasks/${encodeURIComponent(taskId)}/artifacts`,
     ),
   getSvAgentApprovalReplay: (taskId: string) =>
     request<ApprovalReplayProjection>(
-      `/api/v1/sv-agent/tasks/${encodeURIComponent(taskId)}/replay`,
+      `/api/v1/tasks/${encodeURIComponent(taskId)}/replay`,
     ),
   listProducts: () => request<Product[]>("/api/v1/products"),
   getProduct: (id: string) => request<Product>(`/api/v1/products/${encodeURIComponent(id)}`),

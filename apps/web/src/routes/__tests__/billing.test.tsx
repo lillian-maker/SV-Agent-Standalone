@@ -107,7 +107,7 @@ describe("billing reconciliation", () => {
             title: "Billing permission required",
             status: 403,
             detail:
-              "The Tencent Cloud key cannot read billing data. Grant finance:DescribeBillSummaryByProduct (QcloudFinanceReadOnlyAccess).",
+              "The configured billing credential lacks read-only billing permission.",
             code: "BILLING_PERMISSION_REQUIRED",
             request_id: "request-1",
           },
@@ -122,8 +122,10 @@ describe("billing reconciliation", () => {
     await user.click(screen.getByRole("button", { name: "查询账单" }));
 
     expect(
-      await screen.findByText("需要腾讯云财务只读权限"),
+      await screen.findByText("需要财务只读权限"),
     ).toBeVisible();
-    expect(screen.getByText(/QcloudFinanceReadOnlyAccess/)).toBeVisible();
+    expect(screen.queryByText(/QcloudFinanceReadOnlyAccess/)).toBeNull();
+    expect(screen.queryByText(/DescribeBillSummaryByProduct/)).toBeNull();
+    expect(screen.queryByText(/cam\/policy/)).toBeNull();
   });
 });

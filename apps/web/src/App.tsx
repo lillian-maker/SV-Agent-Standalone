@@ -1,6 +1,7 @@
 import { NavLink, Navigate, Route, Routes } from "react-router-dom";
 
 import { StorageDegradedBanner } from "./components/StorageDegradedBanner";
+import { PRODUCT_IDENTITY } from "./config/productIdentity";
 import { AccessTokenGate } from "./features/auth/AccessTokenGate";
 import { BillingPage } from "./routes/BillingPage";
 import { NewProductPage } from "./routes/NewProductPage";
@@ -28,13 +29,17 @@ export function AppRoutes() {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <NavLink to="/video-projects" className="brand" aria-label="SV-Agent 首页">
-          <span className="brand-mark">FF</span>
-          <span>SV-Agent <span className="nav-muted">· FactFrame</span></span>
+        <NavLink
+          to="/video-projects"
+          className="brand"
+          aria-label={`${PRODUCT_IDENTITY.display_name_zh} 首页`}
+        >
+          <span className="brand-mark">{PRODUCT_IDENTITY.short_mark}</span>
+          <span>{PRODUCT_IDENTITY.display_name_zh}</span>
         </NavLink>
         <nav aria-label="主导航">
           <NavLink to="/video-projects">视频工作台</NavLink>
-          <NavLink to="/sv-agent/tasks">SV-Agent</NavLink>
+          <NavLink to="/tasks">任务中心</NavLink>
           <NavLink to="/products">商品事实</NavLink>
           <NavLink to="/billing">账单</NavLink>
           <NavLink to="/settings/providers">设置</NavLink>
@@ -54,14 +59,14 @@ export function AppRoutes() {
           <Route path="/s6" element={<VideoProjectsPage initialSceneKey="fast_mode" />} />
           <Route path="/fast" element={<VideoProjectsPage initialSceneKey="fast_mode" />} />
           <Route path="/products" element={<ProductsPage />} />
-          <Route path="/sv-agent/tasks" element={<TaskInboxPage />} />
+          <Route path="/tasks" element={<TaskInboxPage />} />
           <Route path="/video-projects" element={<VideoProjectsPage />} />
           <Route path="/video-projects/:projectId" element={<VideoProjectPage />} />
           <Route path="/billing" element={<BillingPage />} />
-          <Route path="/sv-agent/tasks/new" element={<NewTaskPage />} />
-          <Route path="/sv-agent/tasks/:taskId/approval-replay" element={<ApprovalReplayPage />} />
-          <Route path="/sv-agent/tasks/:taskId/evidence" element={<EvidenceArtifactsPage />} />
-          <Route path="/sv-agent/tasks/:taskId" element={<MissionControlPage />} />
+          <Route path="/tasks/new" element={<NewTaskPage />} />
+          <Route path="/tasks/:taskId/approval-replay" element={<ApprovalReplayPage />} />
+          <Route path="/tasks/:taskId/evidence" element={<EvidenceArtifactsPage />} />
+          <Route path="/tasks/:taskId" element={<MissionControlPage />} />
           <Route path="/products/new" element={<NewProductPage />} />
           <Route path="/products/:id" element={<ProductDetailPage />} />
           <Route path="/products/:id/generate" element={<GenerateScriptPage />} />

@@ -1,0 +1,9 @@
+{
+  "display_name_zh": "商品短视频工作台",
+  "display_name_en": "Product Video Workbench",
+  "slug": "product-video-workbench",
+  "short_mark": "PVW",
+  "api_name_suffix": "API",
+  "service_suffix": "api",
+  "description_zh": "商品事实与结构化短视频生产工作台"
+}

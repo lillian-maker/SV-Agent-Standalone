@@ -127,14 +127,14 @@ const completeWorkspace = {
 describe("SV-Agent Mission Control", () => {
   it("shows the authoritative seven-stage workspace and cited current state", async () => {
     server.use(
-      http.get("/api/desktop/v1/sv-agent/tasks/:taskId", ({ params }) => {
+      http.get("/api/desktop/v1/tasks/:taskId", ({ params }) => {
         expect(params.taskId).toBe(taskId);
         return HttpResponse.json(completeWorkspace);
       }),
     );
 
     const user = userEvent.setup();
-    render(<TestApp initialEntries={[`/sv-agent/tasks/${taskId}`]} />);
+    render(<TestApp initialEntries={[`/tasks/${taskId}`]} />);
 
     expect(
       await screen.findByRole("heading", { name: "换尿布反应挑战" }),
@@ -153,7 +153,7 @@ describe("SV-Agent Mission Control", () => {
     expect(screen.queryByText("replication_contract · v1")).toBeNull();
     expect(screen.getByRole("link", { name: "查看证据与产物" })).toHaveAttribute(
       "href",
-      `/sv-agent/tasks/${taskId}/evidence`,
+      `/tasks/${taskId}/evidence`,
     );
     expect(screen.getByText("绑定事实并冻结复刻合同 · 已阻断")).toBeVisible();
     expect(
@@ -166,7 +166,7 @@ describe("SV-Agent Mission Control", () => {
     expect(screen.getByText(/^数据截至：/)).toBeVisible();
     expect(screen.getByRole("link", { name: "前往批准与回放" })).toHaveAttribute(
       "href",
-      `/sv-agent/tasks/${taskId}/approval-replay`,
+      `/tasks/${taskId}/approval-replay`,
     );
     expect(screen.getByText("检查机制与合同边界")).not.toBeVisible();
     await user.click(screen.getByRole("heading", { name: "ToolRuns" }));
@@ -204,18 +204,18 @@ describe("SV-Agent Mission Control", () => {
   it("previews a closed AgentCommand without sending or storing it", async () => {
     const methods: string[] = [];
     server.use(
-      http.get("/api/desktop/v1/sv-agent/tasks/:taskId", ({ request }) => {
+      http.get("/api/desktop/v1/tasks/:taskId", ({ request }) => {
         methods.push(request.method);
         return HttpResponse.json(completeWorkspace);
       }),
     );
     const user = userEvent.setup();
-    render(<TestApp initialEntries={[`/sv-agent/tasks/${taskId}`]} />);
+    render(<TestApp initialEntries={[`/tasks/${taskId}`]} />);
 
     await screen.findByRole("heading", { name: "换尿布反应挑战" });
     await user.selectOptions(screen.getByLabelText("命令意图"), "request_evidence");
     await user.type(
-      screen.getByLabelText("给 SV-Agent 的说明"),
+      screen.getByLabelText("给工作台的说明"),
       "请先补齐参考使用范围证据",
     );
     await user.click(screen.getByRole("button", { name: "预览 AgentCommand" }));
@@ -255,7 +255,7 @@ describe("SV-Agent Mission Control", () => {
 
   it("localizes visible machine enums and keeps unknown values raw", async () => {
     server.use(
-      http.get("/api/desktop/v1/sv-agent/tasks/:taskId", () =>
+      http.get("/api/desktop/v1/tasks/:taskId", () =>
         HttpResponse.json({
           ...completeWorkspace,
           tool_runs: [{ ...completeWorkspace.tool_runs[0], status: "degraded" }],
@@ -268,7 +268,7 @@ describe("SV-Agent Mission Control", () => {
     );
 
     const user = userEvent.setup();
-    render(<TestApp initialEntries={[`/sv-agent/tasks/${taskId}`]} />);
+    render(<TestApp initialEntries={[`/tasks/${taskId}`]} />);
 
     await screen.findByRole("heading", { name: "换尿布反应挑战" });
     await user.click(screen.getByRole("heading", { name: "当前 RunPlan" }));
@@ -288,7 +288,7 @@ describe("SV-Agent Mission Control", () => {
 
   it("keeps an ambiguous Plan and Artifact frontier unknown instead of selecting a latest row", async () => {
     server.use(
-      http.get("/api/desktop/v1/sv-agent/tasks/:taskId", () =>
+      http.get("/api/desktop/v1/tasks/:taskId", () =>
         HttpResponse.json({
           ...completeWorkspace,
           stages: completeWorkspace.stages.map((stage) => ({
@@ -320,7 +320,7 @@ describe("SV-Agent Mission Control", () => {
       ),
     );
 
-    render(<TestApp initialEntries={[`/sv-agent/tasks/${taskId}`]} />);
+    render(<TestApp initialEntries={[`/tasks/${taskId}`]} />);
 
     await screen.findByRole("heading", { name: "换尿布反应挑战" });
     expect(screen.getByText("RunPlan 前沿不唯一，界面不会选择任意最新记录。"))
@@ -337,7 +337,7 @@ describe("SV-Agent Mission Control", () => {
 
   it("renders a saved Task without inventing a Run, Plan, or Artifact", async () => {
     server.use(
-      http.get("/api/desktop/v1/sv-agent/tasks/:taskId", () =>
+      http.get("/api/desktop/v1/tasks/:taskId", () =>
         HttpResponse.json({
           ...completeWorkspace,
           run: null,
@@ -378,7 +378,7 @@ describe("SV-Agent Mission Control", () => {
       ),
     );
 
-    render(<TestApp initialEntries={[`/sv-agent/tasks/${taskId}`]} />);
+    render(<TestApp initialEntries={[`/tasks/${taskId}`]} />);
 
     await screen.findByRole("heading", { name: "换尿布反应挑战" });
     expect(screen.getByText("尚未创建 Run")).toBeVisible();
@@ -392,7 +392,7 @@ describe("SV-Agent Mission Control", () => {
       .toBeVisible();
     expect(screen.getByRole("link", { name: "前往 Task 收件箱" })).toHaveAttribute(
       "href",
-      "/sv-agent/tasks",
+      "/tasks",
     );
     expect(screen.getByText("已证实完成 0 · 未知 0")).toBeVisible();
   });
@@ -412,7 +412,7 @@ describe("SV-Agent Mission Control", () => {
     },
   ])("explains the $code Artifact frontier without guessing", async ({ code, message, expected }) => {
     server.use(
-      http.get("/api/desktop/v1/sv-agent/tasks/:taskId", () =>
+      http.get("/api/desktop/v1/tasks/:taskId", () =>
         HttpResponse.json({
           ...completeWorkspace,
           current_artifact: null,
@@ -421,7 +421,7 @@ describe("SV-Agent Mission Control", () => {
       ),
     );
 
-    render(<TestApp initialEntries={[`/sv-agent/tasks/${taskId}`]} />);
+    render(<TestApp initialEntries={[`/tasks/${taskId}`]} />);
 
     await screen.findByRole("heading", { name: "换尿布反应挑战" });
     expect(screen.getByText(expected)).toBeVisible();
@@ -431,26 +431,26 @@ describe("SV-Agent Mission Control", () => {
     {
       kind: "open_approval",
       linkName: "前往批准与回放",
-      href: `/sv-agent/tasks/${taskId}/approval-replay`,
+      href: `/tasks/${taskId}/approval-replay`,
     },
     {
       kind: "refresh_evidence",
       linkName: "前往证据与产物",
-      href: `/sv-agent/tasks/${taskId}/evidence`,
+      href: `/tasks/${taskId}/evidence`,
     },
     {
       kind: "review_results",
       linkName: "前往证据与产物",
-      href: `/sv-agent/tasks/${taskId}/evidence`,
+      href: `/tasks/${taskId}/evidence`,
     },
     {
       kind: "observe_run",
       linkName: "前往 Task 收件箱",
-      href: "/sv-agent/tasks",
+      href: "/tasks",
     },
   ])("links the $kind next safe action to the surface where it happens", async ({ kind, linkName, href }) => {
     server.use(
-      http.get("/api/desktop/v1/sv-agent/tasks/:taskId", () =>
+      http.get("/api/desktop/v1/tasks/:taskId", () =>
         HttpResponse.json({
           ...completeWorkspace,
           next_safe_action: { ...completeWorkspace.next_safe_action, kind },
@@ -458,7 +458,7 @@ describe("SV-Agent Mission Control", () => {
       ),
     );
 
-    render(<TestApp initialEntries={[`/sv-agent/tasks/${taskId}`]} />);
+    render(<TestApp initialEntries={[`/tasks/${taskId}`]} />);
 
     await screen.findByRole("heading", { name: "换尿布反应挑战" });
     expect(screen.getByRole("link", { name: linkName })).toHaveAttribute("href", href);
@@ -467,12 +467,12 @@ describe("SV-Agent Mission Control", () => {
 
   it("discloses when ToolRuns are truncated", async () => {
     server.use(
-      http.get("/api/desktop/v1/sv-agent/tasks/:taskId", () =>
+      http.get("/api/desktop/v1/tasks/:taskId", () =>
         HttpResponse.json({ ...completeWorkspace, tool_runs_truncated: true }),
       ),
     );
 
-    render(<TestApp initialEntries={[`/sv-agent/tasks/${taskId}`]} />);
+    render(<TestApp initialEntries={[`/tasks/${taskId}`]} />);
 
     await screen.findByRole("heading", { name: "换尿布反应挑战" });
     expect(
@@ -484,7 +484,7 @@ describe("SV-Agent Mission Control", () => {
     let requests = 0;
     const methods: string[] = [];
     server.use(
-      http.get("/api/desktop/v1/sv-agent/tasks/:taskId", ({ request }) => {
+      http.get("/api/desktop/v1/tasks/:taskId", ({ request }) => {
         requests += 1;
         methods.push(request.method);
         if (requests === 1) {
@@ -505,7 +505,7 @@ describe("SV-Agent Mission Control", () => {
     );
     const user = userEvent.setup();
 
-    render(<TestApp initialEntries={[`/sv-agent/tasks/${taskId}`]} />);
+    render(<TestApp initialEntries={[`/tasks/${taskId}`]} />);
 
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveClass("state-card", "state-error", "recovery-card");
@@ -526,7 +526,7 @@ describe("SV-Agent Mission Control", () => {
   it("keeps task identity and the last-good read time when a refetch fails", async () => {
     let requests = 0;
     server.use(
-      http.get("/api/desktop/v1/sv-agent/tasks/:taskId", () => {
+      http.get("/api/desktop/v1/tasks/:taskId", () => {
         requests += 1;
         if (requests > 1) {
           return HttpResponse.json(
@@ -545,7 +545,7 @@ describe("SV-Agent Mission Control", () => {
       }),
     );
 
-    render(<TestApp initialEntries={[`/sv-agent/tasks/${taskId}`]} />);
+    render(<TestApp initialEntries={[`/tasks/${taskId}`]} />);
     expect(
       await screen.findByRole("heading", { name: "换尿布反应挑战" }),
     ).toBeVisible();
@@ -564,7 +564,7 @@ describe("SV-Agent Mission Control", () => {
 
   it("keeps an unknown Tool error safe and Chinese while retaining its stable code", async () => {
     server.use(
-      http.get("/api/desktop/v1/sv-agent/tasks/:taskId", () =>
+      http.get("/api/desktop/v1/tasks/:taskId", () =>
         HttpResponse.json({
           ...completeWorkspace,
           blockers: [
@@ -578,7 +578,7 @@ describe("SV-Agent Mission Control", () => {
       ),
     );
 
-    render(<TestApp initialEntries={[`/sv-agent/tasks/${taskId}`]} />);
+    render(<TestApp initialEntries={[`/tasks/${taskId}`]} />);
 
     await screen.findByRole("heading", { name: "换尿布反应挑战" });
     expect(screen.getByText("PROVIDER_TIMEOUT")).toBeVisible();
@@ -594,12 +594,12 @@ describe("SV-Agent Mission Control", () => {
 
   it("opens with the next safe action, then blockers, then the spine, with plan and activity collapsed", async () => {
     server.use(
-      http.get("/api/desktop/v1/sv-agent/tasks/:taskId", () =>
+      http.get("/api/desktop/v1/tasks/:taskId", () =>
         HttpResponse.json(completeWorkspace),
       ),
     );
 
-    render(<TestApp initialEntries={[`/sv-agent/tasks/${taskId}`]} />);
+    render(<TestApp initialEntries={[`/tasks/${taskId}`]} />);
     await screen.findByRole("heading", { name: "换尿布反应挑战" });
 
     const nextAction = screen.getByRole("region", { name: "下一步安全动作" });

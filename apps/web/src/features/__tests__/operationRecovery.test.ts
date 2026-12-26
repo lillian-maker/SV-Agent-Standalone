@@ -11,7 +11,7 @@ import {
 
 // The storage key is part of the persisted-envelope user data contract
 // (apps/web/src/features/sv-agent/AGENTS.md), so tests read it back directly.
-const STORAGE_KEY = "factframe.operation-recovery.v1";
+const STORAGE_KEY = "product-video-workbench.operation-recovery.v1";
 const IMPORT_ROUTE = "/api/v1/products/import";
 const SCRIPT_ROUTE = "/api/v1/products/prod-1/scripts";
 

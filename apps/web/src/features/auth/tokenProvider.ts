@@ -1,11 +1,12 @@
+import { PRODUCT_IDENTITY } from "../../config/productIdentity";
 import {
   safeSessionGetItem,
   safeSessionRemoveItem,
   safeSessionSetItem,
 } from "../operationRecovery";
 
-export const BEARER_TOKEN_STORAGE_KEY = "sv-agent.bearer-token";
-export const BILLING_ACCOUNT_STORAGE_KEY = "sv-agent.billing-account-id";
+export const BEARER_TOKEN_STORAGE_KEY = `${PRODUCT_IDENTITY.slug}.bearer-token`;
+export const BILLING_ACCOUNT_STORAGE_KEY = `${PRODUCT_IDENTITY.slug}.billing-account-id`;
 export const DEFAULT_DESKTOP_VERSION = "0.2.11";
 export const DEFAULT_CONTRACT_EPOCH = "1.4";
 

@@ -13,6 +13,7 @@ from app.ports.text_provider import (
     TextProviderRateLimited,
     TextProviderUnavailable,
 )
+from app.settings import settings
 
 _UNSET = object()
 
@@ -29,6 +30,7 @@ class TokenHubTextProvider:
         json_mode: Literal["strict", "plain"] = "strict",
         max_tokens: int | None = None,
         temperature: float | None | object = _UNSET,
+        user_agent: str | None = None,
     ) -> None:
         if json_mode not in {"strict", "plain"}:
             raise ValueError("json_mode must be 'strict' or 'plain'")
@@ -38,6 +40,7 @@ class TokenHubTextProvider:
         self.json_mode = json_mode
         self.max_tokens = max_tokens
         self.temperature = temperature
+        self.user_agent = user_agent or settings.provider_user_agent
 
     async def generate(self, request: TextGenerationRequest) -> TextGenerationResult:
         json_mode = request.json_mode or self.json_mode
@@ -85,7 +88,7 @@ class TokenHubTextProvider:
                 headers={
                     "Authorization": f"Bearer {self.api_key}",
                     "Content-Type": "application/json",
-                    "User-Agent": "Magpie/0.1.1255",
+                    "User-Agent": self.user_agent,
                 },
                 json=payload,
                 timeout=httpx.Timeout(120, connect=10),

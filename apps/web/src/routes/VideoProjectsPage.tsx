@@ -498,7 +498,7 @@ export function VideoProjectsPage({
           <input
             value={title}
             onChange={(event) => setTitle(event.target.value)}
-            placeholder="例如：Momcozy 温奶器 9:16 商品直拍"
+            placeholder="例如：便携保温杯 9:16 商品直拍"
             required
           />
         </label>

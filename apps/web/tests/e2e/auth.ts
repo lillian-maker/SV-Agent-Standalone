@@ -40,8 +40,8 @@ export async function injectAccessToken(
   const bearer = token ?? (await mintE2eBearerToken());
   await page.addInitScript(
     ({ jwtToken, accountId }: { jwtToken: string; accountId: string }) => {
-      window.sessionStorage.setItem("sv-agent.bearer-token", jwtToken);
-      window.sessionStorage.setItem("sv-agent.billing-account-id", accountId);
+      window.sessionStorage.setItem("product-video-workbench.bearer-token", jwtToken);
+      window.sessionStorage.setItem("product-video-workbench.billing-account-id", accountId);
     },
     { jwtToken: bearer, accountId: billingAccountId },
   );

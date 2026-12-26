@@ -272,17 +272,17 @@ class CreativeComparisonLab:
         )
         performance_evidence = EvidenceAvailabilityProjection(
             availability="unavailable",
-            source_reference="docs/research/leap/public-report-evidence.md",
+            source_reference="unconfigured:performance-evidence",
             limitation="No approved machine-readable performance evidence package is connected.",
         )
         experiment_evidence = EvidenceAvailabilityProjection(
             availability="unavailable",
-            source_reference="docs/research/oumomo/evidence-index.md",
+            source_reference="unconfigured:experiment-evidence",
             limitation="No approved experiment manifest is connected to this comparison.",
         )
         asset_evidence = EvidenceAvailabilityProjection(
             availability="unavailable",
-            source_reference="tools/momcozy_assets/README.md",
+            source_reference="unconfigured:asset-evidence",
             limitation="No approved Asset Bundle or Commercial Approval is connected.",
         )
 

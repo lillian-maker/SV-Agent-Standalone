@@ -236,16 +236,16 @@ ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
     ("GET", "/api/v1/storyboards/{storyboard_id}/preview"): RouteAuthPolicy(
         "desktop.commerce.read", "required_fail_closed"
     ),
-    ("GET", "/api/v1/sv-agent/tasks"): RouteAuthPolicy(
+    ("GET", "/api/v1/tasks"): RouteAuthPolicy(
         "desktop.commerce.read", "required_fail_closed"
     ),
-    ("GET", "/api/v1/sv-agent/tasks/{task_id}"): RouteAuthPolicy(
+    ("GET", "/api/v1/tasks/{task_id}"): RouteAuthPolicy(
         "desktop.commerce.read", "required_fail_closed"
     ),
-    ("GET", "/api/v1/sv-agent/tasks/{task_id}/artifacts"): RouteAuthPolicy(
+    ("GET", "/api/v1/tasks/{task_id}/artifacts"): RouteAuthPolicy(
         "desktop.commerce.read", "required_fail_closed"
     ),
-    ("GET", "/api/v1/sv-agent/tasks/{task_id}/replay"): RouteAuthPolicy(
+    ("GET", "/api/v1/tasks/{task_id}/replay"): RouteAuthPolicy(
         "desktop.commerce.read", "required_fail_closed"
     ),
     ("GET", "/api/v1/video-generations"): RouteAuthPolicy(

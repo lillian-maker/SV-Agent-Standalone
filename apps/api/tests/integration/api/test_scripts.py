@@ -615,7 +615,13 @@ async def test_creative_comparison_lab_projects_an_honest_read_only_comparison(
     assert first.differences == []
     assert first.performance_evidence.availability == "unavailable"
     assert first.performance_evidence.source_reference == (
-        "docs/research/leap/public-report-evidence.md"
+        "unconfigured:performance-evidence"
+    )
+    assert first.experiment_evidence.source_reference == (
+        "unconfigured:experiment-evidence"
+    )
+    assert first.asset_evidence.source_reference == (
+        "unconfigured:asset-evidence"
     )
     assert first.experiment_evidence.availability == "unavailable"
     assert first.asset_evidence.availability == "unavailable"

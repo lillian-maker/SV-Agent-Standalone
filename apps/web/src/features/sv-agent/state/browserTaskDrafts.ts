@@ -1,4 +1,6 @@
-export const TASK_DRAFT_STORAGE_KEY = "sv-agent-task-drafts/v1";
+import { PRODUCT_IDENTITY } from "../../../config/productIdentity";
+
+export const TASK_DRAFT_STORAGE_KEY = `${PRODUCT_IDENTITY.slug}.task-drafts/v1`;
 
 const MAX_DRAFTS = 20;
 

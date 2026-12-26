@@ -20,7 +20,7 @@ const emptyInbox = {
 
 function seedLegacyDraft(draftId: string, subject: string) {
   window.sessionStorage.setItem(
-    "sv-agent-task-drafts/v1",
+    "product-video-workbench.task-drafts/v1",
     JSON.stringify({
       schema_version: "sv-task-drafts/v1",
       drafts: [
@@ -58,7 +58,7 @@ function inboxItem(overrides: Record<string, unknown>) {
 describe("SV-Agent Task and Decision Inbox", () => {
   it("shows persisted Tasks with their authority and ordering reason", async () => {
     server.use(
-      http.get("/api/desktop/v1/sv-agent/tasks", () =>
+      http.get("/api/desktop/v1/tasks", () =>
         HttpResponse.json({
           schema_version: "sv-task-inbox/v1",
           authority: "postgresql",
@@ -85,7 +85,7 @@ describe("SV-Agent Task and Decision Inbox", () => {
       ),
     );
 
-    render(<TestApp initialEntries={["/sv-agent/tasks"]} />);
+    render(<TestApp initialEntries={["/tasks"]} />);
 
     expect(
       await screen.findByRole("heading", { name: "Task 与决定收件箱" }),
@@ -101,14 +101,14 @@ describe("SV-Agent Task and Decision Inbox", () => {
       within(persisted).getByRole("link", { name: "前往决定" }),
     ).toHaveAttribute(
       "href",
-      "/sv-agent/tasks/24000000-0000-0000-0000-000000000001/approval-replay",
+      "/tasks/24000000-0000-0000-0000-000000000001/approval-replay",
     );
     expect(screen.queryByRole("button", { name: /render|publish|ship|渲染|发布|交付/i })).toBeNull();
   });
 
   it("keeps browser-local drafts separate from persisted Tasks", async () => {
     server.use(
-      http.get("/api/desktop/v1/sv-agent/tasks", () =>
+      http.get("/api/desktop/v1/tasks", () =>
         HttpResponse.json({
           schema_version: "sv-task-inbox/v1",
           authority: "postgresql",
@@ -119,7 +119,7 @@ describe("SV-Agent Task and Decision Inbox", () => {
       ),
     );
     window.sessionStorage.setItem(
-      "sv-agent-task-drafts/v1",
+      "product-video-workbench.task-drafts/v1",
       JSON.stringify({
         schema_version: "sv-task-drafts/v1",
         drafts: [
@@ -133,7 +133,7 @@ describe("SV-Agent Task and Decision Inbox", () => {
       }),
     );
 
-    render(<TestApp initialEntries={["/sv-agent/tasks"]} />);
+    render(<TestApp initialEntries={["/tasks"]} />);
 
     expect(await screen.findByText("还没有已保存的 Task")).toBeVisible();
     const drafts = screen.getByRole("region", { name: "浏览器本地草稿" });
@@ -145,7 +145,7 @@ describe("SV-Agent Task and Decision Inbox", () => {
 
   it("labels legacy v1 drafts as not editable and offers a local clear action", async () => {
     server.use(
-      http.get("/api/desktop/v1/sv-agent/tasks", () =>
+      http.get("/api/desktop/v1/tasks", () =>
         HttpResponse.json({
           schema_version: "sv-task-inbox/v1",
           authority: "postgresql",
@@ -157,7 +157,7 @@ describe("SV-Agent Task and Decision Inbox", () => {
     );
     seedLegacyDraft("draft-legacy-1", "Legacy bedtime reaction idea");
 
-    render(<TestApp initialEntries={["/sv-agent/tasks"]} />);
+    render(<TestApp initialEntries={["/tasks"]} />);
 
     const drafts = screen.getByRole("region", { name: "浏览器本地草稿" });
     const cards = within(drafts).getAllByRole("article");
@@ -170,13 +170,13 @@ describe("SV-Agent Task and Decision Inbox", () => {
 
   it("keeps the legacy draft card when the clear confirm is declined", async () => {
     server.use(
-      http.get("/api/desktop/v1/sv-agent/tasks", () => HttpResponse.json(emptyInbox)),
+      http.get("/api/desktop/v1/tasks", () => HttpResponse.json(emptyInbox)),
     );
     seedLegacyDraft("draft-legacy-1", "Legacy bedtime reaction idea");
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(false);
     try {
       const user = userEvent.setup();
-      render(<TestApp initialEntries={["/sv-agent/tasks"]} />);
+      render(<TestApp initialEntries={["/tasks"]} />);
 
       const drafts = screen.getByRole("region", { name: "浏览器本地草稿" });
       await user.click(within(drafts).getByRole("button", { name: "清除草稿" }));
@@ -193,13 +193,13 @@ describe("SV-Agent Task and Decision Inbox", () => {
 
   it("removes only the legacy draft card when the clear confirm is accepted", async () => {
     server.use(
-      http.get("/api/desktop/v1/sv-agent/tasks", () => HttpResponse.json(emptyInbox)),
+      http.get("/api/desktop/v1/tasks", () => HttpResponse.json(emptyInbox)),
     );
     seedLegacyDraft("draft-legacy-1", "Legacy bedtime reaction idea");
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     try {
       const user = userEvent.setup();
-      render(<TestApp initialEntries={["/sv-agent/tasks"]} />);
+      render(<TestApp initialEntries={["/tasks"]} />);
 
       const drafts = screen.getByRole("region", { name: "浏览器本地草稿" });
       await user.click(within(drafts).getByRole("button", { name: "清除草稿" }));
@@ -217,13 +217,13 @@ describe("SV-Agent Task and Decision Inbox", () => {
 
   it("clears unreadable local draft data from the banner action when confirmed", async () => {
     server.use(
-      http.get("/api/desktop/v1/sv-agent/tasks", () => HttpResponse.json(emptyInbox)),
+      http.get("/api/desktop/v1/tasks", () => HttpResponse.json(emptyInbox)),
     );
-    window.sessionStorage.setItem("sv-agent-task-drafts/v1", "{not-json");
+    window.sessionStorage.setItem("product-video-workbench.task-drafts/v1", "{not-json");
     const confirmSpy = vi.spyOn(window, "confirm").mockReturnValue(true);
     try {
       const user = userEvent.setup();
-      render(<TestApp initialEntries={["/sv-agent/tasks"]} />);
+      render(<TestApp initialEntries={["/tasks"]} />);
 
       expect(
         await screen.findByText("已忽略无法安全读取的本地草稿；服务器 Task 不受影响。"),
@@ -238,7 +238,7 @@ describe("SV-Agent Task and Decision Inbox", () => {
       expect(
         screen.queryByText("已忽略无法安全读取的本地草稿；服务器 Task 不受影响。"),
       ).toBeNull();
-      expect(window.sessionStorage.getItem("sv-agent-task-drafts/v1")).toBeNull();
+      expect(window.sessionStorage.getItem("product-video-workbench.task-drafts/v1")).toBeNull();
     } finally {
       confirmSpy.mockRestore();
     }
@@ -246,7 +246,7 @@ describe("SV-Agent Task and Decision Inbox", () => {
 
   it("does not render zero counts or empty-state when the API fetch fails", async () => {
     server.use(
-      http.get("/api/desktop/v1/sv-agent/tasks", () =>
+      http.get("/api/desktop/v1/tasks", () =>
         HttpResponse.json(
           { type: "about:blank", title: "Service Unavailable", status: 503, detail: "后端暂时不可用" },
           { status: 503 },
@@ -254,7 +254,7 @@ describe("SV-Agent Task and Decision Inbox", () => {
       ),
     );
 
-    render(<TestApp initialEntries={["/sv-agent/tasks"]} />);
+    render(<TestApp initialEntries={["/tasks"]} />);
 
     // Error message must appear
     expect(await screen.findByRole("alert")).toBeVisible();
@@ -274,7 +274,7 @@ describe("SV-Agent Task and Decision Inbox", () => {
 
   it("shows genuine zero when the API returns an empty list", async () => {
     server.use(
-      http.get("/api/desktop/v1/sv-agent/tasks", () =>
+      http.get("/api/desktop/v1/tasks", () =>
         HttpResponse.json({
           schema_version: "sv-task-inbox/v1",
           authority: "postgresql",
@@ -285,7 +285,7 @@ describe("SV-Agent Task and Decision Inbox", () => {
       ),
     );
 
-    render(<TestApp initialEntries={["/sv-agent/tasks"]} />);
+    render(<TestApp initialEntries={["/tasks"]} />);
 
     expect(await screen.findByText("还没有已保存的 Task")).toBeVisible();
     const summary = screen.getByRole("region", { name: "任务状态汇总" });
@@ -297,7 +297,7 @@ describe("SV-Agent Task and Decision Inbox", () => {
 
   it("filters the task list from a summary card and restores it on a second click", async () => {
     server.use(
-      http.get("/api/desktop/v1/sv-agent/tasks", () =>
+      http.get("/api/desktop/v1/tasks", () =>
         HttpResponse.json({
           ...emptyInbox,
           items: [
@@ -332,7 +332,7 @@ describe("SV-Agent Task and Decision Inbox", () => {
     );
 
     const user = userEvent.setup();
-    render(<TestApp initialEntries={["/sv-agent/tasks"]} />);
+    render(<TestApp initialEntries={["/tasks"]} />);
 
     const persisted = screen.getByRole("region", { name: "已保存的 Task" });
     const summary = screen.getByRole("region", { name: "任务状态汇总" });
@@ -374,7 +374,7 @@ describe("SV-Agent Task and Decision Inbox", () => {
 
   it("keeps Mission Control for lanes that do not need a decision", async () => {
     server.use(
-      http.get("/api/desktop/v1/sv-agent/tasks", () =>
+      http.get("/api/desktop/v1/tasks", () =>
         HttpResponse.json({
           ...emptyInbox,
           items: [
@@ -391,21 +391,21 @@ describe("SV-Agent Task and Decision Inbox", () => {
       ),
     );
 
-    render(<TestApp initialEntries={["/sv-agent/tasks"]} />);
+    render(<TestApp initialEntries={["/tasks"]} />);
 
     const persisted = screen.getByRole("region", { name: "已保存的 Task" });
     expect(
       await within(persisted).findByRole("link", { name: "打开 Mission Control" }),
     ).toHaveAttribute(
       "href",
-      "/sv-agent/tasks/24000000-0000-0000-0000-0000000000aa",
+      "/tasks/24000000-0000-0000-0000-0000000000aa",
     );
     expect(within(persisted).queryByRole("link", { name: "前往决定" })).toBeNull();
   });
 
   it("disables the summary filter cards while the task query is in error state", async () => {
     server.use(
-      http.get("/api/desktop/v1/sv-agent/tasks", () =>
+      http.get("/api/desktop/v1/tasks", () =>
         HttpResponse.json(
           { type: "about:blank", title: "Service Unavailable", status: 503, detail: "后端暂时不可用" },
           { status: 503 },
@@ -413,7 +413,7 @@ describe("SV-Agent Task and Decision Inbox", () => {
       ),
     );
 
-    render(<TestApp initialEntries={["/sv-agent/tasks"]} />);
+    render(<TestApp initialEntries={["/tasks"]} />);
 
     expect(await screen.findByRole("alert")).toBeVisible();
     const summary = screen.getByRole("region", { name: "任务状态汇总" });

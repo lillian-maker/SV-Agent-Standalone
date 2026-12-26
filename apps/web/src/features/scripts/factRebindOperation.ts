@@ -1,3 +1,4 @@
+import { PRODUCT_IDENTITY } from "../../config/productIdentity";
 import {
   generateClientId,
   safeSessionGetItem,
@@ -17,7 +18,7 @@ interface FactRebindOperation {
   idempotency_key: string;
 }
 
-const STORAGE_KEY = "factframe.fact-rebind-operations.v1";
+const STORAGE_KEY = `${PRODUCT_IDENTITY.slug}.fact-rebind-operations.v1`;
 const MAX_RECORDS = 20;
 
 function canonicalBindings(bindings: FactBinding[]) {

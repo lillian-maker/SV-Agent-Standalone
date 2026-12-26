@@ -3,6 +3,8 @@ import hmac
 from dataclasses import dataclass
 from datetime import UTC, datetime
 
+from app.settings import settings
+
 
 @dataclass(frozen=True, slots=True)
 class TencentCloudCredentials:
@@ -22,6 +24,7 @@ def tencent_cloud_headers(
     timestamp: int | None = None,
     region: str | None = None,
     canonical_uri: str = "/",
+    user_agent: str | None = None,
 ) -> dict[str, str]:
     """Build the signed headers for Tencent Cloud API 3.0 (TC3-HMAC-SHA256)."""
 
@@ -68,7 +71,7 @@ def tencent_cloud_headers(
         ),
         "Content-Type": "application/json; charset=utf-8",
         "Host": host,
-        "User-Agent": "Magpie/0.1.1255",
+        "User-Agent": user_agent or settings.provider_user_agent,
         "X-TC-Action": action,
         "X-TC-Timestamp": str(request_timestamp),
         "X-TC-Version": version,

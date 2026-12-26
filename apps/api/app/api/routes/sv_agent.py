@@ -54,7 +54,7 @@ from app.domain.sv_agent.errors import (
     TaskNotFound,
 )
 
-router = APIRouter(prefix="/api/v1/sv-agent", tags=["sv-agent"])
+router = APIRouter(prefix="/api/v1", tags=["tasks"])
 SessionDependency = Annotated[AsyncSession, Depends(get_db_session)]
 
 
