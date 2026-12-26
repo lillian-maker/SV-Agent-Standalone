@@ -189,6 +189,9 @@ jobs:
             --summary-file "$GITHUB_STEP_SUMMARY" \
             --require-executed test_ingress_contract_schema_loads_and_matches_epoch14_invariants \
             --require-executed test_e2e_overlay_contains_only_allowlisted_keys_and_never_relaxes_hardening
+          # Preserve Vitest reports before Playwright clears apps/web/test-results.
+          cp apps/web/test-results/frontend-report.json test-results/frontend-report.json
+          cp apps/web/test-results/contracts-frontend-report.json test-results/contracts-frontend-report.json
           uv run --project apps/api python -m tools.ci.emit_gate_result \
             --pin contracts-pin.json \
             --pin-ok \
@@ -403,7 +406,7 @@ jobs:
             fi
             rm -f /tmp/m36-reqs.txt
             echo '```'
-          } >> "$GITHUB_STEP_SUMMARY"
+          } | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Frontend dependencies and npm audit (blocking high+)
         run: |
           npm --prefix apps/web ci
@@ -462,6 +465,9 @@ jobs:
             --summary-file "$GITHUB_STEP_SUMMARY" \
             --require-executed test_ingress_contract_schema_loads_and_matches_epoch14_invariants \
             --require-executed test_e2e_overlay_contains_only_allowlisted_keys_and_never_relaxes_hardening
+          # Preserve Vitest reports before Playwright clears apps/web/test-results.
+          cp apps/web/test-results/frontend-report.json test-results/frontend-report.json
+          cp apps/web/test-results/contracts-frontend-report.json test-results/contracts-frontend-report.json
       - name: Install Chromium
         run: |
           npm --prefix apps/web exec -- playwright install chromium
@@ -534,10 +540,10 @@ jobs:
       - name: Emit main-full gate-result and evidence bundle
         if: always()
         run: |
-          if [ -f test-results/contracts-backend-junit.xml ] && [ -f apps/web/test-results/contracts-frontend-report.json ] && [ -f test-results/contracts-infra-junit.xml ]; then
+          if [ -f test-results/contracts-backend-junit.xml ] && [ -f test-results/contracts-frontend-report.json ] && [ -f test-results/contracts-infra-junit.xml ]; then
             extra_args=()
             [ -f test-results/backend-junit.xml ] && extra_args+=(--extra-junit "backend-full=test-results/backend-junit.xml")
-            [ -f apps/web/test-results/frontend-report.json ] && extra_args+=(--extra-vitest "frontend-unit=apps/web/test-results/frontend-report.json")
+            [ -f test-results/frontend-report.json ] && extra_args+=(--extra-vitest "frontend-unit=test-results/frontend-report.json")
             for run_idx in 1 2 3; do
               [ -f "test-results/e2e-run-${run_idx}.json" ] && extra_args+=(--extra-playwright "e2e-run-${run_idx}=test-results/e2e-run-${run_idx}.json")
             done
@@ -545,7 +551,7 @@ jobs:
               --pin contracts-pin.json \
               --pin-ok \
               --backend-junit test-results/contracts-backend-junit.xml \
-              --frontend-json apps/web/test-results/contracts-frontend-report.json \
+              --frontend-json test-results/contracts-frontend-report.json \
               --infra-junit test-results/contracts-infra-junit.xml \
               "${extra_args[@]}" \
               --stage bundle-budget=pass \
@@ -553,16 +559,14 @@ jobs:
               --stage acceptance-ledger-template=pass \
               --stage npm-audit=pass \
               --mode main-full \
-              --out test-results/gate-result-main-full.json || true
-            if [ -f test-results/gate-result-main-full.json ]; then
-              node "$SOUL_CONTRACTS_ROOT/scripts/generate-evidence-bundle.mjs" \
-                --repo SV-Agent \
-                --wave R-Wave-3 \
-                --repo-dir . \
-                --gate-report test-results/gate-result-main-full.json \
-                --skipped-contracts 0 \
-                --out test-results/evidence-bundle-main-full.json || true
-            fi
+              --out test-results/gate-result-main-full.json
+            node "$SOUL_CONTRACTS_ROOT/scripts/generate-evidence-bundle.mjs" \
+              --repo SV-Agent \
+              --wave R-Wave-3 \
+              --repo-dir . \
+              --gate-report test-results/gate-result-main-full.json \
+              --skipped-contracts 0 \
+              --out test-results/evidence-bundle-main-full.json
           fi
       - name: Compose logs on failure
         if: failure()
