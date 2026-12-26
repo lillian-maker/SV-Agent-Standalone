@@ -7,7 +7,7 @@ import type {
 } from "./generated/openapi";
 import type { RequestOptions } from "./types";
 
-export type EmbedSubworkbench = "review" | "timeline-diff" | "media-upload";
+export type EmbedSubworkbench = "review" | "timeline-diff" | "media-upload" | "assets";
 
 export type {
   EmbedClaimCreateInput,

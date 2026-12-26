@@ -61,6 +61,22 @@ export interface components {
     ArtifactStatus: "draft" | "validated" | "awaiting_approval" | "blocked" | "approved" | "stale" | "superseded" | "final_with_limits";
     ArtifactType: "reference_bundle" | "decomposition_map" | "pattern_hypothesis" | "replication_plan" | "fact_map" | "replication_contract" | "adaptation_package" | "media_integrity_record" | "replication_finding";
     AssetKind: "source_video" | "live_footage";
+    AssetRenditionOutput: {
+      created_at: string;
+      duration_seconds: number | null;
+      has_audio: boolean | null;
+      height: number | null;
+      id: string;
+      is_primary: boolean;
+      mime_type: string;
+      rendition_role: components["schemas"]["AssetRenditionRole"];
+      sha256: string | null;
+      size_bytes: number | null;
+      storage_status: components["schemas"]["MediaAssetStorageStatus"];
+      video_codec: string | null;
+      width: number | null;
+    };
+    AssetRenditionRole: "original" | "preview_contact_sheet" | "subtitle_sidecar" | "proxy_thumbnail";
     AudiencePolicyDefinition: {
       allowed_slots?: Array<string>;
       mode?: "record_only" | "server_owned_profile";
@@ -205,7 +221,7 @@ export interface components {
       embed_path: string;
       expires_at: string;
       matter_ref: string;
-      subworkbench: "review" | "timeline-diff" | "media-upload";
+      subworkbench: "review" | "timeline-diff" | "media-upload" | "assets";
     };
     EmbedClaimResolveInput: {
       subworkbench?: string | null;
@@ -215,7 +231,7 @@ export interface components {
       matter_ref: string;
       project_id?: string | null;
       script_id?: string | null;
-      subworkbench: "review" | "timeline-diff" | "media-upload";
+      subworkbench: "review" | "timeline-diff" | "media-upload" | "assets";
       variant_version_id?: string | null;
     };
     EvidenceArtifactEdgeOutput: {
@@ -466,6 +482,125 @@ export interface components {
       images?: Array<string>;
       price?: components["schemas"]["PriceInput"] | null;
       title: string;
+    };
+    MediaAssetDetailOutput: {
+      archived_at: string | null;
+      archived_by: string | null;
+      artifact_index: number;
+      asset_kind: components["schemas"]["MediaAssetKind"];
+      content_duplicate_of_id: string | null;
+      created_at: string;
+      created_by_user_id: string | null;
+      default_reuse_role: components["schemas"]["MediaAssetReuseRole"] | null;
+      download_block_reason: string | null;
+      downloadable: boolean;
+      duration_seconds: number | null;
+      effective_rights_status: components["schemas"]["MediaAssetRightsStatus"];
+      events: Array<components["schemas"]["MediaAssetEventOutput"]>;
+      fact_snapshot_id: string | null;
+      has_audio: boolean | null;
+      height: number | null;
+      human_review_decision: string | null;
+      id: string;
+      mime_type: string;
+      model: string | null;
+      product_id: string | null;
+      provider: string | null;
+      renditions: Array<components["schemas"]["AssetRenditionOutput"]>;
+      reusable: boolean;
+      reuse_block_reason: string | null;
+      review_verdict: components["schemas"]["MediaAssetReviewVerdict"];
+      reviewed_at: string | null;
+      reviewed_by: string | null;
+      rights_expires_at: string | null;
+      rights_note: string | null;
+      rights_status: components["schemas"]["MediaAssetRightsStatus"];
+      scene_key: components["schemas"]["SceneKey"];
+      sha256: string | null;
+      size_bytes: number | null;
+      source_asset_id: string | null;
+      source_project_id: string;
+      step_key: string;
+      step_revision: number;
+      storage_status: components["schemas"]["MediaAssetStorageStatus"];
+      tags: Array<string>;
+      technical_verdict: string | null;
+      title: string;
+      updated_at: string;
+      width: number | null;
+    };
+    MediaAssetEventOutput: {
+      actor_id: string | null;
+      created_at: string;
+      event_type: components["schemas"]["MediaAssetEventType"];
+      payload: Record<string, unknown>;
+      sequence: number;
+    };
+    MediaAssetEventType: "registered" | "backfilled" | "review_synced" | "tags_updated" | "rights_updated" | "title_updated" | "archived" | "unarchived" | "reused";
+    MediaAssetItemOutput: {
+      archived_at: string | null;
+      archived_by: string | null;
+      artifact_index: number;
+      asset_kind: components["schemas"]["MediaAssetKind"];
+      content_duplicate_of_id: string | null;
+      created_at: string;
+      created_by_user_id: string | null;
+      default_reuse_role: components["schemas"]["MediaAssetReuseRole"] | null;
+      download_block_reason: string | null;
+      downloadable: boolean;
+      duration_seconds: number | null;
+      effective_rights_status: components["schemas"]["MediaAssetRightsStatus"];
+      fact_snapshot_id: string | null;
+      has_audio: boolean | null;
+      height: number | null;
+      human_review_decision: string | null;
+      id: string;
+      mime_type: string;
+      model: string | null;
+      product_id: string | null;
+      provider: string | null;
+      reusable: boolean;
+      reuse_block_reason: string | null;
+      review_verdict: components["schemas"]["MediaAssetReviewVerdict"];
+      reviewed_at: string | null;
+      reviewed_by: string | null;
+      rights_expires_at: string | null;
+      rights_note: string | null;
+      rights_status: components["schemas"]["MediaAssetRightsStatus"];
+      scene_key: components["schemas"]["SceneKey"];
+      sha256: string | null;
+      size_bytes: number | null;
+      source_asset_id: string | null;
+      source_project_id: string;
+      step_key: string;
+      step_revision: number;
+      storage_status: components["schemas"]["MediaAssetStorageStatus"];
+      tags: Array<string>;
+      technical_verdict: string | null;
+      title: string;
+      updated_at: string;
+      width: number | null;
+    };
+    MediaAssetKind: "keyframe_image" | "thumbnail_image" | "voiceover_audio" | "subtitle_track" | "video_clip" | "final_video";
+    MediaAssetListOutput: {
+      has_more: boolean;
+      items: Array<components["schemas"]["MediaAssetItemOutput"]>;
+      next_cursor: string | null;
+    };
+    MediaAssetProductOptionOutput: {
+      product_id: string;
+      title: string;
+    };
+    MediaAssetReuseRole: "keyframe_reference" | "motion_reference" | "source_video";
+    MediaAssetReviewVerdict: "pending" | "passed" | "rejected" | "needs_revision";
+    MediaAssetRightsStatus: "unverified" | "authorized" | "restricted" | "expired" | "revoked";
+    MediaAssetStorageStatus: "available" | "local_only_degraded" | "missing_artifact";
+    MediaAssetUpdateInput: {
+      rights_expires_at?: string | null;
+      rights_note?: string | null;
+      rights_status?: components["schemas"]["MediaAssetRightsStatus"] | null;
+      tags?: Array<string> | null;
+      title?: string | null;
     };
     MissionArtifactOutput: {
       artifact_type: components["schemas"]["ArtifactType"];
@@ -851,6 +986,10 @@ export interface components {
     ResourceTicketOutput: {
       expires_in_seconds: number;
       resource_path: string;
+    };
+    ReusedAssetInput: {
+      asset_id: string;
+      role: components["schemas"]["MediaAssetReuseRole"];
     };
     ReviewCheckOutput: {
       detail: string;
@@ -1247,6 +1386,7 @@ export interface components {
       excluded_fact_ids?: Array<string>;
       fact_snapshot_id?: string | null;
       product_id?: string | null;
+      reused_assets?: Array<components["schemas"]["ReusedAssetInput"]>;
       scene_key: components["schemas"]["SceneKey"];
       selected_fact_ids?: Array<string> | null;
       title: string;
@@ -1349,6 +1489,8 @@ export type ApprovalScopeState = components["schemas"]["ApprovalScopeState"];
 export type ArtifactStatus = components["schemas"]["ArtifactStatus"];
 export type ArtifactType = components["schemas"]["ArtifactType"];
 export type AssetKind = components["schemas"]["AssetKind"];
+export type AssetRenditionOutput = components["schemas"]["AssetRenditionOutput"];
+export type AssetRenditionRole = components["schemas"]["AssetRenditionRole"];
 export type AudiencePolicyDefinition = components["schemas"]["AudiencePolicyDefinition"];
 export type AuthAccountItem = components["schemas"]["AuthAccountItem"];
 export type AuthAccountsOutput = components["schemas"]["AuthAccountsOutput"];
@@ -1410,6 +1552,18 @@ export type JobType = components["schemas"]["JobType"];
 export type LedgerDiscrepancyOutput = components["schemas"]["LedgerDiscrepancyOutput"];
 export type LedgerReconciliationReportOutput = components["schemas"]["LedgerReconciliationReportOutput"];
 export type ManualProductInput = components["schemas"]["ManualProductInput"];
+export type MediaAssetDetailOutput = components["schemas"]["MediaAssetDetailOutput"];
+export type MediaAssetEventOutput = components["schemas"]["MediaAssetEventOutput"];
+export type MediaAssetEventType = components["schemas"]["MediaAssetEventType"];
+export type MediaAssetItemOutput = components["schemas"]["MediaAssetItemOutput"];
+export type MediaAssetKind = components["schemas"]["MediaAssetKind"];
+export type MediaAssetListOutput = components["schemas"]["MediaAssetListOutput"];
+export type MediaAssetProductOptionOutput = components["schemas"]["MediaAssetProductOptionOutput"];
+export type MediaAssetReuseRole = components["schemas"]["MediaAssetReuseRole"];
+export type MediaAssetReviewVerdict = components["schemas"]["MediaAssetReviewVerdict"];
+export type MediaAssetRightsStatus = components["schemas"]["MediaAssetRightsStatus"];
+export type MediaAssetStorageStatus = components["schemas"]["MediaAssetStorageStatus"];
+export type MediaAssetUpdateInput = components["schemas"]["MediaAssetUpdateInput"];
 export type MissionArtifactOutput = components["schemas"]["MissionArtifactOutput"];
 export type MissionBlockerOutput = components["schemas"]["MissionBlockerOutput"];
 export type MissionCitationOutput = components["schemas"]["MissionCitationOutput"];
@@ -1460,6 +1614,7 @@ export type ReplayTimelineKind = components["schemas"]["ReplayTimelineKind"];
 export type ReplayTimelineOutput = components["schemas"]["ReplayTimelineOutput"];
 export type ResourceTicketInput = components["schemas"]["ResourceTicketInput"];
 export type ResourceTicketOutput = components["schemas"]["ResourceTicketOutput"];
+export type ReusedAssetInput = components["schemas"]["ReusedAssetInput"];
 export type ReviewCheckOutput = components["schemas"]["ReviewCheckOutput"];
 export type ReviewFactsOutput = components["schemas"]["ReviewFactsOutput"];
 export type RevokeSessionInput = components["schemas"]["RevokeSessionInput"];
@@ -1911,6 +2066,162 @@ export interface paths {
         "200": {
           content: {
             "application/json": Array<components["schemas"]["JobEventOutput"]>;
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/media-assets": {
+    get: {
+      parameters: {
+        query: {
+          asset_kind?: components["schemas"]["MediaAssetKind"] | null;
+          created_from?: string | null;
+          created_to?: string | null;
+          cursor?: string | null;
+          deduplicate?: boolean;
+          include_archived?: boolean;
+          limit?: number;
+          product_id?: string | null;
+          q?: string | null;
+          review_verdict?: components["schemas"]["MediaAssetReviewVerdict"] | null;
+          rights_status?: components["schemas"]["MediaAssetRightsStatus"] | null;
+          scene_key?: components["schemas"]["SceneKey"] | null;
+          tags?: Array<string> | null;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["MediaAssetListOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/media-assets/products": {
+    get: {
+      responses: {
+        "200": {
+          content: {
+            "application/json": Array<components["schemas"]["MediaAssetProductOptionOutput"]>;
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/media-assets/{asset_id}": {
+    get: {
+      parameters: {
+        path: {
+          asset_id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["MediaAssetDetailOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+    patch: {
+      parameters: {
+        path: {
+          asset_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["MediaAssetUpdateInput"];
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["MediaAssetDetailOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/media-assets/{asset_id}/archive": {
+    post: {
+      parameters: {
+        path: {
+          asset_id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["MediaAssetDetailOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/media-assets/{asset_id}/file": {
+    get: {
+      parameters: {
+        path: {
+          asset_id: string;
+        };
+        query: {
+          disposition?: "inline" | "attachment";
+          rendition?: components["schemas"]["AssetRenditionRole"];
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": unknown;
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/media-assets/{asset_id}/unarchive": {
+    post: {
+      parameters: {
+        path: {
+          asset_id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["MediaAssetDetailOutput"];
           };
         };
         "422": {

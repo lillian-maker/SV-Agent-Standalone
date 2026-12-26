@@ -2,7 +2,13 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
-import { ApiProblem, api, type SceneInput, type VideoScene } from "../api/client";
+import {
+  ApiProblem,
+  api,
+  type MediaAssetReuseRole,
+  type SceneInput,
+  type VideoScene,
+} from "../api/client";
 
 const SCENE_ALIASES: Record<string, VideoScene["key"]> = {
   s1: "product_direct",
@@ -129,9 +135,36 @@ export function VideoProjectsPage({
   );
   const [motionFile, setMotionFile] = useState<File | null>(null);
   const [motionReferenceObjectKey, setMotionReferenceObjectKey] = useState("");
-  const [selectedProductId, setSelectedProductId] = useState("");
-  const [selectedSnapshotId, setSelectedSnapshotId] = useState("");
+  const [selectedProductId, setSelectedProductId] = useState<string | null>(null);
+  const [selectedSnapshotId, setSelectedSnapshotId] = useState<string | null>(null);
   const [selectedFactIds, setSelectedFactIds] = useState<string[] | null>(null);
+  const rawReusedAssetId = searchParams.get("reused_asset_id")?.trim() ?? "";
+  const rawReusedRole = searchParams.get("role")?.trim() ?? "";
+  const validReusedRole: MediaAssetReuseRole | null =
+    rawReusedRole === "keyframe_reference" ||
+    rawReusedRole === "motion_reference" ||
+    rawReusedRole === "source_video"
+      ? rawReusedRole
+      : null;
+  const [dismissedReuseId, setDismissedReuseId] = useState("");
+  const activeReusedAssetId =
+    rawReusedAssetId && rawReusedAssetId !== dismissedReuseId
+      ? rawReusedAssetId
+      : "";
+  const reusedAssetQuery = useQuery({
+    queryKey: ["media-asset-reuse", activeReusedAssetId],
+    queryFn: ({ signal }) => api.getMediaAsset(activeReusedAssetId, { signal }),
+    enabled: Boolean(activeReusedAssetId),
+  });
+  const effectiveReusedRole: MediaAssetReuseRole | null =
+    validReusedRole ?? reusedAssetQuery.data?.default_reuse_role ?? null;
+  const effectiveProductId =
+    selectedProductId ?? reusedAssetQuery.data?.product_id ?? "";
+  const effectiveSnapshotId =
+    selectedSnapshotId ??
+    (selectedProductId === null
+      ? (reusedAssetQuery.data?.fact_snapshot_id ?? "")
+      : "");
   useEffect(() => {
     if (appliedSceneKeyRef.current === sceneKey) return;
     appliedSceneKeyRef.current = sceneKey;
@@ -168,9 +201,9 @@ export function VideoProjectsPage({
     queryFn: api.listProducts,
   });
   const snapshots = useQuery({
-    queryKey: ["product-snapshots", selectedProductId],
-    queryFn: ({ signal }) => api.listProductSnapshots(selectedProductId, { signal }),
-    enabled: Boolean(selectedProductId),
+    queryKey: ["product-snapshots", effectiveProductId],
+    queryFn: ({ signal }) => api.listProductSnapshots(effectiveProductId, { signal }),
+    enabled: Boolean(effectiveProductId),
   });
   const uploadMotion = useMutation({
     mutationFn: (file: File) => api.uploadMotionReference(file),
@@ -184,7 +217,7 @@ export function VideoProjectsPage({
     },
   });
   const activeSnapshot = snapshots.data?.find(
-    (item) => item.snapshot.id === selectedSnapshotId,
+    (item) => item.snapshot.id === effectiveSnapshotId,
   );
   const eligibleSnapshotFacts =
     activeSnapshot?.facts.filter(
@@ -199,11 +232,23 @@ export function VideoProjectsPage({
       api.createVideoProject({
         scene_key: sceneKey,
         title: title.trim(),
-        ...(selectedProductId && selectedSnapshotId
+        ...(effectiveProductId && effectiveSnapshotId
           ? {
-              product_id: selectedProductId,
-              fact_snapshot_id: selectedSnapshotId,
+              product_id: effectiveProductId,
+              fact_snapshot_id: effectiveSnapshotId,
               selected_fact_ids: effectiveSelectedFactIds,
+            }
+          : {}),
+        ...(activeReusedAssetId &&
+        effectiveReusedRole &&
+        reusedAssetQuery.data?.reusable
+          ? {
+              reused_assets: [
+                {
+                  asset_id: activeReusedAssetId,
+                  role: effectiveReusedRole,
+                },
+              ],
             }
           : {}),
         brief: {
@@ -298,17 +343,23 @@ export function VideoProjectsPage({
     selectedScene?.inputs.filter((input) => input.kind === "asset") ?? [];
   const missingInputs = textInputs.filter((input) => {
     if (!input.required) return false;
-    if (input.key === "motion_video_url" && motionReferenceObjectKey.trim()) {
+    if (
+      input.key === "motion_video_url" &&
+      (motionReferenceObjectKey.trim() ||
+        (activeReusedAssetId &&
+          effectiveReusedRole === "motion_reference" &&
+          reusedAssetQuery.data?.reusable))
+    ) {
       return false;
     }
     return !(values[input.key] ?? "").trim();
   });
   const factBindingRequired = selectedScene?.fact_binding_required !== false;
   const hasPartialBinding =
-    Boolean(selectedProductId) !== Boolean(selectedSnapshotId);
+    Boolean(effectiveProductId) !== Boolean(effectiveSnapshotId);
   const hasValidBinding =
-    Boolean(selectedProductId) &&
-    Boolean(selectedSnapshotId) &&
+    Boolean(effectiveProductId) &&
+    Boolean(effectiveSnapshotId) &&
     Boolean(activeSnapshot && activeSnapshot.eligible_fact_count > 0) &&
     effectiveSelectedFactIds.length > 0;
   const factBindingMissing =
@@ -388,6 +439,48 @@ export function VideoProjectsPage({
         <div>
           <h2>建立创作项目</h2>
         </div>
+        {activeReusedAssetId && (
+          <div className="reused-asset-banner" role="region" aria-label="复用资产来源">
+            {reusedAssetQuery.isPending && <span>正在加载要复用的资产…</span>}
+            {reusedAssetQuery.isError && (
+              <span className="inline-error">
+                无法读取待复用资产：{problemMessage(reusedAssetQuery.error)}
+              </span>
+            )}
+            {reusedAssetQuery.data && (
+              <>
+                <div>
+                  <strong>已关联复用资产：</strong>
+                  <span>{reusedAssetQuery.data.title}</span>
+                  <span>（角色：{effectiveReusedRole ?? "未指定"}）</span>
+                </div>
+                <div className="muted">
+                  来源项目：<code>{reusedAssetQuery.data.source_project_id}</code>
+                  {reusedAssetQuery.data.fact_snapshot_id && (
+                    <>
+                      {" "}
+                      · 原事实快照：<code>{reusedAssetQuery.data.fact_snapshot_id}</code>
+                    </>
+                  )}
+                </div>
+                {!reusedAssetQuery.data.reusable && (
+                  <span className="inline-error">
+                    当前资产不满足复用条件（{reusedAssetQuery.data.reuse_block_reason ?? "不可复用"}），创建时不会携带。
+                  </span>
+                )}
+                <div>
+                  <button
+                    type="button"
+                    className="button button-secondary"
+                    onClick={() => setDismissedReuseId(activeReusedAssetId)}
+                  >
+                    取消复用
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        )}
         <fieldset className="fact-binding-fieldset">
           <legend>
             关联商品与已确认事实快照
@@ -397,7 +490,7 @@ export function VideoProjectsPage({
             关联商品
             <select
               aria-label="关联商品"
-              value={selectedProductId}
+              value={effectiveProductId}
               onChange={(event) => {
                 setSelectedProductId(event.target.value);
                 setSelectedSnapshotId("");
@@ -432,12 +525,12 @@ export function VideoProjectsPage({
               <Link to="/products/new">前往录入商品与事实</Link>
             </p>
           )}
-          {selectedProductId && (
+          {effectiveProductId && (
             <label>
               已确认事实快照
               <select
                 aria-label="已确认事实快照"
-                value={selectedSnapshotId}
+                value={effectiveSnapshotId}
                 onChange={(event) => {
                   setSelectedSnapshotId(event.target.value);
                   setSelectedFactIds(null);
@@ -467,12 +560,12 @@ export function VideoProjectsPage({
               快照列表读取失败：{problemMessage(snapshots.error)}
             </p>
           )}
-          {selectedProductId &&
+          {effectiveProductId &&
             snapshots.data &&
             snapshots.data.every((item) => item.eligible_fact_count === 0) && (
               <p className="provider-notice" role="status">
                 该商品当前没有含已确认或已锁定事实的快照。
-                <Link to={`/products/${selectedProductId}`}>
+                <Link to={`/products/${effectiveProductId}`}>
                   前往商品事实页确认事实
                 </Link>
               </p>

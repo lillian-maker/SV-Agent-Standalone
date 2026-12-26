@@ -14,7 +14,13 @@ export type MediaResource =
       versionId: string;
       format?: "json" | "markdown";
     }
-  | { kind: "video_generation_artifact"; generationId: string };
+  | { kind: "video_generation_artifact"; generationId: string }
+  | {
+      kind: "media_asset_file";
+      assetId: string;
+      disposition?: "inline" | "attachment";
+      rendition?: "original" | "preview_contact_sheet" | "subtitle_sidecar" | "proxy_thumbnail";
+    };
 
 /**
  * Build the canonical `/api/v1/...` ticket-eligible resource path with every
@@ -36,6 +42,8 @@ export function buildMediaPath(resource: MediaResource): string {
       return `/api/v1/scripts/${encodePathSegment(resource.scriptId)}/versions/${encodePathSegment(resource.versionId)}/export`;
     case "video_generation_artifact":
       return `/api/v1/video-generations/${encodePathSegment(resource.generationId)}/artifact`;
+    case "media_asset_file":
+      return `/api/v1/media-assets/${encodePathSegment(resource.assetId)}/file`;
   }
 }
 
@@ -44,6 +52,13 @@ export function getMediaDirectUrl(resource: MediaResource, base?: string): strin
   const direct = apiUrl(path, base);
   if (resource.kind === "script_export" && resource.format) {
     return `${direct}?format=${encodeURIComponent(resource.format)}`;
+  }
+  if (resource.kind === "media_asset_file") {
+    const query = new URLSearchParams();
+    if (resource.disposition) query.set("disposition", resource.disposition);
+    if (resource.rendition) query.set("rendition", resource.rendition);
+    const suffix = query.toString();
+    if (suffix) return `${direct}?${suffix}`;
   }
   return direct;
 }

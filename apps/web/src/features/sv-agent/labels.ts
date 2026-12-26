@@ -58,3 +58,61 @@ export function formatTimeZh(value: string | null | undefined): string {
     timeStyle: "short",
   }).format(parsed);
 }
+
+export const MEDIA_ASSET_KIND_LABELS: Record<string, string> = {
+  keyframe_image: "关键帧图",
+  thumbnail_image: "封面缩略图",
+  voiceover_audio: "配音音频",
+  subtitle_track: "字幕轨",
+  video_clip: "视频片段",
+  final_video: "最终成片",
+};
+
+export const MEDIA_ASSET_REVIEW_LABELS: Record<string, string> = {
+  pending: "待评审",
+  passed: "已通过",
+  needs_revision: "待修订",
+  rejected: "已驳回",
+};
+
+export const MEDIA_ASSET_RIGHTS_LABELS: Record<string, string> = {
+  unverified: "未核验",
+  authorized: "已授权",
+  restricted: "受限",
+  expired: "已过期",
+  revoked: "已吊销",
+};
+
+export const MEDIA_ASSET_STORAGE_LABELS: Record<string, string> = {
+  available: "可用",
+  local_only_degraded: "仅本地（降级）",
+  missing_artifact: "文件缺失",
+};
+
+export const MEDIA_ASSET_EVENT_LABELS: Record<string, string> = {
+  registered: "自动入库",
+  backfilled: "存量回填",
+  review_synced: "评审同步",
+  tags_updated: "更新标签",
+  rights_updated: "更新版权",
+  title_updated: "更新标题",
+  archived: "软归档",
+  unarchived: "取消归档",
+  reused: "被新项目复用",
+};
+
+export const SCENE_KEY_LABELS: Record<string, string> = {
+  product_direct: "S1 商品直拍",
+  brand_campaign: "S2 品牌宣传片",
+  influencer_remix: "S3 网红二创",
+  live_shoot_to_video: "S4 实拍素材生成",
+  brand_vlog: "S5 品牌 Vlog",
+  fast_mode: "S6 快速模式",
+};
+
+export function formatBytesZh(size: number | null | undefined): string {
+  if (size == null || size < 0) return "未知";
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+  return `${(size / (1024 * 1024)).toFixed(2)} MB`;
+}

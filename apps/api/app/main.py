@@ -30,6 +30,7 @@ from app.api.routes.embed import router as embed_router
 from app.api.routes.governance import router as governance_router
 from app.api.routes.jobs import router as jobs_router
 from app.api.routes.mcp import router as mcp_router
+from app.api.routes.media_assets import router as media_assets_router
 from app.api.routes.product_imports import router as product_imports_router
 from app.api.routes.products import router as products_router
 from app.api.routes.provider_settings import router as provider_settings_router
@@ -138,6 +139,7 @@ def create_app() -> FastAPI:
     application.include_router(sv_agent_router, dependencies=tenant_deps)
     application.include_router(video_generations_router, dependencies=tenant_deps)
     application.include_router(video_projects_router, dependencies=tenant_deps)
+    application.include_router(media_assets_router, dependencies=tenant_deps)
     application.include_router(sagepack_router, dependencies=tenant_deps)
     application.include_router(governance_router, dependencies=tenant_deps)
     application.include_router(embed_router, dependencies=tenant_deps)
