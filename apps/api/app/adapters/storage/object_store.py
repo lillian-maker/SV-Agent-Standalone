@@ -172,6 +172,7 @@ class CosHttpObjectStore:
         prefix: str = DEFAULT_COS_PREFIX,
         legacy_read_prefixes: tuple[str, ...] = (),
         default_presign_ttl_seconds: int = DEFAULT_PRESIGN_TTL_SECONDS,
+        endpoint_url: str = "",
         client: httpx.AsyncClient | None = None,
     ) -> None:
         self._bucket = bucket.strip()
@@ -185,11 +186,24 @@ class CosHttpObjectStore:
             if (cleaned := item.strip().strip("/")) and cleaned != self._prefix
         )
         self._default_presign_ttl_seconds = max(60, default_presign_ttl_seconds)
+        self._endpoint_url = endpoint_url.strip().rstrip("/")
         self._client = client
 
     @property
     def host(self) -> str:
+        if self._endpoint_url:
+            from urllib.parse import urlsplit
+
+            parsed = urlsplit(self._endpoint_url)
+            if parsed.netloc:
+                return parsed.netloc
         return f"{self._bucket}.cos.{self._region}.myqcloud.com"
+
+    @property
+    def base_url(self) -> str:
+        if self._endpoint_url:
+            return self._endpoint_url
+        return f"https://{self.host}"
 
     @property
     def prefix(self) -> str:
@@ -261,7 +275,7 @@ class CosHttpObjectStore:
             "Authorization": authorization,
             "Content-Type": content_type,
         }
-        url = f"https://{self.host}{uri_path}"
+        url = f"{self.base_url}{uri_path}"
         if self._client is not None:
             response = await self._client.put(url, content=data, headers=headers)
         else:
@@ -304,7 +318,7 @@ class CosHttpObjectStore:
             # a buffered one (no Transfer-Encoding: chunked).
             "Content-Length": str(size_bytes),
         }
-        url = f"https://{self.host}{uri_path}"
+        url = f"{self.base_url}{uri_path}"
         reader = _HashingFileReader(source_path)
         try:
             if self._client is not None:
@@ -365,7 +379,7 @@ class CosHttpObjectStore:
             uri_path = "/" + quote(candidate_key, safe="/-_.~")
             authorization, _ = self._sign("get", uri_path, ttl_seconds=900)
             headers = {"Host": self.host, "Authorization": authorization}
-            url = f"https://{self.host}{uri_path}"
+            url = f"{self.base_url}{uri_path}"
             temp_path, handle = await asyncio.to_thread(_open_temp)
             digest = hashlib.sha256()
             size = 0
@@ -441,7 +455,30 @@ class CosHttpObjectStore:
                 "q-signature": signature,
             }
         )
-        return f"https://{self.host}{uri_path}?{query}"
+        return f"{self.base_url}{uri_path}?{query}"
+
+    async def check_health(self, *, timeout: float = 2.0) -> None:
+        """Issue a signed HEAD / probe against the configured COS endpoint."""
+        uri_path = "/"
+        authorization, _ = self._sign("head", uri_path, ttl_seconds=60)
+        headers = {"Host": self.host, "Authorization": authorization}
+        url = f"{self.base_url}{uri_path}"
+        try:
+            if self._client is not None:
+                response = await self._client.head(url, headers=headers, timeout=timeout)
+            else:
+                async with httpx.AsyncClient(timeout=timeout, trust_env=False) as client:
+                    response = await client.head(url, headers=headers)
+        except httpx.HTTPError as exc:
+            raise ObjectStoreError(
+                "COS_UNAVAILABLE",
+                "Object store health probe failed.",
+            ) from exc
+        if response.status_code in {401, 403} or response.status_code >= 500:
+            raise ObjectStoreError(
+                "COS_UNAVAILABLE",
+                f"Object store health probe returned HTTP {response.status_code}.",
+            )
 
 
 class DualWriteObjectStore(ObjectStore):
@@ -573,6 +610,7 @@ def build_object_store(
     prefix: str = DEFAULT_COS_PREFIX,
     legacy_read_prefixes: tuple[str, ...] = (),
     default_presign_ttl_seconds: int = DEFAULT_PRESIGN_TTL_SECONDS,
+    endpoint_url: str = "",
     client: httpx.AsyncClient | None = None,
 ) -> DualWriteObjectStore:
     """Build the dual-write store.
@@ -590,6 +628,7 @@ def build_object_store(
             prefix=prefix,
             legacy_read_prefixes=legacy_read_prefixes,
             default_presign_ttl_seconds=default_presign_ttl_seconds,
+            endpoint_url=endpoint_url,
             client=client,
         )
     return DualWriteObjectStore(output_root.resolve(), remote=remote)

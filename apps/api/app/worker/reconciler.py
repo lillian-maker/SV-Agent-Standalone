@@ -15,6 +15,8 @@ from app.application.outbox import (
     retry_dead_outbox,
     retry_dead_video_project_outbox,
 )
+from app.observability.logging import configure_logging
+from app.observability.metrics import METRICS_REGISTRY
 from app.settings import settings
 from app.worker.tasks import dispatch_job, dispatch_video_project_step
 
@@ -27,6 +29,8 @@ async def run_once() -> None:
     factory = async_sessionmaker(engine, expire_on_commit=False)
     try:
         job_result = await reconcile_pending_outbox(factory, dispatch_job)
+        if job_result.dead_lettered:
+            METRICS_REGISTRY.inc_outbox_dead_letters(job_result.dead_lettered)
         if job_result.claimed or job_result.dead_lettered:
             LOGGER.info(
                 "reconciled outbox claimed=%s published=%s failed=%s dead_lettered=%s",
@@ -34,10 +38,19 @@ async def run_once() -> None:
                 job_result.published,
                 job_result.failed,
                 job_result.dead_lettered,
+                extra={
+                    "event": "outbox_reconciled",
+                    "claimed": job_result.claimed,
+                    "published": job_result.published,
+                    "failed": job_result.failed,
+                    "dead_lettered": job_result.dead_lettered,
+                },
             )
         video_result = await reconcile_video_project_outbox(
             factory, dispatch_video_project_step
         )
+        if video_result.dead_lettered:
+            METRICS_REGISTRY.inc_outbox_dead_letters(video_result.dead_lettered)
         if video_result.claimed or video_result.dead_lettered:
             LOGGER.info(
                 "reconciled video_project_outbox claimed=%s published=%s "
@@ -46,6 +59,13 @@ async def run_once() -> None:
                 video_result.published,
                 video_result.failed,
                 video_result.dead_lettered,
+                extra={
+                    "event": "video_project_outbox_reconciled",
+                    "claimed": video_result.claimed,
+                    "published": video_result.published,
+                    "failed": video_result.failed,
+                    "dead_lettered": video_result.dead_lettered,
+                },
             )
     finally:
         await engine.dispose()
@@ -126,7 +146,7 @@ def parse_args() -> argparse.Namespace:
 
 
 if __name__ == "__main__":
-    logging.basicConfig(level=logging.INFO)
+    configure_logging(component="reconciler")
     args = parse_args()
     if args.command == "retry-dead-letter":
         if args.job_id is not None:

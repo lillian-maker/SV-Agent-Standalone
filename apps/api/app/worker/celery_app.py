@@ -1,5 +1,13 @@
 from celery import Celery  # type: ignore[import-untyped]
+from celery.signals import (  # type: ignore[import-untyped]
+    task_failure,
+    task_postrun,
+    task_prerun,
+    worker_process_init,
+)
 
+from app.observability.logging import bind_log_context, clear_log_context, configure_logging
+from app.observability.metrics import METRICS_REGISTRY
 from app.settings import settings
 
 celery_app = Celery(
@@ -25,3 +33,34 @@ celery_app.conf.update(
     },
     timezone="UTC",
 )
+
+
+@worker_process_init.connect  # type: ignore[untyped-decorator]
+def _on_worker_process_init(**_kwargs: object) -> None:
+    configure_logging(component="worker")
+
+
+@task_prerun.connect  # type: ignore[untyped-decorator]
+def _on_task_prerun(task_id: str | None = None, **_kwargs: object) -> None:
+    if task_id:
+        bind_log_context(celery_task_id=task_id)
+
+
+@task_postrun.connect  # type: ignore[untyped-decorator]
+def _on_task_postrun(
+    task: object | None = None,
+    state: str | None = None,
+    **_kwargs: object,
+) -> None:
+    task_name = getattr(task, "name", "unknown") if task is not None else "unknown"
+    outcome = (state or "unknown").lower()
+    if outcome != "failure":
+        METRICS_REGISTRY.inc_worker_task(task_name=str(task_name), outcome=outcome)
+    clear_log_context()
+
+
+@task_failure.connect  # type: ignore[untyped-decorator]
+def _on_task_failure(sender: object | None = None, **_kwargs: object) -> None:
+    task_name = getattr(sender, "name", "unknown") if sender is not None else "unknown"
+    METRICS_REGISTRY.inc_worker_task(task_name=str(task_name), outcome="failure")
+    clear_log_context()

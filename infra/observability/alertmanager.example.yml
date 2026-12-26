@@ -1,0 +1,21 @@
+# Example Alertmanager configuration (placeholder channels only; no real secrets).
+route:
+  receiver: default-placeholder
+  group_by: ["alertname", "severity", "dependency"]
+  group_wait: 10s
+  group_interval: 30s
+  repeat_interval: 2h
+  routes:
+    - matchers:
+        - severity="critical"
+      receiver: oncall-critical-placeholder
+
+receivers:
+  - name: default-placeholder
+    webhook_configs:
+      - url: "https://alert-receiver.example.com/webhooks/default"
+        send_resolved: true
+  - name: oncall-critical-placeholder
+    webhook_configs:
+      - url: "https://alert-receiver.example.com/webhooks/critical"
+        send_resolved: true

@@ -147,6 +147,16 @@ class GenerateOpenApiTypesTests(unittest.TestCase):
                 "database_url",
                 "postgresql+asyncpg://user:pass@db.example.test:5432/app",
             ),
+            patch.object(
+                settings,
+                "metrics_scrape_token",
+                SecretStr("prod-test-metrics-scrape-token-32-chars"),
+            ),
+            patch.object(
+                settings,
+                "redis_url",
+                "redis://:prod-test-redis-pass@redis.example.test:6379/0",
+            ),
         ):
             prod_app = create_app()
             self.assertIsNone(prod_app.openapi_url)

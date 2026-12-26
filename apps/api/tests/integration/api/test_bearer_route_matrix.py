@@ -15,6 +15,7 @@ from app.adapters.identity.rate_limiter import InMemoryProvisioningRateLimiter
 from app.api.auth import (
     EXEMPT_ROUTES,
     MCP_SELF_GUARDED_ROUTES,
+    METRICS_SELF_GUARDED_ROUTES,
     PUBLIC_OAUTH_METADATA_ROUTES,
     ROUTE_AUTH_POLICIES,
 )
@@ -116,13 +117,20 @@ async def test_all_70_routes_declare_scope_and_enforce_contract_rejection_codes(
     app.dependency_overrides[get_db_session] = override_session
 
     routes = _iter_routes(app)
-    non_desktop_oidc = EXEMPT_ROUTES | PUBLIC_OAUTH_METADATA_ROUTES | MCP_SELF_GUARDED_ROUTES
+    non_desktop_oidc = (
+        EXEMPT_ROUTES
+        | PUBLIC_OAUTH_METADATA_ROUTES
+        | MCP_SELF_GUARDED_ROUTES
+        | METRICS_SELF_GUARDED_ROUTES
+    )
     # 77 ROUTE_AUTH_POLICIES (75 M2-8 + 2 embed claims)
-    # + 2 health GET + 2 /.well-known/oauth-protected-resource GET + 2 /mcp/v1 POST = 83
-    assert len(routes) == 83
+    # + 2 health GET + 2 /.well-known/oauth-protected-resource GET + 2 /mcp/v1 POST
+    # + 1 /metrics GET = 84
+    assert len(routes) == 84
     exempt_seen = 0
     public_oauth_seen = 0
     mcp_self_guarded_seen = 0
+    metrics_self_guarded_seen = 0
     for method, path in routes:
         if (method, path) in EXEMPT_ROUTES:
             exempt_seen += 1
@@ -133,12 +141,16 @@ async def test_all_70_routes_declare_scope_and_enforce_contract_rejection_codes(
         if (method, path) in MCP_SELF_GUARDED_ROUTES:
             mcp_self_guarded_seen += 1
             continue
+        if (method, path) in METRICS_SELF_GUARDED_ROUTES:
+            metrics_self_guarded_seen += 1
+            continue
         assert (method, path) in ROUTE_AUTH_POLICIES, (
             f"Route missing Desktop scope declaration: {method} {path}"
         )
     assert exempt_seen == 2
     assert public_oauth_seen == 2
     assert mcp_self_guarded_seen == 2
+    assert metrics_self_guarded_seen == 1
     assert len(ROUTE_AUTH_POLICIES) == 77
     assert ("POST", "/api/v1/embed/claims") in ROUTE_AUTH_POLICIES
     assert ("POST", "/api/v1/embed/claims/{matter_ref}/resolve") in ROUTE_AUTH_POLICIES

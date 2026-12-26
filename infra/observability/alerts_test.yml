@@ -1,0 +1,116 @@
+rule_files:
+  - alerts.yml
+
+evaluation_interval: 15s
+
+tests:
+  - interval: 15s
+    input_series:
+      - series: 'sv_agent_readiness_status'
+        values: '0 0 0 0 0'
+      - series: 'sv_agent_readiness_dependency_up{dependency="postgres"}'
+        values: '0 0 0 0 0'
+      - series: 'sv_agent_readiness_dependency_up{dependency="alembic_head"}'
+        values: '0 0 0 0 0'
+      - series: 'sv_agent_readiness_dependency_up{dependency="redis"}'
+        values: '0 0 0 0 0'
+      - series: 'sv_agent_readiness_dependency_up{dependency="celery_worker"}'
+        values: '0 0 0 0 0'
+      - series: 'sv_agent_readiness_dependency_up{dependency="encryption_key"}'
+        values: '0 0 0 0 0'
+      - series: 'sv_agent_readiness_dependency_up{dependency="disk_writable"}'
+        values: '0 0 0 0 0'
+      - series: 'sv_agent_readiness_dependency_up{dependency="object_store"}'
+        values: '0 0 0 0 0'
+      - series: 'sv_agent_paid_calls_enabled'
+        values: '0 0 0 0 0'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: SvAgentReadinessDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              component: api
+            exp_annotations:
+              summary: "SV-Agent /health/ready is reporting unready"
+              description: "Overall readiness gauge has been 0 for at least 30s."
+
+      - eval_time: 1m
+        alertname: SvAgentPostgresDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              dependency: postgres
+            exp_annotations:
+              summary: "PostgreSQL dependency check failing"
+              description: "PostgreSQL readiness probe has failed for at least 30s."
+
+      - eval_time: 1m
+        alertname: SvAgentAlembicSchemaBehind
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              dependency: alembic_head
+            exp_annotations:
+              summary: "Database schema revision is behind application head"
+              description: "alembic_head readiness probe has failed for at least 30s."
+
+      - eval_time: 1m
+        alertname: SvAgentRedisDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              dependency: redis
+            exp_annotations:
+              summary: "Redis dependency check failing"
+              description: "Redis readiness probe has failed for at least 30s."
+
+      - eval_time: 1m
+        alertname: SvAgentCeleryWorkerDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              dependency: celery_worker
+            exp_annotations:
+              summary: "Celery worker ping failing"
+              description: "No Celery worker responded to ping for at least 30s."
+
+      - eval_time: 1m
+        alertname: SvAgentEncryptionKeyInvalid
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              dependency: encryption_key
+            exp_annotations:
+              summary: "Credential encryption key check failing"
+              description: "REM_CREDENTIAL_ENCRYPTION_KEY is missing or invalid for at least 30s."
+
+      - eval_time: 1m
+        alertname: SvAgentDiskNotWritable
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              dependency: disk_writable
+            exp_annotations:
+              summary: "Media output disk is not writable"
+              description: "disk_writable readiness probe has failed for at least 30s."
+
+      - eval_time: 1m
+        alertname: SvAgentObjectStoreDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              dependency: object_store
+            exp_annotations:
+              summary: "Object store dependency check failing"
+              description: "COS/object store readiness probe has failed for at least 30s."
+
+      - eval_time: 1m
+        alertname: SvAgentPaidCallsKillSwitchActive
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: kill_switch
+            exp_annotations:
+              summary: "Global paid-call kill switch is active"
+              description: "REM_PAID_CALLS_ENABLED (or Redis override) has blocked paid provider submissions for 30s."

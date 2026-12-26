@@ -51,6 +51,8 @@ async def _make_prod_like_client(
     monkeypatch.setattr(settings, "access_token", SecretStr("m1-legacy-token"))
     monkeypatch.setattr(settings, "access_token_tenant_id", str(SYNTHETIC_TEST_TENANT_ID))
     monkeypatch.setattr(settings, "settings_write_token", SecretStr("m1-write-token"))
+    monkeypatch.setattr(settings, "metrics_scrape_token", SecretStr("m35-test-metrics-token"))
+    monkeypatch.setattr(settings, "redis_url", "redis://:strong-prod-redis@redis:6379/0")
 
     app = create_app()
     app.state.jwks_client = issuer.build_jwks_client()

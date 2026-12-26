@@ -129,6 +129,16 @@ class Settings(BaseSettings):
     sagepack_signing_private_key_file: str = ""
     sagepack_public_key_ring_file: str = ""
     oauth_protected_resource_issuer: str = ""
+    # Production observability, readiness probes, and global paid-call kill switch (M3-5).
+    paid_calls_enabled: bool = True
+    paid_calls_redis_key: str = "rem:ops:paid_calls_enabled"
+    metrics_scrape_token: SecretStr | None = None
+    health_ready_cache_ttl_seconds: float = Field(default=2.0, ge=0.0, le=10.0)
+    health_ready_require_worker: bool = False
+    health_ready_require_redis: bool = True
+    cos_endpoint_url: str = ""
+    log_format: Literal["json", "text"] = "json"
+    log_level: str = "INFO"
 
     @model_validator(mode="after")
     def _validate_celery_time_limits(self) -> "Settings":
