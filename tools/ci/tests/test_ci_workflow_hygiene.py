@@ -189,6 +189,36 @@ class CiWorkflowHygieneTests(unittest.TestCase):
         raw = CI_WORKFLOW.read_text(encoding="utf-8")
         self.assertIn("tools.ci.generate_openapi_types --check", raw)
 
+    def test_ci_enforces_doc_consistency_repo_slimming_and_pip_audit_fix(self) -> None:
+        workflow = _load_workflow()
+        pr_quick_runs = "\n".join(
+            step.get("run", "")
+            for step in workflow["jobs"]["pr-quick"]["steps"]
+            if isinstance(step.get("run"), str)
+        )
+        main_full_steps = workflow["jobs"]["main-full"]["steps"]
+        main_full_runs = "\n".join(
+            step.get("run", "")
+            for step in main_full_steps
+            if isinstance(step.get("run"), str)
+        )
+
+        self.assertIn("python -m tools.ci.check_doc_consistency", pr_quick_runs)
+        self.assertNotIn("--exclude-path", pr_quick_runs)
+        self.assertIn("tools/repo_slimming/tests", pr_quick_runs)
+        self.assertIn(
+            "python -m tools.ci.check_doc_consistency --check-ua", main_full_runs
+        )
+        self.assertNotIn("--strict-head", main_full_runs)
+        self.assertIn("tools/repo_slimming/tests", main_full_runs)
+
+        pip_audit_steps = [
+            step for step in main_full_steps if "pip-audit" in str(step.get("name", ""))
+        ]
+        self.assertEqual(len(pip_audit_steps), 1)
+        self.assertTrue(pip_audit_steps[0].get("continue-on-error"))
+        self.assertIn("--no-emit-project", pip_audit_steps[0].get("run", ""))
+
 
 if __name__ == "__main__":
     unittest.main()

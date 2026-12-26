@@ -82,16 +82,18 @@ jobs:
           key=$(uv run --project apps/api python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())")
           echo "::add-mask::$key"
           echo "REM_CREDENTIAL_ENCRYPTION_KEY=$key" >> "$GITHUB_ENV"
-      - name: CI gate self-tests, config parity, FFmpeg manifest, acceptance ledger templates, and prod compose config
+      - name: CI gate self-tests, config parity, FFmpeg manifest, acceptance ledger templates, doc consistency, repo slimming, and prod compose config
         timeout-minutes: 3
         run: |
           uv run --project apps/api python -m unittest discover -s tools/ci/tests -v
-          uv run --project apps/api ruff check tools/ci
-          uv run --project apps/api ruff format --check tools/ci
-          MYPYPATH=apps/api uv run --project apps/api python -m mypy --explicit-package-bases tools/ci
+          uv run --project apps/api ruff check tools/ci tools/repo_slimming
+          uv run --project apps/api ruff format --check tools/ci tools/repo_slimming
+          MYPYPATH=apps/api uv run --project apps/api python -m mypy --explicit-package-bases tools/ci tools/repo_slimming
+          uv run --project apps/api python -m unittest discover -s tools/repo_slimming/tests -v
           uv run --project apps/api python -m tools.ci.check_config_parity
           uv run --project apps/api python -m tools.ci.ffmpeg_media_manifest --check
           uv run --project apps/api python -m tools.ci.check_acceptance_ledger --check-template
+          uv run --project apps/api python -m tools.ci.check_doc_consistency
           REM_POSTGRES_PASSWORD=ci-config-check \
           REM_REDIS_PASSWORD=ci-config-check \
           REM_IDENTITY_HASH_KEY=ci-config-check \
@@ -320,16 +322,18 @@ jobs:
           done
           echo "::error::Failed to install ffmpeg with libass after 4 attempts"
           exit 1
-      - name: CI gate self-tests, config parity, FFmpeg manifest, acceptance ledger, and prod compose config
+      - name: CI gate self-tests, config parity, FFmpeg manifest, acceptance ledger, doc/KG consistency, repo slimming, and prod compose config
         timeout-minutes: 3
         run: |
           uv run --project apps/api python -m unittest discover -s tools/ci/tests -v
-          uv run --project apps/api ruff check tools/ci
-          uv run --project apps/api ruff format --check tools/ci
-          MYPYPATH=apps/api uv run --project apps/api python -m mypy --explicit-package-bases tools/ci
+          uv run --project apps/api ruff check tools/ci tools/repo_slimming
+          uv run --project apps/api ruff format --check tools/ci tools/repo_slimming
+          MYPYPATH=apps/api uv run --project apps/api python -m mypy --explicit-package-bases tools/ci tools/repo_slimming
+          uv run --project apps/api python -m unittest discover -s tools/repo_slimming/tests -v
           uv run --project apps/api python -m tools.ci.check_config_parity
           uv run --project apps/api python -m tools.ci.ffmpeg_media_manifest --check
           uv run --project apps/api python -m tools.ci.check_acceptance_ledger --check-template
+          uv run --project apps/api python -m tools.ci.check_doc_consistency --check-ua
           REM_POSTGRES_PASSWORD="$E2E_PG_PASSWORD" \
           REM_REDIS_PASSWORD="$E2E_REDIS_PASSWORD" \
           REM_IDENTITY_HASH_KEY="$E2E_IDENTITY_HASH_KEY" \
@@ -398,7 +402,7 @@ jobs:
           {
             echo "### pip-audit trial (non-blocking)"
             echo '```text'
-            uv export --project apps/api --frozen --no-hashes --no-dev -o /tmp/m36-reqs.txt
+            uv export --project apps/api --frozen --no-hashes --no-dev --no-emit-project -o /tmp/m36-reqs.txt
             if uvx pip-audit -r /tmp/m36-reqs.txt --progress-spinner off 2>&1; then
               echo "RESULT=CLEAN"
             else

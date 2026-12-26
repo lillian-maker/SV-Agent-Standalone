@@ -66,12 +66,13 @@ uv run --project apps/api celery -A app.worker.celery_app:celery_app worker --lo
 
 ## 5. 测试与验证
 
-| 门禁 | 内容 | 口径（`c1a22cb` 基线） |
+| 门禁 | 内容 | 口径（`99a738b` / M3-6 基线） |
 | --- | --- | --- |
-| 后端 | `ruff` + `mypy` + 全量 `pytest`（双 PG 库 + `alembic check` 0 漂移） | 宿主机 `1802/0/7`（仅缺 `ffmpeg`）；CI 零跳过 |
-| 前端 | `eslint` + `tsc` + `vitest` + `build` + D04-05 扫描 | `354/0/0`，`npm audit` `0` 漏洞，`hard_block=0` |
-| 契约 | `Sage-Native-soul` Epoch `1.4`（44 份锁定契约，fail-closed） | 后端 `93/0/0`、前端 `22/0/0`、infra `8/0/0` |
-| 端到端 | Playwright E2E（隔离 Compose 栈，原生 Chromium） | `17/0/0`（M3-6 扩充全链路 E2E 中） |
+| 后端 | `ruff` + `mypy` + 全量 `pytest`（`pr-quick` / `main-full` 分流，双 PG 库 + `alembic check` 0 漂移） | CI `pr-quick` `1538/0/0`、`main-full` `1809/0/0`（宿主机无 `ffmpeg` 为 `1802/0/7`） |
+| 前端 | `eslint` + `typecheck:app/test` + `vitest` + `build` + `check:bundle` + D04-05 扫描 | `364/0/0`，`npm audit --audit-level=high` `0` 漏洞，`hard_block=0` |
+| 契约 | `Sage-Native-soul` Epoch `1.4`（44 份锁定契约，fail-closed） | 后端 `93/0/0`、前端 `22/0/0`、infra `10/0/0` |
+| 文档与瘦身 | `check_doc_consistency`（敏感元数据/链接；`main-full` 附加 `--check-ua`）+ `tools/repo_slimming` 合成单测 | CI 阻塞 |
+| 端到端 | Playwright E2E（硬化生产 Compose overlay，原生 Chromium，3 连跑） | `20/0/0` × 3（0 跳过、0 重试） |
 | 切流演练 | `infra/docker-compose.cutover-drill.yml` + `production_smoke --mode root` | 切流 `1s`、回滚 `<1s`（11/11 全绿） |
 
 完整命令与故障排查见 [`docs/development/testing.md`](docs/development/testing.md)。口径纪律：CI 绿 ≠ 真实素材库验收 ≠ 生产验收 ≠ 发布/商业授权。

@@ -35,17 +35,9 @@ test-results/
 postgres-data/
 redis-data/
 work/
-# outputs/*
-# !outputs/oumomo-reverse-engineering/
-# !outputs/oumomo-reverse-engineering/**
-outputs/momcozy-content-assets/
-outputs/kleanpal-pro-replication/
-outputs/other_img/
-outputs/oumomo-audit/
-outputs/oumomo-reverse-engineering/artifacts/*
-!outputs/oumomo-reverse-engineering/artifacts/hashes.csv
-!outputs/oumomo-reverse-engineering/artifacts/scorecards.csv
-outputs/oumomo-reverse-engineering/fixtures/scoring-degradations/
+.contracts/
+outputs/
+sites/viral-replication-workbench/dist/
 # Generated navigation and scan scratch are not project sources.
 .ua/
 .ua/fingerprints.json

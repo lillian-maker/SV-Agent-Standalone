@@ -1,16 +1,16 @@
 # 生产部署与验收
 
-> 更新日期：2026-11-09
+> 更新日期：2026-12-26（M3-6 更新 §6 D-77 四方角色；M3-7 补全路径脱敏、路由计数与退役手册链接）
 >
-> 状态：已于 2026-11-08 部署到 `<PUBLIC_DOMAIN>/console/`；只读 smoke 5/5，S1-S6 六个场景均已记录人工 pass。目标架构见 [production-architecture.md](production-architecture.md)。
+> 状态：当前生产过渡形态为 `<PUBLIC_DOMAIN>/` 旧粉台 + `<PUBLIC_DOMAIN>/console/` 本仓工作台（`S1–S5 + FAST` 六场景，历史验收记录见 §9–§12）。四阶段零停机根路径切流退役见 [legacy-pink-console-retirement.md](legacy-pink-console-retirement.md)；目标架构见 [production-architecture.md](production-architecture.md)。
 
 ## 1. 入口与控制台
 
 正式形态是同一域名双工作区：
 
 - `https://<PUBLIC_DOMAIN>/` 与 `/s1`~`/s5`、`/fast`、`/works`、`/library`（含 `Materials` / `Brand Kit` / `Influencers` 三标签）、`/toolbox`、`/settings` 保持粉红色 Root Innovation Video Creation Platform（Short Video Factory）；顶栏带 `SV-Agent` 一键切换至 `/console/video-projects`。
-- `https://<PUBLIC_DOMAIN>/console/` 提供工作台与 S1-S6 审计页面（同时支持 `/console/s1`~`/console/s6`），顶栏带“短视频工厂”一键切回 `/`。
-- 粉红色控制台的 `/api/media/sign` 签名 URL 已补齐 `&tenant=default&purpose=view|download`，`/api/health` 增加 30 秒内存缓存（缓存命中 < 20ms），`/api/upload` 已接入专用私有 COS 桶 `<COS_BUCKET>/<COS_PREFIX>/pink-uploads/...` 同步双写，`BRAND_PACKAGE_USE_PG=true` 已启用，且已通过人工验收的 S1-S6 成片与封面海报已同步至粉红色 `My Works`。
+- `https://<PUBLIC_DOMAIN>/console/` 提供工作台与 `S1–S5 + FAST` 审计页面（同时支持 `/console/s1`~`/console/s5`、`/console/fast`，`/console/s6` 为 `/console/fast` 前端兼容别名），顶栏在 `VITE_SHOW_LEGACY_FACTORY_LINK=true` 时带“短视频工厂”一键切回 `/`。四阶段切流退役后根路径 `/` 将由本仓工作台承接（见 [legacy-pink-console-retirement.md](legacy-pink-console-retirement.md)）。
+- 粉红色控制台的 `/api/media/sign` 签名 URL 已补齐 `&tenant=default&purpose=view|download`，`/api/health` 增加 30 秒内存缓存（缓存命中 < 20ms），`/api/upload` 已接入专用私有 COS 桶 `<COS_BUCKET>/<COS_PREFIX>/pink-uploads/...` 同步双写，`BRAND_PACKAGE_USE_PG=true` 已启用，且已通过人工验收的 `S1–S5 + FAST` 成片与封面海报已同步至粉红色 `My Works`。
 - 两套工作台独立发布、独立回滚。
 
 新工作台构建时使用 `VITE_BASE_PATH=/console/`、`VITE_API_BASE_URL=/console/api`，前端 `apiUrl()` 会自动归一化 `/console/api` 与 `/api/v1/...`，避免双 `/api` 前缀。共享反向代理将 `/console/api/` 转发到 `sv-agent-web:8080/api/`，将 `/console/` 转发到 `sv-agent-web:8080/`（Web 容器使用非特权 Nginx，监听 `8080` 且以非 root UID 运行）。
@@ -19,7 +19,7 @@
 
 应用层已启用 **Desktop Bearer v1.2 默认拒绝护栏**（M2-3 / ADR 0013，升级自 M1-1 / ADR 0010 与 M2-2 / ADR 0012）：
 
-- 除 `GET/HEAD /health/live` 与 `/health/ready` 外，**全部业务接口（67 条注册路由）默认拒绝**；按 `DEC-M2-15`，**经网关的 Desktop Bearer 对外入口路径为 `/api/desktop/v1/*`**（后端 `DesktopPathAliasMiddleware` 在最外层精确改写为内部 `/api/v1/*` 并防穿越；边缘 Nginx 由 M2-4 配置仅在 `/api/desktop/`、`/mcp/v1`、`/mcp/v1/` 恢复 `Authorization`）。客户端通过 `Authorization: Bearer <jwt>` 携带经 Sage OIDC 签发的非对称 JWT（禁止通过 URL 或查询参数传递），并在账务/供给/治理请求中携带 `X-Billing-Account: <uuid>`；直连媒体/导出 Cookie URL 保持 `/api/v1/*`。
+- 除 `GET/HEAD /health/live`、`/health/ready` 及 4 条 RFC 9728 公开元数据探测（`/.well-known/oauth-protected-resource`）外，**全部业务接口（`ROUTE_AUTH_POLICIES` 已声明 88 条策略保护路由，另有 `/mcp/v1` 2 条与 `/metrics` 1 条自守卫路由）默认拒绝**；按 `DEC-M2-15`，**经网关的 Desktop Bearer 对外入口路径为 `/api/desktop/v1/*`**（后端 `DesktopPathAliasMiddleware` 在最外层精确改写为内部 `/api/v1/*` 并防穿越；边缘 Nginx 由 M2-4 配置仅在 `/api/desktop/`、`/mcp/v1`、`/mcp/v1/` 恢复 `Authorization`）。客户端通过 `Authorization: Bearer <jwt>` 携带经 Sage OIDC 签发的非对称 JWT（禁止通过 URL 或查询参数传递），并在账务/供给/治理请求中携带 `X-Billing-Account: <uuid>`；直连媒体/导出 Cookie URL 保持 `/api/v1/*`。
 - **M1 静态 `X-Access-Token` 已默认关闭**（`REM_BREAK_GLASS_ACCESS_ENABLED=false`）；仅在明确需要兼容无 Sage OIDC 的形态 A 部署时显式开启（见 §2.2）。
 - 验签仅允许 `RS256/384/512` 与 `ES256/384/512`（PyJWT + `SsrfGuard` JWKS 缓存），严格拒绝 `jku`/`x5u`/`jwk`/`x5c`、非 raw `r||s` ECDSA 签名及 `alg`/JWK 错配；每条路由按 `desktop.commerce.read`、`desktop.store`、`desktop.governance.write` 三档 scope 与租户角色（治理写要求 `owner`/`billing_admin`）强制校验。
 - 浏览器直载资源（成片 `<video>`、评审包 ZIP、素材文件、动作参考、脚本导出）通过受保护的 `POST /api/v1/auth/resource-tickets` 换取短时效（默认 120s）**`v3`** 资源绑定 `HttpOnly; SameSite=Strict` Cookie：
@@ -286,18 +286,20 @@ S1-S6 六个场景均已完成技术门和人工验收；技术 warn、人工结
 
 ## 13. 2026-11-09 粉红控制台逐页验收与双工作台收口
 
-- 全部补丁的服务器快照在 `outputs/pink-console-server-patches/2026-11-09/`（含 `INDEX.md` 与 SHA-256）；`/opt/ai-video` 不是 git 检出，服务器侧保留 `.bak-<UTC时间戳>` 原版备份。
-- 修复清单：`/api/media/sign` 补齐 `tenant`/`purpose` 参数；`/health` 30 秒缓存（冷 2463ms → 命中 18.5ms）；限流豁免只读路由；portfolio/assets 体积下限 1MiB→64KiB（SV-Agent S1-S6 成片进入 My Works）；`/api/upload` 接入专用 COS 双写 `sv-agent/prod/uploads/pink-uploads/`（返回 `cos_synced`，失败写 uvicorn warning 日志）；`BRAND_PACKAGE_USE_PG=true` 启用达人库 PostgreSQL 持久化；顶栏新增 `SV-Agent` 一键切换入口。
-- 前端已从 `/opt/ai-video/web` 源码重建（42 chunks）并切换到 `docker-compose.prod.yml` 管理（与 `deploy.sh` 一致）；SV-Agent 入口由源码产物提供，不再是容器内补丁。
+- 全部补丁的服务器快照归档索引在 `outputs/pink-console-server-patches/2026-11-09/`（历史快照，M3-7 解除跟踪迁至私有冷备，见 [media-archive-upload-runbook.md](media-archive-upload-runbook.md)）；`<LEGACY_WEB_ROOT>` 不是 git 检出，服务器侧保留 `.bak-<UTC时间戳>` 原版备份。
+- 修复清单：`/api/media/sign` 补齐 `tenant`/`purpose` 参数；`/health` 30 秒缓存（冷 2463ms → 命中 18.5ms）；限流豁免只读路由；portfolio/assets 体积下限 1MiB→64KiB（SV-Agent S1-S6 成片进入 My Works）；`/api/upload` 接入专用 COS 双写 `<LEGACY_COS_PREFIX>/pink-uploads/`（返回 `cos_synced`，失败写 uvicorn warning 日志）；`BRAND_PACKAGE_USE_PG=true` 启用达人库 PostgreSQL 持久化；顶栏新增 `SV-Agent` 一键切换入口。
+- 前端已从 `<LEGACY_WEB_ROOT>/web` 源码重建（42 chunks）并切换到 `docker-compose.prod.yml` 管理（与 `deploy.sh` 一致）；SV-Agent 入口由源码产物提供，不再是容器内补丁。
 - 验收：Playwright 13 页（`/`、`/s1`~`/s5` expert、`/fast`、`/works`、`/library` 三标签、`/toolbox`、`/settings`）全部无 X-API-Key 弹窗、无 offline 横幅、缩略图正常、SV-Agent 入口可见；`/console/` smoke 9/9；签名四参数、上传 `cos_synced=true`、health 缓存命中复测通过。home 页唯一 401 是 `/api/admin/auth/session` 会话探测的设计行为。
 
 ## 14. 2026-11-09 双库定时备份与 COS 对账
 
-- `/opt/sv-agent/ops/backup_databases_to_cos.py`（root cron 每日 04:30）备份 `sv_agent`（腾讯云 PG 18.6，postgres:18 客户端）与 pink 库 `ai_video`（`ai_video_pg` 容器内 pg_dump）为 `-Fc` gzip，上传 `sv-agent/prod/backups/{sv-agent,pink}/YYYYMMDD/`，30 天按目录日期清理。
+> 注：本节记录 2026-11-09 历史服务器脚本路径 `<OPS_SCRIPTS_DIR>/*.py`；M3-5 已新增仓内替代实现 `infra/ops/backup_databases_to_cos.py`、`infra/ops/reconcile_storage.py` 与 `infra/ops/drill_backup_restore.sh`（见 §17）。
+
+- `<OPS_SCRIPTS_DIR>/backup_databases_to_cos.py`（root cron 每日 04:30）备份 `sv_agent`（腾讯云 PG 18.6，postgres:18 客户端）与 pink 库 `ai_video`（`ai_video_pg` 容器内 pg_dump）为 `-Fc` gzip，上传 `<LEGACY_COS_PREFIX>/backups/{sv-agent,pink}/YYYYMMDD/`，30 天按目录日期清理。
 - 脚本 COS 签名已覆盖 query 参数（RFC3986 编码、仅 `-_.~` 安全字符、参数行参与 FormatString 并列入 `q-url-param-list`）；list 失败显式报错（fail loud）。
 - 已实跑并验证：两库 `pg_restore --list` 通过（sv_agent 227 TOC、ai_video 107 TOC）。
-- `/opt/sv-agent/ops/reconcile_pink_uploads.py`（root cron 每日 04:45 dry-run，`--apply` 手动回传）对账本地 `uploads/` 与 COS `pink-uploads/`；已 `--apply` 补齐 3 个历史缺失文件，当前 `RECONCILE_CLEAN`。
-- 生命周期规则已生效（2026-11-09 客户在主账号补授权后）：`pink-uploads-ia-90d` — 前缀 `sv-agent/prod/uploads/pink-uploads/`，90 天转 STANDARD_IA；与既有 4 条规则合并后回读验证通过。注意桶级 lifecycle 读写需要 `Content-MD5` 头，备份脚本的 `cos_request` 已支持 `extra_headers` 并保留该能力。
+- `<OPS_SCRIPTS_DIR>/reconcile_pink_uploads.py`（root cron 每日 04:45 dry-run，`--apply` 手动回传）对账本地 `uploads/` 与 COS `pink-uploads/`；已 `--apply` 补齐 3 个历史缺失文件，当前 `RECONCILE_CLEAN`。
+- 生命周期规则已生效（2026-11-09 客户在主账号补授权后）：`pink-uploads-ia-90d` — 前缀 `<LEGACY_COS_PREFIX>/pink-uploads/`，90 天转 STANDARD_IA；与既有 4 条规则合并后回读验证通过。注意桶级 lifecycle 读写需要 `Content-MD5` 头，备份脚本的 `cos_request` 已支持 `extra_headers` 并保留该能力。
 
 ## 15. M2-5 去代号化、COS 前缀切换与 JIT 短效签名 SOP
 

@@ -68,7 +68,7 @@ jobs:
             echo "::notice::Registry secrets/vars not configured or push disabled; building images locally without push."
           fi
 
-      - name: Build API and Web images
+      - name: Build API and Web images (dual root + console targets from same commit)
         env:
           API_REPO: ${{ steps.push_gate.outputs.api_repo }}
           WEB_REPO: ${{ steps.push_gate.outputs.web_repo }}
@@ -82,10 +82,30 @@ jobs:
             -t "${API_REPO}:${SHA_SHORT}" \
             -t "${API_REPO}:${SHA_FULL}" \
             .
+          # Dual-image build for zero-downtime root-path cutover (M3-7 / PROD-016):
+          #   root-<sha>    : standalone root workspace, hides legacy factory link
+          #   console-<sha> : /console/ transition workspace, shows legacy factory link
+          docker build \
+            -f apps/web/Dockerfile \
+            --build-arg "VITE_BASE_PATH=/" \
+            --build-arg "VITE_API_BASE_URL=" \
+            --build-arg "VITE_SHOW_LEGACY_FACTORY_LINK=false" \
+            -t "${WEB_REPO}:root-${SHA_SHORT}" \
+            -t "${WEB_REPO}:root-${SHA_FULL}" \
+            .
+          docker build \
+            -f apps/web/Dockerfile \
+            --build-arg "VITE_BASE_PATH=/console/" \
+            --build-arg "VITE_API_BASE_URL=/console/api" \
+            --build-arg "VITE_SHOW_LEGACY_FACTORY_LINK=true" \
+            -t "${WEB_REPO}:console-${SHA_SHORT}" \
+            -t "${WEB_REPO}:console-${SHA_FULL}" \
+            .
           docker build \
             -f apps/web/Dockerfile \
             --build-arg "VITE_BASE_PATH=${VITE_BASE_PATH}" \
             --build-arg "VITE_API_BASE_URL=${VITE_API_BASE_URL}" \
+            --build-arg "VITE_SHOW_LEGACY_FACTORY_LINK=false" \
             -t "${WEB_REPO}:${SHA_SHORT}" \
             -t "${WEB_REPO}:${SHA_FULL}" \
             .
@@ -103,6 +123,10 @@ jobs:
           printf '%s' "${REG_PASS}" | docker login "${REGISTRY}" -u "${REG_USER}" --password-stdin
           docker push "${API_REPO}:${SHA_SHORT}"
           docker push "${API_REPO}:${SHA_FULL}"
+          docker push "${WEB_REPO}:root-${SHA_SHORT}"
+          docker push "${WEB_REPO}:root-${SHA_FULL}"
+          docker push "${WEB_REPO}:console-${SHA_SHORT}"
+          docker push "${WEB_REPO}:console-${SHA_FULL}"
           docker push "${WEB_REPO}:${SHA_SHORT}"
           docker push "${WEB_REPO}:${SHA_FULL}"
           docker logout "${REGISTRY}"

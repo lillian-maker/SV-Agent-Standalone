@@ -28,6 +28,7 @@ services:
       args:
         VITE_BASE_PATH: /
         VITE_API_BASE_URL: ""
+        VITE_SHOW_LEGACY_FACTORY_LINK: "false"
     networks:
       default:
         aliases:
@@ -40,6 +41,7 @@ services:
       args:
         VITE_BASE_PATH: /console/
         VITE_API_BASE_URL: /console/api
+        VITE_SHOW_LEGACY_FACTORY_LINK: "true"
     networks:
       default:
         aliases:
