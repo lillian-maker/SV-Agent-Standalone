@@ -4,6 +4,7 @@ import hmac
 import logging
 import time
 from collections.abc import AsyncIterator
+from contextlib import AsyncExitStack
 from pathlib import Path
 from typing import IO
 from urllib.parse import quote, urlencode
@@ -385,13 +386,16 @@ class CosHttpObjectStore:
             size = 0
             committed = False
             try:
-                if self._client is not None:
-                    stream_context = self._client.stream("GET", url, headers=headers)
-                else:
-                    stream_context = httpx.AsyncClient(
-                        timeout=180, trust_env=False
-                    ).stream("GET", url, headers=headers)
-                async with stream_context as response:
+                async with AsyncExitStack() as stack:
+                    if self._client is not None:
+                        client = self._client
+                    else:
+                        client = await stack.enter_async_context(
+                            httpx.AsyncClient(timeout=180, trust_env=False)
+                        )
+                    response = await stack.enter_async_context(
+                        client.stream("GET", url, headers=headers)
+                    )
                     if response.status_code == 404:
                         continue
                     if response.status_code >= 400:
