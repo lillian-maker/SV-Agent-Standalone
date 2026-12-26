@@ -1,5 +1,5 @@
 from dataclasses import replace
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from uuid import UUID
 
 import pytest
@@ -41,6 +41,7 @@ from app.domain.sv_agent.runtime_records import (
 
 TASK_ID = UUID("20000000-0000-0000-0000-000000000001")
 RUN_ID = UUID("20000000-0000-0000-0000-000000000002")
+RUN_ID_2 = UUID("20000000-0000-0000-0000-000000000009")
 TOOL_RUN_ID = UUID("20000000-0000-0000-0000-000000000003")
 APPROVAL_ID = UUID("20000000-0000-0000-0000-000000000004")
 HUMAN = ActorStamp(kind=ActorKind.HUMAN, ref="local-reviewer")
@@ -165,6 +166,142 @@ async def test_database_rejects_history_mutation_and_head_deletion(
         )
     )
     assert stored == task.brief.subject
+
+
+async def test_database_sv_task_head_guard_tightens_active_run_shortcut(
+    db_session: AsyncSession,
+) -> None:
+    _, task = await _create_task(db_session)
+    for run_id in (RUN_ID, RUN_ID_2):
+        db_session.add(
+            SvRunRecord(
+                id=run_id,
+                task_id=task.id,
+                task_revision=1,
+                revision=1,
+                state=RunState.DRAFT.value,
+                primary_mechanism=None,
+                creative_dimension=None,
+                created_at=task.created_at,
+                updated_at=task.created_at,
+            )
+        )
+    db_session.add(
+        SvTaskRevisionRecord(
+            task_id=task.id,
+            revision=2,
+            goal_track=task.brief.goal_track.value,
+            decision_question="Revised question for guard test",
+            subject=task.brief.subject,
+            platform="tiktok",
+            market=task.brief.market,
+            language=task.brief.language,
+            performance_start=task.brief.performance_window.start,
+            performance_end=task.brief.performance_window.end,
+            performance_timezone=task.brief.performance_window.timezone,
+            stop_condition=task.brief.stop_condition,
+            initial_rights_state=task.brief.initial_rights_state.value,
+            canonical_version="legacy_strip_v1",
+            brief_digest="f" * 64,
+            created_at=task.created_at + timedelta(seconds=30),
+        )
+    )
+    await db_session.flush()
+
+    t1 = task.updated_at + timedelta(seconds=10)
+    t2 = task.updated_at + timedelta(seconds=20)
+    t3 = task.updated_at + timedelta(seconds=30)
+
+    # 1. Only active_run_id (+ updated_at) changed -> allowed without revision bump.
+    await db_session.execute(
+        update(SvTaskRecord)
+        .where(SvTaskRecord.id == task.id)
+        .values(active_run_id=RUN_ID, updated_at=t1)
+    )
+    head = await db_session.get(SvTaskRecord, task.id, populate_existing=True)
+    assert head is not None
+    assert head.active_run_id == RUN_ID
+    assert head.current_revision == 1
+
+    # 2. active_run_id + another column (summary) without revision bump -> rejected.
+    savepoint = await db_session.begin_nested()
+    with pytest.raises(DBAPIError, match="sv task revision must advance by one"):
+        await db_session.execute(
+            update(SvTaskRecord)
+            .where(SvTaskRecord.id == task.id)
+            .values(
+                active_run_id=RUN_ID_2,
+                summary={**head.summary, "subject": "tampered"},
+                updated_at=t2,
+            )
+        )
+    await savepoint.rollback()
+
+    # 3. Only updated_at changed (active_run_id unchanged, revision unchanged) -> rejected.
+    savepoint = await db_session.begin_nested()
+    with pytest.raises(DBAPIError, match="sv task revision must advance by one"):
+        await db_session.execute(
+            update(SvTaskRecord).where(SvTaskRecord.id == task.id).values(updated_at=t2)
+        )
+    await savepoint.rollback()
+
+    # 4. Identity immutability (alongside active_run_id change) -> rejected.
+    savepoint = await db_session.begin_nested()
+    with pytest.raises(DBAPIError, match="sv task identity is immutable"):
+        await db_session.execute(
+            update(SvTaskRecord)
+            .where(SvTaskRecord.id == task.id)
+            .values(
+                active_run_id=RUN_ID_2,
+                created_at=task.created_at - timedelta(seconds=5),
+                updated_at=t2,
+            )
+        )
+    await savepoint.rollback()
+
+    # 5. updated_at moving backwards (alongside active_run_id change) -> rejected.
+    savepoint = await db_session.begin_nested()
+    with pytest.raises(DBAPIError, match="sv task updated_at cannot move backwards"):
+        await db_session.execute(
+            update(SvTaskRecord)
+            .where(SvTaskRecord.id == task.id)
+            .values(active_run_id=RUN_ID_2, updated_at=task.created_at)
+        )
+    await savepoint.rollback()
+
+    # 6. Revision jump -> rejected.
+    savepoint = await db_session.begin_nested()
+    with pytest.raises(DBAPIError, match="sv task revision must advance by one"):
+        await db_session.execute(
+            update(SvTaskRecord)
+            .where(SvTaskRecord.id == task.id)
+            .values(current_revision=3, updated_at=t2)
+        )
+    await savepoint.rollback()
+
+    # 7. active_run_id + summary + revision + 1 -> allowed.
+    updated_summary = {**head.summary, "subject": "revised-with-run-swap"}
+    await db_session.execute(
+        update(SvTaskRecord)
+        .where(SvTaskRecord.id == task.id)
+        .values(
+            current_revision=2,
+            active_run_id=RUN_ID_2,
+            summary=updated_summary,
+            updated_at=t3,
+        )
+    )
+    head = await db_session.get(SvTaskRecord, task.id, populate_existing=True)
+    assert head is not None
+    assert head.current_revision == 2
+    assert head.active_run_id == RUN_ID_2
+    assert head.summary == updated_summary
+
+    # 8. Delete -> rejected.
+    savepoint = await db_session.begin_nested()
+    with pytest.raises(DBAPIError, match="sv task heads cannot be deleted"):
+        await db_session.execute(delete(SvTaskRecord).where(SvTaskRecord.id == task.id))
+    await savepoint.rollback()
 
 
 async def test_replay_merges_all_event_streams_and_keeps_a_stable_snapshot(
