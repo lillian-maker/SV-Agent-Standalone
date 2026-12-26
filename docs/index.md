@@ -32,6 +32,7 @@
 - [Model catalog (historical Magpie inventory)](product/magpie-model-catalog.md)：历史模型清单参考（生产运行时 UA 已于 M2-5 外置中性化）。
 - [Roadmap](product/roadmap.md)：历史融合路线图（顶部附 M1–M3 进展与人工放行说明）。
 - [Development and testing](development/testing.md)：本地、CI、证据链和图谱验证方式。
+- [D-77 acceptance ledger and sign-off governance](governance/acceptance/)：D-77 验收账本模板、四方签认名册模板与受信任私有门禁手册。
 - [Production deployment](operations/production-deployment.md)：生产 compose、访问边界、只读 smoke、付费验收、备份与回滚 runbook。
 - [Legacy pink console retirement](operations/legacy-pink-console-retirement.md)：旧版粉台四阶段零停机退役、切流/回滚脚本、14 天观察期与空白盘点/签认附件。
 - [Media archive upload runbook](operations/media-archive-upload-runbook.md)：商业媒体与 `sites/.../dist/` 清单生成、私有冷备上传与 fail-closed 摘要校验手册。
