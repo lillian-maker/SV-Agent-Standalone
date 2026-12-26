@@ -142,8 +142,8 @@ def test_error_code_mapping_covers_all_app_codes() -> None:
     missing = sorted(discovered - mapped)
     assert missing == [], f"Unmapped error codes in apps/api/app: {missing}"
     assert len(MAPPED_ERROR_CODES) == 210
-    assert len(GAP_ERROR_CODES) == 60
-    assert len(mapped) == 270
+    assert len(GAP_ERROR_CODES) == 61
+    assert len(mapped) == 271
 
 
 def test_soul_envelope_code_field_is_open_string_supporting_d2_path_2() -> None:
@@ -195,7 +195,7 @@ def test_all_164_mapped_codes_hit_soul_131_and_pass_envelope_schemas() -> None:
 def test_all_60_gap_codes_preserve_original_code_reason_code_status_and_pass_schema() -> None:
     err_validator, _ref_validator = _load_envelope_validators()
     hard_blocks = _hard_block_patterns()
-    assert len(GAP_ERROR_CODES) == 60
+    assert len(GAP_ERROR_CODES) == 61
 
     for code in sorted(GAP_ERROR_CODES):
         entry = ERROR_CODE_MAPPINGS[code]

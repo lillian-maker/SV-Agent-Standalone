@@ -22,6 +22,7 @@ from app.adapters.storage.tenant_paths import (
     tenant_project_relative_prefix,
     validate_project_storage_path,
 )
+from app.application.paid_calls_guard import ensure_paid_calls_enabled
 from app.application.video_poll_service import (
     VideoPollFailed,
     VideoPollService,
@@ -758,6 +759,7 @@ class VideoProjectStepExecutor:
             else ()
         )
         try:
+            await ensure_paid_calls_enabled("text")
             result = await self.text_provider.generate(
                 TextGenerationRequest(
                     system_prompt=(
@@ -1145,6 +1147,19 @@ class VideoProjectStepExecutor:
         else:
             attempt_id = reservation.attempt_id
             try:
+                await ensure_paid_calls_enabled("video")
+            except StepBlocked as exc:
+                if attempt_id is not None:
+                    await self.journal.mark_submit_rejected(
+                        attempt_id,
+                        project_id=project.id,
+                        step_key=step.key.value,
+                        operation="video",
+                        error_code=exc.code,
+                        error_detail=str(exc),
+                    )
+                raise
+            try:
                 submission = await service.submit(request)
             except VideoProviderError as exc:
                 if exc.submit_outcome == "not_accepted":
@@ -1335,6 +1350,7 @@ class VideoProjectStepExecutor:
             )
         else:
             assert self.image_provider is not None
+            await ensure_paid_calls_enabled("image")
             await self._check_budget(
                 project,
                 images=count,
@@ -1419,6 +1435,19 @@ class VideoProjectStepExecutor:
             submission = reservation.submission
         else:
             attempt_id = reservation.attempt_id
+            try:
+                await ensure_paid_calls_enabled("image")
+            except StepBlocked as exc:
+                if attempt_id is not None:
+                    await self.journal.mark_submit_rejected(
+                        attempt_id,
+                        project_id=project.id,
+                        step_key=step.key.value,
+                        operation="image",
+                        error_code=exc.code,
+                        error_detail=str(exc),
+                    )
+                raise
             try:
                 submission = await self.image_task_provider.submit(request)
             except ImageProviderError as exc:
@@ -1674,6 +1703,19 @@ class VideoProjectStepExecutor:
                 restored["fact_gate"] = recheck.to_dict()
             return restored
         attempt_id = reservation.attempt_id
+        try:
+            await ensure_paid_calls_enabled("tts")
+        except StepBlocked as exc:
+            if attempt_id is not None:
+                await self.journal.mark_submit_rejected(
+                    attempt_id,
+                    project_id=project.id,
+                    step_key=StepKey.TTS_AUDIO.value,
+                    operation="tts",
+                    error_code=exc.code,
+                    error_detail=str(exc),
+                )
+            raise
         target_duration = target_video_duration(project)
         try:
             result = await self.tts_provider.synthesize(tts_request)

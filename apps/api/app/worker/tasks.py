@@ -62,11 +62,12 @@ from app.adapters.providers.tokenhub_video import TokenHubVideoProvider
 from app.adapters.storage.object_store import build_object_store
 from app.application.generations import GenerationWorker
 from app.application.outbox import TASK_NAME_BY_JOB_TYPE, VIDEO_PROJECT_TASK_NAME
+from app.application.paid_calls_guard import ensure_paid_calls_enabled
 from app.application.provider_credential_factory import build_provider_credential_service
 from app.application.video_project_executor import VideoProjectStepExecutor
 from app.application.video_project_facts import verify_bound_facts_for_update
 from app.application.video_project_journal import DbVideoProjectStepJournal
-from app.application.video_projects import VideoProjectWorker
+from app.application.video_projects import StepBlocked, VideoProjectWorker
 from app.domain.common.canonical import canonical_digest
 from app.domain.jobs.entities import TERMINAL_STATES, JobState, JobType
 from app.domain.products.entities import ProductFact, ProductSnapshot
@@ -325,6 +326,18 @@ async def _run_generation(job_id: UUID, *, allow_retry: bool = False) -> str | N
     factory = async_sessionmaker(engine, expire_on_commit=False)
     try:
         if settings.script_provider == "openai_compatible":
+            try:
+                await ensure_paid_calls_enabled("text")
+            except StepBlocked as exc:
+                await GenerationWorker(
+                    factory, DeterministicScriptProvider()
+                ).fail_before_provider(
+                    job_id,
+                    code=exc.code,
+                    detail=str(exc),
+                    allow_retry=allow_retry,
+                )
+                return None
             async with httpx.AsyncClient(
                 trust_env=False,
                 timeout=httpx.Timeout(120, connect=10),
