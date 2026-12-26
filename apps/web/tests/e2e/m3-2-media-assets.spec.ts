@@ -110,9 +110,10 @@ test.describe("M3-2 Media Asset Library", () => {
     );
 
     const frame = page.frameLocator("#embed-frame");
-    await expect(frame.getByRole("heading", { name: "成片资产库" })).toBeVisible({
+    await expect(frame.getByText("成片资产库")).toBeVisible({
       timeout: 15_000,
     });
+    await expect(frame.getByRole("search", { name: "资产检索筛选" })).toBeVisible();
     await expect(frame.locator("main")).toHaveCount(1);
     expect(pageErrors).toEqual([]);
   });
