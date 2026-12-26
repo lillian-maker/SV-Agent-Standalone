@@ -245,6 +245,15 @@ ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
     ("GET", "/api/v1/tasks/{task_id}/artifacts"): RouteAuthPolicy(
         "desktop.commerce.read", "required_fail_closed"
     ),
+    ("GET", "/api/v1/governance/signoffs"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/governance/signoffs/{signoff_id}"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/tasks/{task_id}/matter-replay"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed"
+    ),
     ("GET", "/api/v1/tasks/{task_id}/replay"): RouteAuthPolicy(
         "desktop.commerce.read", "required_fail_closed"
     ),
@@ -350,7 +359,10 @@ ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
     ("POST", "/api/v1/video-projects/{project_id}/run-next"): RouteAuthPolicy(
         "desktop.store", "required_fail_closed"
     ),
-    # --- desktop.governance.write (9 existing high-privilege write routes) ---
+    # --- desktop.governance.write (10 existing high-privilege write routes) ---
+    ("POST", "/api/v1/governance/signoffs"): RouteAuthPolicy(
+        "desktop.governance.write", "required_fail_closed", require_governance_role=True
+    ),
     ("DELETE", "/api/v1/settings/providers/{provider_key}"): RouteAuthPolicy(
         "desktop.governance.write", "required_fail_closed", require_governance_role=True
     ),

@@ -84,6 +84,7 @@ from app.application.video_projects import (
     VideoProjectRunner,
     VideoProjectService,
 )
+from app.domain.sv_agent.errors import SeparationOfDutiesViolation
 from app.domain.video.assets import AssetKind
 from app.domain.video.budget import (
     budget_snapshot,
@@ -583,6 +584,7 @@ async def _validate_brief_motion_object_key(
 )
 async def create_video_project(
     payload: VideoProjectInput,
+    request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
     guard: Annotated[SsrfGuard, Depends(get_ssrf_guard)],
     account_context: AccountContextDependency,
@@ -597,6 +599,11 @@ async def create_video_project(
         payload.brief,
         guard,
         allow_blank_when_required=scene_requires_motion_video(payload.scene_key),
+    )
+    principal = getattr(request.state, "auth_principal", None)
+    creator_id = (
+        account_context.user_id
+        or (getattr(principal, "actor_id", None) if principal is not None else None)
     )
     try:
         async with session.begin():
@@ -613,6 +620,7 @@ async def create_video_project(
                         else None
                     ),
                     excluded_fact_ids=tuple(payload.excluded_fact_ids),
+                    created_by_user_id=creator_id,
                 )
             )
     except ProductNotFoundError as exc:
@@ -812,23 +820,35 @@ async def record_project_review(
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> VideoProjectReviewOutput:
     account_ctx = getattr(request.state, "account_context", None)
+    principal = getattr(request.state, "auth_principal", None)
     authoritative_reviewer = (
-        account_ctx.user_id
-        if account_ctx is not None
-        and account_ctx.auth_source == "oidc_bearer"
-        and account_ctx.user_id
-        else payload.reviewer
+        (account_ctx.user_id if account_ctx is not None and account_ctx.user_id else None)
+        or (getattr(principal, "actor_id", None) if principal is not None else None)
     )
+    if not isinstance(authoritative_reviewer, str) or not authoritative_reviewer.strip():
+        raise ApiProblem(
+            status=401,
+            code="ACTOR_UNAUTHORIZED",
+            title="Authenticated reviewer required",
+            detail="A verified user identity is required to record a human review.",
+        )
     try:
         async with session.begin():
             review = await _review_service(session).record_human_review(
                 project_id,
-                reviewer=authoritative_reviewer,
+                reviewer=authoritative_reviewer.strip(),
                 decision=payload.decision,
                 notes=payload.notes,
             )
     except VideoProjectReviewNotFound as exc:
         raise _not_found(exc) from exc
+    except SeparationOfDutiesViolation as exc:
+        raise ApiProblem(
+            status=409,
+            code=exc.code,
+            title="Separation of duties violation",
+            detail=str(exc),
+        ) from exc
     except ReviewGateBlocked as exc:
         raise ApiProblem(
             status=409,

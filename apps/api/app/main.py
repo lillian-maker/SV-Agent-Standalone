@@ -21,6 +21,7 @@ from app.api.problems import (
     validation_problem_handler,
 )
 from app.api.routes.billing import router as billing_router
+from app.api.routes.governance import router as governance_router
 from app.api.routes.jobs import router as jobs_router
 from app.api.routes.mcp import router as mcp_router
 from app.api.routes.product_imports import router as product_imports_router
@@ -77,6 +78,7 @@ def create_app() -> FastAPI:
     application.include_router(video_generations_router, dependencies=tenant_deps)
     application.include_router(video_projects_router, dependencies=tenant_deps)
     application.include_router(sagepack_router, dependencies=tenant_deps)
+    application.include_router(governance_router, dependencies=tenant_deps)
     return application
 
 

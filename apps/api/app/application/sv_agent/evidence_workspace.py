@@ -25,7 +25,7 @@ from app.adapters.db.sv_agent_models import (
     SvTaskRevisionRecord,
 )
 from app.adapters.db.tenant_guard import resolve_session_tenant
-from app.domain.common.canonical import canonical_digest
+from app.domain.common.canonical import CanonicalJsonVersion, verify_canonical_digest
 from app.domain.sv_agent.artifact_contracts import (
     ArtifactValidationError,
     validate_artifact,
@@ -432,7 +432,7 @@ class EvidenceArtifactWorkspace:
 
     async def inspect(self, task_id: UUID) -> EvidenceArtifactWorkspaceProjection:
         task, revision = await self._load_task(task_id)
-        brief = {
+        brief: dict[str, Any] = {
             "goal_track": revision.goal_track,
             "decision_question": revision.decision_question,
             "subject": revision.subject,
@@ -447,7 +447,13 @@ class EvidenceArtifactWorkspace:
             "stop_condition": revision.stop_condition,
             "initial_rights_state": revision.initial_rights_state,
         }
-        if canonical_digest(brief) != revision.brief_digest:
+        revision_version = CanonicalJsonVersion(revision.canonical_version)
+        if (
+            revision_version is CanonicalJsonVersion.STRICT_V2
+            and revision.operating_scope is not None
+        ):
+            brief["operating_scope"] = revision.operating_scope
+        if not verify_canonical_digest(brief, revision.brief_digest, version=revision_version):
             raise JournalIntegrityError("evidence_workspace_brief_digest_mismatch")
         task_projection = EvidenceWorkspaceTask(
             task_id=task.id,
@@ -861,16 +867,18 @@ class EvidenceArtifactWorkspace:
         if len(links) > _MAX_LINEAGE_LINKS:
             raise JournalIntegrityError("evidence_workspace_lineage_set_unbounded")
         record_digests = {
-            (record.artifact_type, str(record.artifact_id), record.version): (
-                canonical_digest(record.payload)
-            )
+            (record.artifact_type, str(record.artifact_id), record.version): record.payload_digest
             for record in records
         }
         edges: list[EvidenceArtifactEdge] = []
         seen: set[tuple[str, str]] = set()
         canonical_types = {item.value for item in ArtifactType}
         for link in links:
-            if canonical_digest(link.verification_payload) != link.verification_digest:
+            if not verify_canonical_digest(
+                link.verification_payload,
+                link.verification_digest,
+                version=CanonicalJsonVersion(link.canonical_version),
+            ):
                 raise JournalIntegrityError(
                     "evidence_workspace_lineage_verification_digest_mismatch"
                 )
@@ -943,7 +951,11 @@ def _parse_artifact(
     payload = record.payload
     if not isinstance(payload, dict):
         raise JournalIntegrityError("evidence_workspace_artifact_payload_invalid")
-    if canonical_digest(payload) != record.payload_digest:
+    if not verify_canonical_digest(
+        payload,
+        record.payload_digest,
+        version=CanonicalJsonVersion(record.canonical_version),
+    ):
         raise JournalIntegrityError("evidence_workspace_artifact_digest_mismatch")
     try:
         validated_payload = validate_artifact(payload, expected_type=record.artifact_type)
