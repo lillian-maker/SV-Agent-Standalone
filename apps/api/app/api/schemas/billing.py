@@ -56,6 +56,9 @@ class ProjectUsageAttributionOutput(BaseModel):
 
 class ProjectsUsageOutput(BaseModel):
     month: str | None = None
+    current_month: str = ""
+    previous_month: str = ""
+    period_timezone: Literal["UTC"] = "UTC"
     currency: str = "CNY"
     live_charge_enabled: bool = False
     total_credits_reserved_active: int

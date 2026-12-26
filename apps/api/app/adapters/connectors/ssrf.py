@@ -307,6 +307,7 @@ async def open_public_stream(
     max_redirects: int = 0,
     timeout: httpx.Timeout,
     headers: Mapping[str, str] | None = None,
+    content: bytes | None = None,
     require_https: bool = False,
     allow_query: bool = True,
     strip_tracking: bool = False,
@@ -354,13 +355,18 @@ async def open_public_stream(
                 )
             )
             request_headers = {"Host": host_header, **current_headers}
+            stream_kwargs: dict[str, object] = {
+                "headers": request_headers,
+                "extensions": {"sni_hostname": validated.hostname},
+                "follow_redirects": False,
+                "timeout": timeout,
+            }
+            if content is not None:
+                stream_kwargs["content"] = content
             stream_ctx = client.stream(
                 method,
                 pinned_url,
-                headers=request_headers,
-                extensions={"sni_hostname": validated.hostname},
-                follow_redirects=False,
-                timeout=timeout,
+                **stream_kwargs,  # type: ignore[arg-type]
             )
             try:
                 response = await stream_ctx.__aenter__()

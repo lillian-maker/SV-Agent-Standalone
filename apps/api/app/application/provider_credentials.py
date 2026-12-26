@@ -3,18 +3,28 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 from urllib.parse import urlparse
+from uuid import UUID
 
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.connectors.ssrf import (
     SourceFetchBlocked,
-    SourceTooManyRedirects,
     SsrfGuard,
-    open_public_stream,
 )
 from app.adapters.db.provider_credential_models import ProviderCredentialRecord
 from app.adapters.db.provider_credential_repository import ProviderCredentialRepository
+from app.application.provider_probe_store import (
+    ProviderProbeStore,
+    compute_credential_fingerprint,
+    fingerprints_match,
+)
+from app.application.provider_probes import (
+    ProbeCategory,
+    ProbeOutcome,
+    probe_provider,
+    probe_spec,
+)
 from app.domain.providers.credentials import (
     PROVIDER_CATALOG,
     ProviderDefinition,
@@ -30,10 +40,11 @@ from app.domain.providers.credentials import (
 from app.domain.providers.errors import (
     CredentialEncryptionUnavailable,
     ProviderCredentialInvalid,
-    ProviderTestUnsupported,
 )
 from app.domain.providers.model_routes import ModelCandidate, ModelRoute
 from app.ports.credential_cipher import CredentialCipher
+
+VerificationStatus = Literal["unconfigured", "configured_unverified", "verified"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -51,6 +62,13 @@ class ProviderSettingView:
     enabled: bool
     revision: int | None
     updated_at: datetime | None
+    probe_supported: bool = True
+    probe_proof_scope: str = ""
+    manual_verification_hint: str | None = None
+    verification_status: VerificationStatus = "unconfigured"
+    verified_at: datetime | None = None
+    last_probe_category: ProbeCategory | None = None
+    last_probe_detail: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,6 +76,9 @@ class ProviderTestResult:
     provider_key: str
     ok: bool
     detail: str
+    category: ProbeCategory = "ok"
+    checked_at: datetime | None = None
+    proof_scope: str = ""
 
 
 class ProviderCredentialService:
@@ -70,6 +91,8 @@ class ProviderCredentialService:
         script_provider_key: str = "openai",
         ssrf_guard: SsrfGuard | None = None,
         allow_private_base_urls: bool = False,
+        probe_timeout_seconds: float = 10.0,
+        probe_store: ProviderProbeStore | None = None,
     ) -> None:
         self._repository = ProviderCredentialRepository(session)
         self._cipher = cipher
@@ -77,13 +100,22 @@ class ProviderCredentialService:
         self._script_provider_key = script_provider_key
         self._ssrf_guard = ssrf_guard or SsrfGuard()
         self._allow_private_base_urls = allow_private_base_urls
+        self._probe_timeout_seconds = probe_timeout_seconds
+        self._probe_store = probe_store
+
+    @property
+    def tenant_id(self) -> UUID:
+        return self._repository.tenant_id
 
     async def list_settings(self) -> list[ProviderSettingView]:
         records = {record.provider_key: record for record in await self._repository.list()}
-        return [
-            self._view(definition, records.get(definition.key.value))
-            for definition in PROVIDER_CATALOG
-        ]
+        views: list[ProviderSettingView] = []
+        for definition in PROVIDER_CATALOG:
+            record = records.get(definition.key.value)
+            view = self._view(definition, record)
+            view = await self._enrich_probe_status(definition, record, view)
+            views.append(view)
+        return views
 
     async def upsert(
         self,
@@ -97,13 +129,14 @@ class ProviderCredentialService:
         definition = provider_definition(provider_key)
         normalized_base_url = await self.validate_base_url(base_url)
         normalized_model = _validate_model(model)
+        # Fail closed on ALL writes when encryption key is missing (including metadata-only updates).
+        if self._cipher is None:
+            raise CredentialEncryptionUnavailable(
+                "Set REM_CREDENTIAL_ENCRYPTION_KEY before storing provider keys."
+            )
         existing = await self._repository.get(provider_key.value)
         secret = api_key.strip() if api_key is not None else ""
         if secret:
-            if self._cipher is None:
-                raise CredentialEncryptionUnavailable(
-                    "Set REM_CREDENTIAL_ENCRYPTION_KEY before storing provider keys."
-                )
             key_last4 = _secret_last4(definition.key, secret)
             encrypted = self._cipher.encrypt(secret)
         elif existing is not None:
@@ -119,12 +152,15 @@ class ProviderCredentialService:
             key_last4=key_last4,
             enabled=enabled,
         )
-        return self._view(definition, record)
+        view = self._view(definition, record)
+        return await self._enrich_probe_status(definition, record, view)
 
     async def delete(self, provider_key: ProviderKey) -> bool:
         return await self._repository.delete(provider_key.value)
 
-    async def resolve(self, provider_key: ProviderKey) -> ResolvedCredential | None:
+    async def resolve_with_metadata(
+        self, provider_key: ProviderKey
+    ) -> tuple[ResolvedCredential, int | None] | None:
         definition = provider_definition(provider_key)
         record = await self._repository.get(provider_key.value)
         if record is not None and record.enabled:
@@ -132,14 +168,24 @@ class ProviderCredentialService:
                 raise CredentialEncryptionUnavailable(
                     "Set REM_CREDENTIAL_ENCRYPTION_KEY to read stored provider keys."
                 )
-            return ResolvedCredential(
-                provider_key=definition.key,
-                base_url=record.base_url,
-                model=record.model,
-                api_key=self._cipher.decrypt(record.encrypted_api_key),
-                source="database",
+            return (
+                ResolvedCredential(
+                    provider_key=definition.key,
+                    base_url=record.base_url,
+                    model=record.model,
+                    api_key=self._cipher.decrypt(record.encrypted_api_key),
+                    source="database",
+                ),
+                record.revision,
             )
-        return self._environment_credential(definition)
+        env_cred = self._environment_credential(definition)
+        if env_cred is None:
+            return None
+        return env_cred, None
+
+    async def resolve(self, provider_key: ProviderKey) -> ResolvedCredential | None:
+        resolved = await self.resolve_with_metadata(provider_key)
+        return None if resolved is None else resolved[0]
 
     async def current_script_credential(self) -> ResolvedCredential | None:
         try:
@@ -173,62 +219,136 @@ class ProviderCredentialService:
             ) from exc
         return candidate
 
+    def fingerprint_for_credential(
+        self,
+        credential: ResolvedCredential,
+        *,
+        revision: int | None,
+    ) -> str:
+        return compute_credential_fingerprint(
+            provider_key=credential.provider_key,
+            source=credential.source,
+            revision=revision,
+            base_url=credential.base_url,
+            model=credential.model,
+            api_key=credential.api_key,
+        )
+
     async def test(
-        self, provider_key: ProviderKey, client: httpx.AsyncClient
+        self,
+        provider_key: ProviderKey,
+        client: httpx.AsyncClient,
+        *,
+        resolved: tuple[ResolvedCredential, int | None] | None = None,
     ) -> ProviderTestResult:
-        definition = provider_definition(provider_key)
-        credential = await self.resolve(provider_key)
-        if credential is None:
+        if resolved is None:
+            resolved = await self.resolve_with_metadata(provider_key)
+        if resolved is None:
             raise ProviderCredentialInvalid("This provider has no stored or environment key.")
-        if ProviderKind.TEXT not in definition.kinds:
-            raise ProviderTestUnsupported(
-                "Connection testing is only implemented for text providers."
-            )
+        credential, _revision = resolved
         validated_base_url = await self.validate_base_url(credential.base_url)
-        headers: dict[str, str] = {}
-        if definition.key is ProviderKey.ANTHROPIC:
-            headers = {
-                "x-api-key": credential.api_key,
-                "anthropic-version": "2023-06-01",
-            }
-            url = f"{validated_base_url}/v1/models"
-        else:
-            headers = {"Authorization": f"Bearer {credential.api_key}"}
-            url = f"{validated_base_url}/models"
-        timeout = httpx.Timeout(10, connect=5)
-        try:
-            async with open_public_stream(
-                client,
-                self._ssrf_guard,
-                url,
-                max_redirects=0,
-                timeout=timeout,
-                headers=headers,
-                allow_query=False,
-                allow_private=self._allow_private_base_urls,
-                allow_custom_port=self._allow_private_base_urls,
-            ) as (response, _validated):
-                status_code = response.status_code
-        except (SourceFetchBlocked, SourceTooManyRedirects) as exc:
-            raise ProviderCredentialInvalid(
-                "Provider base URL is blocked by the outbound network safety policy."
-            ) from exc
-        except httpx.RequestError:
-            return ProviderTestResult(
-                provider_key=definition.key.value,
-                ok=False,
-                detail="The provider endpoint could not be reached.",
-            )
-        if status_code >= 400:
-            return ProviderTestResult(
-                provider_key=definition.key.value,
-                ok=False,
-                detail=f"The provider rejected the request with status {status_code}.",
-            )
+        outcome: ProbeOutcome = await probe_provider(
+            provider_key,
+            base_url=validated_base_url,
+            api_key=credential.api_key,
+            client=client,
+            guard=self._ssrf_guard,
+            timeout_seconds=self._probe_timeout_seconds,
+            allow_private_base_urls=self._allow_private_base_urls,
+        )
         return ProviderTestResult(
-            provider_key=definition.key.value,
-            ok=True,
-            detail="The provider accepted the credential.",
+            provider_key=outcome.provider_key,
+            ok=outcome.ok,
+            detail=outcome.detail,
+            category=outcome.category,
+            checked_at=outcome.checked_at,
+            proof_scope=outcome.proof_scope,
+        )
+
+    async def _enrich_probe_status(
+        self,
+        definition: ProviderDefinition,
+        record: ProviderCredentialRecord | None,
+        view: ProviderSettingView,
+    ) -> ProviderSettingView:
+        spec = probe_spec(definition.key)
+        verification_status: VerificationStatus = (
+            "configured_unverified" if (view.configured and view.enabled) else "unconfigured"
+        )
+        verified_at: datetime | None = None
+        last_probe_category: ProbeCategory | None = None
+        last_probe_detail: str | None = None
+
+        if (
+            self._probe_store is not None
+            and view.configured
+            and view.enabled
+        ):
+            stored = await self._probe_store.get_verification(self.tenant_id, definition.key)
+            if stored is not None:
+                current_fingerprint = self._current_fingerprint_safe(definition, record)
+                if current_fingerprint is not None and fingerprints_match(
+                    stored.fingerprint, current_fingerprint
+                ):
+                    last_probe_category = stored.category  # type: ignore[assignment]
+                    last_probe_detail = stored.detail
+                    if stored.ok:
+                        verification_status = "verified"
+                        verified_at = stored.checked_at
+
+        return ProviderSettingView(
+            provider_key=view.provider_key,
+            label=view.label,
+            role=view.role,
+            kinds=view.kinds,
+            base_url=view.base_url,
+            model=view.model,
+            candidate_models=view.candidate_models,
+            configured=view.configured,
+            masked_key=view.masked_key,
+            source=view.source,
+            enabled=view.enabled,
+            revision=view.revision,
+            updated_at=view.updated_at,
+            probe_supported=spec.supported,
+            probe_proof_scope=spec.proof_scope,
+            manual_verification_hint=spec.manual_verification_hint,
+            verification_status=verification_status,
+            verified_at=verified_at,
+            last_probe_category=last_probe_category,
+            last_probe_detail=last_probe_detail,
+        )
+
+    def _current_fingerprint_safe(
+        self,
+        definition: ProviderDefinition,
+        record: ProviderCredentialRecord | None,
+    ) -> str | None:
+        if record is not None and record.enabled:
+            if self._cipher is None:
+                return None
+            try:
+                api_key = self._cipher.decrypt(record.encrypted_api_key)
+            except (CredentialEncryptionUnavailable, ProviderCredentialInvalid):
+                return None
+            return compute_credential_fingerprint(
+                provider_key=definition.key,
+                source="database",
+                revision=record.revision,
+                base_url=record.base_url,
+                model=record.model,
+                api_key=api_key,
+            )
+        env_cred = self._environment_credential(definition)
+        if env_cred is None:
+            return None
+        return compute_credential_fingerprint(
+            provider_key=definition.key,
+            source="environment",
+            revision=None,
+            base_url=env_cred.base_url,
+            model=env_cred.model,
+            api_key=env_cred.api_key,
         )
 
     def _view(

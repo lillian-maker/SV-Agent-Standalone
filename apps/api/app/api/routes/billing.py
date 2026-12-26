@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Annotated
 
@@ -135,6 +136,17 @@ async def billing_summary(
     )
 
 
+def utc_billing_months(now: datetime | None = None) -> tuple[str, str]:
+    """Return (current_month, previous_month) in UTC matching PointsLedgerRepository."""
+    current = (now or datetime.now(UTC)).astimezone(UTC)
+    current_month = f"{current.year:04d}-{current.month:02d}"
+    if current.month == 1:
+        previous_month = f"{current.year - 1:04d}-12"
+    else:
+        previous_month = f"{current.year:04d}-{current.month - 1:02d}"
+    return current_month, previous_month
+
+
 @router.get(
     "/api/v1/billing/projects-usage",
     response_model=ProjectsUsageOutput,
@@ -146,6 +158,7 @@ async def billing_projects_usage(
     ] = None,
 ) -> ProjectsUsageOutput:
     """Tenant-scoped project-level points and cost attribution for BillingPage (M3-3)."""
+    current_month, previous_month = utc_billing_months()
     rows = await PointsLedgerRepository(session).list_tenant_project_usage(month=month)
     total_reserved = sum(item.credits_reserved_active for item in rows)
     total_settled = sum(item.credits_settled for item in rows)
@@ -156,6 +169,9 @@ async def billing_projects_usage(
     ).quantize(Decimal("0.000001"))
     return ProjectsUsageOutput(
         month=month,
+        current_month=current_month,
+        previous_month=previous_month,
+        period_timezone="UTC",
         currency="CNY",
         live_charge_enabled=settings.store_workflow_live_charge_enabled,
         total_credits_reserved_active=total_reserved,
