@@ -158,23 +158,69 @@ test.describe("M3-3 cold-start setup wizard, fake provider first project, and bi
     }
 
     // 9. Sandboxed iframe (no storage) renders /settings/providers and /billing without white screen
+    // Use a fresh context without injectAccessToken's addInitScript (which writes sessionStorage in every frame).
     const origin = new URL(page.url()).origin;
     const errors: string[] = [];
-    page.on("pageerror", (err) => errors.push(err.message));
-    for (const route of ["/settings/providers", "/billing"]) {
-      await page.route(`${origin}${route}`, async (routeHandler) => {
-        const res = await routeHandler.fetch();
-        const headers = { ...res.headers() };
-        delete headers["x-frame-options"];
-        headers["content-security-policy"] = `frame-ancestors 'self' ${origin}`;
-        await routeHandler.fulfill({ response: res, headers });
-      });
-      await page.setContent(
-        `<!doctype html><html><body><iframe id="sb" sandbox="allow-scripts" src="${origin}${route}" width="1000" height="700"></iframe></body></html>`,
-      );
-      const frame = page.frameLocator("#sb");
-      await expect(frame.locator("body")).not.toBeEmpty({ timeout: 10_000 });
-      await page.unroute(`${origin}${route}`);
+    const ctxSb = await browser.newContext();
+    const sbPage = await ctxSb.newPage();
+    sbPage.on("pageerror", (err) => errors.push(err.message));
+    const corsAssets = async (routeHandler: Parameters<Parameters<typeof sbPage.route>[1]>[0]) => {
+      const res = await routeHandler.fetch();
+      const headers = { ...res.headers(), "access-control-allow-origin": "*" };
+      await routeHandler.fulfill({ response: res, headers });
+    };
+    const corsApi = async (routeHandler: Parameters<Parameters<typeof sbPage.route>[1]>[0]) => {
+      if (routeHandler.request().method() === "OPTIONS") {
+        await routeHandler.fulfill({
+          status: 204,
+          headers: {
+            "access-control-allow-origin": "*",
+            "access-control-allow-headers": "*",
+            "access-control-allow-methods": "GET, OPTIONS",
+          },
+        });
+        return;
+      }
+      const res = await routeHandler.fetch();
+      const headers = {
+        ...res.headers(),
+        "access-control-allow-origin": "*",
+        "access-control-allow-headers": "*",
+      };
+      await routeHandler.fulfill({ response: res, headers });
+    };
+    try {
+      await sbPage.route("**/assets/**", corsAssets);
+      await sbPage.route("**/api/desktop/v1/**", corsApi);
+      for (const route of ["/settings/providers", "/billing"]) {
+        const hostPath = `${origin}/__e2e-sandbox-host-m33`;
+        await sbPage.route(`${origin}${route}`, async (routeHandler) => {
+          const res = await routeHandler.fetch();
+          const headers = { ...res.headers() };
+          delete headers["x-frame-options"];
+          headers["content-security-policy"] = `frame-ancestors 'self' ${origin}`;
+          await routeHandler.fulfill({ response: res, headers });
+        });
+        await sbPage.route(hostPath, async (routeHandler) => {
+          await routeHandler.fulfill({
+            status: 200,
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html><html><body><iframe id="sb" sandbox="allow-scripts" src="${origin}${route}" style="width:1200px;height:800px;border:0"></iframe></body></html>`,
+          });
+        });
+        await sbPage.goto(hostPath);
+        const frame = sbPage.frameLocator("#sb");
+        await expect(frame.getByText(/当前环境无法访问浏览器本地存储/)).toBeVisible({
+          timeout: 15_000,
+        });
+        await expect(frame.getByText("需要访问凭据才能继续")).toBeVisible({
+          timeout: 15_000,
+        });
+        await sbPage.unroute(`${origin}${route}`);
+        await sbPage.unroute(hostPath);
+      }
+    } finally {
+      await ctxSb.close();
     }
     expect(errors).toEqual([]);
   });
