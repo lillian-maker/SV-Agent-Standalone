@@ -296,6 +296,14 @@ test("DoD #4: renders SettingsPage inside a sandboxed iframe without allow-same-
     await route.fulfill({ response, headers });
   });
 
+  await page.route(`${origin}/settings/providers`, async (route) => {
+    const response = await route.fetch();
+    const headers = { ...response.headers() };
+    delete headers["x-frame-options"];
+    headers["content-security-policy"] = `frame-ancestors 'self' ${origin}`;
+    await route.fulfill({ response, headers });
+  });
+
   await page.route(`${origin}/__e2e-sandbox-host`, async (route) => {
     await route.fulfill({
       status: 200,

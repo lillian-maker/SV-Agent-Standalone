@@ -265,6 +265,8 @@ jobs:
           echo "::error::playwright install-deps failed after 4 attempts"
           exit 1
       - name: Start E2E stack
+        env:
+          REM_WEB_FRAME_ANCESTORS: "http://127.0.0.1:15179"
         run: docker compose -f infra/docker-compose.yml up -d --build
       - name: Browser E2E
         run: |

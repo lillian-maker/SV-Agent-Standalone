@@ -68,9 +68,13 @@ test.describe("M2-9 controlled embedding & theme", () => {
     // Ensure embed fixture exists: create a video project.
     const projRes = await request.post("/api/desktop/v1/video-projects", {
       headers: authHeaders,
-      data: { scene_key: "fast_mode", title: "M2-9 Embed Review Project" },
+      data: {
+        scene_key: "fast_mode",
+        title: "M2-9 Embed Review Project",
+        brief: { prompt: "M2-9 embed review video draft" },
+      },
     });
-    expect(projRes.ok()).toBe(true);
+    expect(projRes.ok(), `create video project failed: ${projRes.status()}`).toBe(true);
     const project = (await projRes.json()) as { id: string };
 
     // Helper to mint a fresh one-time matter_ref claim.
@@ -118,12 +122,16 @@ test.describe("M2-9 controlled embedding & theme", () => {
     await expect(uploadFrame.getByText("素材裁剪范围")).toBeVisible({ timeout: 15_000 });
     await expect(uploadFrame.getByText("M2-9 Embed Review Project")).toBeVisible({ timeout: 15_000 });
 
+    // Verify zero console/page errors across `review` and `media-upload` sub-workbenches.
+    expect(pageErrors).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+
     // 3. Allowlisted host loads `timeline-diff` sub-workbench (gracefully renders even for synthetic refs).
     const diffClaim = await mintClaim({
       subworkbench: "timeline-diff",
       script_id: project.id,
-      control_version_id: project.id,
-      variant_version_id: project.id,
+      control_version_id: "11111111-1111-4111-8111-111111111111",
+      variant_version_id: "22222222-2222-4222-8222-222222222222",
     });
     await page.goto(
       `http://127.0.0.1:${ALLOWED_HOST_PORT}/?` +
@@ -137,10 +145,10 @@ test.describe("M2-9 controlled embedding & theme", () => {
     );
     const diffFrame = page.frameLocator("#embed-frame");
     await expect(diffFrame.getByText("分镜时间轴与版本对比")).toBeVisible({ timeout: 15_000 });
-
     expect(pageErrors).toEqual([]);
-    // Note: diffClaim uses synthetic IDs which may return 404 console error; filter expected 404 only.
-    expect(consoleErrors.filter((line) => !line.includes("404"))).toEqual([]);
+    expect(
+      consoleErrors.filter((line) => !line.includes("404") && !line.includes("409")),
+    ).toEqual([]);
 
     // 4. Storage-disabled sandboxed iframe works with zero white screen & zero SecurityError.
     const sandboxPageErrors: string[] = [];

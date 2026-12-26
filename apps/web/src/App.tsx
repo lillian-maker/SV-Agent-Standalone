@@ -1,4 +1,4 @@
-import { NavLink, Navigate, Route, Routes, useLocation, useMatch } from "react-router-dom";
+import { Link, Navigate, Route, Routes, useLocation, useMatch } from "react-router-dom";
 
 import { StorageDegradedBanner } from "./components/StorageDegradedBanner";
 import { PRODUCT_IDENTITY } from "./config/productIdentity";
@@ -47,7 +47,7 @@ function isProductsNavActive(pathname: string): boolean {
 
 function navLinkProps(active: boolean) {
   return {
-    className: () => (active ? "active" : ""),
+    className: active ? "active" : undefined,
     "aria-current": active ? ("page" as const) : undefined,
   };
 }
@@ -72,20 +72,24 @@ export function AppRoutes() {
   return (
     <div className="app-shell">
       <header className="topbar">
-        <NavLink
+        <Link
           to="/video-projects"
-          className="brand"
+          className={
+            pathname === "/video-projects" || pathname.startsWith("/video-projects/")
+              ? "brand active"
+              : "brand"
+          }
           aria-label={`${PRODUCT_IDENTITY.display_name_zh} 首页`}
         >
           <span className="brand-mark">{PRODUCT_IDENTITY.short_mark}</span>
           <span>{PRODUCT_IDENTITY.display_name_zh}</span>
-        </NavLink>
+        </Link>
         <nav aria-label="主导航">
-          <NavLink to="/video-projects" {...navLinkProps(isVideoNavActive(pathname))}>视频工作台</NavLink>
-          <NavLink to="/tasks" {...navLinkProps(pathname.startsWith("/tasks"))}>任务中心</NavLink>
-          <NavLink to="/products" {...navLinkProps(isProductsNavActive(pathname))}>商品事实</NavLink>
-          <NavLink to="/billing" {...navLinkProps(pathname.startsWith("/billing"))}>账单</NavLink>
-          <NavLink to="/settings/providers" {...navLinkProps(pathname.startsWith("/settings"))}>设置</NavLink>
+          <Link to="/video-projects" {...navLinkProps(isVideoNavActive(pathname))}>视频工作台</Link>
+          <Link to="/tasks" {...navLinkProps(pathname.startsWith("/tasks"))}>任务中心</Link>
+          <Link to="/products" {...navLinkProps(isProductsNavActive(pathname))}>商品事实</Link>
+          <Link to="/billing" {...navLinkProps(pathname.startsWith("/billing"))}>账单</Link>
+          <Link to="/settings/providers" {...navLinkProps(pathname.startsWith("/settings"))}>设置</Link>
           {showLegacyFactoryLink && <a href="/">短视频工厂</a>}
           <ThemeToggle />
         </nav>

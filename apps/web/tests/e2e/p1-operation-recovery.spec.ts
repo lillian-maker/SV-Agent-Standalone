@@ -13,6 +13,7 @@ async function openReadyGeneration(page: Page, title: string) {
   await page.getByRole("button", { name: "保存商品" }).click();
   await page.getByRole("button", { name: "确认" }).click();
   await page.getByRole("button", { name: "锁定" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "确定锁定" }).click();
   await page.getByRole("link", { name: "生成脚本" }).click();
   await page.getByRole("button", { name: "纳入" }).click();
 }
