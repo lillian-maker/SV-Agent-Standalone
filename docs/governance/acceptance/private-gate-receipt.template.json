@@ -1,0 +1,43 @@
+{
+  "schema_version": "sv-agent-private-gate-receipt-v1",
+  "receipt_id": null,
+  "wave": "R-Wave-3",
+  "subject_sha256": null,
+  "executed_at": null,
+  "runner_class": "trusted-private-runner",
+  "budget_approved_cny": null,
+  "budget_spent_cny_redacted": null,
+  "live_charge_enabled": false,
+  "checks": [
+    {
+      "name": "provider-readonly-probes-11",
+      "status": "not_run",
+      "passed": 0,
+      "failed": 0,
+      "notes": null
+    },
+    {
+      "name": "controlled-paid-smoke-fake-free-verified",
+      "status": "not_run",
+      "passed": 0,
+      "failed": 0,
+      "notes": null
+    },
+    {
+      "name": "real-media-library-private-gate",
+      "status": "not_run",
+      "passed": 0,
+      "failed": 0,
+      "notes": null
+    }
+  ],
+  "redaction_confirmed": false,
+  "redaction_checklist": {
+    "no_secrets_or_tokens": false,
+    "no_private_bucket_or_hostnames": false,
+    "no_local_paths_or_raw_media_hashes": false,
+    "no_provider_task_ids": false,
+    "no_real_customer_pii": false
+  },
+  "reviewer_id": null
+}

@@ -1,0 +1,24 @@
+{
+  "schema_version": "sage-acceptance-ledger-v1",
+  "wave": "R-Wave-3",
+  "updated_at": "2026-12-26",
+  "environment_freeze_ref": "PENDING_RELEASE_FREEZE",
+  "dataset_ref": "synthetic-e2e-fixtures-v1",
+  "skipped_contract_tests": 0,
+  "independent_verifier_id": null,
+  "scenarios": [
+    {
+      "scenario_id": "S01",
+      "title": "S1-S5 与 FAST 视频生产、Gate 通过与驳回返工、预算触顶、评审包导出（合成环境）",
+      "status": "planned",
+      "capability_ids": ["D01-01"],
+      "evidence_refs": ["PENDING_CI_MAIN_FULL_RUN_URL"],
+      "hard_gates_passed": false,
+      "human_signoff": {
+        "signed": false,
+        "verifier_id": null,
+        "signed_at": null
+      }
+    }
+  ]
+}

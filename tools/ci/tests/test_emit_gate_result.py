@@ -162,6 +162,107 @@ class EmitGateResultTests(unittest.TestCase):
             self.assertFalse(data["ok"])
             self.assertEqual(data["summary"]["failed"], 1)
 
+    def test_main_full_mode_includes_extra_suites_and_stages(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            pin, backend, frontend, infra = _write_inputs(root)
+            extra_junit = root / "full.xml"
+            extra_junit.write_text(
+                '<testsuite tests="2" failures="0" errors="0" skipped="0">'
+                '<testcase classname="f" name="one" />'
+                '<testcase classname="f" name="two" />'
+                "</testsuite>",
+                encoding="utf-8",
+            )
+            e2e_json = root / "e2e.json"
+            e2e_json.write_text(
+                json.dumps(
+                    {
+                        "suites": [
+                            {
+                                "title": "smoke",
+                                "file": "apps/web/tests/e2e/smoke.spec.ts",
+                                "specs": [
+                                    {
+                                        "title": "loads home",
+                                        "tests": [
+                                            {
+                                                "projectName": "chromium",
+                                                "status": "expected",
+                                                "results": [{"status": "passed"}],
+                                            }
+                                        ],
+                                    }
+                                ],
+                            }
+                        ],
+                        "stats": {"skipped": 0, "unexpected": 0},
+                        "errors": [],
+                    }
+                ),
+                encoding="utf-8",
+            )
+            out_path = root / "gate-main-full.json"
+            stdout = io.StringIO()
+            stderr = io.StringIO()
+            with redirect_stdout(stdout), redirect_stderr(stderr):
+                code = main(
+                    [
+                        "--pin",
+                        str(pin),
+                        "--pin-ok",
+                        "--backend-junit",
+                        str(backend),
+                        "--frontend-json",
+                        str(frontend),
+                        "--infra-junit",
+                        str(infra),
+                        "--extra-junit",
+                        f"backend-full={extra_junit}",
+                        "--extra-playwright",
+                        f"e2e-run-1={e2e_json}",
+                        "--stage",
+                        "bundle-budget=pass",
+                        "--mode",
+                        "main-full",
+                        "--out",
+                        str(out_path),
+                    ]
+                )
+            self.assertEqual(code, 0, stderr.getvalue())
+            data = json.loads(out_path.read_text(encoding="utf-8"))
+            self.assertEqual(data["mode"], "main-full")
+            self.assertTrue(data["ok"])
+            self.assertEqual(
+                data["summary"], {"total": 8, "passed": 8, "failed": 0, "skipped": 0}
+            )
+
+            fail_out = root / "gate-stage-fail.json"
+            with redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+                fail_code = main(
+                    [
+                        "--pin",
+                        str(pin),
+                        "--pin-ok",
+                        "--backend-junit",
+                        str(backend),
+                        "--frontend-json",
+                        str(frontend),
+                        "--infra-junit",
+                        str(infra),
+                        "--stage",
+                        "prod-compose-config=fail",
+                        "--mode",
+                        "pr-quick",
+                        "--out",
+                        str(fail_out),
+                    ]
+                )
+            self.assertEqual(fail_code, 1)
+            fail_data = json.loads(fail_out.read_text(encoding="utf-8"))
+            self.assertFalse(fail_data["ok"])
+            self.assertEqual(fail_data["summary"]["failed"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

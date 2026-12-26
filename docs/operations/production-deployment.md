@@ -177,18 +177,19 @@ rtk uv run --project apps/api python tools/production_smoke.py \
 
 这会额外检查项目、预算、评审投影和回执脱敏。
 
-## 6. 付费验收
+## 6. 付费验收（按 D-77 四方角色执行）
 
-只读 smoke 通过后，人工创建一次 S2 或 S5：
+只读 smoke 通过后，经 `release_signer`（发布签认方）书面批准预算上限后，由 `maker`（制作方）或 `sage_integrator`（Sage 接入方）在受信任私有环境中发起一次受控 S2 或 S5 运行（仅限测试租户；托管 CI 严禁调用真实付费 Provider，手册见 `docs/governance/acceptance/private-gate-runbook.md`）：
 
-- 使用 approved 商品图作为参考图；
-- 记录项目 id；
+- 使用已确认商品图作为参考图；
+- 记录项目 id 与被测 `subject_sha256`；
 - 完成四道 Gate；
-- 检查成片、字幕、质量事实和评审包；
+- 检查成片、字幕、质量事实和脱敏评审包；
 - 确认 `/budget` 显示默认上限并计入用量；
-- 确认回执不含 provider task id。
+- 确认回执不含 provider task id；
+- 由与 `maker` / `sage_integrator` 互异的具名 `independent_verifier`（独立验收方）复核并填写 `docs/governance/acceptance/releases/<WAVE>/acceptance-ledger.json` 与 `signoff-roster.json`，最终由 `release_signer` 签认放行。
 
-这是一次真实付费运行，必须单独批准。预算护栏默认每项目 4 张图、30 秒视频、2000 TTS 字符、6 次付费提交。
+这是一次真实付费运行，必须单独批准。预算护栏默认每项目 4 张图、30 秒视频、2000 TTS 字符、6 次付费提交。校验命令与填写说明见 `docs/governance/acceptance/README.md`。
 
 ## 7. 备份与回滚
 
@@ -249,6 +250,8 @@ docker run --rm -v sv-agent-prod_outputs-data:/data -v "$PWD":/backup \
 S1-S6 六个场景均已完成技术门和人工验收；技术 warn、人工结论和 provider 行为仍分别保留。
 
 ## 9. 2026-11-08 生产验收记录
+
+> **历史角色说明**：§9–§12 保留 2026-11-08/09 历史实测原文，其中的泛称 `operator` / `客户` 在后续新版本验收中一律按 `D-77` 拆分为具名的 `maker`、`sage_integrator`、`independent_verifier`、`release_signer` 四方角色（见 `docs/governance/acceptance/README.md`）。
 
 - `https://<PUBLIC_DOMAIN>/` 旧站返回 200，`/console/` 返回 200，旧站未被替换。
 - `sv-agent-prod` 的 API、worker、reconciler、Redis、web 五个服务运行；数据库使用腾讯云 PG 的独立 `sv_agent` 库，迁移到 `0019_video_project_assets`。
