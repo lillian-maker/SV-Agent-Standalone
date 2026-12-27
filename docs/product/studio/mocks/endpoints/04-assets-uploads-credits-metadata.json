@@ -1,0 +1,534 @@
+{
+  "samples": [
+    {
+      "id": "events-stream-ok",
+      "method": "GET",
+      "path": "/api/v1/video-projects/{project_id}/events/stream",
+      "status": 200,
+      "content_type": "text/event-stream",
+      "response": "id: 1\nevent: project.created\nretry: 3000\ndata: {\"sequence\":1,\"event_type\":\"project.created\",\"project_id\":\"22222222-2222-4222-8222-222222222201\",\"occurred_at\":\"2026-12-27T08:00:00Z\",\"payload\":{\"title\":\"Northwind Demo\"}}\n\n"
+    },
+    {
+      "id": "events-stream-err",
+      "method": "GET",
+      "path": "/api/v1/video-projects/{project_id}/events/stream",
+      "status": 429,
+      "content_type": "application/problem+json",
+      "response": {
+        "type": "/problems/rate-limited",
+        "title": "Too many active streams",
+        "status": 429,
+        "detail": "Maximum concurrent progress streams reached for this workspace.",
+        "code": "RATE_LIMITED",
+        "request_id": "req-demo-4001"
+      }
+    },
+    {
+      "id": "studio-assets-list-ok",
+      "method": "GET",
+      "path": "/api/v1/studio/media-assets",
+      "status": 200,
+      "content_type": "application/json",
+      "response": {
+        "items": [
+          {
+            "id": "66666666-6666-4666-8666-666666666601",
+            "title": "Northwind 随行杯 15秒成片",
+            "asset_kind": "final_video",
+            "source_project_id": "22222222-2222-4222-8222-222222222201",
+            "duration_seconds": 15,
+            "mime_type": "video/mp4",
+            "file_url": "/api/v1/media-assets/66666666-6666-4666-8666-666666666601/file",
+            "downloadable": true,
+            "reusable": true,
+            "tags": ["随行杯", "竖版", "15秒"],
+            "created_at": "2026-12-27T08:03:00Z"
+          }
+        ],
+        "next_cursor": null,
+        "has_more": false
+      }
+    },
+    {
+      "id": "studio-assets-list-err",
+      "method": "GET",
+      "path": "/api/v1/studio/media-assets",
+      "status": 401,
+      "content_type": "application/problem+json",
+      "response": {
+        "type": "/problems/web-session-required",
+        "title": "Authentication required",
+        "status": 401,
+        "detail": "Sign in to view assets.",
+        "code": "WEB_SESSION_REQUIRED",
+        "request_id": "req-demo-4002"
+      }
+    },
+    {
+      "id": "asset-products-ok",
+      "method": "GET",
+      "path": "/api/v1/media-assets/products",
+      "status": 200,
+      "content_type": "application/json",
+      "response": [
+        {
+          "product_id": "33333333-3333-4333-8333-333333333301",
+          "title": "Northwind 便携恒温随行杯"
+        }
+      ]
+    },
+    {
+      "id": "asset-products-err",
+      "method": "GET",
+      "path": "/api/v1/media-assets/products",
+      "status": 401,
+      "content_type": "application/problem+json",
+      "response": {
+        "type": "/problems/web-session-required",
+        "title": "Authentication required",
+        "status": 401,
+        "detail": "Sign in to continue.",
+        "code": "WEB_SESSION_REQUIRED",
+        "request_id": "req-demo-4003"
+      }
+    },
+    {
+      "id": "studio-asset-detail-ok",
+      "method": "GET",
+      "path": "/api/v1/studio/media-assets/{asset_id}",
+      "status": 200,
+      "content_type": "application/json",
+      "response": {
+        "id": "66666666-6666-4666-8666-666666666601",
+        "title": "Northwind 随行杯 15秒成片",
+        "asset_kind": "final_video",
+        "source_project_id": "22222222-2222-4222-8222-222222222201",
+        "duration_seconds": 15,
+        "mime_type": "video/mp4",
+        "file_url": "/api/v1/media-assets/66666666-6666-4666-8666-666666666601/file",
+        "downloadable": true,
+        "reusable": true,
+        "tags": ["随行杯", "竖版"],
+        "content_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "known_unknowns": ["合成演示素材，未经过真实拍摄核验"],
+        "created_at": "2026-12-27T08:03:00Z"
+      }
+    },
+    {
+      "id": "studio-asset-detail-err",
+      "method": "GET",
+      "path": "/api/v1/studio/media-assets/{asset_id}",
+      "status": 404,
+      "content_type": "application/problem+json",
+      "response": {
+        "type": "/problems/media-asset-not-found",
+        "title": "Asset not found",
+        "status": 404,
+        "detail": "The requested media asset does not exist.",
+        "code": "MEDIA_ASSET_NOT_FOUND",
+        "request_id": "req-demo-4004"
+      }
+    },
+    {
+      "id": "asset-file-ok",
+      "method": "GET",
+      "path": "/api/v1/media-assets/{asset_id}/file",
+      "status": 200,
+      "content_type": "application/octet-stream",
+      "response": "<synthetic binary media file>"
+    },
+    {
+      "id": "asset-file-err",
+      "method": "GET",
+      "path": "/api/v1/media-assets/{asset_id}/file",
+      "status": 403,
+      "content_type": "application/problem+json",
+      "response": {
+        "type": "/problems/media-asset-rights-blocked",
+        "title": "Asset access blocked",
+        "status": 403,
+        "detail": "This asset is not authorized for download yet.",
+        "code": "MEDIA_ASSET_RIGHTS_BLOCKED",
+        "request_id": "req-demo-4005"
+      }
+    },
+    {
+      "id": "asset-reuse-ok",
+      "method": "POST",
+      "path": "/api/v1/studio/media-assets/{asset_id}/reuse",
+      "status": 201,
+      "content_type": "application/json",
+      "request": {
+        "title": "Northwind 随行杯 复用新项目",
+        "target_duration_seconds": 15,
+        "aspect_ratio": "9:16"
+      },
+      "response": {
+        "id": "22222222-2222-4222-8222-222222222209",
+        "title": "Northwind 随行杯 复用新项目",
+        "status": "draft",
+        "target_duration_seconds": 15,
+        "aspect_ratio": "9:16",
+        "storyboard_id": null,
+        "is_legacy_single_clip": false,
+        "gates": [
+          { "gate_key": "script", "status": "pending", "updated_at": null }
+        ],
+        "credits_reserved": 0,
+        "credits_settled": 0,
+        "credits_released": 0,
+        "provisional": true,
+        "latest_event_sequence": 1,
+        "final_video_url": null,
+        "delivery_envelope_ready": false,
+        "context_pointers": {
+          "tenant_id": "11111111-1111-4111-8111-111111111101",
+          "scope_id": null,
+          "matter_id": null,
+          "case_id": null,
+          "metric_version": null
+        },
+        "created_at": "2026-12-27T08:06:00Z",
+        "updated_at": "2026-12-27T08:06:00Z"
+      }
+    },
+    {
+      "id": "asset-reuse-err",
+      "method": "POST",
+      "path": "/api/v1/studio/media-assets/{asset_id}/reuse",
+      "status": 403,
+      "content_type": "application/problem+json",
+      "request": {
+        "title": "不可复用资产",
+        "target_duration_seconds": 15,
+        "aspect_ratio": "9:16"
+      },
+      "response": {
+        "type": "/problems/media-asset-rights-blocked",
+        "title": "Asset not reusable",
+        "status": 403,
+        "detail": "Only approved and authorized assets can be reused.",
+        "code": "MEDIA_ASSET_RIGHTS_BLOCKED",
+        "request_id": "req-demo-4006"
+      }
+    },
+    {
+      "id": "upload-init-ok",
+      "method": "POST",
+      "path": "/api/v1/uploads",
+      "status": 201,
+      "content_type": "application/json",
+      "request": {
+        "filename": "mug-hero.png",
+        "content_type": "image/png",
+        "size_bytes": 245760,
+        "purpose": "product_image"
+      },
+      "response": {
+        "upload_id": "99999999-9999-4999-8999-999999999901",
+        "upload_url": "https://upload.example.com/api/v1/uploads/99999999-9999-4999-8999-999999999901/content",
+        "method": "PUT",
+        "required_headers": { "Content-Type": "image/png" },
+        "max_size_bytes": 20971520,
+        "expires_at": "2026-12-27T08:20:00Z"
+      }
+    },
+    {
+      "id": "upload-init-err",
+      "method": "POST",
+      "path": "/api/v1/uploads",
+      "status": 422,
+      "content_type": "application/problem+json",
+      "request": {
+        "filename": "bad.exe",
+        "content_type": "application/octet-stream",
+        "size_bytes": 1024,
+        "purpose": "product_image"
+      },
+      "response": {
+        "type": "/problems/upload-type-unsupported",
+        "title": "Unsupported file type",
+        "status": 422,
+        "detail": "Only PNG, JPG, and WebP images are supported for product photos.",
+        "code": "UPLOAD_TYPE_UNSUPPORTED",
+        "request_id": "req-demo-4007"
+      }
+    },
+    {
+      "id": "upload-content-ok",
+      "method": "PUT",
+      "path": "/api/v1/uploads/{upload_id}/content",
+      "status": 200,
+      "content_type": "application/json",
+      "response": {
+        "upload_id": "99999999-9999-4999-8999-999999999901",
+        "received_bytes": 245760
+      }
+    },
+    {
+      "id": "upload-content-err",
+      "method": "PUT",
+      "path": "/api/v1/uploads/{upload_id}/content",
+      "status": 413,
+      "content_type": "application/problem+json",
+      "response": {
+        "type": "/problems/upload-too-large",
+        "title": "File exceeds size limit",
+        "status": 413,
+        "detail": "Uploaded file exceeds the allowed byte limit.",
+        "code": "UPLOAD_TOO_LARGE",
+        "request_id": "req-demo-4008"
+      }
+    },
+    {
+      "id": "upload-complete-ok",
+      "method": "POST",
+      "path": "/api/v1/uploads/{upload_id}/complete",
+      "status": 200,
+      "content_type": "application/json",
+      "request": {
+        "expected_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "response": {
+        "upload_id": "99999999-9999-4999-8999-999999999901",
+        "verified": true,
+        "mime_type": "image/png",
+        "size_bytes": 245760,
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      }
+    },
+    {
+      "id": "upload-complete-err",
+      "method": "POST",
+      "path": "/api/v1/uploads/{upload_id}/complete",
+      "status": 422,
+      "content_type": "application/problem+json",
+      "request": {},
+      "response": {
+        "type": "/problems/upload-content-mismatch",
+        "title": "File verification failed",
+        "status": 422,
+        "detail": "Actual file content does not match the declared file type.",
+        "code": "UPLOAD_CONTENT_MISMATCH",
+        "request_id": "req-demo-4009"
+      }
+    },
+    {
+      "id": "credits-balance-ok",
+      "method": "GET",
+      "path": "/api/v1/credits/balance",
+      "status": 200,
+      "content_type": "application/json",
+      "response": {
+        "available_credits": 2480,
+        "reserved_credits": 100,
+        "reconciling_credits": 0,
+        "unit_note": "1 点 = ¥0.1（整数点数口径）",
+        "manage_url": "https://account.sagegogo.com/credits",
+        "updated_at": "2026-12-27T08:03:00Z"
+      }
+    },
+    {
+      "id": "credits-balance-err",
+      "method": "GET",
+      "path": "/api/v1/credits/balance",
+      "status": 503,
+      "content_type": "application/problem+json",
+      "response": {
+        "type": "/problems/credits-ledger-unavailable",
+        "title": "Credits balance unavailable",
+        "status": 503,
+        "detail": "Unable to retrieve balance right now. Please try again shortly.",
+        "code": "CREDITS_LEDGER_UNAVAILABLE",
+        "request_id": "req-demo-4010"
+      }
+    },
+    {
+      "id": "credits-usage-ok",
+      "method": "GET",
+      "path": "/api/v1/credits/projects-usage",
+      "status": 200,
+      "content_type": "application/json",
+      "response": {
+        "items": [
+          {
+            "project_id": "22222222-2222-4222-8222-222222222201",
+            "project_title": "Northwind 便携恒温随行杯 15秒竖版",
+            "credits_reserved": 0,
+            "credits_settled": 520,
+            "credits_released": 100,
+            "price_card_version": "sell-provisional-v1",
+            "provisional": true,
+            "is_legacy_unpriced": false,
+            "last_entry_at": "2026-12-27T08:03:00Z"
+          }
+        ],
+        "next_cursor": null,
+        "has_more": false
+      }
+    },
+    {
+      "id": "credits-usage-err",
+      "method": "GET",
+      "path": "/api/v1/credits/projects-usage",
+      "status": 401,
+      "content_type": "application/problem+json",
+      "response": {
+        "type": "/problems/web-session-required",
+        "title": "Authentication required",
+        "status": 401,
+        "detail": "Sign in to view project credit usage.",
+        "code": "WEB_SESSION_REQUIRED",
+        "request_id": "req-demo-4011"
+      }
+    },
+    {
+      "id": "credits-estimate-ok",
+      "method": "POST",
+      "path": "/api/v1/credits/estimate",
+      "status": 200,
+      "content_type": "application/json",
+      "request": {
+        "target_duration_seconds": 15,
+        "aspect_ratio": "9:16",
+        "shot_count": 5,
+        "quality_tier": "standard",
+        "include_voiceover": true
+      },
+      "response": {
+        "estimated_credits": 520,
+        "breakdown": [
+          { "item_key": "shots", "label": "5 个镜头生成", "credits": 500 },
+          { "item_key": "assembly_voiceover", "label": "合成与配音字幕", "credits": 20 }
+        ],
+        "price_card_version": "sell-provisional-v1",
+        "provisional": true,
+        "available_credits": null,
+        "sufficient_balance": null
+      }
+    },
+    {
+      "id": "credits-estimate-err",
+      "method": "POST",
+      "path": "/api/v1/credits/estimate",
+      "status": 422,
+      "content_type": "application/problem+json",
+      "request": {
+        "target_duration_seconds": 30,
+        "aspect_ratio": "1:1",
+        "shot_count": 20,
+        "quality_tier": "high"
+      },
+      "response": {
+        "type": "/problems/price-spec-not-found",
+        "title": "Specification unavailable",
+        "status": 422,
+        "detail": "The requested video specification is not available for quoting.",
+        "code": "PRICE_SPEC_NOT_FOUND",
+        "request_id": "req-demo-4012"
+      }
+    },
+    {
+      "id": "credits-ledger-ok",
+      "method": "GET",
+      "path": "/api/v1/credits/ledger",
+      "status": 200,
+      "content_type": "application/json",
+      "response": {
+        "items": [
+          {
+            "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01",
+            "sequence": 1,
+            "project_id": "22222222-2222-4222-8222-222222222201",
+            "project_title": "Northwind 便携恒温随行杯 15秒竖版",
+            "entry_type": "release",
+            "status_label": "镜头生成未成功，已退回（未扣点）",
+            "credits": 100,
+            "price_card_version": "sell-provisional-v1",
+            "provisional": true,
+            "reason_code": "SHOT_GENERATION_FAILED",
+            "created_at": "2026-12-27T08:01:18Z"
+          }
+        ],
+        "next_cursor": null,
+        "has_more": false
+      }
+    },
+    {
+      "id": "credits-ledger-err",
+      "method": "GET",
+      "path": "/api/v1/credits/ledger",
+      "status": 401,
+      "content_type": "application/problem+json",
+      "response": {
+        "type": "/problems/web-session-required",
+        "title": "Authentication required",
+        "status": 401,
+        "detail": "Sign in to view credit entries.",
+        "code": "WEB_SESSION_REQUIRED",
+        "request_id": "req-demo-4013"
+      }
+    },
+    {
+      "id": "studio-metadata-ok",
+      "method": "GET",
+      "path": "/api/v1/studio/metadata",
+      "status": 200,
+      "content_type": "application/json",
+      "response": {
+        "durations_seconds": [15, 30],
+        "aspect_ratios": ["9:16", "16:9", "1:1"],
+        "quality_tiers": [
+          { "key": "standard", "label": "标准画质" },
+          { "key": "high", "label": "高清画质" }
+        ],
+        "transitions": [
+          { "key": "none", "label": "无转场" },
+          { "key": "fade", "label": "淡入淡出" },
+          { "key": "dissolve", "label": "柔和叠化" },
+          { "key": "wipe_left", "label": "向左擦除" },
+          { "key": "slide_left", "label": "向左滑动" }
+        ],
+        "voices": [
+          { "id": "voice-warm-zh-1", "label": "温暖女声", "language": "zh-CN" },
+          { "id": "voice-clear-en-1", "label": "Clear Studio Voice", "language": "en-US" }
+        ],
+        "upload_limits": {
+          "image_max_bytes": 20971520,
+          "video_max_bytes": 209715200,
+          "image_mime_types": ["image/png", "image/jpeg", "image/webp"],
+          "video_mime_types": ["video/mp4", "video/quicktime", "video/webm"]
+        },
+        "feature_flags": {
+          "reference_video_intent": false,
+          "viral_replication": false,
+          "batch_variants": false,
+          "multi_aspect_ratio": false,
+          "avatar_dubbing": false,
+          "ticket_auth": false
+        },
+        "links": {
+          "billing_manage_url": "https://account.sagegogo.com/credits",
+          "help_url": "https://help.sagegogo.com/studio",
+          "terms_url": "https://sagegogo.com/terms",
+          "privacy_url": "https://sagegogo.com/privacy"
+        }
+      }
+    },
+    {
+      "id": "studio-metadata-err",
+      "method": "GET",
+      "path": "/api/v1/studio/metadata",
+      "status": 401,
+      "content_type": "application/problem+json",
+      "response": {
+        "type": "/problems/web-session-required",
+        "title": "Authentication required",
+        "status": 401,
+        "detail": "Sign in to load studio metadata.",
+        "code": "WEB_SESSION_REQUIRED",
+        "request_id": "req-demo-4014"
+      }
+    }
+  ]
+}

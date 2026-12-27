@@ -100,6 +100,8 @@ jobs:
           REM_RESOURCE_TICKET_SECRET=ci-config-check \
           REM_METRICS_SCRAPE_TOKEN=ci-config-check \
             docker compose -f infra/docker-compose.prod.yml config -q
+      - name: Studio OpenAPI 3.1 contract and synthetic mock validation
+        run: uv run --project apps/api python -m tools.ci.check_studio_contracts --soul-root "$SOUL_CONTRACTS_ROOT" --check-app-parity
       - name: "SV-Agent synthetic — artifact contracts and workflow oracle"
         timeout-minutes: 5
         run: |

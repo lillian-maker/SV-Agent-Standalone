@@ -40,6 +40,7 @@
 - [SLO and on-call runbook template](operations/slo-oncall-runbook.md)：`DEV-10 P-14` 一页式 SLO、事故分级、值班占位与应急处置速查模板。
 - [Leak detection](operations/leak-detection.md)：`tools/ops/check_resource_leaks.py` 短时校验与 24 小时人工浸泡验证步骤。
 - [Production architecture](operations/production-architecture.md)：服务器、PostgreSQL、COS、发布、备份与分阶段迁移架构。
+- **Web Studio contracts and product specification (W0-2)**: [Product spec](product/studio/product-spec.md)、[OpenAPI 3.1 draft](product/studio/api-contract.openapi.yaml)、[Event stream contract](product/studio/event-stream-contract.md)、[Delivery & points comparison](product/studio/delivery-envelope-comparison.md)、[MCP tools & D-72 comparison](product/studio/mcp-tools-comparison.md)（合成假数据位于 `docs/product/studio/mocks/`）。
 - Scoped Agent guides：进入高风险目录前读取 [SV-Agent domain](../apps/api/app/domain/sv_agent/AGENTS.md)、[migrations](../migrations/AGENTS.md)、[Momcozy asset tools](../tools/momcozy_assets/AGENTS.md) 或 [SV-Agent Web feature](../apps/web/src/features/sv-agent/AGENTS.md)；它们只增加局部规则，根 `AGENTS.md` 仍是全局 authority。
 
 ## Domain language and decisions
@@ -58,6 +59,15 @@
 - [ADR 0015 — Execution scope, replay, canonical v2, and separation of duties](adr/0015-execution-scope-replay-canonical-v2-and-separation-of-duties.md)：6 维 `StoreExecutionScope`、`failed` 终态守卫、严格规范化 `strict_v2` 与三权互斥签认（`0028` + `0029`）。
 - [ADR 0016 — Points ledger, versioned pricing, and budget attribution](adr/0016-points-ledger-versioned-pricing-and-budget-attribution.md)：可审计点数账本、版本化合成价卡、`¥0.025/点` 熔断、LLM/同步图纳管与 Wave-4 锁（`0030`）。
 - [ADR 0017 — Media asset library](adr/0017-media-asset-library.md)：成片资产库 `media_assets`/`asset_renditions`/`media_asset_events`、双层 `sha256` 去重、`/assets` 与 `/embed/assets`（`0031`）。
+- [ADR 0018 — Web session auth and CSRF (Proposed)](adr/0018-web-session-auth-and-csrf.md)：AD-1 网页服务端会话、OIDC+PKCE、`__Host-` HttpOnly Cookie、CSRF 与默认关闭 D13 票据适配器（W0-2 草案 → B1）。
+- [ADR 0019 — Dual-surface routing and MCP origin isolation (Proposed)](adr/0019-dual-surface-routing-and-mcp-origin-isolation.md)：AD-2 单套 `/api/v1/*` 双通道策略、`/ops/` 旧台隔离与 MCP 独立源（W0-2 草案 → B1/B5）。
+- [ADR 0020 — Unified storyboard, shots, and multi-clip assembly (Proposed)](adr/0020-unified-storyboard-shots-and-multiclip-assembly.md)：AD-3 不可变分镜绑定、独立镜头/版本表、唯一索引扩展与 15s/30s 多镜头合成（W0-2 草案 → B2）。
+- [ADR 0021 — Studio API, SSE events, cancel, and direct upload (Proposed)](adr/0021-studio-api-sse-events-cancel-and-direct-upload.md)：AD-4 游标分页卖家接口、PG 单调序号 SSE 续传、幂等取消、直传与租户限流（W0-2 草案 → B3）。
+- [ADR 0022 — MCP durable runs and D-72 auth (Proposed)](adr/0022-mcp-durable-runs-and-d72-auth.md)：AD-5 MCP PG 持久化消除 `0032` 脑裂、接真实产线与 D-72 停用位校验（W0-2 草案 → B6）。
+- [ADR 0023 — Sell price card, ledger port, and managed credentials (Proposed)](adr/0023-sell-price-card-ledger-port-and-managed-credentials.md)：AD-6 `1 点 = ¥0.1`、版本化售价卡、`PointsLedgerPort`、不合格不扣与平台托管凭据（W0-2 草案 → B4）。
+- [ADR 0024 — Artifact envelope projection and sagepack delivery (Proposed)](adr/0024-artifact-envelope-projection-and-sagepack-delivery.md)：AD-7 内部模型保留与对外最小承诺信封投影、五只读上下文指针、`.sagepack` 接线（W0-2 草案 → B5）。
+- [ADR 0025 — Studio frontend app and design system (Proposed)](adr/0025-studio-frontend-app-and-design-system.md)：AD-8 新建 `apps/studio`（Node 22 / React 19 / Tailwind v4）、单一令牌文件与无令牌 Cookie 数据层（W0-2 草案 → F1）。
+- Roadmap reserved ADRs: `0026`（AD-9 → F5）、`0027`（AD-10 → B7）、`0028`（AD-11 → B8）、`0029`（AD-12 → B9），详见 [产品规格](product/studio/product-spec.md)。
 - [Implemented decisions](decisions/)：P0/P1/P2 已实施合同与回归边界，保留原日期。
 
 ## Research and evidence

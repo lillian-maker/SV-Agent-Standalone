@@ -1,0 +1,2387 @@
+openapi: "3.1.0"
+info:
+  title: Product Video Workbench Studio API (Draft)
+  version: "0.1.0-draft"
+  description: >
+    Web Studio API contract draft produced in W0-2 (AD-1 to AD-8).
+    Covers all 11 seller-facing resource groups under /api/v1/*.
+    Credit unit convention: 1 点 = ¥0.1 (1 credit = ¥0.1), anchored to the frozen
+    commercial catalog contract (purchase-2026-12); no video retail price is
+    hard-coded in this contract. All credit amounts are integers. All timestamps
+    are UTC ISO 8601 strings ending with 'Z'. All list endpoints use opaque
+    cursor pagination (cursor + limit -> items, next_cursor, has_more). All
+    errors follow RFC 9457 application/problem+json with stable string codes.
+    Seller surfaces never expose upstream vendor names, internal model names,
+    or cost figures.
+servers:
+  - url: https://video.sagegogo.com
+    description: Production web studio origin
+  - url: http://127.0.0.1:8000
+    description: Local development origin
+tags:
+  - name: auth_session
+    description: Web session authentication, CSRF token, tenant switching, and media resource tickets
+  - name: intent_start
+    description: One-sentence creation entry point
+  - name: products_facts
+    description: Product catalog and four-state selling-point facts
+  - name: video_projects
+    description: Video project lifecycle, listing, creation, cancellation, and archive
+  - name: shots
+    description: Shot-level editing, ordering, generation, regeneration, cancellation, and version history
+  - name: gates_assembly_delivery
+    description: Storyboard approval, four human gates, assembly, technical review, and immutable delivery
+  - name: event_stream
+    description: PostgreSQL-backed SSE progress stream with monotonic sequence resume
+  - name: media_assets
+    description: Seller-sanitized media asset library and reuse
+  - name: direct_uploads
+    description: Short-lived scoped direct uploads and server-side verification
+  - name: credits
+    description: Credit balance, usage attribution, pre-generation estimates, and ledger entries (1 credit = ¥0.1)
+  - name: studio_metadata
+    description: Available durations, aspect ratios, quality tiers, transitions, voices, limits, and feature flags
+
+paths:
+  # =========================================================================
+  # 1. auth_session
+  # =========================================================================
+  /api/v1/auth/login:
+    get:
+      operationId: start_web_login
+      tags: [auth_session]
+      summary: Start authorization-code + PKCE login redirect
+      x-sv-status: "new"
+      x-sv-owner-session: "B1"
+      x-sv-auth: "public"
+      x-sv-idempotency: "safe_read"
+      parameters:
+        - name: return_to
+          in: query
+          required: false
+          description: Same-origin relative path to return to after login
+          schema: { type: string, maxLength: 512 }
+      responses:
+        "302":
+          description: Redirect to identity service authorization endpoint
+        "400":
+          $ref: "#/components/responses/Problem400"
+        "503":
+          $ref: "#/components/responses/Problem503"
+
+  /api/v1/auth/callback:
+    get:
+      operationId: handle_web_login_callback
+      tags: [auth_session]
+      summary: Handle identity service callback and set HttpOnly session cookie
+      x-sv-status: "new"
+      x-sv-owner-session: "B1"
+      x-sv-auth: "public"
+      x-sv-idempotency: "single_use_code"
+      parameters:
+        - name: code
+          in: query
+          required: true
+          description: Single-use authorization code
+          schema: { type: string, minLength: 1 }
+        - name: state
+          in: query
+          required: true
+          description: Anti-CSRF authorization state bound to pre-login cookie
+          schema: { type: string, minLength: 1 }
+      responses:
+        "302":
+          description: Login succeeded; session cookie rotated and issued
+        "401":
+          $ref: "#/components/responses/Problem401"
+        "429":
+          $ref: "#/components/responses/Problem429"
+
+  /api/v1/auth/exchange:
+    post:
+      operationId: exchange_launch_ticket
+      tags: [auth_session]
+      summary: Exchange short-lived one-time launch ticket for HttpOnly server session (disabled by default)
+      x-sv-status: "new"
+      x-sv-owner-session: "B1"
+      x-sv-auth: "launch_ticket"
+      x-sv-idempotency: "single_use_jti"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TicketExchangeInput" }
+      responses:
+        "200":
+          description: Ticket redeemed and HttpOnly session cookie issued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionInfoOutput" }
+        "401":
+          $ref: "#/components/responses/Problem401"
+        "503":
+          $ref: "#/components/responses/Problem503"
+
+  /api/v1/auth/csrf:
+    get:
+      operationId: get_csrf_token
+      tags: [auth_session]
+      summary: Issue session-bound synchronizer CSRF token
+      x-sv-status: "new"
+      x-sv-owner-session: "B1"
+      x-sv-auth: "web_session"
+      x-sv-idempotency: "safe_read"
+      responses:
+        "200":
+          description: CSRF token bound to current session
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CsrfTokenOutput" }
+        "401":
+          $ref: "#/components/responses/Problem401"
+
+  /api/v1/auth/session:
+    get:
+      operationId: get_web_session
+      tags: [auth_session]
+      summary: Get current user profile, active tenant, and available tenants
+      x-sv-status: "new"
+      x-sv-owner-session: "B1"
+      x-sv-auth: "web_session"
+      x-sv-idempotency: "safe_read"
+      responses:
+        "200":
+          description: Active web session summary
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionInfoOutput" }
+        "401":
+          $ref: "#/components/responses/Problem401"
+
+  /api/v1/auth/tenants/switch:
+    post:
+      operationId: switch_active_tenant
+      tags: [auth_session]
+      summary: Switch active tenant for the current session and rotate session identifier
+      x-sv-status: "new"
+      x-sv-owner-session: "B1"
+      x-sv-auth: "web_session_csrf"
+      x-sv-idempotency: "idempotent"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TenantSwitchInput" }
+      responses:
+        "200":
+          description: Session tenant switched and rotated
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/SessionInfoOutput" }
+        "403":
+          $ref: "#/components/responses/Problem403"
+
+  /api/v1/auth/logout:
+    post:
+      operationId: web_logout
+      tags: [auth_session]
+      summary: Revoke current server session and clear session cookie
+      x-sv-status: "new"
+      x-sv-owner-session: "B1"
+      x-sv-auth: "web_session_csrf"
+      x-sv-idempotency: "idempotent"
+      responses:
+        "200":
+          description: Logged out cleanly
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LogoutOutput" }
+        "401":
+          $ref: "#/components/responses/Problem401"
+
+  /api/v1/auth/resource-tickets:
+    post:
+      operationId: issue_media_resource_ticket
+      tags: [auth_session]
+      summary: Issue short-lived HttpOnly cookie ticket for inline media preview and download
+      x-sv-status: "existing_needs_adjustment"
+      x-sv-owner-session: "B1"
+      x-sv-auth: "web_session_csrf_or_desktop_bearer"
+      x-sv-idempotency: "idempotent"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ResourceTicketInput" }
+      responses:
+        "200":
+          description: Ticket cookie set
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ResourceTicketOutput" }
+        "400":
+          $ref: "#/components/responses/Problem400"
+
+  # =========================================================================
+  # 2. intent_start
+  # =========================================================================
+  /api/v1/studio/intents:
+    post:
+      operationId: submit_creation_intent
+      tags: [intent_start]
+      summary: Submit one creation intent (product link, product media, idea text, or reserved reference video)
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session_csrf"
+      x-sv-idempotency: "idempotency_key_header"
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreationIntentInput" }
+      responses:
+        "201":
+          description: Product (with proposed facts only) and video project draft created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreationIntentOutput" }
+        "422":
+          $ref: "#/components/responses/Problem422"
+
+  # =========================================================================
+  # 3. products_facts
+  # =========================================================================
+  /api/v1/studio/products:
+    get:
+      operationId: list_studio_products
+      tags: [products_facts]
+      summary: List products with cursor pagination and selling-point state counts
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session"
+      x-sv-idempotency: "safe_read"
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - name: q
+          in: query
+          required: false
+          description: Optional keyword filter over product title
+          schema: { type: string, maxLength: 120 }
+      responses:
+        "200":
+          description: Paginated studio product list
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StudioProductPage" }
+        "401":
+          $ref: "#/components/responses/Problem401"
+
+  /api/v1/products:
+    post:
+      operationId: create_manual_product
+      tags: [products_facts]
+      summary: Create a manual product with optional uploaded media and initial proposed facts
+      x-sv-status: "existing_needs_adjustment"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session_csrf_or_desktop_bearer"
+      x-sv-idempotency: "idempotency_key_header"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ManualProductCreateInput" }
+      responses:
+        "201":
+          description: Product created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductDetailOutput" }
+        "422":
+          $ref: "#/components/responses/Problem422"
+
+  /api/v1/product-imports:
+    post:
+      operationId: create_product_import
+      tags: [products_facts]
+      summary: Queue a public Schema.org product link import job with SSRF checks
+      x-sv-status: "existing_reusable"
+      x-sv-owner-session: "B1"
+      x-sv-auth: "web_session_csrf_or_desktop_bearer"
+      x-sv-idempotency: "idempotency_key_header"
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ProductImportInput" }
+      responses:
+        "202":
+          description: Import job queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductImportOutput" }
+        "422":
+          $ref: "#/components/responses/Problem422"
+
+  /api/v1/jobs/{job_id}:
+    get:
+      operationId: get_import_job
+      tags: [products_facts]
+      summary: Get status of an asynchronous product import job
+      x-sv-status: "existing_reusable"
+      x-sv-owner-session: "B1"
+      x-sv-auth: "web_session_or_desktop_bearer"
+      x-sv-idempotency: "safe_read"
+      parameters:
+        - name: job_id
+          in: path
+          required: true
+          description: Async job UUID
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Job status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/JobStatusOutput" }
+        "404":
+          $ref: "#/components/responses/Problem404"
+
+  /api/v1/products/{product_id}:
+    get:
+      operationId: get_product_detail
+      tags: [products_facts]
+      summary: Get product snapshot, selling points, and referencing projects summary
+      x-sv-status: "existing_needs_adjustment"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session_or_desktop_bearer"
+      x-sv-idempotency: "safe_read"
+      parameters:
+        - name: product_id
+          in: path
+          required: true
+          description: Product UUID
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Product detail with facts
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductDetailOutput" }
+        "404":
+          $ref: "#/components/responses/Problem404"
+
+  /api/v1/products/{product_id}/facts:
+    post:
+      operationId: create_product_fact
+      tags: [products_facts]
+      summary: Propose a new manual selling-point fact (always created as proposed)
+      x-sv-status: "existing_reusable"
+      x-sv-owner-session: "B1"
+      x-sv-auth: "web_session_csrf_or_desktop_bearer"
+      x-sv-idempotency: "non_idempotent"
+      parameters:
+        - name: product_id
+          in: path
+          required: true
+          description: Product UUID
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FactCreateInput" }
+      responses:
+        "201":
+          description: Selling point fact created in proposed state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductFactOutput" }
+        "422":
+          $ref: "#/components/responses/Problem422"
+
+  /api/v1/products/{product_id}/facts/{fact_id}:
+    patch:
+      operationId: update_product_fact_status
+      tags: [products_facts]
+      summary: Confirm, reject, or lock a selling-point fact
+      x-sv-status: "existing_reusable"
+      x-sv-owner-session: "B1"
+      x-sv-auth: "web_session_csrf_or_desktop_bearer"
+      x-sv-idempotency: "idempotent"
+      parameters:
+        - name: product_id
+          in: path
+          required: true
+          description: Product UUID
+          schema: { type: string, format: uuid }
+        - name: fact_id
+          in: path
+          required: true
+          description: Selling-point fact UUID
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FactStatusInput" }
+      responses:
+        "200":
+          description: Updated selling-point fact
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProductFactOutput" }
+        "409":
+          $ref: "#/components/responses/Problem409"
+
+  /api/v1/products/{product_id}/facts/batch-status:
+    post:
+      operationId: batch_update_fact_status
+      tags: [products_facts]
+      summary: Batch confirm, reject, or lock selling points and return impacted project hints
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session_csrf"
+      x-sv-idempotency: "idempotent"
+      parameters:
+        - name: product_id
+          in: path
+          required: true
+          description: Product UUID
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FactBatchStatusInput" }
+      responses:
+        "200":
+          description: Batch status transition results
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FactBatchStatusOutput" }
+        "409":
+          $ref: "#/components/responses/Problem409"
+
+  # =========================================================================
+  # 4. video_projects
+  # =========================================================================
+  /api/v1/studio/video-projects:
+    get:
+      operationId: list_studio_video_projects
+      tags: [video_projects]
+      summary: List video projects with cursor pagination, thumbnails, status filters, and credit summaries
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session"
+      x-sv-idempotency: "safe_read"
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - name: status
+          in: query
+          required: false
+          description: Filter by project status
+          schema: { $ref: "#/components/schemas/ProjectStatus" }
+        - name: include_archived
+          in: query
+          required: false
+          description: Include soft-archived projects
+          schema: { type: boolean }
+        - name: q
+          in: query
+          required: false
+          description: Optional keyword filter over project title
+          schema: { type: string, maxLength: 120 }
+      responses:
+        "200":
+          description: Paginated studio video project list
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StudioProjectPage" }
+        "401":
+          $ref: "#/components/responses/Problem401"
+    post:
+      operationId: create_studio_video_project
+      tags: [video_projects]
+      summary: Create a studio video project (optionally bound to an approved storyboard and context pointers)
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session_csrf"
+      x-sv-idempotency: "idempotency_key_header"
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StudioProjectCreateInput" }
+      responses:
+        "201":
+          description: Video project created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StudioProjectDetailOutput" }
+        "422":
+          $ref: "#/components/responses/Problem422"
+
+  /api/v1/studio/video-projects/{project_id}:
+    get:
+      operationId: get_studio_video_project
+      tags: [video_projects]
+      summary: Get seller-sanitized video project workspace detail
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session"
+      x-sv-idempotency: "safe_read"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: Project workspace detail
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StudioProjectDetailOutput" }
+        "404":
+          $ref: "#/components/responses/Problem404"
+
+  /api/v1/video-projects/{project_id}/cancel:
+    post:
+      operationId: cancel_video_project
+      tags: [video_projects]
+      summary: Idempotently cancel a video project while leaving unknown external submits for reconciliation
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session_csrf"
+      x-sv-idempotency: "idempotent"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: Cancel outcome with completed, cancelled, and reconciling shot lists
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProjectCancelOutput" }
+        "409":
+          $ref: "#/components/responses/Problem409"
+
+  /api/v1/video-projects/{project_id}/archive:
+    post:
+      operationId: archive_video_project
+      tags: [video_projects]
+      summary: Soft-archive a video project
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session_csrf"
+      x-sv-idempotency: "idempotent"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: Archived project detail
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StudioProjectDetailOutput" }
+        "409":
+          $ref: "#/components/responses/Problem409"
+
+  /api/v1/video-projects/{project_id}/unarchive:
+    post:
+      operationId: unarchive_video_project
+      tags: [video_projects]
+      summary: Restore a soft-archived video project
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session_csrf"
+      x-sv-idempotency: "idempotent"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: Restored project detail
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StudioProjectDetailOutput" }
+        "404":
+          $ref: "#/components/responses/Problem404"
+
+  # =========================================================================
+  # 5. shots
+  # =========================================================================
+  /api/v1/video-projects/{project_id}/shots:
+    get:
+      operationId: list_project_shots
+      tags: [shots]
+      summary: List ordered shots for a video project (or single read-only legacy clip projection)
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session"
+      x-sv-idempotency: "safe_read"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: Ordered shot list
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShotListOutput" }
+        "404":
+          $ref: "#/components/responses/Problem404"
+    post:
+      operationId: create_project_shot
+      tags: [shots]
+      summary: Add a new shot to a video project
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session_csrf"
+      x-sv-idempotency: "idempotency_key_header"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ShotCreateInput" }
+      responses:
+        "201":
+          description: Shot created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShotOutput" }
+        "422":
+          $ref: "#/components/responses/Problem422"
+
+  /api/v1/video-projects/{project_id}/shots/order:
+    put:
+      operationId: reorder_project_shots
+      tags: [shots]
+      summary: Reorder all shots in a video project
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session_csrf"
+      x-sv-idempotency: "idempotent"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ShotOrderInput" }
+      responses:
+        "200":
+          description: Reordered shot list
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShotListOutput" }
+        "422":
+          $ref: "#/components/responses/Problem422"
+
+  /api/v1/video-projects/{project_id}/shots/generate-all:
+    post:
+      operationId: generate_all_shots
+      tags: [shots]
+      summary: Dispatch generation for all pending or failed shots in a project
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session_csrf"
+      x-sv-idempotency: "idempotency_key_header"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "202":
+          description: Generation jobs queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BatchShotDispatchOutput" }
+        "409":
+          $ref: "#/components/responses/Problem409"
+
+  /api/v1/video-projects/{project_id}/shots/{shot_id}:
+    patch:
+      operationId: update_project_shot
+      tags: [shots]
+      summary: Update shot visual prompt, voiceover, caption, duration, bound facts, or transition
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session_csrf"
+      x-sv-idempotency: "idempotent"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/ShotId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ShotUpdateInput" }
+      responses:
+        "200":
+          description: Updated shot (reports whether downstream assembly/review was invalidated)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShotOutput" }
+        "422":
+          $ref: "#/components/responses/Problem422"
+    delete:
+      operationId: delete_project_shot
+      tags: [shots]
+      summary: Delete a shot without active external submit attempts
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session_csrf"
+      x-sv-idempotency: "idempotent"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/ShotId"
+      responses:
+        "200":
+          description: Remaining shots after deletion
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShotListOutput" }
+        "409":
+          $ref: "#/components/responses/Problem409"
+
+  /api/v1/video-projects/{project_id}/shots/{shot_id}/generate:
+    post:
+      operationId: generate_single_shot
+      tags: [shots]
+      summary: Generate a single shot (creates initial version and reservation)
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session_csrf"
+      x-sv-idempotency: "idempotency_key_header"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/ShotId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "202":
+          description: Single shot generation queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShotDispatchOutput" }
+        "409":
+          $ref: "#/components/responses/Problem409"
+
+  /api/v1/video-projects/{project_id}/shots/{shot_id}/regenerate:
+    post:
+      operationId: regenerate_single_shot
+      tags: [shots]
+      summary: Regenerate a single shot as a new append-only version without affecting other shots
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session_csrf"
+      x-sv-idempotency: "idempotency_key_header"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/ShotId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ShotRegenerateInput" }
+      responses:
+        "202":
+          description: New shot version queued; assembly and review marked stale
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShotDispatchOutput" }
+        "409":
+          $ref: "#/components/responses/Problem409"
+
+  /api/v1/video-projects/{project_id}/shots/{shot_id}/cancel:
+    post:
+      operationId: cancel_single_shot
+      tags: [shots]
+      summary: Idempotently cancel a single shot generation
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session_csrf"
+      x-sv-idempotency: "idempotent"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/ShotId"
+      responses:
+        "200":
+          description: Shot cancel result
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShotOutput" }
+        "409":
+          $ref: "#/components/responses/Problem409"
+
+  /api/v1/video-projects/{project_id}/shots/{shot_id}/versions:
+    get:
+      operationId: list_shot_versions
+      tags: [shots]
+      summary: List immutable historical versions of a shot with cursor pagination
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session"
+      x-sv-idempotency: "safe_read"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/ShotId"
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: Paginated shot version history
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ShotVersionPage" }
+        "404":
+          $ref: "#/components/responses/Problem404"
+
+  # =========================================================================
+  # 6. gates_assembly_delivery
+  # =========================================================================
+  /api/v1/storyboards/{storyboard_id}:
+    get:
+      operationId: get_storyboard
+      tags: [gates_assembly_delivery]
+      summary: Get an immutable storyboard version
+      x-sv-status: "existing_reusable"
+      x-sv-owner-session: "B1"
+      x-sv-auth: "web_session_or_desktop_bearer"
+      x-sv-idempotency: "safe_read"
+      parameters:
+        - name: storyboard_id
+          in: path
+          required: true
+          description: Storyboard version UUID
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Storyboard version detail
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StoryboardSummaryOutput" }
+        "404":
+          $ref: "#/components/responses/Problem404"
+
+  /api/v1/storyboards/{storyboard_id}/approval:
+    get:
+      operationId: get_storyboard_approval
+      tags: [gates_assembly_delivery]
+      summary: Get approval status for a storyboard version
+      x-sv-status: "existing_reusable"
+      x-sv-owner-session: "B1"
+      x-sv-auth: "web_session_or_desktop_bearer"
+      x-sv-idempotency: "safe_read"
+      parameters:
+        - name: storyboard_id
+          in: path
+          required: true
+          description: Storyboard version UUID
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Current storyboard approval state
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StoryboardApprovalOutput" }
+        "404":
+          $ref: "#/components/responses/Problem404"
+
+  /api/v1/storyboards/{storyboard_id}/approval-events:
+    post:
+      operationId: approve_or_reject_storyboard
+      tags: [gates_assembly_delivery]
+      summary: Record approval or rejection decision for a storyboard version
+      x-sv-status: "existing_reusable"
+      x-sv-owner-session: "B1"
+      x-sv-auth: "web_session_csrf_or_desktop_bearer"
+      x-sv-idempotency: "non_idempotent"
+      parameters:
+        - name: storyboard_id
+          in: path
+          required: true
+          description: Storyboard version UUID
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StoryboardApprovalInput" }
+      responses:
+        "201":
+          description: Approval event recorded
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StoryboardApprovalEventOutput" }
+        "409":
+          $ref: "#/components/responses/Problem409"
+
+  /api/v1/video-projects/{project_id}/gates/{gate_key}:
+    post:
+      operationId: decide_project_gate
+      tags: [gates_assembly_delivery]
+      summary: Approve or return one of the four human gates (script, keyframes, clips, final)
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session_csrf"
+      x-sv-idempotency: "idempotent"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - name: gate_key
+          in: path
+          required: true
+          description: Human gate identifier
+          schema: { $ref: "#/components/schemas/GateKey" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GateDecisionInput" }
+      responses:
+        "200":
+          description: Gate decision applied
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StudioProjectDetailOutput" }
+        "409":
+          $ref: "#/components/responses/Problem409"
+
+  /api/v1/video-projects/{project_id}/assemble:
+    post:
+      operationId: assemble_final_video
+      tags: [gates_assembly_delivery]
+      summary: Assemble completed shots with transitions, voiceover, subtitles, and background music
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session_csrf"
+      x-sv-idempotency: "idempotency_key_header"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AssembleInput" }
+      responses:
+        "202":
+          description: Assembly queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AssembleDispatchOutput" }
+        "409":
+          $ref: "#/components/responses/Problem409"
+
+  /api/v1/video-projects/{project_id}/review:
+    get:
+      operationId: get_project_technical_review
+      tags: [gates_assembly_delivery]
+      summary: Get 13-check technical review and selling-point traceability report
+      x-sv-status: "existing_reusable"
+      x-sv-owner-session: "B1"
+      x-sv-auth: "web_session_or_desktop_bearer"
+      x-sv-idempotency: "safe_read"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: Technical review report
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProjectReviewOutput" }
+        "404":
+          $ref: "#/components/responses/Problem404"
+
+  /api/v1/video-projects/{project_id}/artifact:
+    get:
+      operationId: download_final_artifact
+      tags: [gates_assembly_delivery]
+      summary: Stream or download the assembled final video (requires session or resource ticket)
+      x-sv-status: "existing_needs_adjustment"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session_or_resource_ticket"
+      x-sv-idempotency: "safe_read"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - name: disposition
+          in: query
+          required: false
+          description: inline preview or attachment download
+          schema: { type: string, enum: [inline, attachment] }
+      responses:
+        "200":
+          description: MP4 binary stream
+          content:
+            video/mp4:
+              schema: { type: string, format: binary }
+        "404":
+          $ref: "#/components/responses/Problem404"
+
+  /api/v1/video-projects/{project_id}/delivery-envelope:
+    get:
+      operationId: get_delivery_envelope
+      tags: [gates_assembly_delivery]
+      summary: Get immutable delivery envelope projection for the passed final video
+      x-sv-status: "new"
+      x-sv-owner-session: "B5"
+      x-sv-auth: "web_session_or_desktop_bearer"
+      x-sv-idempotency: "safe_read"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: Immutable delivery envelope (seller-sanitized public projection)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeliveryEnvelopeOutput" }
+        "404":
+          $ref: "#/components/responses/Problem404"
+
+  /api/v1/video-projects/{project_id}/delivery-bundle:
+    get:
+      operationId: download_delivery_bundle
+      tags: [gates_assembly_delivery]
+      summary: Download signed .sagepack v1 delivery bundle (conforms to sage-artifact-bundle-v1)
+      x-sv-status: "new"
+      x-sv-owner-session: "B5"
+      x-sv-auth: "web_session_or_resource_ticket"
+      x-sv-idempotency: "safe_read"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: Ed25519-signed .sagepack archive
+          content:
+            application/vnd.sage.sagepack+zip:
+              schema: { type: string, format: binary }
+        "503":
+          $ref: "#/components/responses/Problem503"
+
+  # =========================================================================
+  # 7. event_stream
+  # =========================================================================
+  /api/v1/video-projects/{project_id}/events/stream:
+    get:
+      operationId: stream_project_events
+      tags: [event_stream]
+      summary: Subscribe to PostgreSQL-authoritative SSE progress events with Last-Event-ID resume
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session"
+      x-sv-idempotency: "safe_read"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - name: after_sequence
+          in: query
+          required: false
+          description: Resume after this monotonic project event sequence number
+          schema: { type: integer, minimum: 0 }
+        - name: Last-Event-ID
+          in: header
+          required: false
+          description: Standard SSE reconnect header carrying last received event sequence
+          schema: { type: string }
+      responses:
+        "200":
+          description: Server-Sent Events stream (text/event-stream)
+          content:
+            text/event-stream:
+              schema: { type: string }
+        "429":
+          $ref: "#/components/responses/Problem429"
+
+  # =========================================================================
+  # 8. media_assets
+  # =========================================================================
+  /api/v1/studio/media-assets:
+    get:
+      operationId: list_studio_media_assets
+      tags: [media_assets]
+      summary: Search seller-sanitized media assets with cursor pagination
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session"
+      x-sv-idempotency: "safe_read"
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - name: asset_kind
+          in: query
+          required: false
+          description: Filter by asset kind
+          schema: { $ref: "#/components/schemas/AssetKind" }
+        - name: product_id
+          in: query
+          required: false
+          description: Filter by product UUID
+          schema: { type: string, format: uuid }
+        - name: q
+          in: query
+          required: false
+          description: Keyword search over title and tags
+          schema: { type: string, maxLength: 120 }
+        - name: include_archived
+          in: query
+          required: false
+          description: Include soft-archived assets
+          schema: { type: boolean }
+      responses:
+        "200":
+          description: Paginated media asset list
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StudioMediaAssetPage" }
+        "401":
+          $ref: "#/components/responses/Problem401"
+
+  /api/v1/media-assets/products:
+    get:
+      operationId: list_media_asset_products
+      tags: [media_assets]
+      summary: List products available as media asset filter options
+      x-sv-status: "existing_reusable"
+      x-sv-owner-session: "B1"
+      x-sv-auth: "web_session_or_desktop_bearer"
+      x-sv-idempotency: "safe_read"
+      responses:
+        "200":
+          description: Product filter options
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/AssetProductOption" }
+        "401":
+          $ref: "#/components/responses/Problem401"
+
+  /api/v1/studio/media-assets/{asset_id}:
+    get:
+      operationId: get_studio_media_asset
+      tags: [media_assets]
+      summary: Get seller-sanitized asset detail with delivery fingerprint summary
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session"
+      x-sv-idempotency: "safe_read"
+      parameters:
+        - name: asset_id
+          in: path
+          required: true
+          description: Media asset UUID
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Asset detail
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StudioMediaAssetDetail" }
+        "404":
+          $ref: "#/components/responses/Problem404"
+
+  /api/v1/media-assets/{asset_id}/file:
+    get:
+      operationId: download_media_asset_file
+      tags: [media_assets]
+      summary: Preview or download an authorized asset file
+      x-sv-status: "existing_reusable"
+      x-sv-owner-session: "B1"
+      x-sv-auth: "web_session_or_resource_ticket"
+      x-sv-idempotency: "safe_read"
+      parameters:
+        - name: asset_id
+          in: path
+          required: true
+          description: Media asset UUID
+          schema: { type: string, format: uuid }
+        - name: disposition
+          in: query
+          required: false
+          description: inline preview or attachment download
+          schema: { type: string, enum: [inline, attachment] }
+      responses:
+        "200":
+          description: Asset binary stream
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "403":
+          $ref: "#/components/responses/Problem403"
+
+  /api/v1/studio/media-assets/{asset_id}/reuse:
+    post:
+      operationId: reuse_media_asset_in_project
+      tags: [media_assets]
+      summary: Reuse an authorized asset as input for a new draft project
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session_csrf"
+      x-sv-idempotency: "idempotency_key_header"
+      parameters:
+        - name: asset_id
+          in: path
+          required: true
+          description: Source media asset UUID
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/AssetReuseInput" }
+      responses:
+        "201":
+          description: New draft project referencing the reused asset
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StudioProjectDetailOutput" }
+        "403":
+          $ref: "#/components/responses/Problem403"
+
+  # =========================================================================
+  # 9. direct_uploads
+  # =========================================================================
+  /api/v1/uploads:
+    post:
+      operationId: create_direct_upload
+      tags: [direct_uploads]
+      summary: Request a short-lived scoped direct upload target
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session_csrf"
+      x-sv-idempotency: "idempotency_key_header"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UploadInitInput" }
+      responses:
+        "201":
+          description: Scoped upload ticket created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UploadInitOutput" }
+        "422":
+          $ref: "#/components/responses/Problem422"
+
+  /api/v1/uploads/{upload_id}/content:
+    put:
+      operationId: upload_direct_content_local
+      tags: [direct_uploads]
+      summary: Upload binary bytes to local storage backend using scoped signature
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "upload_signature"
+      x-sv-idempotency: "idempotent"
+      parameters:
+        - name: upload_id
+          in: path
+          required: true
+          description: Upload UUID
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "200":
+          description: Bytes received and staged
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UploadContentAckOutput" }
+        "413":
+          $ref: "#/components/responses/Problem413"
+
+  /api/v1/uploads/{upload_id}/complete:
+    post:
+      operationId: complete_direct_upload
+      tags: [direct_uploads]
+      summary: Confirm upload completion with server-side size, magic-byte, and media probe verification
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session_csrf"
+      x-sv-idempotency: "idempotent"
+      parameters:
+        - name: upload_id
+          in: path
+          required: true
+          description: Upload UUID
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UploadCompleteInput" }
+      responses:
+        "200":
+          description: Upload verified and ready for use
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/UploadCompleteOutput" }
+        "422":
+          $ref: "#/components/responses/Problem422"
+
+  # =========================================================================
+  # 10. credits (unit convention: 1 credit = ¥0.1, integer credits only)
+  # =========================================================================
+  /api/v1/credits/balance:
+    get:
+      operationId: get_credits_balance
+      tags: [credits]
+      summary: Get tenant available, reserved, and pending-reconciliation credit balances (1 credit = ¥0.1)
+      x-sv-status: "new"
+      x-sv-owner-session: "B4"
+      x-sv-auth: "web_session"
+      x-sv-idempotency: "safe_read"
+      responses:
+        "200":
+          description: Tenant credit balance snapshot
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreditBalanceOutput" }
+        "503":
+          $ref: "#/components/responses/Problem503"
+
+  /api/v1/credits/projects-usage:
+    get:
+      operationId: list_credits_projects_usage
+      tags: [credits]
+      summary: List per-project credit usage attribution with cursor pagination
+      x-sv-status: "new"
+      x-sv-owner-session: "B4"
+      x-sv-auth: "web_session"
+      x-sv-idempotency: "safe_read"
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - name: month
+          in: query
+          required: false
+          description: UTC month filter in YYYY-MM format
+          schema: { type: string, pattern: "^\\d{4}-(0[1-9]|1[0-2])$" }
+      responses:
+        "200":
+          description: Paginated project credit usage
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ProjectCreditUsagePage" }
+        "401":
+          $ref: "#/components/responses/Problem401"
+
+  /api/v1/credits/estimate:
+    post:
+      operationId: estimate_credits
+      tags: [credits]
+      summary: Estimate integer credits before generation (fields stay identical across B3 and B4)
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session_csrf"
+      x-sv-idempotency: "safe_read"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/CreditEstimateInput" }
+      responses:
+        "200":
+          description: Estimated credits and optional balance sufficiency check
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreditEstimateOutput" }
+        "422":
+          $ref: "#/components/responses/Problem422"
+
+  /api/v1/credits/ledger:
+    get:
+      operationId: list_credits_ledger
+      tags: [credits]
+      summary: List seller-readable credit ledger entries (reserve, settle, release, reconciling)
+      x-sv-status: "new"
+      x-sv-owner-session: "B4"
+      x-sv-auth: "web_session"
+      x-sv-idempotency: "safe_read"
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - name: project_id
+          in: query
+          required: false
+          description: Optional project UUID filter
+          schema: { type: string, format: uuid }
+        - name: entry_type
+          in: query
+          required: false
+          description: Optional entry type filter
+          schema: { $ref: "#/components/schemas/CreditLedgerEntryType" }
+      responses:
+        "200":
+          description: Paginated credit ledger entries
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/CreditLedgerPage" }
+        "401":
+          $ref: "#/components/responses/Problem401"
+
+  # =========================================================================
+  # 11. studio_metadata
+  # =========================================================================
+  /api/v1/studio/metadata:
+    get:
+      operationId: get_studio_metadata
+      tags: [studio_metadata]
+      summary: Get available durations, aspect ratios, quality tiers, transitions, voices, limits, and feature flags
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session"
+      x-sv-idempotency: "safe_read"
+      responses:
+        "200":
+          description: Studio capability metadata
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StudioMetadataOutput" }
+        "401":
+          $ref: "#/components/responses/Problem401"
+
+components:
+  parameters:
+    ProjectId:
+      name: project_id
+      in: path
+      required: true
+      description: Video project UUID
+      schema: { type: string, format: uuid }
+    ShotId:
+      name: shot_id
+      in: path
+      required: true
+      description: Shot UUID
+      schema: { type: string, format: uuid }
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: Opaque cursor returned by the previous page
+      schema: { type: string, maxLength: 256 }
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Maximum number of items to return (1-100)
+      schema: { type: integer, minimum: 1, maximum: 100 }
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Client-generated idempotency key for safe retries
+      schema: { type: string, minLength: 1, maxLength: 255 }
+
+  responses:
+    Problem400:
+      description: Bad request (RFC 9457)
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetails" }
+    Problem401:
+      description: Unauthenticated (RFC 9457)
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetails" }
+    Problem403:
+      description: Forbidden (RFC 9457)
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetails" }
+    Problem404:
+      description: Not found (RFC 9457)
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetails" }
+        application/json:
+          schema: { $ref: "#/components/schemas/ProblemDetails" }
+    Problem409:
+      description: Conflict (RFC 9457)
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetails" }
+    Problem413:
+      description: Payload too large (RFC 9457)
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetails" }
+    Problem422:
+      description: Unprocessable entity (RFC 9457)
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetails" }
+    Problem429:
+      description: Rate limited (RFC 9457)
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetails" }
+    Problem503:
+      description: Dependency unavailable (RFC 9457)
+      content:
+        application/problem+json:
+          schema: { $ref: "#/components/schemas/ProblemDetails" }
+
+  schemas:
+    ProblemDetails:
+      type: object
+      additionalProperties: false
+      required: [type, title, status, detail, code, request_id]
+      properties:
+        type: { type: string, description: "Stable problem type URI" }
+        title: { type: string, description: "Short human-readable summary" }
+        status: { type: integer, description: "HTTP status code" }
+        detail: { type: string, description: "Seller-safe error explanation" }
+        code: { type: string, description: "Stable machine-readable error code" }
+        request_id: { type: string, description: "Correlation request identifier" }
+
+    FactStatus:
+      type: string
+      enum: [proposed, confirmed, rejected, locked]
+
+    ProjectStatus:
+      type: string
+      enum: [draft, running, awaiting_gate, completed, failed, cancelled, reconciling]
+
+    ShotStatus:
+      type: string
+      enum: [pending, generating, succeeded, failed, cancelled, reconciling]
+
+    GateKey:
+      type: string
+      enum: [script, keyframes, clips, final]
+
+    AssetKind:
+      type: string
+      enum: [final_video, clip, keyframe_image, thumbnail_image, voiceover_audio, subtitle]
+
+    TransitionType:
+      type: string
+      enum: [none, fade, dissolve, wipe_left, slide_left]
+
+    AspectRatio:
+      type: string
+      enum: ["9:16", "16:9", "1:1"]
+
+    CreditLedgerEntryType:
+      type: string
+      enum: [reserve, settle, release]
+
+    TenantSummary:
+      type: object
+      additionalProperties: false
+      required: [tenant_id, name, kind, role]
+      properties:
+        tenant_id: { type: string, format: uuid, description: "Tenant UUID" }
+        name: { type: string, description: "Display name of the tenant or workspace" }
+        kind: { type: string, enum: [personal, organization], description: "Tenant account kind" }
+        role: { type: string, enum: [owner, admin, member, billing_admin], description: "Current user role" }
+
+    SessionInfoOutput:
+      type: object
+      additionalProperties: false
+      required: [user_id, display_name, email_masked, active_tenant, tenants, expires_at]
+      properties:
+        user_id: { type: string, description: "Opaque authenticated user identifier" }
+        display_name: { type: string, description: "User display name" }
+        email_masked: { type: [string, "null"], description: "Masked email address if verified" }
+        active_tenant: { $ref: "#/components/schemas/TenantSummary", description: "Active tenant bound to this session" }
+        tenants: { type: array, description: "All accessible tenants", items: { $ref: "#/components/schemas/TenantSummary" } }
+        expires_at: { type: string, format: date-time, description: "UTC session absolute expiry time" }
+
+    TicketExchangeInput:
+      type: object
+      additionalProperties: false
+      required: [ticket]
+      properties:
+        ticket: { type: string, minLength: 16, description: "Single-use launch ticket issued by the host site" }
+
+    CsrfTokenOutput:
+      type: object
+      additionalProperties: false
+      required: [csrf_token, header_name, expires_at]
+      properties:
+        csrf_token: { type: string, description: "Session-bound CSRF token value" }
+        header_name: { type: string, description: "HTTP header name required on mutating requests" }
+        expires_at: { type: string, format: date-time, description: "UTC expiry time" }
+
+    TenantSwitchInput:
+      type: object
+      additionalProperties: false
+      required: [tenant_id]
+      properties:
+        tenant_id: { type: string, format: uuid, description: "Target tenant UUID to switch into" }
+
+    LogoutOutput:
+      type: object
+      additionalProperties: false
+      required: [logged_out, redirect_url]
+      properties:
+        logged_out: { type: boolean, description: "Whether the local session was revoked" }
+        redirect_url: { type: [string, "null"], description: "Optional identity-service logout URL" }
+
+    ResourceTicketInput:
+      type: object
+      additionalProperties: false
+      required: [resource_path]
+      properties:
+        resource_path: { type: string, minLength: 1, description: "Canonical relative /api/v1/... media resource path" }
+
+    ResourceTicketOutput:
+      type: object
+      additionalProperties: false
+      required: [resource_path, expires_in_seconds]
+      properties:
+        resource_path: { type: string, description: "Authorized relative media path" }
+        expires_in_seconds: { type: integer, minimum: 1, description: "Cookie ticket TTL in seconds" }
+
+    CreationIntentInput:
+      type: object
+      additionalProperties: false
+      required: [intent_kind, target_duration_seconds, aspect_ratio]
+      properties:
+        intent_kind:
+          type: string
+          enum: [product_url, product_media, idea_text, reference_video]
+          description: "Input mode; reference_video is reserved and disabled until B7"
+        product_url: { type: [string, "null"], description: "Public HTTP/HTTPS product page URL (Schema.org only)" }
+        idea_text: { type: [string, "null"], maxLength: 2000, description: "Free-form idea or selling-point brief" }
+        upload_ids: { type: array, description: "Verified direct-upload UUIDs", items: { type: string, format: uuid } }
+        target_duration_seconds: { type: integer, enum: [15, 30], description: "Target final video duration in seconds" }
+        aspect_ratio: { $ref: "#/components/schemas/AspectRatio", description: "Target video aspect ratio" }
+        fast_mode: { type: boolean, description: "Whether to skip manual review steps when eligible" }
+
+    CreationIntentOutput:
+      type: object
+      additionalProperties: false
+      required: [product_id, project_id, import_job_id, next_step, proposed_fact_count, estimated_credits, provisional]
+      properties:
+        product_id: { type: string, format: uuid, description: "Created or reused product UUID" }
+        project_id: { type: string, format: uuid, description: "Created draft video project UUID" }
+        import_job_id: { type: [string, "null"], format: uuid, description: "Async link import job UUID when intent_kind is product_url" }
+        next_step: { type: string, enum: [confirm_facts, review_storyboard, workspace], description: "Recommended next UI route" }
+        proposed_fact_count: { type: integer, minimum: 0, description: "Count of newly extracted facts awaiting confirmation" }
+        estimated_credits: { type: integer, minimum: 0, description: "Estimated integer credits (1 credit = ¥0.1)" }
+        provisional: { type: boolean, description: "True while pricing uses placeholder values" }
+
+    ProductFactOutput:
+      type: object
+      additionalProperties: false
+      required: [id, claim_type, claim, evidence_kind, evidence_excerpt, status, updated_at]
+      properties:
+        id: { type: string, format: uuid, description: "Fact UUID" }
+        claim_type: { type: string, description: "Selling-point category" }
+        claim: { type: string, description: "Selling-point statement" }
+        evidence_kind: { type: string, enum: [source_field, user_assertion], description: "Trusted source field vs user-provided statement" }
+        evidence_excerpt: { type: string, description: "Supporting excerpt" }
+        status: { $ref: "#/components/schemas/FactStatus", description: "Fact review state" }
+        referenced_project_count: { type: integer, minimum: 0, description: "Number of projects referencing this fact" }
+        updated_at: { type: string, format: date-time, description: "UTC last updated time" }
+
+    StudioProductSummary:
+      type: object
+      additionalProperties: false
+      required: [product_id, title, thumbnail_url, fact_counts, updated_at]
+      properties:
+        product_id: { type: string, format: uuid, description: "Product UUID" }
+        title: { type: string, description: "Product title" }
+        thumbnail_url: { type: [string, "null"], description: "Relative authorized thumbnail path" }
+        fact_counts:
+          type: object
+          additionalProperties: false
+          required: [proposed, confirmed, rejected, locked]
+          description: "Selling-point counts by state"
+          properties:
+            proposed: { type: integer, minimum: 0, description: "Awaiting confirmation" }
+            confirmed: { type: integer, minimum: 0, description: "Confirmed and usable" }
+            rejected: { type: integer, minimum: 0, description: "Rejected and blocked" }
+            locked: { type: integer, minimum: 0, description: "Locked and usable" }
+        updated_at: { type: string, format: date-time, description: "UTC last updated time" }
+
+    StudioProductPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor, has_more]
+      properties:
+        items: { type: array, description: "Product summaries", items: { $ref: "#/components/schemas/StudioProductSummary" } }
+        next_cursor: { type: [string, "null"], description: "Opaque cursor for next page" }
+        has_more: { type: boolean, description: "True if more items exist" }
+
+    ManualProductCreateInput:
+      type: object
+      additionalProperties: false
+      required: [title]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 300, description: "Product title" }
+        description: { type: [string, "null"], maxLength: 5000, description: "Product description" }
+        upload_ids: { type: array, description: "Verified uploaded image UUIDs", items: { type: string, format: uuid } }
+        facts: { type: array, description: "Initial proposed selling-point facts", items: { $ref: "#/components/schemas/FactCreateInput" } }
+
+    ProductDetailOutput:
+      type: object
+      additionalProperties: false
+      required: [product_id, title, description, images, facts, updated_at]
+      properties:
+        product_id: { type: string, format: uuid, description: "Product UUID" }
+        title: { type: string, description: "Product title" }
+        description: { type: [string, "null"], description: "Product description" }
+        images: { type: array, description: "Product image URLs or relative authorized paths", items: { type: string } }
+        facts: { type: array, description: "Selling-point facts", items: { $ref: "#/components/schemas/ProductFactOutput" } }
+        updated_at: { type: string, format: date-time, description: "UTC last updated time" }
+
+    ProductImportInput:
+      type: object
+      additionalProperties: false
+      required: [url]
+      properties:
+        url: { type: string, minLength: 1, maxLength: 2048, description: "Public HTTP/HTTPS Schema.org product URL" }
+
+    ProductImportOutput:
+      type: object
+      additionalProperties: false
+      required: [id, state, source_id]
+      properties:
+        id: { type: string, format: uuid, description: "Queued import job UUID" }
+        state: { type: string, description: "Current job state" }
+        source_id: { type: string, format: uuid, description: "Product source UUID" }
+
+    JobStatusOutput:
+      type: object
+      additionalProperties: false
+      required: [id, job_type, state, error_code, result_id, created_at]
+      properties:
+        id: { type: string, format: uuid, description: "Job UUID" }
+        job_type: { type: string, description: "Job type" }
+        state: { type: string, description: "Current job state" }
+        error_code: { type: [string, "null"], description: "Stable error code if failed" }
+        result_id: { type: [string, "null"], format: uuid, description: "Result entity UUID when succeeded" }
+        created_at: { type: string, format: date-time, description: "UTC job creation time" }
+
+    FactCreateInput:
+      type: object
+      additionalProperties: false
+      required: [claim_type, claim, evidence_excerpt]
+      properties:
+        claim_type: { type: string, minLength: 1, maxLength: 64, description: "Selling-point category" }
+        claim: { type: string, minLength: 1, maxLength: 500, description: "Selling-point text" }
+        evidence_excerpt: { type: string, minLength: 1, maxLength: 1000, description: "Supporting statement excerpt" }
+
+    FactStatusInput:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { $ref: "#/components/schemas/FactStatus", description: "Target selling-point state" }
+
+    FactBatchStatusInput:
+      type: object
+      additionalProperties: false
+      required: [fact_ids, status]
+      properties:
+        fact_ids: { type: array, minItems: 1, maxItems: 50, description: "Fact UUIDs to transition", items: { type: string, format: uuid } }
+        status: { $ref: "#/components/schemas/FactStatus", description: "Target state" }
+
+    FactBatchStatusOutput:
+      type: object
+      additionalProperties: false
+      required: [updated_count, impacted_project_ids]
+      properties:
+        updated_count: { type: integer, minimum: 0, description: "Count of updated facts" }
+        impacted_project_ids: { type: array, description: "Project UUIDs referencing any rejected fact", items: { type: string, format: uuid } }
+
+    EcosystemContextPointers:
+      type: object
+      additionalProperties: false
+      required: [tenant_id, scope_id, matter_id, case_id, metric_version]
+      properties:
+        tenant_id: { type: [string, "null"], format: uuid, description: "Read-only tenant UUID verified against auth context" }
+        scope_id: { type: [string, "null"], description: "Read-only operating scope pointer" }
+        matter_id: { type: [string, "null"], description: "Read-only business matter pointer" }
+        case_id: { type: [string, "null"], description: "Read-only operating case pointer" }
+        metric_version: { type: [string, "null"], description: "Read-only metric dictionary version pointer" }
+
+    StudioProjectSummary:
+      type: object
+      additionalProperties: false
+      required: [id, title, status, thumbnail_url, target_duration_seconds, aspect_ratio, shot_count, completed_shot_count, credits_used, provisional, updated_at]
+      properties:
+        id: { type: string, format: uuid, description: "Project UUID" }
+        title: { type: string, description: "Project title" }
+        status: { $ref: "#/components/schemas/ProjectStatus", description: "Current project status" }
+        thumbnail_url: { type: [string, "null"], description: "Authorized relative thumbnail URL" }
+        target_duration_seconds: { type: integer, enum: [15, 30], description: "Target final duration in seconds" }
+        aspect_ratio: { $ref: "#/components/schemas/AspectRatio", description: "Aspect ratio" }
+        shot_count: { type: integer, minimum: 0, description: "Total shots in project" }
+        completed_shot_count: { type: integer, minimum: 0, description: "Completed shots count" }
+        credits_used: { type: integer, minimum: 0, description: "Settled integer credits (1 credit = ¥0.1)" }
+        provisional: { type: boolean, description: "True if priced with placeholder card" }
+        updated_at: { type: string, format: date-time, description: "UTC last updated time" }
+
+    StudioProjectPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor, has_more]
+      properties:
+        items: { type: array, description: "Project summaries", items: { $ref: "#/components/schemas/StudioProjectSummary" } }
+        next_cursor: { type: [string, "null"], description: "Opaque cursor for next page" }
+        has_more: { type: boolean, description: "True if more items exist" }
+
+    StudioProjectCreateInput:
+      type: object
+      additionalProperties: false
+      required: [title, target_duration_seconds, aspect_ratio]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 300, description: "Project title" }
+        product_id: { type: [string, "null"], format: uuid, description: "Optional bound product UUID" }
+        storyboard_id: { type: [string, "null"], format: uuid, description: "Optional immutable approved storyboard version UUID" }
+        target_duration_seconds: { type: integer, enum: [15, 30], description: "Target final duration in seconds" }
+        aspect_ratio: { $ref: "#/components/schemas/AspectRatio", description: "Target video aspect ratio" }
+        fast_mode: { type: boolean, description: "Skip manual review gates when eligible" }
+        reused_asset_ids: { type: array, maxItems: 4, description: "Authorized asset UUIDs to reuse", items: { type: string, format: uuid } }
+        context_pointers: { $ref: "#/components/schemas/EcosystemContextPointers", description: "Optional read-only ecosystem pointers" }
+
+    GateStateSummary:
+      type: object
+      additionalProperties: false
+      required: [gate_key, status, updated_at]
+      properties:
+        gate_key: { $ref: "#/components/schemas/GateKey", description: "Human gate identifier" }
+        status: { type: string, enum: [pending, awaiting_decision, approved, revise, rejected], description: "Current gate status" }
+        updated_at: { type: [string, "null"], format: date-time, description: "UTC last transition time" }
+
+    StudioProjectDetailOutput:
+      type: object
+      additionalProperties: false
+      required: [id, title, status, target_duration_seconds, aspect_ratio, storyboard_id, is_legacy_single_clip, gates, credits_reserved, credits_settled, credits_released, provisional, latest_event_sequence, final_video_url, delivery_envelope_ready, context_pointers, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid, description: "Project UUID" }
+        title: { type: string, description: "Project title" }
+        status: { $ref: "#/components/schemas/ProjectStatus", description: "Project status" }
+        target_duration_seconds: { type: integer, enum: [15, 30], description: "Target final video duration in seconds" }
+        aspect_ratio: { $ref: "#/components/schemas/AspectRatio", description: "Target video aspect ratio" }
+        storyboard_id: { type: [string, "null"], format: uuid, description: "Immutable bound storyboard version UUID" }
+        is_legacy_single_clip: { type: boolean, description: "True for pre-multi-shot historical single-clip projects" }
+        gates: { type: array, description: "Status of the four human gates", items: { $ref: "#/components/schemas/GateStateSummary" } }
+        credits_reserved: { type: integer, minimum: 0, description: "Currently reserved integer credits (1 credit = ¥0.1)" }
+        credits_settled: { type: integer, minimum: 0, description: "Settled integer credits" }
+        credits_released: { type: integer, minimum: 0, description: "Released integer credits" }
+        provisional: { type: boolean, description: "True while priced with placeholder card" }
+        latest_event_sequence: { type: integer, minimum: 0, description: "Latest monotonic PG event sequence for SSE alignment" }
+        final_video_url: { type: [string, "null"], description: "Authorized relative final video stream URL" }
+        delivery_envelope_ready: { type: boolean, description: "Whether an immutable delivery envelope is available" }
+        context_pointers: { $ref: "#/components/schemas/EcosystemContextPointers", description: "Read-only preserved ecosystem pointers" }
+        created_at: { type: string, format: date-time, description: "UTC creation time" }
+        updated_at: { type: string, format: date-time, description: "UTC last updated time" }
+
+    ProjectCancelOutput:
+      type: object
+      additionalProperties: false
+      required: [project_id, status, completed_shot_ids, cancelled_shot_ids, reconciling_shot_ids, credits_released_total]
+      properties:
+        project_id: { type: string, format: uuid, description: "Project UUID" }
+        status: { $ref: "#/components/schemas/ProjectStatus", description: "Resulting project status" }
+        completed_shot_ids: { type: array, description: "Shots preserved as completed", items: { type: string, format: uuid } }
+        cancelled_shot_ids: { type: array, description: "Shots stopped and cancelled", items: { type: string, format: uuid } }
+        reconciling_shot_ids: { type: array, description: "Shots held for reconciliation with frozen credits", items: { type: string, format: uuid } }
+        credits_released_total: { type: integer, minimum: 0, description: "Total integer credits released immediately" }
+
+    ShotOutput:
+      type: object
+      additionalProperties: false
+      required: [id, position, visual_prompt, voiceover_text, caption_text, duration_seconds, transition_type, bound_fact_ids, status, current_version, keyframe_url, clip_url, credits_used, invalidated_downstream, updated_at]
+      properties:
+        id: { type: string, format: uuid, description: "Shot UUID" }
+        position: { type: integer, minimum: 1, description: "1-based shot order" }
+        visual_prompt: { type: string, description: "Visual description for this shot" }
+        voiceover_text: { type: string, description: "Spoken voiceover line" }
+        caption_text: { type: string, description: "On-screen subtitle text" }
+        duration_seconds: { type: integer, minimum: 1, maximum: 15, description: "Shot duration in seconds" }
+        transition_type: { $ref: "#/components/schemas/TransitionType", description: "Transition into next shot" }
+        bound_fact_ids: { type: array, description: "Confirmed/locked selling-point UUIDs backing claims", items: { type: string, format: uuid } }
+        status: { $ref: "#/components/schemas/ShotStatus", description: "Shot lifecycle state" }
+        current_version: { type: integer, minimum: 1, description: "Current append-only version number" }
+        keyframe_url: { type: [string, "null"], description: "Authorized relative keyframe URL" }
+        clip_url: { type: [string, "null"], description: "Authorized relative shot clip URL" }
+        credits_used: { type: integer, minimum: 0, description: "Settled integer credits for current version" }
+        invalidated_downstream: { type: boolean, description: "True if edit requires re-assembly or review" }
+        updated_at: { type: string, format: date-time, description: "UTC last updated time" }
+
+    ShotListOutput:
+      type: object
+      additionalProperties: false
+      required: [project_id, total_duration_seconds, is_legacy_single_clip, items]
+      properties:
+        project_id: { type: string, format: uuid, description: "Project UUID" }
+        total_duration_seconds: { type: integer, minimum: 0, description: "Sum of shot durations in seconds" }
+        is_legacy_single_clip: { type: boolean, description: "True for read-only historical single-clip projection" }
+        items: { type: array, description: "Ordered shots", items: { $ref: "#/components/schemas/ShotOutput" } }
+
+    ShotCreateInput:
+      type: object
+      additionalProperties: false
+      required: [visual_prompt, voiceover_text, duration_seconds]
+      properties:
+        position: { type: integer, minimum: 1, description: "Optional insert position" }
+        visual_prompt: { type: string, minLength: 1, maxLength: 1000, description: "Visual description" }
+        voiceover_text: { type: string, maxLength: 500, description: "Spoken line" }
+        caption_text: { type: string, maxLength: 500, description: "Subtitle text" }
+        duration_seconds: { type: integer, minimum: 1, maximum: 15, description: "Duration in seconds" }
+        transition_type: { $ref: "#/components/schemas/TransitionType", description: "Transition type" }
+        bound_fact_ids: { type: array, description: "Bound confirmed/locked fact UUIDs", items: { type: string, format: uuid } }
+
+    ShotUpdateInput:
+      type: object
+      additionalProperties: false
+      properties:
+        visual_prompt: { type: string, minLength: 1, maxLength: 1000, description: "Updated visual description" }
+        voiceover_text: { type: string, maxLength: 500, description: "Updated voiceover text" }
+        caption_text: { type: string, maxLength: 500, description: "Updated subtitle text" }
+        duration_seconds: { type: integer, minimum: 1, maximum: 15, description: "Updated duration in seconds" }
+        transition_type: { $ref: "#/components/schemas/TransitionType", description: "Updated transition type" }
+        bound_fact_ids: { type: array, description: "Updated confirmed/locked fact UUIDs", items: { type: string, format: uuid } }
+
+    ShotOrderInput:
+      type: object
+      additionalProperties: false
+      required: [shot_ids]
+      properties:
+        shot_ids: { type: array, minItems: 1, description: "Complete ordered list of project shot UUIDs", items: { type: string, format: uuid } }
+
+    ShotRegenerateInput:
+      type: object
+      additionalProperties: false
+      properties:
+        reason: { type: string, maxLength: 500, description: "Optional user reason for regenerating this shot" }
+
+    ShotDispatchOutput:
+      type: object
+      additionalProperties: false
+      required: [project_id, shot_id, version, status, credits_reserved, provisional]
+      properties:
+        project_id: { type: string, format: uuid, description: "Project UUID" }
+        shot_id: { type: string, format: uuid, description: "Shot UUID" }
+        version: { type: integer, minimum: 1, description: "Version created for this run" }
+        status: { $ref: "#/components/schemas/ShotStatus", description: "Queued shot status" }
+        credits_reserved: { type: integer, minimum: 0, description: "Reserved integer credits (1 credit = ¥0.1)" }
+        provisional: { type: boolean, description: "True if priced with placeholder card" }
+
+    BatchShotDispatchOutput:
+      type: object
+      additionalProperties: false
+      required: [project_id, dispatched, total_credits_reserved, provisional]
+      properties:
+        project_id: { type: string, format: uuid, description: "Project UUID" }
+        dispatched: { type: array, description: "Queued shots", items: { $ref: "#/components/schemas/ShotDispatchOutput" } }
+        total_credits_reserved: { type: integer, minimum: 0, description: "Sum of reserved integer credits" }
+        provisional: { type: boolean, description: "True if priced with placeholder card" }
+
+    ShotVersionOutput:
+      type: object
+      additionalProperties: false
+      required: [version, status, clip_url, keyframe_url, credits_charged, error_code, created_at]
+      properties:
+        version: { type: integer, minimum: 1, description: "Append-only version number" }
+        status: { $ref: "#/components/schemas/ShotStatus", description: "Version terminal or active state" }
+        clip_url: { type: [string, "null"], description: "Authorized relative clip URL" }
+        keyframe_url: { type: [string, "null"], description: "Authorized relative keyframe URL" }
+        credits_charged: { type: integer, minimum: 0, description: "Settled integer credits for this version (0 if released)" }
+        error_code: { type: [string, "null"], description: "Stable error code if failed" }
+        created_at: { type: string, format: date-time, description: "UTC creation time" }
+
+    ShotVersionPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor, has_more]
+      properties:
+        items: { type: array, description: "Shot versions newest first", items: { $ref: "#/components/schemas/ShotVersionOutput" } }
+        next_cursor: { type: [string, "null"], description: "Opaque pagination cursor" }
+        has_more: { type: boolean, description: "True if older versions remain" }
+
+    StoryboardSummaryOutput:
+      type: object
+      additionalProperties: false
+      required: [id, script_version_id, snapshot_id, created_at]
+      properties:
+        id: { type: string, format: uuid, description: "Storyboard version UUID" }
+        script_version_id: { type: string, format: uuid, description: "Source script version UUID" }
+        snapshot_id: { type: string, format: uuid, description: "Bound product snapshot UUID" }
+        created_at: { type: string, format: date-time, description: "UTC creation time" }
+
+    StoryboardApprovalInput:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      properties:
+        decision: { type: string, enum: [approved, rejected], description: "Storyboard review decision" }
+        reason: { type: [string, "null"], maxLength: 500, description: "Optional decision note" }
+
+    StoryboardApprovalEventOutput:
+      type: object
+      additionalProperties: false
+      required: [id, storyboard_id, decision, event_sequence, created_at]
+      properties:
+        id: { type: string, format: uuid, description: "Approval event UUID" }
+        storyboard_id: { type: string, format: uuid, description: "Storyboard UUID" }
+        decision: { type: string, enum: [approved, rejected], description: "Recorded decision" }
+        event_sequence: { type: integer, minimum: 1, description: "Monotonic approval event sequence" }
+        created_at: { type: string, format: date-time, description: "UTC decision time" }
+
+    StoryboardApprovalOutput:
+      type: object
+      additionalProperties: false
+      required: [status, latest_event]
+      properties:
+        status: { type: string, enum: [unreviewed, approved, rejected, stale], description: "Approval status" }
+        latest_event:
+          oneOf:
+            - $ref: "#/components/schemas/StoryboardApprovalEventOutput"
+            - type: "null"
+          description: "Latest approval event if present"
+
+    GateDecisionInput:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      properties:
+        decision: { type: string, enum: [approved, revise, rejected], description: "Gate decision" }
+        rationale: { type: [string, "null"], maxLength: 2000, description: "Required when decision is revise" }
+
+    AssembleInput:
+      type: object
+      additionalProperties: false
+      properties:
+        transition_type: { $ref: "#/components/schemas/TransitionType", description: "Default transition between shots" }
+        voice_id: { type: string, maxLength: 64, description: "Selected voiceover voice identifier" }
+        enable_background_music: { type: boolean, description: "Whether to include background music with voiceover ducking" }
+
+    AssembleDispatchOutput:
+      type: object
+      additionalProperties: false
+      required: [project_id, status, credits_reserved, provisional]
+      properties:
+        project_id: { type: string, format: uuid, description: "Project UUID" }
+        status: { $ref: "#/components/schemas/ProjectStatus", description: "Project status after queuing assembly" }
+        credits_reserved: { type: integer, minimum: 0, description: "Reserved integer credits for assembly/voiceover" }
+        provisional: { type: boolean, description: "True if priced with placeholder card" }
+
+    ReviewCheckItem:
+      type: object
+      additionalProperties: false
+      required: [key, label, status, detail]
+      properties:
+        key: { type: string, description: "Stable check identifier" }
+        label: { type: string, description: "Seller-readable check name" }
+        status: { type: string, enum: [pass, warn, fail], description: "Check verdict" }
+        detail: { type: string, description: "Seller-readable explanation" }
+
+    ProjectReviewOutput:
+      type: object
+      additionalProperties: false
+      required: [project_id, verdict, checks, artifact_present, subtitle_present, created_at]
+      properties:
+        project_id: { type: string, format: uuid, description: "Project UUID" }
+        verdict: { type: string, enum: [pass, warn, fail], description: "Aggregate technical verdict" }
+        checks: { type: array, description: "Individual technical review checks", items: { $ref: "#/components/schemas/ReviewCheckItem" } }
+        artifact_present: { type: boolean, description: "Whether final video exists" }
+        subtitle_present: { type: boolean, description: "Whether subtitles exist" }
+        created_at: { type: string, format: date-time, description: "UTC review timestamp" }
+
+    DeliveryEnvelopeOutput:
+      type: object
+      additionalProperties: false
+      required: [artifact_id, source_project_id, case_id, stage_id, producer_role_label, schema_ver, version, supersedes_artifact_id, content_hash, evidence_refs, known_unknowns, acceptance_status, context_pointers, created_at]
+      properties:
+        artifact_id: { type: string, description: "Immutable delivery envelope identifier" }
+        source_project_id: { type: string, format: uuid, description: "Originating video project UUID" }
+        case_id: { type: [string, "null"], description: "Read-only host case pointer if launched from desktop" }
+        stage_id: { type: string, description: "Pipeline stage identifier" }
+        producer_role_label: { type: string, description: "Sanitized business role label (no internal seat codes)" }
+        schema_ver: { type: string, description: "Envelope schema version identifier" }
+        version: { type: integer, minimum: 1, description: "Incrementing delivery version on re-assembly" }
+        supersedes_artifact_id: { type: [string, "null"], description: "Previous envelope ID superseded by this version" }
+        content_hash: { type: string, pattern: "^[0-9a-f]{64}$", description: "SHA-256 hex digest of actual final video bytes" }
+        evidence_refs: { type: array, description: "References to confirmed/locked fact snapshots and review checks", items: { type: string } }
+        known_unknowns: { type: array, description: "Explicit limitations and unknowns; never silently omitted", items: { type: string } }
+        acceptance_status: { type: string, enum: [pending_review, accepted, rework_required, rejected], description: "Delivery acceptance state" }
+        context_pointers: { $ref: "#/components/schemas/EcosystemContextPointers", description: "Read-only preserved ecosystem pointers" }
+        created_at: { type: string, format: date-time, description: "UTC creation timestamp" }
+
+    AssetProductOption:
+      type: object
+      additionalProperties: false
+      required: [product_id, title]
+      properties:
+        product_id: { type: string, format: uuid, description: "Product UUID" }
+        title: { type: string, description: "Product title" }
+
+    StudioMediaAssetItem:
+      type: object
+      additionalProperties: false
+      required: [id, title, asset_kind, source_project_id, duration_seconds, mime_type, file_url, downloadable, reusable, tags, created_at]
+      properties:
+        id: { type: string, format: uuid, description: "Media asset UUID" }
+        title: { type: string, description: "Asset display title" }
+        asset_kind: { $ref: "#/components/schemas/AssetKind", description: "Asset kind" }
+        source_project_id: { type: string, format: uuid, description: "Originating project UUID" }
+        duration_seconds: { type: [number, "null"], description: "Media duration in seconds if audio/video" }
+        mime_type: { type: string, description: "MIME type" }
+        file_url: { type: string, description: "Authorized relative media file URL" }
+        downloadable: { type: boolean, description: "Whether asset is eligible for download" }
+        reusable: { type: boolean, description: "Whether asset is eligible for reuse in new projects" }
+        tags: { type: array, description: "User-assigned tags", items: { type: string } }
+        created_at: { type: string, format: date-time, description: "UTC creation time" }
+
+    StudioMediaAssetDetail:
+      type: object
+      additionalProperties: false
+      required: [id, title, asset_kind, source_project_id, duration_seconds, mime_type, file_url, downloadable, reusable, tags, content_hash, known_unknowns, created_at]
+      properties:
+        id: { type: string, format: uuid, description: "Media asset UUID" }
+        title: { type: string, description: "Asset display title" }
+        asset_kind: { $ref: "#/components/schemas/AssetKind", description: "Asset kind" }
+        source_project_id: { type: string, format: uuid, description: "Originating project UUID" }
+        duration_seconds: { type: [number, "null"], description: "Media duration in seconds" }
+        mime_type: { type: string, description: "MIME type" }
+        file_url: { type: string, description: "Authorized relative media file URL" }
+        downloadable: { type: boolean, description: "Eligible for download" }
+        reusable: { type: boolean, description: "Eligible for reuse" }
+        tags: { type: array, description: "User tags", items: { type: string } }
+        content_hash: { type: [string, "null"], description: "SHA-256 hex digest of asset bytes" }
+        known_unknowns: { type: array, description: "Known limitations or unknowns", items: { type: string } }
+        created_at: { type: string, format: date-time, description: "UTC creation time" }
+
+    StudioMediaAssetPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor, has_more]
+      properties:
+        items: { type: array, description: "Media asset items", items: { $ref: "#/components/schemas/StudioMediaAssetItem" } }
+        next_cursor: { type: [string, "null"], description: "Opaque cursor for next page" }
+        has_more: { type: boolean, description: "True if more items exist" }
+
+    AssetReuseInput:
+      type: object
+      additionalProperties: false
+      required: [title, target_duration_seconds, aspect_ratio]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 300, description: "New project title" }
+        target_duration_seconds: { type: integer, enum: [15, 30], description: "Target video duration in seconds" }
+        aspect_ratio: { $ref: "#/components/schemas/AspectRatio", description: "Target aspect ratio" }
+
+    UploadInitInput:
+      type: object
+      additionalProperties: false
+      required: [filename, content_type, size_bytes, purpose]
+      properties:
+        filename: { type: string, minLength: 1, maxLength: 180, description: "Original filename" }
+        content_type: { type: string, description: "Declared MIME type" }
+        size_bytes: { type: integer, minimum: 1, maximum: 209715200, description: "File size in bytes" }
+        purpose: { type: string, enum: [product_image, reference_video, shot_media], description: "Upload purpose" }
+
+    UploadInitOutput:
+      type: object
+      additionalProperties: false
+      required: [upload_id, upload_url, method, required_headers, max_size_bytes, expires_at]
+      properties:
+        upload_id: { type: string, format: uuid, description: "Upload UUID" }
+        upload_url: { type: string, description: "Short-lived scoped upload URL" }
+        method: { type: string, enum: [PUT], description: "HTTP method for direct upload" }
+        required_headers: { type: object, description: "Headers that must be echoed on upload", additionalProperties: { type: string } }
+        max_size_bytes: { type: integer, minimum: 1, description: "Enforced maximum byte size" }
+        expires_at: { type: string, format: date-time, description: "UTC expiry time of upload URL" }
+
+    UploadContentAckOutput:
+      type: object
+      additionalProperties: false
+      required: [upload_id, received_bytes]
+      properties:
+        upload_id: { type: string, format: uuid, description: "Upload UUID" }
+        received_bytes: { type: integer, minimum: 1, description: "Actual bytes written" }
+
+    UploadCompleteInput:
+      type: object
+      additionalProperties: false
+      properties:
+        expected_sha256: { type: [string, "null"], pattern: "^[0-9a-f]{64}$", description: "Optional client SHA-256 checksum" }
+
+    UploadCompleteOutput:
+      type: object
+      additionalProperties: false
+      required: [upload_id, verified, mime_type, size_bytes, sha256]
+      properties:
+        upload_id: { type: string, format: uuid, description: "Upload UUID" }
+        verified: { type: boolean, description: "True when server content sniff and probe passed" }
+        mime_type: { type: string, description: "Verified MIME type" }
+        size_bytes: { type: integer, minimum: 1, description: "Verified byte size" }
+        sha256: { type: string, pattern: "^[0-9a-f]{64}$", description: "Server-computed SHA-256 digest" }
+
+    CreditBalanceOutput:
+      type: object
+      additionalProperties: false
+      required: [available_credits, reserved_credits, reconciling_credits, unit_note, manage_url, updated_at]
+      properties:
+        available_credits: { type: integer, minimum: 0, description: "Available integer credits (1 credit = ¥0.1)" }
+        reserved_credits: { type: integer, minimum: 0, description: "Credits currently reserved by running jobs" }
+        reconciling_credits: { type: integer, minimum: 0, description: "Credits frozen pending reconciliation" }
+        unit_note: { type: string, description: "Human-readable credit unit note (1 点 = ¥0.1)" }
+        manage_url: { type: [string, "null"], description: "External account billing URL if configured" }
+        updated_at: { type: string, format: date-time, description: "UTC balance snapshot timestamp" }
+
+    ProjectCreditUsageItem:
+      type: object
+      additionalProperties: false
+      required: [project_id, project_title, credits_reserved, credits_settled, credits_released, price_card_version, provisional, is_legacy_unpriced, last_entry_at]
+      properties:
+        project_id: { type: string, format: uuid, description: "Project UUID" }
+        project_title: { type: string, description: "Project title" }
+        credits_reserved: { type: integer, minimum: 0, description: "Active reserved integer credits" }
+        credits_settled: { type: integer, minimum: 0, description: "Settled integer credits" }
+        credits_released: { type: integer, minimum: 0, description: "Released (not charged) integer credits" }
+        price_card_version: { type: [string, "null"], description: "Applied sell price card version" }
+        provisional: { type: boolean, description: "True if placeholder pricing applied" }
+        is_legacy_unpriced: { type: boolean, description: "True for pre-ledger historical projects" }
+        last_entry_at: { type: [string, "null"], format: date-time, description: "UTC timestamp of latest ledger entry" }
+
+    ProjectCreditUsagePage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor, has_more]
+      properties:
+        items: { type: array, description: "Per-project usage items", items: { $ref: "#/components/schemas/ProjectCreditUsageItem" } }
+        next_cursor: { type: [string, "null"], description: "Opaque pagination cursor" }
+        has_more: { type: boolean, description: "True if more items exist" }
+
+    CreditEstimateInput:
+      type: object
+      additionalProperties: false
+      required: [target_duration_seconds, aspect_ratio, shot_count]
+      properties:
+        target_duration_seconds: { type: integer, enum: [15, 30], description: "Target video duration in seconds" }
+        aspect_ratio: { $ref: "#/components/schemas/AspectRatio", description: "Aspect ratio" }
+        shot_count: { type: integer, minimum: 1, maximum: 20, description: "Number of shots to generate" }
+        quality_tier: { type: string, enum: [standard, high], description: "Seller-facing quality tier" }
+        include_voiceover: { type: boolean, description: "Whether voiceover synthesis is included" }
+
+    CreditEstimateBreakdownItem:
+      type: object
+      additionalProperties: false
+      required: [item_key, label, credits]
+      properties:
+        item_key: { type: string, description: "Stable line-item key" }
+        label: { type: string, description: "Seller-readable line item name" }
+        credits: { type: integer, minimum: 0, description: "Line-item integer credits (1 credit = ¥0.1)" }
+
+    CreditEstimateOutput:
+      type: object
+      additionalProperties: false
+      required: [estimated_credits, breakdown, price_card_version, provisional, available_credits, sufficient_balance]
+      properties:
+        estimated_credits: { type: integer, minimum: 0, description: "Total estimated integer credits (1 credit = ¥0.1)" }
+        breakdown: { type: array, description: "Per-item breakdown", items: { $ref: "#/components/schemas/CreditEstimateBreakdownItem" } }
+        price_card_version: { type: string, description: "Price card version used for estimation" }
+        provisional: { type: boolean, description: "True while priced with placeholder values" }
+        available_credits: { type: [integer, "null"], description: "Available credits (null before B4)" }
+        sufficient_balance: { type: [boolean, "null"], description: "Whether balance covers estimate (null before B4)" }
+
+    CreditLedgerEntryItem:
+      type: object
+      additionalProperties: false
+      required: [id, sequence, project_id, project_title, entry_type, status_label, credits, price_card_version, provisional, reason_code, created_at]
+      properties:
+        id: { type: string, format: uuid, description: "Ledger entry UUID" }
+        sequence: { type: integer, minimum: 1, description: "Monotonic entry sequence" }
+        project_id: { type: [string, "null"], format: uuid, description: "Associated project UUID" }
+        project_title: { type: [string, "null"], description: "Associated project title" }
+        entry_type: { $ref: "#/components/schemas/CreditLedgerEntryType", description: "Reserve, settle, or release" }
+        status_label: { type: string, description: "Seller-readable disposition summary" }
+        credits: { type: integer, minimum: 0, description: "Integer credits (1 credit = ¥0.1)" }
+        price_card_version: { type: string, description: "Applied price card version" }
+        provisional: { type: boolean, description: "True if placeholder pricing applied" }
+        reason_code: { type: [string, "null"], description: "Stable reason code if released or pending reconciliation" }
+        created_at: { type: string, format: date-time, description: "UTC entry creation time" }
+
+    CreditLedgerPage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor, has_more]
+      properties:
+        items: { type: array, description: "Credit ledger entries", items: { $ref: "#/components/schemas/CreditLedgerEntryItem" } }
+        next_cursor: { type: [string, "null"], description: "Opaque pagination cursor" }
+        has_more: { type: boolean, description: "True if more entries exist" }
+
+    StudioMetadataOutput:
+      type: object
+      additionalProperties: false
+      required: [durations_seconds, aspect_ratios, quality_tiers, transitions, voices, upload_limits, feature_flags, links]
+      properties:
+        durations_seconds: { type: array, description: "Enabled video durations in seconds", items: { type: integer } }
+        aspect_ratios: { type: array, description: "Enabled aspect ratios", items: { $ref: "#/components/schemas/AspectRatio" } }
+        quality_tiers:
+          type: array
+          description: "Seller-facing generation quality tiers"
+          items:
+            type: object
+            additionalProperties: false
+            required: [key, label]
+            properties:
+              key: { type: string, description: "Stable tier key" }
+              label: { type: string, description: "Display label" }
+        transitions:
+          type: array
+          description: "Allowed shot transition options"
+          items:
+            type: object
+            additionalProperties: false
+            required: [key, label]
+            properties:
+              key: { $ref: "#/components/schemas/TransitionType", description: "Transition key" }
+              label: { type: string, description: "Display label" }
+        voices:
+          type: array
+          description: "Available voiceover presets"
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, label, language]
+            properties:
+              id: { type: string, description: "Voice identifier" }
+              label: { type: string, description: "Display label" }
+              language: { type: string, description: "Language code" }
+        upload_limits:
+          type: object
+          additionalProperties: false
+          required: [image_max_bytes, video_max_bytes, image_mime_types, video_mime_types]
+          description: "Direct upload constraints"
+          properties:
+            image_max_bytes: { type: integer, minimum: 1, description: "Maximum image upload size in bytes" }
+            video_max_bytes: { type: integer, minimum: 1, description: "Maximum video upload size in bytes" }
+            image_mime_types: { type: array, description: "Allowed image MIME types", items: { type: string } }
+            video_mime_types: { type: array, description: "Allowed video MIME types", items: { type: string } }
+        feature_flags:
+          type: object
+          additionalProperties: false
+          required: [reference_video_intent, viral_replication, batch_variants, multi_aspect_ratio, avatar_dubbing, ticket_auth]
+          description: "Server-controlled feature availability flags"
+          properties:
+            reference_video_intent: { type: boolean, description: "True once B7 enables reference-video intent" }
+            viral_replication: { type: boolean, description: "True once B7 enables viral replication" }
+            batch_variants: { type: boolean, description: "True once B8 enables batch variants" }
+            multi_aspect_ratio: { type: boolean, description: "True once B8 enables multi-ratio export" }
+            avatar_dubbing: { type: boolean, description: "True once B9 enables avatars and multilingual dubbing" }
+            ticket_auth: { type: boolean, description: "True when D13 launch ticket adapter is enabled" }
+        links:
+          type: object
+          additionalProperties: false
+          required: [billing_manage_url, help_url, terms_url, privacy_url]
+          description: "External navigation links provided by configuration"
+          properties:
+            billing_manage_url: { type: [string, "null"], description: "External plan and credit top-up page URL" }
+            help_url: { type: [string, "null"], description: "Help center URL" }
+            terms_url: { type: [string, "null"], description: "Terms of service URL" }
+            privacy_url: { type: [string, "null"], description: "Privacy policy URL" }

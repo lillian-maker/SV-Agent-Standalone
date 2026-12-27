@@ -1,0 +1,328 @@
+{
+  "samples": [
+    {
+      "id": "auth-login-ok",
+      "method": "GET",
+      "path": "/api/v1/auth/login",
+      "status": 302,
+      "content_type": "text/plain",
+      "response": "Redirect to https://auth.sagegogo.com/oidc/auth"
+    },
+    {
+      "id": "auth-login-err",
+      "method": "GET",
+      "path": "/api/v1/auth/login",
+      "status": 400,
+      "content_type": "application/problem+json",
+      "response": {
+        "type": "/problems/invalid-return-to",
+        "title": "Invalid return path",
+        "status": 400,
+        "detail": "Return destination must be a same-origin relative path.",
+        "code": "INVALID_RETURN_TO",
+        "request_id": "req-demo-1001"
+      }
+    },
+    {
+      "id": "auth-callback-ok",
+      "method": "GET",
+      "path": "/api/v1/auth/callback",
+      "status": 302,
+      "content_type": "text/plain",
+      "response": "Redirect to /projects after setting HttpOnly session cookie"
+    },
+    {
+      "id": "auth-callback-err",
+      "method": "GET",
+      "path": "/api/v1/auth/callback",
+      "status": 401,
+      "content_type": "application/problem+json",
+      "response": {
+        "type": "/problems/oidc-state-mismatch",
+        "title": "Sign-in verification failed",
+        "status": 401,
+        "detail": "Sign-in state expired or did not match. Please try signing in again.",
+        "code": "OIDC_STATE_MISMATCH",
+        "request_id": "req-demo-1002"
+      }
+    },
+    {
+      "id": "auth-exchange-ok",
+      "method": "POST",
+      "path": "/api/v1/auth/exchange",
+      "status": 200,
+      "content_type": "application/json",
+      "request": {
+        "ticket": "demo-synthetic-ticket-payload.demo-signature"
+      },
+      "response": {
+        "user_id": "usr_demo_001",
+        "display_name": "林晓",
+        "email_masked": "l***@example.com",
+        "active_tenant": {
+          "tenant_id": "11111111-1111-4111-8111-111111111101",
+          "name": "Northwind Home",
+          "kind": "organization",
+          "role": "owner"
+        },
+        "tenants": [
+          {
+            "tenant_id": "11111111-1111-4111-8111-111111111101",
+            "name": "Northwind Home",
+            "kind": "organization",
+            "role": "owner"
+          },
+          {
+            "tenant_id": "11111111-1111-4111-8111-111111111102",
+            "name": "个人工作区",
+            "kind": "personal",
+            "role": "owner"
+          }
+        ],
+        "expires_at": "2026-12-28T08:00:00Z"
+      }
+    },
+    {
+      "id": "auth-exchange-err",
+      "method": "POST",
+      "path": "/api/v1/auth/exchange",
+      "status": 503,
+      "content_type": "application/problem+json",
+      "request": {
+        "ticket": "demo-synthetic-ticket-payload.demo-signature"
+      },
+      "response": {
+        "type": "/problems/ticket-auth-disabled",
+        "title": "Launch ticket sign-in disabled",
+        "status": 503,
+        "detail": "One-time ticket exchange is disabled on this environment.",
+        "code": "TICKET_AUTH_DISABLED",
+        "request_id": "req-demo-1003"
+      }
+    },
+    {
+      "id": "auth-csrf-ok",
+      "method": "GET",
+      "path": "/api/v1/auth/csrf",
+      "status": 200,
+      "content_type": "application/json",
+      "response": {
+        "csrf_token": "csrf_demo_synthetic_token_001",
+        "header_name": "X-CSRF-Token",
+        "expires_at": "2026-12-27T12:00:00Z"
+      }
+    },
+    {
+      "id": "auth-csrf-err",
+      "method": "GET",
+      "path": "/api/v1/auth/csrf",
+      "status": 401,
+      "content_type": "application/problem+json",
+      "response": {
+        "type": "/problems/web-session-required",
+        "title": "Authentication required",
+        "status": 401,
+        "detail": "Please sign in to continue.",
+        "code": "WEB_SESSION_REQUIRED",
+        "request_id": "req-demo-1004"
+      }
+    },
+    {
+      "id": "auth-session-ok",
+      "method": "GET",
+      "path": "/api/v1/auth/session",
+      "status": 200,
+      "content_type": "application/json",
+      "response": {
+        "user_id": "usr_demo_001",
+        "display_name": "林晓",
+        "email_masked": "l***@example.com",
+        "active_tenant": {
+          "tenant_id": "11111111-1111-4111-8111-111111111101",
+          "name": "Northwind Home",
+          "kind": "organization",
+          "role": "owner"
+        },
+        "tenants": [
+          {
+            "tenant_id": "11111111-1111-4111-8111-111111111101",
+            "name": "Northwind Home",
+            "kind": "organization",
+            "role": "owner"
+          }
+        ],
+        "expires_at": "2026-12-28T08:00:00Z"
+      }
+    },
+    {
+      "id": "auth-session-err",
+      "method": "GET",
+      "path": "/api/v1/auth/session",
+      "status": 401,
+      "content_type": "application/problem+json",
+      "response": {
+        "type": "/problems/web-session-expired",
+        "title": "Session expired",
+        "status": 401,
+        "detail": "Your session has expired. Please sign in again.",
+        "code": "WEB_SESSION_EXPIRED",
+        "request_id": "req-demo-1005"
+      }
+    },
+    {
+      "id": "auth-switch-ok",
+      "method": "POST",
+      "path": "/api/v1/auth/tenants/switch",
+      "status": 200,
+      "content_type": "application/json",
+      "request": {
+        "tenant_id": "11111111-1111-4111-8111-111111111102"
+      },
+      "response": {
+        "user_id": "usr_demo_001",
+        "display_name": "林晓",
+        "email_masked": "l***@example.com",
+        "active_tenant": {
+          "tenant_id": "11111111-1111-4111-8111-111111111102",
+          "name": "个人工作区",
+          "kind": "personal",
+          "role": "owner"
+        },
+        "tenants": [
+          {
+            "tenant_id": "11111111-1111-4111-8111-111111111101",
+            "name": "Northwind Home",
+            "kind": "organization",
+            "role": "owner"
+          },
+          {
+            "tenant_id": "11111111-1111-4111-8111-111111111102",
+            "name": "个人工作区",
+            "kind": "personal",
+            "role": "owner"
+          }
+        ],
+        "expires_at": "2026-12-28T08:00:00Z"
+      }
+    },
+    {
+      "id": "auth-switch-err",
+      "method": "POST",
+      "path": "/api/v1/auth/tenants/switch",
+      "status": 403,
+      "content_type": "application/problem+json",
+      "request": {
+        "tenant_id": "99999999-9999-4999-8999-999999999999"
+      },
+      "response": {
+        "type": "/problems/account-forbidden",
+        "title": "Workspace access denied",
+        "status": 403,
+        "detail": "You do not have access to the selected workspace.",
+        "code": "ACCOUNT_FORBIDDEN",
+        "request_id": "req-demo-1006"
+      }
+    },
+    {
+      "id": "auth-logout-ok",
+      "method": "POST",
+      "path": "/api/v1/auth/logout",
+      "status": 200,
+      "content_type": "application/json",
+      "response": {
+        "logged_out": true,
+        "redirect_url": null
+      }
+    },
+    {
+      "id": "auth-logout-err",
+      "method": "POST",
+      "path": "/api/v1/auth/logout",
+      "status": 401,
+      "content_type": "application/problem+json",
+      "response": {
+        "type": "/problems/web-session-required",
+        "title": "Authentication required",
+        "status": 401,
+        "detail": "No active session was found.",
+        "code": "WEB_SESSION_REQUIRED",
+        "request_id": "req-demo-1007"
+      }
+    },
+    {
+      "id": "resource-ticket-ok",
+      "method": "POST",
+      "path": "/api/v1/auth/resource-tickets",
+      "status": 200,
+      "content_type": "application/json",
+      "request": {
+        "resource_path": "/api/v1/video-projects/22222222-2222-4222-8222-222222222201/artifact"
+      },
+      "response": {
+        "resource_path": "/api/v1/video-projects/22222222-2222-4222-8222-222222222201/artifact",
+        "expires_in_seconds": 300
+      }
+    },
+    {
+      "id": "resource-ticket-err",
+      "method": "POST",
+      "path": "/api/v1/auth/resource-tickets",
+      "status": 400,
+      "content_type": "application/problem+json",
+      "request": {
+        "resource_path": "/api/v1/invalid"
+      },
+      "response": {
+        "type": "/problems/resource-ticket-path-not-allowed",
+        "title": "Resource path not allowed",
+        "status": 400,
+        "detail": "The requested path is not eligible for a media resource ticket.",
+        "code": "RESOURCE_TICKET_PATH_NOT_ALLOWED",
+        "request_id": "req-demo-1008"
+      }
+    },
+    {
+      "id": "intents-ok",
+      "method": "POST",
+      "path": "/api/v1/studio/intents",
+      "status": 201,
+      "content_type": "application/json",
+      "request": {
+        "intent_kind": "product_url",
+        "product_url": "https://shop.example.com/items/mug-01",
+        "target_duration_seconds": 15,
+        "aspect_ratio": "9:16",
+        "fast_mode": false
+      },
+      "response": {
+        "product_id": "33333333-3333-4333-8333-333333333301",
+        "project_id": "22222222-2222-4222-8222-222222222201",
+        "import_job_id": "77777777-7777-4777-8777-777777777701",
+        "next_step": "confirm_facts",
+        "proposed_fact_count": 3,
+        "estimated_credits": 520,
+        "provisional": true
+      }
+    },
+    {
+      "id": "intents-err",
+      "method": "POST",
+      "path": "/api/v1/studio/intents",
+      "status": 422,
+      "content_type": "application/problem+json",
+      "request": {
+        "intent_kind": "reference_video",
+        "target_duration_seconds": 15,
+        "aspect_ratio": "9:16"
+      },
+      "response": {
+        "type": "/problems/intent-kind-not-enabled",
+        "title": "Feature not yet enabled",
+        "status": 422,
+        "detail": "Reference video creation is not enabled in this release.",
+        "code": "INTENT_KIND_NOT_ENABLED",
+        "request_id": "req-demo-1009"
+      }
+    }
+  ]
+}
