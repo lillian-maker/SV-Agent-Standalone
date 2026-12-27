@@ -37,6 +37,9 @@ def _make_app_with_session(session: AsyncSession) -> object:
         "encryption_key",
         "disk_writable",
         "object_store",
+        "subtitle_fonts",
+        "direct_upload_signing_secret",
+        "ffprobe",
     ],
 )
 async def test_readiness_fails_503_without_leaking_internals_when_dependency_down(
@@ -69,6 +72,9 @@ async def test_readiness_fails_503_without_leaking_internals_when_dependency_dow
         "encryption_key": ok_check,
         "disk_writable": ok_check,
         "object_store": ok_check,
+        "subtitle_fonts": ok_check,
+        "direct_upload_signing_secret": ok_check,
+        "ffprobe": ok_check,
     }
     probes[failing_dependency] = fail_check
     monkeypatch.setattr(health, "build_readiness_probes", lambda _session: probes)
@@ -137,3 +143,55 @@ async def test_readiness_coalesces_concurrent_requests_and_caches(
         cached = await client.get("/health/ready")
         assert cached.status_code == 200
         assert call_count == 1
+
+
+async def test_readiness_real_production_probes_check_fonts_upload_secret_and_ffprobe(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.adapters.media import ffmpeg_assembler
+    from app.application import direct_uploads
+
+    monkeypatch.setattr(health.settings, "health_ready_cache_ttl_seconds", 0.0)
+    monkeypatch.setattr(health.settings, "environment", "development")
+    dev_probes = health.build_readiness_probes(db_session)
+    assert "subtitle_fonts" in dev_probes
+    assert "direct_upload_signing_secret" in dev_probes
+    assert "ffprobe" in dev_probes
+    assert await dev_probes["subtitle_fonts"]() == "skipped"
+    assert await dev_probes["direct_upload_signing_secret"]() == "skipped"
+    assert await dev_probes["ffprobe"]() == "skipped"
+
+    monkeypatch.setattr(health.settings, "environment", "production")
+    monkeypatch.setattr(health.settings, "web_session_secret", None)
+    monkeypatch.setattr(health.settings, "web_session_secret_previous", None)
+    monkeypatch.setattr(health.settings, "resource_ticket_secret", None)
+    monkeypatch.setattr(
+        ffmpeg_assembler,
+        "verify_chinese_subtitle_font_sync",
+        lambda *_a, **_kw: (_ for _ in ()).throw(
+            ffmpeg_assembler.SubtitleFontMissingError("missing font")
+        ),
+    )
+    monkeypatch.setattr(health.shutil, "which", lambda _cmd: None)
+    prod_probes = health.build_readiness_probes(db_session)
+    with pytest.raises(ffmpeg_assembler.SubtitleFontMissingError):
+        await prod_probes["subtitle_fonts"]()
+    with pytest.raises(RuntimeError):
+        await prod_probes["direct_upload_signing_secret"]()
+    with pytest.raises(RuntimeError):
+        await prod_probes["ffprobe"]()
+
+    monkeypatch.setattr(
+        health.settings, "resource_ticket_secret", SecretStr("r" * 32)
+    )
+    monkeypatch.setattr(
+        ffmpeg_assembler,
+        "verify_chinese_subtitle_font_sync",
+        lambda *_a, **_kw: "Noto Sans CJK SC",
+    )
+    monkeypatch.setattr(health.shutil, "which", lambda cmd: "/usr/local/bin/ffprobe" if cmd == "ffprobe" else None)
+    direct_uploads.validate_direct_upload_signing_secret(health.settings)
+    assert await prod_probes["subtitle_fonts"]() == "ok"
+    assert await prod_probes["direct_upload_signing_secret"]() == "ok"
+    assert await prod_probes["ffprobe"]() == "ok"

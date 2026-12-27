@@ -1,5 +1,6 @@
 import hashlib
 import shutil
+import subprocess
 import tempfile
 from pathlib import Path
 
@@ -14,6 +15,8 @@ from app.ports.media_assembly import (
 from app.ports.media_intake import DownloadedMedia, MediaProbe, MediaProbeError
 
 _ALLOWED_SUBTITLE_SUFFIXES: frozenset[str] = frozenset({".srt", ".ass", ".ssa", ".vtt"})
+DEFAULT_SUBTITLE_FONT_NAME = "Noto Sans CJK SC"
+_UNSAFE_FONT_NAME_CHARS: frozenset[str] = frozenset("':,;\\\n\r=")
 _MAX_OUTPUT_WIDTH = 4096
 _MAX_OUTPUT_HEIGHT = 4096
 _MAX_OUTPUT_FPS = 120
@@ -23,6 +26,58 @@ _XFADE_NAME_MAP: dict[str, str] = {
     "wipe_left": "wipeleft",
     "slide_left": "slideleft",
 }
+
+
+class SubtitleFontMissingError(MediaAssemblyError):
+    """Raised when the required Chinese subtitle font is unavailable via fontconfig."""
+
+
+def verify_chinese_subtitle_font_sync(
+    font_name: str = DEFAULT_SUBTITLE_FONT_NAME,
+    *,
+    fc_list_path: str = "fc-list",
+    timeout_seconds: float = 5.0,
+) -> str:
+    """Assert that `font_name` is installed and covers Chinese glyphs via `fc-list :lang=zh`."""
+    cleaned = font_name.strip()
+    if not cleaned or any(ch in _UNSAFE_FONT_NAME_CHARS for ch in cleaned):
+        raise MediaAssemblyError(f"Invalid subtitle font name: {font_name!r}")
+    try:
+        proc = subprocess.run(
+            [fc_list_path, ":lang=zh", "family"],
+            capture_output=True,
+            text=True,
+            timeout=timeout_seconds,
+            check=False,
+        )
+    except FileNotFoundError as exc:
+        raise SubtitleFontMissingError(
+            "fontconfig tool 'fc-list' is not installed; cannot verify Chinese subtitle font."
+        ) from exc
+    except subprocess.TimeoutExpired as exc:
+        raise SubtitleFontMissingError(
+            "Timed out while verifying Chinese subtitle fonts via fc-list."
+        ) from exc
+    if proc.returncode != 0:
+        raise SubtitleFontMissingError(
+            f"fc-list exited with status {proc.returncode}; cannot verify Chinese subtitle font."
+        )
+    raw_output = proc.stdout.strip()
+    if not raw_output:
+        raise SubtitleFontMissingError(
+            "No Chinese fonts found via 'fc-list :lang=zh'."
+        )
+    families: set[str] = set()
+    for line in raw_output.splitlines():
+        for part in line.split(","):
+            item = part.strip().lower()
+            if item:
+                families.add(item)
+    if cleaned.lower() not in families:
+        raise SubtitleFontMissingError(
+            f"Required Chinese subtitle font '{cleaned}' not found via fc-list :lang=zh."
+        )
+    return cleaned
 
 
 def _assert_safe_path(path: Path) -> Path:
@@ -40,15 +95,36 @@ class FfmpegMediaAssembler(MediaAssembler):
         probe: MediaProbe | None = None,
         timeout_seconds: float = 300.0,
         filter_check_timeout_seconds: float = 10.0,
+        subtitle_font_name: str = DEFAULT_SUBTITLE_FONT_NAME,
+        fc_list_path: str = "fc-list",
     ) -> None:
         self.ffmpeg_path = ffmpeg_path
         self.probe = probe or FfprobeMediaProbe()
         self.timeout_seconds = timeout_seconds
         self.filter_check_timeout_seconds = filter_check_timeout_seconds
+        self.subtitle_font_name = subtitle_font_name.strip()
+        self.fc_list_path = fc_list_path
         self._filters: str | None = None
+        self._subtitle_font_verified = False
+
+    async def _ensure_subtitle_font(self) -> str:
+        if not self._subtitle_font_verified:
+            import asyncio
+
+            await asyncio.to_thread(
+                verify_chinese_subtitle_font_sync,
+                self.subtitle_font_name,
+                fc_list_path=self.fc_list_path,
+                timeout_seconds=self.filter_check_timeout_seconds,
+            )
+            self._subtitle_font_verified = True
+        return self.subtitle_font_name
 
     async def compose(self, request: MediaAssemblyRequest) -> MediaAssemblyResult:
         self._validate(request)
+        if request.subtitles_path is not None:
+            # Fail closed before normalizing or writing any output file if Chinese font is missing.
+            await self._ensure_subtitle_font()
         output_path = _assert_safe_path(request.output_path)
         output_path.parent.mkdir(parents=True, exist_ok=True)
         work_dir = Path(tempfile.mkdtemp(prefix=".compose-", dir=output_path.parent))
@@ -404,9 +480,12 @@ class FfmpegMediaAssembler(MediaAssembler):
                 raise MediaAssemblyError(
                     f"Unsupported subtitle format: {suffix or '(none)'}"
                 )
+            font_name = await self._ensure_subtitle_font()
             subtitle_name = f"subs{suffix}"
             shutil.copyfile(request.subtitles_path, work_dir / subtitle_name)
-            video_filter = f"subtitles=filename={subtitle_name}"
+            video_filter = (
+                f"subtitles=filename={subtitle_name}:force_style='FontName={font_name}'"
+            )
 
         if vo_index is not None or music_index is not None:
             try:

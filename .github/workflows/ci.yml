@@ -313,10 +313,13 @@ jobs:
       - name: Install FFmpeg with libass
         run: |
           for attempt in 1 2 3 4; do
-            if sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fonts-dejavu-core; then
+            if sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg fontconfig fonts-dejavu-core fonts-noto-cjk; then
+              fc-cache -f
               command -v ffmpeg
               command -v ffprobe
               ffmpeg -hide_banner -filters | grep -E '\bsubtitles\b'
+              test -n "$(fc-list :lang=zh)"
+              fc-list :lang=zh family | grep -Fq "Noto Sans CJK SC"
               exit 0
             fi
             echo "::warning::apt-get install ffmpeg failed (attempt $attempt); retrying in 30s"

@@ -16,6 +16,8 @@
     "test_multishot_30s_6x5s_and_10x3s_voiceover_bgm_ducking_and_subtitles",
     "test_multishot_strips_source_clip_audio",
     "test_multishot_fade_black_frame_exempt_vs_mid_clip_black_fail",
+    "test_multishot_chinese_subtitles_render_visible_pixels",
+    "test_multishot_missing_subtitle_font_fails_without_output",
     "test_quality_probe_reads_audio_and_black_facts",
     "test_quality_probe_skips_audio_measurement_for_silent_video",
     "test_ffprobe_reads_a_real_mp4"

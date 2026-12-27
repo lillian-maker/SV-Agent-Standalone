@@ -4,7 +4,10 @@ from pathlib import Path
 import pytest
 
 from app.adapters.media._subprocess import MediaSubprocessTimeout, run_media_subprocess
-from app.adapters.media.ffmpeg_assembler import FfmpegMediaAssembler
+from app.adapters.media.ffmpeg_assembler import (
+    FfmpegMediaAssembler,
+    SubtitleFontMissingError,
+)
 from app.adapters.media.magic import (
     sniff_video_container,
     validate_video_dimensions,
@@ -96,3 +99,28 @@ async def test_run_media_subprocess_kills_and_reaps_on_timeout() -> None:
             timeout_seconds=0.2,
         )
     assert _count_matching_processes(marker) == 0
+
+
+async def test_assembler_fails_closed_before_ffmpeg_when_subtitle_font_missing(
+    tmp_path: Path,
+) -> None:
+    clip = tmp_path / "clip.mp4"
+    clip.write_bytes(VALID_MP4_HEADER)
+    sub = tmp_path / "captions.srt"
+    sub.write_text("1\n00:00:00,000 --> 00:00:01,000\n中文字幕\n", encoding="utf-8")
+    out = tmp_path / "should_not_exist.mp4"
+
+    assembler = FfmpegMediaAssembler(
+        ffmpeg_path="/nonexistent/ffmpeg-must-not-run",
+        fc_list_path="/nonexistent/fc-list",
+    )
+    with pytest.raises(SubtitleFontMissingError) as exc_info:
+        await assembler.compose(
+            MediaAssemblyRequest(
+                clips=(clip,),
+                output_path=out,
+                subtitles_path=sub,
+            )
+        )
+    assert exc_info.value.code == "MEDIA_ASSEMBLY_ERROR"
+    assert not out.exists()

@@ -361,7 +361,25 @@ class LogoutOutput(BaseModel):
     redirect_url: str | None
 
 
-@router.get("/api/v1/auth/login")
+@router.get(
+    "/api/v1/auth/login",
+    status_code=302,
+    response_class=RedirectResponse,
+    responses={
+        302: {
+            "description": "Redirect to identity service authorization endpoint",
+            "headers": {
+                "Location": {
+                    "description": "OIDC authorization endpoint URL with PKCE S256 parameters",
+                    "schema": {"type": "string", "format": "uri"},
+                }
+            },
+        },
+        400: {"description": "HTTPS required or invalid return_to"},
+        429: {"description": "Too many authentication requests"},
+        503: {"description": "Web sign-in disabled or unconfigured"},
+    },
+)
 async def start_web_login(
     request: Request,
     return_to: Annotated[str | None, Query(max_length=512)] = None,
@@ -425,7 +443,26 @@ async def start_web_login(
     return resp
 
 
-@router.get("/api/v1/auth/callback")
+@router.get(
+    "/api/v1/auth/callback",
+    status_code=302,
+    response_class=RedirectResponse,
+    responses={
+        302: {
+            "description": "Login succeeded; session cookie rotated and issued",
+            "headers": {
+                "Location": {
+                    "description": "Validated same-origin relative return_to path",
+                    "schema": {"type": "string"},
+                }
+            },
+        },
+        400: {"description": "HTTPS required"},
+        401: {"description": "State, nonce, code, or ID token verification failed"},
+        429: {"description": "Too many authentication requests"},
+        503: {"description": "Web sign-in disabled or upstream unavailable"},
+    },
+)
 async def handle_web_login_callback(
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
