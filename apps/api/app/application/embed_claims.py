@@ -20,10 +20,15 @@ import secrets
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 from uuid import UUID
 
 from redis.asyncio import Redis
+
+from app.domain.video.context_pointers import (
+    EcosystemContextPointers,
+    validate_context_pointers,
+)
 
 EmbedSubworkbench = Literal["review", "timeline-diff", "media-upload", "assets"]
 
@@ -58,6 +63,7 @@ class EmbedClaim:
     control_version_id: UUID | None
     variant_version_id: UUID | None
     expires_at: datetime
+    context_pointers: dict[str, str | None] | None = None
 
     def to_json(self) -> str:
         return json.dumps(
@@ -75,6 +81,7 @@ class EmbedClaim:
                     str(self.variant_version_id) if self.variant_version_id else None
                 ),
                 "expires_at": self.expires_at.isoformat(),
+                "context_pointers": self.context_pointers,
             }
         )
 
@@ -84,6 +91,8 @@ class EmbedClaim:
         sub = str(data["subworkbench"])
         if sub not in ALLOWED_EMBED_SUBWORKBENCHES:
             raise ValueError("Invalid subworkbench in stored claim")
+        raw_ctx = data.get("context_pointers")
+        ctx_dict = dict(raw_ctx) if isinstance(raw_ctx, dict) else None
         return cls(
             matter_ref=str(data["matter_ref"]),
             subworkbench=sub,  # type: ignore[arg-type]
@@ -102,6 +111,7 @@ class EmbedClaim:
                 else None
             ),
             expires_at=datetime.fromisoformat(str(data["expires_at"])),
+            context_pointers=ctx_dict,
         )
 
 
@@ -314,6 +324,7 @@ class EmbedClaimService:
         control_version_id: UUID | None = None,
         variant_version_id: UUID | None = None,
         ttl_seconds: int = DEFAULT_CLAIM_TTL_SECONDS,
+        context_pointers: EcosystemContextPointers | dict[str, Any] | None = None,
     ) -> EmbedClaim:
         self.validate_mint_request(
             subworkbench=subworkbench,
@@ -322,6 +333,13 @@ class EmbedClaimService:
             control_version_id=control_version_id,
             variant_version_id=variant_version_id,
             ttl_seconds=ttl_seconds,
+        )
+        validated_ctx = (
+            validate_context_pointers(
+                context_pointers, authenticated_tenant_id=tenant_id
+            ).to_dict()
+            if context_pointers is not None
+            else None
         )
 
         matter_ref = f"mr_{secrets.token_urlsafe(24)}"
@@ -336,6 +354,7 @@ class EmbedClaimService:
             control_version_id=control_version_id,
             variant_version_id=variant_version_id,
             expires_at=expires_at,
+            context_pointers=validated_ctx,
         )
         await self._store.save(claim, ttl_seconds)
         return claim

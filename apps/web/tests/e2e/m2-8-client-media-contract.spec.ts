@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { getE2eAuthHeaders, injectAccessToken } from "./auth";
+import { getE2eAuthHeaders, injectAccessToken, opsPath } from "./auth";
 
 // Minimal 1x1 PNG (67 bytes) for Bearer-mode image display verification.
 const TINY_PNG = Buffer.from(
@@ -51,7 +51,7 @@ test("M2-8 Bearer media access: download, image display, and ticketed video play
     }
   });
 
-  await page.goto("/products/new");
+  await page.goto(opsPath("/products/new"));
   await page.getByLabel("商品名称").fill("M2-8 Media E2E");
   await page.getByLabel("商品描述").fill("The lid locks tightly");
   await page.getByRole("button", { name: "保存商品" }).click();
@@ -82,7 +82,7 @@ test("M2-8 Bearer media access: download, image display, and ticketed video play
   expect(ticketResponses).toContain(200);
 
   // 2. Image display on VideoProjectsPage under Bearer mode
-  await page.goto("/video-projects");
+  await page.goto(opsPath("/video-projects"));
   await page.getByLabel("上传商品参考图").setInputFiles({
     name: "sample.png",
     mimeType: "image/png",

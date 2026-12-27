@@ -16,6 +16,9 @@ REVERSE_PROXY_CONF = _REPO_ROOT / "infra" / "reverse-proxy.example.conf"
 CONSOLE_LOC_CONF = _REPO_ROOT / "infra" / "nginx-console-location.conf"
 
 EXPECTED_RESTORE_PATHS = ["/api/desktop/", "/mcp/v1", "/mcp/v1/"]
+WEB_NGINX_RESTORE_PATHS = ["^~ /api/desktop/"]
+MCP_NGINX_CONF = _REPO_ROOT / "infra" / "nginx-mcp.conf"
+MCP_NGINX_RESTORE_PATHS = ["= /mcp/v1", "^~ /mcp/v1/"]
 
 
 def _parse_location_blocks(text: str) -> list[tuple[str, str]]:
@@ -211,74 +214,180 @@ def test_ingress_contract_manifest_validates_with_exact_three_restore_paths() ->
     assert manifest["authorization_boundary"]["restore_paths"] == EXPECTED_RESTORE_PATHS
 
 
-def test_web_and_reverse_proxy_nginx_enforce_ingress_contract_and_dec_m2_15() -> None:
-    for conf_path in (WEB_NGINX_CONF, REVERSE_PROXY_CONF):
-        raw = _strip_comments(conf_path.read_text(encoding="utf-8"))
-        # 1. Log redaction: sage_no_query strips query strings and Authorization
-        log_match = re.search(r"log_format\s+sage_no_query\s+([^;]+);", raw)
-        assert log_match is not None, f"{conf_path.name}: missing log_format sage_no_query"
-        fmt = log_match.group(1)
-        assert "$uri" in fmt
-        assert "$request " not in fmt
-        assert "$request_uri" not in fmt
-        assert "$args" not in fmt
-        assert "$query_string" not in fmt
-        assert "$http_authorization" not in fmt
-        assert re.search(r"access_log\s+\S+\s+sage_no_query;", raw), conf_path.name
+def _parse_server_blocks(text: str) -> list[str]:
+    """Extract every top-level `server { ... }` block body."""
+    blocks: list[str] = []
+    for match in re.finditer(r"(?m)^\s*server\s*\{", text):
+        depth = 1
+        idx = match.end()
+        start = idx
+        while idx < len(text) and depth > 0:
+            if text[idx] == "{":
+                depth += 1
+            elif text[idx] == "}":
+                depth -= 1
+            idx += 1
+        blocks.append(text[start : idx - 1])
+    return blocks
 
-        # 2. Well-known & release cache policy mapped at HTTP level (no location add_header)
-        assert "map $uri $sage_cache_control" in raw, conf_path.name
-        assert 'no-store, no-cache, must-revalidate' in raw, conf_path.name
-        assert 'public, max-age=31536000, immutable' in raw, conf_path.name
 
-        # 3. Server-level default Authorization strip & security headers
-        outer = _strip_location_blocks(raw)
-        assert 'proxy_set_header Authorization "";' in outer, conf_path.name
-        for header_name in (
-            "X-Content-Type-Options",
-            "X-Frame-Options",
-            "Referrer-Policy",
-            "Content-Security-Policy",
-            "Cache-Control $sage_cache_control",
-        ):
-            assert f"add_header {header_name}" in outer, f"{conf_path.name}: missing {header_name}"
+def _assert_common_server_security(raw: str, label: str, *, expected_restore: list[str]) -> list[tuple[str, str]]:
+    log_match = re.search(r"log_format\s+sage_no_query\s+([^;]+);", raw)
+    assert log_match is not None, f"{label}: missing log_format sage_no_query"
+    fmt = log_match.group(1)
+    assert "$uri" in fmt
+    assert "$request " not in fmt
+    assert "$request_uri" not in fmt
+    assert "$args" not in fmt
+    assert "$query_string" not in fmt
+    assert "$http_authorization" not in fmt
+    assert re.search(r"access_log\s+\S+\s+sage_no_query;", raw), label
 
-        # 4. ZERO add_header inside ANY location block
-        blocks = _parse_location_blocks(raw)
-        restored: list[str] = []
-        for header, body in blocks:
-            assert "add_header" not in body, (
-                f"{conf_path.name}: forbidden location-level add_header in `location {header}`"
+    assert "map $uri $sage_cache_control" in raw, label
+    assert "no-store, no-cache, must-revalidate" in raw, label
+    assert "public, max-age=31536000, immutable" in raw, label
+
+    outer = _strip_location_blocks(raw)
+    assert 'proxy_set_header Authorization "";' in outer, label
+    for header_name in (
+        "X-Content-Type-Options",
+        "X-Frame-Options",
+        "Referrer-Policy",
+        "Strict-Transport-Security",
+        "Content-Security-Policy",
+        "Cache-Control $sage_cache_control",
+    ):
+        assert f"add_header {header_name}" in outer, f"{label}: missing {header_name}"
+
+    blocks = _parse_location_blocks(raw)
+    restored: list[str] = []
+    for header, body in blocks:
+        assert "add_header" not in body, (
+            f"{label}: forbidden location-level add_header in `location {header}`"
+        )
+        if "proxy_set_header Authorization $http_authorization;" in body:
+            restored.append(header)
+            assert 'proxy_set_header Cookie "";' in body, (
+                f"{label}: `location {header}` restores Authorization without stripping Cookie"
             )
-            if "proxy_set_header Authorization $http_authorization;" in body:
-                restored.append(header)
-                assert 'proxy_set_header Cookie "";' in body, (
-                    f"{conf_path.name}: `location {header}` restores Authorization "
-                    "without stripping Cookie"
-                )
-                assert "rewrite " not in body, (
-                    f"{conf_path.name}: `location {header}` must not rewrite path (DEC-M2-15 #4)"
-                )
+            assert "rewrite " not in body, (
+                f"{label}: `location {header}` must not rewrite path (DEC-M2-15 #4)"
+            )
 
-        # 5. Exact 3 restore locations matching DEC-M2-15 #4
-        assert sorted(restored) == sorted(
-            ["^~ /api/desktop/", "= /mcp/v1", "^~ /mcp/v1/"]
-        ), f"{conf_path.name}: unexpected restored locations: {restored}"
+    assert sorted(restored) == sorted(expected_restore), (
+        f"{label}: unexpected restored locations: {restored} != {expected_restore}"
+    )
+    return blocks
 
-        # 6. Edge /api/ explicitly strips Authorization (never restores Bearer on /api/v1/*)
-        api_blocks = [body for header, body in blocks if header == "/api/"]
-        assert len(api_blocks) == 1, f"{conf_path.name}: missing location /api/"
-        assert 'proxy_set_header Authorization "";' in api_blocks[0], conf_path.name
-        assert "$http_authorization" not in api_blocks[0], conf_path.name
 
-        # 7. Well-known probe location exists publicly without restoring Authorization
-        wk_blocks = [
-            body
-            for header, body in blocks
-            if "/.well-known/oauth-protected-resource" in header
-        ]
-        assert len(wk_blocks) == 1, f"{conf_path.name}: missing /.well-known location"
-        assert "$http_authorization" not in wk_blocks[0], conf_path.name
+def test_web_and_reverse_proxy_nginx_enforce_dual_origin_isolation_and_dec_m2_15() -> None:
+    web_raw = _strip_comments(WEB_NGINX_CONF.read_text(encoding="utf-8"))
+    mcp_raw = _strip_comments(MCP_NGINX_CONF.read_text(encoding="utf-8"))
+    rp_raw = _strip_comments(REVERSE_PROXY_CONF.read_text(encoding="utf-8"))
+
+    # 1. Web origin container config (apps/web/nginx.conf)
+    web_blocks = _assert_common_server_security(
+        web_raw, WEB_NGINX_CONF.name, expected_restore=WEB_NGINX_RESTORE_PATHS
+    )
+    _assert_web_origin_rules(web_blocks, web_raw, WEB_NGINX_CONF.name)
+
+    # 2. Dedicated MCP origin container config (infra/nginx-mcp.conf)
+    mcp_blocks = _assert_common_server_security(
+        mcp_raw, MCP_NGINX_CONF.name, expected_restore=MCP_NGINX_RESTORE_PATHS
+    )
+    _assert_mcp_origin_rules(mcp_blocks, mcp_raw, MCP_NGINX_CONF.name)
+
+    # 3. Host reverse-proxy example splits web and MCP into two separate server blocks.
+    rp_prefix = rp_raw.split("server {", 1)[0]
+    servers = _parse_server_blocks(rp_raw)
+    assert len(servers) >= 3, "reverse-proxy.example.conf must define HTTP redirect, web HTTPS, and MCP HTTPS server blocks"
+    web_srv = next(s for s in servers if "location /api/" in s)
+    mcp_srv = next(s for s in servers if "location = /mcp/v1" in s and "location /api/" not in s)
+    assert web_srv is not mcp_srv
+
+    rp_web_blocks = _assert_common_server_security(
+        rp_prefix + web_srv, "reverse-proxy.example.conf[web]", expected_restore=WEB_NGINX_RESTORE_PATHS
+    )
+    _assert_web_origin_rules(rp_web_blocks, web_srv, "reverse-proxy.example.conf[web]")
+
+    rp_mcp_blocks = _assert_common_server_security(
+        rp_prefix + mcp_srv, "reverse-proxy.example.conf[mcp]", expected_restore=MCP_NGINX_RESTORE_PATHS
+    )
+    _assert_mcp_origin_rules(rp_mcp_blocks, mcp_srv, "reverse-proxy.example.conf[mcp]")
+
+
+def _assert_web_origin_rules(
+    blocks: list[tuple[str, str]],
+    raw: str,
+    label: str,
+) -> None:
+    # Edge /api/ explicitly strips Authorization and stays on a tight body cap (16m).
+    api_blocks = [body for header, body in blocks if header == "/api/"]
+    assert len(api_blocks) == 1, f"{label}: missing location /api/"
+    assert 'proxy_set_header Authorization "";' in api_blocks[0], label
+    assert "$http_authorization" not in api_blocks[0], label
+
+    # Server-level body cap must be tight (16m), NOT 250m globally.
+    outer = _strip_location_blocks(raw)
+    assert "client_max_body_size 16m;" in outer, f"{label}: expected tight server-level 16m limit"
+    assert "client_max_body_size 250m;" not in outer, f"{label}: 250m must NOT be global"
+
+    # ONLY the direct-upload PUT content location allows 250m and disables request buffering.
+    blocks_250m = [header for header, body in blocks if "client_max_body_size 250m;" in body]
+    assert blocks_250m == ["~ ^/api/v1/uploads/[^/]+/content$"], (
+        f"{label}: 250m allowed only on direct upload content location, got {blocks_250m}"
+    )
+    upload_body = next(body for header, body in blocks if header == blocks_250m[0])
+    assert "proxy_request_buffering off;" in upload_body, label
+    assert 'proxy_set_header Authorization "";' in upload_body, label
+
+    # SSE stream location must disable proxy buffering & caching & gzip without location add_header.
+    sse_blocks = [
+        body for header, body in blocks if "events/stream" in header
+    ]
+    assert len(sse_blocks) == 1, f"{label}: missing SSE unbuffered location"
+    assert "proxy_buffering off;" in sse_blocks[0], label
+    assert "proxy_cache off;" in sse_blocks[0], label
+    assert "proxy_read_timeout 360s;" in sse_blocks[0], label
+    assert 'proxy_set_header Authorization "";' in sse_blocks[0], label
+
+    # Web origin MUST block all /mcp/v1 and /mcp/ paths with 404.
+    for mcp_hdr in ("= /mcp/v1", "^~ /mcp/v1/", "^~ /mcp/"):
+        matching = [body for header, body in blocks if header == mcp_hdr]
+        assert len(matching) == 1 and "return 404;" in matching[0], (
+            f"{label}: web origin must return 404 on {mcp_hdr}"
+        )
+
+    # Well-known probe exists publicly without restoring Authorization.
+    wk_blocks = [
+        body for header, body in blocks if "/.well-known/oauth-protected-resource" in header
+    ]
+    assert len(wk_blocks) == 1, f"{label}: missing /.well-known location"
+    assert "$http_authorization" not in wk_blocks[0], label
+
+
+def _assert_mcp_origin_rules(
+    blocks: list[tuple[str, str]],
+    raw: str,
+    label: str,
+) -> None:
+    assert "mcp_origin_blocked" in raw, f"{label}: missing browser Origin blocking map"
+    for mcp_hdr in ("= /mcp/v1", "^~ /mcp/v1/"):
+        matching = [body for header, body in blocks if header == mcp_hdr]
+        assert len(matching) == 1, f"{label}: missing {mcp_hdr}"
+        body = matching[0]
+        assert "if ($mcp_origin_blocked = 1)" in body and "return 403;" in body, label
+        assert "proxy_hide_header Access-Control-Allow-Origin;" in body, label
+        assert "proxy_hide_header Access-Control-Allow-Methods;" in body, label
+        assert "proxy_hide_header Access-Control-Allow-Headers;" in body, label
+    # Everything else on MCP origin (including /api/*, /ops/, /) must 404.
+    fallback = [body for header, body in blocks if header == "/"]
+    assert len(fallback) == 1 and "return 404;" in fallback[0], label
+    wk_blocks = [
+        body for header, body in blocks if "/.well-known/oauth-protected-resource" in header
+    ]
+    assert len(wk_blocks) == 1, f"{label}: missing /.well-known location"
+    assert "$http_authorization" not in wk_blocks[0], label
 
 
 def test_console_location_nginx_enforces_dec_m2_15_and_no_location_add_header() -> None:
@@ -301,40 +410,52 @@ def test_console_location_nginx_enforces_dec_m2_15_and_no_location_add_header() 
     assert 'proxy_set_header Authorization "";' in console_api[0]
 
 
-def test_web_nginx_preserves_unprivileged_8080_and_250m_upload_limit() -> None:
-    raw = WEB_NGINX_CONF.read_text(encoding="utf-8")
+def test_web_nginx_preserves_unprivileged_8080_tight_default_and_250m_upload_only() -> None:
+    raw = _strip_comments(WEB_NGINX_CONF.read_text(encoding="utf-8"))
     assert "listen 8080;" in raw
+    assert "client_max_body_size 16m;" in _strip_location_blocks(raw)
     assert "client_max_body_size 250m;" in raw
     assert "proxy_read_timeout 600s;" in raw
+    # Real-IP ACL must be included for /ops/ and /embed/ allowlist must be closed.
+    assert "include /etc/nginx/conf.d/ops-realip.inc;" in raw
+    assert "include /etc/nginx/conf.d/ops-allow.inc;" in raw
+    assert "location ~ ^/embed/(review|timeline-diff|media-upload|assets)$" in raw
+    assert "return 302 /ops/embed/$1$is_args$args;" in raw
+    assert "absolute_redirect off;" in raw
 
 
 def test_frame_ancestors_defaults_to_none_across_nginx_and_proxy() -> None:
     web_nginx = WEB_NGINX_CONF.read_text(encoding="utf-8")
+    mcp_nginx = MCP_NGINX_CONF.read_text(encoding="utf-8")
     reverse_proxy = REVERSE_PROXY_CONF.read_text(encoding="utf-8")
-    assert 'frame-ancestors ${REM_WEB_FRAME_ANCESTORS};' in web_nginx
+    assert "frame-ancestors ${REM_WEB_FRAME_ANCESTORS};" in web_nginx
+    assert "frame-ancestors 'none';" in mcp_nginx
     assert "frame-ancestors 'none';" in reverse_proxy
     assert "frame-ancestors 'self'" not in reverse_proxy
 
 
 def test_x_frame_options_conditional_on_allowlist_and_well_known_dedups_cache_control() -> None:
     web_nginx = _strip_comments(WEB_NGINX_CONF.read_text(encoding="utf-8"))
+    mcp_nginx = _strip_comments(MCP_NGINX_CONF.read_text(encoding="utf-8"))
     reverse_proxy = _strip_comments(REVERSE_PROXY_CONF.read_text(encoding="utf-8"))
     assert 'map "${REM_WEB_FRAME_ANCESTORS}" $sage_x_frame_options' in web_nginx
     assert 'default "";' in web_nginx
     assert '"\'none\'" "DENY";' in web_nginx
     assert "add_header X-Frame-Options $sage_x_frame_options always;" in web_nginx
 
-    for conf_name, raw in (
-        (WEB_NGINX_CONF.name, web_nginx),
-        (REVERSE_PROXY_CONF.name, reverse_proxy),
+    for conf_name, raw, expected_count in (
+        (WEB_NGINX_CONF.name, web_nginx, 1),
+        (MCP_NGINX_CONF.name, mcp_nginx, 1),
+        (REVERSE_PROXY_CONF.name, reverse_proxy, 2),
     ):
         wk_blocks = [
             body
             for header, body in _parse_location_blocks(raw)
             if "/.well-known/oauth-protected-resource" in header
         ]
-        assert len(wk_blocks) == 1, conf_name
-        assert "proxy_hide_header Cache-Control;" in wk_blocks[0], conf_name
+        assert len(wk_blocks) == expected_count, conf_name
+        for block in wk_blocks:
+            assert "proxy_hide_header Cache-Control;" in block, conf_name
 
 
 def test_root_cutover_nginx_enforces_dec_m2_15_and_explicit_legacy_mappings() -> None:

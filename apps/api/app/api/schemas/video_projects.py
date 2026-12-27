@@ -52,6 +52,7 @@ class VideoProjectInput(BaseModel):
     selected_fact_ids: list[UUID] | None = None
     excluded_fact_ids: list[UUID] = Field(default_factory=list)
     reused_assets: list[ReusedAssetInput] = Field(default_factory=list, max_length=4)
+    context_pointers: dict[str, Any] | None = None
 
 
 class VideoProjectDuplicateInput(BaseModel):
@@ -169,6 +170,7 @@ class VideoProjectOutput(BaseModel):
     fact_binding_mode: Literal["bound", "exempt", "legacy_unbound"] = "legacy_unbound"
     selected_fact_ids: list[UUID] = Field(default_factory=list)
     excluded_fact_ids: list[UUID] = Field(default_factory=list)
+    context_pointers: dict[str, Any] = Field(default_factory=dict)
 
 
 class VideoProjectReceiptOutput(BaseModel):
@@ -289,6 +291,7 @@ def video_project_output(project: VideoProject) -> VideoProjectOutput:
         fact_binding_mode=project.fact_binding_mode.value,
         selected_fact_ids=list(project.selected_fact_ids),
         excluded_fact_ids=list(project.excluded_fact_ids),
+        context_pointers=dict(project.context_pointers or {}),
     )
 
 

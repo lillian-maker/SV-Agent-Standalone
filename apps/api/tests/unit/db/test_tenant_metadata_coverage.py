@@ -3,6 +3,7 @@ from __future__ import annotations
 from sqlalchemy import UniqueConstraint
 
 from app.adapters.db import (  # noqa: F401
+    delivery_envelope_models,
     governance_models,
     identity_models,
     mcp_idempotency_models,
@@ -105,10 +106,10 @@ def test_metadata_covers_all_53_orm_tables_with_tenant_ownership() -> None:
     all_tables = frozenset(Base.metadata.tables.keys())
     expected_all = GOVERNANCE_TABLES | DIRECT_TENANT_BUSINESS_TABLES | EXPECTED_INHERITED_TABLES
     assert len(GOVERNANCE_TABLES) == 11
-    assert len(DIRECT_TENANT_BUSINESS_TABLES) == 20
+    assert len(DIRECT_TENANT_BUSINESS_TABLES) == 21
     assert len(EXPECTED_INHERITED_TABLES) == 30
-    # 61 ORM tables + alembic_version = 62 database tables.
-    assert len(all_tables) == 61
+    # 62 ORM tables + alembic_version = 63 database tables.
+    assert len(all_tables) == 62
     assert all_tables == expected_all
 
 

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { injectAccessToken } from "./auth";
+import { injectAccessToken, opsPath } from "./auth";
 
 // The irreversible-action guards (lock fact, delete draft) open confirm dialogs;
 // the e2e happy paths always take the affirmative branch.
@@ -9,7 +9,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("manual facts produce, approve, and export an acceptable script", async ({ page }) => {
-  await page.goto("/products/new");
+  await page.goto(opsPath("/products/new"));
   await page.getByLabel("商品名称").fill("Pulse Mix E2E");
   await page.getByLabel("商品描述").fill("The pouch is resealable");
   await page.getByRole("button", { name: "保存商品" }).click();

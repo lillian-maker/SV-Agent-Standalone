@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { getE2eAuthHeaders, injectAccessToken } from "./auth";
+import { getE2eAuthHeaders, injectAccessToken, opsPath } from "./auth";
 
 let AUTH_HEADERS: Record<string, string> = {};
 
@@ -37,7 +37,7 @@ test("M2-7: confirms fact, enforces binding on S1, allows FAST exempt, and block
     facts: Array<{ id: string }>;
   };
 
-  await page.goto(`/products/${product.product_id}`);
+  await page.goto(opsPath(`/products/${product.product_id}`));
   await page.getByRole("button", { name: "确认" }).first().click();
   await expect(page.getByText("已确认", { exact: true }).first()).toBeVisible();
 
@@ -65,7 +65,7 @@ test("M2-7: confirms fact, enforces binding on S1, allows FAST exempt, and block
   expect(unboundBody.request_id).toBeTruthy();
 
   // 3. UI enforces binding on S1 before enabling submit, then creates bound project.
-  await page.goto("/s1");
+  await page.goto(opsPath("/s1"));
   await page.getByLabel("项目标题").fill("M2-7 Bound S1 E2E");
   await page.getByLabel("商品名称").fill("M2-7 E2E Kettle");
   await page.getByLabel("核心卖点").fill("Boils water in 90 seconds");
@@ -84,7 +84,7 @@ test("M2-7: confirms fact, enforces binding on S1, allows FAST exempt, and block
   await expect(page.getByText("已绑定商品事实快照")).toBeVisible();
   await expect(
     page.getByRole("link", { name: "查看并确认商品事实" }),
-  ).toHaveAttribute("href", `/products/${product.product_id}`);
+  ).toHaveAttribute("href", opsPath(`/products/${product.product_id}`));
 
   const projectUrl = page.url();
   const projectId = projectUrl.split("/").pop() ?? "";

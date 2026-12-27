@@ -469,7 +469,7 @@ WHERE e.event_type = 'video.project.human_review_recorded'
 
 ### 18.4 网页端 SSE 实时进度流反代不缓冲配置
 
-`GET /api/v1/video-projects/{project_id}/events/stream` 为长连接 `text/event-stream`，反向代理必须关闭响应缓冲并放宽读超时，确保心跳与事件实时下发：
+`GET /api/v1/video-projects/{project_id}/events/stream` 为长连接 `text/event-stream`，反向代理必须关闭响应缓冲并放宽读超时，确保心跳与事件实时下发。**严禁**在该 `location` 内写 `add_header`（Nginx 会因此丢弃全部 `server` 级 CSP/HSTS 等安全头）；`X-Accel-Buffering: no` 与 `Cache-Control: no-cache, no-transform` 已由 FastAPI 后端响应头直接提供：
 
 ```nginx
 location ~ ^/api/v1/video-projects/[^/]+/events/stream$ {
@@ -480,12 +480,10 @@ location ~ ^/api/v1/video-projects/[^/]+/events/stream$ {
     proxy_read_timeout 360s;
     proxy_send_timeout 360s;
     chunked_transfer_encoding on;
-    add_header X-Accel-Buffering "no" always;
-    add_header Cache-Control "no-cache, no-transform" always;
 }
 ```
 
-- 后端响应已内置 `Cache-Control: no-cache, no-transform`、`X-Accel-Buffering: no` 与 `Connection: keep-alive`；反代不得覆盖为 `no-store` 以外的缓存指令，也不得对该路径启用 gzip/brotli 压缩缓冲。
+- 后端响应已内置 `Cache-Control: no-cache, no-transform`、`X-Accel-Buffering: no` 与 `Connection: keep-alive`；反代不得覆盖缓存指令，也不得对该路径启用 gzip/brotli 压缩缓冲。
 - 单条 SSE 流在服务端达到 `REM_STUDIO_SSE_MAX_LIFETIME_SECONDS`（默认 300s）或心跳检测到会话失效/租户切换时主动关闭，客户端携 `Last-Event-ID` 自动重连续传。
 
 ### 18.5 过期直传与被拒文件清理（W1-FIX）
@@ -497,3 +495,34 @@ location ~ ^/api/v1/video-projects/[^/]+/events/stream$ {
   ```bash
   python -m app.worker.reconciler cleanup-expired-uploads --batch-size 100
   ```
+
+---
+
+## 19. 双源部署拓扑、上传上限与 `/ops/` 隔离（B5 / ADR 0019）
+
+上线前请逐项核对 [上线前人工事项清单](pre-launch-manual-checklist.md)。
+
+### 19.1 双源分工与端口
+
+| 源 | 容器 / 配置 | 监听端口 | 允许路径 | 拒绝 / 边界 |
+| :--- | :--- | :--- | :--- | :--- |
+| 网页源 | `web`（`apps/web/nginx.conf`） | `8080` | `/`（占位页，F1 切 `apps/studio/dist`）、`/ops/`（旧调试台，真实 IP 白名单）、`/embed/{review,timeline-diff,media-upload,assets}`（相对 `302` 至 `/ops/embed/*`）、`/api/`（剥 `Authorization`、保 Cookie）、`/api/desktop/`（保 `Authorization`、剥 Cookie）、SSE（无缓冲） | 全部 `/mcp/*` 返回 `404`；非白名单 `/embed/*` 返回 `404` |
+| MCP 独立源 | `mcp-gateway`（`infra/nginx-mcp.conf`） | `8081` | `= /mcp/v1`、`^~ /mcp/v1/`（保 `Authorization`、剥 Cookie）、`/.well-known/oauth-protected-resource*`、`/health/live` | 任意带 `Origin` 请求（含 `OPTIONS`）默认 `403` 且无 `Access-Control-Allow-*`；`/api/*`、`/ops/`、静态资源返回 `404` |
+
+`infra/reverse-proxy.example.conf` 提供包含两个独立 `server` 块的边缘反向代理参考配置。
+
+### 19.2 请求体上限（`16m` / `250m`）
+
+- `server` 级默认保持 `client_max_body_size 16m;`，避免对所有 API 开放大请求体。
+- **仅** `location ~ ^/api/v1/uploads/[^/]+/content$` 设置 `client_max_body_size 250m;`、`proxy_request_buffering off;` 并配足读写超时，以支持图片 20 MiB 与视频 200 MiB 直传。
+
+### 19.3 `/ops/` 真实客户端 IP 白名单与多跳代理（`REM_TRUSTED_PROXY_HOPS`）
+
+- 旧调试台挂于 `/ops/`，`apps/web/25-ops-acl.sh` 根据 `REM_WEB_TRUSTED_PROXY_CIDRS` 与 `REM_WEB_OPS_ALLOWED_CIDRS` 生成 `ops-realip.inc` 与 `ops-allow.inc`：
+  - 启用 `real_ip_header X-Forwarded-For;` 与 `real_ip_recursive on;`，仅信任 `REM_WEB_TRUSTED_PROXY_CIDRS` 中列出的边缘代理；
+  - 若未配置 `REM_WEB_TRUSTED_PROXY_CIDRS`，不信任任何 `X-Forwarded-For`；`REM_WEB_OPS_ALLOWED_CIDRS` 默认仅允许回环 `127.0.0.1/32` 与 `::1/128`，其余一律 `deny all;`（失败即关闭）。
+- **每增加一层反向代理必须将 `REM_TRUSTED_PROXY_HOPS` 加 `1`**（默认 `1`）。B1 的限流与审计从 `X-Forwarded-For` 右侧按可信跳数取真实客户端 IP，漏加会导致限流误伤或客户端 IP 伪造风险。
+
+### 19.4 F1 阶段切换方式
+
+当前 `/` 指向 `infra/studio-placeholder/index.html`。F1 就绪后，无需修改 `apps/web/nginx.conf` 路由结构，只需在构建/挂载阶段将 `apps/studio/dist` 产物放入镜像或卷的 `/usr/share/nginx/html/` 即可平滑切换；`/ops/` 下旧调试台继续独立运行直至退役。

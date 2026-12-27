@@ -372,10 +372,41 @@ services:
       - /var/log/nginx:size=64m,uid=101,gid=101
     environment:
       REM_WEB_FRAME_ANCESTORS: ${REM_WEB_FRAME_ANCESTORS:-'none'}
+      REM_WEB_TRUSTED_PROXY_CIDRS: ${REM_WEB_TRUSTED_PROXY_CIDRS:-}
+      REM_WEB_OPS_ALLOWED_CIDRS: ${REM_WEB_OPS_ALLOWED_CIDRS:-127.0.0.1/32,::1/128}
     ports:
       - "127.0.0.1:${REM_WEB_BIND_PORT:-8080}:8080"
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/ || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    depends_on:
+      api:
+        condition: service_healthy
+    logging: *default-logging
+
+  mcp-gateway:
+    image: ${REM_MCP_IMAGE:-sv-agent-mcp}:${REM_IMAGE_TAG:-prod}
+    restart: unless-stopped
+    cpus: 0.25
+    mem_limit: 128m
+    mem_reservation: 32m
+    pids_limit: 64
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    tmpfs:
+      - /tmp:size=32m,uid=101,gid=101
+      - /var/cache/nginx:size=64m,uid=101,gid=101
+      - /var/log/nginx:size=32m,uid=101,gid=101
+    environment:
+      REM_MCP_ALLOWED_ORIGINS: ${REM_MCP_ALLOWED_ORIGINS:-}
+    ports:
+      - "127.0.0.1:${REM_MCP_BIND_PORT:-8081}:8081"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8081/health/live || exit 1"]
       interval: 10s
       timeout: 3s
       retries: 10

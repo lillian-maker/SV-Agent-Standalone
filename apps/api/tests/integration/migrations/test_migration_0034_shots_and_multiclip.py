@@ -148,3 +148,4 @@ async def test_migration_0034_round_trip_triggers_and_legacy_readonly() -> None:
             await session.rollback()
     finally:
         await engine.dispose()
+        _run_alembic(mig_url, "upgrade", "head")
