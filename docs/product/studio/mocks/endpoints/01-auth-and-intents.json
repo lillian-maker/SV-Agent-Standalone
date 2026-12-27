@@ -229,6 +229,9 @@
       "path": "/api/v1/auth/logout",
       "status": 200,
       "content_type": "application/json",
+      "request": {
+        "all_devices": false
+      },
       "response": {
         "logged_out": true,
         "redirect_url": null

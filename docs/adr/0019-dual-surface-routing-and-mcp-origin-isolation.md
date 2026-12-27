@@ -1,6 +1,6 @@
 # ADR 0019：双通道路由复用与 MCP 源隔离（AD-2）
 
-- 状态：`Proposed`（W0-2 草案，待 B1/B5 实施后更新为 `Accepted`）
+- 状态：`Accepted`（B1 双通道策略与版本头豁免已实施，2026-12-27；B5 反向代理与 MCP 独立源隔离仍为 `Proposed`）
 - 日期：2026-12-27
 - 会话与归属：W0-2（草案）→ B1（通道策略与版本头豁免）、B5（反向代理与源隔离拓扑）
 - 关联决策：[ADR 0010](0010-default-deny-access-guard-and-resource-tickets.md)、[ADR 0013](0013-desktop-bearer-identity-and-revocation.md)、[ADR 0018](0018-web-session-auth-and-csrf.md)
@@ -12,10 +12,12 @@
 ## 决定
 
 1. **单套规范路由 + 显式双通道策略（`DEC-W0-03`）**：不重复挂载 `/api/v1` 与 `/api/desktop/v1` 两套 FastAPI 处理函数。在 `RouteAuthPolicy` 中新增必填、无默认通配的 `allowed_channels: frozenset[Literal["web_session", "desktop_bearer"]]`。
-2. **入口前缀与鉴权通道强绑定**：
-   - 直接访问 `/api/v1/*`（`original_path_prefix != "/api/desktop"`）：仅接受 `web_session` Cookie（并执行 ADR 0018 CSRF 防护），**显式豁免** `X-Sage-Desktop-Version` / `X-Sage-Contract-Epoch` 版本头校验，错误体默认返回 RFC 9457 `application/problem+json`。
-   - 通过 `/api/desktop/v1/*` 访问（`original_path_prefix == "/api/desktop"`）：仅接受 `desktop_bearer` OIDC 令牌（不接受 Cookie），继续执行版本头校验，错误体返回 Soul `ErrorEnvelope`。
-3. **默认拒绝与全量枚举防漏**：保持未登记路由一律 `403`。新增全路由矩阵测试枚举 `app.routes`，断言每一条注册路由都在策略表中显式声明 `allowed_channels`。BYOK 模型密钥配置（`/settings/providers*`）、账本对账（`/billing/ledger/reconciliation`）、诊断包（`/diagnostics/bundle`）、人工对账与治理签认、宿主嵌入票据签发（`POST /embed/claims`）及已退役写接口（`POST /video-generations`）锁为 `desktop_bearer` / 内部运营专用，不对网页会话开放。
+2. **双层入口边界与鉴权通道强绑定**：
+   - **生产边缘硬约束（提醒 B5）**：**生产边缘反向代理（Nginx）必须继续剥离 `/api/v1/*` 的 `Authorization` 头**，仅在 `/api/desktop/`、`/mcp/v1`、`/mcp/v1/` 保留 Bearer 并剥离 Cookie；B5 修改部署拓扑时不得丢失该约束。
+   - **应用层 `/api/desktop/v1/*`（`original_path_prefix == "/api/desktop"`）**：仅凭 `desktop_bearer` OIDC 令牌鉴权（并继续执行版本头校验、返回 Soul `ErrorEnvelope`）；对 `__Host-sv_session` 网页会话 Cookie **不认、忽略而非拒绝**（避免同源部署下旧控制台 `credentials: "same-origin"` 自动带上 Cookie 被打挂；带 Cookie 且无 Bearer 仍返回 `401`）。
+   - **应用层直接 `/api/v1/*`（`original_path_prefix != "/api/desktop"`）**：仅在 `__Host-sv_session` 与 `Authorization` 同时出现时返回 `400 AMBIGUOUS_AUTH_CREDENTIALS` 防混淆；既有 `sv_rt_*` 媒体票据 Cookie 不算网页会话凭据，不得触发拒绝。单独携带 `__Host-sv_session` 走 `web_session` 通道（含 ADR 0018 CSRF 防护、**显式豁免**桌面版本头校验、返回 RFC 9457）；在既有桌面集成兼容路径上，单独携带 Bearer 且路由允许 `desktop_bearer` 时继续走桌面校验。
+   - **媒体 GET 优先级**：当媒体 GET 同时携带该路径匹配的 `sv_rt_*` 票据 Cookie 与 `__Host-sv_session` 时，优先校验 `sv_rt_*`；若无匹配票据则回落校验 `__Host-sv_session`。
+3. **默认拒绝与最小网页开放**：保持未登记路由一律 `403`。新增全路由通道矩阵测试枚举 `app.routes`，断言每一条注册路由都在策略表中显式声明 `allowed_channels`，且**B1 网页可达集合严格等于契约中已实现会话的 18 个操作**（7 个新增 `/api/v1/auth/*` 网页路由 + `POST /api/v1/auth/resource-tickets` + B1 归属的 10 个 `existing_reusable` 接口）。其余 77 个既有路由一律保持仅 `desktop_bearer`，由 B3/B4/B5 在各自 PR 按契约逐条开放。
 4. **面向卖家的契约隔离**：冻结的 `apps/web`（将迁 `/ops/`）与既有桌面测试依赖 `GET /api/v1/products`、`GET /api/v1/video-projects`（裸数组）以及 `/api/v1/billing/projects-usage`、`/api/v1/video-projects/{id}/ledger`（含供应商/模型/成本字段）。单对象且无敏感字段的接口原路径复用；列表游标分页与彻底脱敏的卖家视图统一落在 `/api/v1/studio/*` 与 `/api/v1/credits/*`，底层复用同一应用服务，不改变现有桌面端响应结构。
 5. **同域路径分工与 MCP 独立源隔离（B5）**：
    - `video.sagegogo.com/` 托管新前端 `apps/studio` 静态产物（未就绪前指向静态占位页）；

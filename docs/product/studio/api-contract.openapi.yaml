@@ -185,11 +185,16 @@ paths:
     post:
       operationId: web_logout
       tags: [auth_session]
-      summary: Revoke current server session and clear session cookie
+      summary: Revoke current server session (or all active sessions when all_devices is true) and clear session cookie
       x-sv-status: "new"
       x-sv-owner-session: "B1"
       x-sv-auth: "web_session_csrf"
       x-sv-idempotency: "idempotent"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LogoutInput" }
       responses:
         "200":
           description: Logged out cleanly
@@ -1617,6 +1622,12 @@ components:
       required: [tenant_id]
       properties:
         tenant_id: { type: string, format: uuid, description: "Target tenant UUID to switch into" }
+
+    LogoutInput:
+      type: object
+      additionalProperties: false
+      properties:
+        all_devices: { type: boolean, description: "When true, revoke all active web sessions for the current user" }
 
     LogoutOutput:
       type: object
