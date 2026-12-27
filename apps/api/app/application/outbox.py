@@ -37,22 +37,33 @@ def _invoke_dispatcher(
     task_name: str,
     entity_id: UUID,
     tenant_id: UUID,
+    *,
+    shot_version_id: UUID | None = None,
 ) -> None:
     """Invoke a dispatcher with explicit tenant_id (supports legacy 2-arg test stubs)."""
     try:
         params = list(inspect.signature(dispatcher).parameters.values())
     except (TypeError, ValueError):
-        dispatcher(task_name, entity_id, tenant_id)
+        if shot_version_id is not None:
+            dispatcher(task_name, entity_id, tenant_id, shot_version_id=shot_version_id)
+        else:
+            dispatcher(task_name, entity_id, tenant_id)
         return
     accepts_varargs = any(
         p.kind is inspect.Parameter.VAR_POSITIONAL for p in params
     )
+    accepts_varkw = any(
+        p.kind is inspect.Parameter.VAR_KEYWORD for p in params
+    )
+    has_shot_kw = any(p.name == "shot_version_id" for p in params)
     positional = [
         p
         for p in params
         if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
     ]
-    if accepts_varargs or len(positional) >= 3:
+    if shot_version_id is not None and (accepts_varkw or has_shot_kw):
+        dispatcher(task_name, entity_id, tenant_id, shot_version_id=shot_version_id)
+    elif accepts_varargs or len(positional) >= 3:
         dispatcher(task_name, entity_id, tenant_id)
     else:
         dispatcher(task_name, entity_id)
@@ -338,34 +349,59 @@ async def publish_pending_video_project_outbox(
             )
             if dead_letter is not None:
                 with tenant_scope(dead_letter.tenant_id):
-                    projects = VideoProjectRepository(session, tenant_id=dead_letter.tenant_id)
-                    project = await projects.get_for_update(dead_letter.project_id)
-                    if (
-                        project is not None
-                        and project.status is VideoProjectStatus.RUNNING
-                        and project.current_step is not None
-                        and project.current_step.status is VideoStepStatus.RUNNING
-                        and project.revision == dead_letter.project_revision
-                    ):
+                    if dead_letter.shot_version_id is not None:
+                        from app.adapters.db.video_shot_repository import VideoShotRepository
+
+                        shots_repo = VideoShotRepository(session, tenant_id=dead_letter.tenant_id)
                         code = dead_letter.dead_letter_code or "OUTBOX_MAX_DELIVERY_ATTEMPTS"
-                        failed = project.fail_current_step(
-                            error_code=code,
-                            error_message=(
-                                "Task broker delivery exhausted retries and was dead-lettered. "
-                                "Retry after the broker recovers."
-                            ),
+                        await shots_repo.update_shot_version(
+                            dead_letter.shot_version_id,
+                            values={"status": "failed", "error_code": code},
                         )
-                        await projects.save(failed)
-                        await projects.append_event(
-                            project.id,
-                            "video.project.dispatch_dead_lettered",
-                            {
-                                "step": dead_letter.step_key,
-                                "error_code": code,
-                                "outbox_id": str(dead_letter.id),
-                                "delivery_attempt_count": dead_letter.delivery_attempt_count,
-                            },
-                        )
+                        if dead_letter.shot_id is not None:
+                            shot = await shots_repo.get_shot(
+                                dead_letter.project_id,
+                                dead_letter.shot_id,
+                                include_archived=True,
+                            )
+                            if (
+                                shot is not None
+                                and shot.current_version_id == dead_letter.shot_version_id
+                            ):
+                                await shots_repo.update_shot(
+                                    dead_letter.project_id,
+                                    dead_letter.shot_id,
+                                    values={"status": "failed"},
+                                )
+                    else:
+                        projects = VideoProjectRepository(session, tenant_id=dead_letter.tenant_id)
+                        project = await projects.get_for_update(dead_letter.project_id)
+                        if (
+                            project is not None
+                            and project.status is VideoProjectStatus.RUNNING
+                            and project.current_step is not None
+                            and project.current_step.status is VideoStepStatus.RUNNING
+                            and project.revision == dead_letter.project_revision
+                        ):
+                            code = dead_letter.dead_letter_code or "OUTBOX_MAX_DELIVERY_ATTEMPTS"
+                            failed = project.fail_current_step(
+                                error_code=code,
+                                error_message=(
+                                    "Task broker delivery exhausted retries and was dead-lettered. "
+                                    "Retry after the broker recovers."
+                                ),
+                            )
+                            await projects.save(failed)
+                            await projects.append_event(
+                                project.id,
+                                "video.project.dispatch_dead_lettered",
+                                {
+                                    "step": dead_letter.step_key,
+                                    "error_code": code,
+                                    "outbox_id": str(dead_letter.id),
+                                    "delivery_attempt_count": dead_letter.delivery_attempt_count,
+                                },
+                            )
                 event = None
             else:
                 event = await outbox.claim_due(lease_seconds=lease_seconds, outbox_id=outbox_id)
@@ -402,7 +438,13 @@ async def publish_pending_video_project_outbox(
         )
         assert event.lease_token is not None
         try:
-            _invoke_dispatcher(dispatcher, event.task_name, event.project_id, event.tenant_id)
+            _invoke_dispatcher(
+                dispatcher,
+                event.task_name,
+                event.project_id,
+                event.tenant_id,
+                shot_version_id=event.shot_version_id,
+            )
         except OSError:
             async with _transaction(session):
                 with tenant_scope(event.tenant_id):

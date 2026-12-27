@@ -1,6 +1,6 @@
 # ADR 0020：统一分镜、独立镜头实体与多镜头合成（AD-3）
 
-- 状态：`Proposed`（W0-2 草案，待 B2 设计闸门实施后更新为 `Accepted`）
+- 状态：`Accepted`（2026-12-27 经协调人批复 Q1–Q6 全采纳 A 及 9 条附加约束；B2 实施）
 - 日期：2026-12-27
 - 会话与归属：W0-2（草案）→ B2（实施）
 - 关联决策：[ADR 0008](0008-video-generation-runtime.md)、[ADR 0009](0009-paid-submit-fencing-and-reconciliation.md)、[ADR 0011](0011-video-outbox-bounded-worker-and-parallel-api-retirement.md)、[ADR 0016](0016-points-ledger-versioned-pricing-and-budget-attribution.md)
@@ -14,18 +14,23 @@
 1. **产线合一（不可变分镜绑定）**：视频项目新增可选且绑定后不可变的 `source_storyboard_version_id` 与 `source_script_version_id` 引用；切换分镜必须新建项目或复制新轮次。
 2. **独立镜头实体与只追加版本（数据边界）**：新增 `video_project_shots`（顺序、时长、画面描述、口播、字幕、绑定卖点 ID、转场、状态、`current_version_id`）与只追加 `video_project_shot_versions`（每次重生成新增版本，旧版本与产物永久可查）。
    - 绑定已批准分镜的项目：在创建事务内把分镜条目**拷贝展开**为初始镜头，保留已确认/锁定的 `bound_fact_ids`（修改文案不影响历史 `storyboard_versions`）。
-   - 未绑定分镜的新建项目（一句话开工 / 快速模式）：前序脚本分镜步骤产出同样落入 `video_project_shots`，统一走多镜头执行器。
-   - 历史单片段存量项目：迁移**不回填、不改写**历史行，读取层将其单文件片段兼容投影为 1 个只读历史镜头（`is_legacy_single_clip: true`）。
-3. **事实红线延续**：新增或修改镜头口播/字幕时校验 `bound_fact_ids` 必须全部属于当前项目关联快照的 `confirmed` 或 `locked` 卖点；引用未确认卖点在执行前硬拒并返回稳定错误码（`422 FACT_NOT_CONFIRMED` / `FACT_BINDING_INVALID`）。
-4. **镜头粒度付费围栏（延续 ADR 0009）**：
-   - 每个镜头版本的生成提交拥有独立幂等键与唯一 `points_ledger_entries` 预扣/结算/释放分录；重生成必生成新版本与新键，禁止复用旧键。
-   - B2 必须扩展迁移 `0020`/`0030` 中的部分唯一索引（`uq_vpsa_active_video_image`、`uq_vpsa_active_tts`、`uq_vpsa_active_text`、`uq_vpe_video_image_submit_attempted`）纳入 `shot_version_id` 作用域，以安全支持同项目多镜头并发。
+   - **绑定与未绑定（Q1=A、Q2=A）**：绑定已批准分镜的项目跳过前置文本步骤（标 `SKIPPED`，零重复 LLM 消耗），默认停在 `script` 闸门待确认并提供 `skip_script_gate` 选项。未绑定分镜的新建项目（一句话开工 / 快速模式）不反向伪造 `storyboard_versions`，前序脚本分镜步骤产出直接落入 `video_project_shots`，统一走多镜头执行器。
+   - **历史单片段存量项目**：迁移**不回填、不改写**历史行，读取层将其单文件片段兼容投影为 1 个只读历史镜头（`is_legacy_single_clip: true`，虚拟镜头 ID 使用 `uuid5(LEGACY_SINGLE_CLIP_SHOT_NAMESPACE, str(project_id))`，不直接等于项目 ID）。
+3. **事实红线与口播免费预检（Q4=A）**：新增或修改镜头口播/字幕时校验 `bound_fact_ids` 必须全部属于当前项目关联快照的 `confirmed` 或 `locked` 卖点；引用未确认卖点在执行前硬拒并返回稳定错误码（`422 FACT_NOT_CONFIRMED` / `FACT_BINDING_INVALID`）。写入或修改口播时执行免费时长预检（按字数与语种估算朗读时长，明显超出镜头时长直接 `422 VOICEOVER_TOO_LONG`）；各镜头配音统一使用同一音色和语速参数。
+4. **镜头粒度付费围栏、并发上限与取消语义（延续 ADR 0009、0011）**：
+   - 每个镜头版本的生成提交拥有独立幂等键与唯一 `points_ledger_entries` 预扣/结算/释放分录；重生成必生成新版本与新键，禁止复用旧键；逐镜失败桶沿用现有项目级账本语义（“失败不扣点”对外承诺由 B4 落实）。
+   - 迁移 `0034_shots_and_multiclip`（B1 占用 `0033`）扩展 `0020`/`0030` 中的部分唯一索引（`uq_vpsa_active_video_image`、`uq_vpsa_active_tts`、`uq_vpsa_active_text`、`uq_vpe_video_image_submit_attempted`、`uq_vpe_tts_submit_attempted`）纳入 `shot_version_id` 作用域，并在 `video_project_shot_versions` 建 `uq_vpsv_shot_active`。
+   - **硬顶派生（Q3=A）**：派生硬顶仅由项目持久化 `target_duration_seconds`（15/30）和固定常量 `MAX_SHOTS_BY_TARGET_DURATION`（`{15: 6, 30: 12}`）算出，不得随当前镜头数浮动，严格保留 `0` = 禁止语义；`max_video_seconds` 按向供应商请求的秒数计数。
+   - **DB 层并发上限与持久化 Outbox**：并发上限（默认 3）在 `video_projects` 行锁内统计活跃镜头版本数强制执行；每镜生成经 `video_project_outbox_events`（`video_project.shot.dispatch.v1`）走有界执行与重启按镜恢复。
+   - **取消语义（Q5=A）**：取消仅阻止新的付费提交；已提交给供应商的任务必须继续轮询或进入对账直至结算/释放。内部 `VideoProjectStatus` 保持 5 态不变（取消后落 `failed` + `PROJECT_CANCELLED` + `cancelled_at`），桌面重试/恢复入口遇 `cancelled_at` 一律拒绝；Studio 投影层派生 `cancelled` / `reconciling`。
+   - **单调事件表**：新增严格只追加 `video_project_stream_events` 表（项目行锁分配连续 `sequence` `1..N`），支撑 B3 SSE 契约。
    - 结果不明（`unknown`）严格维持“不重发、不放行、保持预扣进对账”。
 5. **一致性与合成升级**：
-   - 视频执行分支按模型能力矩阵接通 `reference_image_urls`、`first_frame_url`、`last_frame_url`、`audio`、`seed`（不支持时安全降级）。
-   - `MediaAssemblyRequest` 与 `ffmpeg_assembler.py` 新增受限枚举 `xfade` 视频转场（含总时长补偿计算）、跨镜头配音与字幕时间轴对齐，以及口播时段背景音乐自动压低（sidechain ducking），支持 **15 秒** 与 **30 秒** 成片规格。
-   - 单独重生成一个镜头仅使合成与技术评审标记为待重做，不影响其他镜头与未受影响的已确认产物。
-6. **技术评审与接缝预留**：更新 `domain/video/review.py` 适配多镜头时长容差、转场处黑帧防误报与静音检测。B2 独占执行器 `video_project_executor.py`，向 **B3** 预留取消检查钩子与单调序号 PG 事件写入接缝，向 **B4** 预留取价与托管凭据解析端口接缝。
+   - 视频执行分支按模型能力矩阵接通 `reference_image_urls`、`first_frame_url`、`last_frame_url`、`seed`（不支持时安全降级）；**模型原生音频默认关闭（`audio=False`）**，合成归一化一律丢弃片段自带音轨（`-an`），成片音轨仅由配音与背景音乐组成。
+   - 合成前硬校验各镜头时长之和等于 `target_duration_seconds`（不等返 `422 SHOT_DURATION_SUM_MISMATCH`）；镜头时长范围与契约一致（1–15 秒）。
+   - `MediaAssemblyRequest` 与 `ffmpeg_assembler.py` 新增受限枚举 `xfade` 视频转场（含总时长补偿计算）、跨镜头配音（`adelay` 对齐）与字幕时间轴对齐，以及口播时段背景音乐自动压低（`sidechaincompress` + `alimiter`），支持 **15 秒** 与 **30 秒** 成片规格。
+   - 单独重生成一个镜头仅使合成与技术评审标记为待重做（`assembly_stale` / `review_stale`），不影响其他镜头与未受影响的已确认产物。
+6. **技术评审、成员权限结论与接缝预留（Q6=A）**：更新 `domain/video/review.py` 适配多镜头时长容差、转场处黑帧防误报、有 BGM 时口播存在性校验与镜头完整性。4 道创作闸门属日常创作者流程，领域层允许普通成员（`member` + `desktop.store`）操作，B2 不修改 `auth.py`/`main.py`/`settings.py`，HTTP 层由 B3 在新路由落地。B2 独占执行器，向 **B3** 预留取消检查钩子与单调序号 PG 事件写入接缝，向 **B4** 预留取价与托管凭据解析端口接缝。
 
 ## 比较过的方案
 

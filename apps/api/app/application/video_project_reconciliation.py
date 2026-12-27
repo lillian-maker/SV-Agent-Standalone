@@ -11,6 +11,7 @@ from app.adapters.db.video_project_submit_repository import (
     ACTIVE_ATTEMPT_STATUSES,
     VideoProjectSubmitRepository,
 )
+from app.adapters.db.video_shot_repository import VideoShotRepository
 from app.application.points_ledger import PointsLedgerService
 from app.application.video_project_journal import (
     find_legacy_unreconciled_items,
@@ -20,6 +21,7 @@ from app.application.video_projects import VideoProjectNotFound
 from app.domain.common.canonical import canonical_digest
 from app.domain.video.contracts import validate_task_id, video_route
 from app.domain.video.projects import VideoProjectStatus, VideoStepStatus
+from app.domain.video.shots import ShotStatus
 from app.ports.video_project_journal import UnreconciledSubmit
 
 ReconciliationResolution = Literal["attach_task_id", "confirm_not_charged", "confirm_charged"]
@@ -144,6 +146,8 @@ class VideoProjectReconciliationService:
         input_digest: str | None = None
         provider: str | None = None
         model: str | None = None
+        shot_id: UUID | None = None
+        shot_version_id: UUID | None = None
         if command.attempt_id is not None:
             attempt = await self._submits.get_attempt(command.attempt_id, for_update=True)
             if attempt is None or attempt.project_id != project_id:
@@ -159,6 +163,8 @@ class VideoProjectReconciliationService:
             input_digest = attempt.input_digest
             provider = attempt.provider
             model = attempt.model
+            shot_id = attempt.shot_id
+            shot_version_id = attempt.shot_version_id
         else:
             assert command.legacy_attempt_sequence is not None
             legacy_items = await find_legacy_unreconciled_items(self._session, project_id)
@@ -240,6 +246,25 @@ class VideoProjectReconciliationService:
                     reconciliation_id=record.id,
                     reason_code="MANUAL_CONFIRM_CHARGED",
                 )
+            if shot_version_id is not None and shot_id is not None:
+                shots_repo = VideoShotRepository(self._session)
+                next_shot_status = (
+                    ShotStatus.GENERATING.value
+                    if command.resolution == "attach_task_id"
+                    else (
+                        ShotStatus.CANCELLED.value
+                        if project.cancel_requested_at is not None or project.cancelled_at is not None
+                        else ShotStatus.FAILED.value
+                    )
+                )
+                await shots_repo.update_shot_version(
+                    shot_version_id, values={"status": next_shot_status}
+                )
+                shot = await shots_repo.get_shot(project_id, shot_id, include_archived=True)
+                if shot is not None and shot.current_version_id == shot_version_id:
+                    await shots_repo.update_shot(
+                        project_id, shot_id, values={"status": next_shot_status}
+                    )
 
         await self._projects.append_event(
             project_id,
@@ -271,37 +296,48 @@ class VideoProjectReconciliationService:
                 )
             )
             if operation == "video":
+                payload = {
+                    "step": step_key,
+                    "provider": resolved_provider,
+                    "model": resolved_model,
+                    "task_id": external_task_id,
+                    "reconciled": True,
+                    "reconciliation_id": str(record.id),
+                }
+                if shot_version_id is not None:
+                    payload["shot_id"] = str(shot_id)
+                    payload["shot_version_id"] = str(shot_version_id)
                 await self._projects.append_event(
                     project_id,
                     "video.project.video_submitted",
-                    {
-                        "step": step_key,
-                        "provider": resolved_provider,
-                        "model": resolved_model,
-                        "task_id": external_task_id,
-                        "reconciled": True,
-                        "reconciliation_id": str(record.id),
-                    },
+                    payload,
                 )
             elif operation == "image":
+                payload = {
+                    "step": step_key,
+                    "input_digest": input_digest or "",
+                    "provider": resolved_provider,
+                    "model": resolved_model,
+                    "task_id": external_task_id,
+                    "units": {},
+                    "reconciled": True,
+                    "reconciliation_id": str(record.id),
+                }
+                if shot_version_id is not None:
+                    payload["shot_id"] = str(shot_id)
+                    payload["shot_version_id"] = str(shot_version_id)
                 await self._projects.append_event(
                     project_id,
                     "video.project.image_submitted",
-                    {
-                        "step": step_key,
-                        "input_digest": input_digest or "",
-                        "provider": resolved_provider,
-                        "model": resolved_model,
-                        "task_id": external_task_id,
-                        "units": {},
-                        "reconciled": True,
-                        "reconciliation_id": str(record.id),
-                    },
+                    payload,
                 )
 
         current_step = project.current_step
         if (
-            project.status is VideoProjectStatus.FAILED
+            shot_version_id is None
+            and project.cancelled_at is None
+            and project.cancel_requested_at is None
+            and project.status is VideoProjectStatus.FAILED
             and not project.is_gate_rejected
             and current_step is not None
             and current_step.key.value == step_key

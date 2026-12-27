@@ -1,0 +1,983 @@
+"""Commit-free application service for unified storyboard→shots orchestration (B2 / AD-3)."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime
+from typing import Any
+from uuid import UUID, uuid4
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.adapters.db.repositories import ProductRepository, ScriptRepository
+from app.adapters.db.video_project_outbox_repository import VideoProjectOutboxRepository
+from app.adapters.db.video_project_repository import VideoProjectRepository
+from app.adapters.db.video_project_submit_repository import ACTIVE_ATTEMPT_STATUSES
+from app.adapters.db.video_shot_repository import VideoShotRepository
+from app.application.outbox import VIDEO_PROJECT_TASK_NAME
+from app.application.video_project_facts import (
+    resolve_and_validate_binding,
+    verify_bound_facts_for_update,
+)
+from app.application.video_projects import VideoProjectNotFound
+from app.domain.common.canonical import canonical_digest
+from app.domain.products.entities import FactStatus
+from app.domain.video.projects import (
+    FactBindingMode,
+    ProjectCancelledError,
+    VideoProject,
+    VideoProjectStatus,
+    VideoStepStatus,
+)
+from app.domain.video.scenes import GateKey, SceneKey, StepKey
+from app.domain.video.shots import (
+    DEFAULT_TRANSITION_DURATION_SECONDS,
+    MAX_CONCURRENT_ACTIVE_SHOTS_PER_PROJECT,
+    FactBindingInvalidError,
+    FactNotConfirmedError,
+    LegacyProjectReadOnlyError,
+    ShotConcurrencyLimitError,
+    ShotDurationInvalidError,
+    ShotLimitExceededError,
+    ShotNotFoundError,
+    ShotOrderInvalidError,
+    ShotReconcileRequiredError,
+    ShotStatus,
+    ShotSubmitActiveError,
+    StoryboardBindingMismatchError,
+    StoryboardNotApprovedError,
+    TransitionType,
+    VideoShot,
+    VideoShotVersion,
+    derive_studio_project_status,
+    max_shots_for_target_duration,
+    project_legacy_single_clip_shot,
+    shot_version_idempotency_key,
+    validate_shot_duration,
+    validate_shot_voiceover_duration,
+    validate_transition_duration,
+)
+from app.domain.video.stream_events import (
+    EVENT_GATE_AWAITING_DECISION,
+    EVENT_PROJECT_CANCELLED,
+    EVENT_PROJECT_CREATED,
+    EVENT_SHOT_CANCELLED,
+    EVENT_SHOT_GENERATION_STARTED,
+    EVENT_SHOT_REGENERATING,
+    EVENT_SHOT_UPDATED,
+    build_gate_awaiting_decision_payload,
+    build_project_cancelled_payload,
+    build_project_created_payload,
+    build_shot_cancelled_payload,
+    build_shot_generation_started_payload,
+    build_shot_regenerating_payload,
+    build_shot_updated_payload,
+)
+
+_PRIOR_TEXT_STEP_KEYS: frozenset[StepKey] = frozenset(
+    {
+        StepKey.VIDEO_ANALYSIS,
+        StepKey.STRATEGY,
+        StepKey.COMPLIANCE,
+        StepKey.CHARACTER_IDENTITY,
+        StepKey.VLOG_STRATEGY,
+        StepKey.SCRIPTS,
+        StepKey.REMIX_SCRIPT,
+        StepKey.STORYBOARDS,
+        StepKey.FAST_DRAFT,
+    }
+)
+
+
+@dataclass(frozen=True, slots=True)
+class ShotCreateInput:
+    visual_prompt: str
+    duration_seconds: int
+    voiceover_text: str = ""
+    caption_text: str = ""
+    transition_type: TransitionType = TransitionType.NONE
+    transition_duration_seconds: float = 0.0
+    bound_fact_ids: tuple[UUID, ...] = ()
+    position: int | None = None
+    source_storyboard_shot_index: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ShotUpdateInput:
+    visual_prompt: str | None = None
+    voiceover_text: str | None = None
+    caption_text: str | None = None
+    duration_seconds: int | None = None
+    transition_type: TransitionType | None = None
+    transition_duration_seconds: float | None = None
+    bound_fact_ids: tuple[UUID, ...] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class StoryboardProjectCreateCommand:
+    storyboard_id: UUID
+    scene: SceneKey = SceneKey.S1_PRODUCT_DIRECT
+    title: str = ""
+    brief: Mapping[str, Any] | None = None
+    target_duration_seconds: int = 15
+    skip_script_gate: bool = False
+    created_by_user_id: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class ShotDispatchResult:
+    shot: VideoShot
+    version: VideoShotVersion
+    outbox_id: UUID
+    is_regeneration: bool
+
+
+@dataclass(frozen=True, slots=True)
+class CancelProjectResult:
+    project: VideoProject
+    completed_shot_count: int
+    cancelled_shot_count: int
+    reconciling_shot_count: int
+
+
+class StoryboardNotFoundError(Exception):
+    code = "STORYBOARD_NOT_FOUND"
+
+
+class VideoShotService:
+    """Commit-free domain service managing multi-shot projects, versions, and cancellation."""
+
+    def __init__(self, session: AsyncSession, *, tenant_id: UUID | None = None) -> None:
+        self._session = session
+        self._projects = VideoProjectRepository(session, tenant_id=tenant_id)
+        self._shots = VideoShotRepository(session, tenant_id=tenant_id)
+        self._scripts = ScriptRepository(session, tenant_id=tenant_id)
+        self._products = ProductRepository(session, tenant_id=tenant_id)
+        self._outbox = VideoProjectOutboxRepository(session, tenant_id=tenant_id)
+
+    async def create_project_from_storyboard(
+        self,
+        command: StoryboardProjectCreateCommand,
+    ) -> tuple[VideoProject, list[VideoShot]]:
+        storyboard = await self._scripts.get_storyboard(command.storyboard_id, for_update=True)
+        if storyboard is None:
+            raise StoryboardNotFoundError(f"Storyboard {command.storyboard_id} was not found.")
+        validation = storyboard.validation_report if isinstance(storyboard.validation_report, dict) else {}
+        if validation.get("ok") is False or validation.get("passed") is False:
+            raise StoryboardNotApprovedError("Storyboard validation has blocking failures.")
+        if command.target_duration_seconds not in (15, 30):
+            raise ShotDurationInvalidError("target_duration_seconds must be 15 or 30.")
+        max_shots = max_shots_for_target_duration(command.target_duration_seconds)
+
+        raw_draft = storyboard.draft if isinstance(storyboard.draft, dict) else {}
+        raw_shots = raw_draft.get("shots")
+        if not isinstance(raw_shots, list) or not raw_shots:
+            raise StoryboardNotApprovedError("Storyboard contains no shots.")
+        if len(raw_shots) > max_shots:
+            raise ShotLimitExceededError(
+                f"Storyboard has {len(raw_shots)} shots, exceeding limit {max_shots} "
+                f"for {command.target_duration_seconds}s project."
+            )
+
+        snapshot = await self._products.get_snapshot(storyboard.snapshot_id)
+        if snapshot is None:
+            raise StoryboardBindingMismatchError("Storyboard product snapshot was not found.")
+
+        selected_fact_ids = tuple(UUID(str(x)) for x in (storyboard.selected_fact_ids or ()))
+        excluded_fact_ids = tuple(UUID(str(x)) for x in (storyboard.excluded_fact_ids or ()))
+        binding = await resolve_and_validate_binding(
+            self._session,
+            scene=command.scene,
+            product_id=snapshot.source_id,
+            fact_snapshot_id=storyboard.snapshot_id,
+            selected_fact_ids=selected_fact_ids,
+            excluded_fact_ids=excluded_fact_ids,
+        )
+
+        brief = dict(command.brief or {})
+        brief.setdefault("product_name", snapshot.title)
+        brief.setdefault("duration_seconds", command.target_duration_seconds)
+        brief.setdefault("aspect_ratio", str(raw_draft.get("aspect_ratio") or "9:16"))
+        language = str(brief.get("language") or "zh-CN")
+        speed = _safe_float(brief.get("tts_speed"), 1.0)
+
+        now = datetime.now(UTC)
+        project = VideoProject.create(
+            scene=command.scene,
+            title=command.title or snapshot.title or "Untitled Studio Project",
+            brief=brief,
+            now=now,
+            product_id=binding.product_id,
+            fact_snapshot_id=binding.fact_snapshot_id,
+            fact_binding_mode=binding.mode,
+            selected_fact_ids=binding.selected_fact_ids,
+            excluded_fact_ids=binding.excluded_fact_ids,
+            created_by_user_id=command.created_by_user_id,
+            source_storyboard_version_id=storyboard.id,
+            source_script_version_id=storyboard.script_version_id,
+            target_duration_seconds=command.target_duration_seconds,
+        )
+
+        # Skip prior text steps; pause at script gate unless explicitly skipped (Q2=A).
+        updated_steps = []
+        pause_index: int | None = None
+        first_media_index: int | None = None
+        for idx, step in enumerate(project.steps):
+            if step.key in _PRIOR_TEXT_STEP_KEYS:
+                status = VideoStepStatus.SKIPPED
+                output: dict[str, Any] | None = {
+                    "skipped": True,
+                    "reason": "bound_to_storyboard_version",
+                    "source_storyboard_version_id": str(storyboard.id),
+                }
+                if step.gate_after is GateKey.SCRIPT and not command.skip_script_gate:
+                    pause_index = idx
+                updated_steps.append(
+                    replace(step, status=status, output=output, started_at=now, finished_at=now)
+                )
+            else:
+                if first_media_index is None:
+                    first_media_index = idx
+                updated_steps.append(step)
+
+        if pause_index is not None:
+            project = replace(
+                project,
+                status=VideoProjectStatus.AWAITING_APPROVAL,
+                steps=tuple(updated_steps),
+                current_step_index=pause_index,
+                updated_at=now,
+            )
+        else:
+            project = replace(
+                project,
+                status=VideoProjectStatus.DRAFT,
+                steps=tuple(updated_steps),
+                current_step_index=first_media_index if first_media_index is not None else 0,
+                updated_at=now,
+            )
+
+        parsed_shots: list[VideoShot] = []
+        for idx, item in enumerate(raw_shots, start=1):
+            if not isinstance(item, dict):
+                continue
+            visual = str(
+                item.get("visual")
+                or item.get("visual_prompt")
+                or item.get("prompt")
+                or f"Shot {idx}"
+            ).strip()
+            voiceover = str(item.get("voiceover") or item.get("voiceover_text") or "").strip()
+            caption = str(item.get("on_screen_text") or item.get("caption_text") or "").strip()
+            raw_dur = item.get("duration_seconds", max(1, command.target_duration_seconds // len(raw_shots)))
+            dur = validate_shot_duration(round(float(raw_dur)))
+            validate_shot_voiceover_duration(
+                voiceover,
+                duration_seconds=dur,
+                language=language,
+                speed=speed,
+            )
+            shot_fact_ids = tuple(
+                UUID(str(fid)) for fid in (item.get("bound_fact_ids") or ())
+            )
+            if shot_fact_ids:
+                await self._verify_shot_fact_ids(project, shot_fact_ids)
+            raw_t = str(item.get("transition_type") or "none").strip().lower()
+            try:
+                t_type = TransitionType(raw_t)
+            except ValueError:
+                t_type = TransitionType.NONE
+            t_dur = validate_transition_duration(
+                t_type,
+                _safe_float(item.get("transition_duration_seconds"), DEFAULT_TRANSITION_DURATION_SECONDS)
+                if t_type is not TransitionType.NONE
+                else 0.0,
+            )
+            parsed_shots.append(
+                VideoShot(
+                    id=uuid4(),
+                    project_id=project.id,
+                    position=idx,
+                    source_storyboard_shot_index=int(item.get("index", idx)),
+                    visual_prompt=visual,
+                    voiceover_text=voiceover,
+                    caption_text=caption,
+                    duration_seconds=dur,
+                    transition_type=t_type,
+                    transition_duration_seconds=t_dur,
+                    bound_fact_ids=shot_fact_ids,
+                    status=ShotStatus.PENDING,
+                    current_version_id=None,
+                    current_version_number=0,
+                    invalidated_downstream=False,
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+
+        await self._projects.add(project)
+        await self._shots.add_shots(parsed_shots)
+        studio_status = derive_studio_project_status(project, parsed_shots)
+        await self._shots.append_stream_event(
+            project.id,
+            EVENT_PROJECT_CREATED,
+            build_project_created_payload(
+                title=project.title,
+                status=studio_status.value,
+                target_duration_seconds=command.target_duration_seconds,
+                aspect_ratio=str(brief.get("aspect_ratio") or "9:16"),
+                shot_count=len(parsed_shots),
+                storyboard_id=storyboard.id,
+            ),
+            occurred_at=now,
+        )
+        if pause_index is not None:
+            await self._shots.append_stream_event(
+                project.id,
+                EVENT_GATE_AWAITING_DECISION,
+                build_gate_awaiting_decision_payload(gate_key="script"),
+                occurred_at=now,
+            )
+        return project, parsed_shots
+
+    async def expand_shots_from_step_output(
+        self,
+        project_id: UUID,
+        raw_shots: Sequence[Mapping[str, Any]],
+        *,
+        target_duration_seconds: int = 15,
+    ) -> list[VideoShot]:
+        project = await self._projects.get_for_update(project_id)
+        if project is None:
+            raise VideoProjectNotFound(str(project_id))
+        existing = await self._shots.list_shots(project_id)
+        if existing:
+            return existing
+        if not raw_shots:
+            return []
+        max_shots = max_shots_for_target_duration(target_duration_seconds)
+        if len(raw_shots) > max_shots:
+            raise ShotLimitExceededError(
+                f"Cannot expand {len(raw_shots)} shots; limit is {max_shots}."
+            )
+        now = datetime.now(UTC)
+        language = str(project.brief.get("language") or "zh-CN")
+        speed = _safe_float(project.brief.get("tts_speed"), 1.0)
+        created: list[VideoShot] = []
+        for idx, item in enumerate(raw_shots, start=1):
+            dur = validate_shot_duration(round(float(item.get("duration_seconds", 3))))
+            voiceover = str(item.get("voiceover") or item.get("voiceover_text") or "").strip()
+            if voiceover:
+                validate_shot_voiceover_duration(
+                    voiceover,
+                    duration_seconds=dur,
+                    language=language,
+                    speed=speed,
+                )
+            shot_fact_ids = tuple(
+                UUID(str(fid)) for fid in (item.get("bound_fact_ids") or ())
+            )
+            if shot_fact_ids and project.fact_binding_mode is FactBindingMode.BOUND:
+                await self._verify_shot_fact_ids(project, shot_fact_ids)
+            created.append(
+                VideoShot(
+                    id=uuid4(),
+                    project_id=project_id,
+                    position=idx,
+                    source_storyboard_shot_index=int(item.get("index", idx)),
+                    visual_prompt=str(
+                        item.get("visual") or item.get("visual_prompt") or f"Shot {idx}"
+                    ).strip(),
+                    voiceover_text=voiceover,
+                    caption_text=str(
+                        item.get("on_screen_text") or item.get("caption_text") or ""
+                    ).strip(),
+                    duration_seconds=dur,
+                    transition_type=TransitionType.NONE,
+                    transition_duration_seconds=0.0,
+                    bound_fact_ids=shot_fact_ids,
+                    status=ShotStatus.PENDING,
+                    current_version_id=None,
+                    current_version_number=0,
+                    invalidated_downstream=False,
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+        await self._shots.add_shots(created)
+        return created
+
+    async def list_shots(self, project_id: UUID) -> list[VideoShot]:
+        project = await self._projects.get(project_id)
+        if project is None:
+            raise VideoProjectNotFound(str(project_id))
+        shots = await self._shots.list_shots(project_id)
+        if shots:
+            return shots
+        legacy = project_legacy_single_clip_shot(project)
+        return [legacy] if legacy is not None else []
+
+    async def create_shot(self, project_id: UUID, data: ShotCreateInput) -> VideoShot:
+        project = await self._require_mutable_project(project_id)
+        existing = await self._shots.list_shots(project_id)
+        target_duration = _effective_target_duration(project)
+        max_shots = max_shots_for_target_duration(target_duration)
+        if len(existing) >= max_shots:
+            raise ShotLimitExceededError(
+                f"Project already has {len(existing)} shots (max {max_shots} "
+                f"for {target_duration}s target duration)."
+            )
+        dur = validate_shot_duration(data.duration_seconds)
+        t_dur = validate_transition_duration(data.transition_type, data.transition_duration_seconds)
+        validate_shot_voiceover_duration(
+            data.voiceover_text,
+            duration_seconds=dur,
+            language=str(project.brief.get("language") or "zh-CN"),
+            speed=_safe_float(project.brief.get("tts_speed"), 1.0),
+        )
+        if data.bound_fact_ids:
+            await self._verify_shot_fact_ids(project, data.bound_fact_ids)
+        now = datetime.now(UTC)
+        pos = len(existing) + 1
+        shot = VideoShot(
+            id=uuid4(),
+            project_id=project_id,
+            position=pos,
+            source_storyboard_shot_index=data.source_storyboard_shot_index,
+            visual_prompt=data.visual_prompt.strip(),
+            voiceover_text=data.voiceover_text.strip(),
+            caption_text=data.caption_text.strip(),
+            duration_seconds=dur,
+            transition_type=data.transition_type,
+            transition_duration_seconds=t_dur,
+            bound_fact_ids=data.bound_fact_ids,
+            status=ShotStatus.PENDING,
+            current_version_id=None,
+            current_version_number=0,
+            invalidated_downstream=False,
+            created_at=now,
+            updated_at=now,
+        )
+        await self._shots.add_shot(shot)
+        await self._projects.update_stale_flags(
+            project_id, assembly_stale=True, review_stale=True, updated_at=now
+        )
+        await self._shots.append_stream_event(
+            project_id,
+            EVENT_SHOT_UPDATED,
+            build_shot_updated_payload(
+                shot_id=shot.id,
+                position=shot.position,
+                invalidated_downstream=False,
+            ),
+            occurred_at=now,
+        )
+        return shot
+
+    async def update_shot(
+        self,
+        project_id: UUID,
+        shot_id: UUID,
+        data: ShotUpdateInput,
+    ) -> VideoShot:
+        project = await self._require_mutable_project(project_id)
+        shot = await self._shots.get_shot(project_id, shot_id, for_update=True)
+        if shot is None:
+            raise ShotNotFoundError(f"Shot {shot_id} was not found.")
+        new_duration = (
+            validate_shot_duration(data.duration_seconds)
+            if data.duration_seconds is not None
+            else shot.duration_seconds
+        )
+        new_voiceover = (
+            data.voiceover_text.strip()
+            if data.voiceover_text is not None
+            else shot.voiceover_text
+        )
+        validate_shot_voiceover_duration(
+            new_voiceover,
+            duration_seconds=new_duration,
+            language=str(project.brief.get("language") or "zh-CN"),
+            speed=_safe_float(project.brief.get("tts_speed"), 1.0),
+        )
+        new_t_type = data.transition_type if data.transition_type is not None else shot.transition_type
+        new_t_dur = (
+            data.transition_duration_seconds
+            if data.transition_duration_seconds is not None
+            else (
+                shot.transition_duration_seconds
+                if shot.transition_duration_seconds > 0
+                else DEFAULT_TRANSITION_DURATION_SECONDS
+            )
+        )
+        validated_t_dur = validate_transition_duration(
+            new_t_type,
+            0.0 if new_t_type is TransitionType.NONE else new_t_dur,
+        )
+        if data.bound_fact_ids is not None and data.bound_fact_ids:
+            await self._verify_shot_fact_ids(project, data.bound_fact_ids)
+        values: dict[str, Any] = {
+            "duration_seconds": new_duration,
+            "voiceover_text": new_voiceover,
+            "transition_type": new_t_type.value,
+            "transition_duration_seconds": validated_t_dur,
+        }
+        if data.visual_prompt is not None:
+            values["visual_prompt"] = data.visual_prompt.strip()
+        if data.caption_text is not None:
+            values["caption_text"] = data.caption_text.strip()
+        if data.bound_fact_ids is not None:
+            values["bound_fact_ids"] = [str(fid) for fid in data.bound_fact_ids]
+        mark_stale = shot.current_version_id is not None or data.duration_seconds is not None
+        if mark_stale:
+            values["invalidated_downstream"] = True
+        now = datetime.now(UTC)
+        updated = await self._shots.update_shot(project_id, shot_id, values=values, updated_at=now)
+        assert updated is not None
+        if mark_stale:
+            await self._projects.update_stale_flags(
+                project_id, assembly_stale=True, review_stale=True, updated_at=now
+            )
+        await self._shots.append_stream_event(
+            project_id,
+            EVENT_SHOT_UPDATED,
+            build_shot_updated_payload(
+                shot_id=updated.id,
+                position=updated.position,
+                invalidated_downstream=updated.invalidated_downstream,
+            ),
+            occurred_at=now,
+        )
+        return updated
+
+    async def reorder_shots(
+        self,
+        project_id: UUID,
+        ordered_shot_ids: Sequence[UUID],
+    ) -> list[VideoShot]:
+        await self._require_mutable_project(project_id)
+        existing = await self._shots.list_shots(project_id)
+        existing_ids = {s.id for s in existing}
+        requested_ids = list(ordered_shot_ids)
+        if len(requested_ids) != len(existing_ids) or set(requested_ids) != existing_ids:
+            raise ShotOrderInvalidError(
+                "ordered_shot_ids must contain every active shot ID exactly once."
+            )
+        now = datetime.now(UTC)
+        reordered = await self._shots.reorder_shots(project_id, requested_ids, updated_at=now)
+        await self._projects.update_stale_flags(
+            project_id, assembly_stale=True, review_stale=True, updated_at=now
+        )
+        if reordered:
+            await self._shots.append_stream_event(
+                project_id,
+                EVENT_SHOT_UPDATED,
+                build_shot_updated_payload(
+                    shot_id=reordered[0].id,
+                    position=reordered[0].position,
+                    invalidated_downstream=True,
+                ),
+                occurred_at=now,
+            )
+        return reordered
+
+    async def archive_shot(self, project_id: UUID, shot_id: UUID) -> list[VideoShot]:
+        await self._require_mutable_project(project_id)
+        target = await self._shots.get_shot(project_id, shot_id, for_update=True)
+        if target is None:
+            raise ShotNotFoundError(f"Shot {shot_id} was not found.")
+        active = await self._shots.get_active_version_for_shot(shot_id)
+        if active is not None:
+            if active.status is ShotStatus.RECONCILING:
+                raise ShotReconcileRequiredError("Cannot archive a shot awaiting reconciliation.")
+            raise ShotSubmitActiveError("Cannot archive a shot while generation is active.")
+        now = datetime.now(UTC)
+        remaining = await self._shots.archive_shot(project_id, shot_id, archived_at=now)
+        await self._projects.update_stale_flags(
+            project_id, assembly_stale=True, review_stale=True, updated_at=now
+        )
+        await self._shots.append_stream_event(
+            project_id,
+            EVENT_SHOT_UPDATED,
+            build_shot_updated_payload(
+                shot_id=shot_id,
+                position=target.position,
+                invalidated_downstream=True,
+            ),
+            occurred_at=now,
+        )
+        return remaining
+
+    async def list_shot_versions(
+        self,
+        project_id: UUID,
+        shot_id: UUID,
+        *,
+        limit: int = 50,
+    ) -> list[VideoShotVersion]:
+        project = await self._projects.get(project_id)
+        if project is None:
+            raise VideoProjectNotFound(str(project_id))
+        shot = await self._shots.get_shot(project_id, shot_id, include_archived=True)
+        if shot is None:
+            raise ShotNotFoundError(f"Shot {shot_id} was not found.")
+        return await self._shots.list_shot_versions(project_id, shot_id, limit=limit)
+
+    async def dispatch_shot_generation(
+        self,
+        project_id: UUID,
+        shot_id: UUID,
+        *,
+        regenerate_reason: str | None = None,
+        credits_reserved_estimate: int = 0,
+        model: str | None = None,
+        resolution: str | None = None,
+        aspect_ratio: str | None = None,
+        seed: int | None = None,
+    ) -> ShotDispatchResult:
+        project = await self._require_mutable_project(project_id)
+        # Fixed lock order: video_projects (already locked above) -> video_project_shots.
+        shot = await self._shots.get_shot(project_id, shot_id, for_update=True)
+        if shot is None:
+            raise ShotNotFoundError(f"Shot {shot_id} was not found.")
+        active_ver = await self._shots.get_active_version_for_shot(shot_id)
+        if active_ver is not None:
+            if active_ver.status is ShotStatus.RECONCILING:
+                raise ShotReconcileRequiredError(
+                    f"Shot {shot_id} version {active_ver.version_number} requires reconciliation."
+                )
+            raise ShotSubmitActiveError(
+                f"Shot {shot_id} already has an active version ({active_ver.version_number})."
+            )
+        active_count = await self._shots.count_active_versions(project_id)
+        if active_count >= MAX_CONCURRENT_ACTIVE_SHOTS_PER_PROJECT:
+            raise ShotConcurrencyLimitError(
+                f"Project already has {active_count} active shot generations "
+                f"(max {MAX_CONCURRENT_ACTIVE_SHOTS_PER_PROJECT})."
+            )
+        if project.fact_binding_mode is FactBindingMode.BOUND:
+            await verify_bound_facts_for_update(self._session, project)
+        if shot.bound_fact_ids:
+            await self._verify_shot_fact_ids(project, shot.bound_fact_ids)
+        validate_shot_voiceover_duration(
+            shot.voiceover_text,
+            duration_seconds=shot.duration_seconds,
+            language=str(project.brief.get("language") or "zh-CN"),
+            speed=_safe_float(project.brief.get("tts_speed"), 1.0),
+        )
+
+        previous_version = shot.current_version_number
+        next_version = previous_version + 1
+        is_regen = previous_version >= 1
+        now = datetime.now(UTC)
+        digest = canonical_digest(
+            {
+                "shot_id": str(shot.id),
+                "version": next_version,
+                "visual_prompt": shot.visual_prompt,
+                "voiceover_text": shot.voiceover_text,
+                "caption_text": shot.caption_text,
+                "duration_seconds": shot.duration_seconds,
+                "bound_fact_ids": [str(f) for f in shot.bound_fact_ids],
+                "model": model,
+                "resolution": resolution,
+                "aspect_ratio": aspect_ratio,
+                "seed": seed,
+            }
+        )
+        version_id = uuid4()
+        version = VideoShotVersion(
+            id=version_id,
+            shot_id=shot.id,
+            project_id=project_id,
+            version_number=next_version,
+            status=ShotStatus.PENDING,
+            prompt_snapshot=shot.visual_prompt,
+            voiceover_snapshot=shot.voiceover_text,
+            caption_snapshot=shot.caption_text,
+            duration_seconds=shot.duration_seconds,
+            requested_provider_duration_seconds=None,
+            bound_fact_ids_snapshot=shot.bound_fact_ids,
+            model=model,
+            resolution=resolution,
+            aspect_ratio=aspect_ratio or str(project.brief.get("aspect_ratio") or "9:16"),
+            seed=seed,
+            consistency_mode="text_only",
+            degraded_fields=(),
+            input_digest=digest,
+            idempotency_key=shot_version_idempotency_key(
+                project_id,
+                StepKey.SEEDANCE_CLIPS.value,
+                shot.id,
+                next_version,
+                digest,
+            ),
+            keyframe_storage_path=None,
+            keyframe_sha256=None,
+            clip_storage_path=None,
+            clip_sha256=None,
+            clip_duration_seconds=None,
+            tts_storage_path=None,
+            tts_sha256=None,
+            tts_duration_seconds=None,
+            credits_reserved=max(0, int(credits_reserved_estimate)),
+            credits_settled=0,
+            credits_released=0,
+            error_code=None,
+            error_detail=None,
+            regenerate_reason=regenerate_reason[:500] if regenerate_reason else None,
+            created_at=now,
+            updated_at=now,
+        )
+        await self._shots.create_shot_version(version)
+        updated_shot = await self._shots.update_shot(
+            project_id,
+            shot.id,
+            values={
+                "status": ShotStatus.PENDING.value,
+                "current_version_id": version_id,
+                "current_version_number": next_version,
+                "invalidated_downstream": True if is_regen else shot.invalidated_downstream,
+            },
+            updated_at=now,
+        )
+        assert updated_shot is not None
+        if is_regen:
+            await self._projects.update_stale_flags(
+                project_id, assembly_stale=True, review_stale=True, updated_at=now
+            )
+        outbox = await self._outbox.enqueue_shot(
+            project_id,
+            shot_id=shot.id,
+            shot_version_id=version_id,
+            step_key=StepKey.SEEDANCE_CLIPS.value,
+            project_revision=project.revision,
+            task_name=VIDEO_PROJECT_TASK_NAME,
+        )
+        if is_regen:
+            await self._shots.append_stream_event(
+                project_id,
+                EVENT_SHOT_REGENERATING,
+                build_shot_regenerating_payload(
+                    shot_id=shot.id,
+                    version=next_version,
+                    previous_version=previous_version,
+                    credits_reserved=version.credits_reserved,
+                ),
+                occurred_at=now,
+            )
+        else:
+            await self._shots.append_stream_event(
+                project_id,
+                EVENT_SHOT_GENERATION_STARTED,
+                build_shot_generation_started_payload(
+                    shot_id=shot.id,
+                    version=next_version,
+                    credits_reserved=version.credits_reserved,
+                ),
+                occurred_at=now,
+            )
+        return ShotDispatchResult(
+            shot=updated_shot,
+            version=version,
+            outbox_id=outbox.id,
+            is_regeneration=is_regen,
+        )
+
+    async def dispatch_generate_all_shots(
+        self,
+        project_id: UUID,
+        *,
+        only_pending_or_failed: bool = True,
+    ) -> list[ShotDispatchResult]:
+        shots = await self._shots.list_shots(project_id)
+        results: list[ShotDispatchResult] = []
+        active_count = await self._shots.count_active_versions(project_id)
+        available = max(0, MAX_CONCURRENT_ACTIVE_SHOTS_PER_PROJECT - active_count)
+        for shot in shots:
+            if available <= 0:
+                break
+            if only_pending_or_failed and shot.status not in (
+                ShotStatus.PENDING,
+                ShotStatus.FAILED,
+                ShotStatus.CANCELLED,
+            ):
+                continue
+            results.append(await self.dispatch_shot_generation(project_id, shot.id))
+            available -= 1
+        return results
+
+    async def cancel_shot(
+        self,
+        project_id: UUID,
+        shot_id: UUID,
+    ) -> VideoShot:
+        project = await self._projects.get_for_update(project_id)
+        if project is None:
+            raise VideoProjectNotFound(str(project_id))
+        shot = await self._shots.get_shot(project_id, shot_id, for_update=True)
+        if shot is None:
+            raise ShotNotFoundError(f"Shot {shot_id} was not found.")
+        now = datetime.now(UTC)
+        active_ver = await self._shots.get_active_version_for_shot(shot_id)
+        if active_ver is not None and active_ver.status is ShotStatus.PENDING:
+            await self._shots.update_shot_version(
+                active_ver.id,
+                values={"status": ShotStatus.CANCELLED.value, "finished_at": now},
+                updated_at=now,
+            )
+            shot = await self._shots.update_shot(
+                project_id,
+                shot.id,
+                values={"status": ShotStatus.CANCELLED.value},
+                updated_at=now,
+            ) or shot
+            await self._shots.append_stream_event(
+                project_id,
+                EVENT_SHOT_CANCELLED,
+                build_shot_cancelled_payload(
+                    shot_id=shot.id,
+                    version=active_ver.version_number,
+                    credits_released=0,
+                ),
+                occurred_at=now,
+            )
+        return shot
+
+    async def cancel_project(self, project_id: UUID) -> CancelProjectResult:
+        """Stop new paid submits while letting in-flight provider tasks finish reconciling."""
+        project = await self._projects.get_for_update(project_id)
+        if project is None:
+            raise VideoProjectNotFound(str(project_id))
+        now = datetime.now(UTC)
+        if project.cancel_requested_at is None:
+            await self._projects.set_cancel_requested(project_id, requested_at=now)
+
+        shots = await self._shots.list_shots(project_id)
+        completed_count = 0
+        cancelled_count = 0
+        reconciling_count = 0
+        for shot in shots:
+            active_ver = await self._shots.get_active_version_for_shot(shot.id)
+            if active_ver is not None:
+                if active_ver.status is ShotStatus.PENDING:
+                    await self._shots.update_shot_version(
+                        active_ver.id,
+                        values={"status": ShotStatus.CANCELLED.value, "finished_at": now},
+                        updated_at=now,
+                    )
+                    await self._shots.update_shot(
+                        project_id,
+                        shot.id,
+                        values={"status": ShotStatus.CANCELLED.value},
+                        updated_at=now,
+                    )
+                    await self._shots.append_stream_event(
+                        project_id,
+                        EVENT_SHOT_CANCELLED,
+                        build_shot_cancelled_payload(
+                            shot_id=shot.id,
+                            version=active_ver.version_number,
+                            credits_released=0,
+                        ),
+                        occurred_at=now,
+                    )
+                    cancelled_count += 1
+                else:
+                    # Already submitted (generating/reconciling): MUST keep polling/reconciling.
+                    reconciling_count += 1
+            elif shot.status is ShotStatus.SUCCEEDED:
+                completed_count += 1
+            elif shot.status is ShotStatus.CANCELLED:
+                cancelled_count += 1
+
+        # Refresh project entity before calling mark_cancelled.
+        project = await self._projects.get_for_update(project_id) or project
+        if reconciling_count == 0 and project.cancelled_at is None:
+            cancelled_project = project.mark_cancelled(now=now)
+            await self._projects.save(cancelled_project)
+            project = cancelled_project
+            await self._shots.append_stream_event(
+                project_id,
+                EVENT_PROJECT_CANCELLED,
+                build_project_cancelled_payload(
+                    completed_shot_count=completed_count,
+                    cancelled_shot_count=cancelled_count,
+                    reconciling_shot_count=0,
+                    credits_released_total=0,
+                ),
+                occurred_at=now,
+            )
+        return CancelProjectResult(
+            project=project,
+            completed_shot_count=completed_count,
+            cancelled_shot_count=cancelled_count,
+            reconciling_shot_count=reconciling_count,
+        )
+
+    async def _require_mutable_project(self, project_id: UUID) -> VideoProject:
+        project = await self._projects.get_for_update(project_id)
+        if project is None:
+            raise VideoProjectNotFound(str(project_id))
+        if project.cancelled_at is not None or project.cancel_requested_at is not None:
+            raise ProjectCancelledError("This project has been cancelled.")
+        persisted_shots = await self._shots.list_shots(project_id, include_archived=True)
+        if not persisted_shots and project_legacy_single_clip_shot(project) is not None:
+            raise LegacyProjectReadOnlyError(
+                "Historical single-clip projects are read-only and cannot modify shots."
+            )
+        return project
+
+    async def _verify_shot_fact_ids(
+        self,
+        project: VideoProject,
+        fact_ids: Sequence[UUID],
+    ) -> None:
+        if not fact_ids:
+            return
+        if project.fact_binding_mode is not FactBindingMode.BOUND:
+            raise FactBindingInvalidError("Unbound projects cannot bind facts to shots.")
+        selected = set(project.selected_fact_ids)
+        for fid in fact_ids:
+            if fid not in selected:
+                raise FactBindingInvalidError(
+                    f"Fact {fid} is not in project.selected_fact_ids."
+                )
+        facts_by_id = await self._products.get_facts(list(fact_ids))
+        for fid in fact_ids:
+            fact = facts_by_id.get(fid)
+            if (
+                fact is None
+                or fact.snapshot_id != project.fact_snapshot_id
+                or fact.status not in {FactStatus.CONFIRMED, FactStatus.LOCKED}
+            ):
+                raise FactNotConfirmedError(
+                    f"Fact {fid} is not confirmed or locked for this project snapshot."
+                )
+
+
+def _effective_target_duration(project: VideoProject) -> int:
+    if project.target_duration_seconds in (15, 30):
+        return int(project.target_duration_seconds)
+    raw = project.brief.get("duration_seconds")
+    if isinstance(raw, (int, float)) and not isinstance(raw, bool) and int(raw) in (15, 30):
+        return int(raw)
+    return 15
+
+
+def _safe_float(value: object, default: float) -> float:
+    if isinstance(value, bool):
+        return default
+    if isinstance(value, (int, float)):
+        return float(value)
+    if isinstance(value, str):
+        try:
+            return float(value)
+        except ValueError:
+            return default
+    return default
+
+
+def attempt_status_is_active(status: str) -> bool:
+    return status in ACTIVE_ATTEMPT_STATUSES

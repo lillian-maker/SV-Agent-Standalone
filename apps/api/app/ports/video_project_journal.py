@@ -41,6 +41,8 @@ class UnreconciledSubmit:
     status: str
     error_code: str | None = None
     error_detail: str | None = None
+    shot_id: UUID | None = None
+    shot_version_id: UUID | None = None
 
     @property
     def error_code_for_block(self) -> str:
@@ -88,6 +90,9 @@ class VideoProjectStepJournal(Protocol):
         project_id: UUID,
         step_key: str,
         submission: VideoSubmission,
+        *,
+        shot_id: UUID | None = None,
+        shot_version_id: UUID | None = None,
     ) -> None: ...
 
     async def image_submit_attempted(
@@ -120,6 +125,8 @@ class VideoProjectStepJournal(Protocol):
         *,
         input_digest: str,
         units: dict[str, Any],
+        shot_id: UUID | None = None,
+        shot_version_id: UUID | None = None,
     ) -> None: ...
 
     async def tts_attempted(
@@ -175,6 +182,8 @@ class VideoProjectStepJournal(Protocol):
         limits: BudgetLimits,
         lease_token: UUID | None = None,
         resolution: str | None = None,
+        shot_id: UUID | None = None,
+        shot_version_id: UUID | None = None,
     ) -> VideoSubmitReservation: ...
 
     async def reserve_image_submit(
@@ -190,6 +199,8 @@ class VideoProjectStepJournal(Protocol):
         limits: BudgetLimits,
         lease_token: UUID | None = None,
         resolution: str | None = None,
+        shot_id: UUID | None = None,
+        shot_version_id: UUID | None = None,
     ) -> ImageSubmitReservation: ...
 
     async def reserve_tts_submit(
@@ -204,6 +215,8 @@ class VideoProjectStepJournal(Protocol):
         tts_characters: int,
         limits: BudgetLimits,
         lease_token: UUID | None = None,
+        shot_id: UUID | None = None,
+        shot_version_id: UUID | None = None,
     ) -> TtsSubmitReservation: ...
 
     async def mark_submit_accepted(
@@ -245,6 +258,8 @@ class VideoProjectStepJournal(Protocol):
         max_output_tokens: int,
         limits: BudgetLimits,
         lease_token: UUID | None = None,
+        shot_id: UUID | None = None,
+        shot_version_id: UUID | None = None,
     ) -> TextSubmitReservation: ...
 
     async def mark_submit_succeeded(

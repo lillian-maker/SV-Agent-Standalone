@@ -17,6 +17,12 @@ _ALLOWED_SUBTITLE_SUFFIXES: frozenset[str] = frozenset({".srt", ".ass", ".ssa", 
 _MAX_OUTPUT_WIDTH = 4096
 _MAX_OUTPUT_HEIGHT = 4096
 _MAX_OUTPUT_FPS = 120
+_XFADE_NAME_MAP: dict[str, str] = {
+    "fade": "fade",
+    "dissolve": "dissolve",
+    "wipe_left": "wipeleft",
+    "slide_left": "slideleft",
+}
 
 
 def _assert_safe_path(path: Path) -> Path:
@@ -49,8 +55,18 @@ class FfmpegMediaAssembler(MediaAssembler):
         try:
             normalized = await self._normalize_clips(request, work_dir)
             silent = work_dir / "silent.mp4"
-            await self._concat(normalized, work_dir / "concat.txt", silent)
-            await self._add_audio_and_subtitles(request, silent, work_dir, output_path)
+            if self._has_active_transitions(request):
+                await self._concat_with_transitions(request, normalized, silent)
+            else:
+                await self._concat(normalized, work_dir / "concat.txt", silent)
+            merged_voiceover = await self._prepare_voiceover(request, work_dir)
+            await self._add_audio_and_subtitles(
+                request,
+                silent,
+                work_dir,
+                output_path,
+                voiceover_path=merged_voiceover,
+            )
         finally:
             shutil.rmtree(work_dir, ignore_errors=True)
         return await self._result(output_path)
@@ -74,6 +90,30 @@ class FfmpegMediaAssembler(MediaAssembler):
             if not clip.is_file():
                 raise MediaAssemblyError(f"Clip does not exist: {clip.name}")
             _assert_safe_path(clip)
+        if request.clip_durations and len(request.clip_durations) != len(request.clips):
+            raise MediaAssemblyError("clip_durations length must match clips length.")
+        for duration in request.clip_durations:
+            if duration <= 0:
+                raise MediaAssemblyError("clip_durations entries must be positive.")
+        if request.transitions and len(request.transitions) != max(0, len(request.clips) - 1):
+            raise MediaAssemblyError(
+                "transitions length must equal len(clips) - 1."
+            )
+        for spec in request.transitions:
+            if spec.transition_type != "none" and spec.transition_type not in _XFADE_NAME_MAP:
+                raise MediaAssemblyError(
+                    f"Unsupported transition type: {spec.transition_type}"
+                )
+            if spec.transition_type != "none" and spec.duration_seconds <= 0:
+                raise MediaAssemblyError(
+                    "Active transition duration_seconds must be positive."
+                )
+        for track in request.shot_audio_tracks:
+            if not track.path.is_file():
+                raise MediaAssemblyError(f"Audio track does not exist: {track.path.name}")
+            if track.start_seconds < 0:
+                raise MediaAssemblyError("Audio track start_seconds must be non-negative.")
+            _assert_safe_path(track.path)
         for optional in (
             request.voiceover_path,
             request.music_path,
@@ -90,6 +130,22 @@ class FfmpegMediaAssembler(MediaAssembler):
                     f"Unsupported subtitle format: {suffix or '(none)'}"
                 )
 
+    @staticmethod
+    def _has_active_transitions(request: MediaAssemblyRequest) -> bool:
+        return len(request.clips) > 1 and any(
+            spec.transition_type in _XFADE_NAME_MAP and spec.duration_seconds > 0
+            for spec in request.transitions
+        )
+
+    async def _probe_duration(self, path: Path, mime_type: str = "video/mp4") -> float | None:
+        try:
+            media = await self.probe.probe(
+                DownloadedMedia(path=path, sha256="", size_bytes=0, mime_type=mime_type)
+            )
+        except MediaProbeError:
+            return None
+        return media.duration_seconds
+
     async def _normalize_clips(self, request: MediaAssemblyRequest, work_dir: Path) -> list[Path]:
         scale = (
             f"scale={request.width}:{request.height}:"
@@ -99,6 +155,18 @@ class FfmpegMediaAssembler(MediaAssembler):
         normalized: list[Path] = []
         for index, clip in enumerate(request.clips):
             target = work_dir / f"clip-{index}.mp4"
+            vf_parts = [scale, f"fps={request.fps}", "settb=AVTB", "setpts=PTS-STARTPTS"]
+            duration_args: list[str] = []
+            if request.clip_durations:
+                target_duration = float(request.clip_durations[index])
+                source_duration = await self._probe_duration(clip)
+                if source_duration is not None and source_duration < target_duration:
+                    pad_seconds = max(0.05, target_duration - source_duration + 0.1)
+                    vf_parts.append(
+                        f"tpad=stop_mode=clone:stop_duration={pad_seconds:.3f}"
+                    )
+                duration_args = ["-t", f"{target_duration:.3f}"]
+            # Always pass -an to strip native clip audio (coordinator approval B2 item (7)).
             await self._run(
                 [
                     "-y",
@@ -109,9 +177,12 @@ class FfmpegMediaAssembler(MediaAssembler):
                     "-i",
                     str(_assert_safe_path(clip)),
                     "-vf",
-                    scale,
+                    ",".join(vf_parts),
                     "-r",
                     str(request.fps),
+                    "-video_track_timescale",
+                    "90000",
+                    *duration_args,
                     "-c:v",
                     "libx264",
                     "-preset",
@@ -148,10 +219,133 @@ class FfmpegMediaAssembler(MediaAssembler):
                 str(list_path),
                 "-c",
                 "copy",
+                "-an",
                 "--",
                 str(output_path),
             ]
         )
+
+    async def _concat_with_transitions(
+        self,
+        request: MediaAssemblyRequest,
+        clips: list[Path],
+        output_path: Path,
+    ) -> None:
+        durations: list[float] = []
+        for clip in clips:
+            probed = await self._probe_duration(clip)
+            if probed is None or probed <= 0:
+                raise MediaAssemblyError("Could not determine clip duration for transition.")
+            durations.append(probed)
+
+        args = ["-y", "-loglevel", "error"]
+        for clip in clips:
+            args.extend(["-protocol_whitelist", "file", "-i", str(_assert_safe_path(clip))])
+
+        filter_parts: list[str] = []
+        current_label = "[0:v]"
+        current_duration = durations[0]
+        for idx in range(len(clips) - 1):
+            spec = request.transitions[idx]
+            next_label = f"[{idx + 1}:v]"
+            out_label = f"[vxf{idx}]"
+            next_dur = durations[idx + 1]
+            if spec.transition_type == "none" or spec.duration_seconds <= 0:
+                # Hard cut implemented via zero-overlap concat filter segment.
+                filter_parts.append(
+                    f"{current_label}{next_label}concat=n=2:v=1:a=0{out_label}"
+                )
+                current_duration = current_duration + next_dur
+            else:
+                ff_name = _XFADE_NAME_MAP[spec.transition_type]
+                overlap = min(
+                    float(spec.duration_seconds),
+                    max(0.05, min(current_duration, next_dur) - 0.05),
+                )
+                offset = max(0.0, current_duration - overlap)
+                filter_parts.append(
+                    f"{current_label}{next_label}"
+                    f"xfade=transition={ff_name}:duration={overlap:.3f}:offset={offset:.3f}"
+                    f"{out_label}"
+                )
+                current_duration = current_duration + next_dur - overlap
+            current_label = out_label
+
+        args.extend(
+            [
+                "-filter_complex",
+                ";".join(filter_parts),
+                "-map",
+                current_label,
+                "-r",
+                str(request.fps),
+                "-c:v",
+                "libx264",
+                "-preset",
+                "veryfast",
+                "-pix_fmt",
+                "yuv420p",
+                "-an",
+                "--",
+                str(output_path),
+            ]
+        )
+        await self._run(args)
+
+    async def _prepare_voiceover(
+        self,
+        request: MediaAssemblyRequest,
+        work_dir: Path,
+    ) -> Path | None:
+        if not request.shot_audio_tracks:
+            return request.voiceover_path
+        merged_path = work_dir / "merged-voiceover.wav"
+        args = ["-y", "-loglevel", "error"]
+        filter_parts: list[str] = []
+        labels: list[str] = []
+        for index, track in enumerate(request.shot_audio_tracks):
+            args.extend(
+                ["-protocol_whitelist", "file", "-i", str(_assert_safe_path(track.path))]
+            )
+            delay_ms = max(0, round(track.start_seconds * 1000))
+            chain = f"[{index}:a]aformat=sample_rates=48000:channel_layouts=stereo"
+            if track.duration_seconds is not None and track.duration_seconds > 0:
+                chain += f",atrim=0:{track.duration_seconds:.3f},asetpts=PTS-STARTPTS"
+            if abs(track.volume - 1.0) > 1e-3:
+                chain += f",volume={track.volume:.3f}"
+            if delay_ms > 0:
+                chain += f",adelay={delay_ms}|{delay_ms}"
+            label = f"[vo{index}]"
+            filter_parts.append(f"{chain}{label}")
+            labels.append(label)
+
+        if len(labels) == 1:
+            final_chain = f"{filter_parts[0]};{labels[0]}anull[voout]"
+        else:
+            final_chain = (
+                ";".join(filter_parts)
+                + ";"
+                + "".join(labels)
+                + f"amix=inputs={len(labels)}:duration=longest:normalize=0[voout]"
+            )
+        args.extend(
+            [
+                "-filter_complex",
+                final_chain,
+                "-map",
+                "[voout]",
+                "-ar",
+                "48000",
+                "-ac",
+                "2",
+                "-c:a",
+                "pcm_s16le",
+                "--",
+                str(merged_path),
+            ]
+        )
+        await self._run(args)
+        return merged_path
 
     async def _add_audio_and_subtitles(
         self,
@@ -159,6 +353,8 @@ class FfmpegMediaAssembler(MediaAssembler):
         silent_path: Path,
         work_dir: Path,
         output_path: Path,
+        *,
+        voiceover_path: Path | None,
     ) -> None:
         args = [
             "-y",
@@ -170,28 +366,31 @@ class FfmpegMediaAssembler(MediaAssembler):
             str(_assert_safe_path(silent_path)),
         ]
         input_index = 1
-        audio_specs: list[tuple[str, str]] = []
-        if request.voiceover_path is not None:
+        vo_index: int | None = None
+        music_index: int | None = None
+        if voiceover_path is not None:
             args.extend(
                 [
                     "-protocol_whitelist",
                     "file",
                     "-i",
-                    str(_assert_safe_path(request.voiceover_path)),
+                    str(_assert_safe_path(voiceover_path)),
                 ]
             )
-            audio_specs.append((f"[{input_index}:a]volume={request.voiceover_volume}", "[vo]"))
+            vo_index = input_index
             input_index += 1
         if request.music_path is not None:
             args.extend(
                 [
+                    "-stream_loop",
+                    "-1",
                     "-protocol_whitelist",
                     "file",
                     "-i",
                     str(_assert_safe_path(request.music_path)),
                 ]
             )
-            audio_specs.append((f"[{input_index}:a]volume={request.music_volume}", "[music]"))
+            music_index = input_index
             input_index += 1
 
         video_filter = ""
@@ -209,7 +408,7 @@ class FfmpegMediaAssembler(MediaAssembler):
             shutil.copyfile(request.subtitles_path, work_dir / subtitle_name)
             video_filter = f"subtitles=filename={subtitle_name}"
 
-        if audio_specs:
+        if vo_index is not None or music_index is not None:
             try:
                 probe = await self.probe.probe(
                     DownloadedMedia(
@@ -223,22 +422,69 @@ class FfmpegMediaAssembler(MediaAssembler):
                 raise MediaAssemblyError(
                     "Could not determine the video duration for audio mixing."
                 ) from exc
-            if probe.duration_seconds is None:
+            if probe.duration_seconds is None or probe.duration_seconds <= 0:
                 raise MediaAssemblyError("The concatenated video has no readable duration.")
-            if len(audio_specs) == 1:
-                filter_expression, _label = audio_specs[0]
-                chain = f"{filter_expression},apad[aout]"
-            else:
-                labelled = [
-                    f"{filter_expression}{label}" for filter_expression, label in audio_specs
-                ]
-                labels = "".join(label for _expression, label in audio_specs)
-                chain = (
-                    ";".join(labelled)
-                    + ";"
-                    + labels
-                    + "amix=inputs=2:duration=longest:dropout_transition=2,apad[aout]"
+            dur = probe.duration_seconds
+            fade_in = max(0.0, min(request.music_fade_in_seconds, dur / 2))
+            fade_out = max(0.0, min(request.music_fade_out_seconds, dur / 2))
+            fade_out_start = max(0.0, dur - fade_out)
+
+            if vo_index is not None and music_index is not None:
+                music_chain = (
+                    f"[{music_index}:a]"
+                    f"aformat=sample_rates=48000:channel_layouts=stereo,"
+                    f"volume={request.music_volume},"
+                    f"atrim=0:{dur:.3f},asetpts=PTS-STARTPTS"
                 )
+                if fade_in > 0:
+                    music_chain += f",afade=t=in:st=0:d={fade_in:.3f}"
+                if fade_out > 0:
+                    music_chain += f",afade=t=out:st={fade_out_start:.3f}:d={fade_out:.3f}"
+                music_chain += "[music_pre]"
+
+                vo_chain = (
+                    f"[{vo_index}:a]"
+                    f"aformat=sample_rates=48000:channel_layouts=stereo,"
+                    f"volume={request.voiceover_volume},"
+                    f"apad=whole_dur={dur:.3f},atrim=0:{dur:.3f},asetpts=PTS-STARTPTS"
+                )
+                if request.enable_music_ducking:
+                    chain = (
+                        f"{music_chain};"
+                        f"{vo_chain},asplit=2[vo_main][vo_sc];"
+                        "[music_pre][vo_sc]sidechaincompress="
+                        "threshold=0.02:ratio=6:attack=20:release=300[music_ducked];"
+                        "[vo_main][music_ducked]amix=inputs=2:duration=first:normalize=0,"
+                        "alimiter=limit=0.95[aout]"
+                    )
+                else:
+                    chain = (
+                        f"{music_chain};{vo_chain}[vo_main];"
+                        "[vo_main][music_pre]amix=inputs=2:duration=first:normalize=0,"
+                        "alimiter=limit=0.95[aout]"
+                    )
+            elif vo_index is not None:
+                chain = (
+                    f"[{vo_index}:a]"
+                    f"aformat=sample_rates=48000:channel_layouts=stereo,"
+                    f"volume={request.voiceover_volume},"
+                    f"apad=whole_dur={dur:.3f},atrim=0:{dur:.3f},asetpts=PTS-STARTPTS,"
+                    "alimiter=limit=0.95[aout]"
+                )
+            else:
+                assert music_index is not None
+                music_chain = (
+                    f"[{music_index}:a]"
+                    f"aformat=sample_rates=48000:channel_layouts=stereo,"
+                    f"volume={request.music_volume},"
+                    f"atrim=0:{dur:.3f},asetpts=PTS-STARTPTS"
+                )
+                if fade_in > 0:
+                    music_chain += f",afade=t=in:st=0:d={fade_in:.3f}"
+                if fade_out > 0:
+                    music_chain += f",afade=t=out:st={fade_out_start:.3f}:d={fade_out:.3f}"
+                chain = f"{music_chain},alimiter=limit=0.95[aout]"
+
             args.extend(["-filter_complex", chain, "-map", "0:v", "-map", "[aout]"])
             args.extend(
                 [
@@ -247,7 +493,7 @@ class FfmpegMediaAssembler(MediaAssembler):
                     "-b:a",
                     "192k",
                     "-t",
-                    f"{probe.duration_seconds:.3f}",
+                    f"{dur:.3f}",
                 ]
             )
         else:

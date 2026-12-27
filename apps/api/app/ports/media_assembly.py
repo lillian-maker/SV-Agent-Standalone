@@ -4,6 +4,20 @@ from typing import Protocol
 
 
 @dataclass(frozen=True, slots=True)
+class TransitionSpec:
+    transition_type: str = "none"
+    duration_seconds: float = 0.0
+
+
+@dataclass(frozen=True, slots=True)
+class TimedAudioTrack:
+    path: Path
+    start_seconds: float
+    duration_seconds: float | None = None
+    volume: float = 1.0
+
+
+@dataclass(frozen=True, slots=True)
 class MediaAssemblyRequest:
     clips: tuple[Path, ...]
     output_path: Path
@@ -15,6 +29,12 @@ class MediaAssemblyRequest:
     subtitles_path: Path | None = None
     voiceover_volume: float = 1.0
     music_volume: float = 0.2
+    clip_durations: tuple[float, ...] = ()
+    transitions: tuple[TransitionSpec, ...] = ()
+    shot_audio_tracks: tuple[TimedAudioTrack, ...] = ()
+    enable_music_ducking: bool = True
+    music_fade_in_seconds: float = 0.5
+    music_fade_out_seconds: float = 1.0
 
 
 @dataclass(frozen=True, slots=True)

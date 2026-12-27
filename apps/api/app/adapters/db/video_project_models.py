@@ -60,6 +60,20 @@ class VideoProjectRecord(Base):
             "AND product_id IS NULL AND fact_snapshot_id IS NULL)",
             name="ck_video_projects_fact_binding_consistency",
         ),
+        CheckConstraint(
+            "(source_storyboard_version_id IS NULL AND source_script_version_id IS NULL) "
+            "OR (source_storyboard_version_id IS NOT NULL "
+            "AND source_script_version_id IS NOT NULL AND fact_binding_mode = 'bound')",
+            name="ck_video_projects_storyboard_binding",
+        ),
+        CheckConstraint(
+            "target_duration_seconds IS NULL OR target_duration_seconds IN (15, 30)",
+            name="ck_video_projects_target_duration",
+        ),
+        CheckConstraint(
+            "latest_stream_event_seq >= 0",
+            name="ck_video_projects_stream_event_seq",
+        ),
         Index("ix_video_projects_tenant_created", "tenant_id", "created_at"),
         Index(
             "ix_video_projects_tenant_status_created",
@@ -68,6 +82,11 @@ class VideoProjectRecord(Base):
             "created_at",
         ),
         Index("ix_video_projects_tenant_snapshot", "tenant_id", "fact_snapshot_id"),
+        Index(
+            "ix_video_projects_storyboard_version",
+            "source_storyboard_version_id",
+            postgresql_where=text("source_storyboard_version_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
@@ -122,6 +141,40 @@ class VideoProjectRecord(Base):
         Integer, nullable=False, server_default=text("0")
     )
     created_by_user_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    source_storyboard_version_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey(
+            "storyboard_versions.id",
+            ondelete="RESTRICT",
+            name="fk_video_projects_storyboard_version_id",
+        ),
+        nullable=True,
+    )
+    source_script_version_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey(
+            "script_versions.id",
+            ondelete="RESTRICT",
+            name="fk_video_projects_script_version_id",
+        ),
+        nullable=True,
+    )
+    target_duration_seconds: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    latest_stream_event_seq: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default=text("0")
+    )
+    cancel_requested_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    cancelled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    assembly_stale: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
+    review_stale: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
@@ -189,6 +242,7 @@ class VideoProjectEventRecord(Base):
             "project_id",
             text("(payload->>'step')"),
             text("COALESCE(payload->>'input_digest', '')"),
+            text("COALESCE(payload->>'shot_version_id', 'project')"),
             text("COALESCE(payload->>'attempt_id', 'legacy')"),
             unique=True,
             postgresql_where=text("event_type = 'video.project.tts_submit_attempted'"),
@@ -198,6 +252,7 @@ class VideoProjectEventRecord(Base):
             "project_id",
             "event_type",
             text("(payload->>'step')"),
+            text("COALESCE(payload->>'shot_version_id', 'project')"),
             text("COALESCE(payload->>'attempt_id', 'legacy')"),
             unique=True,
             postgresql_where=text(
@@ -241,6 +296,10 @@ class VideoProjectSubmitAttemptRecord(Base):
             "octet_length(idempotency_key) BETWEEN 1 AND 128",
             name="ck_vpsa_idempotency_key_size",
         ),
+        CheckConstraint(
+            "(shot_id IS NULL) = (shot_version_id IS NULL)",
+            name="ck_vpsa_shot_pair",
+        ),
         Index(
             "ix_vpsa_project_step_created",
             "project_id",
@@ -248,10 +307,16 @@ class VideoProjectSubmitAttemptRecord(Base):
             "created_at",
         ),
         Index(
+            "ix_vpsa_shot_version",
+            "shot_version_id",
+            postgresql_where=text("shot_version_id IS NOT NULL"),
+        ),
+        Index(
             "uq_vpsa_active_video_image",
             "project_id",
             "step_key",
             "operation",
+            text("COALESCE(shot_version_id, '00000000-0000-0000-0000-000000000000'::uuid)"),
             unique=True,
             postgresql_where=text(
                 "operation IN ('video', 'image') AND status IN ('attempting', 'unreconciled')"
@@ -262,6 +327,7 @@ class VideoProjectSubmitAttemptRecord(Base):
             "project_id",
             "step_key",
             "input_digest",
+            text("COALESCE(shot_version_id, '00000000-0000-0000-0000-000000000000'::uuid)"),
             unique=True,
             postgresql_where=text(
                 "operation = 'tts' AND status IN ('attempting', 'unreconciled')"
@@ -272,6 +338,7 @@ class VideoProjectSubmitAttemptRecord(Base):
             "project_id",
             "step_key",
             "input_digest",
+            text("COALESCE(shot_version_id, '00000000-0000-0000-0000-000000000000'::uuid)"),
             unique=True,
             postgresql_where=text(
                 "operation = 'text' AND status IN ('attempting', 'unreconciled')"
@@ -284,6 +351,20 @@ class VideoProjectSubmitAttemptRecord(Base):
         PGUUID(as_uuid=True),
         ForeignKey("video_projects.id", ondelete="RESTRICT"),
         nullable=False,
+    )
+    shot_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("video_project_shots.id", ondelete="RESTRICT", name="fk_vpsa_shot_id"),
+        nullable=True,
+    )
+    shot_version_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey(
+            "video_project_shot_versions.id",
+            ondelete="RESTRICT",
+            name="fk_vpsa_shot_version_id",
+        ),
+        nullable=True,
     )
     step_key: Mapped[str] = mapped_column(String(64), nullable=False)
     operation: Mapped[str] = mapped_column(String(16), nullable=False)
@@ -390,8 +471,12 @@ class VideoProjectOutboxEventRecord(Base):
     __tablename__ = "video_project_outbox_events"
     __table_args__ = (
         CheckConstraint(
-            "event_type = 'video_project.step.dispatch.v1'",
+            "event_type IN ('video_project.step.dispatch.v1', 'video_project.shot.dispatch.v1')",
             name="ck_vpoe_type",
+        ),
+        CheckConstraint(
+            "(shot_id IS NULL) = (shot_version_id IS NULL)",
+            name="ck_vpoe_shot_pair",
         ),
         CheckConstraint("project_revision >= 1", name="ck_vpoe_project_revision"),
         CheckConstraint("dispatch_seq >= 0", name="ck_vpoe_dispatch_seq"),
@@ -451,6 +536,20 @@ class VideoProjectOutboxEventRecord(Base):
         PGUUID(as_uuid=True),
         ForeignKey("video_projects.id", ondelete="RESTRICT"),
         nullable=False,
+    )
+    shot_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("video_project_shots.id", ondelete="RESTRICT", name="fk_vpoe_shot_id"),
+        nullable=True,
+    )
+    shot_version_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey(
+            "video_project_shot_versions.id",
+            ondelete="RESTRICT",
+            name="fk_vpoe_shot_version_id",
+        ),
+        nullable=True,
     )
     step_key: Mapped[str] = mapped_column(String(64), nullable=False)
     project_revision: Mapped[int] = mapped_column(Integer, nullable=False)

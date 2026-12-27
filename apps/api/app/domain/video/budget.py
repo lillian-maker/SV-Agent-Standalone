@@ -9,6 +9,14 @@ DEFAULT_MAX_PAID_SUBMITS = 6
 DEFAULT_MAX_TEXT_CALLS = 20
 DEFAULT_MAX_CREDITS = 500
 
+# Fixed per-target-duration shot ceilings (coordinator approval B2 / Q3).
+# Derived multi-shot hard caps depend ONLY on target_duration_seconds and this
+# fixed table, never on the mutable current shot count.
+MAX_SHOTS_BY_TARGET_DURATION: dict[int, int] = {
+    15: 6,
+    30: 12,
+}
+
 
 @dataclass(frozen=True, slots=True)
 class BudgetLimits:
@@ -32,6 +40,52 @@ class BudgetLimits:
             raise ValueError("max_text_calls must be non-negative")
         if self.max_credits < 0:
             raise ValueError("max_credits must be non-negative")
+
+    @classmethod
+    def for_multi_shot(
+        cls,
+        *,
+        target_duration_seconds: int,
+        base: "BudgetLimits | None" = None,
+    ) -> "BudgetLimits":
+        """Derive fixed project hard caps for a 15s or 30s multi-shot project.
+
+        Guarantees one full pass plus one full regeneration of every shot fits
+        inside the caps (counting provider-requested seconds rounded up to
+        model-supported integers). Strictly preserves ``0`` as forbidden.
+        """
+        if target_duration_seconds not in MAX_SHOTS_BY_TARGET_DURATION:
+            raise ValueError(
+                f"Unsupported multi-shot target_duration_seconds: {target_duration_seconds}. "
+                f"Allowed values: {sorted(MAX_SHOTS_BY_TARGET_DURATION)}."
+            )
+        ref = base or cls()
+        d = target_duration_seconds
+        m = MAX_SHOTS_BY_TARGET_DURATION[d]
+        return cls(
+            max_images=0 if ref.max_images == 0 else max(ref.max_images, 2 * m),
+            max_video_seconds=(
+                0.0
+                if ref.max_video_seconds == 0
+                else max(ref.max_video_seconds, float(2 * (d + m)))
+            ),
+            max_tts_characters=(
+                0
+                if ref.max_tts_characters == 0
+                else max(ref.max_tts_characters, 2 * d * 40)
+            ),
+            max_paid_submits=(
+                0
+                if ref.max_paid_submits == 0
+                else max(ref.max_paid_submits, 2 * (3 * m + 1))
+            ),
+            max_text_calls=ref.max_text_calls,
+            max_credits=(
+                0
+                if ref.max_credits == 0
+                else max(ref.max_credits, 2 * ((d + m) * 30 + m * 20))
+            ),
+        )
 
 
 @dataclass(frozen=True, slots=True)

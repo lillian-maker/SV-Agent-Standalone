@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.adapters.db.repositories import ProductRepository
 from app.adapters.db.tenant_guard import resolve_session_tenant
 from app.adapters.db.video_project_repository import VideoProjectRepository
+from app.adapters.db.video_shot_repository import VideoShotRepository
 from app.adapters.storage.tenant_paths import (
     resolve_within_subdir,
     validate_project_storage_path,
@@ -426,8 +427,35 @@ class VideoProjectReviewService:
         quality = quality if isinstance(quality, dict) else {}
         traceability = await _build_fact_traceability(self._session, project)
         duration = _number(data.get("duration_seconds"))
+        shots = (
+            await VideoShotRepository(self._session).list_shots(project_id)
+            if callable(getattr(self._session, "scalars", None))
+            else []
+        )
+        raw_black_intervals = quality.get("black_intervals")
+        black_intervals = (
+            tuple(
+                (float(pair[0]), float(pair[1]))
+                for pair in raw_black_intervals
+                if isinstance(pair, (list, tuple)) and len(pair) == 2
+            )
+            if isinstance(raw_black_intervals, list)
+            else ()
+        )
+        raw_fade_windows = data.get("fade_transition_windows")
+        fade_windows = (
+            tuple(
+                (float(pair[0]), float(pair[1]))
+                for pair in raw_fade_windows
+                if isinstance(pair, (list, tuple)) and len(pair) == 2
+            )
+            if isinstance(raw_fade_windows, list)
+            else ()
+        )
         facts = ReviewFacts(
-            target_duration_seconds=target_video_duration(project),
+            target_duration_seconds=float(
+                project.target_duration_seconds or target_video_duration(project)
+            ),
             duration_seconds=duration,
             has_audio=_boolean(data.get("has_audio")),
             has_subtitles=data.get("has_subtitles") is True,
@@ -449,6 +477,16 @@ class VideoProjectReviewService:
             fact_binding_mode=project.fact_binding_mode.value,
             fact_traceability_valid=traceability["all_bound_facts_valid"],
             fact_claim_count=len(traceability["claims"]),
+            shot_count=len(shots),
+            failed_shots=sum(1 for s in shots if s.status.value == "failed"),
+            reconciling_shots=sum(1 for s in shots if s.status.value == "reconciling"),
+            assembly_stale=bool(project.assembly_stale),
+            has_music=data.get("has_music") is True,
+            voiceover_duration_seconds=_number(data.get("voiceover_duration_seconds")),
+            has_voiceover_text=any(bool(s.voiceover_text.strip()) for s in shots)
+            or bool(str(project.brief.get("voiceover") or "").strip()),
+            black_intervals=black_intervals,
+            fade_transition_windows=fade_windows,
         )
         evaluation = evaluate_review(
             facts,

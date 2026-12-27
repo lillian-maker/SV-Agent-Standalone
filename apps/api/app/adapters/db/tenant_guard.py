@@ -17,6 +17,7 @@ from app.adapters.db import media_asset_models as _media_asset_models  # noqa: F
 from app.adapters.db import motion_reference_models as _motion_reference_models  # noqa: F401
 from app.adapters.db import points_ledger_models as _points_ledger_models  # noqa: F401
 from app.adapters.db import tenant_models as _tenant_models  # noqa: F401
+from app.adapters.db import video_shot_models as _video_shot_models  # noqa: F401
 from app.domain.tenancy.errors import (
     TenantContextMismatchError,
     TenantContextRequiredError,

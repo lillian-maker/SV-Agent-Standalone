@@ -14,14 +14,18 @@ from app.adapters.db.video_project_models import (
     VideoProjectRecord,
     WorkerDeadLetterRecord,
 )
+from app.adapters.db.video_shot_models import VideoProjectShotVersionRecord
 from app.domain.common.canonical import canonical_digest
 from app.domain.video.projects import VideoProjectStatus
+
+_ACTIVE_SHOT_VERSION_STATUSES = ("pending", "generating", "reconciling")
 
 
 class VideoProjectOutboxRepository:
     """Commit-free repository for video_project_outbox_events."""
 
     EVENT_TYPE = "video_project.step.dispatch.v1"
+    SHOT_EVENT_TYPE = "video_project.shot.dispatch.v1"
 
     def __init__(
         self,
@@ -105,6 +109,61 @@ class VideoProjectOutboxRepository:
         await self.session.flush()
         return record
 
+    async def enqueue_shot(
+        self,
+        project_id: UUID,
+        *,
+        shot_id: UUID,
+        shot_version_id: UUID,
+        step_key: str,
+        project_revision: int,
+        task_name: str,
+        dispatch_seq: int | None = None,
+        delay_seconds: float = 0.0,
+        extra_payload: dict[str, Any] | None = None,
+    ) -> VideoProjectOutboxEventRecord:
+        tenant_id = self._require_tenant_id()
+        now = await self._database_now()
+        seq = (
+            dispatch_seq
+            if dispatch_seq is not None
+            else await self.next_dispatch_seq(project_id, project_revision)
+        )
+        payload: dict[str, Any] = {
+            "project_id": str(project_id),
+            "tenant_id": str(tenant_id),
+            "shot_id": str(shot_id),
+            "shot_version_id": str(shot_version_id),
+            "step_key": step_key,
+            "project_revision": project_revision,
+            "dispatch_seq": seq,
+            "task_name": task_name,
+        }
+        if extra_payload:
+            payload.update(extra_payload)
+        record = VideoProjectOutboxEventRecord(
+            id=uuid4(),
+            tenant_id=tenant_id,
+            event_type=self.SHOT_EVENT_TYPE,
+            project_id=project_id,
+            shot_id=shot_id,
+            shot_version_id=shot_version_id,
+            step_key=step_key,
+            project_revision=project_revision,
+            dispatch_seq=seq,
+            task_name=task_name,
+            payload=payload,
+            payload_digest=canonical_digest(payload),
+            delivery_state="pending",
+            delivery_attempt_count=0,
+            delivery_cycle_started_at=now,
+            manual_retry_count=0,
+            available_at=now + timedelta(seconds=max(0.0, delay_seconds)),
+        )
+        self.session.add(record)
+        await self.session.flush()
+        return record
+
     async def get(
         self, outbox_id: UUID, *, for_update: bool = False
     ) -> VideoProjectOutboxEventRecord | None:
@@ -158,11 +217,21 @@ class VideoProjectOutboxRepository:
             VideoProjectOutboxEventRecord.delivery_attempt_count >= max_delivery_attempts,
             expired_cycle,
         )
+        active_target = or_(
+            and_(
+                VideoProjectOutboxEventRecord.event_type == self.EVENT_TYPE,
+                VideoProjectRecord.status == VideoProjectStatus.RUNNING.value,
+                VideoProjectRecord.revision == VideoProjectOutboxEventRecord.project_revision,
+            ),
+            and_(
+                VideoProjectOutboxEventRecord.event_type == self.SHOT_EVENT_TYPE,
+                VideoProjectShotVersionRecord.status.in_(_ACTIVE_SHOT_VERSION_STATUSES),
+            ),
+        )
         conditions = [
             eligible,
             exhausted,
-            VideoProjectRecord.status == VideoProjectStatus.RUNNING.value,
-            VideoProjectRecord.revision == VideoProjectOutboxEventRecord.project_revision,
+            active_target,
         ]
         if self._tenant_id is not None:
             conditions.append(VideoProjectOutboxEventRecord.tenant_id == self._tenant_id)
@@ -174,12 +243,16 @@ class VideoProjectOutboxRepository:
                 VideoProjectRecord,
                 VideoProjectRecord.id == VideoProjectOutboxEventRecord.project_id,
             )
+            .outerjoin(
+                VideoProjectShotVersionRecord,
+                VideoProjectShotVersionRecord.id == VideoProjectOutboxEventRecord.shot_version_id,
+            )
             .where(*conditions)
             .order_by(
                 VideoProjectOutboxEventRecord.delivery_cycle_started_at,
                 VideoProjectOutboxEventRecord.id,
             )
-            .with_for_update(skip_locked=True)
+            .with_for_update(skip_locked=True, of=VideoProjectOutboxEventRecord)
             .limit(1)
             .execution_options(**self._exec_opts())
         )
@@ -213,12 +286,25 @@ class VideoProjectOutboxRepository:
                 VideoProjectOutboxEventRecord.lease_expires_at <= now,
             ),
         )
+        stale_target = or_(
+            and_(
+                VideoProjectOutboxEventRecord.event_type == self.EVENT_TYPE,
+                or_(
+                    VideoProjectRecord.status != VideoProjectStatus.RUNNING.value,
+                    VideoProjectRecord.revision != VideoProjectOutboxEventRecord.project_revision,
+                ),
+            ),
+            and_(
+                VideoProjectOutboxEventRecord.event_type == self.SHOT_EVENT_TYPE,
+                or_(
+                    VideoProjectShotVersionRecord.id.is_(None),
+                    VideoProjectShotVersionRecord.status.not_in(_ACTIVE_SHOT_VERSION_STATUSES),
+                ),
+            ),
+        )
         conditions = [
             eligible,
-            or_(
-                VideoProjectRecord.status != VideoProjectStatus.RUNNING.value,
-                VideoProjectRecord.revision != VideoProjectOutboxEventRecord.project_revision,
-            ),
+            stale_target,
         ]
         if self._tenant_id is not None:
             conditions.append(VideoProjectOutboxEventRecord.tenant_id == self._tenant_id)
@@ -231,8 +317,13 @@ class VideoProjectOutboxRepository:
                     VideoProjectRecord,
                     VideoProjectRecord.id == VideoProjectOutboxEventRecord.project_id,
                 )
+                .outerjoin(
+                    VideoProjectShotVersionRecord,
+                    VideoProjectShotVersionRecord.id
+                    == VideoProjectOutboxEventRecord.shot_version_id,
+                )
                 .where(*conditions)
-                .with_for_update(skip_locked=True)
+                .with_for_update(skip_locked=True, of=VideoProjectOutboxEventRecord)
                 .execution_options(**self._exec_opts())
             )
         )
@@ -262,6 +353,17 @@ class VideoProjectOutboxRepository:
     ) -> VideoProjectOutboxEventRecord | None:
         await self.retire_stale_due(outbox_id=outbox_id)
         now = await self._database_now()
+        active_target = or_(
+            and_(
+                VideoProjectOutboxEventRecord.event_type == self.EVENT_TYPE,
+                VideoProjectRecord.status == VideoProjectStatus.RUNNING.value,
+                VideoProjectRecord.revision == VideoProjectOutboxEventRecord.project_revision,
+            ),
+            and_(
+                VideoProjectOutboxEventRecord.event_type == self.SHOT_EVENT_TYPE,
+                VideoProjectShotVersionRecord.status.in_(_ACTIVE_SHOT_VERSION_STATUSES),
+            ),
+        )
         conditions = [
             or_(
                 and_(
@@ -273,8 +375,7 @@ class VideoProjectOutboxRepository:
                     VideoProjectOutboxEventRecord.lease_expires_at <= now,
                 ),
             ),
-            VideoProjectRecord.status == VideoProjectStatus.RUNNING.value,
-            VideoProjectRecord.revision == VideoProjectOutboxEventRecord.project_revision,
+            active_target,
         ]
         if self._tenant_id is not None:
             conditions.append(VideoProjectOutboxEventRecord.tenant_id == self._tenant_id)
@@ -286,12 +387,16 @@ class VideoProjectOutboxRepository:
                 VideoProjectRecord,
                 VideoProjectRecord.id == VideoProjectOutboxEventRecord.project_id,
             )
+            .outerjoin(
+                VideoProjectShotVersionRecord,
+                VideoProjectShotVersionRecord.id == VideoProjectOutboxEventRecord.shot_version_id,
+            )
             .where(*conditions)
             .order_by(
                 VideoProjectOutboxEventRecord.available_at,
                 VideoProjectOutboxEventRecord.id,
             )
-            .with_for_update(skip_locked=True)
+            .with_for_update(skip_locked=True, of=VideoProjectOutboxEventRecord)
             .limit(1)
             .execution_options(**self._exec_opts())
         )
@@ -367,11 +472,21 @@ class VideoProjectOutboxRepository:
 
     async def retry_dead(self, *, project_id: UUID) -> VideoProjectOutboxEventRecord | None:
         now = await self._database_now()
+        active_target = or_(
+            and_(
+                VideoProjectOutboxEventRecord.event_type == self.EVENT_TYPE,
+                VideoProjectRecord.status == VideoProjectStatus.RUNNING.value,
+                VideoProjectRecord.revision == VideoProjectOutboxEventRecord.project_revision,
+            ),
+            and_(
+                VideoProjectOutboxEventRecord.event_type == self.SHOT_EVENT_TYPE,
+                VideoProjectShotVersionRecord.status.in_(_ACTIVE_SHOT_VERSION_STATUSES),
+            ),
+        )
         conditions = [
             VideoProjectOutboxEventRecord.project_id == project_id,
             VideoProjectOutboxEventRecord.delivery_state == "dead",
-            VideoProjectRecord.status == VideoProjectStatus.RUNNING.value,
-            VideoProjectRecord.revision == VideoProjectOutboxEventRecord.project_revision,
+            active_target,
         ]
         if self._tenant_id is not None:
             conditions.append(VideoProjectOutboxEventRecord.tenant_id == self._tenant_id)
@@ -381,9 +496,13 @@ class VideoProjectOutboxRepository:
                 VideoProjectRecord,
                 VideoProjectRecord.id == VideoProjectOutboxEventRecord.project_id,
             )
+            .outerjoin(
+                VideoProjectShotVersionRecord,
+                VideoProjectShotVersionRecord.id == VideoProjectOutboxEventRecord.shot_version_id,
+            )
             .where(*conditions)
             .order_by(VideoProjectOutboxEventRecord.created_at.desc())
-            .with_for_update()
+            .with_for_update(of=VideoProjectOutboxEventRecord)
             .limit(1)
             .execution_options(**self._exec_opts())
         )

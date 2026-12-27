@@ -10,6 +10,7 @@ class MediaQualityResult:
     silence_seconds: float
     black_seconds: float
     has_audio: bool
+    black_intervals: tuple[tuple[float, float], ...] = ()
 
 
 class MediaQualityError(Exception):

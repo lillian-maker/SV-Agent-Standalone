@@ -42,14 +42,20 @@ class VideoProjectSubmitRepository:
         idempotency_key: str,
         provider: str,
         model: str,
+        shot_id: UUID | None = None,
+        shot_version_id: UUID | None = None,
         status: str = "attempting",
         created_at: datetime | None = None,
     ) -> VideoProjectSubmitAttemptRecord:
+        if (shot_id is None) != (shot_version_id is None):
+            raise ValueError("shot_id and shot_version_id must be provided together")
         await self._require_project_owner(project_id)
         now = created_at or datetime.now(UTC)
         record = VideoProjectSubmitAttemptRecord(
             id=attempt_id,
             project_id=project_id,
+            shot_id=shot_id,
+            shot_version_id=shot_version_id,
             step_key=step_key,
             operation=operation,
             input_digest=input_digest,
@@ -92,6 +98,7 @@ class VideoProjectSubmitRepository:
         operation: str,
         *,
         input_digest: str | None = None,
+        shot_version_id: UUID | None = None,
     ) -> VideoProjectSubmitAttemptRecord | None:
         query = (
             select(VideoProjectSubmitAttemptRecord)
@@ -107,6 +114,12 @@ class VideoProjectSubmitRepository:
                 VideoProjectSubmitAttemptRecord.status.in_(ACTIVE_ATTEMPT_STATUSES),
             )
         )
+        if shot_version_id is None:
+            query = query.where(VideoProjectSubmitAttemptRecord.shot_version_id.is_(None))
+        else:
+            query = query.where(
+                VideoProjectSubmitAttemptRecord.shot_version_id == shot_version_id
+            )
         if operation in {"tts", "text"} and input_digest is not None:
             query = query.where(VideoProjectSubmitAttemptRecord.input_digest == input_digest)
         return await self._session.scalar(
@@ -118,8 +131,10 @@ class VideoProjectSubmitRepository:
         project_id: UUID,
         step_key: str,
         operation: str,
+        *,
+        shot_version_id: UUID | None = None,
     ) -> VideoProjectSubmitAttemptRecord | None:
-        return await self._session.scalar(
+        query = (
             select(VideoProjectSubmitAttemptRecord)
             .join(
                 VideoProjectRecord,
@@ -133,8 +148,15 @@ class VideoProjectSubmitRepository:
                 VideoProjectSubmitAttemptRecord.status.in_(("accepted", "reconciled_attached")),
                 VideoProjectSubmitAttemptRecord.external_task_id.is_not(None),
             )
-            .order_by(VideoProjectSubmitAttemptRecord.created_at.desc())
-            .limit(1)
+        )
+        if shot_version_id is None:
+            query = query.where(VideoProjectSubmitAttemptRecord.shot_version_id.is_(None))
+        else:
+            query = query.where(
+                VideoProjectSubmitAttemptRecord.shot_version_id == shot_version_id
+            )
+        return await self._session.scalar(
+            query.order_by(VideoProjectSubmitAttemptRecord.created_at.desc()).limit(1)
         )
 
     async def list_unreconciled_attempts(

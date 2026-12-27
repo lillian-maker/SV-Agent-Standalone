@@ -4,6 +4,7 @@ from dataclasses import dataclass
 @dataclass(frozen=True, slots=True)
 class ReviewThresholds:
     max_duration_deviation_seconds: float = 0.3
+    multi_shot_duration_deviation_seconds: float = 0.5
     warn_silence_ratio: float = 0.4
     max_silence_ratio: float = 0.8
     max_peak_db: float = 0.0
@@ -32,6 +33,15 @@ class ReviewFacts:
     fact_binding_mode: str = "legacy_unbound"
     fact_traceability_valid: bool | None = None
     fact_claim_count: int = 0
+    shot_count: int = 0
+    failed_shots: int = 0
+    reconciling_shots: int = 0
+    assembly_stale: bool = False
+    has_music: bool = False
+    voiceover_duration_seconds: float | None = None
+    has_voiceover_text: bool = False
+    black_intervals: tuple[tuple[float, float], ...] = ()
+    fade_transition_windows: tuple[tuple[float, float], ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,6 +80,25 @@ def _check(
     )
 
 
+def _effective_black_seconds(facts: ReviewFacts) -> float | None:
+    if facts.black_seconds is None:
+        return None
+    if not facts.black_intervals or not facts.fade_transition_windows:
+        return facts.black_seconds
+    total = 0.0
+    for start, end in facts.black_intervals:
+        duration = max(0.0, end - start)
+        in_fade = any(
+            start >= (w_start - 0.15)
+            and end <= (w_end + 0.15)
+            and duration <= (w_end - w_start) + 0.2
+            for w_start, w_end in facts.fade_transition_windows
+        )
+        if not in_fade:
+            total += duration
+    return round(total, 3)
+
+
 def evaluate_review(
     facts: ReviewFacts,
     thresholds: ReviewThresholds,
@@ -77,6 +106,15 @@ def evaluate_review(
     allow_silent: bool = False,
 ) -> ReviewEvaluation:
     silent_fast_mode = allow_silent and facts.has_audio is not True
+    duration_tolerance = (
+        max(
+            thresholds.max_duration_deviation_seconds,
+            thresholds.multi_shot_duration_deviation_seconds,
+        )
+        if (facts.shot_count > 1 or facts.target_duration_seconds >= 15.0)
+        else thresholds.max_duration_deviation_seconds
+    )
+    effective_black = _effective_black_seconds(facts)
     checks: list[ReviewCheck] = [
         _check(
             key="artifact_present",
@@ -108,12 +146,12 @@ def evaluate_review(
             passed=(
                 facts.duration_seconds is not None
                 and abs(facts.duration_seconds - facts.target_duration_seconds)
-                <= thresholds.max_duration_deviation_seconds
+                <= duration_tolerance
             ),
             observed=facts.duration_seconds,
             threshold={
                 "target": facts.target_duration_seconds,
-                "max_deviation": thresholds.max_duration_deviation_seconds,
+                "max_deviation": duration_tolerance,
             },
             detail="The final duration must stay within the target tolerance.",
         ),
@@ -222,10 +260,10 @@ def evaluate_review(
                 key="black_frames",
                 label="黑帧",
                 passed=(
-                    facts.black_seconds is not None
-                    and facts.black_seconds <= thresholds.max_black_seconds
+                    effective_black is not None
+                    and effective_black <= thresholds.max_black_seconds
                 ),
-                observed=facts.black_seconds,
+                observed=effective_black,
                 threshold={"max_seconds": thresholds.max_black_seconds},
                 detail="The measured black-frame duration must stay within the limit.",
             ),
@@ -248,6 +286,50 @@ def evaluate_review(
             ),
         ]
     )
+    if facts.shot_count > 0:
+        checks.append(
+            _check(
+                key="shots_complete",
+                label="镜头完整性",
+                passed=(
+                    facts.failed_shots == 0
+                    and facts.reconciling_shots == 0
+                    and not facts.assembly_stale
+                ),
+                observed={
+                    "shot_count": facts.shot_count,
+                    "failed_shots": facts.failed_shots,
+                    "reconciling_shots": facts.reconciling_shots,
+                    "assembly_stale": facts.assembly_stale,
+                },
+                threshold={
+                    "failed_shots": 0,
+                    "reconciling_shots": 0,
+                    "assembly_stale": False,
+                },
+                detail=(
+                    "All shots must be completed without pending reconciliation "
+                    "and the final assembly must not be stale."
+                ),
+            )
+        )
+    if facts.has_music and not silent_fast_mode and facts.has_voiceover_text:
+        checks.append(
+            _check(
+                key="voiceover_present",
+                label="口播音轨存在",
+                passed=(
+                    facts.voiceover_duration_seconds is not None
+                    and facts.voiceover_duration_seconds > 0
+                ),
+                observed=facts.voiceover_duration_seconds,
+                threshold={"min_seconds": 0.01},
+                detail=(
+                    "When background music is enabled on a narrated video, "
+                    "a non-empty voiceover track must be present."
+                ),
+            )
+        )
     if facts.fact_binding_mode == "bound":
         checks.append(
             _check(
