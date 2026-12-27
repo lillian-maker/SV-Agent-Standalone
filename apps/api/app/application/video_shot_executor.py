@@ -602,9 +602,12 @@ class VideoShotExecutor:
                     await self.journal.mark_submit_unreconciled(
                         attempt_id,
                         error_code="VIDEO_SUBMIT_UNRECONCILED",
-                        error_detail=str(exc),
+                        error_detail=f"{type(exc).__name__}: {exc}",
                     )
-                raise
+                raise StepBlocked(
+                    "VIDEO_SUBMIT_UNRECONCILED",
+                    "Video submit outcome is unknown due to an unexpected error. Reconcile before retrying.",
+                ) from exc
             if attempt_id is not None:
                 await self.journal.mark_submit_accepted(
                     attempt_id, external_task_id=submission.task_id

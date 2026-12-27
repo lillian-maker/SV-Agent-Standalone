@@ -487,3 +487,13 @@ location ~ ^/api/v1/video-projects/[^/]+/events/stream$ {
 
 - 后端响应已内置 `Cache-Control: no-cache, no-transform`、`X-Accel-Buffering: no` 与 `Connection: keep-alive`；反代不得覆盖为 `no-store` 以外的缓存指令，也不得对该路径启用 gzip/brotli 压缩缓冲。
 - 单条 SSE 流在服务端达到 `REM_STUDIO_SSE_MAX_LIFETIME_SECONDS`（默认 300s）或心跳检测到会话失效/租户切换时主动关闭，客户端携 `Last-Event-ID` 自动重连续传。
+
+### 18.5 过期直传与被拒文件清理（W1-FIX）
+
+- 被 `POST /api/v1/uploads/{upload_id}/complete` 判定为 `rejected` 或 `expired` 的直传对象会在事务刷新状态后立即从本地目录（及启用的远端对象存储）删除，同时清理同目录下残留的 `.tmp-*` 文件。
+- 过期未完成（`status IN ('initiated', 'uploaded')` 且 `expires_at <= now()`）的直传记录由 `app.worker.reconciler` 的周期扫描 `run_once()` 自动调用 `reconcile_expired_direct_uploads` 标记为 `expired` 并删除对应对象；严禁触碰 `status = 'verified'` 的记录与对象。
+- 运维手动触发单批清理命令：
+
+  ```bash
+  python -m app.worker.reconciler cleanup-expired-uploads --batch-size 100
+  ```

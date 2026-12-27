@@ -23,12 +23,13 @@ from app.application.direct_uploads import (
     UPLOAD_SIGNATURE_HEADER,
     WRITABLE_UPLOAD_STATUSES,
     DirectUploadError,
+    commit_staged_local_upload,
     complete_direct_upload,
     get_upload_for_signature_put,
     get_verified_upload_for_tenant,
     initiate_direct_upload,
+    stage_local_upload_stream,
     verify_upload_signature,
-    write_local_upload_stream,
 )
 from app.application.studio_limits import (
     BUCKET_UPLOADS,
@@ -73,7 +74,8 @@ class UploadInitInput(BaseModel):
 
     filename: str = Field(min_length=1, max_length=180)
     content_type: str = Field(min_length=1, max_length=128)
-    size_bytes: int = Field(ge=1, le=209715200)
+    # Runtime ceiling is enforced against settings.studio_upload_{image,video}_max_bytes in initiate_direct_upload.
+    size_bytes: int = Field(ge=1)
     purpose: str = Field(pattern="^(product_image|reference_video|shot_media)$")
 
 
@@ -226,7 +228,7 @@ async def upload_direct_content_local(
         )
 
     try:
-        received = await write_local_upload_stream(
+        tmp_path, target_path, received = await stage_local_upload_stream(
             record,
             body_stream=request.stream(),
             declared_content_type=request.headers.get("content-type"),
@@ -240,26 +242,31 @@ async def upload_direct_content_local(
             detail=exc.detail,
         ) from exc
 
-    async with session.begin():
-        fresh = await get_upload_for_signature_put(session, upload_id, for_update=True)
-        if fresh is None:
-            raise ApiProblem(
-                status=404,
-                code="UPLOAD_NOT_FOUND",
-                title="Upload not found",
-                detail="The requested upload ticket does not exist.",
-            )
-        if fresh.status not in WRITABLE_UPLOAD_STATUSES:
-            raise ApiProblem(
-                status=409,
-                code="UPLOAD_ALREADY_FINALIZED",
-                title="Upload already finalized",
-                detail="This upload has already been finalized and cannot be overwritten.",
-            )
-        fresh.status = "uploaded"
-        fresh.actual_size_bytes = received
-        fresh.updated_at = datetime.now(UTC)
-        await session.flush()
+    # DEF-W1-002: Hold FOR UPDATE on the DB row BEFORE atomically renaming temp file into place.
+    try:
+        async with session.begin():
+            fresh = await get_upload_for_signature_put(session, upload_id, for_update=True)
+            if fresh is None:
+                raise ApiProblem(
+                    status=404,
+                    code="UPLOAD_NOT_FOUND",
+                    title="Upload not found",
+                    detail="The requested upload ticket does not exist.",
+                )
+            if fresh.status not in WRITABLE_UPLOAD_STATUSES:
+                raise ApiProblem(
+                    status=409,
+                    code="UPLOAD_ALREADY_FINALIZED",
+                    title="Upload already finalized",
+                    detail="This upload has already been finalized and cannot be overwritten.",
+                )
+            fresh.status = "uploaded"
+            fresh.actual_size_bytes = received
+            fresh.updated_at = datetime.now(UTC)
+            await session.flush()
+            commit_staged_local_upload(tmp_path, target_path)
+    finally:
+        tmp_path.unlink(missing_ok=True)
 
     return UploadContentAckOutput(upload_id=upload_id, received_bytes=received)
 
