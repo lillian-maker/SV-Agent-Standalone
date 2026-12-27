@@ -15,6 +15,14 @@ COPY apps/api apps/api
 COPY migrations migrations
 COPY tools/ops tools/ops
 RUN uv sync --project apps/api --frozen --no-dev
+ENV FONTCONFIG_PATH=/etc/fonts \
+    FONTCONFIG_FILE=/etc/fonts/fonts.conf
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends fontconfig fonts-noto-cjk \
+    && rm -rf /var/lib/apt/lists/* \
+    && fc-cache -fv \
+    && test -n "$(fc-list :lang=zh)" \
+    && fc-list :lang=zh family | grep -Fq "Noto Sans CJK SC"
 COPY --from=ffmpeg /ffmpeg /usr/local/bin/ffmpeg
 COPY --from=ffmpeg /ffprobe /usr/local/bin/ffprobe
 RUN ffmpeg -version >/dev/null && ffprobe -version >/dev/null

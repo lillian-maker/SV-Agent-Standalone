@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import logging
 import re
 import secrets
 import shutil
@@ -12,10 +13,12 @@ from collections.abc import AsyncIterator, Collection
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from urllib.parse import quote
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+import httpx
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.adapters.db.studio_models import DirectUploadRecord
 from app.adapters.db.tenant_guard import SYSTEM_QUERY_EXECUTION_OPTION
@@ -28,7 +31,9 @@ from app.adapters.media.magic import (
 from app.adapters.storage.object_store import DualWriteObjectStore
 from app.domain.identity.web_session import resolve_web_session_secrets
 from app.ports.media_intake import DownloadedMedia, MediaProbeError
-from app.settings import settings
+from app.settings import Settings, settings
+
+LOGGER = logging.getLogger(__name__)
 
 UPLOAD_EXPIRES_HEADER = "X-Upload-Expires"
 UPLOAD_SIGNATURE_HEADER = "X-Upload-Signature"
@@ -77,6 +82,35 @@ class UploadCompleteResult:
     sha256: str
 
 
+@dataclass(frozen=True, slots=True)
+class DirectUploadCleanupResult:
+    scanned: int
+    expired_count: int
+    deleted_files: int
+
+
+def has_configured_upload_signing_secret(cfg: Settings | None = None) -> bool:
+    """Return True when a durable signing secret is configured (session or resource ticket)."""
+    target_cfg = settings if cfg is None else cfg
+    if resolve_web_session_secrets(target_cfg):
+        return True
+    if target_cfg.resource_ticket_secret is not None:
+        return bool(target_cfg.resource_ticket_secret.get_secret_value().strip())
+    return False
+
+
+def validate_direct_upload_signing_secret(cfg: Settings | None = None) -> None:
+    """Fail closed in production when no persistent direct-upload signing secret is configured."""
+    target_cfg = settings if cfg is None else cfg
+    if target_cfg.environment == "production" and not has_configured_upload_signing_secret(
+        target_cfg
+    ):
+        raise RuntimeError(
+            "Direct upload signing secret is missing in production: configure "
+            "REM_WEB_SESSION_SECRET or REM_RESOURCE_TICKET_SECRET."
+        )
+
+
 def _upload_signing_keys() -> tuple[bytes, ...]:
     secrets_list = resolve_web_session_secrets(settings)
     if secrets_list:
@@ -94,6 +128,7 @@ def _upload_signing_keys() -> tuple[bytes, ...]:
                     hashlib.sha256,
                 ).digest(),
             )
+    validate_direct_upload_signing_secret(settings)
     return (_EPHEMERAL_UPLOAD_SECRET,)
 
 
@@ -340,13 +375,14 @@ async def get_verified_upload_for_tenant(
     )
 
 
-async def write_local_upload_stream(
+async def stage_local_upload_stream(
     record: DirectUploadRecord,
     *,
     body_stream: AsyncIterator[bytes],
     declared_content_type: str | None,
     output_root: Path,
-) -> int:
+) -> tuple[Path, Path, int]:
+    """Stream upload body into a unique temp file without touching the final target path."""
     norm_header_ct = (declared_content_type or "").split(";", 1)[0].strip().lower()
     if norm_header_ct != record.declared_content_type:
         raise DirectUploadError(
@@ -363,8 +399,8 @@ async def write_local_upload_stream(
             "Upload object key violates tenant isolation boundary.",
         )
 
-    target = (output_root / record.object_key).resolve()
     resolved_root = output_root.resolve()
+    target = (resolved_root / record.object_key).resolve()
     if not target.is_relative_to(resolved_root):
         raise DirectUploadError(
             "UPLOAD_OBJECT_KEY_FORBIDDEN",
@@ -393,11 +429,181 @@ async def write_local_upload_stream(
                 422,
                 "Uploaded body cannot be empty.",
             )
-        tmp_path.replace(target)
     except Exception:
         tmp_path.unlink(missing_ok=True)
         raise
-    return received
+    return tmp_path, target, received
+
+
+def commit_staged_local_upload(tmp_path: Path, target_path: Path) -> None:
+    """Atomically promote a staged temp file into place while caller holds FOR UPDATE lock."""
+    tmp_path.replace(target_path)
+
+
+async def _delete_upload_object(
+    record: DirectUploadRecord,
+    *,
+    object_store: DualWriteObjectStore | None,
+    output_root: Path,
+) -> bool:
+    """Delete a rejected or expired upload object. Never deletes a verified upload."""
+    if record.status == "verified":
+        return False
+    expected_prefix = f"tenants/{record.tenant_id}/uploads/{record.id}/"
+    if not record.object_key.startswith(expected_prefix):
+        return False
+
+    deleted = False
+    resolved_root = output_root.resolve()
+    target = (resolved_root / record.object_key).resolve()
+    if target.is_relative_to(resolved_root):
+        if target.is_file():
+            target.unlink(missing_ok=True)
+            deleted = True
+        if target.parent.is_dir() and record.status in {"rejected", "expired"}:
+            for leftover in target.parent.glob(".tmp-*"):
+                try:
+                    leftover.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            try:
+                target.parent.rmdir()
+            except OSError:
+                pass
+
+    remote = object_store._remote if object_store is not None and object_store.remote_enabled else None
+    if remote is not None:
+        key = remote.object_key(record.object_key, raw_key=True)
+        uri_path = "/" + quote(key, safe="/-_.~")
+        authorization, _ = remote._sign("delete", uri_path, ttl_seconds=120)
+        headers = {"Host": remote.host, "Authorization": authorization}
+        url = f"{remote.base_url}{uri_path}"
+        try:
+            if remote._client is not None:
+                response = await remote._client.delete(url, headers=headers)
+            else:
+                async with httpx.AsyncClient(timeout=30, trust_env=False) as client:
+                    response = await client.delete(url, headers=headers)
+            if response.status_code in {200, 204, 404}:
+                deleted = True
+            else:
+                LOGGER.warning(
+                    "direct upload remote delete returned HTTP %s upload_id=%s",
+                    response.status_code,
+                    record.id,
+                )
+        except httpx.HTTPError as exc:
+            LOGGER.warning(
+                "direct upload remote delete failed upload_id=%s error_type=%s",
+                record.id,
+                type(exc).__name__,
+            )
+    return deleted
+
+
+async def _reject_and_delete(
+    session: AsyncSession,
+    record: DirectUploadRecord,
+    *,
+    status_value: str,
+    current: datetime,
+    object_store: DualWriteObjectStore | None,
+    output_root: Path,
+) -> None:
+    record.status = status_value
+    record.updated_at = current
+    await session.flush()
+    await _delete_upload_object(
+        record,
+        object_store=object_store,
+        output_root=output_root,
+    )
+
+
+async def cleanup_expired_direct_uploads(
+    session: AsyncSession,
+    *,
+    output_root: Path,
+    object_store: DualWriteObjectStore | None = None,
+    now: datetime | None = None,
+    batch_size: int = 100,
+) -> DirectUploadCleanupResult:
+    """Mark expired incomplete uploads and delete their storage objects (commit-free).
+
+    Strictly ignores rows with ``status == 'verified'``.
+    """
+    current = now or datetime.now(UTC)
+    stmt = (
+        select(DirectUploadRecord)
+        .where(
+            DirectUploadRecord.status.in_(("initiated", "uploaded")),
+            DirectUploadRecord.expires_at <= current,
+        )
+        .order_by(DirectUploadRecord.expires_at.asc())
+        .limit(max(1, batch_size))
+        .with_for_update(skip_locked=True)
+        .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
+    )
+    rows = list(await session.scalars(stmt))
+    expired_count = 0
+    deleted_files = 0
+    for record in rows:
+        if record.status == "verified":
+            continue
+        rec_id = record.id
+        rec_tenant_id = record.tenant_id
+        rec_object_key = record.object_key
+        updated_id = await session.scalar(
+            update(DirectUploadRecord)
+            .where(
+                DirectUploadRecord.id == rec_id,
+                DirectUploadRecord.status.in_(("initiated", "uploaded")),
+            )
+            .values(status="expired", updated_at=current)
+            .returning(DirectUploadRecord.id)
+            .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
+        )
+        if updated_id is None:
+            continue
+        expired_count += 1
+        # Keep the SQLAlchemy ORM row clean so commit never triggers single-tenant before_flush.
+        detached = DirectUploadRecord(
+            id=rec_id,
+            tenant_id=rec_tenant_id,
+            object_key=rec_object_key,
+            status="expired",
+        )
+        if await _delete_upload_object(
+            detached,
+            object_store=object_store,
+            output_root=output_root,
+        ):
+            deleted_files += 1
+    return DirectUploadCleanupResult(
+        scanned=len(rows),
+        expired_count=expired_count,
+        deleted_files=deleted_files,
+    )
+
+
+async def reconcile_expired_direct_uploads(
+    session_factory: async_sessionmaker[AsyncSession],
+    *,
+    output_root: Path | None = None,
+    object_store: DualWriteObjectStore | None = None,
+    now: datetime | None = None,
+    batch_size: int = 100,
+) -> DirectUploadCleanupResult:
+    """Transactional entrypoint for worker reconciler and operator cleanup CLI."""
+    root = (output_root or Path(settings.video_project_output_dir)).resolve()
+    async with session_factory() as session, session.begin():
+        return await cleanup_expired_direct_uploads(
+            session,
+            output_root=root,
+            object_store=object_store,
+            now=now,
+            batch_size=batch_size,
+        )
 
 
 async def complete_direct_upload(
@@ -431,9 +637,14 @@ async def complete_direct_upload(
         )
 
     if record.expires_at <= current and record.status != "verified":
-        record.status = "expired"
-        record.updated_at = current
-        await session.flush()
+        await _reject_and_delete(
+            session,
+            record,
+            status_value="expired",
+            current=current,
+            object_store=object_store,
+            output_root=output_root,
+        )
         raise DirectUploadError("UPLOAD_EXPIRED", 422, "Upload ticket has expired.")
 
     if record.status == "verified" and record.sha256 and record.verified_mime_type and record.actual_size_bytes:
@@ -459,14 +670,24 @@ async def complete_direct_upload(
 
     actual_size = materialized.stat().st_size
     if actual_size < 1:
-        record.status = "rejected"
-        record.updated_at = current
-        await session.flush()
+        await _reject_and_delete(
+            session,
+            record,
+            status_value="rejected",
+            current=current,
+            object_store=object_store,
+            output_root=output_root,
+        )
         raise DirectUploadError("UPLOAD_CONTENT_MISSING", 422, "Uploaded file is empty.")
     if actual_size > record.max_size_bytes:
-        record.status = "rejected"
-        record.updated_at = current
-        await session.flush()
+        await _reject_and_delete(
+            session,
+            record,
+            status_value="rejected",
+            current=current,
+            object_store=object_store,
+            output_root=output_root,
+        )
         raise DirectUploadError(
             "UPLOAD_TOO_LARGE",
             413,
@@ -483,9 +704,14 @@ async def complete_direct_upload(
     actual_sha = digest.hexdigest()
 
     if expected_sha256 is not None and not hmac.compare_digest(actual_sha, expected_sha256.lower()):
-        record.status = "rejected"
-        record.updated_at = current
-        await session.flush()
+        await _reject_and_delete(
+            session,
+            record,
+            status_value="rejected",
+            current=current,
+            object_store=object_store,
+            output_root=output_root,
+        )
         raise DirectUploadError(
             "UPLOAD_CONTENT_MISMATCH",
             422,
@@ -500,9 +726,14 @@ async def complete_direct_upload(
     if declared_ct in IMAGE_MIME_TYPES:
         detected = sniff_image_mime(header)
         if detected != declared_ct:
-            record.status = "rejected"
-            record.updated_at = current
-            await session.flush()
+            await _reject_and_delete(
+                session,
+                record,
+                status_value="rejected",
+                current=current,
+                object_store=object_store,
+                output_root=output_root,
+            )
             raise DirectUploadError(
                 "UPLOAD_CONTENT_MISMATCH",
                 422,
@@ -512,9 +743,14 @@ async def complete_direct_upload(
         expected_container = _EXPECTED_CONTAINER_BY_VIDEO_MIME[declared_ct]
         detected_container = sniff_video_container(header)
         if detected_container != expected_container:
-            record.status = "rejected"
-            record.updated_at = current
-            await session.flush()
+            await _reject_and_delete(
+                session,
+                record,
+                status_value="rejected",
+                current=current,
+                object_store=object_store,
+                output_root=output_root,
+            )
             raise DirectUploadError(
                 "UPLOAD_CONTENT_MISMATCH",
                 422,
@@ -524,9 +760,14 @@ async def complete_direct_upload(
         try:
             validate_video_magic(suffix, header)
         except ValueError as exc:
-            record.status = "rejected"
-            record.updated_at = current
-            await session.flush()
+            await _reject_and_delete(
+                session,
+                record,
+                status_value="rejected",
+                current=current,
+                object_store=object_store,
+                output_root=output_root,
+            )
             raise DirectUploadError("UPLOAD_CONTENT_MISMATCH", 422, str(exc)) from exc
         if shutil.which("ffprobe") is not None:
             try:
@@ -547,14 +788,30 @@ async def complete_direct_upload(
                 height = probed.height
                 duration_seconds = probed.duration_seconds
             except (MediaProbeError, ValueError) as exc:
-                record.status = "rejected"
-                record.updated_at = current
-                await session.flush()
+                await _reject_and_delete(
+                    session,
+                    record,
+                    status_value="rejected",
+                    current=current,
+                    object_store=object_store,
+                    output_root=output_root,
+                )
                 raise DirectUploadError("UPLOAD_CONTENT_MISMATCH", 422, str(exc)) from exc
+        elif settings.environment == "production":
+            raise DirectUploadError(
+                "DEPENDENCY_UNAVAILABLE",
+                503,
+                "Video verification requires ffprobe in production.",
+            )
     else:
-        record.status = "rejected"
-        record.updated_at = current
-        await session.flush()
+        await _reject_and_delete(
+            session,
+            record,
+            status_value="rejected",
+            current=current,
+            object_store=object_store,
+            output_root=output_root,
+        )
         raise DirectUploadError(
             "UPLOAD_TYPE_UNSUPPORTED",
             422,

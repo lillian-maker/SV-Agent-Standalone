@@ -2326,15 +2326,25 @@ export interface paths {
         };
       };
       responses: {
-        "200": {
-          content: {
-            "application/json": unknown;
-          };
+        "302": {
+          content?: never;
+        };
+        "400": {
+          content?: never;
+        };
+        "401": {
+          content?: never;
         };
         "422": {
           content: {
             "application/json": components["schemas"]["HTTPValidationError"];
           };
+        };
+        "429": {
+          content?: never;
+        };
+        "503": {
+          content?: never;
         };
       };
     };
@@ -2379,15 +2389,22 @@ export interface paths {
         };
       };
       responses: {
-        "200": {
-          content: {
-            "application/json": unknown;
-          };
+        "302": {
+          content?: never;
+        };
+        "400": {
+          content?: never;
         };
         "422": {
           content: {
             "application/json": components["schemas"]["HTTPValidationError"];
           };
+        };
+        "429": {
+          content?: never;
+        };
+        "503": {
+          content?: never;
         };
       };
     };
