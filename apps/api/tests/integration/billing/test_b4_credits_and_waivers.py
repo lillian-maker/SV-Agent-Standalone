@@ -9,7 +9,6 @@ import zipfile
 from uuid import UUID, uuid4
 
 import pytest
-from app.adapters.db.tenant_guard import tenant_scope
 from cryptography.fernet import Fernet
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select, text
@@ -21,6 +20,7 @@ from app.adapters.db.platform_credential_repository import PlatformCredentialRep
 from app.adapters.db.points_ledger_models import CreditWaiverEntryRecord
 from app.adapters.db.points_ledger_repository import PointsLedgerRepository
 from app.adapters.db.provider_credential_repository import ProviderCredentialRepository
+from app.adapters.db.tenant_guard import tenant_scope
 from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.api.web_auth import WEB_SESSION_COOKIE_NAME
 from app.application.platform_credentials import PlatformCredentialService
@@ -688,7 +688,7 @@ async def test_estimate_matches_actual_journal_reserves_mixed_durations_and_budg
     from app.application.budget_overrides import apply_budget_override
     from app.domain.video.projects import FactBindingMode
 
-    app, tid, sid, csrf = await _login_web_user(
+    app, _tid, sid, csrf = await _login_web_user(
         db_session, monkeypatch, label="b4est", credit_limit=5000
     )
     cookies = {WEB_SESSION_COOKIE_NAME: sid}
