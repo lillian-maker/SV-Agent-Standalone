@@ -100,6 +100,7 @@ async def test_readiness_fails_503_without_leaking_internals_when_dependency_dow
     [
         ("0038_mcp_real_runs_auth_audit", True),      # equal to code head
         ("0039_future_forward_expand", True),         # newer than code head (rollback-safe)
+        ("0037_credits_sell_card_managed", False),    # B4 revision behind head
         ("0036_delivery_envelopes_ctx", False),       # B5 revision behind head
         ("0035_studio_uploads_limits_cap", False),    # B3 revision behind head
         ("0034_shots_and_multiclip", False),          # B2 revision behind head

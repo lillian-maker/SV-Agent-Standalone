@@ -21,6 +21,7 @@ from app.application.delivery_envelopes import (
     DeliveryEnvelopeNotReady,
     DeliveryEnvelopeService,
 )
+from app.application.points_ledger import ArtifactWaivedNotDeliverableError
 from app.application.video_project_reviews import (
     VideoProjectReviewNotFound,
     VideoProjectReviewService,
@@ -107,6 +108,13 @@ async def get_delivery_envelope(
         envelope, _artifact_path = await svc.get_verified_latest(project_id)
         if session.in_transaction():
             await session.commit()
+    except ArtifactWaivedNotDeliverableError as exc:
+        raise ApiProblem(
+            status=409,
+            code=exc.code,
+            title="Artifact not deliverable",
+            detail=str(exc),
+        ) from exc
     except VideoProjectReviewNotFound as exc:
         raise _not_found(exc) from exc
     except DeliveryEnvelopeNotReady as exc:
@@ -143,6 +151,13 @@ async def download_delivery_bundle(
         )
         if session.in_transaction():
             await session.commit()
+    except ArtifactWaivedNotDeliverableError as exc:
+        raise ApiProblem(
+            status=409,
+            code=exc.code,
+            title="Artifact not deliverable",
+            detail=str(exc),
+        ) from exc
     except SagepackConfigurationError as exc:
         raise ApiProblem(
             status=503,

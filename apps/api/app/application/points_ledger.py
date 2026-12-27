@@ -3,17 +3,23 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.adapters.db.points_ledger_models import PointsLedgerEntryRecord
+from app.adapters.db.points_ledger_models import (
+    CreditWaiverEntryRecord,
+    PointsLedgerEntryRecord,
+)
 from app.adapters.db.points_ledger_repository import PointsLedgerRepository
 from app.adapters.db.tenant_repository import TenantRepository
+from app.adapters.db.video_project_models import VideoProjectSubmitAttemptRecord
 from app.domain.billing.ledger import (
     LedgerOperation,
     LedgerReportPayload,
@@ -27,10 +33,116 @@ from app.domain.billing.price_card import (
     PricingQuote,
     get_default_price_card_registry,
 )
+from app.domain.billing.sell_price_card import (
+    SellPriceCardRegistry,
+    SellQuote,
+    get_default_sell_price_card_registry,
+)
 from app.domain.video.budget import BudgetExceeded
+from app.ports.points_ledger import InsufficientCreditsError
 from app.settings import settings
 
 LOGGER = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class ProjectWaiverResult:
+    waived_count: int
+    frozen_daily_cap_count: int
+    skipped_unreconciled_count: int
+    waived_credits: int
+    frozen_credits: int
+
+
+@dataclass(frozen=True, slots=True)
+class FrozenWaiverResolutionResult:
+    waiver: CreditWaiverEntryRecord
+    replayed: bool
+    decision: Literal["waive", "charge"]
+
+
+class ArtifactWaivedNotDeliverableError(Exception):
+    code = "ARTIFACT_WAIVED_NOT_DELIVERABLE"
+
+
+class FrozenWaiverNotFoundError(Exception):
+    code = "WAIVER_NOT_FOUND"
+
+
+class FrozenWaiverStateError(Exception):
+    code = "WAIVER_NOT_FROZEN"
+
+
+class FrozenWaiverConflictError(Exception):
+    code = "WAIVER_ALREADY_RESOLVED"
+
+
+_BLOCKING_WAIVER_REASONS: frozenset[str] = frozenset(
+    {"WAIVER_TECH_REVIEW_FAILED", "WAIVER_DAILY_LIMIT_EXCEEDED", "WAIVER_MANUAL_APPROVED"}
+)
+
+
+def _latest_waivers_map(
+    waivers: Sequence[CreditWaiverEntryRecord],
+) -> dict[UUID, CreditWaiverEntryRecord]:
+    latest: dict[UUID, CreditWaiverEntryRecord] = {}
+    for w in sorted(waivers, key=lambda row: int(row.sequence)):
+        latest[w.original_reservation_id] = w
+    return latest
+
+
+def _is_blocking_waiver_row(w: CreditWaiverEntryRecord) -> bool:
+    return w.waiver_status in {"waived", "frozen_daily_cap"} and (
+        w.waiver_reason_code in _BLOCKING_WAIVER_REASONS
+        or (w.entry_metadata or {}).get("trigger_reason") == "WAIVER_TECH_REVIEW_FAILED"
+    )
+
+
+def _compute_waiver_block_sets(
+    waivers: Sequence[CreditWaiverEntryRecord],
+) -> tuple[set[str], set[UUID], list[CreditWaiverEntryRecord]]:
+    """Compute (blocked_assembled_sha256s, active_blocked_shot_version_ids, legacy_unscoped_active)."""
+    latest_by_res = _latest_waivers_map(waivers)
+    reservations_by_sha: dict[str, set[UUID]] = {}
+    for w in waivers:
+        if w.waiver_reason_code not in {"WAIVER_TECH_REVIEW_FAILED", "WAIVER_DAILY_LIMIT_EXCEEDED"}:
+            continue
+        sha = (w.entry_metadata or {}).get("assembled_sha256")
+        if isinstance(sha, str) and len(sha) == 64:
+            reservations_by_sha.setdefault(sha, set()).add(w.original_reservation_id)
+
+    blocked_shas: set[str] = set()
+    for sha, res_ids in reservations_by_sha.items():
+        # An assembled artifact sha256 stays blocked unless EVERY reservation attached
+        # to that failed assembly has been manually confirmed charged by ops.
+        all_manual_charged = all(
+            (lat := latest_by_res.get(rid)) is not None
+            and lat.waiver_status == "reinstated"
+            and lat.waiver_reason_code == "WAIVER_MANUAL_CHARGED"
+            for rid in res_ids
+        )
+        if not all_manual_charged:
+            blocked_shas.add(sha)
+
+    active_blocked_sv_ids: set[UUID] = set()
+    legacy_unscoped_active: list[CreditWaiverEntryRecord] = []
+    for w in latest_by_res.values():
+        if not _is_blocking_waiver_row(w):
+            continue
+        meta = w.entry_metadata or {}
+        raw_sv = meta.get("shot_version_id")
+        raw_sha = meta.get("assembled_sha256")
+        has_sv = False
+        if isinstance(raw_sv, str) and raw_sv:
+            try:
+                active_blocked_sv_ids.add(UUID(raw_sv))
+                has_sv = True
+            except ValueError:
+                pass
+        has_sha = isinstance(raw_sha, str) and len(raw_sha) == 64
+        if not has_sv and not has_sha:
+            legacy_unscoped_active.append(w)
+    return blocked_shas, active_blocked_sv_ids, legacy_unscoped_active
 
 
 class PointsLedgerService:
@@ -45,11 +157,19 @@ class PointsLedgerService:
         reporter: PointsUsageReporter | None = None,
         live_charge_enabled: bool | None = None,
         price_card_version: str | None = None,
+        sell_registry: SellPriceCardRegistry | None = None,
+        sell_price_card_version: str | None = None,
     ) -> None:
         self._session = session
         self._repo = PointsLedgerRepository(session, tenant_id=tenant_id)
         self._price_card_version = price_card_version or settings.price_card_version
         self._registry = registry or get_default_price_card_registry(self._price_card_version)
+        self._sell_price_card_version = (
+            sell_price_card_version or settings.sell_price_card_version
+        )
+        self._sell_registry = sell_registry or get_default_sell_price_card_registry(
+            version_override=self._sell_price_card_version
+        )
         self._reporter: PointsUsageReporter = reporter or LocalNoopPointsReporter()
         self._live_charge_enabled = (
             settings.store_workflow_live_charge_enabled
@@ -219,15 +339,57 @@ class PointsLedgerService:
 
         # Always settle using the reserve's locked price_card_version; never block
         # post-hoc accounting of an already-executed provider call.
-        quote = self._registry.quote(
-            operation=reserve_entry.operation,  # type: ignore[arg-type]
-            model=reserve_entry.model,
-            units=effective_units,
-            resolution=effective_resolution,
-            version=reserve_entry.price_card_version,
-            enforce_cost_cap=False,
-            usage_estimated=usage_estimated,
-        )
+        if reserve_entry.pricing_kind == "sell" and reserve_entry.sell_price_card_version:
+            cost_quote = self._registry.quote(
+                operation=reserve_entry.operation,  # type: ignore[arg-type]
+                model=reserve_entry.model,
+                units=effective_units,
+                resolution=effective_resolution,
+                version=reserve_entry.price_card_version,
+                enforce_cost_cap=False,
+                usage_estimated=usage_estimated,
+            )
+            sell_quote = self._quote_sell_for_operation(
+                operation=reserve_entry.operation,  # type: ignore[arg-type]
+                units=effective_units,
+                resolution=effective_resolution,
+                version=reserve_entry.sell_price_card_version,
+            )
+            settle_credits = sell_quote.credits
+            cost_per_credit = (
+                (cost_quote.estimated_cost_cny / Decimal(settle_credits)).quantize(
+                    Decimal("0.000001")
+                )
+                if settle_credits > 0
+                else Decimal("0.000000")
+            )
+            card_obj = self._sell_registry.get_card(reserve_entry.sell_price_card_version)
+            breach = settle_credits > 0 and cost_per_credit > card_obj.max_variable_cost_per_credit_cny
+            quote = PricingQuote(
+                price_card_version=reserve_entry.price_card_version,
+                pricing_mode=cost_quote.pricing_mode,
+                cost_basis=cost_quote.cost_basis,
+                operation=cost_quote.operation,
+                model=cost_quote.model,
+                resolution=effective_resolution,
+                units=effective_units,
+                credits=settle_credits,
+                estimated_cost_cny=cost_quote.estimated_cost_cny,
+                cost_per_credit_cny=cost_per_credit,
+                currency="CNY",
+                cost_cap_breach_post_hoc=breach,
+                usage_estimated=usage_estimated,
+            )
+        else:
+            quote = self._registry.quote(
+                operation=reserve_entry.operation,  # type: ignore[arg-type]
+                model=reserve_entry.model,
+                units=effective_units,
+                resolution=effective_resolution,
+                version=reserve_entry.price_card_version,
+                enforce_cost_cap=False,
+                usage_estimated=usage_estimated,
+            )
         if quote.cost_cap_breach_post_hoc:
             LOGGER.warning(
                 "post-hoc cost cap breach recorded reservation_id=%s model=%s "
@@ -269,6 +431,11 @@ class PointsLedgerService:
                 "cost_cap_breach_post_hoc": quote.cost_cap_breach_post_hoc,
                 **(metadata or {}),
             },
+            pricing_kind=reserve_entry.pricing_kind,
+            sell_price_card_version=reserve_entry.sell_price_card_version,
+            provisional=bool(reserve_entry.provisional),
+            external_reservation_id=reserve_entry.external_reservation_id,
+            external_sync_status=reserve_entry.external_sync_status,
         )
         await self._report_safe(record)
         return record, quote
@@ -318,9 +485,661 @@ class PointsLedgerService:
                 **(reserve_entry.entry_metadata or {}),
                 **(metadata or {}),
             },
+            pricing_kind=reserve_entry.pricing_kind,
+            sell_price_card_version=reserve_entry.sell_price_card_version,
+            provisional=bool(reserve_entry.provisional),
+            external_reservation_id=reserve_entry.external_reservation_id,
+            external_sync_status=reserve_entry.external_sync_status,
         )
         await self._report_safe(record)
         return record
+
+    async def reserve_sell(
+        self,
+        *,
+        reservation_id: UUID,
+        idempotency_key: str,
+        scope_type: LedgerScopeType,
+        operation: LedgerOperation,
+        provider: str,
+        model: str,
+        units: Mapping[str, Any],
+        resolution: str | None = None,
+        project_id: UUID | None = None,
+        job_id: UUID | None = None,
+        step_key: str | None = None,
+        attempt_id: UUID | None = None,
+        project_credit_limit: int | None = None,
+        project_credit_used: int = 0,
+        lock_tenant: bool = True,
+        metadata: dict[str, Any] | None = None,
+        credential_source: str | None = None,
+        aspect_ratio: str = "9:16",
+    ) -> tuple[PointsLedgerEntryRecord, PricingQuote, SellQuote]:
+        """Reserve using seller-facing sell price card while enforcing D-75 cost cap."""
+        assert_live_charge_disabled_or_approved(
+            live_charge_enabled=self._live_charge_enabled,
+            live_adapter_registered=False,
+        )
+        # 1. Sell spec pricing (raises PRICE_SPEC_NOT_FOUND if unknown spec).
+        sell_quote = self._quote_sell_for_operation(
+            operation=operation,
+            units=units,
+            resolution=resolution,
+            version=self._sell_price_card_version,
+            aspect_ratio=aspect_ratio,
+        )
+        # 2. Internal cost estimation (no cost-per-cost-credit cap; enforce against SELL credits!).
+        cost_quote = self._registry.quote(
+            operation=operation,
+            model=model,
+            units=units,
+            resolution=resolution,
+            version=self._price_card_version,
+            enforce_cost_cap=False,
+        )
+        # 3. Enforce D-75 cost cap against sell credits (fails closed, never raises seller price).
+        self._sell_registry.assert_cost_within_cap(
+            sell_credits=sell_quote.credits,
+            estimated_cost_cny=cost_quote.estimated_cost_cny,
+            version=sell_quote.version,
+        )
+
+        billing_account_id = await self._resolve_billing_account_id()
+        if lock_tenant:
+            await self._repo.lock_tenant_account(billing_account_id=billing_account_id)
+
+        # 4. Project-level credit cap (0 strictly blocks).
+        if project_credit_limit == 0 and sell_quote.credits > 0:
+            raise BudgetExceeded(
+                "BUDGET_CREDITS_LIMIT",
+                "Project credit limit is 0; paid calls are blocked.",
+            )
+        if (
+            project_credit_limit is not None
+            and sell_quote.credits > 0
+            and project_credit_used + sell_quote.credits > project_credit_limit
+        ):
+            raise BudgetExceeded(
+                "BUDGET_CREDITS_LIMIT",
+                f"Project credits {project_credit_used + sell_quote.credits} exceed "
+                f"limit {project_credit_limit}.",
+            )
+
+        # 5. Tenant balance check accounting for active reserves, freezes & waivers.
+        if sell_quote.credits > 0:
+            balance = await self._repo.get_tenant_balance_breakdown(
+                default_limit=settings.local_ledger_default_available_credits
+            )
+            if balance.available_credits < sell_quote.credits:
+                raise InsufficientCreditsError(
+                    f"Available credits {balance.available_credits} are insufficient "
+                    f"for required {sell_quote.credits} credits."
+                )
+
+        cost_per_credit = (
+            (cost_quote.estimated_cost_cny / Decimal(sell_quote.credits)).quantize(
+                Decimal("0.000001")
+            )
+            if sell_quote.credits > 0
+            else Decimal("0.000000")
+        )
+        entry_meta = {
+            "resolution": cost_quote.resolution,
+            "cost_basis": cost_quote.cost_basis,
+            "spec_key": sell_quote.spec_key,
+            **(metadata or {}),
+        }
+        if credential_source:
+            entry_meta["credential_source"] = credential_source
+
+        record = await self._repo.append_entry(
+            entry_id=uuid4(),
+            reservation_id=reservation_id,
+            idempotency_key=idempotency_key,
+            entry_type="reserve",
+            scope_type=scope_type,
+            operation=operation,
+            provider=provider,
+            model=model,
+            price_card_version=cost_quote.price_card_version,
+            pricing_mode=cost_quote.pricing_mode,
+            live_charge_applied=False,
+            credits=sell_quote.credits,
+            estimated_cost_cny=cost_quote.estimated_cost_cny,
+            cost_per_credit_cny=cost_per_credit,
+            units=dict(units),
+            outcome="reserved",
+            billing_account_id=billing_account_id,
+            project_id=project_id,
+            job_id=job_id,
+            step_key=step_key,
+            attempt_id=attempt_id,
+            reporting_mode=self._reporter.reporting_mode,
+            metadata=entry_meta,
+            pricing_kind="sell",
+            sell_price_card_version=sell_quote.version,
+            provisional=sell_quote.provisional,
+            external_sync_status="local_only",
+        )
+        await self._report_safe(record)
+        wrapped_quote = PricingQuote(
+            price_card_version=cost_quote.price_card_version,
+            pricing_mode=cost_quote.pricing_mode,
+            cost_basis=cost_quote.cost_basis,
+            operation=cost_quote.operation,
+            model=cost_quote.model,
+            resolution=cost_quote.resolution,
+            units=dict(units),
+            credits=sell_quote.credits,
+            estimated_cost_cny=cost_quote.estimated_cost_cny,
+            cost_per_credit_cny=cost_per_credit,
+            currency="CNY",
+            cost_cap_breach_post_hoc=False,
+            usage_estimated=False,
+        )
+        return record, wrapped_quote, sell_quote
+
+    async def waive_single_reservation(
+        self,
+        reservation_id: UUID,
+        *,
+        reason_code: str,
+        metadata: dict[str, Any] | None = None,
+    ) -> CreditWaiverEntryRecord | None:
+        """Append a seller-side waiver for a settled reservation (keeps cost record intact)."""
+        await self._repo.lock_tenant_account()
+        settled = await self._session.scalar(
+            select(PointsLedgerEntryRecord).where(
+                PointsLedgerEntryRecord.tenant_id == self._repo.tenant_id,
+                PointsLedgerEntryRecord.reservation_id == reservation_id,
+                PointsLedgerEntryRecord.entry_type == "settle",
+            )
+        )
+        if settled is None or settled.credits <= 0:
+            return None
+        existing_latest = await self._repo.get_waiver_by_reservation(reservation_id)
+        if existing_latest is not None and existing_latest.waiver_status in {
+            "waived",
+            "frozen_daily_cap",
+        }:
+            return existing_latest
+        sv_id: UUID | None = None
+        if settled.attempt_id is not None:
+            sv_id = await self._session.scalar(
+                select(VideoProjectSubmitAttemptRecord.shot_version_id).where(
+                    VideoProjectSubmitAttemptRecord.id == settled.attempt_id
+                )
+            )
+        merged_meta: dict[str, Any] = {
+            "assembled_sha256": None,
+            "shot_version_id": str(sv_id) if sv_id is not None else None,
+            **(metadata or {}),
+        }
+        return await self._repo.append_waiver_entry(
+            waiver_id=uuid4(),
+            original_reservation_id=reservation_id,
+            credits=int(settled.credits),
+            price_card_version=settled.sell_price_card_version or settled.price_card_version,
+            waiver_status="waived",
+            waiver_reason_code=reason_code,
+            billing_account_id=settled.billing_account_id,
+            project_id=settled.project_id,
+            metadata=merged_meta,
+        )
+
+    async def waive_unqualified_project_charges(
+        self,
+        project_id: UUID,
+        *,
+        reason_code: str = "WAIVER_TECH_REVIEW_FAILED",
+        assembled_sha256: str | None = None,
+        now: datetime | None = None,
+    ) -> ProjectWaiverResult:
+        """Waive settled project charges on tech review failure with per-round daily cap.
+
+        - NEVER waives unreconciled (outcome-unknown) reservations.
+        - Enforces REM_CREDITS_DAILY_WAIVER_PROJECT_LIMIT as max technical-review waiver
+          rounds per tenant per UTC day (same project's repeated rounds consume quota!).
+        - Over-cap rounds are recorded as 'frozen_daily_cap' (not waived, not net settled)
+          for manual operator resolution.
+        - Records assembled_sha256 and shot_version_id in metadata so delivery gates
+          block only the waived artifact/shots instead of locking reworked paid outputs.
+        """
+        from app.adapters.db.video_project_repository import VideoProjectRepository
+        from app.domain.video.scenes import StepKey
+
+        current = now or datetime.now(UTC)
+        # Lock tenant row so concurrent waiver triggers cannot exceed the daily cap.
+        await self._repo.lock_tenant_account()
+        entries = await self._repo.list_project_entries(project_id)
+        if not entries:
+            return ProjectWaiverResult(0, 0, 0, 0, 0)
+
+        # Resolve assembled artifact sha256 when caller did not pass it explicitly.
+        eff_sha256 = assembled_sha256
+        if eff_sha256 is None:
+            proj = await VideoProjectRepository(
+                self._session, tenant_id=self._repo.tenant_id
+            ).get(project_id)
+            if proj is not None:
+                for step in reversed(proj.steps):
+                    if step.key is StepKey.ASSEMBLE_FINAL and isinstance(step.output, dict):
+                        data = step.output.get("data")
+                        if isinstance(data, dict) and isinstance(data.get("sha256"), str):
+                            eff_sha256 = data["sha256"]
+                            break
+
+        existing_waivers = await self._repo.list_waivers_for_project(project_id)
+        latest_by_res = _latest_waivers_map(existing_waivers)
+
+        # Map submit attempt_id -> (status, shot_version_id).
+        attempt_ids = [e.attempt_id for e in entries if e.attempt_id is not None]
+        unreconciled_attempts: set[UUID] = set()
+        attempt_sv_map: dict[UUID, UUID | None] = {}
+        if attempt_ids:
+            rows = (
+                await self._session.execute(
+                    select(
+                        VideoProjectSubmitAttemptRecord.id,
+                        VideoProjectSubmitAttemptRecord.status,
+                        VideoProjectSubmitAttemptRecord.shot_version_id,
+                    ).where(VideoProjectSubmitAttemptRecord.id.in_(attempt_ids))
+                )
+            ).all()
+            for aid, astatus, sv_id in rows:
+                attempt_sv_map[aid] = sv_id
+                if astatus == "unreconciled":
+                    unreconciled_attempts.add(aid)
+
+        terminal_ids = {
+            e.reservation_id for e in entries if e.entry_type in {"settle", "release"}
+        }
+        skipped_unreconciled = sum(
+            1
+            for e in entries
+            if e.entry_type == "reserve"
+            and e.reservation_id not in terminal_ids
+            and (
+                e.external_sync_status == "unknown"
+                or (e.attempt_id is not None and e.attempt_id in unreconciled_attempts)
+            )
+        )
+
+        # A settled reservation is eligible if never waived, or previously reinstated.
+        settled_to_waive = [
+            e
+            for e in entries
+            if e.entry_type == "settle"
+            and e.credits > 0
+            and e.external_sync_status != "unknown"
+            and (
+                (lat := latest_by_res.get(e.reservation_id)) is None
+                or lat.waiver_status == "reinstated"
+            )
+        ]
+        if not settled_to_waive:
+            return ProjectWaiverResult(0, 0, skipped_unreconciled, 0, 0)
+
+        daily_limit = settings.credits_daily_waiver_project_limit
+        used_rounds_today = await self._repo.count_waiver_rounds_on_utc_day(current)
+        over_cap = (daily_limit <= 0) or (used_rounds_today >= daily_limit)
+        waiver_round_id = str(uuid4())
+
+        waived_count = 0
+        frozen_count = 0
+        waived_credits = 0
+        frozen_credits = 0
+        status_val: Literal["waived", "frozen_daily_cap"] = (
+            "frozen_daily_cap" if over_cap else "waived"
+        )
+        eff_reason = "WAIVER_DAILY_LIMIT_EXCEEDED" if over_cap else reason_code
+        for e in settled_to_waive:
+            sv_id = attempt_sv_map.get(e.attempt_id) if e.attempt_id is not None else None
+            await self._repo.append_waiver_entry(
+                waiver_id=uuid4(),
+                original_reservation_id=e.reservation_id,
+                credits=int(e.credits),
+                price_card_version=e.sell_price_card_version or e.price_card_version,
+                waiver_status=status_val,
+                waiver_reason_code=eff_reason,
+                billing_account_id=e.billing_account_id,
+                project_id=project_id,
+                metadata={
+                    "trigger_reason": reason_code,
+                    "waiver_round_id": waiver_round_id,
+                    "daily_limit": daily_limit,
+                    "used_today": used_rounds_today,
+                    "waiver_status": status_val,
+                    "assembled_sha256": eff_sha256,
+                    "shot_version_id": str(sv_id) if sv_id is not None else None,
+                },
+                created_at=current,
+            )
+            if over_cap:
+                frozen_count += 1
+                frozen_credits += int(e.credits)
+            else:
+                waived_count += 1
+                waived_credits += int(e.credits)
+        return ProjectWaiverResult(
+            waived_count=waived_count,
+            frozen_daily_cap_count=frozen_count,
+            skipped_unreconciled_count=skipped_unreconciled,
+            waived_credits=waived_credits,
+            frozen_credits=frozen_credits,
+        )
+
+    async def reinstate_waived_shots_for_assembly(
+        self,
+        project_id: UUID,
+        shot_version_ids: Sequence[UUID],
+        *,
+        require_non_waived_change: bool = True,
+        now: datetime | None = None,
+    ) -> list[CreditWaiverEntryRecord]:
+        """Reinstate waived/frozen charges for reused shot versions before assembly.
+
+        - If ALL shot_version_ids are currently waived/frozen and require_non_waived_change
+          is True, returns [] without reinstating (so unchanged failed outputs cannot
+          silently self-clear by calling assemble again).
+        - Holds tenant lock during balance check + append-only 'reinstated' inserts.
+        - Raises InsufficientCreditsError if available balance cannot cover waived shots.
+        """
+        if not shot_version_ids:
+            return []
+        current = now or datetime.now(UTC)
+        await self._repo.lock_tenant_account()
+        waivers = await self._repo.list_waivers_for_project(project_id)
+        if not waivers:
+            return []
+        latest_by_res = _latest_waivers_map(waivers)
+        target_sv_strs = {str(sv) for sv in shot_version_ids}
+
+        waived_sv_strs: set[str] = set()
+        to_reinstate: list[CreditWaiverEntryRecord] = []
+        for w in latest_by_res.values():
+            if not _is_blocking_waiver_row(w):
+                continue
+            raw_sv = (w.entry_metadata or {}).get("shot_version_id")
+            if isinstance(raw_sv, str) and raw_sv in target_sv_strs:
+                waived_sv_strs.add(raw_sv)
+                to_reinstate.append(w)
+
+        if not to_reinstate:
+            return []
+        # Require at least one newly paid / non-waived shot version for automatic rework reinstatement.
+        if require_non_waived_change and target_sv_strs <= waived_sv_strs:
+            return []
+
+        # Credits that were already refunded as 'waived' must be re-validated against balance.
+        # 'frozen_daily_cap' credits are still held in reconciling_credits (not in available_credits).
+        needed_credits = sum(
+            int(w.credits) for w in to_reinstate if w.waiver_status == "waived"
+        )
+        if needed_credits > 0:
+            balance = await self._repo.get_tenant_balance_breakdown(
+                default_limit=settings.local_ledger_default_available_credits
+            )
+            if balance.available_credits < needed_credits:
+                raise InsufficientCreditsError(
+                    f"Available credits {balance.available_credits} are insufficient "
+                    f"to reinstate {needed_credits} credits for reused shots."
+                )
+
+        appended: list[CreditWaiverEntryRecord] = []
+        for w in to_reinstate:
+            meta = dict(w.entry_metadata or {})
+            meta["reinstated_from_waiver_id"] = str(w.id)
+            meta["reinstated_from_status"] = w.waiver_status
+            rec = await self._repo.append_waiver_entry(
+                waiver_id=uuid4(),
+                original_reservation_id=w.original_reservation_id,
+                credits=int(w.credits),
+                price_card_version=w.price_card_version,
+                waiver_status="reinstated",
+                waiver_reason_code="WAIVER_REINSTATED_ON_REUSE",
+                billing_account_id=w.billing_account_id,
+                project_id=project_id,
+                metadata=meta,
+                created_at=current,
+            )
+            appended.append(rec)
+        return appended
+
+    async def resolve_frozen_waiver(
+        self,
+        waiver_id: UUID,
+        *,
+        decision: Literal["waive", "charge"],
+        operator: str,
+        note: str,
+        now: datetime | None = None,
+    ) -> FrozenWaiverResolutionResult:
+        """Manually resolve one 'frozen_daily_cap' waiver row via append-only audit entry."""
+        clean_op = operator.strip()
+        clean_note = note.strip()
+        if not clean_op:
+            raise ValueError("operator is required")
+        if not clean_note:
+            raise ValueError("note is required")
+        if decision not in ("waive", "charge"):
+            raise ValueError(f"Unsupported decision: {decision!r}")
+
+        current = now or datetime.now(UTC)
+        await self._repo.lock_tenant_account()
+        target = await self._repo.get_waiver_by_id(waiver_id)
+        if target is None:
+            raise FrozenWaiverNotFoundError(f"Waiver entry {waiver_id} not found.")
+        if target.waiver_status != "frozen_daily_cap":
+            raise FrozenWaiverStateError(
+                f"Waiver entry {waiver_id} has status '{target.waiver_status}', not 'frozen_daily_cap'."
+            )
+
+        target_status: Literal["waived", "reinstated"] = (
+            "waived" if decision == "waive" else "reinstated"
+        )
+        target_reason = (
+            "WAIVER_MANUAL_APPROVED" if decision == "waive" else "WAIVER_MANUAL_CHARGED"
+        )
+        latest = await self._repo.get_waiver_by_reservation(target.original_reservation_id)
+        assert latest is not None
+        if (
+            latest.waiver_status == target_status
+            and (latest.entry_metadata or {}).get("resolved_from_waiver_id") == str(waiver_id)
+        ):
+            return FrozenWaiverResolutionResult(
+                waiver=latest,
+                replayed=True,
+                decision=decision,
+            )
+        if latest.waiver_status != "frozen_daily_cap":
+            raise FrozenWaiverConflictError(
+                f"Reservation {target.original_reservation_id} was already resolved as "
+                f"'{latest.waiver_status}' ({latest.waiver_reason_code})."
+            )
+
+        meta = dict(target.entry_metadata or {})
+        meta.update(
+            {
+                "resolved_from_waiver_id": str(waiver_id),
+                "operator": clean_op,
+                "note": clean_note,
+                "resolution": decision,
+            }
+        )
+        new_row = await self._repo.append_waiver_entry(
+            waiver_id=uuid4(),
+            original_reservation_id=target.original_reservation_id,
+            credits=int(target.credits),
+            price_card_version=target.price_card_version,
+            waiver_status=target_status,
+            waiver_reason_code=target_reason,
+            billing_account_id=target.billing_account_id,
+            project_id=target.project_id,
+            metadata=meta,
+            created_at=current,
+        )
+        return FrozenWaiverResolutionResult(
+            waiver=new_row,
+            replayed=False,
+            decision=decision,
+        )
+
+    async def is_project_artifact_blocked(self, project_id: UUID) -> bool:
+        """Single authoritative predicate for whether a project's CURRENT artifact is blocked.
+
+        Used across HTTP download routes, B5 delivery envelopes/bundles, desktop aliases,
+        Studio detail projection, and future B6 MCP tools.
+        """
+        from app.adapters.db.video_project_repository import VideoProjectRepository
+        from app.adapters.db.video_shot_repository import VideoShotRepository
+        from app.domain.video.scenes import StepKey
+
+        waivers = await self._repo.list_waivers_for_project(project_id)
+        if not waivers:
+            return False
+
+        blocked_shas, active_blocked_sv_ids, legacy_unscoped_active = (
+            _compute_waiver_block_sets(waivers)
+        )
+        if not blocked_shas and not active_blocked_sv_ids and not legacy_unscoped_active:
+            return False
+
+        project = await VideoProjectRepository(
+            self._session, tenant_id=self._repo.tenant_id
+        ).get(project_id)
+        current_sha256: str | None = None
+        assembled_sv_ids: set[UUID] | None = None
+        assemble_finished_at: datetime | None = None
+        if project is not None:
+            for step in reversed(project.steps):
+                if step.key is StepKey.ASSEMBLE_FINAL and isinstance(step.output, dict):
+                    data = step.output.get("data")
+                    if isinstance(data, dict):
+                        if isinstance(data.get("sha256"), str):
+                            current_sha256 = data["sha256"]
+                        raw_sv_list = data.get("shot_version_ids")
+                        if isinstance(raw_sv_list, list):
+                            parsed: set[UUID] = set()
+                            for item in raw_sv_list:
+                                if isinstance(item, str):
+                                    try:
+                                        parsed.add(UUID(item))
+                                    except ValueError:
+                                        pass
+                            assembled_sv_ids = parsed
+                    assemble_finished_at = step.finished_at or project.updated_at
+                    break
+
+        # 1. Exact artifact sha256 matches a waived/frozen failed assembly.
+        if current_sha256 is not None and current_sha256 in blocked_shas:
+            return True
+
+        # 2. Any shot version used in the current assembly is still waived/frozen.
+        if active_blocked_sv_ids:
+            if assembled_sv_ids is not None:
+                used_sv_ids = assembled_sv_ids
+            else:
+                shots = await VideoShotRepository(
+                    self._session, tenant_id=self._repo.tenant_id
+                ).list_shots(project_id)
+                used_sv_ids = {s.current_version_id for s in shots if s.current_version_id is not None}
+            if used_sv_ids & active_blocked_sv_ids:
+                return True
+
+        # 3. Fallback for legacy unscoped waivers (no sha256 and no shot_version_id recorded).
+        if legacy_unscoped_active:
+            if current_sha256 is None:
+                return True
+            latest_legacy_at = max(w.created_at for w in legacy_unscoped_active)
+            if assemble_finished_at is None or assemble_finished_at <= latest_legacy_at:
+                return True
+
+        return False
+
+    async def assert_project_artifact_deliverable(self, project_id: UUID) -> None:
+        """SINGLE AUTHORITATIVE ARTIFACT DELIVERY GATE (B4 rework / AD-6).
+
+        All seller/desktop/MCP artifact delivery endpoints MUST call this single
+        function (or ``is_project_artifact_blocked``) before returning artifact bytes,
+        issuing delivery envelopes, or building `.sagepack` bundles.
+        """
+        if await self.is_project_artifact_blocked(project_id):
+            raise ArtifactWaivedNotDeliverableError(
+                "This artifact failed technical review and was waived or frozen; "
+                "delivery and download are blocked."
+            )
+
+    async def assert_media_asset_deliverable(
+        self,
+        project_id: UUID,
+        *,
+        asset_sha256: str | None,
+    ) -> None:
+        """Block downloading library media assets whose bytes match a waived artifact or shot."""
+        waivers = await self._repo.list_waivers_for_project(project_id)
+        if not waivers:
+            return
+        blocked_shas, active_blocked_sv_ids, legacy_unscoped_active = (
+            _compute_waiver_block_sets(waivers)
+        )
+        if asset_sha256 and asset_sha256 in blocked_shas:
+            raise ArtifactWaivedNotDeliverableError(
+                "This media asset matches a waived or frozen artifact; download is blocked."
+            )
+        if asset_sha256 and active_blocked_sv_ids:
+            from app.adapters.db.video_shot_models import VideoProjectShotVersionRecord
+
+            sv_rows = (
+                await self._session.execute(
+                    select(
+                        VideoProjectShotVersionRecord.clip_sha256,
+                        VideoProjectShotVersionRecord.tts_sha256,
+                    ).where(
+                        VideoProjectShotVersionRecord.project_id == project_id,
+                        VideoProjectShotVersionRecord.id.in_(active_blocked_sv_ids),
+                    )
+                )
+            ).all()
+            for clip_sha, tts_sha in sv_rows:
+                if asset_sha256 in {clip_sha, tts_sha}:
+                    raise ArtifactWaivedNotDeliverableError(
+                        "This media asset belongs to a waived or frozen shot version; download is blocked."
+                    )
+        if legacy_unscoped_active:
+            raise ArtifactWaivedNotDeliverableError(
+                "This project has an active unscoped waiver; media asset download is blocked."
+            )
+
+    def _quote_sell_for_operation(
+        self,
+        *,
+        operation: LedgerOperation,
+        units: Mapping[str, Any],
+        resolution: str | None,
+        version: str,
+        aspect_ratio: str = "9:16",
+    ) -> SellQuote:
+        if operation == "video":
+            secs = max(1, int(Decimal(str(units.get("seconds", 1)))))
+            tier = self._sell_registry.quality_tier_for_resolution(resolution)
+            return self._sell_registry.quote_shot_video(
+                provider_duration_seconds=secs,
+                quality_tier=tier,
+                aspect_ratio=aspect_ratio,
+                version=version,
+            )
+        if operation == "tts":
+            return self._sell_registry.quote_shot_tts_assembly(version=version)
+        # Text / image operations inside a video project are covered by storyboard/video pricing.
+        card = self._sell_registry.get_card(version)
+        return SellQuote(
+            version=card.version,
+            provisional=card.provisional,
+            spec_key=f"{operation}:included",
+            credits=0,
+        )
 
     async def _resolve_billing_account_id(self) -> UUID | None:
         tenant = await TenantRepository(self._session).get_tenant(self._repo.tenant_id)

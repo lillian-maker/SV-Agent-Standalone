@@ -958,7 +958,14 @@ class DbVideoProjectStepJournal:
                 )
                 if settled is None:
                     return None
-                _entry, quote = settled
+                entry, quote = settled
+                # B4 / Q2: waive seller-side charge on TTS_AUDIO_TOO_LONG for sell-priced projects.
+                if entry.pricing_kind == "sell" and error_code == "TTS_AUDIO_TOO_LONG":
+                    await ledger.waive_single_reservation(
+                        attempt_id,
+                        reason_code="WAIVER_TTS_TOO_LONG",
+                        metadata={"error_code": error_code},
+                    )
                 return quote.to_receipt_fields()
             released = await ledger.release(
                 reservation_id=attempt_id,
@@ -1020,28 +1027,67 @@ class DbVideoProjectStepJournal:
         )
         summary = await ledger.repository.get_project_summary(project_id)
         project_credit_used = summary.credits_reserved_active + summary.credits_settled
+        project_row = await VideoProjectRepository(
+            session, tenant_id=self._tenant_id
+        ).get(project_id)
+        sell_version = project_row.sell_price_card_version if project_row is not None else None
         try:
             # Scope ledger idempotency key per attempt so legitimate retries after
             # pre-acceptance rejection or confirm_not_charged get a fresh reserve entry,
             # while duplicate calls for the same attempt remain idempotent.
             ledger_idempotency_key = f"{idempotency_key}:{attempt_id}"[:128]
-            entry, _quote = await ledger.reserve(
-                reservation_id=attempt_id,
-                idempotency_key=ledger_idempotency_key,
-                scope_type="video_project",
-                operation=operation,
-                provider=provider,
-                model=model,
-                units=units,
-                resolution=resolution,
-                project_id=project_id,
-                step_key=step_key,
-                attempt_id=attempt_id,
-                project_credit_limit=limits.max_credits,
-                project_credit_used=project_credit_used,
-                lock_tenant=False,  # Already locked in fixed order before video_projects.
-                metadata={"submit_idempotency_key": idempotency_key},
-            )
+            if sell_version:
+                brief = project_row.brief if project_row is not None else None
+                aspect_ratio = (
+                    brief["aspect_ratio"]
+                    if isinstance(brief, dict)
+                    and isinstance(brief.get("aspect_ratio"), str)
+                    and brief["aspect_ratio"]
+                    else "9:16"
+                )
+                sell_ledger = PointsLedgerService(
+                    session,
+                    tenant_id=self._tenant_id,
+                    registry=self._price_card_registry,
+                    price_card_version=self._price_card_version,
+                    sell_price_card_version=sell_version,
+                )
+                entry, _quote, _sq = await sell_ledger.reserve_sell(
+                    reservation_id=attempt_id,
+                    idempotency_key=ledger_idempotency_key,
+                    scope_type="video_project",
+                    operation=operation,
+                    provider=provider,
+                    model=model,
+                    units=units,
+                    resolution=resolution,
+                    project_id=project_id,
+                    step_key=step_key,
+                    attempt_id=attempt_id,
+                    project_credit_limit=limits.max_credits,
+                    project_credit_used=project_credit_used,
+                    lock_tenant=False,  # Already locked in fixed order before video_projects.
+                    metadata={"submit_idempotency_key": idempotency_key},
+                    aspect_ratio=aspect_ratio,
+                )
+            else:
+                entry, _quote = await ledger.reserve(
+                    reservation_id=attempt_id,
+                    idempotency_key=ledger_idempotency_key,
+                    scope_type="video_project",
+                    operation=operation,
+                    provider=provider,
+                    model=model,
+                    units=units,
+                    resolution=resolution,
+                    project_id=project_id,
+                    step_key=step_key,
+                    attempt_id=attempt_id,
+                    project_credit_limit=limits.max_credits,
+                    project_credit_used=project_credit_used,
+                    lock_tenant=False,  # Already locked in fixed order before video_projects.
+                    metadata={"submit_idempotency_key": idempotency_key},
+                )
             return int(entry.credits)
         except (
             BudgetExceeded,
@@ -1050,6 +1096,16 @@ class DbVideoProjectStepJournal:
             LiveChargeLockedError,
         ) as exc:
             raise JournalSubmitBlocked(exc.code, str(exc)) from exc
+        except Exception as exc:
+            code = getattr(exc, "code", None)
+            if code in {
+                "INSUFFICIENT_CREDITS",
+                "PRICE_SPEC_NOT_FOUND",
+                "CREDITS_LEDGER_UNAVAILABLE",
+                "LEDGER_RESERVE_UNKNOWN",
+            }:
+                raise JournalSubmitBlocked(str(code), str(exc)) from exc
+            raise
 
     async def _lock_and_verify_lease(
         self,

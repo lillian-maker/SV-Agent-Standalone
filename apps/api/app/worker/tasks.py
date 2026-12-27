@@ -63,7 +63,12 @@ from app.adapters.storage.object_store import build_object_store
 from app.application.generations import GenerationWorker
 from app.application.outbox import TASK_NAME_BY_JOB_TYPE, VIDEO_PROJECT_TASK_NAME
 from app.application.paid_calls_guard import ensure_paid_calls_enabled
+from app.application.platform_credentials import (
+    PLATFORM_CREDENTIALS_DISABLED_CODE,
+    PlatformManagedCredentialsDisabledError,
+)
 from app.application.provider_credential_factory import build_provider_credential_service
+from app.application.provider_credentials import ProviderCredentialService
 from app.application.script_ledger_provider import LedgerGuardedScriptProvider
 from app.application.video_project_executor import VideoProjectStepExecutor
 from app.application.video_project_facts import verify_bound_facts_for_update
@@ -346,11 +351,16 @@ async def _run_generation(job_id: UUID, *, allow_retry: bool = False) -> str | N
                 try:
                     providers, labels = await _script_provider_chain(factory, client)
                 except CREDENTIAL_RESOLUTION_ERRORS as exc:
+                    error_code = (
+                        PLATFORM_CREDENTIALS_DISABLED_CODE
+                        if isinstance(exc, PlatformManagedCredentialsDisabledError)
+                        else CREDENTIAL_RESOLUTION_ERROR_CODE
+                    )
                     await GenerationWorker(
                         factory, DeterministicScriptProvider()
                     ).fail_before_provider(
                         job_id,
-                        code=CREDENTIAL_RESOLUTION_ERROR_CODE,
+                        code=error_code,
                         detail=str(exc) or "Provider credential resolution failed.",
                         allow_retry=allow_retry,
                     )
@@ -411,6 +421,7 @@ TRANSIENT_INFRASTRUCTURE_ERRORS = (SQLAlchemyError, OSError)
 CREDENTIAL_RESOLUTION_ERRORS = (
     CredentialEncryptionUnavailable,
     ProviderCredentialInvalid,
+    PlatformManagedCredentialsDisabledError,
 )
 CREDENTIAL_RESOLUTION_ERROR_CODE = "PROVIDER_MISCONFIGURED"
 
@@ -915,11 +926,43 @@ async def _run_video_project_step(
         try:
             async with factory() as session:
                 credential_service = build_provider_credential_service(session)
-                text_candidates = await credential_service.resolve_route(model_route("text.generate"))
-                video_credential = await credential_service.resolve(ProviderKey.TOKENHUB)
-                tts_credential = await credential_service.resolve(ProviderKey.TENCENT_MPS)
-                image_credential = await credential_service.resolve(ProviderKey.TENCENT_VOD_AIGC)
+                if isinstance(credential_service, ProviderCredentialService):
+                    strict_managed = settings.platform_managed_credentials_enabled
+                    text_candidates = await credential_service.resolve_route(
+                        model_route("text.generate"),
+                        allow_managed_fallback=True,
+                        raise_if_managed_disabled=strict_managed,
+                    )
+                    video_credential = await credential_service.resolve(
+                        ProviderKey.TOKENHUB,
+                        allow_managed_fallback=True,
+                        raise_if_managed_disabled=strict_managed,
+                    )
+                    tts_credential = await credential_service.resolve(
+                        ProviderKey.TENCENT_MPS,
+                        allow_managed_fallback=True,
+                        raise_if_managed_disabled=strict_managed,
+                    )
+                    image_credential = await credential_service.resolve(
+                        ProviderKey.TENCENT_VOD_AIGC,
+                        allow_managed_fallback=True,
+                        raise_if_managed_disabled=strict_managed,
+                    )
+                else:
+                    text_candidates = await credential_service.resolve_route(
+                        model_route("text.generate")
+                    )
+                    video_credential = await credential_service.resolve(ProviderKey.TOKENHUB)
+                    tts_credential = await credential_service.resolve(ProviderKey.TENCENT_MPS)
+                    image_credential = await credential_service.resolve(
+                        ProviderKey.TENCENT_VOD_AIGC
+                    )
         except CREDENTIAL_RESOLUTION_ERRORS as exc:
+            error_code = (
+                PLATFORM_CREDENTIALS_DISABLED_CODE
+                if isinstance(exc, PlatformManagedCredentialsDisabledError)
+                else CREDENTIAL_RESOLUTION_ERROR_CODE
+            )
             async with factory() as session, session.begin():
                 repository = VideoProjectRepository(session)
                 current = await repository.get_for_update(project_id)
@@ -930,14 +973,14 @@ async def _run_video_project_step(
                     and current.current_step.status is VideoStepStatus.RUNNING
                 ):
                     failed = current.fail_current_step(
-                        error_code=CREDENTIAL_RESOLUTION_ERROR_CODE,
+                        error_code=error_code,
                         error_message=str(exc) or "Provider credential resolution failed.",
                     )
                     await repository.save(failed)
                     await repository.append_event(
                         project_id,
                         "video.project.step_failed",
-                        {"error_code": CREDENTIAL_RESOLUTION_ERROR_CODE},
+                        {"error_code": error_code},
                     )
             return str(project_id)
         if not text_candidates or video_credential is None:

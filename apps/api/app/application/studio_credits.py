@@ -1,11 +1,20 @@
-"""Seller-facing credit estimation aligned with B2 provider-rounded durations (B3 / Req #2)."""
+"""Seller-facing credit estimation using sell price card & provider-rounded seconds (B4 / AD-6)."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from uuid import UUID
 
-from app.domain.billing.price_card import get_default_price_card_registry
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.adapters.billing.local_ledger import LocalPointsLedgerAdapter
+from app.adapters.billing.store_ledger import build_points_ledger_port
+from app.domain.billing.price_card import PriceCardError
+from app.domain.billing.sell_price_card import (
+    SellPriceSpecNotFound,
+    get_default_sell_price_card_registry,
+)
 from app.domain.video.budget import MAX_SHOTS_BY_TARGET_DURATION
 from app.domain.video.consistency import resolve_provider_duration
 from app.domain.video.contracts import video_route
@@ -16,13 +25,8 @@ from app.domain.video.shots import (
     ShotDurationInvalidError,
     ShotDurationSumMismatchError,
 )
+from app.ports.points_ledger import PointsLedgerPort, PointsLedgerPortError
 from app.settings import settings
-
-_TTS_DEFAULT_MODEL = "tts-l1-v3"
-_RESOLUTION_BY_QUALITY_TIER: dict[str, str] = {
-    "standard": "768P",
-    "high": "2K",
-}
 
 
 class PriceSpecNotFoundError(ValueError):
@@ -41,9 +45,9 @@ class CreditEstimateResult:
     estimated_credits: int
     breakdown: tuple[EstimateBreakdownItem, ...]
     price_card_version: str
-    provisional: bool = True
-    available_credits: int | None = None
-    sufficient_balance: bool | None = None
+    provisional: bool
+    available_credits: int | None
+    sufficient_balance: bool | None
 
 
 def resolve_estimate_shot_durations(
@@ -97,68 +101,106 @@ def estimate_studio_credits(
     quality_tier: str = "standard",
     include_voiceover: bool = True,
     shot_durations: Sequence[int] | None = None,
+    price_card_version: str | None = None,
 ) -> CreditEstimateResult:
-    """Compute integer credit estimate using provider-rounded seconds matching B2."""
-    del aspect_ratio  # Same unit pricing across allowed Studio aspect ratios.
+    """Compute integer credit estimate using sell price card and B2 provider-rounded seconds."""
     durations = resolve_estimate_shot_durations(
         target_duration_seconds=target_duration_seconds,
         shot_count=shot_count,
         shot_durations=shot_durations,
     )
-    resolution = _RESOLUTION_BY_QUALITY_TIER.get(quality_tier)
-    if resolution is None:
-        raise PriceSpecNotFoundError(f"Unsupported quality tier: {quality_tier}.")
-
     model_id = video_route(SceneKey.S1_PRODUCT_DIRECT).primary
-    registry = get_default_price_card_registry()
-    version = settings.price_card_version
-
-    video_credits = 0
-    for dur in durations:
-        # Exact same rounding rule used by VideoShotExecutor._execute_shot_video.
-        rounded_seconds = resolve_provider_duration(model_id, float(dur))
-        quote = registry.quote(
-            operation="video",
-            model=model_id,
-            resolution=resolution,
-            units={"seconds": float(rounded_seconds)},
-            version=version,
+    rounded_durations = [
+        int(resolve_provider_duration(model_id, float(dur))) for dur in durations
+    ]
+    registry = get_default_sell_price_card_registry(version_override=price_card_version)
+    try:
+        quote = registry.quote_video_project(
+            shot_provider_durations=rounded_durations,
+            aspect_ratio=aspect_ratio,
+            quality_tier=quality_tier,
+            include_voiceover=include_voiceover,
+            version=price_card_version,
         )
-        video_credits += quote.credits
+    except (SellPriceSpecNotFound, PriceCardError) as exc:
+        raise PriceSpecNotFoundError(str(exc)) from exc
 
     breakdown: list[EstimateBreakdownItem] = [
         EstimateBreakdownItem(
             item_key="shots",
             label=f"{shot_count} 个镜头生成",
-            credits=video_credits,
+            credits=quote.video_credits,
         )
     ]
-    total_credits = video_credits
     if include_voiceover:
-        tts_credits = 0
-        for dur in durations:
-            est_chars = max(1, dur * 4)
-            tts_quote = registry.quote(
-                operation="tts",
-                model=_TTS_DEFAULT_MODEL,
-                units={"characters": est_chars},
-                version=version,
-            )
-            tts_credits += tts_quote.credits
         breakdown.append(
             EstimateBreakdownItem(
                 item_key="assembly_voiceover",
                 label="合成与配音字幕",
-                credits=tts_credits,
+                credits=quote.tts_assembly_credits,
             )
         )
-        total_credits += tts_credits
 
     return CreditEstimateResult(
-        estimated_credits=total_credits,
+        estimated_credits=quote.credits,
         breakdown=tuple(breakdown),
-        price_card_version=version,
-        provisional=True,
+        price_card_version=quote.version,
+        provisional=quote.provisional,
         available_credits=None,
         sufficient_balance=None,
+    )
+
+
+async def estimate_studio_credits_with_balance(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    billing_account_id: UUID | None = None,
+    target_duration_seconds: int,
+    aspect_ratio: str,
+    shot_count: int,
+    quality_tier: str = "standard",
+    include_voiceover: bool = True,
+    shot_durations: Sequence[int] | None = None,
+    price_card_version: str | None = None,
+    ledger_port: PointsLedgerPort | None = None,
+) -> CreditEstimateResult:
+    """Estimate sell credits and attach live balance (degrades balance fields to None on outage)."""
+    base = estimate_studio_credits(
+        target_duration_seconds=target_duration_seconds,
+        aspect_ratio=aspect_ratio,
+        shot_count=shot_count,
+        quality_tier=quality_tier,
+        include_voiceover=include_voiceover,
+        shot_durations=shot_durations,
+        price_card_version=price_card_version,
+    )
+    port = ledger_port or build_points_ledger_port(
+        settings,
+        local_adapter=LocalPointsLedgerAdapter(
+            lambda: session,
+            default_limit=settings.local_ledger_default_available_credits,
+        ),
+    )
+    available: int | None = None
+    sufficient: bool | None = None
+    try:
+        bal = await port.get_balance(
+            tenant_id=tenant_id,
+            billing_account_id=billing_account_id,
+        )
+        available = int(bal.available_credits)
+        sufficient = available >= base.estimated_credits
+    except PointsLedgerPortError:
+        # Coordinator approval Q5=A: keep accurate estimate, degrade balance fields to None.
+        available = None
+        sufficient = None
+
+    return CreditEstimateResult(
+        estimated_credits=base.estimated_credits,
+        breakdown=base.breakdown,
+        price_card_version=base.price_card_version,
+        provisional=base.provisional,
+        available_credits=available,
+        sufficient_balance=sufficient,
     )

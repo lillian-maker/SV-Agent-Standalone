@@ -5,14 +5,24 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import Any
 
+from app.domain.billing.sell_price_card import get_default_sell_price_card_registry
 from app.domain.video.scenes import SceneKey
 
 IDEMPOTENCY_WINDOW = timedelta(hours=24)
+# Kept temporarily until service.py Stage 2 switches to quote_mcp_workflow metadata:
 STAGE1_PRICE_CARD_VERSION = "stage1-catalog-v1"
-# Stage 1 marks catalog placeholder quotes provisional=True until Stage 2 integrates B4 SellPriceCardRegistry.
-WORKFLOW_PROVISIONAL_DEFAULT = True
 
-WORKFLOW_CATALOG: tuple[dict[str, Any], ...] = (
+
+def get_workflow_unit_credits(slug: str, *, version: str | None = None) -> int:
+    """Resolve MCP workflow unit credits from the versioned sell price card (B4 / AD-6)."""
+    return get_default_sell_price_card_registry(version_override=version).quote_mcp_workflow(
+        workflow=slug,
+        version=version,
+    ).credits
+
+
+def _build_workflow_catalog() -> tuple[dict[str, Any], ...]:
+    items = (
     {
         "slug": "s1-product-direct",
         "scene": "product_direct",
@@ -20,7 +30,7 @@ WORKFLOW_CATALOG: tuple[dict[str, Any], ...] = (
         "name_zh": "商品直出短视频",
         "name_en": "Product Direct Short Video",
         "result_unit": "video_project",
-        "unit_credits": 520,
+        "unit_credits": 0,
         "status": "active",
         "available": True,
         "provisional": True,
@@ -186,7 +196,17 @@ WORKFLOW_CATALOG: tuple[dict[str, Any], ...] = (
         "appeal_rules": "支持补充确认事实后重新校验。",
         "appeal_rules_en": "Re-validate after confirming product facts in Web Studio.",
     },
-)
+    )
+    registry = get_default_sell_price_card_registry()
+    resolved: list[dict[str, Any]] = []
+    for entry in items:
+        item = dict(entry)
+        item["unit_credits"] = registry.quote_mcp_workflow(workflow=str(item["slug"])).credits
+        resolved.append(item)
+    return tuple(resolved)
+
+
+WORKFLOW_CATALOG: tuple[dict[str, Any], ...] = _build_workflow_catalog()
 
 WORKFLOW_BY_SLUG: dict[str, dict[str, Any]] = {
     item["slug"]: item for item in WORKFLOW_CATALOG

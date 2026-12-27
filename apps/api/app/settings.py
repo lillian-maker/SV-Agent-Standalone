@@ -206,6 +206,23 @@ class Settings(BaseSettings):
     studio_help_url: str = ""
     studio_terms_url: str = ""
     studio_privacy_url: str = ""
+    # Sell price card, ledger port, waivers & platform-managed credentials (B4 / AD-6).
+    sell_price_card_version: str = "sell-provisional-v1"
+    sell_price_card_path: str = ""
+    # Max technical-review waiver rounds per tenant per UTC day (config name kept for compat).
+    credits_daily_waiver_project_limit: int = Field(default=3, ge=0, le=100)
+    local_ledger_default_available_credits: int = Field(default=0, ge=0, le=10_000_000)
+    store_ledger_base_url: str = ""
+    store_ledger_auth_token: SecretStr | None = None
+    store_ledger_timeout_seconds: float = Field(default=5.0, ge=0.5, le=60.0)
+    credential_encryption_key_previous: SecretStr | None = None
+    platform_managed_credentials_enabled: bool = False
+    platform_managed_credentials_redis_key: str = "rem:ops:platform_managed_credentials_enabled"
+    platform_managed_tokenhub_api_key: SecretStr | None = None
+    platform_managed_tencent_mps_secret: SecretStr | None = None
+    platform_managed_tencent_vod_aigc_secret: SecretStr | None = None
+    platform_managed_openai_api_key: SecretStr | None = None
+    studio_confirmation_base_url: str = ""
     # Durable MCP runtime, auth registry, limits & deliverable URL settings (B6 / AD-5).
     mcp_quote_ttl_seconds: int = Field(default=1800, ge=60, le=86400)
     mcp_appeal_window_hours: int = Field(default=72, ge=1, le=720)

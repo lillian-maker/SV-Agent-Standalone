@@ -530,6 +530,17 @@ class VideoProjectReviewService:
             raise ReviewGateBlocked(
                 "The technical review gate has failures; record revise or reject."
             )
+        # B4 / Q2: technical review failure waives seller-side settled charges (with daily cap).
+        if review.verdict == "fail" and project.sell_price_card_version:
+            from app.application.points_ledger import PointsLedgerService
+
+            await PointsLedgerService(
+                self._session,
+                sell_price_card_version=project.sell_price_card_version,
+            ).waive_unqualified_project_charges(
+                project_id,
+                reason_code="WAIVER_TECH_REVIEW_FAILED",
+            )
         await self._repository.append_event(
             project_id,
             _HUMAN_REVIEW_EVENT,

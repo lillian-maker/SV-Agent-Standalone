@@ -53,6 +53,7 @@ from app.application.outbox import (
     publish_job_outbox,
     publish_video_project_outbox,
 )
+from app.application.points_ledger import ArtifactWaivedNotDeliverableError
 from app.application.products import (
     FactCommand,
     FactStateConflictError,
@@ -60,7 +61,10 @@ from app.application.products import (
     ProductService,
     ProductView,
 )
-from app.application.studio_credits import PriceSpecNotFoundError, estimate_studio_credits
+from app.application.studio_credits import (
+    PriceSpecNotFoundError,
+    estimate_studio_credits_with_balance,
+)
 from app.application.studio_idempotency import (
     StudioIdempotencyConflictError,
     lookup_idempotency_record,
@@ -781,10 +785,17 @@ async def _project_detail_out(
         session, tenant_id=tenant_id
     ).latest_stream_event_sequence(project.id)
     has_artifact = _artifact_exists(project)
+    from app.application.points_ledger import PointsLedgerService
+
+    has_blocking_waiver = await PointsLedgerService(
+        session, tenant_id=tenant_id
+    ).is_project_artifact_blocked(project.id)
+    if has_blocking_waiver:
+        has_artifact = False
     env_pair = await DeliveryEnvelopeRepository(
         session, tenant_id=tenant_id
     ).get_latest(project.id)
-    envelope_ready = env_pair is not None
+    envelope_ready = env_pair is not None and not has_blocking_waiver
     ar = str(project.brief.get("aspect_ratio") or "9:16")
     if ar not in {"9:16", "16:9", "1:1"}:
         ar = "9:16"
@@ -1297,6 +1308,7 @@ async def create_studio_video_project(
                     created_by_user_id=_actor_id(request, account_context),
                     target_duration_seconds=payload.target_duration_seconds,
                     context_pointers=ctx_ptrs,
+                    sell_price_card_version=settings.sell_price_card_version,
                 )
                 await VideoProjectRepository(session, tenant_id=account_context.tenant_id).add(project)
                 await VideoShotRepository(session, tenant_id=account_context.tenant_id).append_stream_event(
@@ -2141,6 +2153,29 @@ async def assemble_final_video(
                     f"Sum of shot durations ({total_dur}s) must equal target ({target_dur}s)."
                 )
 
+            # B4 rework #3c: reinstate waived/frozen shots reused alongside new shots
+            # under the tenant lock before dispatching assembly.
+            used_sv_ids = [s.current_version_id for s in shots if s.current_version_id is not None]
+            if used_sv_ids:
+                from app.application.points_ledger import PointsLedgerService
+                from app.ports.points_ledger import InsufficientCreditsError
+
+                try:
+                    await PointsLedgerService(
+                        session, tenant_id=account_context.tenant_id
+                    ).reinstate_waived_shots_for_assembly(
+                        project_id,
+                        used_sv_ids,
+                        require_non_waived_change=True,
+                    )
+                except InsufficientCreditsError as exc:
+                    raise ApiProblem(
+                        status=409,
+                        code="INSUFFICIENT_CREDITS",
+                        title="Insufficient credits",
+                        detail=str(exc),
+                    ) from exc
+
             new_brief = dict(project.brief)
             new_brief["multishot_assemble"] = True
             if payload is not None:
@@ -2359,6 +2394,7 @@ async def reuse_media_asset_in_project(
                 created_by_user_id=_actor_id(request, account_context),
                 target_duration_seconds=payload.target_duration_seconds,
                 context_pointers={"tenant_id": str(account_context.tenant_id)},
+                sell_price_card_version=settings.sell_price_card_version,
             )
             await VideoProjectRepository(session, tenant_id=account_context.tenant_id).add(project)
             await VideoShotRepository(session, tenant_id=account_context.tenant_id).append_stream_event(
@@ -2392,6 +2428,13 @@ async def reuse_media_asset_in_project(
         raise ApiProblem(status=404, code=exc.code, title="Media asset not found", detail=str(exc)) from exc
     except (MediaAssetReviewNotPassedError, MediaAssetRightsBlockedError) as exc:
         raise ApiProblem(status=403, code=exc.code, title="Asset reuse blocked", detail=str(exc)) from exc
+    except ArtifactWaivedNotDeliverableError as exc:
+        raise ApiProblem(
+            status=409,
+            code=exc.code,
+            title="Artifact not deliverable",
+            detail=str(exc),
+        ) from exc
     except MediaAssetError as exc:
         raise ApiProblem(status=422, code=exc.code, title="Invalid asset reuse", detail=str(exc)) from exc
     return out
@@ -2415,7 +2458,13 @@ async def estimate_credits(
             bucket_key=BUCKET_STUDIO_WRITE,
             limit=settings.studio_write_rate_limit_per_minute,
         )
-        res = estimate_studio_credits(
+        from app.adapters.db.tenant_repository import TenantRepository
+
+        tenant_row = await TenantRepository(session).get_tenant(account_context.tenant_id)
+        res = await estimate_studio_credits_with_balance(
+            session,
+            tenant_id=account_context.tenant_id,
+            billing_account_id=tenant_row.billing_account_id if tenant_row else None,
             target_duration_seconds=payload.target_duration_seconds,
             aspect_ratio=payload.aspect_ratio,
             shot_count=payload.shot_count,

@@ -709,6 +709,18 @@ class MediaAssetService:
                 }
                 _raise_for_block_code(block_code, detail_map.get(block_code, block_code))
 
+            if asset.source_project_id is not None and asset.asset_kind in {
+                MediaAssetKind.FINAL_VIDEO.value,
+                MediaAssetKind.VIDEO_CLIP.value,
+                MediaAssetKind.VOICEOVER_AUDIO.value,
+            }:
+                from app.application.points_ledger import PointsLedgerService
+
+                await PointsLedgerService(self._session).assert_media_asset_deliverable(
+                    asset.source_project_id,
+                    asset_sha256=asset.sha256,
+                )
+
             resolved.append(
                 ResolvedReusedAsset(
                     asset_id=asset.id,

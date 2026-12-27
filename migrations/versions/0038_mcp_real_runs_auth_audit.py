@@ -1,10 +1,7 @@
 """Add durable MCP key registry, monthly usage, uploads, quotes, runs, appeals, and audit tables (B6 / AD-5).
 
-Stage 1 hangs cleanly on 0036_delivery_envelopes_ctx; Stage 2 reparents down_revision to B4's
-0037_credits_sell_card_managed after B4 merges.
-
 Revision ID: 0038_mcp_real_runs_auth_audit
-Revises: 0036_delivery_envelopes_ctx
+Revises: 0037_credits_sell_card_managed
 Create Date: 2026-12-28
 """
 
@@ -15,7 +12,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "0038_mcp_real_runs_auth_audit"
-down_revision = "0036_delivery_envelopes_ctx"
+down_revision = "0037_credits_sell_card_managed"
 branch_labels = None
 depends_on = None
 

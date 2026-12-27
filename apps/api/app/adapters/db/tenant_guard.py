@@ -16,6 +16,7 @@ from app.adapters.db import identity_models as _identity_models  # noqa: F401
 from app.adapters.db import mcp_idempotency_models as _mcp_idempotency_models  # noqa: F401
 from app.adapters.db import media_asset_models as _media_asset_models  # noqa: F401
 from app.adapters.db import motion_reference_models as _motion_reference_models  # noqa: F401
+from app.adapters.db import platform_credential_models as _platform_credential_models  # noqa: F401
 from app.adapters.db import points_ledger_models as _points_ledger_models  # noqa: F401
 from app.adapters.db import studio_models as _studio_models  # noqa: F401
 from app.adapters.db import tenant_models as _tenant_models  # noqa: F401
@@ -48,6 +49,7 @@ DIRECT_TENANT_BUSINESS_TABLES: frozenset[str] = frozenset(
         "media_assets",
         "tenant_points_accounts",
         "points_ledger_entries",
+        "credit_waiver_entries",
         "direct_uploads",
         "tenant_rate_limit_windows",
         "tenant_sse_connections",
