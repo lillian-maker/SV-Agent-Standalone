@@ -143,6 +143,12 @@ METRICS_SELF_GUARDED_ROUTES: frozenset[tuple[str, str]] = frozenset(
     }
 )
 
+UPLOAD_SIGNATURE_SELF_GUARDED_ROUTES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("PUT", "/api/v1/uploads/{upload_id}/content"),
+    }
+)
+
 WEB_PUBLIC_AUTH_ROUTES: frozenset[tuple[str, str]] = frozenset(
     {
         ("GET", "/api/v1/auth/login"),
@@ -200,14 +206,16 @@ class RouteAuthPolicy:
     account_policy: AccountContextPolicy
     allowed_channels: frozenset[AuthChannel] = _DESKTOP_ONLY
     require_governance_role: bool = False
+    # Optional channel-specific override for web sessions (Q3-A).
+    # None inherits `require_governance_role`.
+    web_require_governance_role: bool | None = None
 
 
 # Complete declarative scope, channel & account-context policy map.
-# B1 minimal web exposure (exact 18 contract operations):
-# - 3 public/ticket web auth entrypoints in WEB_PUBLIC_AUTH_ROUTES
-# - 4 web-only session routes below (_WEB_ONLY)
-# - 11 existing routes opened to _BOTH_CHANNELS (resource-tickets + 10 B1 existing_reusable)
-# All other 77 existing routes remain strictly _DESKTOP_ONLY until B3/B4/B5 open them.
+# Web exposure (B1 18 ops + B3 34 ops = 52 contract ops):
+# - B1: 3 public web auth routes + 4 web-only session routes + 11 _BOTH_CHANNELS routes
+# - B3: 32 web-only Studio/SSE/upload routes + 1 self-guarded PUT /uploads/{id}/content
+#   + 1 existing GET /video-projects/{id}/artifact opened to _BOTH_CHANNELS
 # Any route missing from this registry fails closed with 403 desktop-token-scope-denied.
 ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
     # --- Web session lifecycle (4 web-only routes, B1 / ADR 0018) ---
@@ -222,6 +230,103 @@ ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
     ),
     ("POST", "/api/v1/auth/logout"): RouteAuthPolicy(
         None, "identity_only_no_account_header", allowed_channels=_WEB_ONLY
+    ),
+    # --- Studio Web API, SSE & Direct Uploads (32 web-only routes, B3 / ADR 0021) ---
+    ("POST", "/api/v1/studio/intents"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("GET", "/api/v1/studio/products"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("POST", "/api/v1/studio/products"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("GET", "/api/v1/studio/products/{product_id}"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("POST", "/api/v1/products/{product_id}/facts/batch-status"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("GET", "/api/v1/studio/video-projects"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("POST", "/api/v1/studio/video-projects"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("GET", "/api/v1/studio/video-projects/{project_id}"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("POST", "/api/v1/video-projects/{project_id}/cancel"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("POST", "/api/v1/video-projects/{project_id}/archive"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("POST", "/api/v1/video-projects/{project_id}/unarchive"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("POST", "/api/v1/video-projects/{project_id}/budget-override"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("GET", "/api/v1/video-projects/{project_id}/shots"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("POST", "/api/v1/video-projects/{project_id}/shots"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("PUT", "/api/v1/video-projects/{project_id}/shots/order"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("POST", "/api/v1/video-projects/{project_id}/shots/generate-all"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("PATCH", "/api/v1/video-projects/{project_id}/shots/{shot_id}"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("DELETE", "/api/v1/video-projects/{project_id}/shots/{shot_id}"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("POST", "/api/v1/video-projects/{project_id}/shots/{shot_id}/generate"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("POST", "/api/v1/video-projects/{project_id}/shots/{shot_id}/regenerate"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("POST", "/api/v1/video-projects/{project_id}/shots/{shot_id}/cancel"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("GET", "/api/v1/video-projects/{project_id}/shots/{shot_id}/versions"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("POST", "/api/v1/video-projects/{project_id}/gates/{gate_key}"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("POST", "/api/v1/video-projects/{project_id}/assemble"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("GET", "/api/v1/video-projects/{project_id}/events/stream"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("GET", "/api/v1/studio/media-assets"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("GET", "/api/v1/studio/media-assets/{asset_id}"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("POST", "/api/v1/studio/media-assets/{asset_id}/reuse"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("POST", "/api/v1/uploads"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("POST", "/api/v1/uploads/{upload_id}/complete"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("POST", "/api/v1/credits/estimate"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("GET", "/api/v1/studio/metadata"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
     ),
     # --- Auth lifecycle (4 desktop + resource-tickets both) ---
     ("GET", "/api/v1/auth/me"): RouteAuthPolicy(
@@ -363,7 +468,7 @@ ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
         "desktop.commerce.read", "required_fail_closed"
     ),
     ("GET", "/api/v1/video-projects/{project_id}/artifact"): RouteAuthPolicy(
-        "desktop.commerce.read", "required_fail_closed"
+        "desktop.commerce.read", "required_fail_closed", allowed_channels=_BOTH_CHANNELS
     ),
     ("GET", "/api/v1/video-projects/{project_id}/assets/{asset_id}/file"): RouteAuthPolicy(
         "desktop.commerce.read", "required_fail_closed"
@@ -485,6 +590,7 @@ ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
         "required_fail_closed",
         allowed_channels=_BOTH_CHANNELS,
         require_governance_role=True,
+        web_require_governance_role=False,
     ),
     ("POST", "/api/v1/video-projects/{project_id}/approve"): RouteAuthPolicy(
         "desktop.governance.write", "required_fail_closed", require_governance_role=True
@@ -1730,6 +1836,22 @@ class AccessGuardMiddleware:
 
         app_obj = scope.get("app")
         matched_route, matched_path_template = _match_route_template(app_obj, scope)
+        if (
+            matched_path_template is not None
+            and (method, matched_path_template) in UPLOAD_SIGNATURE_SELF_GUARDED_ROUTES
+        ):
+            if is_desktop_alias:
+                await problem_response(
+                    request,
+                    status=403,
+                    code="CHANNEL_NOT_ALLOWED",
+                    title="Channel not allowed",
+                    detail="This endpoint is restricted to signed web direct uploads.",
+                )(scope, receive, send)
+                return
+            await self._app(scope, receive, send)
+            return
+
         policy = lookup_route_policy(method, matched_path_template)
         state["route_auth_policy"] = policy
         has_auth_header, bearer_token = _extract_bearer_token(request)

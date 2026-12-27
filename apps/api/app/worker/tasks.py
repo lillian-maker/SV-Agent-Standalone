@@ -1110,6 +1110,25 @@ async def _run_video_project_step(
                 motion_preset_scope_loader=_load_motion_preset_scope,
                 reused_asset_validator=_validate_reused_asset,
             )
+            # Override merge hook (B3 / Req #3): load the latest seller-confirmed
+            # override from video_project_budget_overrides and merge with operator
+            # global settings (preserving operator 0=forbidden kill-switch and 2x cap).
+            from app.application.budget_overrides import (
+                resolve_effective_project_budget_limits,
+            )
+
+            eff_target_dur = (
+                int(project.target_duration_seconds)
+                if project.target_duration_seconds in (15, 30)
+                else 15
+            )
+            async with factory() as override_session:
+                effective_budget_limits = await resolve_effective_project_budget_limits(
+                    override_session,
+                    project_id,
+                    eff_target_dur,
+                    operator_base_limits=settings.video_project_budget_limits(),
+                )
             if shot_version_id is not None:
                 from app.application.video_shot_executor import VideoShotExecutor
 
@@ -1129,7 +1148,7 @@ async def _run_video_project_step(
                     probe=FfprobeMediaProbe(),
                     assembler=FfmpegMediaAssembler(),
                     quality_probe=FfmpegQualityProbe(),
-                    budget_limits=settings.video_project_budget_limits(),
+                    budget_limits=effective_budget_limits,
                     journal=DbVideoProjectStepJournal(factory),
                     output_root=output_root,
                     object_store=object_store,
@@ -1140,6 +1159,58 @@ async def _run_video_project_step(
                     tenant_id=get_active_tenant_id(),
                     fact_loader=_load_project_facts,  # type: ignore[arg-type]
                 ).execute_shot_version(project_id, shot_version_id)
+            elif (
+                project.current_step is not None
+                and project.current_step.key.value == "assemble_final"
+                and bool(project.brief.get("multishot_assemble"))
+            ):
+                from app.application.video_shot_executor import VideoShotExecutor
+                from app.domain.video.shots import TransitionType
+
+                raw_trans = str(project.brief.get("transition_type") or "").strip().lower()
+                trans_override: TransitionType | None = None
+                if raw_trans:
+                    try:
+                        trans_override = TransitionType(raw_trans)
+                    except ValueError:
+                        trans_override = None
+                assemble_output = await VideoShotExecutor(
+                    session_factory=factory,
+                    video_provider=video_provider,
+                    image_task_provider=image_task_provider,
+                    image_model=image_model,
+                    tts_provider=tts_provider,
+                    tts_model=tts_model,
+                    default_voice_id=settings.tencent_mps_voice_id,
+                    intake=HttpMediaIntake(
+                        client,
+                        max_bytes=settings.media_download_max_bytes,
+                        allow_private_urls=settings.private_provider_base_urls_allowed,
+                    ),
+                    probe=FfprobeMediaProbe(),
+                    assembler=FfmpegMediaAssembler(),
+                    quality_probe=FfmpegQualityProbe(),
+                    budget_limits=effective_budget_limits,
+                    journal=DbVideoProjectStepJournal(factory),
+                    output_root=output_root,
+                    object_store=object_store,
+                    poll_interval_seconds=settings.video_poll_interval_seconds,
+                    max_polls=settings.video_max_polls,
+                    max_polls_per_invocation=settings.video_polls_per_invocation,
+                    requeue_on_poll_pending=True,
+                    tenant_id=get_active_tenant_id(),
+                    fact_loader=_load_project_facts,  # type: ignore[arg-type]
+                ).assemble_multishot(
+                    project_id,
+                    enable_music_ducking=bool(project.brief.get("enable_background_music", True)),
+                    default_transition_override=trans_override,
+                )
+                async with factory() as asm_session, asm_session.begin():
+                    p_repo = VideoProjectRepository(asm_session)
+                    cur_proj = await p_repo.get_for_update(project_id)
+                    if cur_proj is not None and cur_proj.status is VideoProjectStatus.RUNNING:
+                        updated_proj = cur_proj.complete_current_step(assemble_output)
+                        await p_repo.save(updated_proj)
             else:
                 await VideoProjectWorker(
                     factory,

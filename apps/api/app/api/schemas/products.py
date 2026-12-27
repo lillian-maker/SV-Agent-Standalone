@@ -24,7 +24,7 @@ class FactInput(BaseModel):
 
     claim_type: str = Field(min_length=1, max_length=64)
     claim: str = Field(min_length=1, max_length=500)
-    value: dict[str, Any]
+    value: dict[str, Any] = Field(default_factory=dict)
     evidence_excerpt: str = Field(min_length=1, max_length=1000)
 
 

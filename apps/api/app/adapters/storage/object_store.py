@@ -461,6 +461,48 @@ class CosHttpObjectStore:
         )
         return f"{self.base_url}{uri_path}?{query}"
 
+    def presign_put(
+        self,
+        relative_path: str,
+        *,
+        content_type: str,
+        ttl_seconds: int | None = None,
+        raw_key: bool = False,
+    ) -> str:
+        """Return a short-lived COS presigned PUT URL scoped to one key and content type."""
+        effective_ttl = (
+            self._default_presign_ttl_seconds if ttl_seconds is None else ttl_seconds
+        )
+        key = self.object_key(relative_path, raw_key=raw_key)
+        uri_path = "/" + quote(key, safe="/-_.~")
+        _, key_time = self._sign("put", uri_path, ttl_seconds=effective_ttl)
+        sign_key = hmac.new(
+            self._secret_key.encode("utf-8"),
+            key_time.encode("ascii"),
+            hashlib.sha1,
+        ).hexdigest()
+        lower_ct = content_type.strip().lower()
+        http_string = f"put\n{uri_path}\n\ncontent-type={quote(lower_ct, safe='')}&host={self.host}\n"
+        http_sha1 = hashlib.sha1(http_string.encode("utf-8")).hexdigest()
+        string_to_sign = f"sha1\n{key_time}\n{http_sha1}\n"
+        signature = hmac.new(
+            sign_key.encode("ascii"),
+            string_to_sign.encode("ascii"),
+            hashlib.sha1,
+        ).hexdigest()
+        query = urlencode(
+            {
+                "q-sign-algorithm": "sha1",
+                "q-ak": self._secret_id,
+                "q-sign-time": key_time,
+                "q-key-time": key_time,
+                "q-header-list": "content-type;host",
+                "q-url-param-list": "",
+                "q-signature": signature,
+            }
+        )
+        return f"{self.base_url}{uri_path}?{query}"
+
     async def check_health(self, *, timeout: float = 2.0) -> None:
         """Issue a signed HEAD / probe against the configured COS endpoint."""
         uri_path = "/"

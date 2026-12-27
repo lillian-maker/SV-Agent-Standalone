@@ -1260,6 +1260,7 @@ async def download_project_artifact(
     project_id: UUID,
     session: Annotated[AsyncSession, Depends(get_db_session)],
     account_context: AccountContextDependency,
+    disposition: Annotated[Literal["inline", "attachment"], Query()] = "attachment",
 ) -> FileResponse:
     try:
         project = await VideoProjectService(session).get(project_id)
@@ -1308,6 +1309,7 @@ async def download_project_artifact(
         resolved,
         media_type="video/mp4",
         filename=f"{project.id}{resolved.suffix or '.mp4'}",
+        content_disposition_type=disposition,
     )
 
 
