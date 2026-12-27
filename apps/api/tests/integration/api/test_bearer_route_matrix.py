@@ -53,6 +53,7 @@ def _sample_path(template: str) -> str:
         .replace("{upload_id}", str(uuid4()))
         .replace("{gate_key}", "script_review")
         .replace("{provider_key}", "openai")
+        .replace("{download_token}", "sample-token")
         .replace("{filename}", "sample.mp4")
     )
 
@@ -131,10 +132,11 @@ async def test_all_70_routes_declare_scope_and_enforce_contract_rejection_codes(
         | UPLOAD_SIGNATURE_SELF_GUARDED_ROUTES
     )
     # 127 ROUTE_AUTH_POLICIES (90 desktop/both + 37 web-only B1/B3 routes)
-    # + 2 health GET + 2 /.well-known/oauth-protected-resource GET + 2 /mcp/v1 POST
+    # + 2 health GET + 2 /.well-known/oauth-protected-resource GET
+    # + 3 MCP self-guarded (/mcp/v1 POST, /mcp/v1/ POST, /mcp/v1/deliverables/{download_token} GET)
     # + 1 /metrics GET + 3 web public/ticket auth routes
-    # + 1 HMAC self-guarded PUT /api/v1/uploads/{upload_id}/content = 138
-    assert len(routes) == 138
+    # + 1 HMAC self-guarded PUT /api/v1/uploads/{upload_id}/content = 139
+    assert len(routes) == 139
     exempt_seen = 0
     public_oauth_seen = 0
     mcp_self_guarded_seen = 0
@@ -165,7 +167,7 @@ async def test_all_70_routes_declare_scope_and_enforce_contract_rejection_codes(
         )
     assert exempt_seen == 2
     assert public_oauth_seen == 2
-    assert mcp_self_guarded_seen == 2
+    assert mcp_self_guarded_seen == 3
     assert metrics_self_guarded_seen == 1
     assert web_public_seen == 3
     assert upload_self_guarded_seen == 1

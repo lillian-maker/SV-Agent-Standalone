@@ -161,6 +161,7 @@ async def test_desktop_alias_returns_200_matches_direct_v1_and_records_prefix(
         *PUBLIC_OAUTH_METADATA_ROUTES,
         ("POST", "/mcp/v1"),
         ("POST", "/mcp/v1/"),
+        ("GET", "/mcp/v1/deliverables/{download_token}"),
         ("GET", "/api/v1/auth/login"),
         ("GET", "/api/v1/auth/callback"),
         ("POST", "/api/v1/auth/exchange"),
@@ -168,10 +169,14 @@ async def test_desktop_alias_returns_200_matches_direct_v1_and_records_prefix(
     }
     assert len(ROUTE_AUTH_POLICIES) == 127
     assert route_keys - set(ROUTE_AUTH_POLICIES) == expected_non_policy
-    assert len(route_keys) == len(ROUTE_AUTH_POLICIES) + len(expected_non_policy) == 140
+    assert len(route_keys) == len(ROUTE_AUTH_POLICIES) + len(expected_non_policy) == 141
     assert {("GET", "/api/v1/auth/login"), ("GET", "/api/v1/auth/callback"), ("POST", "/api/v1/auth/exchange")} <= WEB_PUBLIC_AUTH_ROUTES
     assert {("GET", "/health/live"), ("GET", "/health/ready")} <= EXEMPT_ROUTES
-    assert {("POST", "/mcp/v1"), ("POST", "/mcp/v1/")} <= MCP_SELF_GUARDED_ROUTES
+    assert {
+        ("POST", "/mcp/v1"),
+        ("POST", "/mcp/v1/"),
+        ("GET", "/mcp/v1/deliverables/{download_token}"),
+    } <= MCP_SELF_GUARDED_ROUTES
     assert {("GET", "/metrics")} <= METRICS_SELF_GUARDED_ROUTES
 
     # Record scope["state"] observed inside the route layer for both alias and direct paths.

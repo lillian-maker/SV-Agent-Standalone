@@ -235,7 +235,8 @@ def _assert_common_server_security(raw: str, label: str, *, expected_restore: li
     log_match = re.search(r"log_format\s+sage_no_query\s+([^;]+);", raw)
     assert log_match is not None, f"{label}: missing log_format sage_no_query"
     fmt = log_match.group(1)
-    assert "$uri" in fmt
+    uses_mapped_uri = "$sage_mcp_log_uri" in fmt and "map $uri $sage_mcp_log_uri" in raw
+    assert "$uri" in fmt or (label == MCP_NGINX_CONF.name and uses_mapped_uri)
     assert "$request " not in fmt
     assert "$request_uri" not in fmt
     assert "$args" not in fmt
@@ -388,6 +389,23 @@ def _assert_mcp_origin_rules(
     ]
     assert len(wk_blocks) == 1, f"{label}: missing /.well-known location"
     assert "$http_authorization" not in wk_blocks[0], label
+
+
+def test_mcp_nginx_masks_deliverable_token_in_access_log() -> None:
+    raw = _strip_comments(MCP_NGINX_CONF.read_text(encoding="utf-8"))
+    assert "map $uri $sage_mcp_log_uri" in raw
+    assert "default $uri;" in raw
+    assert re.search(
+        r"~\^\(/mcp/v1/deliverables/\)\[\^/\]\+\(\.\*\)\$\s+\"\$1\[REDACTED\]\$2\";",
+        raw,
+    ), "nginx-mcp.conf must redact deliverable tokens under /mcp/v1/deliverables/"
+    log_match = re.search(r"log_format\s+sage_no_query\s+([^;]+);", raw)
+    assert log_match is not None
+    fmt = log_match.group(1)
+    assert "$sage_mcp_log_uri" in fmt
+    assert "$uri" not in fmt
+    assert "$request_uri" not in fmt
+    assert "$args" not in fmt
 
 
 def test_console_location_nginx_enforces_dec_m2_15_and_no_location_add_header() -> None:

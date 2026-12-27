@@ -21,6 +21,7 @@ from app.adapters.db import studio_models as _studio_models  # noqa: F401
 from app.adapters.db import tenant_models as _tenant_models  # noqa: F401
 from app.adapters.db import video_shot_models as _video_shot_models  # noqa: F401
 from app.adapters.db import web_session_models as _web_session_models  # noqa: F401
+from app.adapters.mcp import models as _mcp_models  # noqa: F401
 from app.domain.tenancy.errors import (
     TenantContextMismatchError,
     TenantContextRequiredError,
@@ -52,6 +53,12 @@ DIRECT_TENANT_BUSINESS_TABLES: frozenset[str] = frozenset(
         "tenant_sse_connections",
         "studio_idempotency_records",
         "video_delivery_envelopes",
+        "mcp_api_keys",
+        "mcp_key_monthly_usage",
+        "mcp_uploads",
+        "mcp_quotes",
+        "mcp_runs",
+        "mcp_appeals",
     }
 )
 

@@ -22,6 +22,7 @@ from app.adapters.db import (  # noqa: F401
 )
 from app.adapters.db.base import Base
 from app.adapters.db.tenant_guard import DIRECT_TENANT_BUSINESS_TABLES
+from app.adapters.mcp import models as mcp_models  # noqa: F401
 
 GOVERNANCE_TABLES: frozenset[str] = frozenset(
     {
@@ -39,6 +40,9 @@ GOVERNANCE_TABLES: frozenset[str] = frozenset(
         # Server-side web BFF sessions & launch ticket replay ledger (B1 / ADR 0018).
         "web_sessions",
         "web_launch_ticket_redemptions",
+        # Append-only MCP invocation audit journal (B6 / D-72 / D-86 #9); nullable tenant_id
+        # allows auditing rejected unauthenticated calls before tenant resolution.
+        "mcp_audit_events",
     }
 )
 
@@ -105,11 +109,11 @@ def _inherits_tenant_via_restrict_fks(table_name: str) -> bool:
 def test_metadata_covers_all_53_orm_tables_with_tenant_ownership() -> None:
     all_tables = frozenset(Base.metadata.tables.keys())
     expected_all = GOVERNANCE_TABLES | DIRECT_TENANT_BUSINESS_TABLES | EXPECTED_INHERITED_TABLES
-    assert len(GOVERNANCE_TABLES) == 11
-    assert len(DIRECT_TENANT_BUSINESS_TABLES) == 21
+    assert len(GOVERNANCE_TABLES) == 12
+    assert len(DIRECT_TENANT_BUSINESS_TABLES) == 27
     assert len(EXPECTED_INHERITED_TABLES) == 30
-    # 62 ORM tables + alembic_version = 63 database tables.
-    assert len(all_tables) == 62
+    # 69 ORM tables + alembic_version = 70 database tables.
+    assert len(all_tables) == 69
     assert all_tables == expected_all
 
 

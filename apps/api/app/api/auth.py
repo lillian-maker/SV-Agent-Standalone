@@ -131,6 +131,7 @@ MCP_SELF_GUARDED_ROUTES: frozenset[tuple[str, str]] = frozenset(
     {
         ("POST", "/mcp/v1"),
         ("POST", "/mcp/v1/"),
+        ("GET", "/mcp/v1/deliverables/{download_token}"),
         ("OPTIONS", "/mcp/v1"),
         ("OPTIONS", "/mcp/v1/"),
     }
@@ -891,6 +892,14 @@ def validate_startup_security(cfg: Settings) -> None:
             )
 
     _validate_production_web_auth(cfg)
+    if _non_blank_secrets(cfg.mcp_api_key_map):
+        raise RuntimeError(
+            "Production startup blocked: REM_MCP_API_KEY_MAP is forbidden in production."
+        )
+    if cfg.mcp_fake_store_registry_enabled:
+        raise RuntimeError(
+            "Production startup blocked: REM_MCP_FAKE_STORE_REGISTRY_ENABLED must be false in production."
+        )
 
 
 def _validate_production_https_endpoint(env_name: str, raw_uri: str | None) -> None:
@@ -1822,9 +1831,11 @@ class AccessGuardMiddleware:
             await self._app(scope, receive, send)
             return
 
-        # `/mcp/v1` and `/mcp/v1/` enforce dedicated fail-closed Bearer-only
-        # `store-mcp-api-key` auth (and CORS OPTIONS preflight) inside mcp router.
-        if (method, path) in MCP_SELF_GUARDED_ROUTES:
+        # `/mcp/v1`, `/mcp/v1/`, and `/mcp/v1/deliverables/*` enforce dedicated fail-closed
+        # Bearer-only Store-Key/OIDC auth (and token checks) inside the mcp router.
+        if (method, path) in MCP_SELF_GUARDED_ROUTES or (
+            method in {"GET", "HEAD"} and path.startswith("/mcp/v1/deliverables/")
+        ):
             await self._app(scope, receive, send)
             return
 

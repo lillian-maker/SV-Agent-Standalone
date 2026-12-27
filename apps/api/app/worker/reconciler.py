@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.adapters.db.tenant_guard import tenant_scope
+from app.adapters.mcp.reconciler import reconcile_expired_mcp_appeals
 from app.application.direct_uploads import reconcile_expired_direct_uploads
 from app.application.outbox import (
     publish_job_outbox,
@@ -82,6 +83,16 @@ async def run_once() -> None:
                     "scanned": upload_cleanup.scanned,
                     "expired": upload_cleanup.expired_count,
                     "deleted": upload_cleanup.deleted_files,
+                },
+            )
+        mcp_auto_accepted = await reconcile_expired_mcp_appeals(factory)
+        if mcp_auto_accepted:
+            LOGGER.info(
+                "reconciled expired mcp appeals auto_accepted=%s",
+                mcp_auto_accepted,
+                extra={
+                    "event": "mcp_appeals_auto_accepted",
+                    "auto_accepted": mcp_auto_accepted,
                 },
             )
     finally:

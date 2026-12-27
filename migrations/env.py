@@ -20,6 +20,7 @@ from app.adapters.db import (  # noqa: F401
     web_session_models,
 )
 from app.adapters.db.base import Base
+from app.adapters.mcp import models as _mcp_models  # noqa: F401
 from app.settings import settings
 from sqlalchemy import pool
 from sqlalchemy.ext.asyncio import async_engine_from_config

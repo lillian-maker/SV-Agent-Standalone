@@ -5211,4 +5211,25 @@ export interface paths {
       };
     };
   };
+  "/mcp/v1/deliverables/{download_token}": {
+    get: {
+      parameters: {
+        path: {
+          download_token: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": unknown;
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
 }

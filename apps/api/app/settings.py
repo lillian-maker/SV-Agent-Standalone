@@ -206,6 +206,19 @@ class Settings(BaseSettings):
     studio_help_url: str = ""
     studio_terms_url: str = ""
     studio_privacy_url: str = ""
+    # Durable MCP runtime, auth registry, limits & deliverable URL settings (B6 / AD-5).
+    mcp_quote_ttl_seconds: int = Field(default=1800, ge=60, le=86400)
+    mcp_appeal_window_hours: int = Field(default=72, ge=1, le=720)
+    mcp_download_url_ttl_seconds: int = Field(default=600, ge=30, le=3600)
+    mcp_download_secret: SecretStr | None = None
+    mcp_read_rate_limit_per_minute: int = Field(default=60, ge=1, le=1000)
+    mcp_write_rate_limit_per_minute: int = Field(default=20, ge=1, le=500)
+    mcp_key_rate_limit_per_minute: int = Field(default=30, ge=1, le=1000)
+    mcp_default_tenant_monthly_budget: int = Field(default=2000, ge=0, le=10_000_000)
+    mcp_default_key_monthly_budget: int = Field(default=500, ge=0, le=10_000_000)
+    mcp_default_single_run_cap: int = Field(default=500, ge=0, le=1_000_000)
+    mcp_fake_store_registry_enabled: bool = False
+    mcp_web_base_url: str = ""
 
     @model_validator(mode="after")
     def _validate_celery_time_limits(self) -> "Settings":
