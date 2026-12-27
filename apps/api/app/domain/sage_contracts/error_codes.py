@@ -2979,6 +2979,56 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         seller_message="未找到指定的商品卖点。",
         category="studio",
     ),
+    # B4 / AD-6: Sell price card, ledger port, waivers & managed credentials.
+    "INSUFFICIENT_CREDITS": ErrorCodeMapping(
+        internal_code="INSUFFICIENT_CREDITS",
+        soul_code="INSUFFICIENT_CREDITS",
+        is_gap=False,
+        default_http_status=409,
+        seller_message="点数余额不足，请补充额度或调整规格后再试。",
+        category="rate_budget",
+    ),
+    "CREDITS_LEDGER_UNAVAILABLE": ErrorCodeMapping(
+        internal_code="CREDITS_LEDGER_UNAVAILABLE",
+        soul_code="DATABASE_UNAVAILABLE",
+        is_gap=False,
+        default_http_status=503,
+        seller_message="点数账本暂时不可用，请稍后重试。",
+        category="rate_budget",
+    ),
+    "LEDGER_RESERVE_UNKNOWN": ErrorCodeMapping(
+        internal_code="LEDGER_RESERVE_UNKNOWN",
+        soul_code="operation-reconcile-required",
+        is_gap=False,
+        default_http_status=409,
+        seller_message="点数预扣结果待确认，已冻结并进入人工对账队列，请勿重复提交。",
+        category="rate_budget",
+    ),
+    "ARTIFACT_WAIVED_NOT_DELIVERABLE": ErrorCodeMapping(
+        internal_code="ARTIFACT_WAIVED_NOT_DELIVERABLE",
+        soul_code="RUN_NOT_RETRYABLE",
+        is_gap=False,
+        default_http_status=409,
+        seller_message="该成片未通过技术评审并已按规则免扣/冻结，不支持下载交付。",
+        category="studio",
+    ),
+    "WAIVER_DAILY_LIMIT_EXCEEDED": ErrorCodeMapping(
+        internal_code="WAIVER_DAILY_LIMIT_EXCEEDED",
+        soul_code="RATE_LIMITED",
+        is_gap=False,
+        default_http_status=409,
+        seller_message="今日自动免扣轮次已达上限，本次点数保持冻结并转人工核查。",
+        category="rate_budget",
+    ),
+    "PLATFORM_CREDENTIALS_DISABLED": ErrorCodeMapping(
+        internal_code="PLATFORM_CREDENTIALS_DISABLED",
+        soul_code="DATABASE_UNAVAILABLE",
+        is_gap=False,
+        default_http_status=503,
+        seller_message="平台托管模型能力暂时停用，请稍后重试或配置自有密钥。",
+        category="provider",
+    ),
+    # B5 / AD-7 / AD-2: Delivery envelopes & context pointers.
     "DELIVERY_ENVELOPE_NOT_READY": ErrorCodeMapping(
         internal_code="DELIVERY_ENVELOPE_NOT_READY",
         soul_code="NOT_FOUND",
@@ -3002,6 +3052,31 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         default_http_status=422,
         seller_message="生态上下文指针格式不合法，请核对后重试。",
         category="delivery",
+    ),
+    # B4 rework: manual frozen waiver resolution error codes.
+    "WAIVER_NOT_FOUND": ErrorCodeMapping(
+        internal_code="WAIVER_NOT_FOUND",
+        soul_code="NOT_FOUND",
+        is_gap=False,
+        default_http_status=404,
+        seller_message="未找到对应的免扣冻结记录。",
+        category="rate_budget",
+    ),
+    "WAIVER_NOT_FROZEN": ErrorCodeMapping(
+        internal_code="WAIVER_NOT_FROZEN",
+        soul_code="INVALID_REQUEST",
+        is_gap=False,
+        default_http_status=409,
+        seller_message="该记录当前不处于冻结状态，无需重复解冻处理。",
+        category="rate_budget",
+    ),
+    "WAIVER_ALREADY_RESOLVED": ErrorCodeMapping(
+        internal_code="WAIVER_ALREADY_RESOLVED",
+        soul_code="IDEMPOTENCY_CONFLICT",
+        is_gap=False,
+        default_http_status=409,
+        seller_message="该冻结记录已完成人工处理，不能更改为相反结论。",
+        category="rate_budget",
     ),
 }
 

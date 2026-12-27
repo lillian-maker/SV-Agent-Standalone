@@ -254,6 +254,14 @@ export interface components {
       supported_languages: Array<"en" | "zh-CN">;
       version: string;
     };
+    CreditBalanceOutput: {
+      available_credits: number;
+      manage_url: string | null;
+      reconciling_credits: number;
+      reserved_credits: number;
+      unit_note: string;
+      updated_at: string;
+    };
     CreditEstimateBreakdownItem: {
       credits: number;
       item_key: string;
@@ -274,6 +282,24 @@ export interface components {
       price_card_version: string;
       provisional: boolean;
       sufficient_balance: boolean | null;
+    };
+    CreditLedgerEntryItem: {
+      created_at: string;
+      credits: number;
+      entry_type: "reserve" | "settle" | "release";
+      id: string;
+      price_card_version: string;
+      project_id: string | null;
+      project_title: string | null;
+      provisional: boolean;
+      reason_code: string | null;
+      sequence: number;
+      status_label: string;
+    };
+    CreditLedgerPage: {
+      has_more: boolean;
+      items: Array<components["schemas"]["CreditLedgerEntryItem"]>;
+      next_cursor: string | null;
     };
     CsrfTokenOutput: {
       csrf_token: string;
@@ -592,7 +618,7 @@ export interface components {
     LedgerDiscrepancyOutput: {
       detail: string;
       job_id?: string | null;
-      kind: "dangling_reservation" | "event_ledger_mismatch" | "price_card_recalc_drift" | "cost_cap_breach_post_hoc";
+      kind: "dangling_reservation" | "event_ledger_mismatch" | "price_card_recalc_drift" | "cost_cap_breach_post_hoc" | "external_ledger_drift" | "waiver_daily_limit_exceeded";
       metadata: Record<string, unknown>;
       operation?: string | null;
       project_id?: string | null;
@@ -1008,6 +1034,22 @@ export interface components {
       project_id: string;
       reconciling_shot_ids: Array<string>;
       status: string;
+    };
+    ProjectCreditUsageItem: {
+      credits_released: number;
+      credits_reserved: number;
+      credits_settled: number;
+      is_legacy_unpriced: boolean;
+      last_entry_at: string | null;
+      price_card_version: string | null;
+      project_id: string;
+      project_title: string;
+      provisional: boolean;
+    };
+    ProjectCreditUsagePage: {
+      has_more: boolean;
+      items: Array<components["schemas"]["ProjectCreditUsageItem"]>;
+      next_cursor: string | null;
     };
     ProjectUsageAttributionOutput: {
       credits_released: number;
@@ -1985,9 +2027,12 @@ export type CreativeComparisonProjection = components["schemas"]["CreativeCompar
 export type CreativeDimension = components["schemas"]["CreativeDimension"];
 export type CreativePatternContractOutput = components["schemas"]["CreativePatternContractOutput"];
 export type CreativePatternOutput = components["schemas"]["CreativePatternOutput"];
+export type CreditBalanceOutput = components["schemas"]["CreditBalanceOutput"];
 export type CreditEstimateBreakdownItem = components["schemas"]["CreditEstimateBreakdownItem"];
 export type CreditEstimateInput = components["schemas"]["CreditEstimateInput"];
 export type CreditEstimateOutput = components["schemas"]["CreditEstimateOutput"];
+export type CreditLedgerEntryItem = components["schemas"]["CreditLedgerEntryItem"];
+export type CreditLedgerPage = components["schemas"]["CreditLedgerPage"];
 export type CsrfTokenOutput = components["schemas"]["CsrfTokenOutput"];
 export type CtaPolicyDefinition = components["schemas"]["CtaPolicyDefinition"];
 export type DeleteAccountOutput = components["schemas"]["DeleteAccountOutput"];
@@ -2087,6 +2132,8 @@ export type ProductSnapshotOutput = components["schemas"]["ProductSnapshotOutput
 export type ProductSnapshotWithFactsOutput = components["schemas"]["ProductSnapshotWithFactsOutput"];
 export type ProductTruthGateProjection = components["schemas"]["ProductTruthGateProjection"];
 export type ProjectCancelOutput = components["schemas"]["ProjectCancelOutput"];
+export type ProjectCreditUsageItem = components["schemas"]["ProjectCreditUsageItem"];
+export type ProjectCreditUsagePage = components["schemas"]["ProjectCreditUsagePage"];
 export type ProjectUsageAttributionOutput = components["schemas"]["ProjectUsageAttributionOutput"];
 export type ProjectsUsageOutput = components["schemas"]["ProjectsUsageOutput"];
 export type PromotionFactInput = components["schemas"]["PromotionFactInput"];
@@ -2589,6 +2636,17 @@ export interface paths {
       };
     };
   };
+  "/api/v1/credits/balance": {
+    get: {
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["CreditBalanceOutput"];
+          };
+        };
+      };
+    };
+  };
   "/api/v1/credits/estimate": {
     post: {
       requestBody: {
@@ -2600,6 +2658,53 @@ export interface paths {
         "200": {
           content: {
             "application/json": components["schemas"]["CreditEstimateOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/credits/ledger": {
+    get: {
+      parameters: {
+        query: {
+          cursor?: string | null;
+          entry_type?: "reserve" | "settle" | "release" | null;
+          limit?: number;
+          project_id?: string | null;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["CreditLedgerPage"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/credits/projects-usage": {
+    get: {
+      parameters: {
+        query: {
+          cursor?: string | null;
+          limit?: number;
+          month?: string | null;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["ProjectCreditUsagePage"];
           };
         };
         "422": {

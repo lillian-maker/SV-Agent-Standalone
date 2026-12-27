@@ -358,6 +358,28 @@ async def download_media_asset_file(
         ).resolve_download(asset_id, rendition_role=rendition)
     except MediaAssetError as exc:
         raise _asset_problem(exc) from exc
+    if resolved.asset.source_project_id is not None and resolved.asset.asset_kind in {
+        "final_video",
+        "video_clip",
+        "voiceover_audio",
+    }:
+        from app.application.points_ledger import (
+            ArtifactWaivedNotDeliverableError,
+            PointsLedgerService,
+        )
+
+        try:
+            await PointsLedgerService(session).assert_media_asset_deliverable(
+                resolved.asset.source_project_id,
+                asset_sha256=resolved.asset.sha256,
+            )
+        except ArtifactWaivedNotDeliverableError as exc:
+            raise ApiProblem(
+                status=409,
+                code=exc.code,
+                title="Artifact not deliverable",
+                detail=str(exc),
+            ) from exc
     return FileResponse(
         resolved.file_path,
         media_type=resolved.mime_type,

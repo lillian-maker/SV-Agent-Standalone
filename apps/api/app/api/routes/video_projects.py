@@ -66,6 +66,7 @@ from app.api.schemas.video_projects import (
     video_scene_output,
 )
 from app.application.outbox import publish_video_project_outbox
+from app.application.points_ledger import ArtifactWaivedNotDeliverableError
 from app.application.products import ProductNotFoundError
 from app.application.video_project_assets import (
     VideoProjectAssetInvalid,
@@ -684,6 +685,13 @@ async def create_video_project(
             title="Media asset unavailable",
             detail=str(exc),
         ) from exc
+    except ArtifactWaivedNotDeliverableError as exc:
+        raise ApiProblem(
+            status=409,
+            code=exc.code,
+            title="Artifact not deliverable",
+            detail=str(exc),
+        ) from exc
     except MediaAssetError as exc:
         raise ApiProblem(
             status=422,
@@ -1020,6 +1028,20 @@ async def download_project_review_bundle(
     project_id: UUID,
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FileResponse:
+    from app.application.points_ledger import (
+        ArtifactWaivedNotDeliverableError,
+        PointsLedgerService,
+    )
+
+    try:
+        await PointsLedgerService(session).assert_project_artifact_deliverable(project_id)
+    except ArtifactWaivedNotDeliverableError as exc:
+        raise ApiProblem(
+            status=409,
+            code=exc.code,
+            title="Artifact not deliverable",
+            detail=str(exc),
+        ) from exc
     try:
         path = await _review_service(session).bundle(project_id)
     except VideoProjectReviewNotFound as exc:
@@ -1275,6 +1297,20 @@ async def download_project_artifact(
         project = await VideoProjectService(session).get(project_id)
     except VideoProjectNotFound as exc:
         raise _not_found(exc) from exc
+    from app.application.points_ledger import (
+        ArtifactWaivedNotDeliverableError,
+        PointsLedgerService,
+    )
+
+    try:
+        await PointsLedgerService(session).assert_project_artifact_deliverable(project_id)
+    except ArtifactWaivedNotDeliverableError as exc:
+        raise ApiProblem(
+            status=409,
+            code=exc.code,
+            title="Artifact not deliverable",
+            detail=str(exc),
+        ) from exc
     storage_path = _artifact_storage_path(project)
     if storage_path is None:
         raise ApiProblem(

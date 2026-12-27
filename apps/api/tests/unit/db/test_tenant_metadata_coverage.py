@@ -10,6 +10,7 @@ from app.adapters.db import (  # noqa: F401
     media_asset_models,
     models,
     motion_reference_models,
+    platform_credential_models,
     points_ledger_models,
     provider_credential_models,
     studio_models,
@@ -39,6 +40,8 @@ GOVERNANCE_TABLES: frozenset[str] = frozenset(
         # Server-side web BFF sessions & launch ticket replay ledger (B1 / ADR 0018).
         "web_sessions",
         "web_launch_ticket_redemptions",
+        # Global platform-managed model credentials (B4 / AD-6; no tenant_id, no key_last4).
+        "platform_managed_credentials",
     }
 )
 
@@ -105,11 +108,11 @@ def _inherits_tenant_via_restrict_fks(table_name: str) -> bool:
 def test_metadata_covers_all_53_orm_tables_with_tenant_ownership() -> None:
     all_tables = frozenset(Base.metadata.tables.keys())
     expected_all = GOVERNANCE_TABLES | DIRECT_TENANT_BUSINESS_TABLES | EXPECTED_INHERITED_TABLES
-    assert len(GOVERNANCE_TABLES) == 11
-    assert len(DIRECT_TENANT_BUSINESS_TABLES) == 21
+    assert len(GOVERNANCE_TABLES) == 12
+    assert len(DIRECT_TENANT_BUSINESS_TABLES) == 22
     assert len(EXPECTED_INHERITED_TABLES) == 30
-    # 62 ORM tables + alembic_version = 63 database tables.
-    assert len(all_tables) == 62
+    # 64 ORM tables + alembic_version = 65 database tables.
+    assert len(all_tables) == 64
     assert all_tables == expected_all
 
 

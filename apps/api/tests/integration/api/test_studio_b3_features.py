@@ -26,7 +26,6 @@ from app.adapters.db.video_shot_repository import VideoShotRepository
 from app.adapters.identity.rate_limiter import InMemoryProvisioningRateLimiter
 from app.adapters.identity.web_rate_limiter import InMemoryWebAuthRateLimiter
 from app.application.direct_uploads import UPLOAD_EXPIRES_HEADER
-from app.domain.billing.price_card import get_default_price_card_registry
 from app.domain.identity.web_session import WEB_SESSION_COOKIE_NAME
 from app.domain.video.consistency import resolve_provider_duration
 from app.domain.video.contracts import video_route
@@ -335,16 +334,17 @@ async def test_credits_estimate_shot_durations_validation_and_sanitization(
             app, factory, provider, label="cred"
         )
         model_id = video_route(SceneKey.S1_PRODUCT_DIRECT).primary
+        from app.domain.billing.sell_price_card import get_default_sell_price_card_registry
+
         expected_total = (
-            get_default_price_card_registry()
-            .quote(
-                operation="video",
-                model=model_id,
-                resolution="768P",
-                units={"seconds": float(resolve_provider_duration(model_id, 3.0))},
+            get_default_sell_price_card_registry()
+            .quote_video_project(
+                shot_provider_durations=[int(resolve_provider_duration(model_id, 3.0))] * 5,
+                aspect_ratio="9:16",
+                quality_tier="standard",
+                include_voiceover=False,
             )
             .credits
-            * 5
         )
         async with AsyncClient(transport=ASGITransport(app=app), base_url=HTTPS_ORIGIN) as client:
             client.cookies.set(WEB_SESSION_COOKIE_NAME, sid)
@@ -368,6 +368,10 @@ async def test_credits_estimate_shot_durations_validation_and_sanitization(
                 assert leaked not in raw_lower, f"Leaked {leaked!r} in estimate response"
             assert body["estimated_credits"] == expected_total
             assert body["provisional"] is True
+            assert body["price_card_version"] == "sell-provisional-v1"
+            assert isinstance(body["available_credits"], int)
+            assert isinstance(body["sufficient_balance"], bool)
+            assert body["sufficient_balance"] is (body["available_credits"] >= expected_total)
 
             # Invalid shot_durations vectors -> all 422.
             for bad in (

@@ -191,6 +191,7 @@ class VideoProject:
     review_stale: bool = False
     archived_at: datetime | None = None
     context_pointers: dict[str, Any] | None = None
+    sell_price_card_version: str | None = None
 
     @classmethod
     def create(
@@ -210,6 +211,7 @@ class VideoProject:
         source_script_version_id: UUID | None = None,
         target_duration_seconds: int | None = None,
         context_pointers: dict[str, Any] | None = None,
+        sell_price_card_version: str | None = None,
     ) -> "VideoProject":
         definition = scene_definition(scene)
         _validate_scene_brief(scene, brief)
@@ -261,6 +263,7 @@ class VideoProject:
             source_script_version_id=source_script_version_id,
             target_duration_seconds=target_duration_seconds,
             context_pointers=dict(context_pointers) if context_pointers else {},
+            sell_price_card_version=sell_price_card_version,
         )
 
     @property

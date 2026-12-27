@@ -103,6 +103,53 @@ class PointsLedgerReconciliationService:
                     else None
                 )
                 try:
+                    if terminal.pricing_kind == "sell" and terminal.sell_price_card_version:
+                        from app.domain.billing.sell_price_card import (
+                            get_default_sell_price_card_registry,
+                        )
+
+                        sell_reg = get_default_sell_price_card_registry(
+                            version_override=terminal.sell_price_card_version
+                        )
+                        if terminal.operation == "video":
+                            secs = max(1, int(Decimal(str((terminal.units or {}).get("seconds", 1)))))
+                            tier = sell_reg.quality_tier_for_resolution(
+                                resolution if isinstance(resolution, str) else None
+                            )
+                            expected_credits = sell_reg.quote_shot_video(
+                                provider_duration_seconds=secs,
+                                quality_tier=tier,
+                                aspect_ratio="9:16",
+                                version=terminal.sell_price_card_version,
+                            ).credits
+                        elif terminal.operation == "tts":
+                            expected_credits = sell_reg.quote_shot_tts_assembly(
+                                version=terminal.sell_price_card_version
+                            ).credits
+                        else:
+                            expected_credits = 0
+                        if expected_credits != terminal.credits:
+                            discrepancies.append(
+                                LedgerDiscrepancy(
+                                    kind="price_card_recalc_drift",
+                                    reservation_id=reservation_id,
+                                    project_id=terminal.project_id,
+                                    job_id=terminal.job_id,
+                                    step_key=terminal.step_key,
+                                    operation=terminal.operation,
+                                    detail=(
+                                        f"Recorded sell ({terminal.credits} credits) differs from "
+                                        f"recomputed ({expected_credits} credits) under "
+                                        f"{terminal.sell_price_card_version}."
+                                    ),
+                                    metadata={
+                                        "sell_price_card_version": terminal.sell_price_card_version,
+                                        "recorded_credits": terminal.credits,
+                                        "recomputed_credits": expected_credits,
+                                    },
+                                )
+                            )
+                        continue
                     recomputed = self._registry.recompute_from_receipt(
                         version=terminal.price_card_version,
                         operation=terminal.operation,  # type: ignore[arg-type]
@@ -234,6 +281,50 @@ class PointsLedgerReconciliationService:
                             "reserve entry in points_ledger_entries."
                         ),
                         metadata={"event_type": event_type},
+                    )
+                )
+
+        # 5. B4: Check external ledger sync drift & daily waiver cap freezes
+        for entry in entries:
+            if entry.external_sync_status in {"pending_sync", "unknown", "sync_failed"}:
+                discrepancies.append(
+                    LedgerDiscrepancy(
+                        kind="external_ledger_drift",
+                        reservation_id=entry.reservation_id,
+                        project_id=entry.project_id,
+                        job_id=entry.job_id,
+                        step_key=entry.step_key,
+                        operation=entry.operation,
+                        detail=(
+                            f"External ledger sync status is {entry.external_sync_status} "
+                            f"for entry {entry.id}."
+                        ),
+                        metadata={
+                            "external_sync_status": entry.external_sync_status,
+                            "external_reservation_id": entry.external_reservation_id,
+                        },
+                    )
+                )
+        waivers = await self._repo.list_waivers_for_reconciliation(since=since, until=until)
+        for waiver in waivers:
+            if waiver.waiver_status == "frozen_daily_cap":
+                discrepancies.append(
+                    LedgerDiscrepancy(
+                        kind="waiver_daily_limit_exceeded",
+                        reservation_id=waiver.original_reservation_id,
+                        project_id=waiver.project_id,
+                        job_id=None,
+                        step_key=None,
+                        operation=None,
+                        detail=(
+                            f"Waiver for project {waiver.project_id} hit daily cap "
+                            "and remains frozen pending manual review."
+                        ),
+                        metadata={
+                            "credits": int(waiver.credits),
+                            "price_card_version": waiver.price_card_version,
+                            "waiver_reason_code": waiver.waiver_reason_code,
+                        },
                     )
                 )
 

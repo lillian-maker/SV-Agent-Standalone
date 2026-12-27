@@ -253,7 +253,12 @@ class DeliveryEnvelopeService:
             raise
 
     async def get_verified_latest(self, project_id: UUID) -> tuple[DeliveryEnvelope, Path]:
-        """Return the latest envelope after streaming SHA-256 verification against disk."""
+        """Return the latest envelope after waiver gate and streaming SHA-256 verification."""
+        from app.application.points_ledger import PointsLedgerService
+
+        await PointsLedgerService(
+            self._session, tenant_id=self._tenant_id
+        ).assert_project_artifact_deliverable(project_id)
         project = await self._projects.get(project_id)
         if project is None:
             raise VideoProjectReviewNotFound("The video project does not exist.")
@@ -314,7 +319,12 @@ class DeliveryEnvelopeService:
         *,
         cfg: Settings,
     ) -> tuple[str, bytes]:
-        """Build a signed `.sagepack` v1 delivery bundle after live fingerprint check."""
+        """Build a signed `.sagepack` v1 delivery bundle after waiver gate & live hash check."""
+        from app.application.points_ledger import PointsLedgerService
+
+        await PointsLedgerService(
+            self._session, tenant_id=self._tenant_id
+        ).assert_project_artifact_deliverable(project_id)
         signing_key_id, private_key_pem = load_signing_credentials_from_settings(cfg)
         envelope, artifact_path = await self.get_verified_latest(project_id)
         project = await self._projects.get(project_id)

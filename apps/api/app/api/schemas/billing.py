@@ -74,6 +74,8 @@ class LedgerDiscrepancyOutput(BaseModel):
         "event_ledger_mismatch",
         "price_card_recalc_drift",
         "cost_cap_breach_post_hoc",
+        "external_ledger_drift",
+        "waiver_daily_limit_exceeded",
     ]
     reservation_id: UUID | None = None
     project_id: UUID | None = None

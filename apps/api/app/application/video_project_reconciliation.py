@@ -240,12 +240,23 @@ class VideoProjectReconciliationService:
                     reason_code="MANUAL_CONFIRM_NOT_CHARGED",
                 )
             elif command.resolution == "confirm_charged":
-                await ledger.settle(
+                settled_pair = await ledger.settle(
                     reservation_id=command.attempt_id,
                     outcome="reconciled_charged",
                     reconciliation_id=record.id,
                     reason_code="MANUAL_CONFIRM_CHARGED",
                 )
+                # B4 / Q2: waive seller charge on failed shot confirmed charged by provider.
+                if (
+                    settled_pair is not None
+                    and settled_pair[0].pricing_kind == "sell"
+                    and shot_version_id is not None
+                ):
+                    await ledger.waive_single_reservation(
+                        command.attempt_id,
+                        reason_code="WAIVER_RECONCILED_FAILED",
+                        metadata={"reconciliation_id": str(record.id)},
+                    )
             if shot_version_id is not None and shot_id is not None:
                 from datetime import UTC, datetime
 
