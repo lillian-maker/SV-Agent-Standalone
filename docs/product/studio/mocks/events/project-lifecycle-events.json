@@ -1,0 +1,161 @@
+{
+  "project_id": "22222222-2222-4222-8222-222222222201",
+  "title": "Northwind 便携恒温随行杯 15秒竖版",
+  "credit_unit": "1 点 = ¥0.1",
+  "provisional": true,
+  "events": [
+    {
+      "sequence": 1,
+      "event_type": "project.created",
+      "project_id": "22222222-2222-4222-8222-222222222201",
+      "occurred_at": "2026-12-27T08:00:00Z",
+      "payload": {
+        "title": "Northwind 便携恒温随行杯 15秒竖版",
+        "status": "awaiting_gate",
+        "target_duration_seconds": 15,
+        "aspect_ratio": "9:16",
+        "shot_count": 5,
+        "storyboard_id": "44444444-4444-4444-8444-444444444401"
+      }
+    },
+    {
+      "sequence": 2,
+      "event_type": "gate.awaiting_decision",
+      "project_id": "22222222-2222-4222-8222-222222222201",
+      "occurred_at": "2026-12-27T08:00:05Z",
+      "payload": {
+        "gate_key": "script",
+        "status": "awaiting_decision"
+      }
+    },
+    {
+      "sequence": 3,
+      "event_type": "gate.decided",
+      "project_id": "22222222-2222-4222-8222-222222222201",
+      "occurred_at": "2026-12-27T08:00:30Z",
+      "payload": {
+        "gate_key": "script",
+        "decision": "approved",
+        "rationale": "已核对全部卖点均来自已确认商品事实"
+      }
+    },
+    {
+      "sequence": 4,
+      "event_type": "shot.generation_started",
+      "project_id": "22222222-2222-4222-8222-222222222201",
+      "occurred_at": "2026-12-27T08:00:35Z",
+      "payload": { "shot_id": "55555555-5555-4555-8555-555555555501", "version": 1, "credits_reserved": 100, "provisional": true }
+    },
+    {
+      "sequence": 5,
+      "event_type": "shot.generation_started",
+      "project_id": "22222222-2222-4222-8222-222222222201",
+      "occurred_at": "2026-12-27T08:00:36Z",
+      "payload": { "shot_id": "55555555-5555-4555-8555-555555555502", "version": 1, "credits_reserved": 100, "provisional": true }
+    },
+    {
+      "sequence": 6,
+      "event_type": "shot.generation_started",
+      "project_id": "22222222-2222-4222-8222-222222222201",
+      "occurred_at": "2026-12-27T08:00:37Z",
+      "payload": { "shot_id": "55555555-5555-4555-8555-555555555503", "version": 1, "credits_reserved": 100, "provisional": true }
+    },
+    {
+      "sequence": 7,
+      "event_type": "shot.generation_started",
+      "project_id": "22222222-2222-4222-8222-222222222201",
+      "occurred_at": "2026-12-27T08:00:38Z",
+      "payload": { "shot_id": "55555555-5555-4555-8555-555555555504", "version": 1, "credits_reserved": 100, "provisional": true }
+    },
+    {
+      "sequence": 8,
+      "event_type": "shot.generation_started",
+      "project_id": "22222222-2222-4222-8222-222222222201",
+      "occurred_at": "2026-12-27T08:00:39Z",
+      "payload": { "shot_id": "55555555-5555-4555-8555-555555555505", "version": 1, "credits_reserved": 100, "provisional": true }
+    },
+    {
+      "sequence": 9,
+      "event_type": "shot.succeeded",
+      "project_id": "22222222-2222-4222-8222-222222222201",
+      "occurred_at": "2026-12-27T08:01:05Z",
+      "payload": { "shot_id": "55555555-5555-4555-8555-555555555501", "version": 1, "duration_seconds": 3, "thumbnail_url": "/api/v1/media-assets/66666666-6666-4666-8666-666666666601/file", "credits_settled": 100, "provisional": true }
+    },
+    {
+      "sequence": 10,
+      "event_type": "shot.succeeded",
+      "project_id": "22222222-2222-4222-8222-222222222201",
+      "occurred_at": "2026-12-27T08:01:12Z",
+      "payload": { "shot_id": "55555555-5555-4555-8555-555555555502", "version": 1, "duration_seconds": 3, "thumbnail_url": "/api/v1/media-assets/66666666-6666-4666-8666-666666666602/file", "credits_settled": 100, "provisional": true }
+    },
+    {
+      "sequence": 11,
+      "event_type": "shot.failed",
+      "project_id": "22222222-2222-4222-8222-222222222201",
+      "occurred_at": "2026-12-27T08:01:18Z",
+      "payload": { "shot_id": "55555555-5555-4555-8555-555555555503", "version": 1, "error_code": "SHOT_GENERATION_FAILED", "user_message": "镜头画面生成未成功，本次预扣点数已自动释放，可单独重试。", "credits_released": 100, "retryable": true }
+    },
+    {
+      "sequence": 12,
+      "event_type": "shot.succeeded",
+      "project_id": "22222222-2222-4222-8222-222222222201",
+      "occurred_at": "2026-12-27T08:01:24Z",
+      "payload": { "shot_id": "55555555-5555-4555-8555-555555555504", "version": 1, "duration_seconds": 3, "thumbnail_url": "/api/v1/media-assets/66666666-6666-4666-8666-666666666604/file", "credits_settled": 100, "provisional": true }
+    },
+    {
+      "sequence": 13,
+      "event_type": "shot.succeeded",
+      "project_id": "22222222-2222-4222-8222-222222222201",
+      "occurred_at": "2026-12-27T08:01:30Z",
+      "payload": { "shot_id": "55555555-5555-4555-8555-555555555505", "version": 1, "duration_seconds": 3, "thumbnail_url": "/api/v1/media-assets/66666666-6666-4666-8666-666666666605/file", "credits_settled": 100, "provisional": true }
+    },
+    {
+      "sequence": 14,
+      "event_type": "shot.regenerating",
+      "project_id": "22222222-2222-4222-8222-222222222201",
+      "occurred_at": "2026-12-27T08:01:45Z",
+      "payload": { "shot_id": "55555555-5555-4555-8555-555555555503", "version": 2, "previous_version": 1, "credits_reserved": 100, "provisional": true }
+    },
+    {
+      "sequence": 15,
+      "event_type": "shot.succeeded",
+      "project_id": "22222222-2222-4222-8222-222222222201",
+      "occurred_at": "2026-12-27T08:02:10Z",
+      "payload": { "shot_id": "55555555-5555-4555-8555-555555555503", "version": 2, "duration_seconds": 3, "thumbnail_url": "/api/v1/media-assets/66666666-6666-4666-8666-666666666606/file", "credits_settled": 100, "provisional": true }
+    },
+    {
+      "sequence": 16,
+      "event_type": "assembly.started",
+      "project_id": "22222222-2222-4222-8222-222222222201",
+      "occurred_at": "2026-12-27T08:02:20Z",
+      "payload": { "shot_count": 5, "target_duration_seconds": 15, "transition_type": "dissolve" }
+    },
+    {
+      "sequence": 17,
+      "event_type": "assembly.succeeded",
+      "project_id": "22222222-2222-4222-8222-222222222201",
+      "occurred_at": "2026-12-27T08:02:45Z",
+      "payload": { "duration_seconds": 15, "aspect_ratio": "9:16", "has_audio": true, "has_subtitles": true, "has_music": true }
+    },
+    {
+      "sequence": 18,
+      "event_type": "review.completed",
+      "project_id": "22222222-2222-4222-8222-222222222201",
+      "occurred_at": "2026-12-27T08:02:55Z",
+      "payload": { "verdict": "pass", "passed_checks": 13, "total_checks": 13, "credits_released": 0 }
+    },
+    {
+      "sequence": 19,
+      "event_type": "project.completed",
+      "project_id": "22222222-2222-4222-8222-222222222201",
+      "occurred_at": "2026-12-27T08:03:00Z",
+      "payload": {
+        "status": "completed",
+        "duration_seconds": 15,
+        "envelope_id": "env-demo-2222-v1",
+        "credits_settled_total": 520,
+        "provisional": true
+      }
+    }
+  ]
+}
