@@ -95,11 +95,15 @@ def test_prod_compose_forbids_dev_oidc_and_forwards_lease_seconds() -> None:
     assert "/dev/token" not in text
     assert "local_oidc_dev_issuer" not in text
     assert "REM_SAGE_DESKTOP_JWKS_ALLOW_PRIVATE_URLS" not in text
+    assert "REM_SAGE_WEB_OIDC_ALLOW_PRIVATE_URLS" not in text
 
     compose_data = yaml.safe_load(text)
     api_env = compose_data["x-api-environment"]
+    env_keys = _parse_env_keys(ENV_EXAMPLE)
     assert "REM_VIDEO_PROJECT_EXECUTION_LEASE_SECONDS" in api_env
-    assert "REM_VIDEO_PROJECT_EXECUTION_LEASE_SECONDS" in _parse_env_keys(ENV_EXAMPLE)
+    assert "REM_VIDEO_PROJECT_EXECUTION_LEASE_SECONDS" in env_keys
+    assert "REM_TRUSTED_PROXY_HOPS" in api_env
+    assert "REM_TRUSTED_PROXY_HOPS" in env_keys
 
 
 def test_production_startup_rejects_insecure_or_dev_oidc_jwks_uri(

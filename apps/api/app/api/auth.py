@@ -66,8 +66,24 @@ from app.domain.identity.models import (
     VerifiedBearerClaims,
 )
 from app.domain.identity.version_policy import validate_client_version_headers
+from app.domain.identity.web_session import (
+    CSRF_HEADER_NAME,
+    FORBIDDEN_TICKET_AUDIENCES,
+    MIN_WEB_SECRET_BYTES,
+    WEB_SESSION_COOKIE_NAME,
+    normalize_origin,
+    resolve_web_session_secrets,
+    resolve_web_ticket_secrets,
+    validate_csrf_origin,
+)
 from app.domain.tenancy import AuthenticatedPrincipal
 from app.settings import Settings, settings
+
+AuthChannel = Literal["web_session", "desktop_bearer"]
+_DESKTOP_ONLY: frozenset[AuthChannel] = frozenset({"desktop_bearer"})
+_WEB_ONLY: frozenset[AuthChannel] = frozenset({"web_session"})
+_BOTH_CHANNELS: frozenset[AuthChannel] = frozenset({"web_session", "desktop_bearer"})
+_MUTATING_METHODS: frozenset[str] = frozenset({"POST", "PUT", "PATCH", "DELETE"})
 
 LOGGER = logging.getLogger("uvicorn.error")
 
@@ -127,6 +143,29 @@ METRICS_SELF_GUARDED_ROUTES: frozenset[tuple[str, str]] = frozenset(
     }
 )
 
+WEB_PUBLIC_AUTH_ROUTES: frozenset[tuple[str, str]] = frozenset(
+    {
+        ("GET", "/api/v1/auth/login"),
+        ("HEAD", "/api/v1/auth/login"),
+        ("GET", "/api/v1/auth/callback"),
+        ("HEAD", "/api/v1/auth/callback"),
+        ("POST", "/api/v1/auth/exchange"),
+    }
+)
+
+
+def is_https_request(request: Request) -> bool:
+    forwarded_proto = request.headers.get("x-forwarded-proto", "").split(",", 1)[0].strip().lower()
+    return request.url.scheme == "https" or forwarded_proto == "https"
+
+
+def request_origin_string(request: Request) -> str:
+    scheme = "https" if is_https_request(request) else request.url.scheme
+    host = request.headers.get("host", "").strip()
+    if host:
+        return f"{scheme}://{host}"
+    return f"{scheme}://{request.url.netloc}"
+
 
 def is_public_oauth_metadata_route(method: str, path: str) -> bool:
     return method in {"GET", "HEAD"} and (
@@ -157,16 +196,34 @@ _TICKET_RESOURCE_PATTERNS: tuple[re.Pattern[str], ...] = (
 
 @dataclass(frozen=True, slots=True)
 class RouteAuthPolicy:
-    scope: DesktopScope
+    scope: DesktopScope | None
     account_policy: AccountContextPolicy
+    allowed_channels: frozenset[AuthChannel] = _DESKTOP_ONLY
     require_governance_role: bool = False
 
 
-# Complete declarative scope & account-context policy map for all 67 non-exempt
-# routes (63 existing business routes + 4 new auth lifecycle routes).
+# Complete declarative scope, channel & account-context policy map.
+# B1 minimal web exposure (exact 18 contract operations):
+# - 3 public/ticket web auth entrypoints in WEB_PUBLIC_AUTH_ROUTES
+# - 4 web-only session routes below (_WEB_ONLY)
+# - 11 existing routes opened to _BOTH_CHANNELS (resource-tickets + 10 B1 existing_reusable)
+# All other 77 existing routes remain strictly _DESKTOP_ONLY until B3/B4/B5 open them.
 # Any route missing from this registry fails closed with 403 desktop-token-scope-denied.
 ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
-    # --- Auth lifecycle (4 new + resource-tickets) ---
+    # --- Web session lifecycle (4 web-only routes, B1 / ADR 0018) ---
+    ("GET", "/api/v1/auth/csrf"): RouteAuthPolicy(
+        None, "identity_only_no_account_header", allowed_channels=_WEB_ONLY
+    ),
+    ("GET", "/api/v1/auth/session"): RouteAuthPolicy(
+        None, "identity_only_no_account_header", allowed_channels=_WEB_ONLY
+    ),
+    ("POST", "/api/v1/auth/tenants/switch"): RouteAuthPolicy(
+        None, "identity_only_no_account_header", allowed_channels=_WEB_ONLY
+    ),
+    ("POST", "/api/v1/auth/logout"): RouteAuthPolicy(
+        None, "identity_only_no_account_header", allowed_channels=_WEB_ONLY
+    ),
+    # --- Auth lifecycle (4 desktop + resource-tickets both) ---
     ("GET", "/api/v1/auth/me"): RouteAuthPolicy(
         "desktop.commerce.read", "identity_only_no_account_header"
     ),
@@ -180,7 +237,7 @@ ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
         "desktop.governance.write", "identity_only_no_account_header"
     ),
     ("POST", "/api/v1/auth/resource-tickets"): RouteAuthPolicy(
-        "desktop.commerce.read", "required_fail_closed"
+        "desktop.commerce.read", "required_fail_closed", allowed_channels=_BOTH_CHANNELS
     ),
     # --- desktop.commerce.read (38 existing GET business routes) ---
     ("GET", "/api/v1/billing/summary"): RouteAuthPolicy(
@@ -203,7 +260,7 @@ ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
         "desktop.commerce.read", "required_fail_closed"
     ),
     ("GET", "/api/v1/jobs/{job_id}"): RouteAuthPolicy(
-        "desktop.commerce.read", "required_fail_closed"
+        "desktop.commerce.read", "required_fail_closed", allowed_channels=_BOTH_CHANNELS
     ),
     ("GET", "/api/v1/jobs/{job_id}/events"): RouteAuthPolicy(
         "desktop.commerce.read", "required_fail_closed"
@@ -249,10 +306,10 @@ ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
         "desktop.commerce.read", "required_fail_closed"
     ),
     ("GET", "/api/v1/storyboards/{storyboard_id}"): RouteAuthPolicy(
-        "desktop.commerce.read", "required_fail_closed"
+        "desktop.commerce.read", "required_fail_closed", allowed_channels=_BOTH_CHANNELS
     ),
     ("GET", "/api/v1/storyboards/{storyboard_id}/approval"): RouteAuthPolicy(
-        "desktop.commerce.read", "required_fail_closed"
+        "desktop.commerce.read", "required_fail_closed", allowed_channels=_BOTH_CHANNELS
     ),
     ("GET", "/api/v1/storyboards/{storyboard_id}/preview"): RouteAuthPolicy(
         "desktop.commerce.read", "required_fail_closed"
@@ -324,7 +381,7 @@ ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
         "desktop.commerce.read", "required_fail_closed"
     ),
     ("GET", "/api/v1/video-projects/{project_id}/review"): RouteAuthPolicy(
-        "desktop.commerce.read", "required_fail_closed"
+        "desktop.commerce.read", "required_fail_closed", allowed_channels=_BOTH_CHANNELS
     ),
     ("GET", "/api/v1/video-projects/{project_id}/review/bundle"): RouteAuthPolicy(
         "desktop.commerce.read", "required_fail_closed"
@@ -337,16 +394,16 @@ ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
     ),
     # --- desktop.store (15 existing business write routes) ---
     ("POST", "/api/v1/product-imports"): RouteAuthPolicy(
-        "desktop.store", "required_fail_closed"
+        "desktop.store", "required_fail_closed", allowed_channels=_BOTH_CHANNELS
     ),
     ("POST", "/api/v1/products"): RouteAuthPolicy(
         "desktop.store", "required_fail_closed"
     ),
     ("POST", "/api/v1/products/{product_id}/facts"): RouteAuthPolicy(
-        "desktop.store", "required_fail_closed"
+        "desktop.store", "required_fail_closed", allowed_channels=_BOTH_CHANNELS
     ),
     ("PATCH", "/api/v1/products/{product_id}/facts/{fact_id}"): RouteAuthPolicy(
-        "desktop.store", "required_fail_closed"
+        "desktop.store", "required_fail_closed", allowed_channels=_BOTH_CHANNELS
     ),
     ("POST", "/api/v1/products/{product_id}/promotion-facts"): RouteAuthPolicy(
         "desktop.store", "required_fail_closed"
@@ -390,13 +447,13 @@ ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
         "desktop.commerce.read", "required_fail_closed"
     ),
     ("GET", "/api/v1/media-assets/products"): RouteAuthPolicy(
-        "desktop.commerce.read", "required_fail_closed"
+        "desktop.commerce.read", "required_fail_closed", allowed_channels=_BOTH_CHANNELS
     ),
     ("GET", "/api/v1/media-assets/{asset_id}"): RouteAuthPolicy(
         "desktop.commerce.read", "required_fail_closed"
     ),
     ("GET", "/api/v1/media-assets/{asset_id}/file"): RouteAuthPolicy(
-        "desktop.commerce.read", "required_fail_closed"
+        "desktop.commerce.read", "required_fail_closed", allowed_channels=_BOTH_CHANNELS
     ),
     ("PATCH", "/api/v1/media-assets/{asset_id}"): RouteAuthPolicy(
         "desktop.store", "required_fail_closed"
@@ -424,7 +481,10 @@ ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
         "desktop.governance.write", "required_fail_closed", require_governance_role=True
     ),
     ("POST", "/api/v1/storyboards/{storyboard_id}/approval-events"): RouteAuthPolicy(
-        "desktop.governance.write", "required_fail_closed", require_governance_role=True
+        "desktop.governance.write",
+        "required_fail_closed",
+        allowed_channels=_BOTH_CHANNELS,
+        require_governance_role=True,
     ),
     ("POST", "/api/v1/video-projects/{project_id}/approve"): RouteAuthPolicy(
         "desktop.governance.write", "required_fail_closed", require_governance_role=True
@@ -482,13 +542,28 @@ def get_rate_limiter_for_request(request: Request) -> ProvisioningRateLimiter:
     return _SHARED_RATE_LIMITER
 
 
+def extract_client_ip(
+    request: Request,
+    *,
+    trusted_proxy_hops: int | None = None,
+) -> str:
+    hops = settings.trusted_proxy_hops if trusted_proxy_hops is None else trusted_proxy_hops
+    peer_ip = request.client.host if request.client and request.client.host else "unknown"
+    if hops <= 0:
+        return peer_ip
+    parts: list[str] = []
+    for header_val in request.headers.getlist("x-forwarded-for"):
+        for item in header_val.split(","):
+            cleaned = item.strip()
+            if cleaned:
+                parts.append(cleaned)
+    if not parts:
+        return peer_ip
+    return parts[max(0, len(parts) - hops)]
+
+
 def build_audit_request_context(request: Request, *, hash_key: bytes) -> AuditRequestContext:
-    forwarded = request.headers.get("x-forwarded-for", "")
-    client_ip = (
-        forwarded.split(",")[0].strip()
-        if forwarded.strip()
-        else (request.client.host if request.client else "unknown")
-    )
+    client_ip = extract_client_ip(request)
     device_fp = request.headers.get(DEVICE_FINGERPRINT_HEADER.lower(), "") or "unknown"
     user_agent = request.headers.get("user-agent", "") or "unknown"
     return AuditRequestContext(
@@ -688,6 +763,91 @@ def validate_startup_security(cfg: Settings) -> None:
             raise RuntimeError(
                 "Production startup blocked: REM_ACCESS_TOKEN_TENANT_ID (or "
                 "REM_ACCESS_TOKEN_TENANT_MAP) is required when break-glass is enabled."
+            )
+
+    _validate_production_web_auth(cfg)
+
+
+def _validate_production_https_endpoint(env_name: str, raw_uri: str | None) -> None:
+    if not raw_uri or not raw_uri.strip():
+        raise RuntimeError(
+            f"Production startup blocked: {env_name} must be configured when web auth is enabled."
+        )
+    parsed = urlsplit(raw_uri.strip())
+    if parsed.scheme.lower() != "https" or not parsed.hostname:
+        raise RuntimeError(f"Production startup blocked: {env_name} must use https://.")
+    hostname = parsed.hostname.lower().rstrip(".")
+    if hostname == "dev-oidc" or hostname.endswith(".dev-oidc"):
+        raise RuntimeError(f"Production startup blocked: {env_name} must not point to dev-oidc.")
+
+
+def _validate_production_web_auth(cfg: Settings) -> None:
+    if not cfg.sage_web_auth_enabled and not cfg.web_ticket_auth_enabled:
+        return
+
+    web_secrets = resolve_web_session_secrets(cfg)
+    if not web_secrets or len(web_secrets[0]) < MIN_WEB_SECRET_BYTES:
+        raise RuntimeError(
+            "Production startup blocked: REM_WEB_SESSION_SECRET (>= 32 bytes) is required "
+            "when web auth or ticket exchange is enabled."
+        )
+
+    origins = cfg.parsed_web_allowed_origins()
+    if not origins:
+        raise RuntimeError(
+            "Production startup blocked: REM_WEB_ALLOWED_ORIGINS must be explicitly configured "
+            "when web auth or ticket exchange is enabled."
+        )
+    for raw_origin in origins:
+        norm = normalize_origin(raw_origin)
+        if norm is None or not norm.startswith("https://"):
+            raise RuntimeError(
+                "Production startup blocked: REM_WEB_ALLOWED_ORIGINS entries must be valid "
+                "https:// origins."
+            )
+
+    if cfg.sage_web_auth_enabled:
+        for env_name, val in (
+            ("REM_SAGE_WEB_OIDC_ISSUER", cfg.sage_web_oidc_issuer),
+            ("REM_SAGE_WEB_OIDC_AUTH_ENDPOINT", cfg.sage_web_oidc_auth_endpoint),
+            ("REM_SAGE_WEB_OIDC_TOKEN_ENDPOINT", cfg.sage_web_oidc_token_endpoint),
+            ("REM_SAGE_WEB_OIDC_JWKS_URI", cfg.sage_web_oidc_jwks_uri),
+            ("REM_SAGE_WEB_OIDC_REDIRECT_URI", cfg.sage_web_oidc_redirect_uri),
+        ):
+            _validate_production_https_endpoint(env_name, val)
+        if cfg.sage_web_oidc_end_session_endpoint and cfg.sage_web_oidc_end_session_endpoint.strip():
+            _validate_production_https_endpoint(
+                "REM_SAGE_WEB_OIDC_END_SESSION_ENDPOINT",
+                cfg.sage_web_oidc_end_session_endpoint,
+            )
+        if not (cfg.sage_web_oidc_client_id and cfg.sage_web_oidc_client_id.strip()):
+            raise RuntimeError(
+                "Production startup blocked: REM_SAGE_WEB_OIDC_CLIENT_ID is required."
+            )
+        if not (cfg.sage_web_oidc_audience and cfg.sage_web_oidc_audience.strip()):
+            raise RuntimeError(
+                "Production startup blocked: REM_SAGE_WEB_OIDC_AUDIENCE is required."
+            )
+        if not cfg.sage_web_oidc_public_client and not _non_blank_secrets(
+            cfg.sage_web_oidc_client_secret
+        ):
+            raise RuntimeError(
+                "Production startup blocked: REM_SAGE_WEB_OIDC_CLIENT_SECRET is required "
+                "for confidential web OIDC client."
+            )
+
+    if cfg.web_ticket_auth_enabled:
+        ticket_secrets = resolve_web_ticket_secrets(cfg)
+        if not ticket_secrets or len(ticket_secrets[0]) < MIN_WEB_SECRET_BYTES:
+            raise RuntimeError(
+                "Production startup blocked: REM_WEB_TICKET_SECRET (>= 32 bytes) is required "
+                "when REM_WEB_TICKET_AUTH_ENABLED=true."
+            )
+        aud = cfg.web_ticket_audience.strip()
+        if not aud or aud in FORBIDDEN_TICKET_AUDIENCES:
+            raise RuntimeError(
+                "Production startup blocked: REM_WEB_TICKET_AUDIENCE must be configured "
+                "and must not reuse another workbench audience."
             )
 
 
@@ -949,6 +1109,31 @@ def check_scope_and_role(
             title="Scope denied",
             detail="Resource tickets are restricted to read-only resources.",
         )
+    if principal.auth_source == "web_session":
+        if "web_session" not in policy.allowed_channels:
+            raise IdentityAuthError(
+                status=403,
+                code="CHANNEL_NOT_ALLOWED",
+                title="Channel not allowed",
+                detail="This endpoint is not accessible via a web session.",
+            )
+        return True, False
+
+    if "desktop_bearer" not in policy.allowed_channels:
+        raise IdentityAuthError(
+            status=403,
+            code="CHANNEL_NOT_ALLOWED",
+            title="Channel not allowed",
+            detail="This endpoint is restricted to web sessions.",
+        )
+
+    if policy.scope is None:
+        raise IdentityAuthError(
+            status=403,
+            code="desktop-token-scope-denied",
+            title="Scope denied",
+            detail="Route does not declare a Desktop scope.",
+        )
 
     if policy.scope in principal.scopes:
         return True, False
@@ -1018,6 +1203,28 @@ async def authenticate_principal_for_request(
             )
             was_in_tx = session.in_transaction()
             try:
+                if ticket_data and ticket_data.jti and ticket_data.jti.startswith("ws:"):
+                    from app.application.web_sessions import WebSessionService
+
+                    try:
+                        ws_id = UUID(ticket_data.jti[3:])
+                    except ValueError as exc:
+                        raise IdentityAuthError(
+                            status=401,
+                            code="RESOURCE_TICKET_INVALID",
+                            title="Resource ticket invalid",
+                            detail="The resource ticket session binding is invalid.",
+                        ) from exc
+                    ws_active = await WebSessionService(
+                        secrets_list=resolve_web_session_secrets(settings)
+                    ).verify_session_active_by_id(session, ws_id)
+                    if not ws_active:
+                        raise IdentityAuthError(
+                            status=401,
+                            code="WEB_SESSION_REVOKED",
+                            title="Session revoked",
+                            detail="The web session backing this media ticket is no longer active.",
+                        )
                 await identity_service.verify_not_revoked_or_deleted(
                     session,
                     user_id=existing_principal.user_id,
@@ -1032,6 +1239,73 @@ async def authenticate_principal_for_request(
             return existing_principal
 
         return existing_principal
+
+    raw_web_sid: str | None = getattr(request.state, "raw_web_session_cookie", None)
+    if raw_web_sid is not None:
+        from app.application.web_sessions import WebSessionService
+
+        web_service = WebSessionService(
+            secrets_list=resolve_web_session_secrets(settings),
+            idle_ttl_seconds=settings.web_session_idle_ttl_seconds,
+            absolute_ttl_seconds=settings.web_session_absolute_ttl_seconds,
+            max_concurrent=settings.web_session_max_concurrent,
+        )
+        was_in_tx = session.in_transaction()
+        try:
+            verified_ws = await web_service.verify_session_cookie(session, raw_web_sid)
+        except IdentityAuthError:
+            if not was_in_tx and session.in_transaction():
+                await session.rollback()
+            raise
+        if not was_in_tx and session.in_transaction():
+            # Expunge BEFORE commit/rollback so downstream handlers can read
+            # verified_ws.record attributes without triggering lazy IO (MissingGreenlet).
+            session.expunge(verified_ws.record)
+            if verified_ws.did_touch:
+                await session.commit()
+            else:
+                await session.rollback()
+
+        if request.method.upper() in _MUTATING_METHODS:
+            provided_csrf = request.headers.get(CSRF_HEADER_NAME.lower())
+            if not web_service.check_csrf_token(verified_ws.record, provided_csrf):
+                if not session.in_transaction():
+                    async with session.begin():
+                        await IdentityRepository(session).append_audit_event(
+                            event_type="web.csrf.rejected",
+                            issuer=f"web:{verified_ws.record.auth_method}",
+                            sub_hash=sha256_subject_audit_hash(verified_ws.record.user_id),
+                            email_verified=verified_ws.record.email_masked is not None,
+                            account_id=verified_ws.record.current_tenant_id,
+                            ip_hash=audit_ctx.ip_hash,
+                            device_hash=audit_ctx.device_hash,
+                            ua_hash=audit_ctx.ua_hash,
+                            decision="refused",
+                            reason="csrf_token_invalid",
+                        )
+                else:
+                    await IdentityRepository(session).append_audit_event(
+                        event_type="web.csrf.rejected",
+                        issuer=f"web:{verified_ws.record.auth_method}",
+                        sub_hash=sha256_subject_audit_hash(verified_ws.record.user_id),
+                        email_verified=verified_ws.record.email_masked is not None,
+                        account_id=verified_ws.record.current_tenant_id,
+                        ip_hash=audit_ctx.ip_hash,
+                        device_hash=audit_ctx.device_hash,
+                        ua_hash=audit_ctx.ua_hash,
+                        decision="refused",
+                        reason="csrf_token_invalid",
+                    )
+                raise IdentityAuthError(
+                    status=403,
+                    code="CSRF_TOKEN_INVALID",
+                    title="CSRF verification failed",
+                    detail="Missing or invalid CSRF token.",
+                )
+
+        request.state.web_session_record = verified_ws.record
+        request.state.auth_principal = verified_ws.principal
+        return verified_ws.principal
 
     claims: VerifiedBearerClaims | None = getattr(request.state, "verified_bearer_claims", None)
     if claims is None:
@@ -1290,14 +1564,19 @@ async def issue_resource_ticket(
             title="Resource path not allowed",
             detail="The requested path is not eligible for a media resource ticket.",
         )
+    ticket_jti: str | None = None
+    if principal is not None:
+        if principal.auth_source == "web_session" and principal.session_id is not None:
+            ticket_jti = f"ws:{principal.session_id}"
+        else:
+            ticket_jti = principal.jti
     ticket, ttl = mint_resource_ticket(
         canonical_path,
         tenant_id=context.tenant_id,
         user_id=principal.user_id if principal is not None else None,
-        jti=principal.jti if principal is not None else None,
+        jti=ticket_jti,
     )
-    forwarded_proto = request.headers.get("x-forwarded-proto", "").lower()
-    is_https = request.url.scheme == "https" or forwarded_proto == "https"
+    is_https = is_https_request(request)
     response.set_cookie(
         key=resource_ticket_cookie_name(canonical_path),
         value=ticket,
@@ -1433,33 +1712,67 @@ class AccessGuardMiddleware:
             await self._app(scope, receive, send)
             return
 
-        try:
-            validate_client_version_headers(
-                request.headers.get(DESKTOP_VERSION_HEADER.lower()),
-                request.headers.get(CONTRACT_EPOCH_HEADER.lower()),
-                min_desktop_version=settings.sage_min_desktop_version,
-                min_contract_epoch=settings.sage_min_contract_epoch,
-            )
-        except IdentityAuthError as exc:
-            await problem_response(
-                request,
-                status=exc.status,
-                code=exc.code,
-                title=exc.title,
-                detail=exc.detail,
-                reason=exc.reason,
-                headers=exc.headers,
-            )(scope, receive, send)
+        state = scope.setdefault("state", {})
+        is_desktop_alias = state.get("original_path_prefix") == DESKTOP_ALIAS_PREFIX
+
+        if (method, path) in WEB_PUBLIC_AUTH_ROUTES:
+            if is_desktop_alias:
+                await problem_response(
+                    request,
+                    status=403,
+                    code="CHANNEL_NOT_ALLOWED",
+                    title="Channel not allowed",
+                    detail="This endpoint is restricted to web sessions.",
+                )(scope, receive, send)
+                return
+            await self._app(scope, receive, send)
             return
 
-        state = scope.setdefault("state", {})
         app_obj = scope.get("app")
         matched_route, matched_path_template = _match_route_template(app_obj, scope)
         policy = lookup_route_policy(method, matched_path_template)
         state["route_auth_policy"] = policy
-
-        # 1. Primary path: Authorization: Bearer <jwt>
         has_auth_header, bearer_token = _extract_bearer_token(request)
+        # Tightening (1): /api/desktop/v1/* ignores __Host-sv_session cookie (never rejects it).
+        raw_web_cookie = (
+            None if is_desktop_alias else request.cookies.get(WEB_SESSION_COOKIE_NAME)
+        )
+        has_web_cookie = bool(raw_web_cookie and raw_web_cookie.strip())
+
+        # Tightening (2): Direct /api/v1/* rejects ONLY __Host-sv_session + Authorization together.
+        # Media ticket cookies (sv_rt_*) are NOT web session credentials and never trigger this.
+        if not is_desktop_alias and has_auth_header and has_web_cookie:
+            await problem_response(
+                request,
+                status=400,
+                code="AMBIGUOUS_AUTH_CREDENTIALS",
+                title="Ambiguous authentication credentials",
+                detail="Provide either a web session cookie or a Bearer token, not both.",
+            )(scope, receive, send)
+            return
+
+        # Desktop alias & unauthenticated non-web requests enforce version headers.
+        if is_desktop_alias or not has_web_cookie:
+            try:
+                validate_client_version_headers(
+                    request.headers.get(DESKTOP_VERSION_HEADER.lower()),
+                    request.headers.get(CONTRACT_EPOCH_HEADER.lower()),
+                    min_desktop_version=settings.sage_min_desktop_version,
+                    min_contract_epoch=settings.sage_min_contract_epoch,
+                )
+            except IdentityAuthError as exc:
+                await problem_response(
+                    request,
+                    status=exc.status,
+                    code=exc.code,
+                    title=exc.title,
+                    detail=exc.detail,
+                    reason=exc.reason,
+                    headers=exc.headers,
+                )(scope, receive, send)
+                return
+
+        # 1. Primary desktop path: Authorization: Bearer <jwt>
         if has_auth_header:
             if not bearer_token:
                 await problem_response(
@@ -1519,6 +1832,16 @@ class AccessGuardMiddleware:
                 )(scope, receive, send)
                 return
 
+            if policy is not None and "desktop_bearer" not in policy.allowed_channels:
+                await problem_response(
+                    request,
+                    status=403,
+                    code="CHANNEL_NOT_ALLOWED",
+                    title="Channel not allowed",
+                    detail="This endpoint is restricted to web sessions.",
+                )(scope, receive, send)
+                return
+
             state["verified_bearer_claims"] = claims
             await self._app(scope, receive, send)
             return
@@ -1560,6 +1883,9 @@ class AccessGuardMiddleware:
                 return
 
         # 3. Allowlisted GET/HEAD media/export routes via v3 resource-ticket cookie.
+        # Tightening (2): When both matching sv_rt_* ticket and __Host-sv_session are present
+        # on a media GET, verify the matching sv_rt_* ticket FIRST; if no matching ticket
+        # cookie is present for this path, fall through to __Host-sv_session.
         if method in {"GET", "HEAD"} and is_ticket_eligible_resource_path(path):
             canonical = _normalize_resource_path(path)
             if canonical is not None:
@@ -1607,7 +1933,7 @@ class AccessGuardMiddleware:
                     )(scope, receive, send)
                     return
 
-                if _has_any_signed_ticket_cookie(request):
+                if not has_web_cookie and _has_any_signed_ticket_cookie(request):
                     await problem_response(
                         request,
                         status=403,
@@ -1616,6 +1942,61 @@ class AccessGuardMiddleware:
                         detail="The resource ticket is not valid for this resource.",
                     )(scope, receive, send)
                     return
+
+        # 4. Web Studio BFF cookie session (direct /api/v1/* only; skips desktop version headers).
+        if has_web_cookie and raw_web_cookie is not None:
+            if matched_route and policy is None:
+                await problem_response(
+                    request,
+                    status=403,
+                    code="desktop-token-scope-denied",
+                    title="Scope denied",
+                    detail="Route does not declare an access policy.",
+                )(scope, receive, send)
+                return
+            if policy is not None and "web_session" not in policy.allowed_channels:
+                await problem_response(
+                    request,
+                    status=403,
+                    code="CHANNEL_NOT_ALLOWED",
+                    title="Channel not allowed",
+                    detail="This endpoint is not accessible via a web session.",
+                )(scope, receive, send)
+                return
+            if method in _MUTATING_METHODS:
+                try:
+                    validate_csrf_origin(
+                        origin=request.headers.get("origin"),
+                        sec_fetch_site=request.headers.get("sec-fetch-site"),
+                        allowed_origins=settings.parsed_web_allowed_origins(),
+                        request_origin=request_origin_string(request),
+                        require_explicit_origins=settings.environment == "production",
+                    )
+                except IdentityAuthError as exc:
+                    await problem_response(
+                        request,
+                        status=exc.status,
+                        code=exc.code,
+                        title=exc.title,
+                        detail=exc.detail,
+                        reason=exc.reason,
+                        headers=exc.headers,
+                    )(scope, receive, send)
+                    return
+            state["raw_web_session_cookie"] = raw_web_cookie
+            await self._app(scope, receive, send)
+            return
+
+        # Unauthenticated request to a web-only route returns WEB_SESSION_REQUIRED.
+        if policy is not None and policy.allowed_channels == _WEB_ONLY:
+            await problem_response(
+                request,
+                status=401,
+                code="WEB_SESSION_REQUIRED",
+                title="Authentication required",
+                detail="Please sign in to continue.",
+            )(scope, receive, send)
+            return
 
         await problem_response(
             request,

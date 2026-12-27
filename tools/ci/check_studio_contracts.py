@@ -329,10 +329,12 @@ def validate_adrs(repo_root: Path) -> list[ContractFinding]:
             )
             continue
         text = path.read_text(encoding="utf-8")
-        if "Proposed" not in text:
+        if not any(status in text for status in ("Proposed", "Accepted")):
             findings.append(
                 ContractFinding(
-                    "adr", f"docs/adr/{filename}", "ADR status must be Proposed"
+                    "adr",
+                    f"docs/adr/{filename}",
+                    "ADR status must be Proposed or Accepted",
                 )
             )
         for heading in REQUIRED_ADR_SECTIONS:

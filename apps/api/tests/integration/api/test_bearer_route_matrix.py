@@ -18,6 +18,7 @@ from app.api.auth import (
     METRICS_SELF_GUARDED_ROUTES,
     PUBLIC_OAUTH_METADATA_ROUTES,
     ROUTE_AUTH_POLICIES,
+    WEB_PUBLIC_AUTH_ROUTES,
 )
 from app.main import create_app
 from app.settings import settings
@@ -122,15 +123,17 @@ async def test_all_70_routes_declare_scope_and_enforce_contract_rejection_codes(
         | PUBLIC_OAUTH_METADATA_ROUTES
         | MCP_SELF_GUARDED_ROUTES
         | METRICS_SELF_GUARDED_ROUTES
+        | WEB_PUBLIC_AUTH_ROUTES
     )
-    # 88 ROUTE_AUTH_POLICIES (77 M2-integration + 3 M3-1 billing/ledger + 7 M3-2 media-assets + 1 M3-4 diagnostics bundle)
+    # 92 ROUTE_AUTH_POLICIES (88 desktop/both + 4 web-only B1 auth routes)
     # + 2 health GET + 2 /.well-known/oauth-protected-resource GET + 2 /mcp/v1 POST
-    # + 1 /metrics GET = 95
-    assert len(routes) == 95
+    # + 1 /metrics GET + 3 web public/ticket auth routes = 102
+    assert len(routes) == 102
     exempt_seen = 0
     public_oauth_seen = 0
     mcp_self_guarded_seen = 0
     metrics_self_guarded_seen = 0
+    web_public_seen = 0
     for method, path in routes:
         if (method, path) in EXEMPT_ROUTES:
             exempt_seen += 1
@@ -144,6 +147,9 @@ async def test_all_70_routes_declare_scope_and_enforce_contract_rejection_codes(
         if (method, path) in METRICS_SELF_GUARDED_ROUTES:
             metrics_self_guarded_seen += 1
             continue
+        if (method, path) in WEB_PUBLIC_AUTH_ROUTES:
+            web_public_seen += 1
+            continue
         assert (method, path) in ROUTE_AUTH_POLICIES, (
             f"Route missing Desktop scope declaration: {method} {path}"
         )
@@ -151,7 +157,8 @@ async def test_all_70_routes_declare_scope_and_enforce_contract_rejection_codes(
     assert public_oauth_seen == 2
     assert mcp_self_guarded_seen == 2
     assert metrics_self_guarded_seen == 1
-    assert len(ROUTE_AUTH_POLICIES) == 88
+    assert web_public_seen == 3
+    assert len(ROUTE_AUTH_POLICIES) == 92
     assert ("POST", "/api/v1/diagnostics/bundle") in ROUTE_AUTH_POLICIES
     assert ("GET", "/api/v1/video-projects/{project_id}/ledger") in ROUTE_AUTH_POLICIES
     assert ("GET", "/api/v1/billing/projects-usage") in ROUTE_AUTH_POLICIES
@@ -210,6 +217,19 @@ async def test_all_70_routes_declare_scope_and_enforce_contract_rejection_codes(
                 continue
             target = _sample_path(path)
             policy = ROUTE_AUTH_POLICIES[(method, path)]
+
+            if "desktop_bearer" not in policy.allowed_channels:
+                # Web-only routes reject unauthenticated with WEB_SESSION_REQUIRED
+                # and reject desktop Bearer with 403 CHANNEL_NOT_ALLOWED.
+                res_missing = await client.request(method, target)
+                assert res_missing.status_code == 401, f"{method} {path}"
+                assert res_missing.json()["code"] == "WEB_SESSION_REQUIRED"
+                res_desktop = await client.request(
+                    method, target, headers={"Authorization": f"Bearer {valid_all_tok}"}
+                )
+                assert res_desktop.status_code == 403, f"{method} {path}"
+                assert res_desktop.json()["code"] == "CHANNEL_NOT_ALLOWED"
+                continue
 
             # 1. Missing token -> 401 desktop-bearer-required
             res_missing = await client.request(method, target)
