@@ -1324,8 +1324,36 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/UploadContentAckOutput" }
+        "409":
+          $ref: "#/components/responses/Problem409"
         "413":
           $ref: "#/components/responses/Problem413"
+
+  /api/v1/uploads/{upload_id}/file:
+    get:
+      operationId: download_direct_upload_file
+      tags: [direct_uploads]
+      summary: Serve a verified tenant-owned direct upload via web session or v3 resource ticket
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session_or_resource_ticket"
+      x-sv-idempotency: "safe_read"
+      parameters:
+        - name: upload_id
+          in: path
+          required: true
+          description: Upload UUID
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Verified uploaded file bytes
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "401":
+          $ref: "#/components/responses/Problem401"
+        "404":
+          $ref: "#/components/responses/Problem404"
 
   /api/v1/uploads/{upload_id}/complete:
     post:

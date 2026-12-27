@@ -630,7 +630,7 @@ async def test_direct_uploads_negative_vectors_verified_gate_and_rate_limit(
     """Req #6 & Acceptance #6: oversized, HLS disguised, bad sig, unverified ref, PUT 429, alias 403."""
     monkeypatch.setattr(settings, "video_project_output_dir", str(tmp_path))
     monkeypatch.setattr(settings, "studio_upload_image_max_bytes", 200)
-    monkeypatch.setattr(settings, "studio_high_cost_rate_limit_per_minute", 3)
+    monkeypatch.setattr(settings, "studio_high_cost_rate_limit_per_minute", 4)
     app, factory, engine, provider = await _setup_committed_app(monkeypatch)
     try:
         _tid, _bid, _sub, sid, csrf = await _seed_and_login_tenant(
@@ -733,7 +733,8 @@ async def test_direct_uploads_negative_vectors_verified_gate_and_rate_limit(
             assert r_prod_unv.status_code == 422
             assert r_prod_unv.json()["code"] == "UPLOAD_NOT_VERIFIED"
 
-            # PUT content counts against uploads high-cost rate limit bucket (limit=3 hit above).
+            # PUT content counts against uploads high-cost rate limit bucket (limit=4 hit above:
+            # oversized 413 POST + valid video POST + HLS PUT + img POST all retain committed counts).
             r_rl = await client.put(
                 img_info["upload_url"],
                 headers=img_info["required_headers"],
@@ -1075,5 +1076,318 @@ async def test_idempotency_replay_conflict_and_concurrent_project_limit(
             )
             assert r_cap.status_code == 429
             assert r_cap.json()["code"] == "CONCURRENT_PROJECT_LIMIT_REACHED"
+    finally:
+        await engine.dispose()
+
+
+async def test_rate_limit_persists_across_failed_404_and_422_requests(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Rework #1: failed 404/422 requests commit rate-limit counts and trigger 429 + Retry-After."""
+    monkeypatch.setattr(settings, "studio_write_rate_limit_per_minute", 3)
+    monkeypatch.setattr(settings, "studio_high_cost_rate_limit_per_minute", 2)
+    app, factory, engine, provider = await _setup_committed_app(monkeypatch)
+    try:
+        tid, _bid, _sub, sid, csrf = await _seed_and_login_tenant(
+            app, factory, provider, label="rlfail"
+        )
+        async with AsyncClient(transport=ASGITransport(app=app), base_url=HTTPS_ORIGIN) as client:
+            client.cookies.set(WEB_SESSION_COOKIE_NAME, sid)
+            # 3 failed 404 cancels consume the full studio_write quota (limit=3); 4th returns 429.
+            statuses = []
+            last_resp = None
+            for _ in range(4):
+                last_resp = await client.post(
+                    f"/api/v1/video-projects/{uuid4()}/cancel",
+                    headers=_csrf(csrf),
+                )
+                statuses.append(last_resp.status_code)
+            assert statuses == [404, 404, 404, 429]
+            assert last_resp is not None and "retry-after" in last_resp.headers
+
+            # Confirm PostgreSQL row persisted count == 3 (not rolled back by 404).
+            async with factory() as s:
+                bind_session_tenant(s, tid)
+                row_count = await s.scalar(
+                    text(
+                        "SELECT count FROM tenant_rate_limit_windows "
+                        "WHERE tenant_id = :tid AND bucket_key = 'studio_write'"
+                    ),
+                    {"tid": tid},
+                )
+                assert row_count == 3
+
+            # 2 failed 422 intents (reference_video disabled) consume studio_high_cost (limit=2); 3rd returns 429.
+            intent_statuses = []
+            for idx in range(3):
+                r_i = await client.post(
+                    "/api/v1/studio/intents",
+                    headers=_csrf(csrf, idem=f"rl-422-{idx}"),
+                    json={
+                        "intent_kind": "reference_video",
+                        "target_duration_seconds": 15,
+                        "aspect_ratio": "9:16",
+                    },
+                )
+                intent_statuses.append(r_i.status_code)
+            assert intent_statuses == [422, 422, 429]
+    finally:
+        await engine.dispose()
+
+
+async def test_direct_upload_binds_to_product_serves_with_ticket_and_flows_to_project(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Rework #2: verified uploads bind into product_snapshots.images, serve via Cookie/ticket, and flow to project brief."""
+    monkeypatch.setattr(settings, "video_project_output_dir", str(tmp_path))
+    app, factory, engine, provider = await _setup_committed_app(monkeypatch)
+    try:
+        _tid_a, _ba, _suba, sid_a, csrf_a = await _seed_and_login_tenant(
+            app, factory, provider, label="binda"
+        )
+        _tid_b, _bb, _subb, sid_b, _csrf_b = await _seed_and_login_tenant(
+            app, factory, provider, label="bindb"
+        )
+        png = b"\x89PNG\r\n\x1a\n" + b"\x11" * 64
+        async with AsyncClient(transport=ASGITransport(app=app), base_url=HTTPS_ORIGIN) as client:
+            client.cookies.set(WEB_SESSION_COOKIE_NAME, sid_a)
+            init = await client.post(
+                "/api/v1/uploads",
+                headers=_csrf(csrf_a),
+                json={
+                    "filename": "mug-hero.png",
+                    "content_type": "image/png",
+                    "size_bytes": len(png),
+                    "purpose": "product_image",
+                },
+            )
+            assert init.status_code == 201
+            info = init.json()
+            uid = info["upload_id"]
+            assert (
+                await client.put(info["upload_url"], headers=info["required_headers"], content=png)
+            ).status_code == 200
+            comp = await client.post(
+                f"/api/v1/uploads/{uid}/complete", headers=_csrf(csrf_a), json={}
+            )
+            assert comp.status_code == 200 and comp.json()["verified"] is True
+
+            expected_ref = f"/api/v1/uploads/{uid}/file"
+
+            # 1. Create product with verified upload -> detail & list expose image ref.
+            prod = await client.post(
+                "/api/v1/studio/products",
+                headers=_csrf(csrf_a),
+                json={"title": "Mug With Image", "upload_ids": [uid], "facts": []},
+            )
+            assert prod.status_code == 201
+            pid = prod.json()["product_id"]
+            assert prod.json()["images"] == [expected_ref]
+
+            detail = await client.get(f"/api/v1/studio/products/{pid}")
+            assert detail.status_code == 200
+            assert detail.json()["images"] == [expected_ref]
+
+            plist = await client.get("/api/v1/studio/products")
+            assert plist.status_code == 200
+            matched = [i for i in plist.json()["items"] if i["product_id"] == pid]
+            assert matched and matched[0]["thumbnail_url"] == expected_ref
+
+            # 2. Serve via web session cookie.
+            r_file_cookie = await client.get(expected_ref)
+            assert r_file_cookie.status_code == 200
+            assert r_file_cookie.content == png
+            assert "image/png" in r_file_cookie.headers["content-type"]
+
+            # 3. Serve via v3 resource ticket (without session cookie).
+            r_ticket = await client.post(
+                "/api/v1/auth/resource-tickets",
+                headers=_csrf(csrf_a),
+                json={"resource_path": expected_ref},
+            )
+            assert r_ticket.status_code == 200
+            ticket_cookies = {k: v for k, v in r_ticket.cookies.items() if k.startswith("sv_rt_")}
+            assert ticket_cookies
+            async with AsyncClient(
+                transport=ASGITransport(app=app), base_url=HTTPS_ORIGIN
+            ) as ticket_client:
+                ticket_client.cookies.update(ticket_cookies)
+                r_file_ticket = await ticket_client.get(expected_ref)
+                assert r_file_ticket.status_code == 200
+                assert r_file_ticket.content == png
+
+            # 4. Create project from product -> brief carries product_images.
+            proj = await client.post(
+                "/api/v1/studio/video-projects",
+                headers=_csrf(csrf_a, idem="bind-proj-from-prod"),
+                json={
+                    "title": "Project From Product",
+                    "product_id": pid,
+                    "target_duration_seconds": 15,
+                    "aspect_ratio": "9:16",
+                },
+            )
+            assert proj.status_code == 201
+            proj_id = UUID(proj.json()["id"])
+            async with factory() as s:
+                bind_session_tenant(s, _tid_a)
+                brief = await s.scalar(
+                    text("SELECT brief FROM video_projects WHERE id = :pid"),
+                    {"pid": proj_id},
+                )
+                assert brief["product_images"] == [expected_ref]
+
+            # 5. Also verify product_media intent binds images to product & draft project.
+            r_intent = await client.post(
+                "/api/v1/studio/intents",
+                headers=_csrf(csrf_a, idem="bind-intent-media"),
+                json={
+                    "intent_kind": "product_media",
+                    "upload_ids": [uid],
+                    "idea_text": "便携随行杯",
+                    "target_duration_seconds": 15,
+                    "aspect_ratio": "9:16",
+                },
+            )
+            assert r_intent.status_code == 201
+            intent_prod_id = r_intent.json()["product_id"]
+            intent_proj_id = UUID(r_intent.json()["project_id"])
+            intent_detail = await client.get(f"/api/v1/studio/products/{intent_prod_id}")
+            assert intent_detail.status_code == 200
+            assert intent_detail.json()["images"] == [expected_ref]
+            async with factory() as s:
+                bind_session_tenant(s, _tid_a)
+                ibrief = await s.scalar(
+                    text("SELECT brief FROM video_projects WHERE id = :pid"),
+                    {"pid": intent_proj_id},
+                )
+                assert ibrief["product_images"] == [expected_ref]
+
+            # 6. Cross-tenant access to verified upload file returns 404.
+            # Clear Tenant A's sv_rt_* resource ticket cookie before switching to Tenant B's session.
+            client.cookies.clear()
+            client.cookies.set(WEB_SESSION_COOKIE_NAME, sid_b)
+            r_other = await client.get(expected_ref)
+            assert r_other.status_code == 404
+    finally:
+        await engine.dispose()
+
+
+async def test_finalized_upload_cannot_be_overwritten_and_disk_bytes_unchanged(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Rework #3: re-PUT to verified or rejected upload returns 409 UPLOAD_ALREADY_FINALIZED without touching disk."""
+    monkeypatch.setattr(settings, "video_project_output_dir", str(tmp_path))
+    app, factory, engine, provider = await _setup_committed_app(monkeypatch)
+    try:
+        tid, _bid, _sub, sid, csrf = await _seed_and_login_tenant(
+            app, factory, provider, label="nofin"
+        )
+        png = b"\x89PNG\r\n\x1a\n" + b"\x22" * 64
+        evil_payload = b"#EXTM3U\n#EXTINF:5.0,\nhttp://evil/seg.ts\n"
+        async with AsyncClient(transport=ASGITransport(app=app), base_url=HTTPS_ORIGIN) as client:
+            client.cookies.set(WEB_SESSION_COOKIE_NAME, sid)
+            init = await client.post(
+                "/api/v1/uploads",
+                headers=_csrf(csrf),
+                json={
+                    "filename": "locked.png",
+                    "content_type": "image/png",
+                    "size_bytes": len(png),
+                    "purpose": "product_image",
+                },
+            )
+            assert init.status_code == 201
+            info = init.json()
+            uid = UUID(info["upload_id"])
+
+            assert (
+                await client.put(info["upload_url"], headers=info["required_headers"], content=png)
+            ).status_code == 200
+            comp = await client.post(
+                f"/api/v1/uploads/{uid}/complete", headers=_csrf(csrf), json={}
+            )
+            assert comp.status_code == 200 and comp.json()["verified"] is True
+
+            # Attempt overwrite with same signed headers -> 409 UPLOAD_ALREADY_FINALIZED.
+            overwrite = await client.put(
+                info["upload_url"], headers=info["required_headers"], content=evil_payload
+            )
+            assert overwrite.status_code == 409
+            assert overwrite.json()["code"] == "UPLOAD_ALREADY_FINALIZED"
+
+            # Disk bytes MUST remain original PNG and status MUST remain 'verified'.
+            async with factory() as s:
+                bind_session_tenant(s, tid)
+                row = (
+                    await s.execute(
+                        text("SELECT status, object_key FROM direct_uploads WHERE id = :id"),
+                        {"id": uid},
+                    )
+                ).one()
+                assert row.status == "verified"
+                assert (tmp_path / row.object_key).read_bytes() == png
+
+            # Also verify a rejected upload cannot be overwritten (409).
+            init_bad = await client.post(
+                "/api/v1/uploads",
+                headers=_csrf(csrf),
+                json={
+                    "filename": "bad.mp4",
+                    "content_type": "video/mp4",
+                    "size_bytes": len(evil_payload),
+                    "purpose": "reference_video",
+                },
+            )
+            assert init_bad.status_code == 201
+            binfo = init_bad.json()
+            assert (
+                await client.put(
+                    binfo["upload_url"], headers=binfo["required_headers"], content=evil_payload
+                )
+            ).status_code == 200
+            comp_bad = await client.post(
+                f"/api/v1/uploads/{binfo['upload_id']}/complete", headers=_csrf(csrf), json={}
+            )
+            assert comp_bad.status_code == 422
+            retry_bad = await client.put(
+                binfo["upload_url"], headers=binfo["required_headers"], content=evil_payload
+            )
+            assert retry_bad.status_code == 409
+            assert retry_bad.json()["code"] == "UPLOAD_ALREADY_FINALIZED"
+    finally:
+        await engine.dispose()
+
+
+async def test_concurrent_same_idempotency_key_returns_clean_replay_without_500(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Optional polish: concurrent duplicate Idempotency-Key serializes cleanly with zero 500."""
+    app, factory, engine, provider = await _setup_committed_app(monkeypatch)
+    try:
+        _tid, _bid, _sub, sid, csrf = await _seed_and_login_tenant(
+            app, factory, provider, label="cidem"
+        )
+        payload = {
+            "title": "Concurrent Same Key",
+            "target_duration_seconds": 15,
+            "aspect_ratio": "9:16",
+        }
+
+        async def _post_once() -> tuple[int, str]:
+            async with AsyncClient(transport=ASGITransport(app=app), base_url=HTTPS_ORIGIN) as c:
+                c.cookies.set(WEB_SESSION_COOKIE_NAME, sid)
+                r = await c.post(
+                    "/api/v1/studio/video-projects",
+                    headers=_csrf(csrf, idem="same-concurrent-key-1"),
+                    json=payload,
+                )
+                return r.status_code, r.json()["id"]
+
+        (st1, id1), (st2, id2) = await asyncio.gather(_post_once(), _post_once())
+        assert st1 == 201 and st2 == 201
+        assert id1 == id2
     finally:
         await engine.dispose()

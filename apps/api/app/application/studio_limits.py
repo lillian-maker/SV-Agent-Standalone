@@ -90,6 +90,34 @@ async def enforce_tenant_rate_limit(
         )
 
 
+async def enforce_tenant_rate_limit_committed(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    bucket_key: str,
+    limit: int,
+    window_seconds: int = 60,
+    now: datetime | None = None,
+) -> None:
+    """Increment and commit the fixed-window rate limit counter BEFORE business logic.
+
+    Ensures 404/409/422/domain failures never roll back the consumed quota while
+    keeping idempotency records inside the caller's business transaction.
+    """
+    if session.in_transaction():
+        # Should never happen at route entry; fail closed cleanly by rolling back read autobegin.
+        await session.rollback()
+    async with session.begin():
+        await enforce_tenant_rate_limit(
+            session,
+            tenant_id=tenant_id,
+            bucket_key=bucket_key,
+            limit=limit,
+            window_seconds=window_seconds,
+            now=now,
+        )
+
+
 async def enforce_concurrent_project_limit(
     session: AsyncSession,
     *,

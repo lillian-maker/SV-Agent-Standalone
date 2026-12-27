@@ -63,7 +63,7 @@
         "title": "Northwind 便携恒温随行杯",
         "description": "380ml 不锈钢双层真空随行杯，适合通勤与户外。",
         "images": [
-          "https://shop.example.com/images/mug-01.png"
+          "/api/v1/uploads/99999999-9999-4999-8999-999999999901/file"
         ],
         "facts": [
           {
@@ -172,7 +172,7 @@
         "title": "Northwind 便携恒温随行杯（SKU-DEMO-MUG-01）",
         "description": "380ml 不锈钢双层真空随行杯。",
         "images": [
-          "https://shop.example.com/images/mug-01.png"
+          "/api/v1/uploads/99999999-9999-4999-8999-999999999901/file"
         ],
         "facts": [
           {

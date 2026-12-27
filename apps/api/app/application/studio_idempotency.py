@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db.studio_models import StudioIdempotencyRecord
@@ -27,6 +27,15 @@ async def lookup_idempotency_record(
     now: datetime | None = None,
 ) -> tuple[int, dict[str, Any]] | None:
     current = now or datetime.now(UTC)
+    # Serialize concurrent requests sharing the same (tenant, operation, idempotency_key)
+    # so the second caller waits for commit and replays the original response without 500.
+    await session.execute(
+        select(
+            func.pg_advisory_xact_lock(
+                func.hashtext(f"studio_idem:{tenant_id}:{operation}:{idempotency_key}")
+            )
+        )
+    )
     await session.execute(
         delete(StudioIdempotencyRecord).where(
             StudioIdempotencyRecord.tenant_id == tenant_id,

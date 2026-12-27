@@ -2867,6 +2867,14 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         seller_message="尚未收到上传文件内容，请先上传文件。",
         category="studio",
     ),
+    "UPLOAD_ALREADY_FINALIZED": ErrorCodeMapping(
+        internal_code="UPLOAD_ALREADY_FINALIZED",
+        soul_code="RUN_NOT_RETRYABLE",
+        is_gap=False,
+        default_http_status=409,
+        seller_message="该上传文件已完成校验或失效，不能重复覆盖上传。",
+        category="studio",
+    ),
     "PRICE_SPEC_NOT_FOUND": ErrorCodeMapping(
         internal_code="PRICE_SPEC_NOT_FOUND",
         soul_code="INVALID_REQUEST",

@@ -3969,6 +3969,27 @@ export interface paths {
       };
     };
   };
+  "/api/v1/uploads/{upload_id}/file": {
+    get: {
+      parameters: {
+        path: {
+          upload_id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": unknown;
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
   "/api/v1/video-generations": {
     get: {
       parameters: {

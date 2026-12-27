@@ -8,20 +8,24 @@ from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, status
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db.session import get_db_session
 from app.adapters.db.tenant_guard import bind_session_tenant
 from app.adapters.storage.object_store import DualWriteObjectStore, build_object_store
+from app.adapters.storage.tenant_paths import resolve_within_subdir
 from app.api.account_context import AccountContextDependency
 from app.api.problems import ApiProblem
 from app.application.direct_uploads import (
     UPLOAD_EXPIRES_HEADER,
     UPLOAD_SIGNATURE_HEADER,
+    WRITABLE_UPLOAD_STATUSES,
     DirectUploadError,
     complete_direct_upload,
     get_upload_for_signature_put,
+    get_verified_upload_for_tenant,
     initiate_direct_upload,
     verify_upload_signature,
     write_local_upload_stream,
@@ -30,6 +34,7 @@ from app.application.studio_limits import (
     BUCKET_UPLOADS,
     RateLimitExceededError,
     enforce_tenant_rate_limit,
+    enforce_tenant_rate_limit_committed,
 )
 from app.settings import settings
 
@@ -113,13 +118,14 @@ async def create_direct_upload(
     output_root = Path(settings.video_project_output_dir).resolve()
     store = _object_store(output_root)
     try:
+        # Commit rate-limit increment independently so 413/422 failures never roll it back.
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_UPLOADS,
+            limit=settings.studio_high_cost_rate_limit_per_minute,
+        )
         async with session.begin():
-            await enforce_tenant_rate_limit(
-                session,
-                tenant_id=account_context.tenant_id,
-                bucket_key=BUCKET_UPLOADS,
-                limit=settings.studio_high_cost_rate_limit_per_minute,
-            )
             result = await initiate_direct_upload(
                 session,
                 tenant_id=account_context.tenant_id,
@@ -210,6 +216,15 @@ async def upload_direct_content_local(
             headers={"Retry-After": str(exc.retry_after_seconds)},
         ) from exc
 
+    # Rework #3: reject overwrites of finalized uploads before touching disk.
+    if record.status not in WRITABLE_UPLOAD_STATUSES:
+        raise ApiProblem(
+            status=409,
+            code="UPLOAD_ALREADY_FINALIZED",
+            title="Upload already finalized",
+            detail="This upload has already been finalized and cannot be overwritten.",
+        )
+
     try:
         received = await write_local_upload_stream(
             record,
@@ -226,14 +241,74 @@ async def upload_direct_content_local(
         ) from exc
 
     async with session.begin():
-        fresh = await get_upload_for_signature_put(session, upload_id)
-        if fresh is not None:
-            fresh.status = "uploaded"
-            fresh.actual_size_bytes = received
-            fresh.updated_at = datetime.now(UTC)
-            await session.flush()
+        fresh = await get_upload_for_signature_put(session, upload_id, for_update=True)
+        if fresh is None:
+            raise ApiProblem(
+                status=404,
+                code="UPLOAD_NOT_FOUND",
+                title="Upload not found",
+                detail="The requested upload ticket does not exist.",
+            )
+        if fresh.status not in WRITABLE_UPLOAD_STATUSES:
+            raise ApiProblem(
+                status=409,
+                code="UPLOAD_ALREADY_FINALIZED",
+                title="Upload already finalized",
+                detail="This upload has already been finalized and cannot be overwritten.",
+            )
+        fresh.status = "uploaded"
+        fresh.actual_size_bytes = received
+        fresh.updated_at = datetime.now(UTC)
+        await session.flush()
 
     return UploadContentAckOutput(upload_id=upload_id, received_bytes=received)
+
+
+@router.get("/api/v1/uploads/{upload_id}/file")
+async def download_direct_upload_file(
+    upload_id: UUID,
+    session: SessionDependency,
+    account_context: AccountContextDependency,
+) -> FileResponse:
+    """Serve a verified tenant-owned upload via web session cookie or v3 resource ticket."""
+    record = await get_verified_upload_for_tenant(
+        session,
+        tenant_id=account_context.tenant_id,
+        upload_id=upload_id,
+    )
+    if record is None:
+        raise ApiProblem(
+            status=404,
+            code="UPLOAD_NOT_FOUND",
+            title="Upload not found",
+            detail="The requested verified upload does not exist.",
+        )
+    output_root = Path(settings.video_project_output_dir).resolve()
+    store = _object_store(output_root)
+    materialized = await store.materialize(record.object_key)
+    expected_subdir = f"tenants/{account_context.tenant_id}/uploads/{record.id}"
+    resolved = (
+        resolve_within_subdir(output_root, expected_subdir, materialized)
+        if materialized is not None
+        else None
+    )
+    if resolved is None:
+        raise ApiProblem(
+            status=404,
+            code="UPLOAD_NOT_FOUND",
+            title="Upload not found",
+            detail="The requested verified upload file is unavailable.",
+        )
+    return FileResponse(
+        resolved,
+        media_type=record.verified_mime_type or record.declared_content_type,
+        filename=record.filename,
+        content_disposition_type="inline",
+        headers={
+            "Cache-Control": "private, max-age=300",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 @router.post(
@@ -248,8 +323,10 @@ async def complete_direct_upload_route(
 ) -> UploadCompleteOutput:
     output_root = Path(settings.video_project_output_dir).resolve()
     store = _object_store(output_root)
-    try:
-        async with session.begin():
+    upload_error: DirectUploadError | None = None
+    result = None
+    async with session.begin():
+        try:
             result = await complete_direct_upload(
                 session,
                 tenant_id=account_context.tenant_id,
@@ -258,13 +335,17 @@ async def complete_direct_upload_route(
                 object_store=store,
                 output_root=output_root,
             )
-    except DirectUploadError as exc:
+        except DirectUploadError as exc:
+            # Persist status='rejected' / 'expired' transitions before surfacing the 4xx error.
+            upload_error = exc
+    if upload_error is not None:
         raise ApiProblem(
-            status=exc.status,
-            code=exc.code,
+            status=upload_error.status,
+            code=upload_error.code,
             title="Upload verification failed",
-            detail=exc.detail,
-        ) from exc
+            detail=upload_error.detail,
+        ) from upload_error
+    assert result is not None
     return UploadCompleteOutput(
         upload_id=result.upload_id,
         verified=result.verified,

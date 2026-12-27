@@ -185,11 +185,12 @@ async def submit_creation_intent(
             for claim in claims
         ]
         project_title = (claims[0][:80] if claims else uploads[0].filename[:80]) or "图文商品草稿"
+        image_refs = tuple(f"/api/v1/uploads/{u.id}/file" for u in uploads)
         view = await ProductService(session).create_manual_product(
             title=project_title,
             description=idea_text.strip() if idea_text and idea_text.strip() else None,
             category_path=(),
-            images=(),
+            images=image_refs,
             price_amount=None,
             price_currency=None,
             facts=facts,
@@ -252,6 +253,7 @@ async def submit_creation_intent(
     )
     if intent_kind == "product_media":
         brief["verified_upload_ids"] = [str(uid) for uid in upload_ids]
+        brief["product_images"] = [f"/api/v1/uploads/{uid}/file" for uid in upload_ids]
 
     project = VideoProject.create(
         scene=scene,

@@ -195,6 +195,7 @@ _TICKET_RESOURCE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"^/api/v1/video-projects/[0-9a-fA-F-]+/review/sagepack$"),
     re.compile(r"^/api/v1/video-projects/[0-9a-fA-F-]+/assets/[0-9a-fA-F-]+/file$"),
     re.compile(r"^/api/v1/media-assets/[0-9a-fA-F-]+/file$"),
+    re.compile(r"^/api/v1/uploads/[0-9a-fA-F-]+/file$"),
     re.compile(r"^/api/v1/video-projects/motion-references/(?!\.)[^/\\?#]+$"),
     re.compile(r"^/api/v1/video-generations/[0-9a-fA-F-]+/artifact$"),
 )
@@ -209,6 +210,8 @@ class RouteAuthPolicy:
     # Optional channel-specific override for web sessions (Q3-A).
     # None inherits `require_governance_role`.
     web_require_governance_role: bool | None = None
+    # Allow v3 resource-ticket cookie reads on web-only file endpoints (e.g. verified uploads).
+    allow_resource_ticket: bool = False
 
 
 # Complete declarative scope, channel & account-context policy map.
@@ -318,6 +321,12 @@ ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
     ),
     ("POST", "/api/v1/uploads"): RouteAuthPolicy(
         None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("GET", "/api/v1/uploads/{upload_id}/file"): RouteAuthPolicy(
+        None,
+        "required_fail_closed",
+        allowed_channels=_WEB_ONLY,
+        allow_resource_ticket=True,
     ),
     ("POST", "/api/v1/uploads/{upload_id}/complete"): RouteAuthPolicy(
         None, "required_fail_closed", allowed_channels=_WEB_ONLY
@@ -1207,7 +1216,7 @@ def check_scope_and_role(
         # Explicit break-glass bypasses OIDC scope checks (audited separately).
         return True, False
     if principal.auth_source == "resource_ticket":
-        if policy.scope == "desktop.commerce.read":
+        if policy.scope == "desktop.commerce.read" or policy.allow_resource_ticket:
             return True, False
         raise IdentityAuthError(
             status=403,

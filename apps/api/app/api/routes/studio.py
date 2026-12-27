@@ -71,7 +71,7 @@ from app.application.studio_limits import (
     BUCKET_STUDIO_WRITE,
     RateLimitExceededError,
     enforce_concurrent_project_limit,
-    enforce_tenant_rate_limit,
+    enforce_tenant_rate_limit_committed,
 )
 from app.application.video_projects import VideoProjectNotFound, VideoProjectRunner
 from app.application.video_shots import (
@@ -850,13 +850,14 @@ async def submit_creation_intent_route(
 ) -> CreationIntentOutput | JSONResponse:
     req_dump = payload.model_dump(mode="json")
     try:
+        # Rework #1: commit rate-limit counter independently BEFORE business transaction.
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_HIGH_COST,
+            limit=settings.studio_high_cost_rate_limit_per_minute,
+        )
         async with session.begin():
-            await enforce_tenant_rate_limit(
-                session,
-                tenant_id=account_context.tenant_id,
-                bucket_key=BUCKET_STUDIO_HIGH_COST,
-                limit=settings.studio_high_cost_rate_limit_per_minute,
-            )
             cached = await lookup_idempotency_record(
                 session,
                 tenant_id=account_context.tenant_id,
@@ -978,7 +979,7 @@ async def list_studio_products(
         StudioProductSummary(
             product_id=s.source_id,
             title=s.title,
-            thumbnail_url=None,
+            thumbnail_url=(s.images[0] if s.images else None),
             fact_counts=counts_by_snap[s.id],
             updated_at=_utc_iso(s.created_at) or "",
         )
@@ -1003,20 +1004,21 @@ async def create_studio_product(
     account_context: AccountContextDependency,
 ) -> ProductDetailOutput:
     try:
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_WRITE,
+            limit=settings.studio_write_rate_limit_per_minute,
+        )
         async with session.begin():
-            await enforce_tenant_rate_limit(
-                session,
-                tenant_id=account_context.tenant_id,
-                bucket_key=BUCKET_STUDIO_WRITE,
-                limit=settings.studio_write_rate_limit_per_minute,
-            )
-            # Req #6: only verified uploads may be referenced by products.
-            await require_verified_uploads(
+            # Req #6 / Rework #2: only verified uploads may be referenced and bound to product images.
+            uploads = await require_verified_uploads(
                 session,
                 tenant_id=account_context.tenant_id,
                 upload_ids=payload.upload_ids,
                 allowed_purposes=frozenset({"product_image", "shot_media"}),
             )
+            image_refs = tuple(f"/api/v1/uploads/{u.id}/file" for u in uploads)
             fact_cmds = [
                 FactCommand(
                     claim_type=f.claim_type,
@@ -1033,7 +1035,7 @@ async def create_studio_product(
                 title=payload.title,
                 description=payload.description,
                 category_path=(),
-                images=(),
+                images=image_refs,
                 price_amount=None,
                 price_currency=None,
                 facts=fact_cmds,
@@ -1073,13 +1075,13 @@ async def batch_update_fact_status(
     account_context: AccountContextDependency,
 ) -> FactBatchStatusOutput:
     try:
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_WRITE,
+            limit=settings.studio_write_rate_limit_per_minute,
+        )
         async with session.begin():
-            await enforce_tenant_rate_limit(
-                session,
-                tenant_id=account_context.tenant_id,
-                bucket_key=BUCKET_STUDIO_WRITE,
-                limit=settings.studio_write_rate_limit_per_minute,
-            )
             svc = ProductService(session)
             updated = 0
             for fid in payload.fact_ids:
@@ -1207,13 +1209,13 @@ async def create_studio_video_project(
         active_tenant_id=account_context.tenant_id,
     )
     try:
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_WRITE,
+            limit=settings.studio_write_rate_limit_per_minute,
+        )
         async with session.begin():
-            await enforce_tenant_rate_limit(
-                session,
-                tenant_id=account_context.tenant_id,
-                bucket_key=BUCKET_STUDIO_WRITE,
-                limit=settings.studio_write_rate_limit_per_minute,
-            )
             cached = await lookup_idempotency_record(
                 session,
                 tenant_id=account_context.tenant_id,
@@ -1261,13 +1263,40 @@ async def create_studio_video_project(
                     session, tenant_id=account_context.tenant_id
                 ).get(project.id) or project
             else:
+                bound_product_id: UUID | None = None
+                bound_snapshot_id: UUID | None = None
+                bound_fact_ids: tuple[UUID, ...] = ()
+                fact_mode = FactBindingMode.EXEMPT
+                if payload.product_id is not None:
+                    product_view = await ProductService(session).get_product(payload.product_id)
+                    brief["pending_product_id"] = str(product_view.product_id)
+                    if product_view.snapshot.images:
+                        brief["product_images"] = list(product_view.snapshot.images)
+                    if scene is not SceneKey.FAST_MODE:
+                        brief["product_name"] = product_view.snapshot.title[:200]
+                        if product_view.facts:
+                            brief["selling_points"] = [f.claim for f in product_view.facts[:8]]
+                    eligible = tuple(
+                        f.id
+                        for f in product_view.facts
+                        if f.claim_type != "promotion"
+                        and f.status in {FactStatus.CONFIRMED, FactStatus.LOCKED}
+                    )
+                    if eligible:
+                        fact_mode = FactBindingMode.BOUND
+                        bound_product_id = product_view.product_id
+                        bound_snapshot_id = product_view.snapshot.id
+                        bound_fact_ids = eligible
                 now = datetime.now(UTC)
                 project = VideoProject.create(
                     scene=scene,
                     title=payload.title,
                     brief=brief,
                     now=now,
-                    fact_binding_mode=FactBindingMode.EXEMPT,
+                    product_id=bound_product_id,
+                    fact_snapshot_id=bound_snapshot_id,
+                    fact_binding_mode=fact_mode,
+                    selected_fact_ids=bound_fact_ids,
                     created_by_user_id=_actor_id(request, account_context),
                     target_duration_seconds=payload.target_duration_seconds,
                     context_pointers=ctx_ptrs,
@@ -1296,6 +1325,8 @@ async def create_studio_video_project(
                 response_status=201,
                 response_body=out.model_dump(mode="json"),
             )
+    except ProductNotFoundError as exc:
+        raise ApiProblem(status=404, code="PRODUCT_NOT_FOUND", title="Product not found", detail=str(exc)) from exc
     except RateLimitExceededError as exc:
         raise _raise_rate_limit(exc) from exc
     except StudioIdempotencyConflictError as exc:
@@ -1340,13 +1371,13 @@ async def cancel_video_project_route(
     account_context: AccountContextDependency,
 ) -> ProjectCancelOutput:
     try:
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_WRITE,
+            limit=settings.studio_write_rate_limit_per_minute,
+        )
         async with session.begin():
-            await enforce_tenant_rate_limit(
-                session,
-                tenant_id=account_context.tenant_id,
-                bucket_key=BUCKET_STUDIO_WRITE,
-                limit=settings.studio_write_rate_limit_per_minute,
-            )
             proj_check = await VideoProjectRepository(
                 session, tenant_id=account_context.tenant_id
             ).get(project_id)
@@ -1484,13 +1515,13 @@ async def override_project_budget(
     idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=255)],
 ) -> BudgetOverrideOutput:
     try:
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_WRITE,
+            limit=settings.studio_write_rate_limit_per_minute,
+        )
         async with session.begin():
-            await enforce_tenant_rate_limit(
-                session,
-                tenant_id=account_context.tenant_id,
-                bucket_key=BUCKET_STUDIO_WRITE,
-                limit=settings.studio_write_rate_limit_per_minute,
-            )
             rec = await apply_budget_override(
                 session,
                 project_id=project_id,
@@ -1559,13 +1590,13 @@ async def create_project_shot(
     account_context: AccountContextDependency,
 ) -> ShotOutput:
     try:
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_WRITE,
+            limit=settings.studio_write_rate_limit_per_minute,
+        )
         async with session.begin():
-            await enforce_tenant_rate_limit(
-                session,
-                tenant_id=account_context.tenant_id,
-                bucket_key=BUCKET_STUDIO_WRITE,
-                limit=settings.studio_write_rate_limit_per_minute,
-            )
             shot = await VideoShotService(session, tenant_id=account_context.tenant_id).create_shot(
                 project_id,
                 ServiceShotCreateInput(
@@ -1598,13 +1629,13 @@ async def reorder_project_shots(
     account_context: AccountContextDependency,
 ) -> ShotListOutput:
     try:
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_WRITE,
+            limit=settings.studio_write_rate_limit_per_minute,
+        )
         async with session.begin():
-            await enforce_tenant_rate_limit(
-                session,
-                tenant_id=account_context.tenant_id,
-                bucket_key=BUCKET_STUDIO_WRITE,
-                limit=settings.studio_write_rate_limit_per_minute,
-            )
             shots = await VideoShotService(session, tenant_id=account_context.tenant_id).reorder_shots(
                 project_id,
                 payload.shot_ids,
@@ -1634,13 +1665,14 @@ async def generate_all_shots(
 ) -> BatchShotDispatchOutput | JSONResponse:
     req_dump = {"project_id": str(project_id), "op": "generate_all"}
     try:
+        # Rework #1: commit rate-limit counter independently BEFORE business transaction.
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_HIGH_COST,
+            limit=settings.studio_high_cost_rate_limit_per_minute,
+        )
         async with session.begin():
-            await enforce_tenant_rate_limit(
-                session,
-                tenant_id=account_context.tenant_id,
-                bucket_key=BUCKET_STUDIO_HIGH_COST,
-                limit=settings.studio_high_cost_rate_limit_per_minute,
-            )
             cached = await lookup_idempotency_record(
                 session,
                 tenant_id=account_context.tenant_id,
@@ -1721,13 +1753,13 @@ async def update_project_shot(
     account_context: AccountContextDependency,
 ) -> ShotOutput:
     try:
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_WRITE,
+            limit=settings.studio_write_rate_limit_per_minute,
+        )
         async with session.begin():
-            await enforce_tenant_rate_limit(
-                session,
-                tenant_id=account_context.tenant_id,
-                bucket_key=BUCKET_STUDIO_WRITE,
-                limit=settings.studio_write_rate_limit_per_minute,
-            )
             shot = await VideoShotService(session, tenant_id=account_context.tenant_id).update_shot(
                 project_id,
                 shot_id,
@@ -1772,13 +1804,13 @@ async def delete_project_shot(
     account_context: AccountContextDependency,
 ) -> ShotListOutput:
     try:
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_WRITE,
+            limit=settings.studio_write_rate_limit_per_minute,
+        )
         async with session.begin():
-            await enforce_tenant_rate_limit(
-                session,
-                tenant_id=account_context.tenant_id,
-                bucket_key=BUCKET_STUDIO_WRITE,
-                limit=settings.studio_write_rate_limit_per_minute,
-            )
             remaining = await VideoShotService(
                 session, tenant_id=account_context.tenant_id
             ).archive_shot(project_id, shot_id)
@@ -1811,13 +1843,13 @@ async def _dispatch_single_shot(
         "reason": regenerate_reason,
     }
     try:
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=tenant_id,
+            bucket_key=BUCKET_STUDIO_HIGH_COST,
+            limit=settings.studio_high_cost_rate_limit_per_minute,
+        )
         async with session.begin():
-            await enforce_tenant_rate_limit(
-                session,
-                tenant_id=tenant_id,
-                bucket_key=BUCKET_STUDIO_HIGH_COST,
-                limit=settings.studio_high_cost_rate_limit_per_minute,
-            )
             cached = await lookup_idempotency_record(
                 session,
                 tenant_id=tenant_id,
@@ -1930,13 +1962,13 @@ async def cancel_single_shot(
     account_context: AccountContextDependency,
 ) -> ShotOutput:
     try:
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_WRITE,
+            limit=settings.studio_write_rate_limit_per_minute,
+        )
         async with session.begin():
-            await enforce_tenant_rate_limit(
-                session,
-                tenant_id=account_context.tenant_id,
-                bucket_key=BUCKET_STUDIO_WRITE,
-                limit=settings.studio_write_rate_limit_per_minute,
-            )
             shot_repo = VideoShotRepository(session, tenant_id=account_context.tenant_id)
             cur = await shot_repo.get_shot(project_id, shot_id)
             if cur is None:
@@ -2028,13 +2060,13 @@ async def decide_project_gate(
         "final": GateKey.FINAL,
     }
     try:
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_WRITE,
+            limit=settings.studio_write_rate_limit_per_minute,
+        )
         async with session.begin():
-            await enforce_tenant_rate_limit(
-                session,
-                tenant_id=account_context.tenant_id,
-                bucket_key=BUCKET_STUDIO_WRITE,
-                limit=settings.studio_write_rate_limit_per_minute,
-            )
             project = await VideoProjectRunner(session).decide_gate(
                 project_id,
                 decision=payload.decision,
@@ -2075,13 +2107,14 @@ async def assemble_final_video(
 ) -> AssembleDispatchOutput | JSONResponse:
     req_dump = payload.model_dump(mode="json") if payload is not None else {}
     try:
+        # Rework #1: commit rate-limit counter independently BEFORE business transaction.
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_HIGH_COST,
+            limit=settings.studio_high_cost_rate_limit_per_minute,
+        )
         async with session.begin():
-            await enforce_tenant_rate_limit(
-                session,
-                tenant_id=account_context.tenant_id,
-                bucket_key=BUCKET_STUDIO_HIGH_COST,
-                limit=settings.studio_high_cost_rate_limit_per_minute,
-            )
             cached = await lookup_idempotency_record(
                 session,
                 tenant_id=account_context.tenant_id,
@@ -2280,13 +2313,13 @@ async def reuse_media_asset_in_project(
     store = _object_store(output_root)
     req_dump = {"asset_id": str(asset_id), **payload.model_dump(mode="json")}
     try:
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_WRITE,
+            limit=settings.studio_write_rate_limit_per_minute,
+        )
         async with session.begin():
-            await enforce_tenant_rate_limit(
-                session,
-                tenant_id=account_context.tenant_id,
-                bucket_key=BUCKET_STUDIO_WRITE,
-                limit=settings.studio_write_rate_limit_per_minute,
-            )
             cached = await lookup_idempotency_record(
                 session,
                 tenant_id=account_context.tenant_id,
@@ -2379,13 +2412,12 @@ async def estimate_credits(
     account_context: AccountContextDependency,
 ) -> CreditEstimateOutput:
     try:
-        async with session.begin():
-            await enforce_tenant_rate_limit(
-                session,
-                tenant_id=account_context.tenant_id,
-                bucket_key=BUCKET_STUDIO_WRITE,
-                limit=settings.studio_write_rate_limit_per_minute,
-            )
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_WRITE,
+            limit=settings.studio_write_rate_limit_per_minute,
+        )
         res = estimate_studio_credits(
             target_duration_seconds=payload.target_duration_seconds,
             aspect_ratio=payload.aspect_ratio,

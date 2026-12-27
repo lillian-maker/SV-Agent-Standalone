@@ -304,15 +304,39 @@ async def initiate_direct_upload(
     )
 
 
+WRITABLE_UPLOAD_STATUSES: frozenset[str] = frozenset({"initiated", "uploaded"})
+
+
 async def get_upload_for_signature_put(
     session: AsyncSession,
     upload_id: UUID,
+    *,
+    for_update: bool = False,
 ) -> DirectUploadRecord | None:
     """System-scoped lookup for self-guarded PUT endpoint (signature proves ownership)."""
-    return await session.scalar(
+    stmt = (
         select(DirectUploadRecord)
         .where(DirectUploadRecord.id == upload_id)
         .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
+    )
+    if for_update:
+        stmt = stmt.with_for_update()
+    return await session.scalar(stmt)
+
+
+async def get_verified_upload_for_tenant(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    upload_id: UUID,
+) -> DirectUploadRecord | None:
+    """Return a direct upload strictly when owned by tenant_id and status=='verified'."""
+    return await session.scalar(
+        select(DirectUploadRecord).where(
+            DirectUploadRecord.id == upload_id,
+            DirectUploadRecord.tenant_id == tenant_id,
+            DirectUploadRecord.status == "verified",
+        )
     )
 
 
