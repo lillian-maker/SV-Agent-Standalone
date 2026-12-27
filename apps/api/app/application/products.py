@@ -101,7 +101,11 @@ class ProductService:
         )
         product_facts = [self._new_fact(snapshot.id, item) for item in facts]
 
-        async with self.session.begin():
+        async with (
+            self.session.begin_nested()
+            if self.session.in_transaction()
+            else self.session.begin()
+        ):
             await self.repository.add_source(source)
             await self.repository.add_snapshot(snapshot)
             for fact in product_facts:
@@ -168,7 +172,11 @@ class ProductService:
         return summaries
 
     async def add_fact(self, product_id: UUID, command: FactCommand) -> ProductFact:
-        async with self.session.begin():
+        async with (
+            self.session.begin_nested()
+            if self.session.in_transaction()
+            else self.session.begin()
+        ):
             snapshot = await self.repository.get_latest_snapshot(product_id)
             if snapshot is None:
                 raise ProductNotFoundError(str(product_id))
@@ -184,7 +192,11 @@ class ProductService:
         evidence_excerpt: str,
         idempotency_key: str,
     ) -> ProductFact:
-        async with self.session.begin():
+        async with (
+            self.session.begin_nested()
+            if self.session.in_transaction()
+            else self.session.begin()
+        ):
             snapshot = await self.repository.get_latest_snapshot(product_id)
             if snapshot is None:
                 raise ProductNotFoundError(str(product_id))
@@ -217,7 +229,11 @@ class ProductService:
     async def transition_fact(
         self, product_id: UUID, fact_id: UUID, status: FactStatus
     ) -> ProductFact:
-        async with self.session.begin():
+        async with (
+            self.session.begin_nested()
+            if self.session.in_transaction()
+            else self.session.begin()
+        ):
             fact = await self.repository.get_fact(fact_id, for_update=True)
             if fact is None:
                 raise FactNotFoundError(str(fact_id))

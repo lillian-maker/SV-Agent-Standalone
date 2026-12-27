@@ -1,0 +1,619 @@
+"""Scoped short-lived direct uploads (local HMAC-signed PUT & COS presigned PUT) (B3 / AD-4)."""
+
+from __future__ import annotations
+
+import hashlib
+import hmac
+import re
+import secrets
+import shutil
+import time
+from collections.abc import AsyncIterator, Collection
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from uuid import UUID, uuid4
+
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.adapters.db.studio_models import DirectUploadRecord
+from app.adapters.db.tenant_guard import SYSTEM_QUERY_EXECUTION_OPTION
+from app.adapters.media.ffprobe import FfprobeMediaProbe
+from app.adapters.media.magic import (
+    sniff_video_container,
+    validate_video_dimensions,
+    validate_video_magic,
+)
+from app.adapters.storage.object_store import DualWriteObjectStore
+from app.domain.identity.web_session import resolve_web_session_secrets
+from app.ports.media_intake import DownloadedMedia, MediaProbeError
+from app.settings import settings
+
+UPLOAD_EXPIRES_HEADER = "X-Upload-Expires"
+UPLOAD_SIGNATURE_HEADER = "X-Upload-Signature"
+_SAFE_FILENAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
+_EPHEMERAL_UPLOAD_SECRET: bytes = secrets.token_bytes(32)
+
+IMAGE_MIME_TYPES: frozenset[str] = frozenset({"image/png", "image/jpeg", "image/webp"})
+VIDEO_MIME_TYPES: frozenset[str] = frozenset({"video/mp4", "video/quicktime", "video/webm"})
+
+_SUFFIX_BY_VIDEO_MIME: dict[str, str] = {
+    "video/mp4": ".mp4",
+    "video/quicktime": ".mov",
+    "video/webm": ".webm",
+}
+_EXPECTED_CONTAINER_BY_VIDEO_MIME: dict[str, str] = {
+    "video/mp4": "isobmff",
+    "video/quicktime": "isobmff",
+    "video/webm": "ebml",
+}
+
+
+class DirectUploadError(Exception):
+    def __init__(self, code: str, status: int, detail: str) -> None:
+        super().__init__(detail)
+        self.code = code
+        self.status = status
+        self.detail = detail
+
+
+@dataclass(frozen=True, slots=True)
+class UploadInitResult:
+    upload_id: UUID
+    upload_url: str
+    method: str
+    required_headers: dict[str, str]
+    max_size_bytes: int
+    expires_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class UploadCompleteResult:
+    upload_id: UUID
+    verified: bool
+    mime_type: str
+    size_bytes: int
+    sha256: str
+
+
+def _upload_signing_keys() -> tuple[bytes, ...]:
+    secrets_list = resolve_web_session_secrets(settings)
+    if secrets_list:
+        return tuple(
+            hmac.new(item, b"sv-studio:direct-upload:v1", hashlib.sha256).digest()
+            for item in secrets_list
+        )
+    if settings.resource_ticket_secret is not None:
+        raw = settings.resource_ticket_secret.get_secret_value().strip()
+        if raw:
+            return (
+                hmac.new(
+                    raw.encode("utf-8"),
+                    b"sv-studio:direct-upload:v1",
+                    hashlib.sha256,
+                ).digest(),
+            )
+    return (_EPHEMERAL_UPLOAD_SECRET,)
+
+
+def _sign_upload_payload(
+    key: bytes,
+    *,
+    upload_id: UUID,
+    tenant_id: UUID,
+    object_key: str,
+    content_type: str,
+    max_size_bytes: int,
+    expires_ts: int,
+    nonce: str,
+) -> str:
+    msg = (
+        f"upload:v1:{upload_id}:{tenant_id}:{object_key}:"
+        f"{content_type.lower()}:{max_size_bytes}:{expires_ts}:{nonce}"
+    ).encode()
+    return hmac.new(key, msg, hashlib.sha256).hexdigest()
+
+
+def verify_upload_signature(
+    record: DirectUploadRecord,
+    *,
+    expires_header: str | None,
+    signature_header: str | None,
+    now_ts: int | None = None,
+) -> None:
+    if not expires_header or not signature_header:
+        raise DirectUploadError(
+            "UPLOAD_SIGNATURE_INVALID",
+            401,
+            "Missing upload signature headers.",
+        )
+    try:
+        expires_ts = int(expires_header.strip())
+    except ValueError as exc:
+        raise DirectUploadError(
+            "UPLOAD_SIGNATURE_INVALID",
+            401,
+            "Invalid upload expiry header.",
+        ) from exc
+
+    presented = signature_header.strip().encode("utf-8")
+    valid_sig = False
+    for key in _upload_signing_keys():
+        expected = _sign_upload_payload(
+            key,
+            upload_id=record.id,
+            tenant_id=record.tenant_id,
+            object_key=record.object_key,
+            content_type=record.declared_content_type,
+            max_size_bytes=record.max_size_bytes,
+            expires_ts=expires_ts,
+            nonce=record.signature_nonce,
+        ).encode("utf-8")
+        valid_sig = hmac.compare_digest(presented, expected) or valid_sig
+    if not valid_sig:
+        raise DirectUploadError(
+            "UPLOAD_SIGNATURE_INVALID",
+            401,
+            "Upload signature is invalid.",
+        )
+    current = int(time.time()) if now_ts is None else now_ts
+    if expires_ts < current or record.expires_at <= datetime.fromtimestamp(current, tz=UTC):
+        raise DirectUploadError(
+            "UPLOAD_EXPIRED",
+            422,
+            "Upload ticket has expired.",
+        )
+
+
+def _sanitize_filename(raw: str) -> str:
+    base = Path(raw).name.strip()
+    cleaned = _SAFE_FILENAME_RE.sub("_", base).strip("._")
+    if not cleaned:
+        return "upload.bin"
+    return cleaned[:120]
+
+
+def sniff_image_mime(header: bytes) -> str | None:
+    if header.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    if header.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if len(header) >= 12 and header[:4] == b"RIFF" and header[8:12] == b"WEBP":
+        return "image/webp"
+    return None
+
+
+def _allowed_mime_and_cap(purpose: str, content_type: str) -> int:
+    ct = content_type.strip().lower()
+    if purpose == "product_image":
+        if ct not in IMAGE_MIME_TYPES:
+            raise DirectUploadError(
+                "UPLOAD_TYPE_UNSUPPORTED",
+                422,
+                "Only PNG, JPEG, and WebP images are supported for product photos.",
+            )
+        return settings.studio_upload_image_max_bytes
+    if purpose == "reference_video":
+        if ct not in VIDEO_MIME_TYPES:
+            raise DirectUploadError(
+                "UPLOAD_TYPE_UNSUPPORTED",
+                422,
+                "Only MP4, MOV, and WebM videos are supported.",
+            )
+        return settings.studio_upload_video_max_bytes
+    if purpose == "shot_media":
+        if ct in IMAGE_MIME_TYPES:
+            return settings.studio_upload_image_max_bytes
+        if ct in VIDEO_MIME_TYPES:
+            return settings.studio_upload_video_max_bytes
+        raise DirectUploadError(
+            "UPLOAD_TYPE_UNSUPPORTED",
+            422,
+            "Unsupported media type for shot upload.",
+        )
+    raise DirectUploadError(
+        "UPLOAD_TYPE_UNSUPPORTED",
+        422,
+        "Unsupported upload purpose.",
+    )
+
+
+async def initiate_direct_upload(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    filename: str,
+    content_type: str,
+    size_bytes: int,
+    purpose: str,
+    object_store: DualWriteObjectStore,
+    now: datetime | None = None,
+) -> UploadInitResult:
+    norm_ct = content_type.strip().lower()
+    max_bytes = _allowed_mime_and_cap(purpose, norm_ct)
+    if size_bytes < 1 or size_bytes > max_bytes:
+        raise DirectUploadError(
+            "UPLOAD_TOO_LARGE",
+            413,
+            f"Declared file size ({size_bytes} bytes) exceeds limit ({max_bytes} bytes).",
+        )
+
+    current = now or datetime.now(UTC)
+    ttl = settings.studio_upload_ttl_seconds
+    expires_at = current + timedelta(seconds=ttl)
+    upload_id = uuid4()
+    safe_name = _sanitize_filename(filename)
+    object_key = f"tenants/{tenant_id}/uploads/{upload_id}/{safe_name}"
+    nonce = secrets.token_hex(16)
+    backend = "cos" if object_store.remote_enabled and object_store._remote is not None else "local"
+
+    record = DirectUploadRecord(
+        id=upload_id,
+        tenant_id=tenant_id,
+        object_key=object_key,
+        filename=safe_name,
+        declared_content_type=norm_ct,
+        declared_size_bytes=size_bytes,
+        max_size_bytes=max_bytes,
+        purpose=purpose,
+        storage_backend=backend,
+        signature_nonce=nonce,
+        status="initiated",
+        expires_at=expires_at,
+        created_at=current,
+        updated_at=current,
+    )
+    session.add(record)
+    await session.flush()
+
+    if backend == "cos" and object_store._remote is not None:
+        upload_url = object_store._remote.presign_put(
+            object_key,
+            content_type=norm_ct,
+            ttl_seconds=ttl,
+            raw_key=True,
+        )
+        headers = {"Content-Type": norm_ct}
+    else:
+        exp_ts = int(expires_at.timestamp())
+        sig = _sign_upload_payload(
+            _upload_signing_keys()[0],
+            upload_id=upload_id,
+            tenant_id=tenant_id,
+            object_key=object_key,
+            content_type=norm_ct,
+            max_size_bytes=max_bytes,
+            expires_ts=exp_ts,
+            nonce=nonce,
+        )
+        upload_url = f"/api/v1/uploads/{upload_id}/content"
+        headers = {
+            "Content-Type": norm_ct,
+            UPLOAD_EXPIRES_HEADER: str(exp_ts),
+            UPLOAD_SIGNATURE_HEADER: sig,
+        }
+
+    return UploadInitResult(
+        upload_id=upload_id,
+        upload_url=upload_url,
+        method="PUT",
+        required_headers=headers,
+        max_size_bytes=max_bytes,
+        expires_at=expires_at,
+    )
+
+
+WRITABLE_UPLOAD_STATUSES: frozenset[str] = frozenset({"initiated", "uploaded"})
+
+
+async def get_upload_for_signature_put(
+    session: AsyncSession,
+    upload_id: UUID,
+    *,
+    for_update: bool = False,
+) -> DirectUploadRecord | None:
+    """System-scoped lookup for self-guarded PUT endpoint (signature proves ownership)."""
+    stmt = (
+        select(DirectUploadRecord)
+        .where(DirectUploadRecord.id == upload_id)
+        .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
+    )
+    if for_update:
+        stmt = stmt.with_for_update()
+    return await session.scalar(stmt)
+
+
+async def get_verified_upload_for_tenant(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    upload_id: UUID,
+) -> DirectUploadRecord | None:
+    """Return a direct upload strictly when owned by tenant_id and status=='verified'."""
+    return await session.scalar(
+        select(DirectUploadRecord).where(
+            DirectUploadRecord.id == upload_id,
+            DirectUploadRecord.tenant_id == tenant_id,
+            DirectUploadRecord.status == "verified",
+        )
+    )
+
+
+async def write_local_upload_stream(
+    record: DirectUploadRecord,
+    *,
+    body_stream: AsyncIterator[bytes],
+    declared_content_type: str | None,
+    output_root: Path,
+) -> int:
+    norm_header_ct = (declared_content_type or "").split(";", 1)[0].strip().lower()
+    if norm_header_ct != record.declared_content_type:
+        raise DirectUploadError(
+            "UPLOAD_CONTENT_MISMATCH",
+            422,
+            "Content-Type header does not match declared upload type.",
+        )
+
+    expected_prefix = f"tenants/{record.tenant_id}/uploads/{record.id}/"
+    if not record.object_key.startswith(expected_prefix):
+        raise DirectUploadError(
+            "UPLOAD_OBJECT_KEY_FORBIDDEN",
+            403,
+            "Upload object key violates tenant isolation boundary.",
+        )
+
+    target = (output_root / record.object_key).resolve()
+    resolved_root = output_root.resolve()
+    if not target.is_relative_to(resolved_root):
+        raise DirectUploadError(
+            "UPLOAD_OBJECT_KEY_FORBIDDEN",
+            403,
+            "Upload object key escapes storage root.",
+        )
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp_path = target.parent / f".tmp-{uuid4().hex}"
+    received = 0
+    try:
+        with tmp_path.open("wb") as sink:
+            async for chunk in body_stream:
+                if not chunk:
+                    continue
+                received += len(chunk)
+                if received > record.max_size_bytes:
+                    raise DirectUploadError(
+                        "UPLOAD_TOO_LARGE",
+                        413,
+                        f"Uploaded payload exceeds limit ({record.max_size_bytes} bytes).",
+                    )
+                sink.write(chunk)
+        if received < 1:
+            raise DirectUploadError(
+                "UPLOAD_CONTENT_MISSING",
+                422,
+                "Uploaded body cannot be empty.",
+            )
+        tmp_path.replace(target)
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
+    return received
+
+
+async def complete_direct_upload(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    upload_id: UUID,
+    expected_sha256: str | None,
+    object_store: DualWriteObjectStore,
+    output_root: Path,
+    now: datetime | None = None,
+) -> UploadCompleteResult:
+    current = now or datetime.now(UTC)
+    record = await session.scalar(
+        select(DirectUploadRecord)
+        .where(
+            DirectUploadRecord.id == upload_id,
+            DirectUploadRecord.tenant_id == tenant_id,
+        )
+        .with_for_update()
+    )
+    if record is None:
+        raise DirectUploadError("UPLOAD_NOT_FOUND", 404, "Upload record was not found.")
+
+    expected_prefix = f"tenants/{tenant_id}/uploads/{upload_id}/"
+    if not record.object_key.startswith(expected_prefix):
+        raise DirectUploadError(
+            "UPLOAD_OBJECT_KEY_FORBIDDEN",
+            403,
+            "Upload object key violates tenant isolation boundary.",
+        )
+
+    if record.expires_at <= current and record.status != "verified":
+        record.status = "expired"
+        record.updated_at = current
+        await session.flush()
+        raise DirectUploadError("UPLOAD_EXPIRED", 422, "Upload ticket has expired.")
+
+    if record.status == "verified" and record.sha256 and record.verified_mime_type and record.actual_size_bytes:
+        return UploadCompleteResult(
+            upload_id=record.id,
+            verified=True,
+            mime_type=record.verified_mime_type,
+            size_bytes=int(record.actual_size_bytes),
+            sha256=record.sha256,
+        )
+
+    materialized = await object_store.materialize(record.object_key)
+    if materialized is None or not materialized.is_file():
+        local_fallback = (output_root / record.object_key).resolve()
+        if local_fallback.is_relative_to(output_root.resolve()) and local_fallback.is_file():
+            materialized = local_fallback
+        else:
+            raise DirectUploadError(
+                "UPLOAD_CONTENT_MISSING",
+                422,
+                "Uploaded object was not found in storage.",
+            )
+
+    actual_size = materialized.stat().st_size
+    if actual_size < 1:
+        record.status = "rejected"
+        record.updated_at = current
+        await session.flush()
+        raise DirectUploadError("UPLOAD_CONTENT_MISSING", 422, "Uploaded file is empty.")
+    if actual_size > record.max_size_bytes:
+        record.status = "rejected"
+        record.updated_at = current
+        await session.flush()
+        raise DirectUploadError(
+            "UPLOAD_TOO_LARGE",
+            413,
+            f"Actual object size ({actual_size} bytes) exceeds limit ({record.max_size_bytes} bytes).",
+        )
+
+    digest = hashlib.sha256()
+    header = b""
+    with materialized.open("rb") as handle:
+        header = handle.read(64)
+        digest.update(header)
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    actual_sha = digest.hexdigest()
+
+    if expected_sha256 is not None and not hmac.compare_digest(actual_sha, expected_sha256.lower()):
+        record.status = "rejected"
+        record.updated_at = current
+        await session.flush()
+        raise DirectUploadError(
+            "UPLOAD_CONTENT_MISMATCH",
+            422,
+            "Uploaded file checksum does not match expected_sha256.",
+        )
+
+    declared_ct = record.declared_content_type
+    width: int | None = None
+    height: int | None = None
+    duration_seconds: float | None = None
+
+    if declared_ct in IMAGE_MIME_TYPES:
+        detected = sniff_image_mime(header)
+        if detected != declared_ct:
+            record.status = "rejected"
+            record.updated_at = current
+            await session.flush()
+            raise DirectUploadError(
+                "UPLOAD_CONTENT_MISMATCH",
+                422,
+                "Actual image content does not match declared MIME type.",
+            )
+    elif declared_ct in VIDEO_MIME_TYPES:
+        expected_container = _EXPECTED_CONTAINER_BY_VIDEO_MIME[declared_ct]
+        detected_container = sniff_video_container(header)
+        if detected_container != expected_container:
+            record.status = "rejected"
+            record.updated_at = current
+            await session.flush()
+            raise DirectUploadError(
+                "UPLOAD_CONTENT_MISMATCH",
+                422,
+                "Actual video container does not match declared format.",
+            )
+        suffix = _SUFFIX_BY_VIDEO_MIME[declared_ct]
+        try:
+            validate_video_magic(suffix, header)
+        except ValueError as exc:
+            record.status = "rejected"
+            record.updated_at = current
+            await session.flush()
+            raise DirectUploadError("UPLOAD_CONTENT_MISMATCH", 422, str(exc)) from exc
+        if shutil.which("ffprobe") is not None:
+            try:
+                probed = await FfprobeMediaProbe().probe(
+                    DownloadedMedia(
+                        path=materialized,
+                        sha256=actual_sha,
+                        size_bytes=actual_size,
+                        mime_type=declared_ct,
+                    )
+                )
+                validate_video_dimensions(
+                    width=probed.width,
+                    height=probed.height,
+                    fps=None,
+                )
+                width = probed.width
+                height = probed.height
+                duration_seconds = probed.duration_seconds
+            except (MediaProbeError, ValueError) as exc:
+                record.status = "rejected"
+                record.updated_at = current
+                await session.flush()
+                raise DirectUploadError("UPLOAD_CONTENT_MISMATCH", 422, str(exc)) from exc
+    else:
+        record.status = "rejected"
+        record.updated_at = current
+        await session.flush()
+        raise DirectUploadError(
+            "UPLOAD_TYPE_UNSUPPORTED",
+            422,
+            "Unsupported declared media type.",
+        )
+
+    record.status = "verified"
+    record.actual_size_bytes = actual_size
+    record.verified_mime_type = declared_ct
+    record.sha256 = actual_sha
+    record.width = width
+    record.height = height
+    record.duration_seconds = duration_seconds
+    record.verified_at = current
+    record.updated_at = current
+    await session.flush()
+    return UploadCompleteResult(
+        upload_id=record.id,
+        verified=True,
+        mime_type=declared_ct,
+        size_bytes=actual_size,
+        sha256=actual_sha,
+    )
+
+
+async def require_verified_uploads(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    upload_ids: Collection[UUID],
+    allowed_purposes: frozenset[str] | None = None,
+) -> list[DirectUploadRecord]:
+    """Strictly require every referenced upload to belong to tenant and be status='verified'."""
+    if not upload_ids:
+        return []
+    unique_ids = list(dict.fromkeys(upload_ids))
+    records = list(
+        await session.scalars(
+            select(DirectUploadRecord).where(
+                DirectUploadRecord.tenant_id == tenant_id,
+                DirectUploadRecord.id.in_(unique_ids),
+            )
+        )
+    )
+    by_id = {rec.id: rec for rec in records}
+    ordered: list[DirectUploadRecord] = []
+    for uid in unique_ids:
+        rec = by_id.get(uid)
+        if rec is None or rec.status != "verified":
+            raise DirectUploadError(
+                "UPLOAD_NOT_VERIFIED",
+                422,
+                f"Upload {uid} is missing or has not passed verification.",
+            )
+        if allowed_purposes is not None and rec.purpose not in allowed_purposes:
+            raise DirectUploadError(
+                "UPLOAD_TYPE_UNSUPPORTED",
+                422,
+                f"Upload {uid} purpose ({rec.purpose}) is not allowed here.",
+            )
+        ordered.append(rec)
+    return ordered

@@ -24,6 +24,7 @@ from app.application.video_project_facts import (
 from app.application.video_projects import VideoProjectNotFound
 from app.domain.common.canonical import canonical_digest
 from app.domain.products.entities import FactStatus
+from app.domain.video.budget import BudgetLimits
 from app.domain.video.consistency import validate_shots_provider_duration_preflight
 from app.domain.video.projects import (
     FactBindingMode,
@@ -150,7 +151,13 @@ class StoryboardNotFoundError(Exception):
 class VideoShotService:
     """Commit-free domain service managing multi-shot projects, versions, and cancellation."""
 
-    def __init__(self, session: AsyncSession, *, tenant_id: UUID | None = None) -> None:
+    def __init__(
+        self,
+        session: AsyncSession,
+        *,
+        tenant_id: UUID | None = None,
+        base_limits: BudgetLimits | None = None,
+    ) -> None:
         self._session = session
         self._projects = VideoProjectRepository(session, tenant_id=tenant_id)
         self._shots = VideoShotRepository(session, tenant_id=tenant_id)
@@ -158,6 +165,28 @@ class VideoShotService:
         self._products = ProductRepository(session, tenant_id=tenant_id)
         self._outbox = VideoProjectOutboxRepository(session, tenant_id=tenant_id)
         self._ledger = PointsLedgerRepository(session, tenant_id=tenant_id)
+        # Override merge hook (B3 / Req #3): caller may supply explicit base_limits
+        # (including operator global caps merged with video_project_budget_overrides).
+        # When omitted, create_shot/update_shot load the latest project override directly
+        # from PostgreSQL via app.application.budget_overrides.
+        self._base_limits = base_limits
+
+    async def _effective_preflight_limits(
+        self,
+        project_id: UUID,
+        target_duration_seconds: int,
+    ) -> BudgetLimits | None:
+        if self._base_limits is not None:
+            return self._base_limits
+        from app.application.budget_overrides import resolve_effective_project_budget_limits
+        from app.settings import settings
+
+        return await resolve_effective_project_budget_limits(
+            self._session,
+            project_id,
+            target_duration_seconds,
+            operator_base_limits=settings.video_project_budget_limits(),
+        )
 
     async def create_project_from_storyboard(
         self,
@@ -444,10 +473,12 @@ class VideoShotService:
                 f"for {target_duration}s target duration)."
             )
         dur = validate_shot_duration(data.duration_seconds)
+        effective_limits = await self._effective_preflight_limits(project_id, target_duration)
         validate_shots_provider_duration_preflight(
             [s.duration_seconds for s in existing] + [dur],
             scene=project.scene,
             target_duration_seconds=target_duration,
+            base_limits=effective_limits,
         )
         t_dur = validate_transition_duration(data.transition_type, data.transition_duration_seconds)
         validate_shot_voiceover_duration(
@@ -514,10 +545,13 @@ class VideoShotService:
         projected_durations = [
             new_duration if s.id == shot_id else s.duration_seconds for s in existing_all
         ]
+        target_duration = _effective_target_duration(project)
+        effective_limits = await self._effective_preflight_limits(project_id, target_duration)
         validate_shots_provider_duration_preflight(
             projected_durations,
             scene=project.scene,
-            target_duration_seconds=_effective_target_duration(project),
+            target_duration_seconds=target_duration,
+            base_limits=effective_limits,
         )
         new_voiceover = (
             data.voiceover_text.strip()

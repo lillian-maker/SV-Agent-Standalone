@@ -60,6 +60,17 @@ export interface components {
     ApprovalScopeState: "current" | "stale";
     ArtifactStatus: "draft" | "validated" | "awaiting_approval" | "blocked" | "approved" | "stale" | "superseded" | "final_with_limits";
     ArtifactType: "reference_bundle" | "decomposition_map" | "pattern_hypothesis" | "replication_plan" | "fact_map" | "replication_contract" | "adaptation_package" | "media_integrity_record" | "replication_finding";
+    AssembleDispatchOutput: {
+      credits_reserved: number | null;
+      project_id: string;
+      provisional: boolean;
+      status: string;
+    };
+    AssembleInput: {
+      enable_background_music?: boolean;
+      transition_type?: "none" | "fade" | "dissolve" | "wipe_left" | "slide_left" | null;
+      voice_id?: string | null;
+    };
     AssetKind: "source_video" | "live_footage";
     AssetRenditionOutput: {
       created_at: string;
@@ -77,6 +88,11 @@ export interface components {
       width: number | null;
     };
     AssetRenditionRole: "original" | "preview_contact_sheet" | "subtitle_sidecar" | "proxy_thumbnail";
+    AssetReuseInput: {
+      aspect_ratio: "9:16" | "16:9" | "1:1";
+      target_duration_seconds: 15 | 30;
+      title: string;
+    };
     AudiencePolicyDefinition: {
       allowed_slots?: Array<string>;
       mode?: "record_only" | "server_owned_profile";
@@ -98,6 +114,12 @@ export interface components {
       email_verified: boolean;
       scopes: Array<string>;
       user_id: string | null;
+    };
+    BatchShotDispatchOutput: {
+      dispatched: Array<components["schemas"]["ShotDispatchOutput"]>;
+      project_id: string;
+      provisional: boolean;
+      total_credits_reserved: number | null;
     };
     BillingProductOutput: {
       bill_month?: string | null;
@@ -134,6 +156,23 @@ export interface components {
       file: string;
       kind: components["schemas"]["AssetKind"];
     };
+    BudgetOverrideInput: {
+      additional_credits?: number;
+      additional_paid_submits?: number;
+      additional_video_seconds?: number;
+      confirmed: boolean;
+      reason: string;
+    };
+    BudgetOverrideOutput: {
+      created_at: string;
+      estimated_additional_credits: number;
+      max_credits: number;
+      max_paid_submits: number;
+      max_video_seconds: number;
+      override_id: string;
+      project_id: string;
+      provisional: boolean;
+    };
     CandidateProjection: {
       created_at: string;
       draft: components["schemas"]["ScriptDraft"];
@@ -154,6 +193,24 @@ export interface components {
       context: "identity" | "comparability" | "product_truth" | "script_validation" | "storyboard" | "performance" | "experiment" | "asset";
       message: string;
       path?: string | null;
+    };
+    CreationIntentInput: {
+      aspect_ratio: "9:16" | "16:9" | "1:1";
+      fast_mode?: boolean;
+      idea_text?: string | null;
+      intent_kind: "product_url" | "product_media" | "idea_text" | "reference_video";
+      product_url?: string | null;
+      target_duration_seconds: 15 | 30;
+      upload_ids?: Array<string>;
+    };
+    CreationIntentOutput: {
+      estimated_credits: number;
+      import_job_id: string | null;
+      next_step: "confirm_facts" | "review_storyboard" | "workspace";
+      product_id: string;
+      project_id: string;
+      proposed_fact_count: number;
+      provisional: boolean;
     };
     CreativeComparisonProjection: {
       asset_evidence: components["schemas"]["EvidenceAvailabilityProjection"];
@@ -197,6 +254,27 @@ export interface components {
       supported_languages: Array<"en" | "zh-CN">;
       version: string;
     };
+    CreditEstimateBreakdownItem: {
+      credits: number;
+      item_key: string;
+      label: string;
+    };
+    CreditEstimateInput: {
+      aspect_ratio: "9:16" | "16:9" | "1:1";
+      include_voiceover?: boolean;
+      quality_tier?: "standard" | "high";
+      shot_count: number;
+      shot_durations?: Array<number> | null;
+      target_duration_seconds: 15 | 30;
+    };
+    CreditEstimateOutput: {
+      available_credits: number | null;
+      breakdown: Array<components["schemas"]["CreditEstimateBreakdownItem"]>;
+      estimated_credits: number;
+      price_card_version: string;
+      provisional: boolean;
+      sufficient_balance: boolean | null;
+    };
     CsrfTokenOutput: {
       csrf_token: string;
       expires_at: string;
@@ -212,6 +290,13 @@ export interface components {
     };
     DeriveVersionInput: {
       fact_bindings: Array<components["schemas"]["FactBindingInput"]>;
+    };
+    EcosystemContextPointersModel: {
+      case_id?: string | null;
+      matter_id?: string | null;
+      metric_version?: string | null;
+      scope_id?: string | null;
+      tenant_id?: string | null;
     };
     EffectClass: "read" | "write";
     EmbedClaimCreateInput: {
@@ -335,6 +420,14 @@ export interface components {
       task_id: string;
       task_revision: number;
     };
+    FactBatchStatusInput: {
+      fact_ids: Array<string>;
+      status: components["schemas"]["FactStatus"];
+    };
+    FactBatchStatusOutput: {
+      impacted_project_ids: Array<string>;
+      updated_count: number;
+    };
     FactBindingInput: {
       fact_id: string;
       shot_index: number;
@@ -360,7 +453,7 @@ export interface components {
       claim: string;
       claim_type: string;
       evidence_excerpt: string;
-      value: Record<string, unknown>;
+      value?: Record<string, unknown>;
     };
     FactStatus: "proposed" | "confirmed" | "rejected" | "locked";
     FactStatusInput: {
@@ -381,6 +474,15 @@ export interface components {
       server_owned: Array<string>;
     };
     FindingSeverity: "blocking";
+    GateDecisionInput: {
+      decision: "approved" | "revise" | "rejected";
+      rationale?: string | null;
+    };
+    GateStateSummary: {
+      gate_key: "script" | "keyframes" | "clips" | "final";
+      status: "pending" | "awaiting_decision" | "approved" | "revise" | "rejected";
+      updated_at: string | null;
+    };
     GoalTrack: "product_replication" | "brand_voice_social_resonance";
     GovernanceSignoffInput: {
       asset_kind: "workflow" | "workbench" | "skill" | "knowledge_base" | "extension_package" | "tool_service";
@@ -486,6 +588,12 @@ export interface components {
     LogoutOutput: {
       logged_out: boolean;
       redirect_url: string | null;
+    };
+    ManualProductCreateInput: {
+      description?: string | null;
+      facts?: Array<components["schemas"]["StudioFactCreateInput"]>;
+      title: string;
+      upload_ids?: Array<string>;
     };
     ManualProductInput: {
       category_path?: Array<string>;
@@ -807,6 +915,14 @@ export interface components {
       currency: string;
     };
     PrimaryMechanism: "narrative-transformation" | "proof-demonstration" | "experience-pov" | "attention-grammar" | "conversion-action" | "trend-native";
+    ProductDetailOutput: {
+      description: string | null;
+      facts: Array<components["schemas"]["StudioFactOutput"]>;
+      images: Array<string>;
+      product_id: string;
+      title: string;
+      updated_at: string;
+    };
     ProductFactOutput: {
       claim: string;
       claim_type: string;
@@ -859,6 +975,14 @@ export interface components {
       selected_facts: Array<components["schemas"]["ComparisonFact"]>;
       snapshot_id: string;
       status: "pass" | "blocked";
+    };
+    ProjectCancelOutput: {
+      cancelled_shot_ids: Array<string>;
+      completed_shot_ids: Array<string>;
+      credits_released_total: number | null;
+      project_id: string;
+      reconciling_shot_ids: Array<string>;
+      status: string;
     };
     ProjectUsageAttributionOutput: {
       credits_released: number;
@@ -1208,6 +1332,74 @@ export interface components {
       scene_key: string;
       unverified_providers: Array<string>;
     };
+    ShotCreateRequest: {
+      bound_fact_ids?: Array<string>;
+      caption_text?: string;
+      duration_seconds: number;
+      position?: number | null;
+      transition_type?: "none" | "fade" | "dissolve" | "wipe_left" | "slide_left";
+      visual_prompt: string;
+      voiceover_text?: string;
+    };
+    ShotDispatchOutput: {
+      credits_reserved: number | null;
+      project_id: string;
+      provisional: boolean;
+      shot_id: string;
+      status: string;
+      version: number;
+    };
+    ShotListOutput: {
+      is_legacy_single_clip: boolean;
+      items: Array<components["schemas"]["ShotOutput"]>;
+      project_id: string;
+      total_duration_seconds: number;
+    };
+    ShotOrderInput: {
+      shot_ids: Array<string>;
+    };
+    ShotOutput: {
+      bound_fact_ids: Array<string>;
+      caption_text: string;
+      clip_url: string | null;
+      credits_used: number;
+      current_version: number;
+      duration_seconds: number;
+      id: string;
+      invalidated_downstream: boolean;
+      keyframe_url: string | null;
+      position: number;
+      status: string;
+      transition_type: "none" | "fade" | "dissolve" | "wipe_left" | "slide_left";
+      updated_at: string;
+      visual_prompt: string;
+      voiceover_text: string;
+    };
+    ShotRegenerateInput: {
+      reason?: string | null;
+    };
+    ShotUpdateRequest: {
+      bound_fact_ids?: Array<string> | null;
+      caption_text?: string | null;
+      duration_seconds?: number | null;
+      transition_type?: "none" | "fade" | "dissolve" | "wipe_left" | "slide_left" | null;
+      visual_prompt?: string | null;
+      voiceover_text?: string | null;
+    };
+    ShotVersionOutput: {
+      clip_url: string | null;
+      created_at: string;
+      credits_charged: number;
+      error_code: string | null;
+      keyframe_url: string | null;
+      status: string;
+      version: number;
+    };
+    ShotVersionPage: {
+      has_more: boolean;
+      items: Array<components["schemas"]["ShotVersionOutput"]>;
+      next_cursor: string | null;
+    };
     SpeakingRateDefinition: {
       max: number;
       unit: "words_per_second" | "han_characters_per_second";
@@ -1292,6 +1484,153 @@ export interface components {
       storyboard_digest: string;
       validation_report: components["schemas"]["ValidationReport"];
     };
+    StudioFactCreateInput: {
+      claim: string;
+      claim_type: string;
+      evidence_excerpt: string;
+    };
+    StudioFactOutput: {
+      claim: string;
+      claim_type: string;
+      evidence_excerpt: string;
+      evidence_kind: string;
+      id: string;
+      referenced_project_count?: number;
+      status: string;
+      updated_at: string;
+    };
+    StudioFeatureFlagsOutput: {
+      avatar_dubbing: boolean;
+      batch_variants: boolean;
+      multi_aspect_ratio: boolean;
+      reference_video_intent: boolean;
+      ticket_auth: boolean;
+      viral_replication: boolean;
+    };
+    StudioLinksOutput: {
+      billing_manage_url: string | null;
+      help_url: string | null;
+      privacy_url: string | null;
+      terms_url: string | null;
+    };
+    StudioMediaAssetDetail: {
+      asset_kind: string;
+      content_hash: string | null;
+      created_at: string;
+      downloadable: boolean;
+      duration_seconds: number | null;
+      file_url: string;
+      id: string;
+      known_unknowns: Array<string>;
+      mime_type: string;
+      reusable: boolean;
+      source_project_id: string;
+      tags: Array<string>;
+      title: string;
+    };
+    StudioMediaAssetItem: {
+      asset_kind: string;
+      created_at: string;
+      downloadable: boolean;
+      duration_seconds: number | null;
+      file_url: string;
+      id: string;
+      mime_type: string;
+      reusable: boolean;
+      source_project_id: string;
+      tags: Array<string>;
+      title: string;
+    };
+    StudioMediaAssetPage: {
+      has_more: boolean;
+      items: Array<components["schemas"]["StudioMediaAssetItem"]>;
+      next_cursor: string | null;
+    };
+    StudioMetadataOutput: {
+      aspect_ratios: Array<"9:16" | "16:9" | "1:1">;
+      durations_seconds: Array<number>;
+      feature_flags: components["schemas"]["StudioFeatureFlagsOutput"];
+      links: components["schemas"]["StudioLinksOutput"];
+      quality_tiers: Array<components["schemas"]["StudioOptionItem"]>;
+      transitions: Array<components["schemas"]["StudioOptionItem"]>;
+      upload_limits: components["schemas"]["StudioUploadLimitsOutput"];
+      voices: Array<components["schemas"]["StudioVoiceItem"]>;
+    };
+    StudioOptionItem: {
+      key: string;
+      label: string;
+    };
+    StudioProductPage: {
+      has_more: boolean;
+      items: Array<components["schemas"]["StudioProductSummary"]>;
+      next_cursor: string | null;
+    };
+    StudioProductSummary: {
+      fact_counts: Record<string, number>;
+      product_id: string;
+      thumbnail_url: string | null;
+      title: string;
+      updated_at: string;
+    };
+    StudioProjectCreateInput: {
+      aspect_ratio: "9:16" | "16:9" | "1:1";
+      context_pointers?: components["schemas"]["EcosystemContextPointersModel"] | null;
+      fast_mode?: boolean;
+      product_id?: string | null;
+      reused_asset_ids?: Array<string>;
+      storyboard_id?: string | null;
+      target_duration_seconds: 15 | 30;
+      title: string;
+    };
+    StudioProjectDetailOutput: {
+      aspect_ratio: string;
+      context_pointers: components["schemas"]["EcosystemContextPointersModel"];
+      created_at: string;
+      credits_released: number;
+      credits_reserved: number;
+      credits_settled: number;
+      delivery_envelope_ready: boolean;
+      final_video_url: string | null;
+      gates: Array<components["schemas"]["GateStateSummary"]>;
+      id: string;
+      is_legacy_single_clip: boolean;
+      latest_event_sequence: number;
+      provisional: boolean;
+      status: string;
+      storyboard_id: string | null;
+      target_duration_seconds: number;
+      title: string;
+      updated_at: string;
+    };
+    StudioProjectPage: {
+      has_more: boolean;
+      items: Array<components["schemas"]["StudioProjectSummary"]>;
+      next_cursor: string | null;
+    };
+    StudioProjectSummary: {
+      aspect_ratio: string;
+      completed_shot_count: number;
+      credits_used: number;
+      id: string;
+      provisional: boolean;
+      shot_count: number;
+      status: string;
+      target_duration_seconds: number;
+      thumbnail_url: string | null;
+      title: string;
+      updated_at: string;
+    };
+    StudioUploadLimitsOutput: {
+      image_max_bytes: number;
+      image_mime_types: Array<string>;
+      video_max_bytes: number;
+      video_mime_types: Array<string>;
+    };
+    StudioVoiceItem: {
+      id: string;
+      label: string;
+      language: string;
+    };
     TargetPlatform: "amazon" | "shopify" | "tiktok_shop" | "meta_ads" | "tiktok_ads" | "google_ads" | "youtube" | "instagram" | "reddit" | "tiktok" | "other";
     TaskInboxItemOutput: {
       active_run_id: string | null;
@@ -1342,6 +1681,34 @@ export interface components {
       languages?: Array<string>;
       name: string;
       voice_id: string;
+    };
+    UploadCompleteInput: {
+      expected_sha256?: string | null;
+    };
+    UploadCompleteOutput: {
+      mime_type: string;
+      sha256: string;
+      size_bytes: number;
+      upload_id: string;
+      verified: boolean;
+    };
+    UploadContentAckOutput: {
+      received_bytes: number;
+      upload_id: string;
+    };
+    UploadInitInput: {
+      content_type: string;
+      filename: string;
+      purpose: string;
+      size_bytes: number;
+    };
+    UploadInitOutput: {
+      expires_at: string;
+      max_size_bytes: number;
+      method: string;
+      required_headers: Record<string, string>;
+      upload_id: string;
+      upload_url: string;
     };
     ValidationError: {
       ctx?: Record<string, unknown>;
@@ -1564,29 +1931,41 @@ export type ApprovalReplayTaskOutput = components["schemas"]["ApprovalReplayTask
 export type ApprovalScopeState = components["schemas"]["ApprovalScopeState"];
 export type ArtifactStatus = components["schemas"]["ArtifactStatus"];
 export type ArtifactType = components["schemas"]["ArtifactType"];
+export type AssembleDispatchOutput = components["schemas"]["AssembleDispatchOutput"];
+export type AssembleInput = components["schemas"]["AssembleInput"];
 export type AssetKind = components["schemas"]["AssetKind"];
 export type AssetRenditionOutput = components["schemas"]["AssetRenditionOutput"];
 export type AssetRenditionRole = components["schemas"]["AssetRenditionRole"];
+export type AssetReuseInput = components["schemas"]["AssetReuseInput"];
 export type AudiencePolicyDefinition = components["schemas"]["AudiencePolicyDefinition"];
 export type AuthAccountItem = components["schemas"]["AuthAccountItem"];
 export type AuthAccountsOutput = components["schemas"]["AuthAccountsOutput"];
 export type AuthMeOutput = components["schemas"]["AuthMeOutput"];
+export type BatchShotDispatchOutput = components["schemas"]["BatchShotDispatchOutput"];
 export type BillingProductOutput = components["schemas"]["BillingProductOutput"];
 export type BillingSummaryOutput = components["schemas"]["BillingSummaryOutput"];
 export type BillingTotalOutput = components["schemas"]["BillingTotalOutput"];
 export type Body_upload_motion_reference_api_v1_video_projects_motion_references_post = components["schemas"]["Body_upload_motion_reference_api_v1_video_projects_motion_references_post"];
 export type Body_upload_project_asset_api_v1_video_projects__project_id__assets_post = components["schemas"]["Body_upload_project_asset_api_v1_video_projects__project_id__assets_post"];
+export type BudgetOverrideInput = components["schemas"]["BudgetOverrideInput"];
+export type BudgetOverrideOutput = components["schemas"]["BudgetOverrideOutput"];
 export type CandidateProjection = components["schemas"]["CandidateProjection"];
 export type ComparisonFact = components["schemas"]["ComparisonFact"];
 export type ComparisonFinding = components["schemas"]["ComparisonFinding"];
+export type CreationIntentInput = components["schemas"]["CreationIntentInput"];
+export type CreationIntentOutput = components["schemas"]["CreationIntentOutput"];
 export type CreativeComparisonProjection = components["schemas"]["CreativeComparisonProjection"];
 export type CreativeDimension = components["schemas"]["CreativeDimension"];
 export type CreativePatternContractOutput = components["schemas"]["CreativePatternContractOutput"];
 export type CreativePatternOutput = components["schemas"]["CreativePatternOutput"];
+export type CreditEstimateBreakdownItem = components["schemas"]["CreditEstimateBreakdownItem"];
+export type CreditEstimateInput = components["schemas"]["CreditEstimateInput"];
+export type CreditEstimateOutput = components["schemas"]["CreditEstimateOutput"];
 export type CsrfTokenOutput = components["schemas"]["CsrfTokenOutput"];
 export type CtaPolicyDefinition = components["schemas"]["CtaPolicyDefinition"];
 export type DeleteAccountOutput = components["schemas"]["DeleteAccountOutput"];
 export type DeriveVersionInput = components["schemas"]["DeriveVersionInput"];
+export type EcosystemContextPointersModel = components["schemas"]["EcosystemContextPointersModel"];
 export type EffectClass = components["schemas"]["EffectClass"];
 export type EmbedClaimCreateInput = components["schemas"]["EmbedClaimCreateInput"];
 export type EmbedClaimCreatedOutput = components["schemas"]["EmbedClaimCreatedOutput"];
@@ -1607,6 +1986,8 @@ export type EvidenceSubjectOutput = components["schemas"]["EvidenceSubjectOutput
 export type EvidenceWindowOutput = components["schemas"]["EvidenceWindowOutput"];
 export type EvidenceWorkspaceRunOutput = components["schemas"]["EvidenceWorkspaceRunOutput"];
 export type EvidenceWorkspaceTaskOutput = components["schemas"]["EvidenceWorkspaceTaskOutput"];
+export type FactBatchStatusInput = components["schemas"]["FactBatchStatusInput"];
+export type FactBatchStatusOutput = components["schemas"]["FactBatchStatusOutput"];
 export type FactBindingInput = components["schemas"]["FactBindingInput"];
 export type FactClaimEvidenceOutput = components["schemas"]["FactClaimEvidenceOutput"];
 export type FactGateClaimOutput = components["schemas"]["FactGateClaimOutput"];
@@ -1616,6 +1997,8 @@ export type FactStatusInput = components["schemas"]["FactStatusInput"];
 export type FactTraceabilityOutput = components["schemas"]["FactTraceabilityOutput"];
 export type FieldPolicyDefinition = components["schemas"]["FieldPolicyDefinition"];
 export type FindingSeverity = components["schemas"]["FindingSeverity"];
+export type GateDecisionInput = components["schemas"]["GateDecisionInput"];
+export type GateStateSummary = components["schemas"]["GateStateSummary"];
 export type GoalTrack = components["schemas"]["GoalTrack"];
 export type GovernanceSignoffInput = components["schemas"]["GovernanceSignoffInput"];
 export type GovernanceSignoffOutput = components["schemas"]["GovernanceSignoffOutput"];
@@ -1630,6 +2013,7 @@ export type LedgerDiscrepancyOutput = components["schemas"]["LedgerDiscrepancyOu
 export type LedgerReconciliationReportOutput = components["schemas"]["LedgerReconciliationReportOutput"];
 export type LogoutInput = components["schemas"]["LogoutInput"];
 export type LogoutOutput = components["schemas"]["LogoutOutput"];
+export type ManualProductCreateInput = components["schemas"]["ManualProductCreateInput"];
 export type ManualProductInput = components["schemas"]["ManualProductInput"];
 export type MediaAssetDetailOutput = components["schemas"]["MediaAssetDetailOutput"];
 export type MediaAssetEventOutput = components["schemas"]["MediaAssetEventOutput"];
@@ -1665,6 +2049,7 @@ export type PerformanceWindowOutput = components["schemas"]["PerformanceWindowOu
 export type PointsLedgerEntryOutput = components["schemas"]["PointsLedgerEntryOutput"];
 export type PriceInput = components["schemas"]["PriceInput"];
 export type PrimaryMechanism = components["schemas"]["PrimaryMechanism"];
+export type ProductDetailOutput = components["schemas"]["ProductDetailOutput"];
 export type ProductFactOutput = components["schemas"]["ProductFactOutput"];
 export type ProductImportInput = components["schemas"]["ProductImportInput"];
 export type ProductImportOutput = components["schemas"]["ProductImportOutput"];
@@ -1672,6 +2057,7 @@ export type ProductOutput = components["schemas"]["ProductOutput"];
 export type ProductSnapshotOutput = components["schemas"]["ProductSnapshotOutput"];
 export type ProductSnapshotWithFactsOutput = components["schemas"]["ProductSnapshotWithFactsOutput"];
 export type ProductTruthGateProjection = components["schemas"]["ProductTruthGateProjection"];
+export type ProjectCancelOutput = components["schemas"]["ProjectCancelOutput"];
 export type ProjectUsageAttributionOutput = components["schemas"]["ProjectUsageAttributionOutput"];
 export type ProjectsUsageOutput = components["schemas"]["ProjectsUsageOutput"];
 export type PromotionFactInput = components["schemas"]["PromotionFactInput"];
@@ -1719,6 +2105,15 @@ export type SessionInfoOutput = components["schemas"]["SessionInfoOutput"];
 export type SetupWizardOutput = components["schemas"]["SetupWizardOutput"];
 export type SetupWizardRequirementOutput = components["schemas"]["SetupWizardRequirementOutput"];
 export type SetupWizardSceneReadinessOutput = components["schemas"]["SetupWizardSceneReadinessOutput"];
+export type ShotCreateRequest = components["schemas"]["ShotCreateRequest"];
+export type ShotDispatchOutput = components["schemas"]["ShotDispatchOutput"];
+export type ShotListOutput = components["schemas"]["ShotListOutput"];
+export type ShotOrderInput = components["schemas"]["ShotOrderInput"];
+export type ShotOutput = components["schemas"]["ShotOutput"];
+export type ShotRegenerateInput = components["schemas"]["ShotRegenerateInput"];
+export type ShotUpdateRequest = components["schemas"]["ShotUpdateRequest"];
+export type ShotVersionOutput = components["schemas"]["ShotVersionOutput"];
+export type ShotVersionPage = components["schemas"]["ShotVersionPage"];
 export type SpeakingRateDefinition = components["schemas"]["SpeakingRateDefinition"];
 export type StageKey = components["schemas"]["StageKey"];
 export type StageStatus = components["schemas"]["StageStatus"];
@@ -1730,6 +2125,23 @@ export type StoryboardPreflight = components["schemas"]["StoryboardPreflight"];
 export type StoryboardPreview = components["schemas"]["StoryboardPreview"];
 export type StoryboardPreviewShot = components["schemas"]["StoryboardPreviewShot"];
 export type StoryboardVersionOutput = components["schemas"]["StoryboardVersionOutput"];
+export type StudioFactCreateInput = components["schemas"]["StudioFactCreateInput"];
+export type StudioFactOutput = components["schemas"]["StudioFactOutput"];
+export type StudioFeatureFlagsOutput = components["schemas"]["StudioFeatureFlagsOutput"];
+export type StudioLinksOutput = components["schemas"]["StudioLinksOutput"];
+export type StudioMediaAssetDetail = components["schemas"]["StudioMediaAssetDetail"];
+export type StudioMediaAssetItem = components["schemas"]["StudioMediaAssetItem"];
+export type StudioMediaAssetPage = components["schemas"]["StudioMediaAssetPage"];
+export type StudioMetadataOutput = components["schemas"]["StudioMetadataOutput"];
+export type StudioOptionItem = components["schemas"]["StudioOptionItem"];
+export type StudioProductPage = components["schemas"]["StudioProductPage"];
+export type StudioProductSummary = components["schemas"]["StudioProductSummary"];
+export type StudioProjectCreateInput = components["schemas"]["StudioProjectCreateInput"];
+export type StudioProjectDetailOutput = components["schemas"]["StudioProjectDetailOutput"];
+export type StudioProjectPage = components["schemas"]["StudioProjectPage"];
+export type StudioProjectSummary = components["schemas"]["StudioProjectSummary"];
+export type StudioUploadLimitsOutput = components["schemas"]["StudioUploadLimitsOutput"];
+export type StudioVoiceItem = components["schemas"]["StudioVoiceItem"];
 export type TargetPlatform = components["schemas"]["TargetPlatform"];
 export type TaskInboxItemOutput = components["schemas"]["TaskInboxItemOutput"];
 export type TaskInboxLane = components["schemas"]["TaskInboxLane"];
@@ -1741,6 +2153,11 @@ export type TicketExchangeInput = components["schemas"]["TicketExchangeInput"];
 export type ToolRunStatus = components["schemas"]["ToolRunStatus"];
 export type TtsVoiceListOutput = components["schemas"]["TtsVoiceListOutput"];
 export type TtsVoiceOutput = components["schemas"]["TtsVoiceOutput"];
+export type UploadCompleteInput = components["schemas"]["UploadCompleteInput"];
+export type UploadCompleteOutput = components["schemas"]["UploadCompleteOutput"];
+export type UploadContentAckOutput = components["schemas"]["UploadContentAckOutput"];
+export type UploadInitInput = components["schemas"]["UploadInitInput"];
+export type UploadInitOutput = components["schemas"]["UploadInitOutput"];
 export type ValidationError = components["schemas"]["ValidationError"];
 export type ValidationFinding = components["schemas"]["ValidationFinding"];
 export type ValidationReport = components["schemas"]["ValidationReport"];
@@ -2121,6 +2538,27 @@ export interface paths {
         "200": {
           content: {
             "application/json": Array<components["schemas"]["CreativePatternOutput"]>;
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/credits/estimate": {
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["CreditEstimateInput"];
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["CreditEstimateOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
           };
         };
       };
@@ -2570,6 +3008,32 @@ export interface paths {
         "201": {
           content: {
             "application/json": components["schemas"]["ProductFactOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/products/{product_id}/facts/batch-status": {
+    post: {
+      parameters: {
+        path: {
+          product_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["FactBatchStatusInput"];
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["FactBatchStatusOutput"];
           };
         };
         "422": {
@@ -3091,6 +3555,252 @@ export interface paths {
       };
     };
   };
+  "/api/v1/studio/intents": {
+    post: {
+      parameters: {
+        header: {
+          "Idempotency-Key": string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["CreationIntentInput"];
+        };
+      };
+      responses: {
+        "201": {
+          content: {
+            "application/json": components["schemas"]["CreationIntentOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/studio/media-assets": {
+    get: {
+      parameters: {
+        query: {
+          asset_kind?: components["schemas"]["MediaAssetKind"] | null;
+          cursor?: string | null;
+          include_archived?: boolean;
+          limit?: number;
+          product_id?: string | null;
+          q?: string | null;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["StudioMediaAssetPage"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/studio/media-assets/{asset_id}": {
+    get: {
+      parameters: {
+        path: {
+          asset_id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["StudioMediaAssetDetail"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/studio/media-assets/{asset_id}/reuse": {
+    post: {
+      parameters: {
+        header: {
+          "Idempotency-Key": string;
+        };
+        path: {
+          asset_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["AssetReuseInput"];
+        };
+      };
+      responses: {
+        "201": {
+          content: {
+            "application/json": components["schemas"]["StudioProjectDetailOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/studio/metadata": {
+    get: {
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["StudioMetadataOutput"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/studio/products": {
+    get: {
+      parameters: {
+        query: {
+          cursor?: string | null;
+          limit?: number;
+          q?: string | null;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["StudioProductPage"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["ManualProductCreateInput"];
+        };
+      };
+      responses: {
+        "201": {
+          content: {
+            "application/json": components["schemas"]["ProductDetailOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/studio/products/{product_id}": {
+    get: {
+      parameters: {
+        path: {
+          product_id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["ProductDetailOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/studio/video-projects": {
+    get: {
+      parameters: {
+        query: {
+          cursor?: string | null;
+          include_archived?: boolean;
+          limit?: number;
+          q?: string | null;
+          status?: string | null;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["StudioProjectPage"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+    post: {
+      parameters: {
+        header: {
+          "Idempotency-Key": string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["StudioProjectCreateInput"];
+        };
+      };
+      responses: {
+        "201": {
+          content: {
+            "application/json": components["schemas"]["StudioProjectDetailOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/studio/video-projects/{project_id}": {
+    get: {
+      parameters: {
+        path: {
+          project_id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["StudioProjectDetailOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
   "/api/v1/tasks": {
     get: {
       responses: {
@@ -3181,6 +3891,95 @@ export interface paths {
         "200": {
           content: {
             "application/json": components["schemas"]["ApprovalReplayOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/uploads": {
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["UploadInitInput"];
+        };
+      };
+      responses: {
+        "201": {
+          content: {
+            "application/json": components["schemas"]["UploadInitOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/uploads/{upload_id}/complete": {
+    post: {
+      parameters: {
+        path: {
+          upload_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["UploadCompleteInput"];
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["UploadCompleteOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/uploads/{upload_id}/content": {
+    put: {
+      parameters: {
+        path: {
+          upload_id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["UploadContentAckOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/uploads/{upload_id}/file": {
+    get: {
+      parameters: {
+        path: {
+          upload_id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": unknown;
           };
         };
         "422": {
@@ -3441,8 +4240,8 @@ export interface paths {
       };
     };
   };
-  "/api/v1/video-projects/{project_id}/artifact": {
-    get: {
+  "/api/v1/video-projects/{project_id}/archive": {
+    post: {
       parameters: {
         path: {
           project_id: string;
@@ -3451,7 +4250,60 @@ export interface paths {
       responses: {
         "200": {
           content: {
+            "application/json": components["schemas"]["StudioProjectDetailOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/video-projects/{project_id}/artifact": {
+    get: {
+      parameters: {
+        path: {
+          project_id: string;
+        };
+        query: {
+          disposition?: "inline" | "attachment";
+        };
+      };
+      responses: {
+        "200": {
+          content: {
             "application/json": unknown;
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/video-projects/{project_id}/assemble": {
+    post: {
+      parameters: {
+        header: {
+          "Idempotency-Key": string;
+        };
+        path: {
+          project_id: string;
+        };
+      };
+      requestBody?: {
+        content: {
+          "application/json": components["schemas"]["AssembleInput"] | null;
+        };
+      };
+      responses: {
+        "202": {
+          content: {
+            "application/json": components["schemas"]["AssembleDispatchOutput"];
           };
         };
         "422": {
@@ -3557,6 +4409,56 @@ export interface paths {
       };
     };
   };
+  "/api/v1/video-projects/{project_id}/budget-override": {
+    post: {
+      parameters: {
+        header: {
+          "Idempotency-Key": string;
+        };
+        path: {
+          project_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["BudgetOverrideInput"];
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["BudgetOverrideOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/video-projects/{project_id}/cancel": {
+    post: {
+      parameters: {
+        path: {
+          project_id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["ProjectCancelOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
   "/api/v1/video-projects/{project_id}/duplicate": {
     post: {
       parameters: {
@@ -3573,6 +4475,60 @@ export interface paths {
         "201": {
           content: {
             "application/json": components["schemas"]["VideoProjectOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/video-projects/{project_id}/events/stream": {
+    get: {
+      parameters: {
+        header: {
+          "Last-Event-ID"?: string | null;
+        };
+        path: {
+          project_id: string;
+        };
+        query: {
+          after_sequence?: number | null;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": unknown;
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/video-projects/{project_id}/gates/{gate_key}": {
+    post: {
+      parameters: {
+        path: {
+          gate_key: "script" | "keyframes" | "clips" | "final";
+          project_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["GateDecisionInput"];
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["StudioProjectDetailOutput"];
           };
         };
         "422": {
@@ -3802,6 +4758,251 @@ export interface paths {
       };
     };
   };
+  "/api/v1/video-projects/{project_id}/shots": {
+    get: {
+      parameters: {
+        path: {
+          project_id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["ShotListOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+    post: {
+      parameters: {
+        path: {
+          project_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["ShotCreateRequest"];
+        };
+      };
+      responses: {
+        "201": {
+          content: {
+            "application/json": components["schemas"]["ShotOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/video-projects/{project_id}/shots/generate-all": {
+    post: {
+      parameters: {
+        header: {
+          "Idempotency-Key": string;
+        };
+        path: {
+          project_id: string;
+        };
+      };
+      responses: {
+        "202": {
+          content: {
+            "application/json": components["schemas"]["BatchShotDispatchOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/video-projects/{project_id}/shots/order": {
+    put: {
+      parameters: {
+        path: {
+          project_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["ShotOrderInput"];
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["ShotListOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/video-projects/{project_id}/shots/{shot_id}": {
+    delete: {
+      parameters: {
+        path: {
+          project_id: string;
+          shot_id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["ShotListOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+    patch: {
+      parameters: {
+        path: {
+          project_id: string;
+          shot_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["ShotUpdateRequest"];
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["ShotOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/video-projects/{project_id}/shots/{shot_id}/cancel": {
+    post: {
+      parameters: {
+        path: {
+          project_id: string;
+          shot_id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["ShotOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/video-projects/{project_id}/shots/{shot_id}/generate": {
+    post: {
+      parameters: {
+        header: {
+          "Idempotency-Key": string;
+        };
+        path: {
+          project_id: string;
+          shot_id: string;
+        };
+      };
+      responses: {
+        "202": {
+          content: {
+            "application/json": components["schemas"]["ShotDispatchOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/video-projects/{project_id}/shots/{shot_id}/regenerate": {
+    post: {
+      parameters: {
+        header: {
+          "Idempotency-Key": string;
+        };
+        path: {
+          project_id: string;
+          shot_id: string;
+        };
+      };
+      requestBody?: {
+        content: {
+          "application/json": components["schemas"]["ShotRegenerateInput"] | null;
+        };
+      };
+      responses: {
+        "202": {
+          content: {
+            "application/json": components["schemas"]["ShotDispatchOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/video-projects/{project_id}/shots/{shot_id}/versions": {
+    get: {
+      parameters: {
+        path: {
+          project_id: string;
+          shot_id: string;
+        };
+        query: {
+          cursor?: string | null;
+          limit?: number;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["ShotVersionPage"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
   "/api/v1/video-projects/{project_id}/skip": {
     post: {
       parameters: {
@@ -3818,6 +5019,27 @@ export interface paths {
         "200": {
           content: {
             "application/json": components["schemas"]["VideoProjectOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/video-projects/{project_id}/unarchive": {
+    post: {
+      parameters: {
+        path: {
+          project_id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["StudioProjectDetailOutput"];
           };
         };
         "422": {

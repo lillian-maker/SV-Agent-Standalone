@@ -34,7 +34,11 @@ class ProductImportService:
         tenant_id = resolve_session_tenant(self.session, self._explicit_tenant_id)
         input_digest = canonical_digest({"url": url})
         job_id = uuid4()
-        async with self.session.begin():
+        async with (
+            self.session.begin_nested()
+            if self.session.in_transaction()
+            else self.session.begin()
+        ):
             products = ProductRepository(self.session, tenant_id=tenant_id)
             source = await products.get_or_create_url_source(url)
             inserted_id = await self.session.scalar(

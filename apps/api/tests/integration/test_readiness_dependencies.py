@@ -92,8 +92,9 @@ async def test_readiness_fails_503_without_leaking_internals_when_dependency_dow
 @pytest.mark.parametrize(
     ("db_revision", "expected_ready"),
     [
-        ("0034_shots_and_multiclip", True),           # equal to code head
-        ("0035_future_forward_expand", True),        # newer than code head (rollback-safe)
+        ("0035_studio_uploads_limits_cap", True),     # equal to code head
+        ("0036_future_forward_expand", True),        # newer than code head (rollback-safe)
+        ("0034_shots_and_multiclip", False),         # B2 revision behind head
         ("0033_web_sessions_and_tickets", False),    # B1 revision behind head
         ("0032_data_align_mcp_idempotency", False),  # known older revision behind head
         (None, False),                               # missing revision
@@ -105,7 +106,7 @@ def test_alembic_revision_compatibility_equal_newer_and_behind(
     expected_ready: bool,
 ) -> None:
     code_head, known = health.load_alembic_revision_graph()
-    assert code_head == "0034_shots_and_multiclip"
+    assert code_head == "0035_studio_uploads_limits_cap"
     assert health.is_alembic_revision_compatible(db_revision, code_head, known) is expected_ready
 
 

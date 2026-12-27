@@ -10,6 +10,7 @@ from app.adapters.db import (  # noqa: F401
     motion_reference_models,
     points_ledger_models,
     provider_credential_models,
+    studio_models,
     sv_agent_models,
     tenant_models,
     video_generation_models,

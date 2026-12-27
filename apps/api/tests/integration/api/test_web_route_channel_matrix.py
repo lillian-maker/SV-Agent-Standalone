@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.auth import (
     ROUTE_AUTH_POLICIES,
+    UPLOAD_SIGNATURE_SELF_GUARDED_ROUTES,
     WEB_PUBLIC_AUTH_ROUTES,
 )
 from app.domain.identity.web_session import WEB_SESSION_COOKIE_NAME
@@ -47,12 +48,15 @@ def _sample_path(template: str) -> str:
         .replace("{generation_id}", str(uuid4()))
         .replace("{project_id}", str(uuid4()))
         .replace("{asset_id}", str(uuid4()))
+        .replace("{shot_id}", str(uuid4()))
+        .replace("{upload_id}", str(uuid4()))
+        .replace("{gate_key}", "script_review")
         .replace("{provider_key}", "openai")
         .replace("{filename}", "sample.mp4")
     )
 
 
-def _contract_b1_operations() -> set[tuple[str, str]]:
+def _contract_operations_for_sessions(sessions: set[str]) -> set[tuple[str, str]]:
     spec = yaml.safe_load(STUDIO_CONTRACT.read_text(encoding="utf-8"))
     ops: set[tuple[str, str]] = set()
     for path_key, path_item in (spec.get("paths") or {}).items():
@@ -60,14 +64,16 @@ def _contract_b1_operations() -> set[tuple[str, str]]:
             continue
         for method in ("get", "post", "put", "patch", "delete"):
             op = path_item.get(method)
-            if isinstance(op, dict) and op.get("x-sv-owner-session") == "B1":
+            if isinstance(op, dict) and op.get("x-sv-owner-session") in sessions:
                 ops.add((method.upper(), path_key))
     return ops
 
 
-def test_web_reachable_routes_equal_exact_b1_contract_set() -> None:
-    contract_b1 = _contract_b1_operations()
+def test_web_reachable_routes_equal_exact_b1_and_b3_contract_set() -> None:
+    contract_b1 = _contract_operations_for_sessions({"B1"})
+    contract_b3 = _contract_operations_for_sessions({"B3"})
     assert len(contract_b1) == 18
+    assert len(contract_b3) == 35
 
     policy_web_ops = {
         key
@@ -77,8 +83,8 @@ def test_web_reachable_routes_equal_exact_b1_contract_set() -> None:
     public_web_ops = {
         (method, path) for method, path in WEB_PUBLIC_AUTH_ROUTES if method != "HEAD"
     }
-    actual_web_ops = policy_web_ops | public_web_ops
-    assert actual_web_ops == contract_b1
+    actual_web_ops = policy_web_ops | public_web_ops | set(UPLOAD_SIGNATURE_SELF_GUARDED_ROUTES)
+    assert actual_web_ops == (contract_b1 | contract_b3)
 
 
 async def test_channel_isolation_desktop_alias_cookie_ignore_and_dual_cred_guard(
@@ -214,14 +220,18 @@ async def test_channel_isolation_desktop_alias_cookie_ignore_and_dual_cred_guard
         )
         assert r_ticket_and_bearer.status_code == 200
 
-        # 7. Desktop alias MUST reject web-only public auth routes with 403
+        # 7. Desktop alias MUST reject web-only public auth routes and self-guarded upload PUT with 403
         #    (mapped to Soul ErrorEnvelope FORBIDDEN on /api/desktop/v1/*).
         r_desktop_login = await client.get("/api/desktop/v1/auth/login")
         assert r_desktop_login.status_code == 403
         assert r_desktop_login.json()["error"]["code"] == "FORBIDDEN"
 
+        r_desktop_upload = await client.put(f"/api/desktop/v1/uploads/{uuid4()}/content")
+        assert r_desktop_upload.status_code == 403
+        assert r_desktop_upload.json()["error"]["code"] == "FORBIDDEN"
 
-async def test_forged_web_session_cookie_rejected_on_all_15_web_routes(
+
+async def test_forged_web_session_cookie_rejected_on_all_web_policy_routes(
     db_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -233,7 +243,7 @@ async def test_forged_web_session_cookie_rejected_on_all_15_web_routes(
         for key, policy in ROUTE_AUTH_POLICIES.items()
         if "web_session" in policy.allowed_channels
     )
-    assert len(web_policy_routes) == 15
+    assert len(web_policy_routes) == 49
 
     forged_cookies = (
         "forged-random-session-value-0123456789abcdef",

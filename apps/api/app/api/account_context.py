@@ -41,9 +41,15 @@ def is_governance_role_allowed(
     policy: RouteAuthPolicy,
 ) -> bool:
     """Single source of truth for governance-role checks."""
-    if not policy.require_governance_role:
-        return True
     if principal.auth_source not in {"oidc_bearer", "web_session"}:
+        return True
+    required = (
+        policy.web_require_governance_role
+        if principal.auth_source == "web_session"
+        and policy.web_require_governance_role is not None
+        else policy.require_governance_role
+    )
+    if not required:
         return True
     return context.role in _GOVERNANCE_ROLES
 

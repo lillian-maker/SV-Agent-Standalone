@@ -283,15 +283,13 @@ paths:
               schema: { $ref: "#/components/schemas/StudioProductPage" }
         "401":
           $ref: "#/components/responses/Problem401"
-
-  /api/v1/products:
     post:
       operationId: create_manual_product
       tags: [products_facts]
       summary: Create a manual product with optional uploaded media and initial proposed facts
-      x-sv-status: "existing_needs_adjustment"
+      x-sv-status: "new"
       x-sv-owner-session: "B3"
-      x-sv-auth: "web_session_csrf_or_desktop_bearer"
+      x-sv-auth: "web_session_csrf"
       x-sv-idempotency: "idempotency_key_header"
       requestBody:
         required: true
@@ -306,6 +304,7 @@ paths:
               schema: { $ref: "#/components/schemas/ProductDetailOutput" }
         "422":
           $ref: "#/components/responses/Problem422"
+
 
   /api/v1/product-imports:
     post:
@@ -356,14 +355,14 @@ paths:
         "404":
           $ref: "#/components/responses/Problem404"
 
-  /api/v1/products/{product_id}:
+  /api/v1/studio/products/{product_id}:
     get:
       operationId: get_product_detail
       tags: [products_facts]
       summary: Get product snapshot, selling points, and referencing projects summary
-      x-sv-status: "existing_needs_adjustment"
+      x-sv-status: "new"
       x-sv-owner-session: "B3"
-      x-sv-auth: "web_session_or_desktop_bearer"
+      x-sv-auth: "web_session"
       x-sv-idempotency: "safe_read"
       parameters:
         - name: product_id
@@ -613,6 +612,34 @@ paths:
               schema: { $ref: "#/components/schemas/StudioProjectDetailOutput" }
         "404":
           $ref: "#/components/responses/Problem404"
+
+  /api/v1/video-projects/{project_id}/budget-override:
+    post:
+      operationId: override_project_budget
+      tags: [video_projects]
+      summary: Record explicit seller confirmation to widen project caps (never overrides operator 0=forbidden; capped at 2x derived hard cap)
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session_csrf"
+      x-sv-idempotency: "idempotency_key_header"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BudgetOverrideInput" }
+      responses:
+        "200":
+          description: Monotonically widened budget cap applied and audited
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BudgetOverrideOutput" }
+        "403":
+          $ref: "#/components/responses/Problem403"
+        "422":
+          $ref: "#/components/responses/Problem422"
 
   # =========================================================================
   # 5. shots
@@ -1297,8 +1324,36 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/UploadContentAckOutput" }
+        "409":
+          $ref: "#/components/responses/Problem409"
         "413":
           $ref: "#/components/responses/Problem413"
+
+  /api/v1/uploads/{upload_id}/file:
+    get:
+      operationId: download_direct_upload_file
+      tags: [direct_uploads]
+      summary: Serve a verified tenant-owned direct upload via web session or v3 resource ticket
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session_or_resource_ticket"
+      x-sv-idempotency: "safe_read"
+      parameters:
+        - name: upload_id
+          in: path
+          required: true
+          description: Upload UUID
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Verified uploaded file bytes
+          content:
+            application/octet-stream:
+              schema: { type: string, format: binary }
+        "401":
+          $ref: "#/components/responses/Problem401"
+        "404":
+          $ref: "#/components/responses/Problem404"
 
   /api/v1/uploads/{upload_id}/complete:
     post:
@@ -1900,7 +1955,32 @@ components:
         completed_shot_ids: { type: array, description: "Shots preserved as completed", items: { type: string, format: uuid } }
         cancelled_shot_ids: { type: array, description: "Shots stopped and cancelled", items: { type: string, format: uuid } }
         reconciling_shot_ids: { type: array, description: "Shots held for reconciliation with frozen credits", items: { type: string, format: uuid } }
-        credits_released_total: { type: integer, minimum: 0, description: "Total integer credits released immediately" }
+        credits_released_total: { type: [integer, "null"], minimum: 0, description: "Total integer credits released immediately (null when no ledger entries exist)" }
+
+    BudgetOverrideInput:
+      type: object
+      additionalProperties: false
+      required: [confirmed, reason]
+      properties:
+        confirmed: { type: boolean, description: "Explicit seller confirmation flag (must be true)" }
+        additional_video_seconds: { type: integer, minimum: 0, description: "Additional provider-requested video seconds requested above current cap" }
+        additional_credits: { type: integer, minimum: 0, description: "Additional integer credits requested above current cap" }
+        additional_paid_submits: { type: integer, minimum: 0, description: "Additional paid submit attempts requested above current cap" }
+        reason: { type: string, minLength: 1, maxLength: 500, description: "Seller justification for widening project caps" }
+
+    BudgetOverrideOutput:
+      type: object
+      additionalProperties: false
+      required: [override_id, project_id, max_video_seconds, max_credits, max_paid_submits, estimated_additional_credits, provisional, created_at]
+      properties:
+        override_id: { type: string, format: uuid, description: "Immutable append-only override audit record UUID" }
+        project_id: { type: string, format: uuid, description: "Video project UUID" }
+        max_video_seconds: { type: number, minimum: 0, description: "New effective provider-requested video seconds cap" }
+        max_credits: { type: integer, minimum: 0, description: "New effective integer credit cap (1 credit = ¥0.1)" }
+        max_paid_submits: { type: integer, minimum: 0, description: "New effective paid submit count cap" }
+        estimated_additional_credits: { type: integer, minimum: 0, description: "Estimated additional integer credits unlocked" }
+        provisional: { type: boolean, description: "True while pricing uses placeholder values" }
+        created_at: { type: string, format: date-time, description: "UTC confirmation timestamp" }
 
     ShotOutput:
       type: object
@@ -1916,7 +1996,7 @@ components:
         transition_type: { $ref: "#/components/schemas/TransitionType", description: "Transition into next shot" }
         bound_fact_ids: { type: array, description: "Confirmed/locked selling-point UUIDs backing claims", items: { type: string, format: uuid } }
         status: { $ref: "#/components/schemas/ShotStatus", description: "Shot lifecycle state" }
-        current_version: { type: integer, minimum: 1, description: "Current append-only version number" }
+        current_version: { type: integer, minimum: 0, description: "Current append-only version number (0 when never generated)" }
         keyframe_url: { type: [string, "null"], description: "Authorized relative keyframe URL" }
         clip_url: { type: [string, "null"], description: "Authorized relative shot clip URL" }
         credits_used: { type: integer, minimum: 0, description: "Settled integer credits for current version" }
@@ -1979,7 +2059,7 @@ components:
         shot_id: { type: string, format: uuid, description: "Shot UUID" }
         version: { type: integer, minimum: 1, description: "Version created for this run" }
         status: { $ref: "#/components/schemas/ShotStatus", description: "Queued shot status" }
-        credits_reserved: { type: integer, minimum: 0, description: "Reserved integer credits (1 credit = ¥0.1)" }
+        credits_reserved: { type: [integer, "null"], minimum: 0, description: "Reserved integer credits (1 credit = ¥0.1; null when no ledger entry yet)" }
         provisional: { type: boolean, description: "True if priced with placeholder card" }
 
     BatchShotDispatchOutput:
@@ -1989,7 +2069,7 @@ components:
       properties:
         project_id: { type: string, format: uuid, description: "Project UUID" }
         dispatched: { type: array, description: "Queued shots", items: { $ref: "#/components/schemas/ShotDispatchOutput" } }
-        total_credits_reserved: { type: integer, minimum: 0, description: "Sum of reserved integer credits" }
+        total_credits_reserved: { type: [integer, "null"], minimum: 0, description: "Sum of reserved integer credits (null when no ledger entries yet)" }
         provisional: { type: boolean, description: "True if priced with placeholder card" }
 
     ShotVersionOutput:
@@ -2078,7 +2158,7 @@ components:
       properties:
         project_id: { type: string, format: uuid, description: "Project UUID" }
         status: { $ref: "#/components/schemas/ProjectStatus", description: "Project status after queuing assembly" }
-        credits_reserved: { type: integer, minimum: 0, description: "Reserved integer credits for assembly/voiceover" }
+        credits_reserved: { type: [integer, "null"], minimum: 0, description: "Reserved integer credits for assembly/voiceover (null when no ledger entry yet)" }
         provisional: { type: boolean, description: "True if priced with placeholder card" }
 
     ReviewCheckItem:
@@ -2278,6 +2358,12 @@ components:
         shot_count: { type: integer, minimum: 1, maximum: 20, description: "Number of shots to generate" }
         quality_tier: { type: string, enum: [standard, high], description: "Seller-facing quality tier" }
         include_voiceover: { type: boolean, description: "Whether voiceover synthesis is included" }
+        shot_durations:
+          type: [array, "null"]
+          minItems: 1
+          maxItems: 12
+          description: "Optional per-shot durations (1-15s each); length must equal shot_count and sum must equal target_duration_seconds"
+          items: { type: integer, minimum: 1, maximum: 15 }
 
     CreditEstimateBreakdownItem:
       type: object

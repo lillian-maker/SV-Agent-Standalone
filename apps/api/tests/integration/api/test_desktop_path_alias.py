@@ -19,6 +19,7 @@ from app.api.auth import (
     METRICS_SELF_GUARDED_ROUTES,
     PUBLIC_OAUTH_METADATA_ROUTES,
     ROUTE_AUTH_POLICIES,
+    UPLOAD_SIGNATURE_SELF_GUARDED_ROUTES,
     WEB_PUBLIC_AUTH_ROUTES,
     _iter_app_routes,
 )
@@ -163,10 +164,11 @@ async def test_desktop_alias_returns_200_matches_direct_v1_and_records_prefix(
         ("GET", "/api/v1/auth/login"),
         ("GET", "/api/v1/auth/callback"),
         ("POST", "/api/v1/auth/exchange"),
+        *UPLOAD_SIGNATURE_SELF_GUARDED_ROUTES,
     }
-    assert len(ROUTE_AUTH_POLICIES) == 92
+    assert len(ROUTE_AUTH_POLICIES) == 125
     assert route_keys - set(ROUTE_AUTH_POLICIES) == expected_non_policy
-    assert len(route_keys) == len(ROUTE_AUTH_POLICIES) + len(expected_non_policy) == 104
+    assert len(route_keys) == len(ROUTE_AUTH_POLICIES) + len(expected_non_policy) == 138
     assert {("GET", "/api/v1/auth/login"), ("GET", "/api/v1/auth/callback"), ("POST", "/api/v1/auth/exchange")} <= WEB_PUBLIC_AUTH_ROUTES
     assert {("GET", "/health/live"), ("GET", "/health/ready")} <= EXEMPT_ROUTES
     assert {("POST", "/mcp/v1"), ("POST", "/mcp/v1/")} <= MCP_SELF_GUARDED_ROUTES

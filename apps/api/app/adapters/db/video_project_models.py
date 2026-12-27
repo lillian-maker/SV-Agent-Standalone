@@ -87,6 +87,12 @@ class VideoProjectRecord(Base):
             "source_storyboard_version_id",
             postgresql_where=text("source_storyboard_version_id IS NOT NULL"),
         ),
+        Index(
+            "ix_video_projects_tenant_updated_id",
+            "tenant_id",
+            text("updated_at DESC"),
+            text("id DESC"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
@@ -174,6 +180,12 @@ class VideoProjectRecord(Base):
     )
     review_stale: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
+    )
+    archived_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    context_pointers: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

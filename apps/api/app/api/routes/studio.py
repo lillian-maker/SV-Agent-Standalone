@@ -1,0 +1,2497 @@
+"""Seller-facing Web Studio API routes (B3 / AD-4 / ADR 0021).
+
+All routes are registered in ROUTE_AUTH_POLICIES as _WEB_ONLY (web session Cookie +
+dual CSRF checks on mutations) and return strictly seller-sanitized payloads (no
+provider, model, task_id, cost, or internal storage path fields).
+"""
+
+from __future__ import annotations
+
+import logging
+from datetime import UTC, datetime
+from decimal import Decimal
+from pathlib import Path
+from typing import Annotated, Any, Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Header, Query, Request, status
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy import func, select, tuple_
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.adapters.connectors.import_errors import classify_import_error
+from app.adapters.connectors.ssrf import SourceFetchBlocked, SsrfGuard
+from app.adapters.db.media_asset_models import MediaAssetRecord
+from app.adapters.db.media_asset_repository import MediaAssetRepository
+from app.adapters.db.models import ProductFactRecord, ProductSnapshotRecord
+from app.adapters.db.points_ledger_repository import PointsLedgerRepository
+from app.adapters.db.session import get_db_session
+from app.adapters.db.video_project_models import VideoProjectRecord
+from app.adapters.db.video_project_outbox_repository import VideoProjectOutboxRepository
+from app.adapters.db.video_project_repository import VideoProjectRepository
+from app.adapters.db.video_shot_repository import VideoShotRepository
+from app.adapters.storage.object_store import DualWriteObjectStore, build_object_store
+from app.api.account_context import AccountContextDependency
+from app.api.problems import ApiProblem
+from app.api.routes.product_imports import get_ssrf_guard
+from app.application.budget_overrides import (
+    BudgetOverrideError,
+    apply_budget_override,
+)
+from app.application.direct_uploads import (
+    IMAGE_MIME_TYPES,
+    VIDEO_MIME_TYPES,
+    DirectUploadError,
+    require_verified_uploads,
+)
+from app.application.media_assets import MediaAssetService
+from app.application.outbox import (
+    VIDEO_PROJECT_TASK_NAME,
+    publish_job_outbox,
+    publish_video_project_outbox,
+)
+from app.application.products import (
+    FactCommand,
+    FactStateConflictError,
+    ProductNotFoundError,
+    ProductService,
+    ProductView,
+)
+from app.application.studio_credits import PriceSpecNotFoundError, estimate_studio_credits
+from app.application.studio_idempotency import (
+    StudioIdempotencyConflictError,
+    lookup_idempotency_record,
+    store_idempotency_record,
+)
+from app.application.studio_intents import StudioIntentError, submit_creation_intent
+from app.application.studio_limits import (
+    BUCKET_STUDIO_HIGH_COST,
+    BUCKET_STUDIO_WRITE,
+    RateLimitExceededError,
+    enforce_concurrent_project_limit,
+    enforce_tenant_rate_limit_committed,
+)
+from app.application.video_projects import VideoProjectNotFound, VideoProjectRunner
+from app.application.video_shots import (
+    ShotCreateInput as ServiceShotCreateInput,
+)
+from app.application.video_shots import (
+    ShotUpdateInput as ServiceShotUpdateInput,
+)
+from app.application.video_shots import (
+    StoryboardNotFoundError,
+    StoryboardProjectCreateCommand,
+    VideoShotService,
+)
+from app.domain.products.entities import FactStatus, ProductFact
+from app.domain.studio.cursors import (
+    StudioCursorInvalidError,
+    decode_cursor,
+    encode_cursor,
+)
+from app.domain.video.media_assets import (
+    MediaAssetError,
+    MediaAssetKind,
+    MediaAssetNotFoundError,
+    MediaAssetReuseRole,
+    MediaAssetReviewNotPassedError,
+    MediaAssetRightsBlockedError,
+    check_asset_downloadable,
+    check_asset_reusable,
+    default_reuse_role_for_kind,
+)
+from app.domain.video.projects import (
+    FactBindingMode,
+    InvalidVideoProjectTransition,
+    ProjectCancelledError,
+    VideoProject,
+    VideoProjectRevisionConflict,
+    VideoProjectStatus,
+    VideoStepStatus,
+)
+from app.domain.video.scenes import GateKey, SceneKey, StepKey
+from app.domain.video.shots import (
+    FactBindingInvalidError,
+    FactNotConfirmedError,
+    LegacyProjectReadOnlyError,
+    ShotConcurrencyLimitError,
+    ShotDomainError,
+    ShotDurationInvalidError,
+    ShotDurationSumMismatchError,
+    ShotLimitExceededError,
+    ShotNotFoundError,
+    ShotOrderInvalidError,
+    ShotReconcileRequiredError,
+    ShotsIncompleteError,
+    ShotStatus,
+    ShotSubmitActiveError,
+    StoryboardBindingMismatchError,
+    StoryboardNotApprovedError,
+    StoryboardStaleError,
+    TransitionType,
+    VideoShot,
+    VoiceoverTooLongError,
+    derive_studio_project_status,
+    project_legacy_single_clip_shot,
+    studio_gate_key,
+)
+from app.domain.video.stream_events import (
+    EVENT_GATE_DECIDED,
+    EVENT_PROJECT_CREATED,
+    build_gate_decided_payload,
+    build_project_created_payload,
+)
+from app.settings import settings
+from app.worker.tasks import dispatch_job, dispatch_video_project_step
+
+LOGGER = logging.getLogger(__name__)
+router = APIRouter(tags=["studio"])
+SessionDependency = Annotated[AsyncSession, Depends(get_db_session)]
+
+AspectRatioLiteral = Literal["9:16", "16:9", "1:1"]
+GateKeyLiteral = Literal["script", "keyframes", "clips", "final"]
+TransitionLiteral = Literal["none", "fade", "dissolve", "wipe_left", "slide_left"]
+
+
+def _utc_iso(dt: datetime | None) -> str | None:
+    if dt is None:
+        return None
+    return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _cursor_iso(dt: datetime) -> str:
+    """Full microsecond-precision ISO timestamp for stable keyset pagination cursors."""
+    return dt.astimezone(UTC).isoformat()
+
+
+def _parse_cursor_dt(raw: str) -> datetime:
+    try:
+        return datetime.fromisoformat(raw)
+    except ValueError as exc:
+        raise StudioCursorInvalidError("Invalid cursor timestamp.") from exc
+
+
+def _object_store(output_root: Path) -> DualWriteObjectStore:
+    return build_object_store(
+        output_root,
+        bucket=settings.cos_bucket,
+        region=settings.cos_region,
+        secret_id=(
+            settings.cos_secret_id.get_secret_value()
+            if settings.cos_secret_id is not None
+            else ""
+        ),
+        secret_key=(
+            settings.cos_secret_key.get_secret_value()
+            if settings.cos_secret_key is not None
+            else ""
+        ),
+        prefix=settings.cos_prefix,
+        legacy_read_prefixes=settings.parsed_cos_legacy_read_prefixes(),
+        default_presign_ttl_seconds=settings.cos_presign_ttl_seconds,
+        endpoint_url=settings.cos_endpoint_url,
+    )
+
+
+def _raise_rate_limit(exc: RateLimitExceededError) -> ApiProblem:
+    return ApiProblem(
+        status=429,
+        code=exc.code,
+        title="Rate limit exceeded",
+        detail=exc.detail,
+        headers={"Retry-After": str(exc.retry_after_seconds)},
+    )
+
+
+def _shot_domain_problem(exc: Exception) -> ApiProblem:
+    if isinstance(exc, (ShotNotFoundError, StoryboardNotFoundError, VideoProjectNotFound)):
+        code = getattr(exc, "code", "SHOT_NOT_FOUND")
+        return ApiProblem(status=404, code=code, title="Not found", detail=str(exc))
+    if isinstance(exc, ShotConcurrencyLimitError):
+        return ApiProblem(
+            status=429,
+            code=exc.code,
+            title="Shot concurrency limit reached",
+            detail=str(exc),
+            headers={"Retry-After": "10"},
+        )
+    if isinstance(
+        exc,
+        (
+            ShotSubmitActiveError,
+            ShotReconcileRequiredError,
+            ProjectCancelledError,
+            LegacyProjectReadOnlyError,
+            StoryboardNotApprovedError,
+            StoryboardStaleError,
+            StoryboardBindingMismatchError,
+            ShotsIncompleteError,
+        ),
+    ):
+        return ApiProblem(status=409, code=exc.code, title="Conflict", detail=str(exc))
+    if isinstance(
+        exc,
+        (
+            ShotDurationInvalidError,
+            ShotDurationSumMismatchError,
+            ShotLimitExceededError,
+            ShotOrderInvalidError,
+            VoiceoverTooLongError,
+            FactNotConfirmedError,
+            FactBindingInvalidError,
+            ShotDomainError,
+        ),
+    ):
+        return ApiProblem(status=422, code=exc.code, title="Invalid request", detail=str(exc))
+    if isinstance(exc, (InvalidVideoProjectTransition, VideoProjectRevisionConflict)):
+        return ApiProblem(status=409, code=exc.code, title="Conflict", detail=str(exc))
+    return ApiProblem(status=422, code="SHOT_DOMAIN_ERROR", title="Invalid request", detail=str(exc))
+
+
+# =========================================================================
+# Pydantic Schemas (matching docs/product/studio/api-contract.openapi.yaml)
+# =========================================================================
+
+
+class CreationIntentInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    intent_kind: Literal["product_url", "product_media", "idea_text", "reference_video"]
+    product_url: str | None = None
+    idea_text: str | None = Field(default=None, max_length=2000)
+    upload_ids: list[UUID] = Field(default_factory=list)
+    target_duration_seconds: Literal[15, 30]
+    aspect_ratio: AspectRatioLiteral
+    fast_mode: bool = False
+
+
+class CreationIntentOutput(BaseModel):
+    product_id: UUID
+    project_id: UUID
+    import_job_id: UUID | None
+    next_step: Literal["confirm_facts", "review_storyboard", "workspace"]
+    proposed_fact_count: int
+    estimated_credits: int
+    provisional: bool
+
+
+class StudioFactCreateInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    claim_type: str = Field(min_length=1, max_length=64)
+    claim: str = Field(min_length=1, max_length=500)
+    evidence_excerpt: str = Field(min_length=1, max_length=1000)
+
+
+class StudioFactOutput(BaseModel):
+    id: UUID
+    claim_type: str
+    claim: str
+    evidence_kind: str
+    evidence_excerpt: str
+    status: str
+    referenced_project_count: int = 0
+    updated_at: str
+
+
+class StudioProductSummary(BaseModel):
+    product_id: UUID
+    title: str
+    thumbnail_url: str | None
+    fact_counts: dict[str, int]
+    updated_at: str
+
+
+class StudioProductPage(BaseModel):
+    items: list[StudioProductSummary]
+    next_cursor: str | None
+    has_more: bool
+
+
+class ManualProductCreateInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(min_length=1, max_length=300)
+    description: str | None = Field(default=None, max_length=5000)
+    upload_ids: list[UUID] = Field(default_factory=list)
+    facts: list[StudioFactCreateInput] = Field(default_factory=list)
+
+
+class ProductDetailOutput(BaseModel):
+    product_id: UUID
+    title: str
+    description: str | None
+    images: list[str]
+    facts: list[StudioFactOutput]
+    updated_at: str
+
+
+class FactBatchStatusInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    fact_ids: list[UUID] = Field(min_length=1, max_length=50)
+    status: FactStatus
+
+
+class FactBatchStatusOutput(BaseModel):
+    updated_count: int
+    impacted_project_ids: list[UUID]
+
+
+class EcosystemContextPointersModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    tenant_id: UUID | None = None
+    scope_id: str | None = None
+    matter_id: str | None = None
+    case_id: str | None = None
+    metric_version: str | None = None
+
+
+class StudioProjectSummary(BaseModel):
+    id: UUID
+    title: str
+    status: str
+    thumbnail_url: str | None
+    target_duration_seconds: int
+    aspect_ratio: str
+    shot_count: int
+    completed_shot_count: int
+    credits_used: int
+    provisional: bool
+    updated_at: str
+
+
+class StudioProjectPage(BaseModel):
+    items: list[StudioProjectSummary]
+    next_cursor: str | None
+    has_more: bool
+
+
+class StudioProjectCreateInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(min_length=1, max_length=300)
+    product_id: UUID | None = None
+    storyboard_id: UUID | None = None
+    target_duration_seconds: Literal[15, 30]
+    aspect_ratio: AspectRatioLiteral
+    fast_mode: bool = False
+    reused_asset_ids: list[UUID] = Field(default_factory=list, max_length=4)
+    context_pointers: EcosystemContextPointersModel | None = None
+
+
+class GateStateSummary(BaseModel):
+    gate_key: GateKeyLiteral
+    status: Literal["pending", "awaiting_decision", "approved", "revise", "rejected"]
+    updated_at: str | None
+
+
+class StudioProjectDetailOutput(BaseModel):
+    id: UUID
+    title: str
+    status: str
+    target_duration_seconds: int
+    aspect_ratio: str
+    storyboard_id: UUID | None
+    is_legacy_single_clip: bool
+    gates: list[GateStateSummary]
+    credits_reserved: int
+    credits_settled: int
+    credits_released: int
+    provisional: bool
+    latest_event_sequence: int
+    final_video_url: str | None
+    delivery_envelope_ready: bool
+    context_pointers: EcosystemContextPointersModel
+    created_at: str
+    updated_at: str
+
+
+class ProjectCancelOutput(BaseModel):
+    project_id: UUID
+    status: str
+    completed_shot_ids: list[UUID]
+    cancelled_shot_ids: list[UUID]
+    reconciling_shot_ids: list[UUID]
+    credits_released_total: int | None
+
+
+class BudgetOverrideInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    confirmed: bool
+    additional_video_seconds: int = Field(default=0, ge=0)
+    additional_credits: int = Field(default=0, ge=0)
+    additional_paid_submits: int = Field(default=0, ge=0)
+    reason: str = Field(min_length=1, max_length=500)
+
+
+class BudgetOverrideOutput(BaseModel):
+    override_id: UUID
+    project_id: UUID
+    max_video_seconds: float
+    max_credits: int
+    max_paid_submits: int
+    estimated_additional_credits: int
+    provisional: bool
+    created_at: str
+
+
+class ShotOutput(BaseModel):
+    id: UUID
+    position: int
+    visual_prompt: str
+    voiceover_text: str
+    caption_text: str
+    duration_seconds: int
+    transition_type: TransitionLiteral
+    bound_fact_ids: list[UUID]
+    status: str
+    current_version: int
+    keyframe_url: str | None
+    clip_url: str | None
+    credits_used: int
+    invalidated_downstream: bool
+    updated_at: str
+
+
+class ShotListOutput(BaseModel):
+    project_id: UUID
+    total_duration_seconds: int
+    is_legacy_single_clip: bool
+    items: list[ShotOutput]
+
+
+class ShotCreateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    position: int | None = Field(default=None, ge=1)
+    visual_prompt: str = Field(min_length=1, max_length=1000)
+    voiceover_text: str = Field(default="", max_length=500)
+    caption_text: str = Field(default="", max_length=500)
+    duration_seconds: int = Field(ge=1, le=15)
+    transition_type: TransitionLiteral = "none"
+    bound_fact_ids: list[UUID] = Field(default_factory=list)
+
+
+class ShotUpdateRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    visual_prompt: str | None = Field(default=None, min_length=1, max_length=1000)
+    voiceover_text: str | None = Field(default=None, max_length=500)
+    caption_text: str | None = Field(default=None, max_length=500)
+    duration_seconds: int | None = Field(default=None, ge=1, le=15)
+    transition_type: TransitionLiteral | None = None
+    bound_fact_ids: list[UUID] | None = None
+
+
+class ShotOrderInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    shot_ids: list[UUID] = Field(min_length=1)
+
+
+class ShotRegenerateInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    reason: str | None = Field(default=None, max_length=500)
+
+
+class ShotDispatchOutput(BaseModel):
+    project_id: UUID
+    shot_id: UUID
+    version: int
+    status: str
+    credits_reserved: int | None
+    provisional: bool
+
+
+class BatchShotDispatchOutput(BaseModel):
+    project_id: UUID
+    dispatched: list[ShotDispatchOutput]
+    total_credits_reserved: int | None
+    provisional: bool
+
+
+class ShotVersionOutput(BaseModel):
+    version: int
+    status: str
+    clip_url: str | None
+    keyframe_url: str | None
+    credits_charged: int
+    error_code: str | None
+    created_at: str
+
+
+class ShotVersionPage(BaseModel):
+    items: list[ShotVersionOutput]
+    next_cursor: str | None
+    has_more: bool
+
+
+class GateDecisionInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    decision: Literal["approved", "revise", "rejected"]
+    rationale: str | None = Field(default=None, max_length=2000)
+
+
+class AssembleInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    transition_type: TransitionLiteral | None = None
+    voice_id: str | None = Field(default=None, max_length=64)
+    enable_background_music: bool = True
+
+
+class AssembleDispatchOutput(BaseModel):
+    project_id: UUID
+    status: str
+    credits_reserved: int | None
+    provisional: bool
+
+
+class StudioMediaAssetItem(BaseModel):
+    id: UUID
+    title: str
+    asset_kind: str
+    source_project_id: UUID
+    duration_seconds: float | None
+    mime_type: str
+    file_url: str
+    downloadable: bool
+    reusable: bool
+    tags: list[str]
+    created_at: str
+
+
+class StudioMediaAssetDetail(StudioMediaAssetItem):
+    content_hash: str | None
+    known_unknowns: list[str]
+
+
+class StudioMediaAssetPage(BaseModel):
+    items: list[StudioMediaAssetItem]
+    next_cursor: str | None
+    has_more: bool
+
+
+class AssetReuseInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(min_length=1, max_length=300)
+    target_duration_seconds: Literal[15, 30]
+    aspect_ratio: AspectRatioLiteral
+
+
+class CreditEstimateInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    target_duration_seconds: Literal[15, 30]
+    aspect_ratio: AspectRatioLiteral
+    shot_count: int = Field(ge=1, le=20)
+    quality_tier: Literal["standard", "high"] = "standard"
+    include_voiceover: bool = True
+    shot_durations: list[int] | None = Field(default=None, min_length=1, max_length=12)
+
+
+class CreditEstimateBreakdownItem(BaseModel):
+    item_key: str
+    label: str
+    credits: int
+
+
+class CreditEstimateOutput(BaseModel):
+    estimated_credits: int
+    breakdown: list[CreditEstimateBreakdownItem]
+    price_card_version: str
+    provisional: bool
+    available_credits: int | None
+    sufficient_balance: bool | None
+
+
+class StudioOptionItem(BaseModel):
+    key: str
+    label: str
+
+
+class StudioVoiceItem(BaseModel):
+    id: str
+    label: str
+    language: str
+
+
+class StudioUploadLimitsOutput(BaseModel):
+    image_max_bytes: int
+    video_max_bytes: int
+    image_mime_types: list[str]
+    video_mime_types: list[str]
+
+
+class StudioFeatureFlagsOutput(BaseModel):
+    reference_video_intent: bool
+    viral_replication: bool
+    batch_variants: bool
+    multi_aspect_ratio: bool
+    avatar_dubbing: bool
+    ticket_auth: bool
+
+
+class StudioLinksOutput(BaseModel):
+    billing_manage_url: str | None
+    help_url: str | None
+    terms_url: str | None
+    privacy_url: str | None
+
+
+class StudioMetadataOutput(BaseModel):
+    durations_seconds: list[int]
+    aspect_ratios: list[AspectRatioLiteral]
+    quality_tiers: list[StudioOptionItem]
+    transitions: list[StudioOptionItem]
+    voices: list[StudioVoiceItem]
+    upload_limits: StudioUploadLimitsOutput
+    feature_flags: StudioFeatureFlagsOutput
+    links: StudioLinksOutput
+
+
+# =========================================================================
+# Projection helpers (strictly seller-sanitized)
+# =========================================================================
+
+
+def _fact_out(fact: ProductFact, *, referenced_count: int = 0) -> StudioFactOutput:
+    return StudioFactOutput(
+        id=fact.id,
+        claim_type=fact.claim_type,
+        claim=fact.claim,
+        evidence_kind=fact.evidence_kind,
+        evidence_excerpt=fact.evidence_excerpt,
+        status=fact.status.value,
+        referenced_project_count=referenced_count,
+        updated_at=_utc_iso(fact.updated_at) or "",
+    )
+
+
+def _product_detail_out(view: ProductView) -> ProductDetailOutput:
+    snap = view.snapshot
+    return ProductDetailOutput(
+        product_id=view.product_id,
+        title=snap.title,
+        description=snap.description,
+        images=list(snap.images),
+        facts=[_fact_out(f) for f in view.facts],
+        updated_at=_utc_iso(snap.created_at) or "",
+    )
+
+
+def _context_pointers_out(
+    project: VideoProject,
+    *,
+    tenant_id: UUID,
+) -> EcosystemContextPointersModel:
+    raw = project.context_pointers if isinstance(project.context_pointers, dict) else {}
+    return EcosystemContextPointersModel(
+        tenant_id=tenant_id,
+        scope_id=raw.get("scope_id") if isinstance(raw.get("scope_id"), str) else None,
+        matter_id=raw.get("matter_id") if isinstance(raw.get("matter_id"), str) else None,
+        case_id=raw.get("case_id") if isinstance(raw.get("case_id"), str) else None,
+        metric_version=raw.get("metric_version") if isinstance(raw.get("metric_version"), str) else None,
+    )
+
+
+def _gates_out(project: VideoProject) -> list[GateStateSummary]:
+    by_key: dict[GateKeyLiteral, GateStateSummary] = {
+        "script": GateStateSummary(gate_key="script", status="pending", updated_at=None),
+        "keyframes": GateStateSummary(gate_key="keyframes", status="pending", updated_at=None),
+        "clips": GateStateSummary(gate_key="clips", status="pending", updated_at=None),
+        "final": GateStateSummary(gate_key="final", status="pending", updated_at=None),
+    }
+    for idx, step in enumerate(project.steps):
+        if step.gate_after is None:
+            continue
+        gk = studio_gate_key(step.gate_after)
+        out_dict = step.output if isinstance(step.output, dict) else {}
+        decision = out_dict.get("gate_decision")
+        if decision in {"approved", "revise", "rejected"}:
+            st: Literal["pending", "awaiting_decision", "approved", "revise", "rejected"] = decision  # type: ignore[assignment]
+        elif project.status is VideoProjectStatus.AWAITING_APPROVAL and idx == project.current_step_index:
+            st = "awaiting_decision"
+        elif step.status is VideoStepStatus.COMPLETED and project.current_step_index > idx:
+            st = "approved"
+        else:
+            st = "pending"
+        by_key[gk] = GateStateSummary(
+            gate_key=gk,
+            status=st,
+            updated_at=_utc_iso(step.finished_at) if st != "pending" else None,
+        )
+    return [by_key["script"], by_key["keyframes"], by_key["clips"], by_key["final"]]
+
+
+def _artifact_exists(project: VideoProject) -> bool:
+    for step in project.steps:
+        if step.key is StepKey.ASSEMBLE_FINAL and isinstance(step.output, dict):
+            data = step.output.get("data")
+            if isinstance(data, dict) and isinstance(data.get("storage_path"), str):
+                return True
+    return False
+
+
+def _shot_out(shot: VideoShot) -> ShotOutput:
+    return ShotOutput(
+        id=shot.id,
+        position=shot.position,
+        visual_prompt=shot.visual_prompt,
+        voiceover_text=shot.voiceover_text,
+        caption_text=shot.caption_text,
+        duration_seconds=shot.duration_seconds,
+        transition_type=shot.transition_type.value,  # type: ignore[arg-type]
+        bound_fact_ids=list(shot.bound_fact_ids),
+        status=shot.status.value,
+        current_version=shot.current_version_number,
+        keyframe_url=None,
+        clip_url=None,
+        credits_used=shot.credits_settled,
+        invalidated_downstream=shot.invalidated_downstream,
+        updated_at=_utc_iso(shot.updated_at) or "",
+    )
+
+
+async def _project_detail_out(
+    session: AsyncSession,
+    project: VideoProject,
+    *,
+    tenant_id: UUID,
+) -> StudioProjectDetailOutput:
+    shots = await VideoShotRepository(session, tenant_id=tenant_id).list_shots(project.id)
+    is_legacy = (not shots) and (project_legacy_single_clip_shot(project) is not None)
+    summary = await PointsLedgerRepository(session, tenant_id=tenant_id).get_project_summary(
+        project.id
+    )
+    latest_seq = await VideoShotRepository(
+        session, tenant_id=tenant_id
+    ).latest_stream_event_sequence(project.id)
+    has_artifact = _artifact_exists(project)
+    ar = str(project.brief.get("aspect_ratio") or "9:16")
+    if ar not in {"9:16", "16:9", "1:1"}:
+        ar = "9:16"
+    td = int(project.target_duration_seconds) if project.target_duration_seconds in (15, 30) else 15
+    return StudioProjectDetailOutput(
+        id=project.id,
+        title=project.title,
+        status=derive_studio_project_status(project, shots).value,
+        target_duration_seconds=td,
+        aspect_ratio=ar,
+        storyboard_id=project.source_storyboard_version_id,
+        is_legacy_single_clip=is_legacy,
+        gates=_gates_out(project),
+        credits_reserved=summary.credits_reserved_active,
+        credits_settled=summary.credits_settled,
+        credits_released=summary.credits_released,
+        provisional=True,
+        latest_event_sequence=latest_seq,
+        final_video_url=(f"/api/v1/video-projects/{project.id}/artifact" if has_artifact else None),
+        delivery_envelope_ready=False,
+        context_pointers=_context_pointers_out(project, tenant_id=tenant_id),
+        created_at=_utc_iso(project.created_at) or "",
+        updated_at=_utc_iso(project.updated_at) or "",
+    )
+
+
+def _validate_context_pointers(
+    pointers: EcosystemContextPointersModel | None,
+    *,
+    active_tenant_id: UUID,
+) -> dict[str, Any]:
+    if pointers is None:
+        return {"tenant_id": str(active_tenant_id)}
+    if pointers.tenant_id is not None and pointers.tenant_id != active_tenant_id:
+        raise ApiProblem(
+            status=422,
+            code="ACCOUNT_MISMATCH",
+            title="Tenant context mismatch",
+            detail="Context tenant_id does not match the active workspace.",
+        )
+    return {
+        "tenant_id": str(active_tenant_id),
+        "scope_id": pointers.scope_id,
+        "matter_id": pointers.matter_id,
+        "case_id": pointers.case_id,
+        "metric_version": pointers.metric_version,
+    }
+
+
+def _actor_id(request: Request, ctx: AccountContextDependency) -> str | None:
+    principal = getattr(request.state, "auth_principal", None)
+    return ctx.user_id or (getattr(principal, "actor_id", None) if principal is not None else None)
+
+
+# =========================================================================
+# 1. intent_start
+# =========================================================================
+
+
+@router.post(
+    "/api/v1/studio/intents",
+    response_model=CreationIntentOutput,
+    status_code=status.HTTP_201_CREATED,
+)
+async def submit_creation_intent_route(
+    payload: CreationIntentInput,
+    request: Request,
+    session: SessionDependency,
+    account_context: AccountContextDependency,
+    guard: Annotated[SsrfGuard, Depends(get_ssrf_guard)],
+    idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=255)],
+) -> CreationIntentOutput | JSONResponse:
+    req_dump = payload.model_dump(mode="json")
+    try:
+        # Rework #1: commit rate-limit counter independently BEFORE business transaction.
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_HIGH_COST,
+            limit=settings.studio_high_cost_rate_limit_per_minute,
+        )
+        async with session.begin():
+            cached = await lookup_idempotency_record(
+                session,
+                tenant_id=account_context.tenant_id,
+                operation="studio_intent",
+                idempotency_key=idempotency_key,
+                request_payload=req_dump,
+            )
+            if cached is not None:
+                st, body = cached
+                return JSONResponse(status_code=st, content=body)
+            result = await submit_creation_intent(
+                session,
+                tenant_id=account_context.tenant_id,
+                user_id=_actor_id(request, account_context),
+                intent_kind=payload.intent_kind,
+                product_url=payload.product_url,
+                idea_text=payload.idea_text,
+                upload_ids=payload.upload_ids,
+                target_duration_seconds=payload.target_duration_seconds,
+                aspect_ratio=payload.aspect_ratio,
+                fast_mode=payload.fast_mode,
+                idempotency_key=idempotency_key,
+                ssrf_guard=guard,
+            )
+            out = CreationIntentOutput(
+                product_id=result.product_id,
+                project_id=result.project_id,
+                import_job_id=result.import_job_id,
+                next_step=result.next_step,  # type: ignore[arg-type]
+                proposed_fact_count=result.proposed_fact_count,
+                estimated_credits=result.estimated_credits,
+                provisional=result.provisional,
+            )
+            await store_idempotency_record(
+                session,
+                tenant_id=account_context.tenant_id,
+                operation="studio_intent",
+                idempotency_key=idempotency_key,
+                request_payload=req_dump,
+                response_status=201,
+                response_body=out.model_dump(mode="json"),
+            )
+    except RateLimitExceededError as exc:
+        raise _raise_rate_limit(exc) from exc
+    except StudioIdempotencyConflictError as exc:
+        raise ApiProblem(status=409, code=exc.code, title="Idempotency conflict", detail=str(exc)) from exc
+    except (StudioIntentError, DirectUploadError) as exc:
+        raise ApiProblem(status=exc.status, code=exc.code, title="Creation intent rejected", detail=exc.detail) from exc
+    except SourceFetchBlocked as exc:
+        info = classify_import_error(exc)
+        raise ApiProblem(status=422, code=info.code, title=info.title, detail=info.detail) from exc
+
+    if result.import_job_id is not None:
+        try:
+            await publish_job_outbox(session, dispatch_job, job_id=result.import_job_id)
+        except (OSError, SQLAlchemyError):
+            LOGGER.warning("immediate import outbox dispatch deferred", exc_info=True)
+    return out
+
+
+# =========================================================================
+# 2. products_facts (Q1-A flat Studio views under /api/v1/studio/products*)
+# =========================================================================
+
+
+@router.get("/api/v1/studio/products", response_model=StudioProductPage)
+async def list_studio_products(
+    session: SessionDependency,
+    account_context: AccountContextDependency,
+    cursor: Annotated[str | None, Query(max_length=256)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    q: Annotated[str | None, Query(max_length=120)] = None,
+) -> StudioProductPage:
+    from app.adapters.db.models import ProductSourceRecord
+
+    stmt = (
+        select(ProductSnapshotRecord)
+        .join(ProductSourceRecord, ProductSourceRecord.id == ProductSnapshotRecord.source_id)
+        .where(ProductSourceRecord.tenant_id == account_context.tenant_id)
+    )
+    if q and q.strip():
+        stmt = stmt.where(ProductSnapshotRecord.title.ilike(f"%{q.strip()}%"))
+    if cursor:
+        try:
+            cur = decode_cursor(cursor)
+            cur_ts = _parse_cursor_dt(str(cur["ts"]))
+            cur_id = UUID(str(cur["id"]))
+        except (StudioCursorInvalidError, KeyError, ValueError) as exc:
+            raise ApiProblem(status=422, code="CURSOR_INVALID", title="Invalid cursor", detail="Pagination cursor is invalid.") from exc
+        stmt = stmt.where(
+            tuple_(ProductSnapshotRecord.created_at, ProductSnapshotRecord.id)
+            < (cur_ts, cur_id)
+        )
+    stmt = stmt.order_by(ProductSnapshotRecord.created_at.desc(), ProductSnapshotRecord.id.desc()).limit(limit + 1)
+    snaps = list(await session.scalars(stmt))
+    has_more = len(snaps) > limit
+    page = snaps[:limit]
+
+    snap_ids = [s.id for s in page]
+    counts_by_snap: dict[UUID, dict[str, int]] = {
+        sid: {"proposed": 0, "confirmed": 0, "rejected": 0, "locked": 0}
+        for sid in snap_ids
+    }
+    if snap_ids:
+        rows = await session.execute(
+            select(
+                ProductFactRecord.snapshot_id,
+                ProductFactRecord.status,
+                func.count(ProductFactRecord.id),
+            )
+            .where(ProductFactRecord.snapshot_id.in_(snap_ids))
+            .group_by(ProductFactRecord.snapshot_id, ProductFactRecord.status)
+        )
+        for sid, st, cnt in rows.all():
+            if sid in counts_by_snap and st in counts_by_snap[sid]:
+                counts_by_snap[sid][st] = int(cnt)
+
+    items = [
+        StudioProductSummary(
+            product_id=s.source_id,
+            title=s.title,
+            thumbnail_url=(s.images[0] if s.images else None),
+            fact_counts=counts_by_snap[s.id],
+            updated_at=_utc_iso(s.created_at) or "",
+        )
+        for s in page
+    ]
+    next_cursor = (
+        encode_cursor({"ts": _cursor_iso(page[-1].created_at), "id": str(page[-1].id)})
+        if has_more and page
+        else None
+    )
+    return StudioProductPage(items=items, next_cursor=next_cursor, has_more=has_more)
+
+
+@router.post(
+    "/api/v1/studio/products",
+    response_model=ProductDetailOutput,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_studio_product(
+    payload: ManualProductCreateInput,
+    session: SessionDependency,
+    account_context: AccountContextDependency,
+) -> ProductDetailOutput:
+    try:
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_WRITE,
+            limit=settings.studio_write_rate_limit_per_minute,
+        )
+        async with session.begin():
+            # Req #6 / Rework #2: only verified uploads may be referenced and bound to product images.
+            uploads = await require_verified_uploads(
+                session,
+                tenant_id=account_context.tenant_id,
+                upload_ids=payload.upload_ids,
+                allowed_purposes=frozenset({"product_image", "shot_media"}),
+            )
+            image_refs = tuple(f"/api/v1/uploads/{u.id}/file" for u in uploads)
+            fact_cmds = [
+                FactCommand(
+                    claim_type=f.claim_type,
+                    claim=f.claim,
+                    value={},
+                    evidence_kind="user_assertion",
+                    evidence_locator="studio-manual-form",
+                    evidence_excerpt=f.evidence_excerpt,
+                    confidence=Decimal(1),
+                )
+                for f in payload.facts
+            ]
+            view = await ProductService(session).create_manual_product(
+                title=payload.title,
+                description=payload.description,
+                category_path=(),
+                images=image_refs,
+                price_amount=None,
+                price_currency=None,
+                facts=fact_cmds,
+            )
+    except RateLimitExceededError as exc:
+        raise _raise_rate_limit(exc) from exc
+    except DirectUploadError as exc:
+        raise ApiProblem(status=exc.status, code=exc.code, title="Invalid upload reference", detail=exc.detail) from exc
+    return _product_detail_out(view)
+
+
+@router.get("/api/v1/studio/products/{product_id}", response_model=ProductDetailOutput)
+async def get_studio_product_detail(
+    product_id: UUID,
+    session: SessionDependency,
+) -> ProductDetailOutput:
+    try:
+        view = await ProductService(session).get_product(product_id)
+    except ProductNotFoundError as exc:
+        raise ApiProblem(
+            status=404,
+            code="PRODUCT_NOT_FOUND",
+            title="Product not found",
+            detail="The requested product does not exist.",
+        ) from exc
+    return _product_detail_out(view)
+
+
+@router.post(
+    "/api/v1/products/{product_id}/facts/batch-status",
+    response_model=FactBatchStatusOutput,
+)
+async def batch_update_fact_status(
+    product_id: UUID,
+    payload: FactBatchStatusInput,
+    session: SessionDependency,
+    account_context: AccountContextDependency,
+) -> FactBatchStatusOutput:
+    try:
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_WRITE,
+            limit=settings.studio_write_rate_limit_per_minute,
+        )
+        async with session.begin():
+            svc = ProductService(session)
+            updated = 0
+            for fid in payload.fact_ids:
+                await svc.transition_fact(product_id, fid, payload.status)
+                updated += 1
+            impacted: list[UUID] = []
+            if payload.status is FactStatus.REJECTED:
+                fid_strs = {str(fid) for fid in payload.fact_ids}
+                projs = await session.scalars(
+                    select(VideoProjectRecord).where(
+                        VideoProjectRecord.tenant_id == account_context.tenant_id,
+                        VideoProjectRecord.product_id == product_id,
+                    )
+                )
+                for p in projs:
+                    if fid_strs & {str(x) for x in (p.selected_fact_ids or [])}:
+                        impacted.append(p.id)
+    except RateLimitExceededError as exc:
+        raise _raise_rate_limit(exc) from exc
+    except ProductNotFoundError as exc:
+        raise ApiProblem(status=404, code="PRODUCT_NOT_FOUND", title="Product not found", detail=str(exc)) from exc
+    except FactStateConflictError as exc:
+        raise ApiProblem(status=409, code="FACT_STATE_CONFLICT", title="Fact state conflict", detail=str(exc)) from exc
+    except Exception as exc:
+        if exc.__class__.__name__ == "FactNotFoundError":
+            raise ApiProblem(status=404, code="FACT_NOT_FOUND", title="Fact not found", detail=str(exc)) from exc
+        raise
+    return FactBatchStatusOutput(updated_count=updated, impacted_project_ids=impacted)
+
+
+# =========================================================================
+# 3. video_projects
+# =========================================================================
+
+
+@router.get("/api/v1/studio/video-projects", response_model=StudioProjectPage)
+async def list_studio_video_projects(
+    session: SessionDependency,
+    account_context: AccountContextDependency,
+    cursor: Annotated[str | None, Query(max_length=256)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+    status_filter: Annotated[str | None, Query(alias="status")] = None,
+    include_archived: Annotated[bool, Query()] = False,
+    q: Annotated[str | None, Query(max_length=120)] = None,
+) -> StudioProjectPage:
+    stmt = select(VideoProjectRecord).where(
+        VideoProjectRecord.tenant_id == account_context.tenant_id
+    )
+    if not include_archived:
+        stmt = stmt.where(VideoProjectRecord.archived_at.is_(None))
+    if q and q.strip():
+        stmt = stmt.where(VideoProjectRecord.title.ilike(f"%{q.strip()}%"))
+    if cursor:
+        try:
+            cur = decode_cursor(cursor)
+            cur_ts = _parse_cursor_dt(str(cur["ts"]))
+            cur_id = UUID(str(cur["id"]))
+        except (StudioCursorInvalidError, KeyError, ValueError) as exc:
+            raise ApiProblem(status=422, code="CURSOR_INVALID", title="Invalid cursor", detail="Pagination cursor is invalid.") from exc
+        stmt = stmt.where(
+            tuple_(VideoProjectRecord.updated_at, VideoProjectRecord.id)
+            < (cur_ts, cur_id)
+        )
+    stmt = stmt.order_by(VideoProjectRecord.updated_at.desc(), VideoProjectRecord.id.desc()).limit(limit + 1)
+    rows = list(await session.scalars(stmt))
+    has_more = len(rows) > limit
+    page = rows[:limit]
+
+    repo = VideoProjectRepository(session, tenant_id=account_context.tenant_id)
+    shot_repo = VideoShotRepository(session, tenant_id=account_context.tenant_id)
+    ledger_repo = PointsLedgerRepository(session, tenant_id=account_context.tenant_id)
+    items: list[StudioProjectSummary] = []
+    for rec in page:
+        proj = await repo.get(rec.id)
+        if proj is None:
+            continue
+        shots = await shot_repo.list_shots(rec.id)
+        derived_status = derive_studio_project_status(proj, shots).value
+        if status_filter and derived_status != status_filter:
+            continue
+        summary = await ledger_repo.get_project_summary(rec.id)
+        ar = str(proj.brief.get("aspect_ratio") or "9:16")
+        if ar not in {"9:16", "16:9", "1:1"}:
+            ar = "9:16"
+        td = int(proj.target_duration_seconds) if proj.target_duration_seconds in (15, 30) else 15
+        completed_shots = sum(1 for s in shots if s.status is ShotStatus.SUCCEEDED)
+        items.append(
+            StudioProjectSummary(
+                id=proj.id,
+                title=proj.title,
+                status=derived_status,
+                thumbnail_url=None,
+                target_duration_seconds=td,
+                aspect_ratio=ar,
+                shot_count=len(shots),
+                completed_shot_count=completed_shots,
+                credits_used=summary.credits_settled,
+                provisional=True,
+                updated_at=_utc_iso(proj.updated_at) or "",
+            )
+        )
+    next_cursor = (
+        encode_cursor({"ts": _cursor_iso(page[-1].updated_at), "id": str(page[-1].id)})
+        if has_more and page
+        else None
+    )
+    return StudioProjectPage(items=items, next_cursor=next_cursor, has_more=has_more)
+
+
+@router.post(
+    "/api/v1/studio/video-projects",
+    response_model=StudioProjectDetailOutput,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_studio_video_project(
+    payload: StudioProjectCreateInput,
+    request: Request,
+    session: SessionDependency,
+    account_context: AccountContextDependency,
+    idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=255)],
+) -> StudioProjectDetailOutput | JSONResponse:
+    req_dump = payload.model_dump(mode="json")
+    ctx_ptrs = _validate_context_pointers(
+        payload.context_pointers,
+        active_tenant_id=account_context.tenant_id,
+    )
+    try:
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_WRITE,
+            limit=settings.studio_write_rate_limit_per_minute,
+        )
+        async with session.begin():
+            cached = await lookup_idempotency_record(
+                session,
+                tenant_id=account_context.tenant_id,
+                operation="create_studio_project",
+                idempotency_key=idempotency_key,
+                request_payload=req_dump,
+            )
+            if cached is not None:
+                st, body = cached
+                return JSONResponse(status_code=st, content=body)
+
+            scene = SceneKey.FAST_MODE if payload.fast_mode else SceneKey.S1_PRODUCT_DIRECT
+            brief: dict[str, Any] = {
+                "aspect_ratio": payload.aspect_ratio,
+                "duration_seconds": payload.target_duration_seconds,
+            }
+            if scene is SceneKey.FAST_MODE:
+                brief["prompt"] = payload.title
+            else:
+                brief["product_name"] = payload.title
+                brief["selling_points"] = [payload.title]
+                brief["usage_scene"] = "日常电商展示"
+                brief["tone"] = "简洁真诚"
+
+            if payload.storyboard_id is not None:
+                project, _shots = await VideoShotService(
+                    session, tenant_id=account_context.tenant_id
+                ).create_project_from_storyboard(
+                    StoryboardProjectCreateCommand(
+                        storyboard_id=payload.storyboard_id,
+                        scene=scene,
+                        title=payload.title,
+                        brief=brief,
+                        target_duration_seconds=payload.target_duration_seconds,
+                        skip_script_gate=payload.fast_mode,
+                        created_by_user_id=_actor_id(request, account_context),
+                    )
+                )
+                # Persist validated read-only context pointers.
+                rec = await session.get(VideoProjectRecord, project.id)
+                if rec is not None:
+                    rec.context_pointers = ctx_ptrs
+                    await session.flush()
+                project = await VideoProjectRepository(
+                    session, tenant_id=account_context.tenant_id
+                ).get(project.id) or project
+            else:
+                bound_product_id: UUID | None = None
+                bound_snapshot_id: UUID | None = None
+                bound_fact_ids: tuple[UUID, ...] = ()
+                fact_mode = FactBindingMode.EXEMPT
+                if payload.product_id is not None:
+                    product_view = await ProductService(session).get_product(payload.product_id)
+                    brief["pending_product_id"] = str(product_view.product_id)
+                    if product_view.snapshot.images:
+                        brief["product_images"] = list(product_view.snapshot.images)
+                    if scene is not SceneKey.FAST_MODE:
+                        brief["product_name"] = product_view.snapshot.title[:200]
+                        if product_view.facts:
+                            brief["selling_points"] = [f.claim for f in product_view.facts[:8]]
+                    eligible = tuple(
+                        f.id
+                        for f in product_view.facts
+                        if f.claim_type != "promotion"
+                        and f.status in {FactStatus.CONFIRMED, FactStatus.LOCKED}
+                    )
+                    if eligible:
+                        fact_mode = FactBindingMode.BOUND
+                        bound_product_id = product_view.product_id
+                        bound_snapshot_id = product_view.snapshot.id
+                        bound_fact_ids = eligible
+                now = datetime.now(UTC)
+                project = VideoProject.create(
+                    scene=scene,
+                    title=payload.title,
+                    brief=brief,
+                    now=now,
+                    product_id=bound_product_id,
+                    fact_snapshot_id=bound_snapshot_id,
+                    fact_binding_mode=fact_mode,
+                    selected_fact_ids=bound_fact_ids,
+                    created_by_user_id=_actor_id(request, account_context),
+                    target_duration_seconds=payload.target_duration_seconds,
+                    context_pointers=ctx_ptrs,
+                )
+                await VideoProjectRepository(session, tenant_id=account_context.tenant_id).add(project)
+                await VideoShotRepository(session, tenant_id=account_context.tenant_id).append_stream_event(
+                    project.id,
+                    EVENT_PROJECT_CREATED,
+                    build_project_created_payload(
+                        title=project.title,
+                        status=derive_studio_project_status(project, ()).value,
+                        target_duration_seconds=payload.target_duration_seconds,
+                        aspect_ratio=payload.aspect_ratio,
+                        shot_count=0,
+                        storyboard_id=None,
+                    ),
+                    occurred_at=now,
+                )
+            out = await _project_detail_out(session, project, tenant_id=account_context.tenant_id)
+            await store_idempotency_record(
+                session,
+                tenant_id=account_context.tenant_id,
+                operation="create_studio_project",
+                idempotency_key=idempotency_key,
+                request_payload=req_dump,
+                response_status=201,
+                response_body=out.model_dump(mode="json"),
+            )
+    except ProductNotFoundError as exc:
+        raise ApiProblem(status=404, code="PRODUCT_NOT_FOUND", title="Product not found", detail=str(exc)) from exc
+    except RateLimitExceededError as exc:
+        raise _raise_rate_limit(exc) from exc
+    except StudioIdempotencyConflictError as exc:
+        raise ApiProblem(status=409, code=exc.code, title="Idempotency conflict", detail=str(exc)) from exc
+    except (
+        ShotDomainError,
+        StoryboardNotFoundError,
+        VideoProjectNotFound,
+        InvalidVideoProjectTransition,
+    ) as exc:
+        raise _shot_domain_problem(exc) from exc
+    return out
+
+
+@router.get(
+    "/api/v1/studio/video-projects/{project_id}",
+    response_model=StudioProjectDetailOutput,
+)
+async def get_studio_video_project(
+    project_id: UUID,
+    session: SessionDependency,
+    account_context: AccountContextDependency,
+) -> StudioProjectDetailOutput:
+    project = await VideoProjectRepository(session, tenant_id=account_context.tenant_id).get(project_id)
+    if project is None:
+        raise ApiProblem(
+            status=404,
+            code="VIDEO_PROJECT_NOT_FOUND",
+            title="Project not found",
+            detail="The requested video project does not exist.",
+        )
+    return await _project_detail_out(session, project, tenant_id=account_context.tenant_id)
+
+
+@router.post(
+    "/api/v1/video-projects/{project_id}/cancel",
+    response_model=ProjectCancelOutput,
+)
+async def cancel_video_project_route(
+    project_id: UUID,
+    session: SessionDependency,
+    account_context: AccountContextDependency,
+) -> ProjectCancelOutput:
+    try:
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_WRITE,
+            limit=settings.studio_write_rate_limit_per_minute,
+        )
+        async with session.begin():
+            proj_check = await VideoProjectRepository(
+                session, tenant_id=account_context.tenant_id
+            ).get(project_id)
+            if proj_check is None:
+                raise VideoProjectNotFound(str(project_id))
+            if proj_check.status is VideoProjectStatus.COMPLETED:
+                raise ApiProblem(
+                    status=409,
+                    code="RUN_FINISHED",
+                    title="Project already finished",
+                    detail="Completed projects cannot be cancelled.",
+                )
+            res = await VideoShotService(
+                session, tenant_id=account_context.tenant_id
+            ).cancel_project(project_id)
+            shots = await VideoShotRepository(
+                session, tenant_id=account_context.tenant_id
+            ).list_shots(project_id)
+            ledger_summary = await PointsLedgerRepository(
+                session, tenant_id=account_context.tenant_id
+            ).get_project_summary(project_id)
+            completed_ids = [s.id for s in shots if s.status is ShotStatus.SUCCEEDED]
+            cancelled_ids = [s.id for s in shots if s.status is ShotStatus.CANCELLED]
+            reconciling_ids = [
+                s.id
+                for s in shots
+                if s.status in {ShotStatus.GENERATING, ShotStatus.RECONCILING}
+            ]
+            out_status = derive_studio_project_status(res.project, shots).value
+            credits_released_total: int | None = (
+                int(ledger_summary.credits_released)
+                if ledger_summary.entry_count > 0
+                else None
+            )
+    except RateLimitExceededError as exc:
+        raise _raise_rate_limit(exc) from exc
+    except VideoProjectNotFound as exc:
+        raise ApiProblem(status=404, code="VIDEO_PROJECT_NOT_FOUND", title="Project not found", detail=str(exc)) from exc
+    except ApiProblem:
+        raise
+    return ProjectCancelOutput(
+        project_id=project_id,
+        status=out_status,
+        completed_shot_ids=completed_ids,
+        cancelled_shot_ids=cancelled_ids,
+        reconciling_shot_ids=reconciling_ids,
+        credits_released_total=credits_released_total,
+    )
+
+
+@router.post(
+    "/api/v1/video-projects/{project_id}/archive",
+    response_model=StudioProjectDetailOutput,
+)
+async def archive_video_project(
+    project_id: UUID,
+    session: SessionDependency,
+    account_context: AccountContextDependency,
+) -> StudioProjectDetailOutput:
+    try:
+        async with session.begin():
+            rec = await session.scalar(
+                select(VideoProjectRecord)
+                .where(
+                    VideoProjectRecord.id == project_id,
+                    VideoProjectRecord.tenant_id == account_context.tenant_id,
+                )
+                .with_for_update()
+            )
+            if rec is None:
+                raise VideoProjectNotFound(str(project_id))
+            if rec.status == VideoProjectStatus.RUNNING.value:
+                raise ApiProblem(
+                    status=409,
+                    code="PROJECT_RUNNING",
+                    title="Project is still running",
+                    detail="Cancel or wait for the project to finish before archiving.",
+                )
+            if rec.archived_at is None:
+                rec.archived_at = datetime.now(UTC)
+                rec.updated_at = rec.archived_at
+                await session.flush()
+            project = await VideoProjectRepository(
+                session, tenant_id=account_context.tenant_id
+            ).get(project_id)
+            assert project is not None
+            return await _project_detail_out(session, project, tenant_id=account_context.tenant_id)
+    except VideoProjectNotFound as exc:
+        raise ApiProblem(status=404, code="VIDEO_PROJECT_NOT_FOUND", title="Project not found", detail=str(exc)) from exc
+
+
+@router.post(
+    "/api/v1/video-projects/{project_id}/unarchive",
+    response_model=StudioProjectDetailOutput,
+)
+async def unarchive_video_project(
+    project_id: UUID,
+    session: SessionDependency,
+    account_context: AccountContextDependency,
+) -> StudioProjectDetailOutput:
+    try:
+        async with session.begin():
+            rec = await session.scalar(
+                select(VideoProjectRecord)
+                .where(
+                    VideoProjectRecord.id == project_id,
+                    VideoProjectRecord.tenant_id == account_context.tenant_id,
+                )
+                .with_for_update()
+            )
+            if rec is None:
+                raise VideoProjectNotFound(str(project_id))
+            rec.archived_at = None
+            rec.updated_at = datetime.now(UTC)
+            await session.flush()
+            project = await VideoProjectRepository(
+                session, tenant_id=account_context.tenant_id
+            ).get(project_id)
+            assert project is not None
+            return await _project_detail_out(session, project, tenant_id=account_context.tenant_id)
+    except VideoProjectNotFound as exc:
+        raise ApiProblem(status=404, code="VIDEO_PROJECT_NOT_FOUND", title="Project not found", detail=str(exc)) from exc
+
+
+@router.post(
+    "/api/v1/video-projects/{project_id}/budget-override",
+    response_model=BudgetOverrideOutput,
+)
+async def override_project_budget(
+    project_id: UUID,
+    payload: BudgetOverrideInput,
+    request: Request,
+    session: SessionDependency,
+    account_context: AccountContextDependency,
+    idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=255)],
+) -> BudgetOverrideOutput:
+    try:
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_WRITE,
+            limit=settings.studio_write_rate_limit_per_minute,
+        )
+        async with session.begin():
+            rec = await apply_budget_override(
+                session,
+                project_id=project_id,
+                confirmed=payload.confirmed,
+                additional_video_seconds=payload.additional_video_seconds,
+                additional_credits=payload.additional_credits,
+                additional_paid_submits=payload.additional_paid_submits,
+                reason=payload.reason,
+                confirmed_by_user_id=_actor_id(request, account_context) or "unknown",
+                confirmed_by_role=str(account_context.role or "member"),
+                idempotency_key=idempotency_key,
+                operator_base_limits=settings.video_project_budget_limits(),
+            )
+    except RateLimitExceededError as exc:
+        raise _raise_rate_limit(exc) from exc
+    except VideoProjectNotFound as exc:
+        raise ApiProblem(status=404, code="VIDEO_PROJECT_NOT_FOUND", title="Project not found", detail=str(exc)) from exc
+    except ProjectCancelledError as exc:
+        raise ApiProblem(status=409, code=exc.code, title="Project cancelled", detail=str(exc)) from exc
+    except BudgetOverrideError as exc:
+        raise ApiProblem(status=exc.status, code=exc.code, title="Budget override rejected", detail=exc.detail) from exc
+    return BudgetOverrideOutput(
+        override_id=rec.id,
+        project_id=rec.project_id,
+        max_video_seconds=float(rec.new_max_video_seconds),
+        max_credits=int(rec.new_max_credits),
+        max_paid_submits=int(rec.new_max_paid_submits),
+        estimated_additional_credits=int(rec.estimated_additional_credits),
+        provisional=True,
+        created_at=_utc_iso(rec.created_at) or "",
+    )
+
+
+# =========================================================================
+# 4. shots (delegates to B2 VideoShotService)
+# =========================================================================
+
+
+@router.get("/api/v1/video-projects/{project_id}/shots", response_model=ShotListOutput)
+async def list_project_shots(
+    project_id: UUID,
+    session: SessionDependency,
+    account_context: AccountContextDependency,
+) -> ShotListOutput:
+    try:
+        shots = await VideoShotService(session, tenant_id=account_context.tenant_id).list_shots(project_id)
+    except VideoProjectNotFound as exc:
+        raise _shot_domain_problem(exc) from exc
+    return ShotListOutput(
+        project_id=project_id,
+        total_duration_seconds=sum(s.duration_seconds for s in shots),
+        is_legacy_single_clip=any(s.is_legacy_single_clip for s in shots),
+        items=[_shot_out(s) for s in shots],
+    )
+
+
+@router.post(
+    "/api/v1/video-projects/{project_id}/shots",
+    response_model=ShotOutput,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_project_shot(
+    project_id: UUID,
+    payload: ShotCreateRequest,
+    session: SessionDependency,
+    account_context: AccountContextDependency,
+) -> ShotOutput:
+    try:
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_WRITE,
+            limit=settings.studio_write_rate_limit_per_minute,
+        )
+        async with session.begin():
+            shot = await VideoShotService(session, tenant_id=account_context.tenant_id).create_shot(
+                project_id,
+                ServiceShotCreateInput(
+                    visual_prompt=payload.visual_prompt,
+                    voiceover_text=payload.voiceover_text,
+                    caption_text=payload.caption_text,
+                    duration_seconds=payload.duration_seconds,
+                    transition_type=TransitionType(payload.transition_type),
+                    transition_duration_seconds=(
+                        0.4
+                        if TransitionType(payload.transition_type) is not TransitionType.NONE
+                        else 0.0
+                    ),
+                    bound_fact_ids=tuple(payload.bound_fact_ids),
+                    position=payload.position,
+                ),
+            )
+    except RateLimitExceededError as exc:
+        raise _raise_rate_limit(exc) from exc
+    except (ShotDomainError, VideoProjectNotFound, InvalidVideoProjectTransition) as exc:
+        raise _shot_domain_problem(exc) from exc
+    return _shot_out(shot)
+
+
+@router.put("/api/v1/video-projects/{project_id}/shots/order", response_model=ShotListOutput)
+async def reorder_project_shots(
+    project_id: UUID,
+    payload: ShotOrderInput,
+    session: SessionDependency,
+    account_context: AccountContextDependency,
+) -> ShotListOutput:
+    try:
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_WRITE,
+            limit=settings.studio_write_rate_limit_per_minute,
+        )
+        async with session.begin():
+            shots = await VideoShotService(session, tenant_id=account_context.tenant_id).reorder_shots(
+                project_id,
+                payload.shot_ids,
+            )
+    except RateLimitExceededError as exc:
+        raise _raise_rate_limit(exc) from exc
+    except (ShotDomainError, VideoProjectNotFound, InvalidVideoProjectTransition) as exc:
+        raise _shot_domain_problem(exc) from exc
+    return ShotListOutput(
+        project_id=project_id,
+        total_duration_seconds=sum(s.duration_seconds for s in shots),
+        is_legacy_single_clip=False,
+        items=[_shot_out(s) for s in shots],
+    )
+
+
+@router.post(
+    "/api/v1/video-projects/{project_id}/shots/generate-all",
+    response_model=BatchShotDispatchOutput,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def generate_all_shots(
+    project_id: UUID,
+    session: SessionDependency,
+    account_context: AccountContextDependency,
+    idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=255)],
+) -> BatchShotDispatchOutput | JSONResponse:
+    req_dump = {"project_id": str(project_id), "op": "generate_all"}
+    try:
+        # Rework #1: commit rate-limit counter independently BEFORE business transaction.
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_HIGH_COST,
+            limit=settings.studio_high_cost_rate_limit_per_minute,
+        )
+        async with session.begin():
+            cached = await lookup_idempotency_record(
+                session,
+                tenant_id=account_context.tenant_id,
+                operation="generate_all_shots",
+                idempotency_key=idempotency_key,
+                request_payload=req_dump,
+            )
+            if cached is not None:
+                st, body = cached
+                return JSONResponse(status_code=st, content=body)
+            await enforce_concurrent_project_limit(
+                session,
+                tenant_id=account_context.tenant_id,
+                max_concurrent_projects=settings.studio_max_concurrent_projects_per_tenant,
+                exclude_project_id=project_id,
+            )
+            results = await VideoShotService(
+                session, tenant_id=account_context.tenant_id
+            ).dispatch_generate_all_shots(project_id)
+            dispatched: list[ShotDispatchOutput] = []
+            ledger_repo = PointsLedgerRepository(session, tenant_id=account_context.tenant_id)
+            reserved_vals: list[int] = []
+            for r in results:
+                act_cr, _set_cr, _rel_cr = await ledger_repo.get_shot_version_credit_totals(
+                    project_id, r.version.id
+                )
+                cr_val = int(act_cr) if act_cr > 0 else None
+                if cr_val is not None:
+                    reserved_vals.append(cr_val)
+                dispatched.append(
+                    ShotDispatchOutput(
+                        project_id=project_id,
+                        shot_id=r.shot.id,
+                        version=r.version.version_number,
+                        status=r.version.status.value,
+                        credits_reserved=cr_val,
+                        provisional=True,
+                    )
+                )
+            out = BatchShotDispatchOutput(
+                project_id=project_id,
+                dispatched=dispatched,
+                total_credits_reserved=sum(reserved_vals) if reserved_vals else None,
+                provisional=True,
+            )
+            await store_idempotency_record(
+                session,
+                tenant_id=account_context.tenant_id,
+                operation="generate_all_shots",
+                idempotency_key=idempotency_key,
+                request_payload=req_dump,
+                response_status=202,
+                response_body=out.model_dump(mode="json"),
+            )
+    except RateLimitExceededError as exc:
+        raise _raise_rate_limit(exc) from exc
+    except StudioIdempotencyConflictError as exc:
+        raise ApiProblem(status=409, code=exc.code, title="Idempotency conflict", detail=str(exc)) from exc
+    except (ShotDomainError, VideoProjectNotFound, InvalidVideoProjectTransition) as exc:
+        raise _shot_domain_problem(exc) from exc
+
+    for r in results:
+        try:
+            await publish_video_project_outbox(
+                session, dispatch_video_project_step, outbox_id=r.outbox_id
+            )
+        except (OSError, SQLAlchemyError):
+            LOGGER.warning("immediate shot outbox dispatch deferred", exc_info=True)
+    return out
+
+
+@router.patch("/api/v1/video-projects/{project_id}/shots/{shot_id}", response_model=ShotOutput)
+async def update_project_shot(
+    project_id: UUID,
+    shot_id: UUID,
+    payload: ShotUpdateRequest,
+    session: SessionDependency,
+    account_context: AccountContextDependency,
+) -> ShotOutput:
+    try:
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_WRITE,
+            limit=settings.studio_write_rate_limit_per_minute,
+        )
+        async with session.begin():
+            shot = await VideoShotService(session, tenant_id=account_context.tenant_id).update_shot(
+                project_id,
+                shot_id,
+                ServiceShotUpdateInput(
+                    visual_prompt=payload.visual_prompt,
+                    voiceover_text=payload.voiceover_text,
+                    caption_text=payload.caption_text,
+                    duration_seconds=payload.duration_seconds,
+                    transition_type=(
+                        TransitionType(payload.transition_type)
+                        if payload.transition_type is not None
+                        else None
+                    ),
+                    transition_duration_seconds=(
+                        (
+                            0.4
+                            if TransitionType(payload.transition_type) is not TransitionType.NONE
+                            else 0.0
+                        )
+                        if payload.transition_type is not None
+                        else None
+                    ),
+                    bound_fact_ids=(
+                        tuple(payload.bound_fact_ids)
+                        if payload.bound_fact_ids is not None
+                        else None
+                    ),
+                ),
+            )
+    except RateLimitExceededError as exc:
+        raise _raise_rate_limit(exc) from exc
+    except (ShotDomainError, VideoProjectNotFound, InvalidVideoProjectTransition) as exc:
+        raise _shot_domain_problem(exc) from exc
+    return _shot_out(shot)
+
+
+@router.delete("/api/v1/video-projects/{project_id}/shots/{shot_id}", response_model=ShotListOutput)
+async def delete_project_shot(
+    project_id: UUID,
+    shot_id: UUID,
+    session: SessionDependency,
+    account_context: AccountContextDependency,
+) -> ShotListOutput:
+    try:
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_WRITE,
+            limit=settings.studio_write_rate_limit_per_minute,
+        )
+        async with session.begin():
+            remaining = await VideoShotService(
+                session, tenant_id=account_context.tenant_id
+            ).archive_shot(project_id, shot_id)
+    except RateLimitExceededError as exc:
+        raise _raise_rate_limit(exc) from exc
+    except (ShotDomainError, VideoProjectNotFound, InvalidVideoProjectTransition) as exc:
+        raise _shot_domain_problem(exc) from exc
+    return ShotListOutput(
+        project_id=project_id,
+        total_duration_seconds=sum(s.duration_seconds for s in remaining),
+        is_legacy_single_clip=False,
+        items=[_shot_out(s) for s in remaining],
+    )
+
+
+async def _dispatch_single_shot(
+    *,
+    project_id: UUID,
+    shot_id: UUID,
+    operation: str,
+    regenerate_reason: str | None,
+    idempotency_key: str,
+    session: AsyncSession,
+    tenant_id: UUID,
+) -> ShotDispatchOutput | JSONResponse:
+    req_dump = {
+        "project_id": str(project_id),
+        "shot_id": str(shot_id),
+        "op": operation,
+        "reason": regenerate_reason,
+    }
+    try:
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=tenant_id,
+            bucket_key=BUCKET_STUDIO_HIGH_COST,
+            limit=settings.studio_high_cost_rate_limit_per_minute,
+        )
+        async with session.begin():
+            cached = await lookup_idempotency_record(
+                session,
+                tenant_id=tenant_id,
+                operation=operation,
+                idempotency_key=idempotency_key,
+                request_payload=req_dump,
+            )
+            if cached is not None:
+                st, body = cached
+                return JSONResponse(status_code=st, content=body)
+            await enforce_concurrent_project_limit(
+                session,
+                tenant_id=tenant_id,
+                max_concurrent_projects=settings.studio_max_concurrent_projects_per_tenant,
+                exclude_project_id=project_id,
+            )
+            res = await VideoShotService(session, tenant_id=tenant_id).dispatch_shot_generation(
+                project_id,
+                shot_id,
+                regenerate_reason=regenerate_reason,
+            )
+            act_cr, _set_cr, _rel_cr = await PointsLedgerRepository(
+                session, tenant_id=tenant_id
+            ).get_shot_version_credit_totals(project_id, res.version.id)
+            out = ShotDispatchOutput(
+                project_id=project_id,
+                shot_id=shot_id,
+                version=res.version.version_number,
+                status=res.version.status.value,
+                credits_reserved=int(act_cr) if act_cr > 0 else None,
+                provisional=True,
+            )
+            await store_idempotency_record(
+                session,
+                tenant_id=tenant_id,
+                operation=operation,
+                idempotency_key=idempotency_key,
+                request_payload=req_dump,
+                response_status=202,
+                response_body=out.model_dump(mode="json"),
+            )
+    except RateLimitExceededError as exc:
+        raise _raise_rate_limit(exc) from exc
+    except StudioIdempotencyConflictError as exc:
+        raise ApiProblem(status=409, code=exc.code, title="Idempotency conflict", detail=str(exc)) from exc
+    except (ShotDomainError, VideoProjectNotFound, InvalidVideoProjectTransition) as exc:
+        raise _shot_domain_problem(exc) from exc
+
+    try:
+        await publish_video_project_outbox(
+            session, dispatch_video_project_step, outbox_id=res.outbox_id
+        )
+    except (OSError, SQLAlchemyError):
+        LOGGER.warning("immediate shot outbox dispatch deferred", exc_info=True)
+    return out
+
+
+@router.post(
+    "/api/v1/video-projects/{project_id}/shots/{shot_id}/generate",
+    response_model=ShotDispatchOutput,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def generate_single_shot(
+    project_id: UUID,
+    shot_id: UUID,
+    session: SessionDependency,
+    account_context: AccountContextDependency,
+    idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=255)],
+) -> ShotDispatchOutput | JSONResponse:
+    return await _dispatch_single_shot(
+        project_id=project_id,
+        shot_id=shot_id,
+        operation="generate_shot",
+        regenerate_reason=None,
+        idempotency_key=idempotency_key,
+        session=session,
+        tenant_id=account_context.tenant_id,
+    )
+
+
+@router.post(
+    "/api/v1/video-projects/{project_id}/shots/{shot_id}/regenerate",
+    response_model=ShotDispatchOutput,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def regenerate_single_shot(
+    project_id: UUID,
+    shot_id: UUID,
+    session: SessionDependency,
+    account_context: AccountContextDependency,
+    idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=255)],
+    payload: ShotRegenerateInput | None = None,
+) -> ShotDispatchOutput | JSONResponse:
+    return await _dispatch_single_shot(
+        project_id=project_id,
+        shot_id=shot_id,
+        operation="regenerate_shot",
+        regenerate_reason=payload.reason if payload is not None else None,
+        idempotency_key=idempotency_key,
+        session=session,
+        tenant_id=account_context.tenant_id,
+    )
+
+
+@router.post("/api/v1/video-projects/{project_id}/shots/{shot_id}/cancel", response_model=ShotOutput)
+async def cancel_single_shot(
+    project_id: UUID,
+    shot_id: UUID,
+    session: SessionDependency,
+    account_context: AccountContextDependency,
+) -> ShotOutput:
+    try:
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_WRITE,
+            limit=settings.studio_write_rate_limit_per_minute,
+        )
+        async with session.begin():
+            shot_repo = VideoShotRepository(session, tenant_id=account_context.tenant_id)
+            cur = await shot_repo.get_shot(project_id, shot_id)
+            if cur is None:
+                raise ShotNotFoundError(f"Shot {shot_id} was not found.")
+            if cur.status is ShotStatus.SUCCEEDED:
+                raise ApiProblem(
+                    status=409,
+                    code="RUN_FINISHED",
+                    title="Shot already finished",
+                    detail="Completed shots cannot be cancelled.",
+                )
+            shot = await VideoShotService(session, tenant_id=account_context.tenant_id).cancel_shot(
+                project_id, shot_id
+            )
+    except RateLimitExceededError as exc:
+        raise _raise_rate_limit(exc) from exc
+    except (ShotDomainError, VideoProjectNotFound, InvalidVideoProjectTransition) as exc:
+        raise _shot_domain_problem(exc) from exc
+    return _shot_out(shot)
+
+
+@router.get(
+    "/api/v1/video-projects/{project_id}/shots/{shot_id}/versions",
+    response_model=ShotVersionPage,
+)
+async def list_shot_versions(
+    project_id: UUID,
+    shot_id: UUID,
+    session: SessionDependency,
+    account_context: AccountContextDependency,
+    cursor: Annotated[str | None, Query(max_length=256)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> ShotVersionPage:
+    try:
+        all_versions = await VideoShotService(
+            session, tenant_id=account_context.tenant_id
+        ).list_shot_versions(project_id, shot_id, limit=200)
+    except (ShotDomainError, VideoProjectNotFound) as exc:
+        raise _shot_domain_problem(exc) from exc
+
+    filtered = sorted(all_versions, key=lambda v: v.version_number, reverse=True)
+    if cursor:
+        try:
+            cur = decode_cursor(cursor)
+            cur_ver = int(cur["v"])
+        except (StudioCursorInvalidError, KeyError, ValueError) as exc:
+            raise ApiProblem(status=422, code="CURSOR_INVALID", title="Invalid cursor", detail="Pagination cursor is invalid.") from exc
+        filtered = [v for v in filtered if v.version_number < cur_ver]
+
+    has_more = len(filtered) > limit
+    page = filtered[:limit]
+    items = [
+        ShotVersionOutput(
+            version=v.version_number,
+            status=v.status.value,
+            clip_url=None,
+            keyframe_url=None,
+            credits_charged=v.credits_settled,
+            error_code=v.error_code,
+            created_at=_utc_iso(v.created_at) or "",
+        )
+        for v in page
+    ]
+    next_cursor = encode_cursor({"v": page[-1].version_number}) if has_more and page else None
+    return ShotVersionPage(items=items, next_cursor=next_cursor, has_more=has_more)
+
+
+# =========================================================================
+# 5. gates_assembly_delivery (ordinary member allowed on creation gates)
+# =========================================================================
+
+
+@router.post(
+    "/api/v1/video-projects/{project_id}/gates/{gate_key}",
+    response_model=StudioProjectDetailOutput,
+)
+async def decide_project_gate(
+    project_id: UUID,
+    gate_key: GateKeyLiteral,
+    payload: GateDecisionInput,
+    request: Request,
+    session: SessionDependency,
+    account_context: AccountContextDependency,
+) -> StudioProjectDetailOutput:
+    gate_map: dict[GateKeyLiteral, GateKey] = {
+        "script": GateKey.SCRIPT,
+        "keyframes": GateKey.KEYFRAME,
+        "clips": GateKey.CLIP,
+        "final": GateKey.FINAL,
+    }
+    try:
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_WRITE,
+            limit=settings.studio_write_rate_limit_per_minute,
+        )
+        async with session.begin():
+            project = await VideoProjectRunner(session).decide_gate(
+                project_id,
+                decision=payload.decision,
+                rationale=payload.rationale,
+                actor_id=_actor_id(request, account_context),
+            )
+            await VideoShotRepository(
+                session, tenant_id=account_context.tenant_id
+            ).append_stream_event(
+                project_id,
+                EVENT_GATE_DECIDED,
+                build_gate_decided_payload(
+                    gate_key=gate_map[gate_key].value if gate_key in gate_map else gate_key,
+                    decision=payload.decision,
+                    rationale=payload.rationale,
+                ),
+            )
+            return await _project_detail_out(session, project, tenant_id=account_context.tenant_id)
+    except RateLimitExceededError as exc:
+        raise _raise_rate_limit(exc) from exc
+    except VideoProjectNotFound as exc:
+        raise ApiProblem(status=404, code="VIDEO_PROJECT_NOT_FOUND", title="Project not found", detail=str(exc)) from exc
+    except (InvalidVideoProjectTransition, VideoProjectRevisionConflict) as exc:
+        raise ApiProblem(status=409, code=exc.code, title="Gate decision rejected", detail=str(exc)) from exc
+
+
+@router.post(
+    "/api/v1/video-projects/{project_id}/assemble",
+    response_model=AssembleDispatchOutput,
+    status_code=status.HTTP_202_ACCEPTED,
+)
+async def assemble_final_video(
+    project_id: UUID,
+    session: SessionDependency,
+    account_context: AccountContextDependency,
+    idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=255)],
+    payload: AssembleInput | None = None,
+) -> AssembleDispatchOutput | JSONResponse:
+    req_dump = payload.model_dump(mode="json") if payload is not None else {}
+    try:
+        # Rework #1: commit rate-limit counter independently BEFORE business transaction.
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_HIGH_COST,
+            limit=settings.studio_high_cost_rate_limit_per_minute,
+        )
+        async with session.begin():
+            cached = await lookup_idempotency_record(
+                session,
+                tenant_id=account_context.tenant_id,
+                operation="assemble_final",
+                idempotency_key=idempotency_key,
+                request_payload=req_dump,
+            )
+            if cached is not None:
+                st, body = cached
+                return JSONResponse(status_code=st, content=body)
+
+            repo = VideoProjectRepository(session, tenant_id=account_context.tenant_id)
+            project = await repo.get_for_update(project_id)
+            if project is None:
+                raise VideoProjectNotFound(str(project_id))
+            if project.cancelled_at is not None or project.cancel_requested_at is not None:
+                raise ProjectCancelledError("This project has been cancelled.")
+            shots = await VideoShotRepository(
+                session, tenant_id=account_context.tenant_id
+            ).list_shots(project_id)
+            if not shots or any(s.status is not ShotStatus.SUCCEEDED for s in shots):
+                raise ShotsIncompleteError("Complete all shots before assembling the final video.")
+            target_dur = int(project.target_duration_seconds or 15)
+            total_dur = sum(s.duration_seconds for s in shots)
+            if total_dur != target_dur:
+                raise ShotDurationSumMismatchError(
+                    f"Sum of shot durations ({total_dur}s) must equal target ({target_dur}s)."
+                )
+
+            new_brief = dict(project.brief)
+            new_brief["multishot_assemble"] = True
+            if payload is not None:
+                if payload.transition_type is not None:
+                    new_brief["transition_type"] = payload.transition_type
+                if payload.voice_id is not None:
+                    new_brief["voice_id"] = payload.voice_id
+                new_brief["enable_background_music"] = payload.enable_background_music
+            rec = await session.get(VideoProjectRecord, project_id)
+            if rec is not None:
+                rec.brief = new_brief
+                rec.updated_at = datetime.now(UTC)
+                await session.flush()
+
+            outbox = await VideoProjectOutboxRepository(
+                session, tenant_id=account_context.tenant_id
+            ).enqueue(
+                project_id,
+                step_key=StepKey.ASSEMBLE_FINAL.value,
+                project_revision=project.revision,
+                task_name=VIDEO_PROJECT_TASK_NAME,
+                extra_payload={"multishot_assemble": True},
+            )
+            summary = await PointsLedgerRepository(
+                session, tenant_id=account_context.tenant_id
+            ).get_project_summary(project_id)
+            out = AssembleDispatchOutput(
+                project_id=project_id,
+                status="running",
+                credits_reserved=(
+                    int(summary.credits_reserved_active)
+                    if summary.entry_count > 0
+                    else None
+                ),
+                provisional=True,
+            )
+            await store_idempotency_record(
+                session,
+                tenant_id=account_context.tenant_id,
+                operation="assemble_final",
+                idempotency_key=idempotency_key,
+                request_payload=req_dump,
+                response_status=202,
+                response_body=out.model_dump(mode="json"),
+            )
+    except RateLimitExceededError as exc:
+        raise _raise_rate_limit(exc) from exc
+    except StudioIdempotencyConflictError as exc:
+        raise ApiProblem(status=409, code=exc.code, title="Idempotency conflict", detail=str(exc)) from exc
+    except (ShotDomainError, VideoProjectNotFound, InvalidVideoProjectTransition) as exc:
+        raise _shot_domain_problem(exc) from exc
+
+    try:
+        await publish_video_project_outbox(
+            session, dispatch_video_project_step, outbox_id=outbox.id
+        )
+    except (OSError, SQLAlchemyError):
+        LOGGER.warning("immediate assemble outbox dispatch deferred", exc_info=True)
+    return out
+
+
+# =========================================================================
+# 6. media_assets (seller-sanitized views)
+# =========================================================================
+
+
+def _studio_asset_item(record: MediaAssetRecord, *, now: datetime) -> StudioMediaAssetItem:
+    downloadable, _db = check_asset_downloadable(
+        storage_status=record.storage_status,
+        review_verdict=record.review_verdict,
+        rights_status=record.rights_status,
+        rights_expires_at=record.rights_expires_at,
+        now=now,
+    )
+    reusable, _rb = check_asset_reusable(
+        asset_kind=record.asset_kind,
+        storage_status=record.storage_status,
+        review_verdict=record.review_verdict,
+        rights_status=record.rights_status,
+        rights_expires_at=record.rights_expires_at,
+        archived_at=record.archived_at,
+        role=default_reuse_role_for_kind(record.asset_kind),
+        now=now,
+    )
+    return StudioMediaAssetItem(
+        id=record.id,
+        title=record.title,
+        asset_kind=record.asset_kind,
+        source_project_id=record.source_project_id,
+        duration_seconds=record.duration_seconds,
+        mime_type=record.mime_type,
+        file_url=f"/api/v1/media-assets/{record.id}/file",
+        downloadable=downloadable,
+        reusable=reusable,
+        tags=list(record.tags or []),
+        created_at=_utc_iso(record.created_at) or "",
+    )
+
+
+@router.get("/api/v1/studio/media-assets", response_model=StudioMediaAssetPage)
+async def list_studio_media_assets(
+    session: SessionDependency,
+    cursor: Annotated[str | None, Query(max_length=256)] = None,
+    limit: Annotated[int, Query(ge=1, le=100)] = 24,
+    asset_kind: Annotated[MediaAssetKind | None, Query()] = None,
+    product_id: Annotated[UUID | None, Query()] = None,
+    q: Annotated[str | None, Query(max_length=120)] = None,
+    include_archived: Annotated[bool, Query()] = False,
+) -> StudioMediaAssetPage:
+    try:
+        items, next_cursor, has_more = await MediaAssetRepository(session).search(
+            product_id=product_id,
+            asset_kind=asset_kind,
+            include_archived=include_archived,
+            query_text=q,
+            cursor=cursor,
+            limit=limit,
+        )
+    except MediaAssetError as exc:
+        raise ApiProblem(status=422, code=exc.code, title="Invalid asset query", detail=str(exc)) from exc
+    now = datetime.now(UTC)
+    return StudioMediaAssetPage(
+        items=[_studio_asset_item(item, now=now) for item in items],
+        next_cursor=next_cursor,
+        has_more=has_more,
+    )
+
+
+@router.get("/api/v1/studio/media-assets/{asset_id}", response_model=StudioMediaAssetDetail)
+async def get_studio_media_asset(
+    asset_id: UUID,
+    session: SessionDependency,
+) -> StudioMediaAssetDetail:
+    try:
+        asset, _renditions, _events = await MediaAssetService(session).get_detail(asset_id)
+    except MediaAssetNotFoundError as exc:
+        raise ApiProblem(
+            status=404,
+            code=exc.code,
+            title="Media asset not found",
+            detail="The requested media asset does not exist.",
+        ) from exc
+    base = _studio_asset_item(asset, now=datetime.now(UTC))
+    return StudioMediaAssetDetail(
+        **base.model_dump(),
+        content_hash=asset.sha256,
+        known_unknowns=[],
+    )
+
+
+@router.post(
+    "/api/v1/studio/media-assets/{asset_id}/reuse",
+    response_model=StudioProjectDetailOutput,
+    status_code=status.HTTP_201_CREATED,
+)
+async def reuse_media_asset_in_project(
+    asset_id: UUID,
+    payload: AssetReuseInput,
+    request: Request,
+    session: SessionDependency,
+    account_context: AccountContextDependency,
+    idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=255)],
+) -> StudioProjectDetailOutput | JSONResponse:
+    from app.domain.video.media_assets import ReusedAssetSelection
+
+    output_root = Path(settings.video_project_output_dir).resolve()
+    store = _object_store(output_root)
+    req_dump = {"asset_id": str(asset_id), **payload.model_dump(mode="json")}
+    try:
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_WRITE,
+            limit=settings.studio_write_rate_limit_per_minute,
+        )
+        async with session.begin():
+            cached = await lookup_idempotency_record(
+                session,
+                tenant_id=account_context.tenant_id,
+                operation="reuse_asset",
+                idempotency_key=idempotency_key,
+                request_payload=req_dump,
+            )
+            if cached is not None:
+                st, body = cached
+                return JSONResponse(status_code=st, content=body)
+
+            asset_svc = MediaAssetService(session, output_root=output_root, object_store=store)
+            record, _r, _e = await asset_svc.get_detail(asset_id)
+            role_opt = default_reuse_role_for_kind(record.asset_kind)
+            if role_opt is None:
+                raise ApiProblem(
+                    status=422,
+                    code="MEDIA_ASSET_UNAVAILABLE",
+                    title="Media asset cannot be reused",
+                    detail="Unsupported media asset kind for project reuse.",
+                )
+            role: MediaAssetReuseRole = role_opt
+            await asset_svc.validate_and_resolve_reuse(
+                (ReusedAssetSelection(asset_id=asset_id, role=role),),
+                actor_id=_actor_id(request, account_context),
+                record_event=False,
+            )
+            now = datetime.now(UTC)
+            project = VideoProject.create(
+                scene=SceneKey.FAST_MODE,
+                title=payload.title,
+                brief={
+                    "prompt": payload.title,
+                    "aspect_ratio": payload.aspect_ratio,
+                    "duration_seconds": payload.target_duration_seconds,
+                    "reused_asset_ids": [str(asset_id)],
+                },
+                now=now,
+                fact_binding_mode=FactBindingMode.EXEMPT,
+                created_by_user_id=_actor_id(request, account_context),
+                target_duration_seconds=payload.target_duration_seconds,
+                context_pointers={"tenant_id": str(account_context.tenant_id)},
+            )
+            await VideoProjectRepository(session, tenant_id=account_context.tenant_id).add(project)
+            await VideoShotRepository(session, tenant_id=account_context.tenant_id).append_stream_event(
+                project.id,
+                EVENT_PROJECT_CREATED,
+                build_project_created_payload(
+                    title=project.title,
+                    status=derive_studio_project_status(project, ()).value,
+                    target_duration_seconds=payload.target_duration_seconds,
+                    aspect_ratio=payload.aspect_ratio,
+                    shot_count=0,
+                    storyboard_id=None,
+                ),
+                occurred_at=now,
+            )
+            out = await _project_detail_out(session, project, tenant_id=account_context.tenant_id)
+            await store_idempotency_record(
+                session,
+                tenant_id=account_context.tenant_id,
+                operation="reuse_asset",
+                idempotency_key=idempotency_key,
+                request_payload=req_dump,
+                response_status=201,
+                response_body=out.model_dump(mode="json"),
+            )
+    except RateLimitExceededError as exc:
+        raise _raise_rate_limit(exc) from exc
+    except StudioIdempotencyConflictError as exc:
+        raise ApiProblem(status=409, code=exc.code, title="Idempotency conflict", detail=str(exc)) from exc
+    except MediaAssetNotFoundError as exc:
+        raise ApiProblem(status=404, code=exc.code, title="Media asset not found", detail=str(exc)) from exc
+    except (MediaAssetReviewNotPassedError, MediaAssetRightsBlockedError) as exc:
+        raise ApiProblem(status=403, code=exc.code, title="Asset reuse blocked", detail=str(exc)) from exc
+    except MediaAssetError as exc:
+        raise ApiProblem(status=422, code=exc.code, title="Invalid asset reuse", detail=str(exc)) from exc
+    return out
+
+
+# =========================================================================
+# 7. credits/estimate (B3 provisional; aligned with B2 provider-rounded seconds)
+# =========================================================================
+
+
+@router.post("/api/v1/credits/estimate", response_model=CreditEstimateOutput)
+async def estimate_credits(
+    payload: CreditEstimateInput,
+    session: SessionDependency,
+    account_context: AccountContextDependency,
+) -> CreditEstimateOutput:
+    try:
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_WRITE,
+            limit=settings.studio_write_rate_limit_per_minute,
+        )
+        res = estimate_studio_credits(
+            target_duration_seconds=payload.target_duration_seconds,
+            aspect_ratio=payload.aspect_ratio,
+            shot_count=payload.shot_count,
+            quality_tier=payload.quality_tier,
+            include_voiceover=payload.include_voiceover,
+            shot_durations=payload.shot_durations,
+        )
+    except RateLimitExceededError as exc:
+        raise _raise_rate_limit(exc) from exc
+    except PriceSpecNotFoundError as exc:
+        raise ApiProblem(status=422, code=exc.code, title="Specification unavailable", detail=str(exc)) from exc
+    except (ShotDurationInvalidError, ShotDurationSumMismatchError) as exc:
+        raise ApiProblem(status=422, code=exc.code, title="Invalid shot durations", detail=str(exc)) from exc
+    return CreditEstimateOutput(
+        estimated_credits=res.estimated_credits,
+        breakdown=[
+            CreditEstimateBreakdownItem(
+                item_key=item.item_key,
+                label=item.label,
+                credits=item.credits,
+            )
+            for item in res.breakdown
+        ],
+        price_card_version=res.price_card_version,
+        provisional=res.provisional,
+        available_credits=res.available_credits,
+        sufficient_balance=res.sufficient_balance,
+    )
+
+
+# =========================================================================
+# 8. studio_metadata
+# =========================================================================
+
+
+@router.get("/api/v1/studio/metadata", response_model=StudioMetadataOutput)
+async def get_studio_metadata() -> StudioMetadataOutput:
+    return StudioMetadataOutput(
+        durations_seconds=[15, 30],
+        aspect_ratios=["9:16", "16:9", "1:1"],
+        quality_tiers=[
+            StudioOptionItem(key="standard", label="标准画质"),
+            StudioOptionItem(key="high", label="高清画质"),
+        ],
+        transitions=[
+            StudioOptionItem(key="none", label="无转场"),
+            StudioOptionItem(key="fade", label="淡入淡出"),
+            StudioOptionItem(key="dissolve", label="柔和叠化"),
+            StudioOptionItem(key="wipe_left", label="向左擦除"),
+            StudioOptionItem(key="slide_left", label="向左滑动"),
+        ],
+        voices=[
+            StudioVoiceItem(id="voice-warm-zh-1", label="温暖女声", language="zh-CN"),
+            StudioVoiceItem(id="voice-clear-en-1", label="Clear Studio Voice", language="en-US"),
+        ],
+        upload_limits=StudioUploadLimitsOutput(
+            image_max_bytes=settings.studio_upload_image_max_bytes,
+            video_max_bytes=settings.studio_upload_video_max_bytes,
+            image_mime_types=sorted(IMAGE_MIME_TYPES),
+            video_mime_types=sorted(VIDEO_MIME_TYPES),
+        ),
+        feature_flags=StudioFeatureFlagsOutput(
+            reference_video_intent=False,
+            viral_replication=False,
+            batch_variants=False,
+            multi_aspect_ratio=False,
+            avatar_dubbing=False,
+            ticket_auth=settings.web_ticket_auth_enabled,
+        ),
+        links=StudioLinksOutput(
+            billing_manage_url=settings.studio_billing_manage_url.strip() or None,
+            help_url=settings.studio_help_url.strip() or None,
+            terms_url=settings.studio_terms_url.strip() or None,
+            privacy_url=settings.studio_privacy_url.strip() or None,
+        ),
+    )

@@ -18,6 +18,7 @@ from app.api.auth import (
     METRICS_SELF_GUARDED_ROUTES,
     PUBLIC_OAUTH_METADATA_ROUTES,
     ROUTE_AUTH_POLICIES,
+    UPLOAD_SIGNATURE_SELF_GUARDED_ROUTES,
     WEB_PUBLIC_AUTH_ROUTES,
 )
 from app.main import create_app
@@ -48,6 +49,9 @@ def _sample_path(template: str) -> str:
         .replace("{generation_id}", str(uuid4()))
         .replace("{project_id}", str(uuid4()))
         .replace("{asset_id}", str(uuid4()))
+        .replace("{shot_id}", str(uuid4()))
+        .replace("{upload_id}", str(uuid4()))
+        .replace("{gate_key}", "script_review")
         .replace("{provider_key}", "openai")
         .replace("{filename}", "sample.mp4")
     )
@@ -124,16 +128,19 @@ async def test_all_70_routes_declare_scope_and_enforce_contract_rejection_codes(
         | MCP_SELF_GUARDED_ROUTES
         | METRICS_SELF_GUARDED_ROUTES
         | WEB_PUBLIC_AUTH_ROUTES
+        | UPLOAD_SIGNATURE_SELF_GUARDED_ROUTES
     )
-    # 92 ROUTE_AUTH_POLICIES (88 desktop/both + 4 web-only B1 auth routes)
+    # 125 ROUTE_AUTH_POLICIES (88 desktop/both + 37 web-only B1/B3 routes)
     # + 2 health GET + 2 /.well-known/oauth-protected-resource GET + 2 /mcp/v1 POST
-    # + 1 /metrics GET + 3 web public/ticket auth routes = 102
-    assert len(routes) == 102
+    # + 1 /metrics GET + 3 web public/ticket auth routes
+    # + 1 HMAC self-guarded PUT /api/v1/uploads/{upload_id}/content = 136
+    assert len(routes) == 136
     exempt_seen = 0
     public_oauth_seen = 0
     mcp_self_guarded_seen = 0
     metrics_self_guarded_seen = 0
     web_public_seen = 0
+    upload_self_guarded_seen = 0
     for method, path in routes:
         if (method, path) in EXEMPT_ROUTES:
             exempt_seen += 1
@@ -150,6 +157,9 @@ async def test_all_70_routes_declare_scope_and_enforce_contract_rejection_codes(
         if (method, path) in WEB_PUBLIC_AUTH_ROUTES:
             web_public_seen += 1
             continue
+        if (method, path) in UPLOAD_SIGNATURE_SELF_GUARDED_ROUTES:
+            upload_self_guarded_seen += 1
+            continue
         assert (method, path) in ROUTE_AUTH_POLICIES, (
             f"Route missing Desktop scope declaration: {method} {path}"
         )
@@ -158,7 +168,8 @@ async def test_all_70_routes_declare_scope_and_enforce_contract_rejection_codes(
     assert mcp_self_guarded_seen == 2
     assert metrics_self_guarded_seen == 1
     assert web_public_seen == 3
-    assert len(ROUTE_AUTH_POLICIES) == 92
+    assert upload_self_guarded_seen == 1
+    assert len(ROUTE_AUTH_POLICIES) == 125
     assert ("POST", "/api/v1/diagnostics/bundle") in ROUTE_AUTH_POLICIES
     assert ("GET", "/api/v1/video-projects/{project_id}/ledger") in ROUTE_AUTH_POLICIES
     assert ("GET", "/api/v1/billing/projects-usage") in ROUTE_AUTH_POLICIES
@@ -211,6 +222,14 @@ async def test_all_70_routes_declare_scope_and_enforce_contract_rejection_codes(
         )
         assert probe_res.status_code == 403
         assert probe_res.json()["code"] == "desktop-token-scope-denied"
+
+        # HMAC self-guarded direct upload PUT must be rejected under /api/desktop/v1/ (Req #6).
+        res_desktop_upload = await client.put(
+            f"/api/desktop/v1/uploads/{uuid4()}/content",
+            headers={"Authorization": f"Bearer {valid_all_tok}"},
+        )
+        assert res_desktop_upload.status_code == 403
+        assert res_desktop_upload.json()["error"]["code"] == "FORBIDDEN"
 
         for method, path in routes:
             if (method, path) in non_desktop_oidc:
