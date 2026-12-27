@@ -64,6 +64,10 @@ paths:
       responses:
         "302":
           description: Redirect to identity service authorization endpoint
+          headers:
+            Location:
+              description: OIDC authorization endpoint URL with PKCE S256 parameters
+              schema: { type: string, format: uri }
         "400":
           $ref: "#/components/responses/Problem400"
         "503":
@@ -92,6 +96,10 @@ paths:
       responses:
         "302":
           description: Login succeeded; session cookie rotated and issued
+          headers:
+            Location:
+              description: Validated same-origin relative return_to path
+              schema: { type: string }
         "401":
           $ref: "#/components/responses/Problem401"
         "429":
@@ -2272,7 +2280,7 @@ components:
       properties:
         filename: { type: string, minLength: 1, maxLength: 180, description: "Original filename" }
         content_type: { type: string, description: "Declared MIME type" }
-        size_bytes: { type: integer, minimum: 1, maximum: 209715200, description: "File size in bytes" }
+        size_bytes: { type: integer, minimum: 1, maximum: 524288000, description: "File size in bytes (runtime ceiling enforced from settings)" }
         purpose: { type: string, enum: [product_image, reference_video, shot_media], description: "Upload purpose" }
 
     UploadInitOutput:

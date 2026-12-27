@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import math
 import shutil
 import struct
@@ -11,7 +12,10 @@ from pathlib import Path
 
 import pytest
 
-from app.adapters.media.ffmpeg_assembler import FfmpegMediaAssembler
+from app.adapters.media.ffmpeg_assembler import (
+    FfmpegMediaAssembler,
+    SubtitleFontMissingError,
+)
 from app.adapters.media.ffmpeg_quality import FfmpegQualityProbe
 from app.domain.video.review import ReviewFacts, ReviewThresholds, evaluate_review
 from app.ports.media_assembly import (
@@ -336,3 +340,133 @@ def test_multishot_fade_black_frame_exempt_vs_mid_clip_black_fail(tmp_path: Path
     )
     eval_exempt = evaluate_review(facts_exempt, ReviewThresholds(), allow_silent=True)
     assert {c.key: c.status for c in eval_exempt.checks}["black_frames"] == "pass"
+
+
+def _frame_raw_rgb24(video_path: Path, at_seconds: float) -> bytes:
+    raw = subprocess.run(
+        [
+            "ffmpeg",
+            "-loglevel",
+            "error",
+            "-ss",
+            f"{at_seconds:.3f}",
+            "-i",
+            str(video_path),
+            "-frames:v",
+            "1",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "pipe:1",
+        ],
+        check=True,
+        capture_output=True,
+    ).stdout
+    assert raw
+    return raw
+
+
+def test_multishot_chinese_subtitles_render_visible_pixels(tmp_path: Path) -> None:
+    clip = _clip(tmp_path / "base.mp4", "navy", 3.0)
+    sub = tmp_path / "zh_subs.srt"
+    sub.write_text(
+        "1\n00:00:00,000 --> 00:00:02,500\n正品直发 限时特惠 品质保障\n",
+        encoding="utf-8",
+    )
+    assembler = FfmpegMediaAssembler()
+    out_with_sub = tmp_path / "with_sub.mp4"
+    out_no_sub = tmp_path / "no_sub.mp4"
+
+    asyncio.run(
+        assembler.compose(
+            MediaAssemblyRequest(
+                clips=(clip,),
+                output_path=out_with_sub,
+                width=640,
+                height=360,
+                fps=24,
+                clip_durations=(3.0,),
+                subtitles_path=sub,
+            )
+        )
+    )
+    asyncio.run(
+        assembler.compose(
+            MediaAssemblyRequest(
+                clips=(clip,),
+                output_path=out_no_sub,
+                width=640,
+                height=360,
+                fps=24,
+                clip_durations=(3.0,),
+            )
+        )
+    )
+
+    frame_with = _frame_raw_rgb24(out_with_sub, 1.0)
+    frame_no = _frame_raw_rgb24(out_no_sub, 1.0)
+    assert len(frame_with) == len(frame_no)
+    assert hashlib.md5(frame_with).hexdigest() != hashlib.md5(frame_no).hexdigest(), (
+        "Burned-in Chinese subtitles produced identical frame MD5 as no-subtitle frame"
+    )
+    diff_pixels = sum(
+        1
+        for i in range(0, len(frame_with), 3)
+        if (
+            abs(frame_with[i] - frame_no[i])
+            + abs(frame_with[i + 1] - frame_no[i + 1])
+            + abs(frame_with[i + 2] - frame_no[i + 2])
+        )
+        > 30
+    )
+    assert diff_pixels >= 200, (
+        f"Expected >= 200 visibly altered pixels for Chinese subtitles, got {diff_pixels}"
+    )
+
+
+def test_multishot_missing_subtitle_font_fails_without_output(tmp_path: Path) -> None:
+    clip = _clip(tmp_path / "base.mp4", "navy", 2.0)
+    sub = tmp_path / "zh_subs.srt"
+    sub.write_text(
+        "1\n00:00:00,000 --> 00:00:01,500\n缺失字体测试字幕\n",
+        encoding="utf-8",
+    )
+
+    out_bad_font = tmp_path / "no_font_out.mp4"
+    assembler_bad_font = FfmpegMediaAssembler(
+        subtitle_font_name="NonExistentChineseFontXYZ"
+    )
+    with pytest.raises(SubtitleFontMissingError) as exc_info:
+        asyncio.run(
+            assembler_bad_font.compose(
+                MediaAssemblyRequest(
+                    clips=(clip,),
+                    output_path=out_bad_font,
+                    width=320,
+                    height=240,
+                    fps=24,
+                    subtitles_path=sub,
+                )
+            )
+        )
+    assert exc_info.value.code == "MEDIA_ASSEMBLY_ERROR"
+    assert not out_bad_font.exists()
+
+    out_no_fclist = tmp_path / "no_fclist_out.mp4"
+    assembler_no_fclist = FfmpegMediaAssembler(fc_list_path="/nonexistent/fc-list")
+    with pytest.raises(SubtitleFontMissingError) as exc_info_2:
+        asyncio.run(
+            assembler_no_fclist.compose(
+                MediaAssemblyRequest(
+                    clips=(clip,),
+                    output_path=out_no_fclist,
+                    width=320,
+                    height=240,
+                    fps=24,
+                    subtitles_path=sub,
+                )
+            )
+        )
+    assert exc_info_2.value.code == "MEDIA_ASSEMBLY_ERROR"
+    assert not out_no_fclist.exists()

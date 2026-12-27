@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.adapters.db.tenant_guard import tenant_scope
+from app.application.direct_uploads import reconcile_expired_direct_uploads
 from app.application.outbox import (
     publish_job_outbox,
     publish_video_project_outbox,
@@ -67,6 +68,20 @@ async def run_once() -> None:
                     "published": video_result.published,
                     "failed": video_result.failed,
                     "dead_lettered": video_result.dead_lettered,
+                },
+            )
+        upload_cleanup = await reconcile_expired_direct_uploads(factory)
+        if upload_cleanup.expired_count or upload_cleanup.deleted_files:
+            LOGGER.info(
+                "cleaned expired direct uploads scanned=%s expired=%s deleted=%s",
+                upload_cleanup.scanned,
+                upload_cleanup.expired_count,
+                upload_cleanup.deleted_files,
+                extra={
+                    "event": "direct_uploads_cleaned",
+                    "scanned": upload_cleanup.scanned,
+                    "expired": upload_cleanup.expired_count,
+                    "deleted": upload_cleanup.deleted_files,
                 },
             )
     finally:
@@ -198,7 +213,26 @@ def parse_args() -> argparse.Namespace:
     reconcile_pts.add_argument("--tenant-id", type=UUID, required=True)
     reconcile_pts.add_argument("--date", dest="report_date", default=None)
     reconcile_pts.add_argument("--json", dest="as_json", action="store_true")
+
+    cleanup_uploads = commands.add_parser("cleanup-expired-uploads")
+    cleanup_uploads.add_argument("--batch-size", type=int, default=100)
     return parser.parse_args()
+
+
+async def cleanup_expired_uploads_cli(*, batch_size: int = 100) -> int:
+    engine = create_async_engine(settings.database_url, poolclass=NullPool)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        result = await reconcile_expired_direct_uploads(factory, batch_size=batch_size)
+        LOGGER.info(
+            "manual expired upload cleanup scanned=%s expired=%s deleted=%s",
+            result.scanned,
+            result.expired_count,
+            result.deleted_files,
+        )
+        return 0
+    finally:
+        await engine.dispose()
 
 
 if __name__ == "__main__":
@@ -220,6 +254,10 @@ if __name__ == "__main__":
                     as_json=args.as_json,
                 )
             )
+        )
+    elif args.command == "cleanup-expired-uploads":
+        raise SystemExit(
+            asyncio.run(cleanup_expired_uploads_cli(batch_size=args.batch_size))
         )
     else:
         asyncio.run(run_forever())

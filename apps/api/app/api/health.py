@@ -16,6 +16,7 @@ import asyncio
 import functools
 import logging
 import re
+import shutil
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -31,8 +32,10 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db.session import get_db_session
+from app.adapters.media import ffmpeg_assembler
 from app.adapters.storage.object_store import CosHttpObjectStore
 from app.api.problems import get_request_id, problem_response
+from app.application import direct_uploads
 from app.application.provider_credential_factory import build_provider_credential_service
 from app.domain.common.product_identity import load_product_identity
 from app.domain.providers.errors import CredentialEncryptionUnavailable
@@ -222,6 +225,25 @@ def build_readiness_probes(session: AsyncSession) -> dict[str, ProbeFn]:
             raise RuntimeError("script provider route misconfigured")
         return "ok"
 
+    async def probe_subtitle_fonts() -> str:
+        if settings.environment != "production":
+            return "skipped"
+        await asyncio.to_thread(ffmpeg_assembler.verify_chinese_subtitle_font_sync)
+        return "ok"
+
+    async def probe_direct_upload_signing_secret() -> str:
+        if settings.environment != "production":
+            return "skipped"
+        direct_uploads.validate_direct_upload_signing_secret(settings)
+        return "ok"
+
+    async def probe_ffprobe() -> str:
+        if settings.environment != "production":
+            return "skipped"
+        if shutil.which("ffprobe") is None:
+            raise RuntimeError("ffprobe binary is missing")
+        return "ok"
+
     return {
         "postgres": probe_postgres,
         "alembic_head": probe_alembic_head,
@@ -231,6 +253,9 @@ def build_readiness_probes(session: AsyncSession) -> dict[str, ProbeFn]:
         "disk_writable": probe_disk_writable,
         "object_store": probe_object_store,
         "script_provider_route": probe_script_provider_route,
+        "subtitle_fonts": probe_subtitle_fonts,
+        "direct_upload_signing_secret": probe_direct_upload_signing_secret,
+        "ffprobe": probe_ffprobe,
     }
 
 
@@ -261,6 +286,9 @@ async def _execute_all_probes(session: AsyncSession) -> dict[str, str]:
         "disk_writable": 1.0,
         "object_store": 2.0,
         "script_provider_route": 1.5,
+        "subtitle_fonts": 2.0,
+        "direct_upload_signing_secret": 0.5,
+        "ffprobe": 0.5,
     }
     # DB-backed probes share one AsyncSession (asyncpg forbids concurrent ops on a single
     # connection), while independent I/O probes run concurrently alongside them.
