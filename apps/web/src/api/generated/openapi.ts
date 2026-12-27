@@ -197,6 +197,11 @@ export interface components {
       supported_languages: Array<"en" | "zh-CN">;
       version: string;
     };
+    CsrfTokenOutput: {
+      csrf_token: string;
+      expires_at: string;
+      header_name: string;
+    };
     CtaPolicyDefinition: {
       mode: "server_generic_no_offer" | "server_promotion_final_cta";
     };
@@ -474,6 +479,13 @@ export interface components {
       tenant_id: string;
       total_entries_checked: number;
       total_reservations_checked: number;
+    };
+    LogoutInput: {
+      all_devices?: boolean;
+    };
+    LogoutOutput: {
+      logged_out: boolean;
+      redirect_url: string | null;
     };
     ManualProductInput: {
       category_path?: Array<string>;
@@ -1163,6 +1175,14 @@ export interface components {
       title: string;
       visual: string;
     };
+    SessionInfoOutput: {
+      active_tenant: components["schemas"]["TenantSummary"];
+      display_name: string;
+      email_masked: string | null;
+      expires_at: string;
+      tenants: Array<components["schemas"]["TenantSummary"]>;
+      user_id: string;
+    };
     SetupWizardOutput: {
       all_scenes_ready: boolean;
       fast_mode_ready: boolean;
@@ -1296,6 +1316,18 @@ export interface components {
       ordering_policy_version: "sv-task-inbox-order/v1";
       schema_version: "sv-task-inbox/v1";
       truncated: boolean;
+    };
+    TenantSummary: {
+      kind: string;
+      name: string;
+      role: string;
+      tenant_id: string;
+    };
+    TenantSwitchInput: {
+      tenant_id: string;
+    };
+    TicketExchangeInput: {
+      ticket: string;
     };
     ToolRunStatus: "pending" | "running" | "completed" | "failed" | "unavailable" | "unknown";
     TtsVoiceListOutput: {
@@ -1551,6 +1583,7 @@ export type CreativeComparisonProjection = components["schemas"]["CreativeCompar
 export type CreativeDimension = components["schemas"]["CreativeDimension"];
 export type CreativePatternContractOutput = components["schemas"]["CreativePatternContractOutput"];
 export type CreativePatternOutput = components["schemas"]["CreativePatternOutput"];
+export type CsrfTokenOutput = components["schemas"]["CsrfTokenOutput"];
 export type CtaPolicyDefinition = components["schemas"]["CtaPolicyDefinition"];
 export type DeleteAccountOutput = components["schemas"]["DeleteAccountOutput"];
 export type DeriveVersionInput = components["schemas"]["DeriveVersionInput"];
@@ -1595,6 +1628,8 @@ export type JobState = components["schemas"]["JobState"];
 export type JobType = components["schemas"]["JobType"];
 export type LedgerDiscrepancyOutput = components["schemas"]["LedgerDiscrepancyOutput"];
 export type LedgerReconciliationReportOutput = components["schemas"]["LedgerReconciliationReportOutput"];
+export type LogoutInput = components["schemas"]["LogoutInput"];
+export type LogoutOutput = components["schemas"]["LogoutOutput"];
 export type ManualProductInput = components["schemas"]["ManualProductInput"];
 export type MediaAssetDetailOutput = components["schemas"]["MediaAssetDetailOutput"];
 export type MediaAssetEventOutput = components["schemas"]["MediaAssetEventOutput"];
@@ -1680,6 +1715,7 @@ export type ScriptShot = components["schemas"]["ScriptShot"];
 export type ScriptVersionOutput = components["schemas"]["ScriptVersionOutput"];
 export type SemanticDifference = components["schemas"]["SemanticDifference"];
 export type ServerOwnedCopyDefinition = components["schemas"]["ServerOwnedCopyDefinition"];
+export type SessionInfoOutput = components["schemas"]["SessionInfoOutput"];
 export type SetupWizardOutput = components["schemas"]["SetupWizardOutput"];
 export type SetupWizardRequirementOutput = components["schemas"]["SetupWizardRequirementOutput"];
 export type SetupWizardSceneReadinessOutput = components["schemas"]["SetupWizardSceneReadinessOutput"];
@@ -1699,6 +1735,9 @@ export type TaskInboxItemOutput = components["schemas"]["TaskInboxItemOutput"];
 export type TaskInboxLane = components["schemas"]["TaskInboxLane"];
 export type TaskInboxOrderingReason = components["schemas"]["TaskInboxOrderingReason"];
 export type TaskInboxOutput = components["schemas"]["TaskInboxOutput"];
+export type TenantSummary = components["schemas"]["TenantSummary"];
+export type TenantSwitchInput = components["schemas"]["TenantSwitchInput"];
+export type TicketExchangeInput = components["schemas"]["TicketExchangeInput"];
 export type ToolRunStatus = components["schemas"]["ToolRunStatus"];
 export type TtsVoiceListOutput = components["schemas"]["TtsVoiceListOutput"];
 export type TtsVoiceOutput = components["schemas"]["TtsVoiceOutput"];
@@ -1832,6 +1871,102 @@ export interface paths {
       };
     };
   };
+  "/api/v1/auth/callback": {
+    get: {
+      parameters: {
+        query: {
+          code?: string | null;
+          state?: string | null;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": unknown;
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/auth/csrf": {
+    get: {
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["CsrfTokenOutput"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/auth/exchange": {
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["TicketExchangeInput"];
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["SessionInfoOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/auth/login": {
+    get: {
+      parameters: {
+        query: {
+          return_to?: string | null;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": unknown;
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/auth/logout": {
+    post: {
+      requestBody?: {
+        content: {
+          "application/json": components["schemas"]["LogoutInput"] | null;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["LogoutOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
   "/api/v1/auth/me": {
     get: {
       responses: {
@@ -1864,6 +1999,17 @@ export interface paths {
       };
     };
   };
+  "/api/v1/auth/session": {
+    get: {
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["SessionInfoOutput"];
+          };
+        };
+      };
+    };
+  };
   "/api/v1/auth/sessions/revoke": {
     post: {
       requestBody: {
@@ -1875,6 +2021,27 @@ export interface paths {
         "200": {
           content: {
             "application/json": components["schemas"]["RevokeSessionOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/auth/tenants/switch": {
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["TenantSwitchInput"];
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["SessionInfoOutput"];
           };
         };
         "422": {

@@ -43,7 +43,7 @@ def is_governance_role_allowed(
     """Single source of truth for governance-role checks."""
     if not policy.require_governance_role:
         return True
-    if principal.auth_source != "oidc_bearer":
+    if principal.auth_source not in {"oidc_bearer", "web_session"}:
         return True
     return context.role in _GOVERNANCE_ROLES
 
@@ -96,7 +96,12 @@ async def resolve_request_account_context(
             headers=exc.headers,
         ) from exc
 
-    billing_header = request.headers.get(BILLING_ACCOUNT_HEADER.lower())
+    # Web sessions strictly derive tenant from session.current_tenant_id (never client header).
+    billing_header = (
+        None
+        if principal.auth_source == "web_session"
+        else request.headers.get(BILLING_ACCOUNT_HEADER.lower())
+    )
     was_in_tx = session.in_transaction()
     try:
         context = await resolve_account_context(

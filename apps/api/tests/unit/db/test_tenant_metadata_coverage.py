@@ -16,6 +16,7 @@ from app.adapters.db import (  # noqa: F401
     video_generation_models,
     video_project_models,
     video_shot_models,
+    web_session_models,
 )
 from app.adapters.db.base import Base
 from app.adapters.db.tenant_guard import DIRECT_TENANT_BUSINESS_TABLES
@@ -33,6 +34,9 @@ GOVERNANCE_TABLES: frozenset[str] = frozenset(
         "account_deletion_tombstones",
         "identity_audit_events",
         "scope_backfill_audit_runs",
+        # Server-side web BFF sessions & launch ticket replay ledger (B1 / ADR 0018).
+        "web_sessions",
+        "web_launch_ticket_redemptions",
     }
 )
 
@@ -95,14 +99,14 @@ def _inherits_tenant_via_restrict_fks(table_name: str) -> bool:
     return False
 
 
-def test_metadata_covers_all_51_orm_tables_with_tenant_ownership() -> None:
+def test_metadata_covers_all_53_orm_tables_with_tenant_ownership() -> None:
     all_tables = frozenset(Base.metadata.tables.keys())
     expected_all = GOVERNANCE_TABLES | DIRECT_TENANT_BUSINESS_TABLES | EXPECTED_INHERITED_TABLES
-    assert len(GOVERNANCE_TABLES) == 9
+    assert len(GOVERNANCE_TABLES) == 11
     assert len(DIRECT_TENANT_BUSINESS_TABLES) == 16
     assert len(EXPECTED_INHERITED_TABLES) == 29
-    # 54 ORM tables + alembic_version = 55 database tables.
-    assert len(all_tables) == 54
+    # 56 ORM tables + alembic_version = 57 database tables.
+    assert len(all_tables) == 56
     assert all_tables == expected_all
 
 

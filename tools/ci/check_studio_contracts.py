@@ -329,7 +329,7 @@ def validate_adrs(repo_root: Path) -> list[ContractFinding]:
             )
             continue
         text = path.read_text(encoding="utf-8")
-        if "Proposed" not in text and "Accepted" not in text:
+        if not any(status in text for status in ("Proposed", "Accepted")):
             findings.append(
                 ContractFinding(
                     "adr",

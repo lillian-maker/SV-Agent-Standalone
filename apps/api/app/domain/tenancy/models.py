@@ -8,7 +8,7 @@ TenantKind = Literal["personal", "organization"]
 TenantStatus = Literal["active", "suspended", "archived"]
 TenantRole = Literal["owner", "admin", "member", "billing_admin"]
 MembershipStatus = Literal["active", "disabled", "revoked"]
-AuthSource = Literal["access_token_map", "resource_ticket", "worker_task", "oidc_bearer"]
+AuthSource = Literal["access_token_map", "resource_ticket", "worker_task", "oidc_bearer", "web_session"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,6 +34,7 @@ class AuthenticatedPrincipal:
     subject_hash: str | None = None
     sub_audit_hash: str | None = None
     email_verified: bool = False
+    session_id: UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)

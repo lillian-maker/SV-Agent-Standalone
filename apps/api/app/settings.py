@@ -57,6 +57,34 @@ class Settings(BaseSettings):
     resource_ticket_secret: SecretStr | None = None
     resource_ticket_secret_previous: SecretStr | None = None
     break_glass_access_enabled: bool = False
+    # Web Studio BFF session, OIDC PKCE & D13 launch ticket adapter (B1 / ADR 0018).
+    sage_web_auth_enabled: bool = False
+    sage_web_oidc_public_client: bool = False
+    sage_web_oidc_issuer: str | None = None
+    sage_web_oidc_auth_endpoint: str | None = None
+    sage_web_oidc_token_endpoint: str | None = None
+    sage_web_oidc_jwks_uri: str | None = None
+    sage_web_oidc_end_session_endpoint: str | None = None
+    sage_web_oidc_client_id: str | None = None
+    sage_web_oidc_client_secret: SecretStr | None = None
+    sage_web_oidc_audience: str | None = None
+    sage_web_oidc_redirect_uri: str | None = None
+    sage_web_oidc_scopes: str = "openid profile email"
+    sage_web_oidc_timeout_seconds: float = Field(default=5.0, ge=1.0, le=30.0)
+    sage_web_oidc_allow_private_urls: bool = False
+    web_session_secret: SecretStr | None = None
+    web_session_secret_previous: SecretStr | None = None
+    web_session_idle_ttl_seconds: int = Field(default=28800, ge=60, le=604800)
+    web_session_absolute_ttl_seconds: int = Field(default=86400, ge=300, le=2592000)
+    web_session_max_concurrent: int = Field(default=5, ge=1, le=50)
+    web_allowed_origins: str = ""
+    trusted_proxy_hops: int = Field(default=1, ge=0, le=10)
+    web_ticket_auth_enabled: bool = False
+    web_ticket_secret: SecretStr | None = None
+    web_ticket_secret_previous: SecretStr | None = None
+    web_ticket_issuer: str = "sage"
+    web_ticket_audience: str = ""
+    web_ticket_max_ttl_seconds: int = Field(default=120, ge=10, le=120)
     provider_test_timeout_seconds: float = Field(default=10, ge=1, le=60)
     media_download_max_bytes: int = Field(
         default=512 * 1024 * 1024,
@@ -184,6 +212,19 @@ class Settings(BaseSettings):
     @property
     def sage_jwks_private_urls_allowed(self) -> bool:
         return self.sage_desktop_jwks_allow_private_urls and self.environment != "production"
+
+    @property
+    def sage_web_oidc_private_urls_allowed(self) -> bool:
+        return self.sage_web_oidc_allow_private_urls and self.environment != "production"
+
+    def parsed_web_allowed_origins(self) -> frozenset[str]:
+        origins: set[str] = set()
+        for raw in self.web_allowed_origins.split(","):
+            cleaned = raw.strip().rstrip("/")
+            if not cleaned:
+                continue
+            origins.add(cleaned.lower())
+        return frozenset(origins)
 
     @field_validator("video_project_budget_max_images", mode="before")
     @classmethod

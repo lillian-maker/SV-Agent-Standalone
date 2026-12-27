@@ -1,12 +1,8 @@
 """Add storyboard binding, shots, append-only shot versions, and stream events.
 
 Revision ID: 0034_shots_and_multiclip
-Revises: 0032_data_align_mcp_idempotency
+Revises: 0033_web_sessions_and_tickets
 Create Date: 2026-12-27
-
-NOTE: B1 occupies revision 0033_web_sessions_and_tickets. When B1 merges into
-sv/web-integration, update down_revision to "0033_web_sessions_and_tickets" and
-re-run the full upgrade -> downgrade -> upgrade round-trip verification.
 """
 
 from __future__ import annotations
@@ -16,7 +12,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "0034_shots_and_multiclip"
-down_revision = "0032_data_align_mcp_idempotency"
+down_revision = "0033_web_sessions_and_tickets"
 branch_labels = None
 depends_on = None
 

@@ -39,6 +39,7 @@ from app.api.routes.scripts import router as scripts_router
 from app.api.routes.sv_agent import router as sv_agent_router
 from app.api.routes.video_generations import router as video_generations_router
 from app.api.routes.video_projects import router as video_projects_router
+from app.api.web_auth import router as web_auth_router
 from app.observability.logging import bind_log_context, clear_log_context, configure_logging
 from app.observability.metrics import METRICS_REGISTRY
 from app.settings import settings
@@ -128,6 +129,7 @@ def create_app() -> FastAPI:
     application.include_router(health_router)
     application.include_router(metrics_router)
     application.include_router(auth_router)
+    application.include_router(web_auth_router)
     application.include_router(mcp_router)
     application.include_router(products_router, dependencies=tenant_deps)
     application.include_router(product_imports_router, dependencies=tenant_deps)

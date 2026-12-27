@@ -23,7 +23,7 @@ from app.domain.video.shots import LegacyProjectReadOnlyError, legacy_single_cli
 
 REPO_ROOT = Path(__file__).resolve().parents[5]
 API_DIR = REPO_ROOT / "apps" / "api"
-BASE_REVISION = "0032_data_align_mcp_idempotency"
+BASE_REVISION = "0033_web_sessions_and_tickets"
 TARGET_REVISION = "0034_shots_and_multiclip"
 
 
