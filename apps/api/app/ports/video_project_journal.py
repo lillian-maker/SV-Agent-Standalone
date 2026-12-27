@@ -41,6 +41,8 @@ class UnreconciledSubmit:
     status: str
     error_code: str | None = None
     error_detail: str | None = None
+    shot_id: UUID | None = None
+    shot_version_id: UUID | None = None
 
     @property
     def error_code_for_block(self) -> str:
@@ -52,6 +54,7 @@ class VideoSubmitReservation:
     kind: Literal["proceed", "resume"]
     attempt_id: UUID | None = None
     submission: VideoSubmission | None = None
+    credits_reserved: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,6 +62,7 @@ class ImageSubmitReservation:
     kind: Literal["proceed", "resume"]
     attempt_id: UUID | None = None
     submission: ImageSubmission | None = None
+    credits_reserved: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,6 +70,7 @@ class TtsSubmitReservation:
     kind: Literal["proceed", "cached"]
     attempt_id: UUID | None = None
     receipt: dict[str, Any] | None = None
+    credits_reserved: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +93,9 @@ class VideoProjectStepJournal(Protocol):
         project_id: UUID,
         step_key: str,
         submission: VideoSubmission,
+        *,
+        shot_id: UUID | None = None,
+        shot_version_id: UUID | None = None,
     ) -> None: ...
 
     async def image_submit_attempted(
@@ -120,6 +128,8 @@ class VideoProjectStepJournal(Protocol):
         *,
         input_digest: str,
         units: dict[str, Any],
+        shot_id: UUID | None = None,
+        shot_version_id: UUID | None = None,
     ) -> None: ...
 
     async def tts_attempted(
@@ -175,6 +185,8 @@ class VideoProjectStepJournal(Protocol):
         limits: BudgetLimits,
         lease_token: UUID | None = None,
         resolution: str | None = None,
+        shot_id: UUID | None = None,
+        shot_version_id: UUID | None = None,
     ) -> VideoSubmitReservation: ...
 
     async def reserve_image_submit(
@@ -190,6 +202,8 @@ class VideoProjectStepJournal(Protocol):
         limits: BudgetLimits,
         lease_token: UUID | None = None,
         resolution: str | None = None,
+        shot_id: UUID | None = None,
+        shot_version_id: UUID | None = None,
     ) -> ImageSubmitReservation: ...
 
     async def reserve_tts_submit(
@@ -204,6 +218,8 @@ class VideoProjectStepJournal(Protocol):
         tts_characters: int,
         limits: BudgetLimits,
         lease_token: UUID | None = None,
+        shot_id: UUID | None = None,
+        shot_version_id: UUID | None = None,
     ) -> TtsSubmitReservation: ...
 
     async def mark_submit_accepted(
@@ -222,7 +238,7 @@ class VideoProjectStepJournal(Protocol):
         operation: SubmitOperation,
         error_code: str,
         error_detail: str,
-    ) -> None: ...
+    ) -> int: ...
 
     async def mark_submit_unreconciled(
         self,
@@ -245,6 +261,8 @@ class VideoProjectStepJournal(Protocol):
         max_output_tokens: int,
         limits: BudgetLimits,
         lease_token: UUID | None = None,
+        shot_id: UUID | None = None,
+        shot_version_id: UUID | None = None,
     ) -> TextSubmitReservation: ...
 
     async def mark_submit_succeeded(

@@ -42,6 +42,7 @@ from app.domain.common.canonical import canonical_digest
 from app.domain.tenancy.errors import TenantContextRequiredError
 from app.domain.video.assets import AssetKind, StorageSyncState, VideoProjectAsset
 from app.domain.video.budget import BudgetExceeded, BudgetLimits, assert_budget
+from app.domain.video.consistency import resolve_shot_video_request
 from app.domain.video.contracts import video_model, video_route
 from app.domain.video.fact_gate import (
     FactSnapshotBundle,
@@ -81,12 +82,14 @@ from app.ports.media_intake import (
 )
 from app.ports.media_quality import MediaQualityError, MediaQualityProbe
 from app.ports.object_store import ObjectStore, ObjectStoreError
+from app.ports.pricing_and_credentials import CredentialResolverPort, PricingQuotePort
 from app.ports.text_provider import (
     TextGenerationRequest,
     TextProvider,
     TextProviderError,
 )
 from app.ports.tts_provider import TtsProvider, TtsProviderError, TtsRequest
+from app.ports.video_execution_hooks import CancellationCheck, StreamEventWriter
 from app.ports.video_project_journal import (
     JournalSubmitBlocked,
     VideoProjectStepJournal,
@@ -460,6 +463,10 @@ class VideoProjectStepExecutor:
         motion_preset_scope_loader: Callable[[str], Awaitable[str | None]] | None = None,
         reused_asset_validator: Callable[[UUID, str], Awaitable[tuple[bool, str | None]]]
         | None = None,
+        cancellation_check: CancellationCheck | None = None,
+        stream_event_writer: StreamEventWriter | None = None,
+        pricing_quote_port: PricingQuotePort | None = None,
+        credential_resolver_port: CredentialResolverPort | None = None,
     ) -> None:
         self.text_provider = text_provider
         self.video_provider = video_provider
@@ -494,6 +501,10 @@ class VideoProjectStepExecutor:
         )
         self.motion_preset_scope_loader = motion_preset_scope_loader
         self.reused_asset_validator = reused_asset_validator
+        self.cancellation_check = cancellation_check
+        self.stream_event_writer = stream_event_writer
+        self.pricing_quote_port = pricing_quote_port
+        self.credential_resolver_port = credential_resolver_port
 
     def _effective_tenant_id(self) -> UUID | None:
         return self.tenant_id if self.tenant_id is not None else get_active_tenant_id()
@@ -1401,13 +1412,26 @@ class VideoProjectStepExecutor:
         }
         input_digest = canonical_digest(digest_payload)
         idempotency_key = _short_idempotency_key(project.id, StepKey.SEEDANCE_CLIPS.value, input_digest)
+        consistency = resolve_shot_video_request(
+            model=spec.model_id,
+            duration_seconds=duration,
+            resolution=resolution,
+            aspect_ratio=aspect_ratio,
+            first_frame_url=first_frame_url,
+            motion_video_url=motion_video_url,
+            audio=False,
+        )
         request = VideoGenerationRequest(
             model=spec.model_id,
             prompt=prompt,
             duration_seconds=duration,
             resolution=resolution,
             aspect_ratio=aspect_ratio,
-            first_frame_url=first_frame_url,
+            audio=consistency.audio,
+            seed=consistency.seed,
+            first_frame_url=consistency.first_frame_url,
+            last_frame_url=consistency.last_frame_url,
+            reference_image_urls=list(consistency.reference_image_urls),
             motion_video_url=motion_video_url,
             idempotency_key=idempotency_key,
         )
@@ -2387,6 +2411,10 @@ class VideoProjectStepExecutor:
                     "black_seconds": measured.black_seconds,
                     "has_audio": measured.has_audio,
                 }
+                if measured.black_intervals:
+                    quality["black_intervals"] = [
+                        list(pair) for pair in measured.black_intervals
+                    ]
         final_storage_path = str(result.path.relative_to(self.output_root))
         sync_states: list[StorageSyncState] = [
             await self._sync_to_object_store(

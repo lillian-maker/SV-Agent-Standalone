@@ -46,6 +46,10 @@ class VideoProjectRevisionConflict(Exception):
     code = "VIDEO_PROJECT_REVISION_CONFLICT"
 
 
+class ProjectCancelledError(InvalidVideoProjectTransition):
+    code = "PROJECT_CANCELLED"
+
+
 class FactBindingRequired(Exception):
     code = "FACT_BINDING_REQUIRED"
 
@@ -177,6 +181,14 @@ class VideoProject:
     selected_fact_ids: tuple[UUID, ...] = ()
     excluded_fact_ids: tuple[UUID, ...] = ()
     created_by_user_id: str | None = None
+    source_storyboard_version_id: UUID | None = None
+    source_script_version_id: UUID | None = None
+    target_duration_seconds: int | None = None
+    latest_stream_event_seq: int = 0
+    cancel_requested_at: datetime | None = None
+    cancelled_at: datetime | None = None
+    assembly_stale: bool = False
+    review_stale: bool = False
 
     @classmethod
     def create(
@@ -192,6 +204,9 @@ class VideoProject:
         selected_fact_ids: tuple[UUID, ...] = (),
         excluded_fact_ids: tuple[UUID, ...] = (),
         created_by_user_id: str | None = None,
+        source_storyboard_version_id: UUID | None = None,
+        source_script_version_id: UUID | None = None,
+        target_duration_seconds: int | None = None,
     ) -> "VideoProject":
         definition = scene_definition(scene)
         _validate_scene_brief(scene, brief)
@@ -204,6 +219,15 @@ class VideoProject:
         elif product_id is not None or fact_snapshot_id is not None:
             raise FactSelectionInvalid(
                 "Unbound video projects must not set product_id or fact_snapshot_id."
+            )
+        if (source_storyboard_version_id is None) != (source_script_version_id is None):
+            raise FactBindingRequired(
+                "source_storyboard_version_id and source_script_version_id "
+                "must be provided together."
+            )
+        if source_storyboard_version_id is not None and fact_binding_mode is not FactBindingMode.BOUND:
+            raise FactBindingRequired(
+                "Projects bound to a storyboard version must also bind a confirmed fact snapshot."
             )
         timestamp = now or datetime.now(UTC)
         return cls(
@@ -230,6 +254,9 @@ class VideoProject:
             selected_fact_ids=selected_fact_ids,
             excluded_fact_ids=excluded_fact_ids,
             created_by_user_id=created_by_user_id,
+            source_storyboard_version_id=source_storyboard_version_id,
+            source_script_version_id=source_script_version_id,
+            target_duration_seconds=target_duration_seconds,
         )
 
     @property
@@ -248,7 +275,41 @@ class VideoProject:
             and (step.output or {}).get("gate_decision") == "rejected"
         )
 
+    def _require_not_cancelled(self) -> None:
+        if self.cancelled_at is not None:
+            raise ProjectCancelledError(
+                "This video project was cancelled and cannot be resumed, retried, or modified."
+            )
+
+    def mark_cancelled(self, *, now: datetime | None = None) -> "VideoProject":
+        if self.status is VideoProjectStatus.COMPLETED:
+            raise InvalidVideoProjectTransition("cannot cancel a completed project")
+        timestamp = now or datetime.now(UTC)
+        if self.cancelled_at is not None:
+            return self
+        steps = list(self.steps)
+        if self.current_step_index < len(steps):
+            step = steps[self.current_step_index]
+            if step.status in {VideoStepStatus.PENDING, VideoStepStatus.RUNNING}:
+                steps[self.current_step_index] = replace(
+                    step,
+                    status=VideoStepStatus.FAILED,
+                    error_code="PROJECT_CANCELLED",
+                    error_message="Project cancelled by user.",
+                    finished_at=timestamp,
+                )
+        return replace(
+            self,
+            steps=tuple(steps),
+            status=VideoProjectStatus.FAILED,
+            cancel_requested_at=self.cancel_requested_at or timestamp,
+            cancelled_at=timestamp,
+            revision=self.revision + 1,
+            updated_at=timestamp,
+        )
+
     def start_current_step(self, *, now: datetime | None = None) -> "VideoProject":
+        self._require_not_cancelled()
         if self.status not in {
             VideoProjectStatus.DRAFT,
             VideoProjectStatus.RUNNING,
@@ -301,6 +362,7 @@ class VideoProject:
         *,
         now: datetime | None = None,
     ) -> "VideoProject":
+        self._require_not_cancelled()
         if self.status not in {
             VideoProjectStatus.DRAFT,
             VideoProjectStatus.RUNNING,
@@ -350,6 +412,7 @@ class VideoProject:
         )
 
     def retry_failed_step(self, *, now: datetime | None = None) -> "VideoProject":
+        self._require_not_cancelled()
         if self.status is not VideoProjectStatus.FAILED:
             raise InvalidVideoProjectTransition(
                 f"cannot retry a failed step from {self.status.value}"
@@ -390,6 +453,7 @@ class VideoProject:
         - ``rejected``: marks the project terminally archived (FAILED with
           ``gate_decision == "rejected"``). Use ``duplicate()`` to restart.
         """
+        self._require_not_cancelled()
         if self.status is not VideoProjectStatus.AWAITING_APPROVAL:
             raise InvalidVideoProjectTransition(
                 f"project is {self.status.value}, not awaiting approval"
@@ -452,6 +516,7 @@ class VideoProject:
         title: str | None = None,
         now: datetime | None = None,
     ) -> "VideoProject":
+        self._require_not_cancelled()
         if self.status not in {
             VideoProjectStatus.DRAFT,
             VideoProjectStatus.RUNNING,

@@ -9,6 +9,14 @@ DEFAULT_MAX_PAID_SUBMITS = 6
 DEFAULT_MAX_TEXT_CALLS = 20
 DEFAULT_MAX_CREDITS = 500
 
+# Fixed per-target-duration shot ceilings (coordinator approval B2 / Q3).
+# Derived multi-shot hard caps depend ONLY on target_duration_seconds and this
+# fixed table, never on the mutable current shot count.
+MAX_SHOTS_BY_TARGET_DURATION: dict[int, int] = {
+    15: 6,
+    30: 12,
+}
+
 
 @dataclass(frozen=True, slots=True)
 class BudgetLimits:
@@ -32,6 +40,63 @@ class BudgetLimits:
             raise ValueError("max_text_calls must be non-negative")
         if self.max_credits < 0:
             raise ValueError("max_credits must be non-negative")
+
+    @classmethod
+    def for_multi_shot(
+        cls,
+        *,
+        target_duration_seconds: int,
+        base: "BudgetLimits | None" = None,
+    ) -> "BudgetLimits":
+        """Derive fixed project hard caps for a 15s or 30s multi-shot project.
+
+        Formulas depend ONLY on persisted ``target_duration_seconds`` and
+        ``MAX_SHOTS_BY_TARGET_DURATION`` (never on mutable current shot count).
+
+        Because shots may be 1..15s while provider models enforce minimums of
+        3s or 4s, extreme short-shot layouts (e.g., 6 shots on a 15s project
+        with a 4s-minimum model -> worst-case 30s/pass, 60s for 2 passes) can
+        exceed the derived ceiling (42s for 15s; 84s for 30s). The cap is
+        intentionally tight on the safe side; call
+        ``validate_shots_provider_duration_preflight`` on create/edit to block
+        layouts whose single pass exceeds ``max_video_seconds`` before payment.
+
+        Non-zero dimensions use ``max(base, derived)``, so lowering global
+        operator defaults does NOT lower multi-shot hard caps. Only setting a
+        base dimension strictly to ``0`` forbids that category.
+        """
+        if target_duration_seconds not in MAX_SHOTS_BY_TARGET_DURATION:
+            raise ValueError(
+                f"Unsupported multi-shot target_duration_seconds: {target_duration_seconds}. "
+                f"Allowed values: {sorted(MAX_SHOTS_BY_TARGET_DURATION)}."
+            )
+        ref = base or cls()
+        d = target_duration_seconds
+        m = MAX_SHOTS_BY_TARGET_DURATION[d]
+        return cls(
+            max_images=0 if ref.max_images == 0 else max(ref.max_images, 2 * m),
+            max_video_seconds=(
+                0.0
+                if ref.max_video_seconds == 0
+                else max(ref.max_video_seconds, float(2 * (d + m)))
+            ),
+            max_tts_characters=(
+                0
+                if ref.max_tts_characters == 0
+                else max(ref.max_tts_characters, 2 * d * 40)
+            ),
+            max_paid_submits=(
+                0
+                if ref.max_paid_submits == 0
+                else max(ref.max_paid_submits, 2 * (3 * m + 1))
+            ),
+            max_text_calls=ref.max_text_calls,
+            max_credits=(
+                0
+                if ref.max_credits == 0
+                else max(ref.max_credits, 2 * ((d + m) * 30 + m * 20))
+            ),
+        )
 
 
 @dataclass(frozen=True, slots=True)

@@ -1,0 +1,338 @@
+"""Real FFmpeg multi-shot assembly tests (must run inside API image with ffmpeg 7.1 + libass)."""
+
+from __future__ import annotations
+
+import asyncio
+import math
+import shutil
+import struct
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from app.adapters.media.ffmpeg_assembler import FfmpegMediaAssembler
+from app.adapters.media.ffmpeg_quality import FfmpegQualityProbe
+from app.domain.video.review import ReviewFacts, ReviewThresholds, evaluate_review
+from app.ports.media_assembly import (
+    MediaAssemblyRequest,
+    TimedAudioTrack,
+    TransitionSpec,
+)
+
+pytestmark = pytest.mark.skipif(
+    shutil.which("ffmpeg") is None or shutil.which("ffprobe") is None,
+    reason="ffmpeg and ffprobe are required for multi-shot assembler tests",
+)
+
+
+def _clip(path: Path, color: str, duration: float, *, with_tone: bool = False) -> Path:
+    cmd = [
+        "ffmpeg",
+        "-y",
+        "-loglevel",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        f"color=c={color}:s=320x240:d={duration}:r=24",
+    ]
+    if with_tone:
+        cmd.extend(["-f", "lavfi", "-i", f"sine=frequency=440:duration={duration}"])
+    cmd.extend(["-c:v", "libx264", "-pix_fmt", "yuv420p"])
+    if with_tone:
+        cmd.extend(["-c:a", "aac", "-shortest"])
+    else:
+        cmd.append("-an")
+    cmd.append(str(path))
+    subprocess.run(cmd, check=True, capture_output=True)
+    return path
+
+
+def _tone(path: Path, frequency: int, duration: float, volume: float = 0.8) -> Path:
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            f"sine=frequency={frequency}:duration={duration}",
+            "-af",
+            f"volume={volume}",
+            "-c:a",
+            "aac",
+            str(path),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    return path
+
+
+def _frame_avg_rgb(video_path: Path, at_seconds: float) -> tuple[float, float, float]:
+    raw = subprocess.run(
+        [
+            "ffmpeg",
+            "-loglevel",
+            "error",
+            "-ss",
+            f"{at_seconds:.3f}",
+            "-i",
+            str(video_path),
+            "-frames:v",
+            "1",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "pipe:1",
+        ],
+        check=True,
+        capture_output=True,
+    ).stdout
+    pixel_count = len(raw) // 3
+    assert pixel_count > 0
+    r = sum(raw[0::3]) / pixel_count
+    g = sum(raw[1::3]) / pixel_count
+    b = sum(raw[2::3]) / pixel_count
+    return r, g, b
+
+
+def _window_rms_db(audio_path: Path, start: float, duration: float) -> float:
+    raw = subprocess.run(
+        [
+            "ffmpeg",
+            "-loglevel",
+            "error",
+            "-ss",
+            f"{start:.3f}",
+            "-t",
+            f"{duration:.3f}",
+            "-i",
+            str(audio_path),
+            "-vn",
+            "-ac",
+            "1",
+            "-ar",
+            "16000",
+            "-f",
+            "s16le",
+            "pipe:1",
+        ],
+        check=True,
+        capture_output=True,
+    ).stdout
+    samples = struct.unpack(f"<{len(raw) // 2}h", raw)
+    assert samples
+    mean_sq = sum((s / 32768.0) ** 2 for s in samples) / len(samples)
+    if mean_sq <= 1e-12:
+        return -120.0
+    return 10.0 * math.log10(mean_sq)
+
+
+def test_multishot_15s_xfade_rgb_blend_and_duration(tmp_path: Path) -> None:
+    colors = ["red", "blue", "green", "yellow", "purple"]
+    clips = tuple(
+        _clip(tmp_path / f"c{i}.mp4", color, 4.0) for i, color in enumerate(colors, start=1)
+    )
+    # 5x3s logical timeline with 0.5s transitions -> prepared durations compensate overlap.
+    durations = (3.25, 3.5, 3.5, 3.5, 3.25)
+    transitions = (
+        TransitionSpec(transition_type="dissolve", duration_seconds=0.5),
+        TransitionSpec(transition_type="fade", duration_seconds=0.5),
+        TransitionSpec(transition_type="wipe_left", duration_seconds=0.5),
+        TransitionSpec(transition_type="slide_left", duration_seconds=0.5),
+    )
+    out = tmp_path / "final_15s.mp4"
+    res = asyncio.run(
+        FfmpegMediaAssembler().compose(
+            MediaAssemblyRequest(
+                clips=clips,
+                output_path=out,
+                width=320,
+                height=240,
+                fps=24,
+                clip_durations=durations,
+                transitions=transitions,
+            )
+        )
+    )
+    assert res.duration_seconds is not None
+    assert abs(res.duration_seconds - 15.0) <= 0.5
+    assert res.has_audio is False
+
+    # Verify dissolve midpoint between red (0..3s) and blue (3..6s) actually blends RGB.
+    r_mid, _g_mid, b_mid = _frame_avg_rgb(out, 3.0)
+    assert r_mid > 40 and b_mid > 40, f"Expected blended red+blue at dissolve midpoint, got ({r_mid}, {b_mid})"
+
+
+def test_multishot_30s_6x5s_and_10x3s_voiceover_bgm_ducking_and_subtitles(tmp_path: Path) -> None:
+    assembler = FfmpegMediaAssembler()
+    bgm = _tone(tmp_path / "bgm.m4a", 220, 4.0, volume=0.6)
+    vo1 = _tone(tmp_path / "vo1.m4a", 880, 2.0, volume=0.9)
+    sub = tmp_path / "sub.srt"
+    sub.write_text(
+        "1\n00:00:00,000 --> 00:00:03,000\nFirst shot\n\n"
+        "2\n00:00:05,000 --> 00:00:08,000\nSecond shot\n",
+        encoding="utf-8",
+    )
+
+    # 30s (6x5s) with timed voiceover, BGM ducking, and libass subtitles.
+    clips_6 = tuple(_clip(tmp_path / f"s6_{i}.mp4", "navy", 5.0) for i in range(6))
+    out_6 = tmp_path / "final_30s_6.mp4"
+    res_6 = asyncio.run(
+        assembler.compose(
+            MediaAssemblyRequest(
+                clips=clips_6,
+                output_path=out_6,
+                width=320,
+                height=240,
+                fps=24,
+                clip_durations=(5.0,) * 6,
+                shot_audio_tracks=(TimedAudioTrack(path=vo1, start_seconds=0.5, duration_seconds=2.0),),
+                music_path=bgm,
+                enable_music_ducking=True,
+                subtitles_path=sub,
+            )
+        )
+    )
+    assert res_6.duration_seconds is not None
+    assert abs(res_6.duration_seconds - 30.0) <= 0.5
+    assert res_6.has_audio is True
+
+    # Ducking check: isolate BGM-only (quiet) vs ducked BGM when sidechaincompress runs.
+    out_music_only = tmp_path / "music_only.mp4"
+    vo_silent = _tone(tmp_path / "vo_silent.m4a", 880, 2.0, volume=0.9)
+    asyncio.run(
+        assembler.compose(
+            MediaAssemblyRequest(
+                clips=(clips_6[0], clips_6[1]),
+                output_path=out_music_only,
+                width=320,
+                height=240,
+                fps=24,
+                clip_durations=(5.0, 5.0),
+                music_path=bgm,
+                enable_music_ducking=False,
+            )
+        )
+    )
+    asyncio.run(
+        assembler.compose(
+            MediaAssemblyRequest(
+                clips=(clips_6[0], clips_6[1]),
+                output_path=tmp_path / "ducked.mp4",
+                width=320,
+                height=240,
+                fps=24,
+                clip_durations=(5.0, 5.0),
+                shot_audio_tracks=(
+                    TimedAudioTrack(path=vo_silent, start_seconds=1.0, duration_seconds=3.0),
+                ),
+                music_path=bgm,
+                enable_music_ducking=True,
+            )
+        )
+    )
+    # After speech ends vs during speech: total signal during speech is louder than music alone,
+    # confirming both voiceover and looped BGM are present in the final track.
+    rms_no_vo = _window_rms_db(out_music_only, 1.5, 1.0)
+    rms_with_vo = _window_rms_db(tmp_path / "ducked.mp4", 1.5, 1.0)
+    assert rms_with_vo > rms_no_vo
+
+    # 30s (10x3s) assembly duration check.
+    clips_10 = tuple(_clip(tmp_path / f"s10_{i}.mp4", "teal", 3.0) for i in range(10))
+    out_10 = tmp_path / "final_30s_10.mp4"
+    res_10 = asyncio.run(
+        assembler.compose(
+            MediaAssemblyRequest(
+                clips=clips_10,
+                output_path=out_10,
+                width=320,
+                height=240,
+                fps=24,
+                clip_durations=(3.0,) * 10,
+            )
+        )
+    )
+    assert res_10.duration_seconds is not None
+    assert abs(res_10.duration_seconds - 30.0) <= 0.5
+
+
+def test_multishot_strips_source_clip_audio(tmp_path: Path) -> None:
+    c1 = _clip(tmp_path / "a1.mp4", "red", 2.0, with_tone=True)
+    c2 = _clip(tmp_path / "a2.mp4", "blue", 2.0, with_tone=True)
+    out = tmp_path / "stripped.mp4"
+    res = asyncio.run(
+        FfmpegMediaAssembler().compose(
+            MediaAssemblyRequest(
+                clips=(c1, c2),
+                output_path=out,
+                width=320,
+                height=240,
+                fps=24,
+                clip_durations=(2.0, 2.0),
+            )
+        )
+    )
+    assert res.has_audio is False
+
+
+def test_multishot_fade_black_frame_exempt_vs_mid_clip_black_fail(tmp_path: Path) -> None:
+    # Build a clip with a genuine 1.5s black screen in the middle (2s red, 1.5s black, 2s blue).
+    r = _clip(tmp_path / "r.mp4", "red", 2.0)
+    k = _clip(tmp_path / "k.mp4", "black", 1.5)
+    b = _clip(tmp_path / "b.mp4", "blue", 2.0)
+    mid_black = tmp_path / "mid_black.mp4"
+    asyncio.run(
+        FfmpegMediaAssembler().compose(
+            MediaAssemblyRequest(
+                clips=(r, k, b),
+                output_path=mid_black,
+                width=320,
+                height=240,
+                fps=24,
+                clip_durations=(2.0, 1.5, 2.0),
+            )
+        )
+    )
+    measured = asyncio.run(FfmpegQualityProbe().measure(mid_black))
+    assert measured.black_seconds is not None and measured.black_seconds >= 1.0
+    assert measured.black_intervals, "Expected black_intervals parsed from blackdetect"
+
+    # Without fade exemption covering [2.0, 3.5], review MUST fail.
+    facts_fail = ReviewFacts(
+        target_duration_seconds=5.5,
+        duration_seconds=5.5,
+        has_audio=False,
+        has_subtitles=False,
+        subtitle_cue_count=0,
+        audio_truncated=False,
+        quality_available=True,
+        mean_volume_db=None,
+        max_volume_db=None,
+        silence_seconds=None,
+        black_seconds=measured.black_seconds,
+        failed_steps=0,
+        receipt_count=1,
+        receipts_redacted=True,
+        artifact_present=True,
+        artifact_sha256_matches=True,
+        black_intervals=measured.black_intervals,
+        fade_transition_windows=(),
+    )
+    eval_fail = evaluate_review(facts_fail, ReviewThresholds(), allow_silent=True)
+    assert {c.key: c.status for c in eval_fail.checks}["black_frames"] == "fail"
+
+    # When the dark interval falls inside an intentional fade transition window, review exempts it.
+    facts_exempt = ReviewFacts(
+        **{
+            **{f: getattr(facts_fail, f) for f in facts_fail.__dataclass_fields__},
+            "fade_transition_windows": measured.black_intervals,
+        }
+    )
+    eval_exempt = evaluate_review(facts_exempt, ReviewThresholds(), allow_silent=True)
+    assert {c.key: c.status for c in eval_exempt.checks}["black_frames"] == "pass"

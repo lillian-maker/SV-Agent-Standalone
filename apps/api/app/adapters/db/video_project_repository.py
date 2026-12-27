@@ -122,6 +122,11 @@ class VideoProjectRepository:
             "steps": [step.to_dict() for step in project.steps],
             "current_step_index": project.current_step_index,
             "revision": project.revision,
+            "target_duration_seconds": project.target_duration_seconds,
+            "cancel_requested_at": project.cancel_requested_at,
+            "cancelled_at": project.cancelled_at,
+            "assembly_stale": project.assembly_stale,
+            "review_stale": project.review_stale,
             "updated_at": project.updated_at,
         }
         if current_step is None or current_step.status is not VideoStepStatus.RUNNING:
@@ -203,6 +208,11 @@ class VideoProjectRepository:
                 steps=[step.to_dict() for step in project.steps],
                 current_step_index=project.current_step_index,
                 revision=project.revision,
+                target_duration_seconds=project.target_duration_seconds,
+                cancel_requested_at=project.cancel_requested_at,
+                cancelled_at=project.cancelled_at,
+                assembly_stale=project.assembly_stale,
+                review_stale=project.review_stale,
                 execution_lease_token=None,
                 execution_lease_expires_at=None,
                 updated_at=project.updated_at,
@@ -242,6 +252,44 @@ class VideoProjectRepository:
         if record is None:
             return False, None
         return True, record.execution_lease_token
+
+    async def update_stale_flags(
+        self,
+        project_id: UUID,
+        *,
+        assembly_stale: bool | None = None,
+        review_stale: bool | None = None,
+        updated_at: datetime | None = None,
+    ) -> None:
+        values: dict[str, Any] = {"updated_at": updated_at or datetime.now(UTC)}
+        if assembly_stale is not None:
+            values["assembly_stale"] = assembly_stale
+        if review_stale is not None:
+            values["review_stale"] = review_stale
+        await self._session.execute(
+            update(VideoProjectRecord)
+            .where(
+                VideoProjectRecord.id == project_id,
+                VideoProjectRecord.tenant_id == self._tenant_id,
+            )
+            .values(**values)
+        )
+
+    async def set_cancel_requested(
+        self,
+        project_id: UUID,
+        *,
+        requested_at: datetime,
+    ) -> None:
+        await self._session.execute(
+            update(VideoProjectRecord)
+            .where(
+                VideoProjectRecord.id == project_id,
+                VideoProjectRecord.tenant_id == self._tenant_id,
+                VideoProjectRecord.cancel_requested_at.is_(None),
+            )
+            .values(cancel_requested_at=requested_at, updated_at=requested_at)
+        )
 
     async def list_budget_events(
         self,
@@ -376,6 +424,14 @@ def _record(project: VideoProject, *, tenant_id: UUID) -> VideoProjectRecord:
         current_step_index=project.current_step_index,
         revision=project.revision,
         created_by_user_id=project.created_by_user_id,
+        source_storyboard_version_id=project.source_storyboard_version_id,
+        source_script_version_id=project.source_script_version_id,
+        target_duration_seconds=project.target_duration_seconds,
+        latest_stream_event_seq=project.latest_stream_event_seq,
+        cancel_requested_at=project.cancel_requested_at,
+        cancelled_at=project.cancelled_at,
+        assembly_stale=project.assembly_stale,
+        review_stale=project.review_stale,
         created_at=project.created_at,
         updated_at=project.updated_at,
     )
@@ -403,6 +459,14 @@ def _entity(
         selected_fact_ids=tuple(UUID(str(item)) for item in (record.selected_fact_ids or ())),
         excluded_fact_ids=tuple(UUID(str(item)) for item in (record.excluded_fact_ids or ())),
         created_by_user_id=record.created_by_user_id,
+        source_storyboard_version_id=record.source_storyboard_version_id,
+        source_script_version_id=record.source_script_version_id,
+        target_duration_seconds=record.target_duration_seconds,
+        latest_stream_event_seq=record.latest_stream_event_seq,
+        cancel_requested_at=record.cancel_requested_at,
+        cancelled_at=record.cancelled_at,
+        assembly_stale=record.assembly_stale,
+        review_stale=record.review_stale,
     )
 
 

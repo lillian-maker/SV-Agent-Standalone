@@ -13,6 +13,7 @@ from app.adapters.db.video_project_models import (
 )
 from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.adapters.db.video_project_submit_repository import VideoProjectSubmitRepository
+from app.adapters.db.video_shot_models import VideoProjectShotRecord
 from app.application.points_ledger import PointsLedgerService
 from app.domain.billing.price_card import (
     CostCapExceeded,
@@ -149,6 +150,8 @@ async def find_unreconciled_items(
             status=attempt.status,
             error_code=attempt.error_code,
             error_detail=attempt.error_detail,
+            shot_id=attempt.shot_id,
+            shot_version_id=attempt.shot_version_id,
         )
         for attempt in attempts
     ]
@@ -231,17 +234,20 @@ class DbVideoProjectStepJournal:
         project_id: UUID,
         step_key: str,
         submission: VideoSubmission,
+        *,
+        shot_id: UUID | None = None,
+        shot_version_id: UUID | None = None,
     ) -> None:
-        await self._append(
-            project_id,
-            _SUBMITTED,
-            {
-                "step": step_key,
-                "provider": submission.provider,
-                "model": submission.model,
-                "task_id": submission.task_id,
-            },
-        )
+        payload: dict[str, Any] = {
+            "step": step_key,
+            "provider": submission.provider,
+            "model": submission.model,
+            "task_id": submission.task_id,
+        }
+        if shot_version_id is not None:
+            payload["shot_id"] = str(shot_id)
+            payload["shot_version_id"] = str(shot_version_id)
+        await self._append(project_id, _SUBMITTED, payload)
 
     async def image_submit_attempted(
         self,
@@ -287,19 +293,21 @@ class DbVideoProjectStepJournal:
         *,
         input_digest: str,
         units: dict[str, Any],
+        shot_id: UUID | None = None,
+        shot_version_id: UUID | None = None,
     ) -> None:
-        await self._append(
-            project_id,
-            _IMAGE_SUBMITTED,
-            {
-                "step": step_key,
-                "input_digest": input_digest,
-                "provider": submission.provider,
-                "model": submission.model,
-                "task_id": submission.task_id,
-                "units": units,
-            },
-        )
+        payload: dict[str, Any] = {
+            "step": step_key,
+            "input_digest": input_digest,
+            "provider": submission.provider,
+            "model": submission.model,
+            "task_id": submission.task_id,
+            "units": units,
+        }
+        if shot_version_id is not None:
+            payload["shot_id"] = str(shot_id)
+            payload["shot_version_id"] = str(shot_version_id)
+        await self._append(project_id, _IMAGE_SUBMITTED, payload)
 
     async def tts_attempted(
         self,
@@ -393,6 +401,8 @@ class DbVideoProjectStepJournal:
         step_key: str,
         operation: str,
         task_id: str,
+        *,
+        shot_version_id: UUID | None = None,
     ) -> int:
         async with self._session_factory() as session:
             tenant_id = resolve_session_tenant(session, self._tenant_id)
@@ -408,6 +418,7 @@ class DbVideoProjectStepJournal:
                     VideoProjectEventRecord.event_type == "video.project.poll_deferred",
                 )
             )
+            shot_ver_str = str(shot_version_id) if shot_version_id is not None else None
             return sum(
                 1
                 for payload in rows
@@ -415,6 +426,7 @@ class DbVideoProjectStepJournal:
                 and payload.get("step") == step_key
                 and payload.get("operation") == operation
                 and payload.get("task_id") == task_id
+                and payload.get("shot_version_id") == shot_ver_str
             )
 
     async def reserve_video_submit(
@@ -430,18 +442,23 @@ class DbVideoProjectStepJournal:
         limits: BudgetLimits,
         lease_token: UUID | None = None,
         resolution: str | None = None,
+        shot_id: UUID | None = None,
+        shot_version_id: UUID | None = None,
     ) -> VideoSubmitReservation:
         try:
             async with self._session_factory() as session, session.begin():
-                # Fixed lock order to avoid deadlocks: tenant_points_accounts -> video_projects.
+                # Fixed lock order: tenant_points_accounts -> video_projects -> video_project_shots.
                 await PointsLedgerRepository(session, tenant_id=self._tenant_id).lock_tenant_account()
                 await self._lock_and_verify_lease(session, project_id, lease_token)
-                existing = await self._video_submitted_task(session, project_id, step_key)
-                if existing is not None:
-                    return VideoSubmitReservation(kind="resume", submission=existing)
+                await self._lock_shot_if_present(session, project_id, shot_id, shot_version_id)
                 submit_repo = VideoProjectSubmitRepository(session)
-                accepted = await submit_repo.find_accepted_attempt(project_id, step_key, "video")
+                accepted = await submit_repo.find_accepted_attempt(
+                    project_id, step_key, "video", shot_version_id=shot_version_id
+                )
                 if accepted is not None and accepted.external_task_id:
+                    reserve_entry = await PointsLedgerRepository(
+                        session, tenant_id=self._tenant_id
+                    ).get_reserve_by_attempt(accepted.id)
                     return VideoSubmitReservation(
                         kind="resume",
                         attempt_id=accepted.id,
@@ -451,8 +468,18 @@ class DbVideoProjectStepJournal:
                             task_id=accepted.external_task_id,
                             state=VideoTaskState.QUEUED,
                         ),
+                        credits_reserved=(
+                            int(reserve_entry.credits) if reserve_entry is not None else None
+                        ),
                     )
-                if await self._step_has_unreconciled(session, project_id, step_key, "video"):
+                existing = await self._video_submitted_task(
+                    session, project_id, step_key, shot_version_id=shot_version_id
+                )
+                if existing is not None:
+                    return VideoSubmitReservation(kind="resume", submission=existing)
+                if await self._step_has_unreconciled(
+                    session, project_id, step_key, "video", shot_version_id=shot_version_id
+                ):
                     raise JournalSubmitBlocked(
                         "VIDEO_SUBMIT_UNRECONCILED",
                         "A previous submit may have reached the provider. "
@@ -473,8 +500,10 @@ class DbVideoProjectStepJournal:
                     idempotency_key=idempotency_key,
                     provider=provider,
                     model=model,
+                    shot_id=shot_id,
+                    shot_version_id=shot_version_id,
                 )
-                await self._reserve_ledger_in_session(
+                reserved_credits = await self._reserve_ledger_in_session(
                     session,
                     attempt_id=attempt_id,
                     project_id=project_id,
@@ -487,18 +516,26 @@ class DbVideoProjectStepJournal:
                     resolution=resolution,
                     limits=limits,
                 )
+                event_payload: dict[str, Any] = {
+                    "step": step_key,
+                    "attempt_id": str(attempt_id),
+                    "input_digest": input_digest,
+                    "provider": provider,
+                    "model": model,
+                }
+                if shot_version_id is not None:
+                    event_payload["shot_id"] = str(shot_id)
+                    event_payload["shot_version_id"] = str(shot_version_id)
                 await VideoProjectRepository(session).append_event(
                     project_id,
                     _ATTEMPTED,
-                    {
-                        "step": step_key,
-                        "attempt_id": str(attempt_id),
-                        "input_digest": input_digest,
-                        "provider": provider,
-                        "model": model,
-                    },
+                    event_payload,
                 )
-                return VideoSubmitReservation(kind="proceed", attempt_id=attempt_id)
+                return VideoSubmitReservation(
+                    kind="proceed",
+                    attempt_id=attempt_id,
+                    credits_reserved=reserved_credits,
+                )
         except IntegrityError as exc:
             raise JournalSubmitBlocked(
                 "VIDEO_SUBMIT_UNRECONCILED",
@@ -518,17 +555,22 @@ class DbVideoProjectStepJournal:
         limits: BudgetLimits,
         lease_token: UUID | None = None,
         resolution: str | None = None,
+        shot_id: UUID | None = None,
+        shot_version_id: UUID | None = None,
     ) -> ImageSubmitReservation:
         try:
             async with self._session_factory() as session, session.begin():
                 await PointsLedgerRepository(session, tenant_id=self._tenant_id).lock_tenant_account()
                 await self._lock_and_verify_lease(session, project_id, lease_token)
-                existing = await self._image_submitted_task(session, project_id, step_key)
-                if existing is not None:
-                    return ImageSubmitReservation(kind="resume", submission=existing)
+                await self._lock_shot_if_present(session, project_id, shot_id, shot_version_id)
                 submit_repo = VideoProjectSubmitRepository(session)
-                accepted = await submit_repo.find_accepted_attempt(project_id, step_key, "image")
+                accepted = await submit_repo.find_accepted_attempt(
+                    project_id, step_key, "image", shot_version_id=shot_version_id
+                )
                 if accepted is not None and accepted.external_task_id:
+                    reserve_entry = await PointsLedgerRepository(
+                        session, tenant_id=self._tenant_id
+                    ).get_reserve_by_attempt(accepted.id)
                     return ImageSubmitReservation(
                         kind="resume",
                         attempt_id=accepted.id,
@@ -537,8 +579,18 @@ class DbVideoProjectStepJournal:
                             model=accepted.model,
                             task_id=accepted.external_task_id,
                         ),
+                        credits_reserved=(
+                            int(reserve_entry.credits) if reserve_entry is not None else None
+                        ),
                     )
-                if await self._step_has_unreconciled(session, project_id, step_key, "image"):
+                existing = await self._image_submitted_task(
+                    session, project_id, step_key, shot_version_id=shot_version_id
+                )
+                if existing is not None:
+                    return ImageSubmitReservation(kind="resume", submission=existing)
+                if await self._step_has_unreconciled(
+                    session, project_id, step_key, "image", shot_version_id=shot_version_id
+                ):
                     raise JournalSubmitBlocked(
                         "IMAGE_SUBMIT_UNRECONCILED",
                         "A previous image submit may have reached the provider. "
@@ -559,8 +611,10 @@ class DbVideoProjectStepJournal:
                     idempotency_key=idempotency_key,
                     provider=provider,
                     model=model,
+                    shot_id=shot_id,
+                    shot_version_id=shot_version_id,
                 )
-                await self._reserve_ledger_in_session(
+                reserved_credits = await self._reserve_ledger_in_session(
                     session,
                     attempt_id=attempt_id,
                     project_id=project_id,
@@ -573,18 +627,26 @@ class DbVideoProjectStepJournal:
                     resolution=resolution,
                     limits=limits,
                 )
+                event_payload: dict[str, Any] = {
+                    "step": step_key,
+                    "attempt_id": str(attempt_id),
+                    "input_digest": input_digest,
+                    "provider": provider,
+                    "model": model,
+                }
+                if shot_version_id is not None:
+                    event_payload["shot_id"] = str(shot_id)
+                    event_payload["shot_version_id"] = str(shot_version_id)
                 await VideoProjectRepository(session).append_event(
                     project_id,
                     _IMAGE_ATTEMPTED,
-                    {
-                        "step": step_key,
-                        "attempt_id": str(attempt_id),
-                        "input_digest": input_digest,
-                        "provider": provider,
-                        "model": model,
-                    },
+                    event_payload,
                 )
-                return ImageSubmitReservation(kind="proceed", attempt_id=attempt_id)
+                return ImageSubmitReservation(
+                    kind="proceed",
+                    attempt_id=attempt_id,
+                    credits_reserved=reserved_credits,
+                )
         except IntegrityError as exc:
             raise JournalSubmitBlocked(
                 "IMAGE_SUBMIT_UNRECONCILED",
@@ -603,12 +665,21 @@ class DbVideoProjectStepJournal:
         tts_characters: int,
         limits: BudgetLimits,
         lease_token: UUID | None = None,
+        shot_id: UUID | None = None,
+        shot_version_id: UUID | None = None,
     ) -> TtsSubmitReservation:
         try:
             async with self._session_factory() as session, session.begin():
                 await PointsLedgerRepository(session, tenant_id=self._tenant_id).lock_tenant_account()
                 await self._lock_and_verify_lease(session, project_id, lease_token)
-                completed = await self._tts_completed(session, project_id, step_key, input_digest)
+                await self._lock_shot_if_present(session, project_id, shot_id, shot_version_id)
+                completed = await self._tts_completed(
+                    session,
+                    project_id,
+                    step_key,
+                    input_digest,
+                    shot_version_id=shot_version_id,
+                )
                 if completed is not None:
                     return TtsSubmitReservation(kind="cached", receipt=completed)
                 if await self._step_has_unreconciled(
@@ -617,6 +688,7 @@ class DbVideoProjectStepJournal:
                     step_key,
                     "tts",
                     input_digest=input_digest,
+                    shot_version_id=shot_version_id,
                 ):
                     raise JournalSubmitBlocked(
                         "TTS_SUBMIT_UNRECONCILED",
@@ -638,8 +710,10 @@ class DbVideoProjectStepJournal:
                     idempotency_key=idempotency_key,
                     provider=provider,
                     model=model,
+                    shot_id=shot_id,
+                    shot_version_id=shot_version_id,
                 )
-                await self._reserve_ledger_in_session(
+                reserved_credits = await self._reserve_ledger_in_session(
                     session,
                     attempt_id=attempt_id,
                     project_id=project_id,
@@ -652,18 +726,26 @@ class DbVideoProjectStepJournal:
                     resolution=None,
                     limits=limits,
                 )
+                event_payload: dict[str, Any] = {
+                    "step": step_key,
+                    "attempt_id": str(attempt_id),
+                    "input_digest": input_digest,
+                    "provider": provider,
+                    "model": model,
+                }
+                if shot_version_id is not None:
+                    event_payload["shot_id"] = str(shot_id)
+                    event_payload["shot_version_id"] = str(shot_version_id)
                 await VideoProjectRepository(session).append_event(
                     project_id,
                     _TTS_ATTEMPTED,
-                    {
-                        "step": step_key,
-                        "attempt_id": str(attempt_id),
-                        "input_digest": input_digest,
-                        "provider": provider,
-                        "model": model,
-                    },
+                    event_payload,
                 )
-                return TtsSubmitReservation(kind="proceed", attempt_id=attempt_id)
+                return TtsSubmitReservation(
+                    kind="proceed",
+                    attempt_id=attempt_id,
+                    credits_reserved=reserved_credits,
+                )
         except IntegrityError as exc:
             raise JournalSubmitBlocked(
                 "TTS_SUBMIT_UNRECONCILED",
@@ -683,17 +765,21 @@ class DbVideoProjectStepJournal:
         max_output_tokens: int,
         limits: BudgetLimits,
         lease_token: UUID | None = None,
+        shot_id: UUID | None = None,
+        shot_version_id: UUID | None = None,
     ) -> TextSubmitReservation:
         try:
             async with self._session_factory() as session, session.begin():
                 await PointsLedgerRepository(session, tenant_id=self._tenant_id).lock_tenant_account()
                 await self._lock_and_verify_lease(session, project_id, lease_token)
+                await self._lock_shot_if_present(session, project_id, shot_id, shot_version_id)
                 if await self._step_has_unreconciled(
                     session,
                     project_id,
                     step_key,
                     "text",
                     input_digest=input_digest,
+                    shot_version_id=shot_version_id,
                 ):
                     raise JournalSubmitBlocked(
                         "TEXT_SUBMIT_UNRECONCILED",
@@ -715,6 +801,8 @@ class DbVideoProjectStepJournal:
                     idempotency_key=idempotency_key,
                     provider=provider,
                     model=model,
+                    shot_id=shot_id,
+                    shot_version_id=shot_version_id,
                 )
                 await self._reserve_ledger_in_session(
                     session,
@@ -732,16 +820,20 @@ class DbVideoProjectStepJournal:
                     resolution=None,
                     limits=limits,
                 )
+                event_payload: dict[str, Any] = {
+                    "step": step_key,
+                    "attempt_id": str(attempt_id),
+                    "input_digest": input_digest,
+                    "provider": provider,
+                    "model": model,
+                }
+                if shot_version_id is not None:
+                    event_payload["shot_id"] = str(shot_id)
+                    event_payload["shot_version_id"] = str(shot_version_id)
                 await VideoProjectRepository(session).append_event(
                     project_id,
                     _TEXT_ATTEMPTED,
-                    {
-                        "step": step_key,
-                        "attempt_id": str(attempt_id),
-                        "input_digest": input_digest,
-                        "provider": provider,
-                        "model": model,
-                    },
+                    event_payload,
                 )
                 return TextSubmitReservation(kind="proceed", attempt_id=attempt_id)
         except IntegrityError as exc:
@@ -772,7 +864,7 @@ class DbVideoProjectStepJournal:
         operation: SubmitOperation,
         error_code: str,
         error_detail: str,
-    ) -> None:
+    ) -> int:
         """Pre-acceptance rejection (not_accepted): release credits AND refund submit counter."""
         async with self._session_factory() as session, session.begin():
             await VideoProjectSubmitRepository(session).update_attempt(
@@ -781,7 +873,7 @@ class DbVideoProjectStepJournal:
                 error_code=error_code,
                 error_detail=error_detail,
             )
-            await PointsLedgerService(
+            released = await PointsLedgerService(
                 session,
                 tenant_id=self._tenant_id,
                 registry=self._price_card_registry,
@@ -802,6 +894,7 @@ class DbVideoProjectStepJournal:
                     "charged": False,
                 },
             )
+            return int(released.credits) if released is not None else 0
 
     async def mark_submit_succeeded(
         self,
@@ -918,7 +1011,7 @@ class DbVideoProjectStepJournal:
         units: dict[str, Any],
         resolution: str | None,
         limits: BudgetLimits,
-    ) -> None:
+    ) -> int:
         ledger = PointsLedgerService(
             session,
             tenant_id=self._tenant_id,
@@ -932,7 +1025,7 @@ class DbVideoProjectStepJournal:
             # pre-acceptance rejection or confirm_not_charged get a fresh reserve entry,
             # while duplicate calls for the same attempt remain idempotent.
             ledger_idempotency_key = f"{idempotency_key}:{attempt_id}"[:128]
-            await ledger.reserve(
+            entry, _quote = await ledger.reserve(
                 reservation_id=attempt_id,
                 idempotency_key=ledger_idempotency_key,
                 scope_type="video_project",
@@ -949,6 +1042,7 @@ class DbVideoProjectStepJournal:
                 lock_tenant=False,  # Already locked in fixed order before video_projects.
                 metadata={"submit_idempotency_key": idempotency_key},
             )
+            return int(entry.credits)
         except (
             BudgetExceeded,
             CostCapExceeded,
@@ -977,6 +1071,34 @@ class DbVideoProjectStepJournal:
                 "Execution lease is no longer held by this worker.",
             )
 
+    async def _lock_shot_if_present(
+        self,
+        session: AsyncSession,
+        project_id: UUID,
+        shot_id: UUID | None,
+        shot_version_id: UUID | None,
+    ) -> None:
+        if (shot_id is None) != (shot_version_id is None):
+            raise JournalSubmitBlocked(
+                "SHOT_BINDING_INVALID",
+                "shot_id and shot_version_id must be provided together.",
+            )
+        if shot_id is None:
+            return
+        locked_id = await session.scalar(
+            select(VideoProjectShotRecord.id)
+            .where(
+                VideoProjectShotRecord.id == shot_id,
+                VideoProjectShotRecord.project_id == project_id,
+            )
+            .with_for_update()
+        )
+        if locked_id is None:
+            raise JournalSubmitBlocked(
+                "SHOT_NOT_FOUND",
+                f"Shot {shot_id} does not exist for project {project_id}.",
+            )
+
     async def _usage_in_session(
         self,
         session: AsyncSession,
@@ -993,10 +1115,13 @@ class DbVideoProjectStepJournal:
         operation: SubmitOperation,
         *,
         input_digest: str | None = None,
+        shot_version_id: UUID | None = None,
     ) -> bool:
         items = await find_unreconciled_items(session, project_id)
         for item in items:
             if item.operation != operation or item.step_key != step_key:
+                continue
+            if item.shot_version_id != shot_version_id:
                 continue
             if (
                 operation in {"tts", "text"}
@@ -1013,20 +1138,29 @@ class DbVideoProjectStepJournal:
         session: AsyncSession,
         project_id: UUID,
         step_key: str,
+        *,
+        shot_version_id: UUID | None = None,
     ) -> VideoSubmission | None:
         tenant_id = resolve_session_tenant(session, self._tenant_id)
+        conditions = [
+            VideoProjectEventRecord.project_id == project_id,
+            VideoProjectRecord.tenant_id == tenant_id,
+            VideoProjectEventRecord.event_type == _SUBMITTED,
+            VideoProjectEventRecord.payload["step"].astext == step_key,
+        ]
+        if shot_version_id is None:
+            conditions.append(VideoProjectEventRecord.payload["shot_version_id"].astext.is_(None))
+        else:
+            conditions.append(
+                VideoProjectEventRecord.payload["shot_version_id"].astext == str(shot_version_id)
+            )
         payload = await session.scalar(
             select(VideoProjectEventRecord.payload)
             .join(
                 VideoProjectRecord,
                 VideoProjectRecord.id == VideoProjectEventRecord.project_id,
             )
-            .where(
-                VideoProjectEventRecord.project_id == project_id,
-                VideoProjectRecord.tenant_id == tenant_id,
-                VideoProjectEventRecord.event_type == _SUBMITTED,
-                VideoProjectEventRecord.payload["step"].astext == step_key,
-            )
+            .where(*conditions)
             .order_by(VideoProjectEventRecord.sequence.desc())
             .limit(1)
         )
@@ -1056,20 +1190,29 @@ class DbVideoProjectStepJournal:
         session: AsyncSession,
         project_id: UUID,
         step_key: str,
+        *,
+        shot_version_id: UUID | None = None,
     ) -> ImageSubmission | None:
         tenant_id = resolve_session_tenant(session, self._tenant_id)
+        conditions = [
+            VideoProjectEventRecord.project_id == project_id,
+            VideoProjectRecord.tenant_id == tenant_id,
+            VideoProjectEventRecord.event_type == _IMAGE_SUBMITTED,
+            VideoProjectEventRecord.payload["step"].astext == step_key,
+        ]
+        if shot_version_id is None:
+            conditions.append(VideoProjectEventRecord.payload["shot_version_id"].astext.is_(None))
+        else:
+            conditions.append(
+                VideoProjectEventRecord.payload["shot_version_id"].astext == str(shot_version_id)
+            )
         payload = await session.scalar(
             select(VideoProjectEventRecord.payload)
             .join(
                 VideoProjectRecord,
                 VideoProjectRecord.id == VideoProjectEventRecord.project_id,
             )
-            .where(
-                VideoProjectEventRecord.project_id == project_id,
-                VideoProjectRecord.tenant_id == tenant_id,
-                VideoProjectEventRecord.event_type == _IMAGE_SUBMITTED,
-                VideoProjectEventRecord.payload["step"].astext == step_key,
-            )
+            .where(*conditions)
             .order_by(VideoProjectEventRecord.sequence.desc())
             .limit(1)
         )
@@ -1099,21 +1242,30 @@ class DbVideoProjectStepJournal:
         project_id: UUID,
         step_key: str,
         input_digest: str,
+        *,
+        shot_version_id: UUID | None = None,
     ) -> dict[str, Any] | None:
         tenant_id = resolve_session_tenant(session, self._tenant_id)
+        conditions = [
+            VideoProjectEventRecord.project_id == project_id,
+            VideoProjectRecord.tenant_id == tenant_id,
+            VideoProjectEventRecord.event_type == _TTS_COMPLETED,
+            VideoProjectEventRecord.payload["step"].astext == step_key,
+            VideoProjectEventRecord.payload["input_digest"].astext == input_digest,
+        ]
+        if shot_version_id is None:
+            conditions.append(VideoProjectEventRecord.payload["shot_version_id"].astext.is_(None))
+        else:
+            conditions.append(
+                VideoProjectEventRecord.payload["shot_version_id"].astext == str(shot_version_id)
+            )
         payload = await session.scalar(
             select(VideoProjectEventRecord.payload)
             .join(
                 VideoProjectRecord,
                 VideoProjectRecord.id == VideoProjectEventRecord.project_id,
             )
-            .where(
-                VideoProjectEventRecord.project_id == project_id,
-                VideoProjectRecord.tenant_id == tenant_id,
-                VideoProjectEventRecord.event_type == _TTS_COMPLETED,
-                VideoProjectEventRecord.payload["step"].astext == step_key,
-                VideoProjectEventRecord.payload["input_digest"].astext == input_digest,
-            )
+            .where(*conditions)
             .order_by(VideoProjectEventRecord.sequence.desc())
             .limit(1)
         )

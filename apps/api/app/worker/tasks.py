@@ -832,11 +832,22 @@ def dispatch_job(task_name: str, job_id: UUID, tenant_id: UUID) -> None:
         raise OSError("Celery broker did not accept the task") from exc
 
 
-def dispatch_video_project_step(task_name: str, project_id: UUID, tenant_id: UUID) -> None:
+def dispatch_video_project_step(
+    task_name: str,
+    project_id: UUID,
+    tenant_id: UUID,
+    *,
+    shot_version_id: UUID | None = None,
+) -> None:
     if task_name != VIDEO_PROJECT_TASK_NAME:
         raise ValueError(f"unsupported video project outbox task {task_name}")
     try:
-        _invoke_delay(run_video_project_step.delay, project_id, tenant_id)
+        if shot_version_id is not None:
+            run_video_project_step.delay(
+                str(project_id), str(tenant_id), str(shot_version_id)
+            )
+        else:
+            _invoke_delay(run_video_project_step.delay, project_id, tenant_id)
     except Exception as exc:
         raise OSError("Celery broker did not accept the task") from exc
 
@@ -889,7 +900,11 @@ def import_product(task: object, job_id: str, tenant_id: str | None = None) -> s
     )
 
 
-async def _run_video_project_step(project_id: UUID) -> str | None:
+async def _run_video_project_step(
+    project_id: UUID,
+    *,
+    shot_version_id: UUID | None = None,
+) -> str | None:
     engine = create_async_engine(settings.database_url, poolclass=NullPool)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     try:
@@ -1095,13 +1110,44 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
                 motion_preset_scope_loader=_load_motion_preset_scope,
                 reused_asset_validator=_validate_reused_asset,
             )
-            await VideoProjectWorker(
-                factory,
-                executor,
-                lease_ttl_seconds=settings.video_project_execution_lease_seconds,
-                output_root=output_root,
-                object_store=object_store,
-            ).execute_current(project_id)
+            if shot_version_id is not None:
+                from app.application.video_shot_executor import VideoShotExecutor
+
+                await VideoShotExecutor(
+                    session_factory=factory,
+                    video_provider=video_provider,
+                    image_task_provider=image_task_provider,
+                    image_model=image_model,
+                    tts_provider=tts_provider,
+                    tts_model=tts_model,
+                    default_voice_id=settings.tencent_mps_voice_id,
+                    intake=HttpMediaIntake(
+                        client,
+                        max_bytes=settings.media_download_max_bytes,
+                        allow_private_urls=settings.private_provider_base_urls_allowed,
+                    ),
+                    probe=FfprobeMediaProbe(),
+                    assembler=FfmpegMediaAssembler(),
+                    quality_probe=FfmpegQualityProbe(),
+                    budget_limits=settings.video_project_budget_limits(),
+                    journal=DbVideoProjectStepJournal(factory),
+                    output_root=output_root,
+                    object_store=object_store,
+                    poll_interval_seconds=settings.video_poll_interval_seconds,
+                    max_polls=settings.video_max_polls,
+                    max_polls_per_invocation=settings.video_polls_per_invocation,
+                    requeue_on_poll_pending=True,
+                    tenant_id=get_active_tenant_id(),
+                    fact_loader=_load_project_facts,  # type: ignore[arg-type]
+                ).execute_shot_version(project_id, shot_version_id)
+            else:
+                await VideoProjectWorker(
+                    factory,
+                    executor,
+                    lease_ttl_seconds=settings.video_project_execution_lease_seconds,
+                    output_root=output_root,
+                    object_store=object_store,
+                ).execute_current(project_id)
         return str(project_id)
     finally:
         await engine.dispose()
@@ -1119,14 +1165,20 @@ async def _run_video_project_step(project_id: UUID) -> str | None:
     time_limit=settings.celery_video_time_limit,
 )
 def run_video_project_step(
-    task: object, project_id: str, tenant_id: str | None = None
+    task: object,
+    project_id: str,
+    tenant_id: str | None = None,
+    shot_version_id: str | None = None,
 ) -> str | None:
     parsed_id = UUID(project_id)
+    parsed_shot_version_id = UUID(shot_version_id) if shot_version_id else None
     return _execute_bounded_task(
         task,
         task_name="app.worker.tasks.run_video_project_step",
         entity_type="video_project",
         entity_id=parsed_id,
         tenant_id=tenant_id,
-        runner=lambda: _run_video_project_step(parsed_id),
+        runner=lambda: _run_video_project_step(
+            parsed_id, shot_version_id=parsed_shot_version_id
+        ),
     )

@@ -178,6 +178,16 @@ P1.4 在真实 provider 调用前限制项目级用量：
 
 详见 [paid-call-guardrails.md](paid-call-guardrails.md)。
 
+## 3.11 产线合一与多镜头成片（B2 / AD-3 / ADR 0020）
+
+B2 将脚本分镜与视频制作统一到同一 `video_projects` 主线，并支持逐镜重生成与多镜头转场混音合成（迁移 `0034_shots_and_multiclip`）：
+
+- **分镜建项**：`VideoShotService.create_project_from_storyboard` 从已校验且绑定确认事实快照的 `storyboard_versions` 建项（只写绑定外键，不伪造 `storyboard_versions`）；前置文本步骤标 `SKIPPED`，默认停在 `GateKey.SCRIPT`（`skip_script_gate=True` 可跳过）。未绑定或 `fast_mode` 项目保持 `source_storyboard_version_id = NULL`。
+- **三张新表（均通过 `RESTRICT` 外键继承租户隔离）**：`video_project_shots`（软归档 + 位置重排）、`video_project_shot_versions`（append-only 版本快照，单镜最多 1 条活跃版本）、`video_project_stream_events`（项目级 `video_projects FOR UPDATE` 分配无空洞单调 `sequence`，供 B3 SSE/WS 回放）。
+- **固定硬顶与并发**：`MAX_SHOTS_BY_TARGET_DURATION = {15: 6, 30: 12}`，`BudgetLimits.for_multi_shot(target_duration_seconds=...)` 仅依赖持久化的目标时长常量（不随当前镜头数浮动）；`max_video_seconds` 按向供应商请求的取整秒数计（如 3s 镜头在 H3 上按 4s 计入），保证“全片一次 + 每镜各重生成一次”可行；单项目并发活跃镜头上限 `3` 在数据库行锁内强制执行，经现有 `video_project_outbox_events`（`video_project.shot.dispatch.v1`）有界调度。
+- **逐镜音频与成片合成**：模型原生音频默认关闭（`audio=False`），片段归一化强制 `-an` 丢弃原声；单镜口播创建/编辑前执行零成本语速/字数预检（明显超长返回 `VOICEOVER_TOO_LONG`）；全片各镜使用同一 `voice_id` 与 `tts_speed`；合成前校验 `sum(duration_seconds) == target_duration_seconds`（不等返回 `SHOT_DURATION_SUM_MISMATCH`）；FFmpeg 支持 `xfade`（`fade`/`dissolve`/`wipe_left`/`slide_left`）、`adelay`+`amix` 逐镜配音与 BGM `sidechaincompress` 避让；审片豁免淡入/淡出转场窗口内的过渡暗帧，但保留片段中段真实黑屏失败判定。
+- **取消与历史兼容**：内部保留 `VideoProjectStatus` 5 态并派生 Studio 7 态（`derive_studio_project_status`）。取消仅阻止新的付费提交（已提交供应商的任务继续轮询或对账至终态），完成后内部标 `failed` + `PROJECT_CANCELLED` + `cancelled_at`，桌面端重试/恢复/审批/跳过/编辑一律拒绝。历史单片段项目通过 `uuid5(LEGACY_SINGLE_CLIP_SHOT_NAMESPACE, str(project_id))` 只读投影为虚拟镜头，写入返回 `LEGACY_PROJECT_READ_ONLY`。
+
 ## 4. 端口与 provider 路由
 
 ```text

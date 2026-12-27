@@ -17,6 +17,9 @@ _MEAN_VOLUME = re.compile(r"mean_volume:\s*(-?\d+(?:\.\d+)?) dB")
 _MAX_VOLUME = re.compile(r"max_volume:\s*(-?\d+(?:\.\d+)?) dB")
 _SILENCE_DURATION = re.compile(r"silence_duration:\s*(\d+(?:\.\d+)?)")
 _BLACK_DURATION = re.compile(r"black_duration:\s*(\d+(?:\.\d+)?)")
+_BLACK_INTERVAL = re.compile(
+    r"black_start:\s*(\d+(?:\.\d+)?)\s+black_end:\s*(\d+(?:\.\d+)?)\s+black_duration:\s*(\d+(?:\.\d+)?)"
+)
 
 
 class FfmpegQualityProbe:
@@ -44,8 +47,9 @@ class FfmpegQualityProbe:
         except MediaProbeError as exc:
             raise MediaQualityError("The final artifact is not readable.") from exc
         black_seconds = 0.0
+        black_intervals: tuple[tuple[float, float], ...] = ()
         if media.duration_seconds is not None and media.duration_seconds > 0:
-            black_seconds = await self._measure_black(path)
+            black_seconds, black_intervals = await self._measure_black(path)
         mean_volume: float | None = None
         max_volume: float | None = None
         silence_seconds = 0.0
@@ -57,9 +61,10 @@ class FfmpegQualityProbe:
             silence_seconds=silence_seconds,
             black_seconds=black_seconds,
             has_audio=bool(media.has_audio),
+            black_intervals=black_intervals,
         )
 
-    async def _measure_black(self, path: Path) -> float:
+    async def _measure_black(self, path: Path) -> tuple[float, tuple[tuple[float, float], ...]]:
         output = await self._run(
             [
                 "-hide_banner",
@@ -76,7 +81,19 @@ class FfmpegQualityProbe:
                 "-",
             ]
         )
-        return sum(float(match) for match in _BLACK_DURATION.findall(output))
+        intervals: list[tuple[float, float]] = []
+        total = 0.0
+        matches = list(_BLACK_INTERVAL.finditer(output))
+        if matches:
+            for match in matches:
+                start = float(match.group(1))
+                end = float(match.group(2))
+                duration = float(match.group(3))
+                intervals.append((start, end))
+                total += duration
+        else:
+            total = sum(float(match) for match in _BLACK_DURATION.findall(output))
+        return total, tuple(intervals)
 
     async def _measure_audio(self, path: Path) -> tuple[float | None, float | None, float]:
         output = await self._run(
