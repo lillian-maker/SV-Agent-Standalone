@@ -31,6 +31,22 @@ async def download_project_review_sagepack(
     project_id: UUID,
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> Response:
+    if isinstance(session, AsyncSession):
+        from app.application.points_ledger import (
+            ArtifactWaivedNotDeliverableError,
+            PointsLedgerService,
+        )
+
+        try:
+            await PointsLedgerService(session).assert_project_artifact_deliverable(project_id)
+        except ArtifactWaivedNotDeliverableError as exc:
+            raise ApiProblem(
+                status=409,
+                code=exc.code,
+                title="Artifact not deliverable",
+                detail=str(exc),
+            ) from exc
+
     try:
         signing_key_id, private_key_pem = load_signing_credentials_from_settings(settings)
     except SagepackConfigurationError as exc:

@@ -16,7 +16,6 @@ import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.billing.price_card import get_default_price_card_registry
 from app.domain.identity.web_session import WEB_SESSION_COOKIE_NAME
 from app.domain.video.consistency import resolve_provider_duration
 from app.domain.video.contracts import video_route
@@ -359,21 +358,22 @@ async def test_credits_estimate_matches_b2_actual_provider_rounded_reservation(
     db_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Acceptance #5: estimate uses provider-rounded durations matching B2 reservation."""
+    """Acceptance #5 (updated by B4 / Q5=A): estimate uses sell price card & provider-rounded durations."""
     app, _provider, sid, csrf = await _login_web_client(db_session, monkeypatch)
     cookies = {WEB_SESSION_COOKIE_NAME: sid}
     model_id = video_route(SceneKey.S1_PRODUCT_DIRECT).primary
-    rounded_seconds = resolve_provider_duration(model_id, 3.0)
+    rounded_seconds = int(resolve_provider_duration(model_id, 3.0))
+    from app.domain.billing.sell_price_card import get_default_sell_price_card_registry
+
     expected_video_credits = (
-        get_default_price_card_registry()
-        .quote(
-            operation="video",
-            model=model_id,
-            resolution="768P",
-            units={"seconds": float(rounded_seconds)},
+        get_default_sell_price_card_registry()
+        .quote_video_project(
+            shot_provider_durations=[rounded_seconds] * 5,
+            aspect_ratio="9:16",
+            quality_tier="standard",
+            include_voiceover=False,
         )
         .credits
-        * 5
     )
 
     async with AsyncClient(transport=ASGITransport(app=app), base_url=HTTPS_ORIGIN) as client:
@@ -393,8 +393,10 @@ async def test_credits_estimate_matches_b2_actual_provider_rounded_reservation(
         body = resp.json()
         _assert_no_forbidden_keys(body)
         assert body["provisional"] is True
-        assert body["available_credits"] is None
-        assert body["sufficient_balance"] is None
+        assert body["price_card_version"] == "sell-provisional-v1"
+        assert isinstance(body["available_credits"], int)
+        assert isinstance(body["sufficient_balance"], bool)
+        assert body["sufficient_balance"] is (body["available_credits"] >= body["estimated_credits"])
         assert body["estimated_credits"] == expected_video_credits
 
 

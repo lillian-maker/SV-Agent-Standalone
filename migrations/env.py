@@ -8,6 +8,7 @@ from app.adapters.db import (  # noqa: F401
     media_asset_models,
     models,
     motion_reference_models,
+    platform_credential_models,
     points_ledger_models,
     provider_credential_models,
     studio_models,

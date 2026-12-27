@@ -28,6 +28,7 @@ from app.domain.video.stream_events import (
     EVENT_PROJECT_CREATED,
     build_project_created_payload,
 )
+from app.settings import settings
 
 _CLAIM_SPLIT_RE = re.compile(r"[\r\n;；。!！?？]+")
 
@@ -263,6 +264,7 @@ async def submit_creation_intent(
         fact_binding_mode=FactBindingMode.EXEMPT,
         created_by_user_id=user_id,
         target_duration_seconds=target_duration_seconds,
+        sell_price_card_version=settings.sell_price_card_version,
     )
     await VideoProjectRepository(session, tenant_id=tenant_id).add(project)
     await VideoShotRepository(session, tenant_id=tenant_id).append_stream_event(

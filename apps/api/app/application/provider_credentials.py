@@ -93,6 +93,7 @@ class ProviderCredentialService:
         allow_private_base_urls: bool = False,
         probe_timeout_seconds: float = 10.0,
         probe_store: ProviderProbeStore | None = None,
+        platform_service: object | None = None,
     ) -> None:
         self._repository = ProviderCredentialRepository(session)
         self._cipher = cipher
@@ -102,6 +103,7 @@ class ProviderCredentialService:
         self._allow_private_base_urls = allow_private_base_urls
         self._probe_timeout_seconds = probe_timeout_seconds
         self._probe_store = probe_store
+        self._platform_service = platform_service
 
     @property
     def tenant_id(self) -> UUID:
@@ -159,7 +161,11 @@ class ProviderCredentialService:
         return await self._repository.delete(provider_key.value)
 
     async def resolve_with_metadata(
-        self, provider_key: ProviderKey
+        self,
+        provider_key: ProviderKey,
+        *,
+        allow_managed_fallback: bool = False,
+        raise_if_managed_disabled: bool = False,
     ) -> tuple[ResolvedCredential, int | None] | None:
         definition = provider_definition(provider_key)
         record = await self._repository.get(provider_key.value)
@@ -178,28 +184,59 @@ class ProviderCredentialService:
                 ),
                 record.revision,
             )
+        # B4 / AD-6: tenant has no enabled BYOK credential -> try platform-managed fallback.
+        if allow_managed_fallback and self._platform_service is not None:
+            from app.application.platform_credentials import PlatformCredentialService
+
+            assert isinstance(self._platform_service, PlatformCredentialService)
+            managed = await self._platform_service.resolve(
+                provider_key,
+                raise_if_disabled=raise_if_managed_disabled,
+            )
+            if managed is not None:
+                return managed, None
         env_cred = self._environment_credential(definition)
         if env_cred is None:
             return None
         return env_cred, None
 
-    async def resolve(self, provider_key: ProviderKey) -> ResolvedCredential | None:
-        resolved = await self.resolve_with_metadata(provider_key)
+    async def resolve(
+        self,
+        provider_key: ProviderKey,
+        *,
+        allow_managed_fallback: bool = False,
+        raise_if_managed_disabled: bool = False,
+    ) -> ResolvedCredential | None:
+        resolved = await self.resolve_with_metadata(
+            provider_key,
+            allow_managed_fallback=allow_managed_fallback,
+            raise_if_managed_disabled=raise_if_managed_disabled,
+        )
         return None if resolved is None else resolved[0]
 
-    async def current_script_credential(self) -> ResolvedCredential | None:
+    async def current_script_credential(
+        self, *, allow_managed_fallback: bool = False
+    ) -> ResolvedCredential | None:
         try:
             provider_key = ProviderKey(self._script_provider_key)
         except ValueError:
             return None
-        return await self.resolve(provider_key)
+        return await self.resolve(provider_key, allow_managed_fallback=allow_managed_fallback)
 
     async def resolve_route(
-        self, route: ModelRoute
+        self,
+        route: ModelRoute,
+        *,
+        allow_managed_fallback: bool = False,
+        raise_if_managed_disabled: bool = False,
     ) -> list[tuple[ModelCandidate, ResolvedCredential]]:
         resolved: list[tuple[ModelCandidate, ResolvedCredential]] = []
         for candidate in route.candidates:
-            credential = await self.resolve(candidate.provider_key)
+            credential = await self.resolve(
+                candidate.provider_key,
+                allow_managed_fallback=allow_managed_fallback,
+                raise_if_managed_disabled=raise_if_managed_disabled,
+            )
             if credential is not None:
                 resolved.append((candidate, credential))
         return resolved

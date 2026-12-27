@@ -434,6 +434,7 @@ def _record(project: VideoProject, *, tenant_id: UUID) -> VideoProjectRecord:
         review_stale=project.review_stale,
         archived_at=project.archived_at,
         context_pointers=dict(project.context_pointers or {}),
+        sell_price_card_version=project.sell_price_card_version,
         created_at=project.created_at,
         updated_at=project.updated_at,
     )
@@ -471,6 +472,7 @@ def _entity(
         review_stale=record.review_stale,
         archived_at=record.archived_at,
         context_pointers=dict(record.context_pointers) if isinstance(record.context_pointers, dict) else {},
+        sell_price_card_version=record.sell_price_card_version,
     )
 
 

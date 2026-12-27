@@ -134,7 +134,7 @@ async def test_all_70_routes_declare_scope_and_enforce_contract_rejection_codes(
     # + 2 health GET + 2 /.well-known/oauth-protected-resource GET + 2 /mcp/v1 POST
     # + 1 /metrics GET + 3 web public/ticket auth routes
     # + 1 HMAC self-guarded PUT /api/v1/uploads/{upload_id}/content = 136
-    assert len(routes) == 136
+    assert len(routes) == 139
     exempt_seen = 0
     public_oauth_seen = 0
     mcp_self_guarded_seen = 0
@@ -169,7 +169,7 @@ async def test_all_70_routes_declare_scope_and_enforce_contract_rejection_codes(
     assert metrics_self_guarded_seen == 1
     assert web_public_seen == 3
     assert upload_self_guarded_seen == 1
-    assert len(ROUTE_AUTH_POLICIES) == 125
+    assert len(ROUTE_AUTH_POLICIES) == 128
     assert ("POST", "/api/v1/diagnostics/bundle") in ROUTE_AUTH_POLICIES
     assert ("GET", "/api/v1/video-projects/{project_id}/ledger") in ROUTE_AUTH_POLICIES
     assert ("GET", "/api/v1/billing/projects-usage") in ROUTE_AUTH_POLICIES

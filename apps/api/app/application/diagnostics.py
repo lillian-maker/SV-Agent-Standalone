@@ -115,6 +115,7 @@ def _build_config_presence(cfg: Settings) -> dict[str, bool]:
         "settings_write_token_set": _is_secret_set(cfg.settings_write_token),
         "identity_hash_key_set": _is_secret_set(cfg.identity_hash_key),
         "resource_ticket_secret_set": _is_secret_set(cfg.resource_ticket_secret),
+        "platform_managed_credentials_enabled": bool(cfg.platform_managed_credentials_enabled),
     }
 
 

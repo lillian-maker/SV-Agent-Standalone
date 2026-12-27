@@ -59,7 +59,10 @@ from app.application.products import (
     ProductService,
     ProductView,
 )
-from app.application.studio_credits import PriceSpecNotFoundError, estimate_studio_credits
+from app.application.studio_credits import (
+    PriceSpecNotFoundError,
+    estimate_studio_credits_with_balance,
+)
 from app.application.studio_idempotency import (
     StudioIdempotencyConflictError,
     lookup_idempotency_record,
@@ -776,6 +779,11 @@ async def _project_detail_out(
         session, tenant_id=tenant_id
     ).latest_stream_event_sequence(project.id)
     has_artifact = _artifact_exists(project)
+    has_blocking_waiver = await PointsLedgerRepository(
+        session, tenant_id=tenant_id
+    ).has_blocking_waiver_for_project(project.id)
+    if has_blocking_waiver:
+        has_artifact = False
     ar = str(project.brief.get("aspect_ratio") or "9:16")
     if ar not in {"9:16", "16:9", "1:1"}:
         ar = "9:16"
@@ -1300,6 +1308,7 @@ async def create_studio_video_project(
                     created_by_user_id=_actor_id(request, account_context),
                     target_duration_seconds=payload.target_duration_seconds,
                     context_pointers=ctx_ptrs,
+                    sell_price_card_version=settings.sell_price_card_version,
                 )
                 await VideoProjectRepository(session, tenant_id=account_context.tenant_id).add(project)
                 await VideoShotRepository(session, tenant_id=account_context.tenant_id).append_stream_event(
@@ -2362,6 +2371,7 @@ async def reuse_media_asset_in_project(
                 created_by_user_id=_actor_id(request, account_context),
                 target_duration_seconds=payload.target_duration_seconds,
                 context_pointers={"tenant_id": str(account_context.tenant_id)},
+                sell_price_card_version=settings.sell_price_card_version,
             )
             await VideoProjectRepository(session, tenant_id=account_context.tenant_id).add(project)
             await VideoShotRepository(session, tenant_id=account_context.tenant_id).append_stream_event(
@@ -2418,7 +2428,13 @@ async def estimate_credits(
             bucket_key=BUCKET_STUDIO_WRITE,
             limit=settings.studio_write_rate_limit_per_minute,
         )
-        res = estimate_studio_credits(
+        from app.adapters.db.tenant_repository import TenantRepository
+
+        tenant_row = await TenantRepository(session).get_tenant(account_context.tenant_id)
+        res = await estimate_studio_credits_with_balance(
+            session,
+            tenant_id=account_context.tenant_id,
+            billing_account_id=tenant_row.billing_account_id if tenant_row else None,
             target_duration_seconds=payload.target_duration_seconds,
             aspect_ratio=payload.aspect_ratio,
             shot_count=payload.shot_count,

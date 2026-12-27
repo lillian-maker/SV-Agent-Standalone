@@ -284,7 +284,7 @@ async def test_all_registered_routes_plus_dynamic_probe_reject_unauthenticated_r
     # + 2 /mcp/v1 (no-slash + slash) + 1 /metrics (self-guarded)
     # + 1 PUT /api/v1/uploads/{upload_id}/content (HMAC self-guarded) + 1 dynamic probe = 130.
     assert exempt_seen == 9
-    assert checked == 130
+    assert checked == 133
 
 
 @pytest.mark.parametrize(

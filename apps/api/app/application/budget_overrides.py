@@ -217,6 +217,20 @@ async def apply_budget_override(
         )
 
     timestamp = now or datetime.now(UTC)
+    # B4 / Q3 / Req #6: compute estimated_additional_credits from sell price card when video seconds added.
+    estimated_additional = int(additional_credits)
+    if additional_video_seconds > 0:
+        from app.domain.billing.sell_price_card import get_default_sell_price_card_registry
+
+        sell_reg = get_default_sell_price_card_registry(
+            version_override=project.sell_price_card_version
+        )
+        estimated_additional = sell_reg.quote_shot_video(
+            provider_duration_seconds=int(additional_video_seconds),
+            quality_tier="standard",
+            aspect_ratio=str(project.brief.get("aspect_ratio") or "9:16"),
+            version=project.sell_price_card_version,
+        ).credits
     record = VideoProjectBudgetOverrideRecord(
         id=uuid4(),
         project_id=project_id,
@@ -228,7 +242,7 @@ async def apply_budget_override(
         new_max_credits=new_credits,
         previous_max_paid_submits=current.max_paid_submits,
         new_max_paid_submits=new_submits,
-        estimated_additional_credits=int(additional_credits),
+        estimated_additional_credits=estimated_additional,
         reason=reason.strip()[:500],
         idempotency_key=idempotency_key,
         created_at=timestamp,

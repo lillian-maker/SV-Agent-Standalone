@@ -74,6 +74,14 @@ class PointsLedgerEntryRecord(Base):
             "pricing_mode IN ('synthetic', 'live')",
             name="ck_ple_pricing_mode",
         ),
+        CheckConstraint(
+            "pricing_kind IN ('cost', 'sell')",
+            name="ck_ple_pricing_kind",
+        ),
+        CheckConstraint(
+            "external_sync_status IN ('local_only', 'synced', 'pending_sync', 'unknown', 'sync_failed')",
+            name="ck_ple_external_sync_status",
+        ),
         CheckConstraint("credits >= 0", name="ck_ple_credits_non_negative"),
         CheckConstraint(
             "estimated_cost_cny >= 0",
@@ -145,6 +153,13 @@ class PointsLedgerEntryRecord(Base):
             "tenant_id",
             "billing_account_id",
             "created_at",
+        ),
+        Index(
+            "ix_ple_external_sync_status",
+            "external_sync_status",
+            postgresql_where=text(
+                "external_sync_status IN ('pending_sync', 'unknown', 'sync_failed')"
+            ),
         ),
     )
 
@@ -222,6 +237,110 @@ class PointsLedgerEntryRecord(Base):
         nullable=True,
     )
     reporting_mode: Mapped[str] = mapped_column(
+        String(24),
+        nullable=False,
+        server_default=text("'local_only'"),
+    )
+    entry_metadata: Mapped[dict[str, Any]] = mapped_column(
+        "metadata",
+        JSONB,
+        nullable=False,
+        server_default=text("'{}'::jsonb"),
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    pricing_kind: Mapped[str] = mapped_column(
+        String(16),
+        nullable=False,
+        server_default=text("'cost'"),
+    )
+    sell_price_card_version: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+    )
+    provisional: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default=text("false"),
+    )
+    external_reservation_id: Mapped[str | None] = mapped_column(
+        String(128),
+        nullable=True,
+    )
+    external_sync_status: Mapped[str] = mapped_column(
+        String(24),
+        nullable=False,
+        server_default=text("'local_only'"),
+    )
+
+
+class CreditWaiverEntryRecord(Base):
+    """Append-only credit waiver / daily-cap freeze record (B4 / Q2).
+
+    Preserves M3-1 points_ledger_entries immutability & uq_ple_terminal_once while
+    recording seller-side non-charging waivers for unqualified technical failures.
+    """
+
+    __tablename__ = "credit_waiver_entries"
+    __table_args__ = (
+        UniqueConstraint("sequence", name="uq_cwe_sequence"),
+        UniqueConstraint(
+            "tenant_id",
+            "original_reservation_id",
+            name="uq_cwe_tenant_orig_reservation",
+        ),
+        CheckConstraint("credits >= 0", name="ck_cwe_credits_non_negative"),
+        CheckConstraint(
+            "waiver_status IN ('waived', 'frozen_daily_cap')",
+            name="ck_cwe_waiver_status",
+        ),
+        CheckConstraint(
+            "external_sync_status IN ('local_only', 'synced', 'pending_sync', 'unknown', 'sync_failed')",
+            name="ck_cwe_external_sync_status",
+        ),
+        Index(
+            "ix_cwe_project_seq",
+            "project_id",
+            "sequence",
+            postgresql_where=text("project_id IS NOT NULL"),
+        ),
+        Index("ix_cwe_tenant_created", "tenant_id", "created_at"),
+    )
+
+    id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
+    sequence: Mapped[int] = mapped_column(
+        BigInteger,
+        Identity(always=True),
+        nullable=False,
+    )
+    tenant_id: Mapped[UUID] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("tenants.id", ondelete="RESTRICT", name="fk_credit_waiver_entries_tenant_id"),
+        nullable=False,
+    )
+    billing_account_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
+    original_reservation_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
+    project_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey(
+            "video_projects.id",
+            ondelete="RESTRICT",
+            name="fk_credit_waiver_entries_project_id",
+        ),
+        nullable=True,
+    )
+    credits: Mapped[int] = mapped_column(Integer, nullable=False)
+    price_card_version: Mapped[str] = mapped_column(String(64), nullable=False)
+    waiver_status: Mapped[str] = mapped_column(
+        String(24),
+        nullable=False,
+        server_default=text("'waived'"),
+    )
+    waiver_reason_code: Mapped[str] = mapped_column(String(64), nullable=False)
+    external_sync_status: Mapped[str] = mapped_column(
         String(24),
         nullable=False,
         server_default=text("'local_only'"),

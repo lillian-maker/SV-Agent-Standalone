@@ -4,14 +4,26 @@ from __future__ import annotations
 
 from typing import Any
 
-WORKFLOW_CATALOG: tuple[dict[str, Any], ...] = (
+from app.domain.billing.sell_price_card import get_default_sell_price_card_registry
+
+
+def get_workflow_unit_credits(slug: str, *, version: str | None = None) -> int:
+    """Resolve MCP workflow unit credits from the versioned sell price card (B4 / AD-6)."""
+    return get_default_sell_price_card_registry(version_override=version).quote_mcp_workflow(
+        workflow=slug,
+        version=version,
+    ).credits
+
+
+def _build_workflow_catalog() -> tuple[dict[str, Any], ...]:
+    items = (
     {
         "slug": "s1-product-direct",
         "scene": "product_direct",
         "name_zh": "商品直出短视频",
         "name_en": "Product Direct Short Video",
         "result_unit": "video_project",
-        "unit_credits": 10,
+        "unit_credits": 0,
         "status": "active",
         "available": True,
         "inputs": {"required": ["product_name", "selling_points"], "optional": ["language"]},
@@ -125,7 +137,17 @@ WORKFLOW_CATALOG: tuple[dict[str, Any], ...] = (
         "non_charging_rules": ["只读事实校验不收取 credits。"],
         "appeal_rules": "支持补充确认事实后重新校验。",
     },
-)
+    )
+    registry = get_default_sell_price_card_registry()
+    resolved: list[dict[str, Any]] = []
+    for entry in items:
+        item = dict(entry)
+        item["unit_credits"] = registry.quote_mcp_workflow(workflow=str(item["slug"])).credits
+        resolved.append(item)
+    return tuple(resolved)
+
+
+WORKFLOW_CATALOG: tuple[dict[str, Any], ...] = _build_workflow_catalog()
 
 WORKFLOW_BY_SLUG: dict[str, dict[str, Any]] = {
     item["slug"]: item for item in WORKFLOW_CATALOG

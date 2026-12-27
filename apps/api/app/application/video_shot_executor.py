@@ -892,6 +892,17 @@ class VideoShotExecutor:
                 "TTS_SUBMIT_UNRECONCILED",
                 "TTS submit outcome is unknown. Reconcile before retrying.",
             ) from exc
+        except Exception as exc:
+            if attempt_id is not None:
+                await self.journal.mark_submit_unreconciled(
+                    attempt_id,
+                    error_code="TTS_SUBMIT_UNRECONCILED",
+                    error_detail=f"{type(exc).__name__}: {exc}",
+                )
+            raise StepBlocked(
+                "TTS_SUBMIT_UNRECONCILED",
+                "TTS submit outcome is unknown due to an unexpected error. Reconcile before retrying.",
+            ) from exc
         audio_path = shot_dir / f"voiceover.{response_format}"
         audio_bytes = tts_result.audio
         audio_path.write_bytes(audio_bytes)

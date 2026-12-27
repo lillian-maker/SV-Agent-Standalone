@@ -235,6 +235,8 @@ class VideoShotService:
         speed = _safe_float(brief.get("tts_speed"), 1.0)
 
         now = datetime.now(UTC)
+        from app.settings import settings
+
         project = VideoProject.create(
             scene=command.scene,
             title=command.title or snapshot.title or "Untitled Studio Project",
@@ -249,6 +251,7 @@ class VideoShotService:
             source_storyboard_version_id=storyboard.id,
             source_script_version_id=storyboard.script_version_id,
             target_duration_seconds=command.target_duration_seconds,
+            sell_price_card_version=settings.sell_price_card_version,
         )
 
         # Skip prior text steps; pause at script gate unless explicitly skipped (Q2=A).

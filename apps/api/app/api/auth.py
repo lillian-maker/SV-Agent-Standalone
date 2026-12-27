@@ -337,6 +337,16 @@ ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
     ("GET", "/api/v1/studio/metadata"): RouteAuthPolicy(
         None, "required_fail_closed", allowed_channels=_WEB_ONLY
     ),
+    # --- Seller-facing Credits API (3 web-only routes, B4 / AD-6) ---
+    ("GET", "/api/v1/credits/balance"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("GET", "/api/v1/credits/projects-usage"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("GET", "/api/v1/credits/ledger"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
     # --- Auth lifecycle (4 desktop + resource-tickets both) ---
     ("GET", "/api/v1/auth/me"): RouteAuthPolicy(
         "desktop.commerce.read", "identity_only_no_account_header"
