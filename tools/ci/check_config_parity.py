@@ -70,6 +70,11 @@ PROD_API_ENV_EXEMPTIONS: dict[str, str] = {
         "Settings.sage_jwks_private_urls_allowed forces private JWKS URLs off "
         "when REM_ENVIRONMENT=production."
     ),
+    "REM_SAGE_WEB_OIDC_ALLOW_PRIVATE_URLS": (
+        "Intentionally omitted in production compose; "
+        "Settings.sage_web_oidc_private_urls_allowed forces private web OIDC URLs off "
+        "when REM_ENVIRONMENT=production."
+    ),
 }
 
 COMPOSE_VAR_RE = re.compile(r"\$\{([A-Z0-9_]+)")

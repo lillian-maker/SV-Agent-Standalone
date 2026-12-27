@@ -70,6 +70,7 @@ router = APIRouter(tags=["media-assets"])
 _GOVERNANCE_WRITE_POLICY = RouteAuthPolicy(
     "desktop.governance.write",
     "required_fail_closed",
+    allowed_channels=frozenset({"desktop_bearer"}),
     require_governance_role=True,
 )
 

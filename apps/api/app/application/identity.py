@@ -35,6 +35,10 @@ from app.domain.identity.hashing import (
     sha256_subject_audit_hash,
 )
 from app.domain.identity.models import AuditRequestContext, VerifiedBearerClaims
+from app.domain.identity.web_session import (
+    VerifiedLaunchTicket,
+    VerifiedWebIdTokenClaims,
+)
 from app.domain.tenancy import AuthenticatedPrincipal
 
 
@@ -524,3 +528,236 @@ class IdentityService:
             reason="account_deleted",
         )
         return revoked_count
+
+    async def authenticate_web_oidc_claims(
+        self,
+        session: AsyncSession,
+        claims: VerifiedWebIdTokenClaims,
+        *,
+        audit_ctx: AuditRequestContext,
+        rate_limiter: ProvisioningRateLimiter,
+    ) -> tuple[str, UUID, bool]:
+        """Resolve or auto-provision a web OIDC user and pick their default active tenant.
+
+        Returns ``(user_id, default_tenant_id, did_write)``. Reuses the exact tombstone,
+        D-69 rate-limit, verified-email linking, and personal-workspace provisioning rules.
+        """
+        bearer_equiv = VerifiedBearerClaims(
+            issuer=claims.issuer,
+            subject=claims.subject,
+            audience=claims.audience,
+            exp=claims.exp,
+            nbf=None,
+            iat=claims.iat,
+            jti=claims.jti,
+            client_id=None,
+            scopes=frozenset(),
+            email=claims.email,
+            email_verified=claims.email_verified,
+            phone_number_e164=claims.phone_number_e164,
+            phone_number_verified=claims.phone_number_verified,
+            billing_account_id=claims.billing_account_id,
+            tenant_id=claims.tenant_id,
+            alg="RS256",
+            kid="web-oidc",
+        )
+        principal, did_write = await self.authenticate_bearer_claims(
+            session,
+            bearer_equiv,
+            audit_ctx=audit_ctx,
+            rate_limiter=rate_limiter,
+        )
+        assert principal.user_id is not None
+        rows = await TenantRepository(session).list_active_memberships_with_tenants(
+            principal.user_id
+        )
+        if not rows:
+            raise IdentityAuthError(
+                status=403,
+                code="ACCOUNT_UNAVAILABLE",
+                title="Account unavailable",
+                detail="No active workspace membership is available for this user.",
+            )
+        default_tenant_id = rows[0][1].id
+        return principal.user_id, default_tenant_id, did_write
+
+    async def resolve_or_provision_launch_ticket_identity(
+        self,
+        session: AsyncSession,
+        ticket: VerifiedLaunchTicket,
+        *,
+        audit_ctx: AuditRequestContext,
+        rate_limiter: ProvisioningRateLimiter,
+    ) -> tuple[str, UUID, bool]:
+        """Resolve or provision identity for a verified D13 one-time launch ticket.
+
+        Enforces coordinator Q5 tightenings:
+        - Reuse existing tenant matching `acct_uuid` (never duplicate).
+        - If user already belongs to the target tenant, preserve local `membership.role`
+          (ticket may NEVER escalate role); record an audit event on role mismatch.
+        - Reject cross-account reuse if an existing user has memberships elsewhere and no
+          membership in the ticket's target tenant (`403 ACCOUNT_FORBIDDEN`).
+        - Respect permanent `account_deletion_tombstones` and active user/tenant status.
+        """
+        # Unlinked subject -> namespace ticket issuer so external_identities.issuer satisfies
+        # ck_external_identities_issuer_len (>= 8 chars) and never collides with OIDC issuers.
+        namespaced_issuer = f"launch_ticket:{ticket.issuer}"
+        repo = IdentityRepository(session)
+        tenant_repo = TenantRepository(session)
+        subject_hash = hash_subject_lookup(self._hash_key, namespaced_issuer, ticket.subject)
+        sub_audit_hash = sha256_subject_audit_hash(ticket.subject)
+
+        # 1. Permanent tombstone check.
+        if (
+            await repo.find_tombstone(issuer=namespaced_issuer, subject_hash=subject_hash)
+            is not None
+        ):
+            raise _tombstone_revoked_error()
+
+        target_tenant = await tenant_repo.get_tenant_by_billing_account(ticket.acct_uuid)
+        ext = await repo.get_external_identity(namespaced_issuer, ticket.subject)
+
+        if ext is not None:
+            user = await repo.get_user(ext.user_id)
+            if user is None or user.status == "deleted":
+                raise _tombstone_revoked_error()
+            if await repo.find_tombstone(user_id=user.id) is not None:
+                raise _tombstone_revoked_error()
+            if not user.is_active or user.status != "active":
+                raise IdentityAuthError(
+                    status=403,
+                    code="desktop-account-disabled",
+                    title="Account disabled",
+                    detail="This account is disabled.",
+                )
+
+            if target_tenant is not None:
+                if target_tenant.status != "active":
+                    raise IdentityAuthError(
+                        status=403,
+                        code="ACCOUNT_UNAVAILABLE",
+                        title="Account unavailable",
+                        detail="The target workspace is unavailable.",
+                    )
+                membership = await tenant_repo.get_membership(target_tenant.id, user.id)
+                if membership is None:
+                    raise IdentityAuthError(
+                        status=403,
+                        code="ACCOUNT_FORBIDDEN",
+                        title="Workspace access denied",
+                        detail="This account cannot enter the requested workspace.",
+                    )
+                if membership.status != "active":
+                    raise IdentityAuthError(
+                        status=403,
+                        code="ACCOUNT_FORBIDDEN",
+                        title="Workspace access denied",
+                        detail="Membership for this workspace is not active.",
+                    )
+                # NEVER escalate local membership role from ticket claim.
+                if ticket.role != membership.role:
+                    await repo.append_audit_event(
+                        event_type="web.ticket.role_mismatch",
+                        issuer=namespaced_issuer,
+                        sub_hash=sub_audit_hash,
+                        email_verified=False,
+                        account_id=ticket.acct_uuid,
+                        ip_hash=audit_ctx.ip_hash,
+                        device_hash=audit_ctx.device_hash,
+                        ua_hash=audit_ctx.ua_hash,
+                        decision="linked",
+                        reason="local_role_preserved",
+                    )
+                return user.id, target_tenant.id, False
+
+            # Existing user trying to bind to a brand-new acct they do not belong to.
+            existing_memberships = await tenant_repo.list_active_memberships_with_tenants(user.id)
+            if existing_memberships:
+                raise IdentityAuthError(
+                    status=403,
+                    code="ACCOUNT_FORBIDDEN",
+                    title="Workspace access denied",
+                    detail="This account is already bound to another workspace.",
+                )
+            raise IdentityAuthError(
+                status=403,
+                code="ACCOUNT_UNAVAILABLE",
+                title="Account unavailable",
+                detail="No active workspace is available for this account.",
+            )
+
+        # Unlinked subject: apply D-69 provisioning rate limit.
+        rate_decision = await rate_limiter.check_and_consume(
+            audit_ctx.ip_hash,
+            audit_ctx.device_hash,
+        )
+        if not rate_decision.allowed:
+            await repo.append_audit_event(
+                event_type="web.ticket.rate_limited",
+                issuer=namespaced_issuer,
+                sub_hash=sub_audit_hash,
+                email_verified=False,
+                account_id=ticket.acct_uuid,
+                ip_hash=audit_ctx.ip_hash,
+                device_hash=audit_ctx.device_hash,
+                ua_hash=audit_ctx.ua_hash,
+                decision="rate_limited",
+                reason=rate_decision.reason or "rate_limited",
+            )
+            raise IdentityAuthError(
+                status=429,
+                code="AUTH_RATE_LIMITED",
+                title="Sign-in rate limited",
+                detail="Too many sign-in attempts. Please try again later.",
+                headers={"Retry-After": str(rate_decision.retry_after_seconds or 60)},
+            )
+
+        if target_tenant is not None and target_tenant.status != "active":
+            raise IdentityAuthError(
+                status=403,
+                code="ACCOUNT_UNAVAILABLE",
+                title="Account unavailable",
+                detail="The target workspace is unavailable.",
+            )
+
+        new_user_id = f"usr-{uuid4()}"
+        await repo.create_user(
+            user_id=new_user_id,
+            email_hash=None,
+            phone_e164_hash=None,
+        )
+        if target_tenant is None:
+            # Create tenant bound to ticket acct UUID (reused on subsequent tickets).
+            target_tenant = await tenant_repo.create_tenant(
+                tenant_id=uuid4(),
+                kind="organization",
+                name=ticket.acct_name or "Workspace",
+                status="active",
+                billing_account_id=ticket.acct_uuid,
+            )
+        await tenant_repo.add_membership(
+            membership_id=uuid4(),
+            tenant_id=target_tenant.id,
+            user_id=new_user_id,
+            role=ticket.role,
+            status="active",
+        )
+        await repo.create_external_identity(
+            issuer=namespaced_issuer,
+            subject=ticket.subject,
+            subject_hash=subject_hash,
+            user_id=new_user_id,
+        )
+        await repo.append_audit_event(
+            event_type="web.ticket.provisioned",
+            issuer=namespaced_issuer,
+            sub_hash=sub_audit_hash,
+            email_verified=False,
+            account_id=ticket.acct_uuid,
+            ip_hash=audit_ctx.ip_hash,
+            device_hash=audit_ctx.device_hash,
+            ua_hash=audit_ctx.ua_hash,
+            decision="provisioned",
+            reason="d13_launch_ticket",
+        )
+        return new_user_id, target_tenant.id, True
