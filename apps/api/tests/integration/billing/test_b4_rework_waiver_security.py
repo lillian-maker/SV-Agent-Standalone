@@ -13,26 +13,35 @@ Covers:
 
 from __future__ import annotations
 
+import asyncio
+import hashlib
 import os
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import text
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
 from app.adapters.db.media_asset_models import AssetRenditionRecord, MediaAssetRecord
+from app.adapters.db.points_ledger_models import CreditWaiverEntryRecord
 from app.adapters.db.points_ledger_repository import PointsLedgerRepository
 from app.adapters.db.tenant_guard import tenant_scope
-from app.adapters.db.video_project_models import VideoProjectSubmitAttemptRecord
+from app.adapters.db.video_project_models import (
+    VideoProjectAssetRecord,
+    VideoProjectRecord,
+    VideoProjectSubmitAttemptRecord,
+)
 from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.adapters.db.video_shot_models import (
     VideoProjectShotRecord,
     VideoProjectShotVersionRecord,
 )
+from app.api.auth import WEB_SESSION_COOKIE_NAME
 from app.api.problems import ApiProblem
 from app.api.routes.delivery import download_delivery_bundle, get_delivery_envelope
 from app.api.routes.media_assets import download_media_asset_file
@@ -41,6 +50,7 @@ from app.api.routes.video_projects import (
     download_project_artifact,
     download_project_review_bundle,
 )
+from app.application.media_assets import MediaAssetService
 from app.application.points_ledger import (
     ArtifactWaivedNotDeliverableError,
     FrozenWaiverConflictError,
@@ -647,3 +657,336 @@ async def test_b5_context_pointers_immutability_coexists_with_sell_price_card_ve
                     ),
                     {"pid": proj.id, "ctx": '{"case_id":"tampered"}'},
                 )
+
+
+# ---------------------------------------------------------------------------
+# Second-round rework item 1: Block reuse of waived/frozen media assets
+# ---------------------------------------------------------------------------
+
+
+async def test_reuse_waived_final_synced_passed_is_blocked_and_paid_final_allowed(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from pydantic import SecretStr
+
+    from tests.helpers.local_oidc import LocalTestOidcIssuer
+    from tests.integration.api.conftest import seed_bearer_identity
+    from tests.integration.billing import test_b4_credits_and_waivers as b4_helpers
+
+    monkeypatch.setattr(settings, "credits_daily_waiver_project_limit", 5)
+    monkeypatch.setattr(settings, "video_project_output_dir", str(tmp_path))
+    monkeypatch.setattr(settings, "cos_bucket", "")
+
+    app, tid, sid, csrf = await b4_helpers._login_web_user(
+        db_session, monkeypatch, label="b4r2-reuse", credit_limit=2000
+    )
+    origin = b4_helpers.HTTPS_ORIGIN
+    web_headers = b4_helpers._csrf_headers(csrf)
+
+    # Also configure desktop Bearer auth on the SAME tenant for POST /api/v1/video-projects.
+    issuer = LocalTestOidcIssuer()
+    billing_id = uuid4()
+    hash_key = b"b4-test-identity-hash-key-0123456789abcdef"
+    monkeypatch.setattr(settings, "sage_desktop_oidc_issuer", issuer.issuer)
+    monkeypatch.setattr(settings, "sage_desktop_oidc_jwks_uri", issuer.jwks_uri)
+    monkeypatch.setattr(settings, "sage_desktop_oidc_audience", issuer.audience)
+    monkeypatch.setattr(settings, "sage_desktop_oidc_client_id", None)
+    monkeypatch.setattr(settings, "identity_hash_key", SecretStr(hash_key.decode("utf-8")))
+    app.state.jwks_client = issuer.build_jwks_client()
+    sub = f"b4r2-desk-{uuid4().hex[:8]}"
+    await seed_bearer_identity(
+        db_session,
+        tenant_id=tid,
+        billing_account_id=billing_id,
+        user_id=f"usr-{sub}",
+        issuer=issuer.issuer,
+        subject=sub,
+        email=f"{sub}@example.com",
+        role="owner",
+        hash_key=hash_key,
+    )
+    desktop_headers = {
+        "Authorization": (
+            f"Bearer {issuer.sign(sub=sub, email=f'{sub}@example.com', email_verified=True, scope='desktop.commerce.read desktop.store')}"
+        ),
+        "X-Billing-Account": str(billing_id),
+    }
+
+    old_bytes = b"waived-old-final-bytes"
+    new_bytes = b"paid-new-final-bytes"
+    sha_old = hashlib.sha256(old_bytes).hexdigest()
+    sha_new = hashlib.sha256(new_bytes).hexdigest()
+    old_asset_id = uuid4()
+    new_asset_id = uuid4()
+
+    with tenant_scope(tid):
+        proj_a = await _seed_project(db_session, tid)
+        s1_id, sv1_old = await _seed_shot_and_version(db_session, proj_a.id, 1, clip_sha256="a" * 64)
+        await _settle_shot_reservation(
+            db_session, tid, proj_a.id, shot_id=s1_id, shot_version_id=sv1_old
+        )
+        await db_session.execute(
+            text(
+                "UPDATE video_projects SET steps = CAST(:steps AS jsonb), "
+                "status = 'awaiting_approval', updated_at = now() WHERE id = :pid"
+            ),
+            {
+                "pid": proj_a.id,
+                "steps": (
+                    f'[{{"key":"assemble_final","label":"合成","gate_after":"final",'
+                    f'"status":"completed","output":{{"step":"assemble_final",'
+                    f'"data":{{"sha256":"{sha_old}","shot_version_ids":["{sv1_old}"]}}}}}}]'
+                ),
+            },
+        )
+        ledger = PointsLedgerService(
+            db_session, tenant_id=tid, sell_price_card_version="sell-provisional-v1"
+        )
+        wres = await ledger.waive_unqualified_project_charges(proj_a.id, assembled_sha256=sha_old)
+        assert wres.waived_count == 1
+
+        # Rework: regenerate shot 1 (paid) and assemble new final video.
+        _, sv1_new = await _seed_shot_and_version(
+            db_session, proj_a.id, 1, version_number=2, shot_id=s1_id, clip_sha256="b" * 64
+        )
+        await _settle_shot_reservation(
+            db_session, tid, proj_a.id, shot_id=s1_id, shot_version_id=sv1_new
+        )
+        await db_session.execute(
+            text(
+                "UPDATE video_projects SET steps = CAST(:steps AS jsonb), "
+                "status = 'awaiting_approval', updated_at = now() WHERE id = :pid"
+            ),
+            {
+                "pid": proj_a.id,
+                "steps": (
+                    f'[{{"key":"assemble_final","label":"合成","gate_after":"final",'
+                    f'"status":"completed","output":{{"step":"assemble_final",'
+                    f'"data":{{"sha256":"{sha_new}","shot_version_ids":["{sv1_new}"]}}}}}}]'
+                ),
+            },
+        )
+
+        # Write both final video files and register media_assets rows for project A.
+        now = datetime.now(UTC)
+        for aid, rel_name, payload_bytes, sha_hex, rev_num, title in [
+            (old_asset_id, "final-old.mp4", old_bytes, sha_old, 1, "Old Waived Final"),
+            (new_asset_id, "final-new.mp4", new_bytes, sha_new, 2, "New Paid Final"),
+        ]:
+            rel_key = f"tenants/{tid}/{proj_a.id}/{rel_name}"
+            fp = tmp_path / rel_key
+            fp.parent.mkdir(parents=True, exist_ok=True)
+            fp.write_bytes(payload_bytes)
+            db_session.add(
+                MediaAssetRecord(
+                    id=aid,
+                    tenant_id=tid,
+                    source_project_id=proj_a.id,
+                    asset_kind="final_video",
+                    scene_key="product_direct",
+                    step_key="assemble_final",
+                    step_revision=rev_num,
+                    title=title,
+                    object_key=rel_key,
+                    sha256=sha_hex,
+                    size_bytes=len(payload_bytes),
+                    mime_type="video/mp4",
+                    storage_status="available",
+                    review_verdict="pending",
+                    rights_status="authorized",
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+            await db_session.flush()
+            db_session.add(
+                AssetRenditionRecord(
+                    id=uuid4(),
+                    asset_id=aid,
+                    rendition_role="original",
+                    object_key=rel_key,
+                    sha256=sha_hex,
+                    size_bytes=len(payload_bytes),
+                    mime_type="video/mp4",
+                    storage_status="available",
+                    created_at=now,
+                )
+            )
+            await db_session.flush()
+
+        # Reproduce coordinator probe: sync_project_human_review marks ALL assets (incl. S_old) passed.
+        updated = await MediaAssetService(db_session).sync_project_human_review(
+            proj_a.id,
+            technical_verdict="pass",
+            human_review_decision="pass",
+            reviewer="reviewer-2",
+        )
+        assert updated == 2
+        old_verdict = await db_session.scalar(
+            select(MediaAssetRecord.review_verdict).where(MediaAssetRecord.id == old_asset_id)
+        )
+        assert old_verdict == "passed"
+        await db_session.flush()
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url=origin) as desktop_client:
+            # 1) POST /api/v1/video-projects reusing S_old MUST return 409 ARTIFACT_WAIVED_NOT_DELIVERABLE.
+            r_vp_old = await desktop_client.post(
+                "/api/v1/video-projects",
+                headers=desktop_headers,
+                json={
+                    "scene_key": "fast_mode",
+                    "title": "Project B Waived Reuse",
+                    "brief": {"prompt": "reuse waived final"},
+                    "reused_assets": [
+                        {"asset_id": str(old_asset_id), "role": "source_video"}
+                    ],
+                },
+            )
+            assert r_vp_old.status_code == 409, r_vp_old.text
+            assert r_vp_old.json()["code"] == "ARTIFACT_WAIVED_NOT_DELIVERABLE"
+
+            # Verify no video_project_assets row or copied file was created for S_old.
+            copied_old_rows = (
+                await db_session.execute(
+                    select(VideoProjectAssetRecord.id)
+                    .join(
+                        VideoProjectRecord,
+                        VideoProjectAssetRecord.project_id == VideoProjectRecord.id,
+                    )
+                    .where(
+                        VideoProjectRecord.tenant_id == tid,
+                        VideoProjectAssetRecord.sha256 == sha_old,
+                    )
+                )
+            ).all()
+            assert copied_old_rows == []
+            copied_old_files = [
+                p
+                for p in tmp_path.rglob("*")
+                if p.is_file() and str(proj_a.id) not in p.parts and p.read_bytes() == old_bytes
+            ]
+            assert copied_old_files == []
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url=origin) as web_client:
+            web_client.cookies.set(WEB_SESSION_COOKIE_NAME, sid)
+            # 2) POST /api/v1/studio/media-assets/{S_old}/reuse MUST also return 409.
+            r_studio_old = await web_client.post(
+                f"/api/v1/studio/media-assets/{old_asset_id}/reuse",
+                headers={**web_headers, "Idempotency-Key": f"reuse-old-{uuid4().hex[:8]}"},
+                json={
+                    "title": "Studio Reuse Waived",
+                    "target_duration_seconds": 15,
+                    "aspect_ratio": "9:16",
+                },
+            )
+            assert r_studio_old.status_code == 409, r_studio_old.text
+            assert r_studio_old.json()["code"] == "ARTIFACT_WAIVED_NOT_DELIVERABLE"
+
+        proj_count_after_blocks = await db_session.scalar(
+            select(text("count(*)")).select_from(VideoProjectRecord).where(
+                VideoProjectRecord.tenant_id == tid
+            )
+        )
+        assert proj_count_after_blocks == 1
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url=origin) as desktop_client:
+            # 3) Control: reusing paid non-waived S_new MUST succeed (201) with row & copied file.
+            r_vp_new = await desktop_client.post(
+                "/api/v1/video-projects",
+                headers=desktop_headers,
+                json={
+                    "scene_key": "fast_mode",
+                    "title": "Project C Paid Reuse",
+                    "brief": {"prompt": "reuse paid final"},
+                    "reused_assets": [
+                        {"asset_id": str(new_asset_id), "role": "source_video"}
+                    ],
+                },
+            )
+            assert r_vp_new.status_code == 201, r_vp_new.text
+            proj_c_id = UUID(r_vp_new.json()["id"])
+            copied_new_rows = (
+                await db_session.execute(
+                    select(VideoProjectAssetRecord).where(
+                        VideoProjectAssetRecord.project_id == proj_c_id,
+                        VideoProjectAssetRecord.sha256 == sha_new,
+                    )
+                )
+            ).scalars().all()
+            assert len(copied_new_rows) == 1
+            copied_new_path = tmp_path / copied_new_rows[0].storage_path
+            assert copied_new_path.is_file()
+            assert copied_new_path.read_bytes() == new_bytes
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url=origin) as web_client:
+            web_client.cookies.set(WEB_SESSION_COOKIE_NAME, sid)
+            # 4) Control: Studio reuse of paid non-waived S_new MUST also succeed (201).
+            r_studio_new = await web_client.post(
+                f"/api/v1/studio/media-assets/{new_asset_id}/reuse",
+                headers={**web_headers, "Idempotency-Key": f"reuse-new-{uuid4().hex[:8]}"},
+                json={
+                    "title": "Studio Reuse Paid",
+                    "target_duration_seconds": 15,
+                    "aspect_ratio": "9:16",
+                },
+            )
+            assert r_studio_new.status_code == 201, r_studio_new.text
+
+
+# ---------------------------------------------------------------------------
+# Second-round rework item 2: Concurrent waive_single_reservation must emit 1 row
+# ---------------------------------------------------------------------------
+
+
+async def test_waive_single_reservation_8way_concurrency_3_rounds_creates_single_row() -> None:
+    db_url = os.environ["SV_CONCURRENCY_TEST_DATABASE_URL"]
+    engine = create_async_engine(db_url, poolclass=NullPool)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        for round_idx in range(3):
+            tid = uuid4()
+            async with factory() as seed_session, seed_session.begin():
+                with tenant_scope(tid):
+                    await _seed_tenant(seed_session, tid, 1000)
+                    proj = await _seed_project(seed_session, tid)
+                    res_id = await _settle_shot_reservation(seed_session, tid, proj.id)
+
+            barrier = asyncio.Barrier(8)
+
+            async def _worker(
+                tenant_id: UUID = tid,
+                reservation_id: UUID = res_id,
+                bar: asyncio.Barrier = barrier,
+            ) -> None:
+                async with factory() as session, session.begin():
+                    with tenant_scope(tenant_id):
+                        svc = PointsLedgerService(
+                            session,
+                            tenant_id=tenant_id,
+                            sell_price_card_version="sell-provisional-v1",
+                        )
+                        await bar.wait()
+                        await svc.waive_single_reservation(
+                            reservation_id,
+                            reason_code="WAIVER_TTS_TOO_LONG",
+                        )
+
+            await asyncio.gather(*[_worker() for _ in range(8)])
+
+            async with factory() as verify_session:
+                with tenant_scope(tid):
+                    rows = (
+                        await verify_session.execute(
+                            select(CreditWaiverEntryRecord).where(
+                                CreditWaiverEntryRecord.tenant_id == tid,
+                                CreditWaiverEntryRecord.original_reservation_id == res_id,
+                            )
+                        )
+                    ).scalars().all()
+                    assert len(rows) == 1, (
+                        f"round {round_idx}: expected 1 waiver row, got {len(rows)}"
+                    )
+    finally:
+        await engine.dispose()

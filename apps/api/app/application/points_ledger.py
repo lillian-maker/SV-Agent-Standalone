@@ -648,6 +648,7 @@ class PointsLedgerService:
         metadata: dict[str, Any] | None = None,
     ) -> CreditWaiverEntryRecord | None:
         """Append a seller-side waiver for a settled reservation (keeps cost record intact)."""
+        await self._repo.lock_tenant_account()
         settled = await self._session.scalar(
             select(PointsLedgerEntryRecord).where(
                 PointsLedgerEntryRecord.tenant_id == self._repo.tenant_id,

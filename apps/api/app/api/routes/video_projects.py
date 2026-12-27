@@ -66,6 +66,7 @@ from app.api.schemas.video_projects import (
     video_scene_output,
 )
 from app.application.outbox import publish_video_project_outbox
+from app.application.points_ledger import ArtifactWaivedNotDeliverableError
 from app.application.products import ProductNotFoundError
 from app.application.video_project_assets import (
     VideoProjectAssetInvalid,
@@ -682,6 +683,13 @@ async def create_video_project(
             status=409,
             code=exc.code,
             title="Media asset unavailable",
+            detail=str(exc),
+        ) from exc
+    except ArtifactWaivedNotDeliverableError as exc:
+        raise ApiProblem(
+            status=409,
+            code=exc.code,
+            title="Artifact not deliverable",
             detail=str(exc),
         ) from exc
     except MediaAssetError as exc:

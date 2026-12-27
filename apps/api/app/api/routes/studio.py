@@ -53,6 +53,7 @@ from app.application.outbox import (
     publish_job_outbox,
     publish_video_project_outbox,
 )
+from app.application.points_ledger import ArtifactWaivedNotDeliverableError
 from app.application.products import (
     FactCommand,
     FactStateConflictError,
@@ -2427,6 +2428,13 @@ async def reuse_media_asset_in_project(
         raise ApiProblem(status=404, code=exc.code, title="Media asset not found", detail=str(exc)) from exc
     except (MediaAssetReviewNotPassedError, MediaAssetRightsBlockedError) as exc:
         raise ApiProblem(status=403, code=exc.code, title="Asset reuse blocked", detail=str(exc)) from exc
+    except ArtifactWaivedNotDeliverableError as exc:
+        raise ApiProblem(
+            status=409,
+            code=exc.code,
+            title="Artifact not deliverable",
+            detail=str(exc),
+        ) from exc
     except MediaAssetError as exc:
         raise ApiProblem(status=422, code=exc.code, title="Invalid asset reuse", detail=str(exc)) from exc
     return out
