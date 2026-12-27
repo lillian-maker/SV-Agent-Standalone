@@ -133,6 +133,9 @@ def _sample_path(template: str) -> str:
     path = path.replace("{generation_id}", str(uuid4()))
     path = path.replace("{project_id}", str(uuid4()))
     path = path.replace("{asset_id}", str(uuid4()))
+    path = path.replace("{shot_id}", str(uuid4()))
+    path = path.replace("{upload_id}", str(uuid4()))
+    path = path.replace("{gate_key}", "script_review")
     path = path.replace("{provider_key}", "openai")
     path = path.replace("{filename}", "sample.mp4")
     return path
@@ -216,6 +219,9 @@ async def test_all_registered_routes_plus_dynamic_probe_reject_unauthenticated_r
         ("POST", "/mcp/v1"),
         ("POST", "/mcp/v1/"),
     }
+    signature_self_guarded_routes = {
+        ("PUT", "/api/v1/uploads/{upload_id}/content"),
+    }
     framework_docs = {"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"}
 
     checked = 0
@@ -231,6 +237,14 @@ async def test_all_registered_routes_plus_dynamic_probe_reject_unauthenticated_r
                     continue
                 if (method, path) in exempt:
                     exempt_seen += 1
+                    continue
+                if (method, path) in signature_self_guarded_routes:
+                    # HMAC-signed direct upload PUT bypasses Bearer/Cookie middleware;
+                    # verify it is still unreachable via /api/desktop/v1/ alias (403).
+                    checked += 1
+                    res_alias = await client.request(method, f"/api/desktop{target[len('/api'):]}")
+                    assert res_alias.status_code == 403
+                    assert res_alias.json()["error"]["code"] == "FORBIDDEN"
                     continue
                 checked += 1
                 res_missing = await client.request(method, target)
@@ -266,10 +280,11 @@ async def test_all_registered_routes_plus_dynamic_probe_reject_unauthenticated_r
 
     # 2 exempt health endpoints + 4 public RFC 9728 /.well-known/oauth-protected-resource probes (GET/HEAD x 2)
     # + 3 public/ticket web auth routes (GET login, GET callback, POST exchange) = 9.
-    # 92 declared routes in ROUTE_AUTH_POLICIES (88 desktop/both + 4 web-only auth routes)
-    # + 2 /mcp/v1 (no-slash + slash) + 1 /metrics (self-guarded) + 1 dynamic probe = 96.
+    # 124 declared routes in ROUTE_AUTH_POLICIES (88 desktop/both + 36 web-only)
+    # + 2 /mcp/v1 (no-slash + slash) + 1 /metrics (self-guarded)
+    # + 1 PUT /api/v1/uploads/{upload_id}/content (HMAC self-guarded) + 1 dynamic probe = 129.
     assert exempt_seen == 9
-    assert checked == 96
+    assert checked == 129
 
 
 @pytest.mark.parametrize(

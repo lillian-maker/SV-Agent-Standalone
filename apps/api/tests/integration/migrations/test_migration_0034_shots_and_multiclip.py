@@ -76,7 +76,9 @@ async def test_migration_0034_round_trip_triggers_and_legacy_readonly() -> None:
                 "trg_vpsv_terminal_no_open_attempt",
                 "trg_vpse_append_only",
             }
-
+        # Advance to head before exercising current ORM repositories (later revisions may add columns).
+        _run_alembic(mig_url, "upgrade", "head")
+        async with factory() as session, session.begin():
             tenant_id = uuid4()
             now = datetime.now(UTC)
             await session.execute(

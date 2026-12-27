@@ -11,6 +11,7 @@ from app.adapters.db import (  # noqa: F401
     motion_reference_models,
     points_ledger_models,
     provider_credential_models,
+    studio_models,
     sv_agent_models,
     tenant_models,
     video_generation_models,
@@ -65,6 +66,7 @@ EXPECTED_INHERITED_TABLES: frozenset[str] = frozenset(
         "sv_tool_runs",
         "video_generation_events",
         "video_project_assets",
+        "video_project_budget_overrides",
         "video_project_events",
         "video_project_reconciliations",
         "video_project_shot_versions",
@@ -103,10 +105,10 @@ def test_metadata_covers_all_53_orm_tables_with_tenant_ownership() -> None:
     all_tables = frozenset(Base.metadata.tables.keys())
     expected_all = GOVERNANCE_TABLES | DIRECT_TENANT_BUSINESS_TABLES | EXPECTED_INHERITED_TABLES
     assert len(GOVERNANCE_TABLES) == 11
-    assert len(DIRECT_TENANT_BUSINESS_TABLES) == 16
-    assert len(EXPECTED_INHERITED_TABLES) == 29
-    # 56 ORM tables + alembic_version = 57 database tables.
-    assert len(all_tables) == 56
+    assert len(DIRECT_TENANT_BUSINESS_TABLES) == 20
+    assert len(EXPECTED_INHERITED_TABLES) == 30
+    # 61 ORM tables + alembic_version = 62 database tables.
+    assert len(all_tables) == 61
     assert all_tables == expected_all
 
 
