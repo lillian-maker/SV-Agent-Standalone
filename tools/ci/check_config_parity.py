@@ -50,6 +50,26 @@ PROD_API_ENV_EXEMPTIONS: dict[str, str] = {
         "Nginx CSP frame-ancestors allowlist consumed by the web container; "
         "not read by the API/worker process."
     ),
+    "REM_WEB_TRUSTED_PROXY_CIDRS": (
+        "Nginx set_real_ip_from CIDRs consumed by apps/web/25-ops-acl.sh; "
+        "not read by the API/worker process."
+    ),
+    "REM_WEB_OPS_ALLOWED_CIDRS": (
+        "Nginx /ops/ internal CIDR allowlist consumed by apps/web/25-ops-acl.sh; "
+        "not read by the API/worker process."
+    ),
+    "REM_MCP_IMAGE": (
+        "Container image repository reference for the isolated mcp-gateway service; "
+        "not read by the API/worker process."
+    ),
+    "REM_MCP_BIND_PORT": (
+        "Host loopback bind port for the isolated mcp-gateway service; "
+        "not read by the API/worker process."
+    ),
+    "REM_MCP_ALLOWED_ORIGINS": (
+        "Browser Origin allowlist consumed by infra/25-mcp-origins.sh on the MCP gateway "
+        "(default empty denies all browser origins); not read by the API/worker process."
+    ),
     "VITE_BASE_PATH": (
         "Frontend Vite build-time argument (web.build.args); not read by the API/worker process."
     ),

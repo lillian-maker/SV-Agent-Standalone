@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.connectors.import_errors import classify_import_error
 from app.adapters.connectors.ssrf import SourceFetchBlocked, SsrfGuard
+from app.adapters.db.delivery_envelope_repository import DeliveryEnvelopeRepository
 from app.adapters.db.media_asset_models import MediaAssetRecord
 from app.adapters.db.media_asset_repository import MediaAssetRepository
 from app.adapters.db.models import ProductFactRecord, ProductSnapshotRecord
@@ -93,6 +94,10 @@ from app.domain.studio.cursors import (
     StudioCursorInvalidError,
     decode_cursor,
     encode_cursor,
+)
+from app.domain.video.context_pointers import (
+    ContextPointerValidationError,
+    validate_context_pointers,
 )
 from app.domain.video.media_assets import (
     MediaAssetError,
@@ -779,11 +784,17 @@ async def _project_detail_out(
         session, tenant_id=tenant_id
     ).latest_stream_event_sequence(project.id)
     has_artifact = _artifact_exists(project)
-    has_blocking_waiver = await PointsLedgerRepository(
+    from app.application.points_ledger import PointsLedgerService
+
+    has_blocking_waiver = await PointsLedgerService(
         session, tenant_id=tenant_id
-    ).has_blocking_waiver_for_project(project.id)
+    ).is_project_artifact_blocked(project.id)
     if has_blocking_waiver:
         has_artifact = False
+    env_pair = await DeliveryEnvelopeRepository(
+        session, tenant_id=tenant_id
+    ).get_latest(project.id)
+    envelope_ready = env_pair is not None and not has_blocking_waiver
     ar = str(project.brief.get("aspect_ratio") or "9:16")
     if ar not in {"9:16", "16:9", "1:1"}:
         ar = "9:16"
@@ -803,7 +814,7 @@ async def _project_detail_out(
         provisional=True,
         latest_event_sequence=latest_seq,
         final_video_url=(f"/api/v1/video-projects/{project.id}/artifact" if has_artifact else None),
-        delivery_envelope_ready=False,
+        delivery_envelope_ready=envelope_ready,
         context_pointers=_context_pointers_out(project, tenant_id=tenant_id),
         created_at=_utc_iso(project.created_at) or "",
         updated_at=_utc_iso(project.updated_at) or "",
@@ -815,22 +826,17 @@ def _validate_context_pointers(
     *,
     active_tenant_id: UUID,
 ) -> dict[str, Any]:
-    if pointers is None:
-        return {"tenant_id": str(active_tenant_id)}
-    if pointers.tenant_id is not None and pointers.tenant_id != active_tenant_id:
+    raw = pointers.model_dump(mode="python") if pointers is not None else None
+    try:
+        validated = validate_context_pointers(raw, authenticated_tenant_id=active_tenant_id)
+    except ContextPointerValidationError as exc:
         raise ApiProblem(
             status=422,
-            code="ACCOUNT_MISMATCH",
-            title="Tenant context mismatch",
-            detail="Context tenant_id does not match the active workspace.",
-        )
-    return {
-        "tenant_id": str(active_tenant_id),
-        "scope_id": pointers.scope_id,
-        "matter_id": pointers.matter_id,
-        "case_id": pointers.case_id,
-        "metric_version": pointers.metric_version,
-    }
+            code=exc.code,
+            title="Context pointer invalid",
+            detail=exc.detail,
+        ) from exc
+    return validated.to_dict()
 
 
 def _actor_id(request: Request, ctx: AccountContextDependency) -> str | None:
@@ -1260,16 +1266,9 @@ async def create_studio_video_project(
                         target_duration_seconds=payload.target_duration_seconds,
                         skip_script_gate=payload.fast_mode,
                         created_by_user_id=_actor_id(request, account_context),
+                        context_pointers=ctx_ptrs,
                     )
                 )
-                # Persist validated read-only context pointers.
-                rec = await session.get(VideoProjectRecord, project.id)
-                if rec is not None:
-                    rec.context_pointers = ctx_ptrs
-                    await session.flush()
-                project = await VideoProjectRepository(
-                    session, tenant_id=account_context.tenant_id
-                ).get(project.id) or project
             else:
                 bound_product_id: UUID | None = None
                 bound_snapshot_id: UUID | None = None
@@ -2152,6 +2151,29 @@ async def assemble_final_video(
                 raise ShotDurationSumMismatchError(
                     f"Sum of shot durations ({total_dur}s) must equal target ({target_dur}s)."
                 )
+
+            # B4 rework #3c: reinstate waived/frozen shots reused alongside new shots
+            # under the tenant lock before dispatching assembly.
+            used_sv_ids = [s.current_version_id for s in shots if s.current_version_id is not None]
+            if used_sv_ids:
+                from app.application.points_ledger import PointsLedgerService
+                from app.ports.points_ledger import InsufficientCreditsError
+
+                try:
+                    await PointsLedgerService(
+                        session, tenant_id=account_context.tenant_id
+                    ).reinstate_waived_shots_for_assembly(
+                        project_id,
+                        used_sv_ids,
+                        require_non_waived_change=True,
+                    )
+                except InsufficientCreditsError as exc:
+                    raise ApiProblem(
+                        status=409,
+                        code="INSUFFICIENT_CREDITS",
+                        title="Insufficient credits",
+                        detail=str(exc),
+                    ) from exc
 
             new_brief = dict(project.brief)
             new_brief["multishot_assemble"] = True

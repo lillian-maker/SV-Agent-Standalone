@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { injectAccessToken } from "./auth";
+import { injectAccessToken, opsPath } from "./auth";
 
 // Locking an unsupported-guarantee fact goes through the same confirm dialog
 // as every irreversible action; the e2e path always accepts it.
@@ -9,7 +9,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("unsupported guarantee remains visible as a validation-failed version", async ({ page }) => {
-  await page.goto("/products/new");
+  await page.goto(opsPath("/products/new"));
   await page.getByLabel("商品名称").fill("Blocked Claim E2E");
   await page.getByLabel("商品描述").fill("This guarantees results");
   await page.getByRole("button", { name: "保存商品" }).click();

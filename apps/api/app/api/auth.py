@@ -193,6 +193,7 @@ _TICKET_RESOURCE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"^/api/v1/video-projects/[0-9a-fA-F-]+/artifact$"),
     re.compile(r"^/api/v1/video-projects/[0-9a-fA-F-]+/review/bundle$"),
     re.compile(r"^/api/v1/video-projects/[0-9a-fA-F-]+/review/sagepack$"),
+    re.compile(r"^/api/v1/video-projects/[0-9a-fA-F-]+/delivery-bundle$"),
     re.compile(r"^/api/v1/video-projects/[0-9a-fA-F-]+/assets/[0-9a-fA-F-]+/file$"),
     re.compile(r"^/api/v1/media-assets/[0-9a-fA-F-]+/file$"),
     re.compile(r"^/api/v1/uploads/[0-9a-fA-F-]+/file$"),
@@ -512,6 +513,15 @@ ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
     ),
     ("GET", "/api/v1/video-projects/{project_id}/review/sagepack"): RouteAuthPolicy(
         "desktop.commerce.read", "required_fail_closed"
+    ),
+    ("GET", "/api/v1/video-projects/{project_id}/delivery-envelope"): RouteAuthPolicy(
+        "desktop.commerce.read", "required_fail_closed", allowed_channels=_BOTH_CHANNELS
+    ),
+    ("GET", "/api/v1/video-projects/{project_id}/delivery-bundle"): RouteAuthPolicy(
+        "desktop.commerce.read",
+        "required_fail_closed",
+        allowed_channels=_BOTH_CHANNELS,
+        allow_resource_ticket=True,
     ),
     ("GET", "/api/v1/video-scenes"): RouteAuthPolicy(
         "desktop.commerce.read", "required_fail_closed"

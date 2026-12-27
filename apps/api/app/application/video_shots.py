@@ -26,6 +26,10 @@ from app.domain.common.canonical import canonical_digest
 from app.domain.products.entities import FactStatus
 from app.domain.video.budget import BudgetLimits
 from app.domain.video.consistency import validate_shots_provider_duration_preflight
+from app.domain.video.context_pointers import (
+    EcosystemContextPointers,
+    validate_context_pointers,
+)
 from app.domain.video.projects import (
     FactBindingMode,
     ProjectCancelledError,
@@ -126,6 +130,7 @@ class StoryboardProjectCreateCommand:
     target_duration_seconds: int = 15
     skip_script_gate: bool = False
     created_by_user_id: str | None = None
+    context_pointers: EcosystemContextPointers | Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -234,6 +239,10 @@ class VideoShotService:
         language = str(brief.get("language") or "zh-CN")
         speed = _safe_float(brief.get("tts_speed"), 1.0)
 
+        validated_ctx = validate_context_pointers(
+            command.context_pointers,
+            authenticated_tenant_id=self._projects._tenant_id,
+        )
         now = datetime.now(UTC)
         from app.settings import settings
 
@@ -252,6 +261,7 @@ class VideoShotService:
             source_script_version_id=storyboard.script_version_id,
             target_duration_seconds=command.target_duration_seconds,
             sell_price_card_version=settings.sell_price_card_version,
+            context_pointers=validated_ctx.to_dict(),
         )
 
         # Skip prior text steps; pause at script gate unless explicitly skipped (Q2=A).

@@ -980,6 +980,26 @@ class VideoShotExecutor:
             default_transition_override=default_transition_override,
         )
         ordered = sorted(shots, key=lambda s: s.position)
+        used_shot_version_ids = [
+            s.current_version_id for s in ordered if s.current_version_id is not None
+        ]
+        # B4 rework #3c: before assembling, reinstate charges for any waived/frozen shots
+        # being reused alongside newly generated shots; block on insufficient balance.
+        if used_shot_version_ids:
+            from app.application.points_ledger import PointsLedgerService
+            from app.ports.points_ledger import InsufficientCreditsError
+
+            try:
+                async with self.session_factory() as rw_session, rw_session.begin():
+                    await PointsLedgerService(
+                        rw_session, tenant_id=tenant_id or self.tenant_id
+                    ).reinstate_waived_shots_for_assembly(
+                        project_id,
+                        used_shot_version_ids,
+                        require_non_waived_change=True,
+                    )
+            except InsufficientCreditsError as exc:
+                raise StepBlocked("INSUFFICIENT_CREDITS", str(exc)) from exc
         clip_paths = tuple((self.output_root / str(s.clip_storage_path)).resolve() for s in ordered)
         clip_durations = tuple(w.prepared_duration_seconds for w in windows)
         transitions = tuple(
@@ -1147,6 +1167,7 @@ class VideoShotExecutor:
                 "subtitle_path": sub_rel,
                 "subtitle_cue_count": len(cues),
                 "fade_transition_windows": [list(pair) for pair in fade_windows],
+                "shot_version_ids": [str(sv_id) for sv_id in used_shot_version_ids],
                 "quality": quality,
             },
         }

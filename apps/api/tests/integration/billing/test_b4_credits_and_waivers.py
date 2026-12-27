@@ -469,7 +469,7 @@ async def test_credits_api_mixed_duration_parity_waiver_download_block_and_secre
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    secret_sample = "sk-b4-canary-secret-value-XYZ98765"
+    secret_sample = "sk-b4-canary-secret-value-XYZQ9xK"
     secret_last4 = secret_sample[-4:]
     monkeypatch.setattr(settings, "platform_managed_credentials_enabled", True)
     monkeypatch.setattr(settings, "platform_managed_tokenhub_api_key", secret_sample)

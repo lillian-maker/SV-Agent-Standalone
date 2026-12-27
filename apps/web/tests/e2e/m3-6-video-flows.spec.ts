@@ -5,7 +5,7 @@ import path from "node:path";
 
 import { expect, test, type APIRequestContext, type Page } from "@playwright/test";
 
-import { getE2eAuthHeaders, injectAccessToken } from "./auth";
+import { getE2eAuthHeaders, injectAccessToken, opsPath } from "./auth";
 
 type SceneKey =
   | "product_direct"
@@ -212,7 +212,7 @@ async function advanceProjectToCompletion(
         didRevise = true;
         sawRevision = true;
         const page = options.assertUiPage;
-        await page.goto(`/video-projects/${projectId}`);
+        await page.goto(opsPath(`/video-projects/${projectId}`));
         await expect(page.getByRole("button", { name: "退回修改" })).toBeVisible({
           timeout: 15_000,
         });
@@ -413,7 +413,7 @@ test.describe("M3-6 full video production flows (S1-S5 & FAST) with fake provide
       const created = (await createRes.json()) as VideoProjectApi;
 
       if (cfg.uploadKind) {
-        await page.goto(`/video-projects/${created.id}`);
+        await page.goto(opsPath(`/video-projects/${created.id}`));
         const inputLabel = cfg.uploadKind === "source_video" ? "上传源视频" : "上传实拍素材";
         await page.getByLabel(inputLabel).setInputFiles({
           name: `${cfg.scene_key}.mp4`,
@@ -446,7 +446,7 @@ test.describe("M3-6 full video production flows (S1-S5 & FAST) with fake provide
       }
 
       // Verify user-visible completion and budget attribution on the project page.
-      await page.goto(`/video-projects/${created.id}`);
+      await page.goto(opsPath(`/video-projects/${created.id}`));
       await expect(page.getByText(cfg.title)).toBeVisible({ timeout: 15_000 });
       await expect(page.getByTestId("project-budget-panel")).toBeVisible();
 
@@ -519,7 +519,7 @@ test.describe("M3-6 full video production flows (S1-S5 & FAST) with fake provide
             }),
           });
         });
-        await page.goto(`/video-projects/${capProj.id}`);
+        await page.goto(opsPath(`/video-projects/${capProj.id}`));
         const panel = page.getByTestId("project-budget-panel");
         await expect(panel).toContainText("已触顶");
         await expect(panel).toContainText("0（已禁止）");

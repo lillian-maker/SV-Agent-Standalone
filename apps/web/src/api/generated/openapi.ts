@@ -314,6 +314,29 @@ export interface components {
       revoked_tokens_count: number;
       status: string;
     };
+    DeliveryContextPointersOutput: {
+      case_id: string | null;
+      matter_id: string | null;
+      metric_version: string | null;
+      scope_id: string | null;
+      tenant_id: string | null;
+    };
+    DeliveryEnvelopeOutput: {
+      acceptance_status: "pending_review" | "accepted" | "rework_required" | "rejected";
+      artifact_id: string;
+      case_id: string | null;
+      content_hash: string;
+      context_pointers: components["schemas"]["DeliveryContextPointersOutput"];
+      created_at: string;
+      evidence_refs: Array<string>;
+      known_unknowns: Array<string>;
+      producer_role_label: string;
+      schema_ver: string;
+      source_project_id: string;
+      stage_id: string;
+      supersedes_artifact_id: string | null;
+      version: number;
+    };
     DeriveVersionInput: {
       fact_bindings: Array<components["schemas"]["FactBindingInput"]>;
     };
@@ -326,6 +349,7 @@ export interface components {
     };
     EffectClass: "read" | "write";
     EmbedClaimCreateInput: {
+      context_pointers?: Record<string, unknown> | null;
       control_version_id?: string | null;
       project_id?: string | null;
       script_id?: string | null;
@@ -343,6 +367,7 @@ export interface components {
       subworkbench?: string | null;
     };
     EmbedClaimResolvedOutput: {
+      context_pointers?: Record<string, unknown> | null;
       control_version_id?: string | null;
       matter_ref: string;
       project_id?: string | null;
@@ -1868,6 +1893,7 @@ export interface components {
     };
     VideoProjectInput: {
       brief?: Record<string, unknown>;
+      context_pointers?: Record<string, unknown> | null;
       excluded_fact_ids?: Array<string>;
       fact_snapshot_id?: string | null;
       product_id?: string | null;
@@ -1892,6 +1918,7 @@ export interface components {
     VideoProjectOutput: {
       assets: Array<components["schemas"]["VideoProjectAssetOutput"]>;
       brief: Record<string, unknown>;
+      context_pointers?: Record<string, unknown>;
       created_at: string;
       current_step_index: number;
       excluded_fact_ids?: Array<string>;
@@ -2009,6 +2036,8 @@ export type CreditLedgerPage = components["schemas"]["CreditLedgerPage"];
 export type CsrfTokenOutput = components["schemas"]["CsrfTokenOutput"];
 export type CtaPolicyDefinition = components["schemas"]["CtaPolicyDefinition"];
 export type DeleteAccountOutput = components["schemas"]["DeleteAccountOutput"];
+export type DeliveryContextPointersOutput = components["schemas"]["DeliveryContextPointersOutput"];
+export type DeliveryEnvelopeOutput = components["schemas"]["DeliveryEnvelopeOutput"];
 export type DeriveVersionInput = components["schemas"]["DeriveVersionInput"];
 export type EcosystemContextPointersModel = components["schemas"]["EcosystemContextPointersModel"];
 export type EffectClass = components["schemas"]["EffectClass"];
@@ -4571,6 +4600,48 @@ export interface paths {
         "200": {
           content: {
             "application/json": components["schemas"]["ProjectCancelOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/video-projects/{project_id}/delivery-bundle": {
+    get: {
+      parameters: {
+        path: {
+          project_id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": unknown;
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/video-projects/{project_id}/delivery-envelope": {
+    get: {
+      parameters: {
+        path: {
+          project_id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["DeliveryEnvelopeOutput"];
           };
         };
         "422": {

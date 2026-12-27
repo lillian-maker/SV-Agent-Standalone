@@ -22,6 +22,7 @@ from app.application.embed_claims import (
     EmbedClaimStore,
     RedisEmbedClaimStore,
 )
+from app.domain.video.context_pointers import ContextPointerValidationError
 from app.settings import settings
 
 router = APIRouter(prefix="/api/v1/embed", tags=["embed"])
@@ -108,7 +109,15 @@ async def create_embed_claim(
             control_version_id=payload.control_version_id,
             variant_version_id=payload.variant_version_id,
             ttl_seconds=payload.ttl_seconds,
+            context_pointers=payload.context_pointers,
         )
+    except ContextPointerValidationError as exc:
+        raise ApiProblem(
+            status=422,
+            code=exc.code,
+            title="Context pointer invalid",
+            detail=exc.detail,
+        ) from exc
     except EmbedClaimError as exc:
         raise ApiProblem(
             status=exc.status,
@@ -158,4 +167,5 @@ async def resolve_embed_claim(
         script_id=claim.script_id,
         control_version_id=claim.control_version_id,
         variant_version_id=claim.variant_version_id,
+        context_pointers=claim.context_pointers,
     )

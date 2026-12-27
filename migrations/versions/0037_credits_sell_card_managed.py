@@ -1,11 +1,8 @@
 """B4: sell price card lock, ledger sync columns, credit waivers & platform credentials.
 
 Revision ID: 0037_credits_sell_card_managed
-Revises: 0035_studio_uploads_limits_cap
+Revises: 0036_delivery_envelopes_ctx
 Create Date: 2026-12-28
-
-Note: revision 0036 is reserved for B5; during integration merge this revision's
-``down_revision`` will be reparented onto B5's 0036 head and round-trip re-verified.
 """
 
 from __future__ import annotations
@@ -15,7 +12,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql
 
 revision = "0037_credits_sell_card_managed"
-down_revision = "0035_studio_uploads_limits_cap"
+down_revision = "0036_delivery_envelopes_ctx"
 branch_labels = None
 depends_on = None
 
@@ -125,14 +122,9 @@ def upgrade() -> None:
         ),
         sa.PrimaryKeyConstraint("id"),
         sa.UniqueConstraint("sequence", name="uq_cwe_sequence"),
-        sa.UniqueConstraint(
-            "tenant_id",
-            "original_reservation_id",
-            name="uq_cwe_tenant_orig_reservation",
-        ),
         sa.CheckConstraint("credits >= 0", name="ck_cwe_credits_non_negative"),
         sa.CheckConstraint(
-            "waiver_status IN ('waived', 'frozen_daily_cap')",
+            "waiver_status IN ('waived', 'frozen_daily_cap', 'reinstated')",
             name="ck_cwe_waiver_status",
         ),
         sa.CheckConstraint(
@@ -162,6 +154,11 @@ def upgrade() -> None:
         "ix_cwe_tenant_created",
         "credit_waiver_entries",
         ["tenant_id", "created_at"],
+    )
+    op.create_index(
+        "ix_cwe_tenant_orig_seq",
+        "credit_waiver_entries",
+        ["tenant_id", "original_reservation_id", "sequence"],
     )
     op.execute(
         """
@@ -215,6 +212,7 @@ def downgrade() -> None:
     op.drop_table("platform_managed_credentials")
     op.execute("DROP TRIGGER IF EXISTS trg_cwe_append_only ON credit_waiver_entries")
     op.execute("DROP FUNCTION IF EXISTS prevent_credit_waiver_mutation()")
+    op.drop_index("ix_cwe_tenant_orig_seq", table_name="credit_waiver_entries")
     op.drop_index("ix_cwe_tenant_created", table_name="credit_waiver_entries")
     op.drop_index("ix_cwe_project_seq", table_name="credit_waiver_entries")
     op.drop_table("credit_waiver_entries")

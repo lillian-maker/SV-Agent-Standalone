@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { injectAccessToken } from "./auth";
+import { injectAccessToken, opsPath } from "./auth";
 
 // Fact confirmation and locking open confirm dialogs; the e2e path always
 // takes the affirmative branch.
@@ -9,7 +9,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("an active Promotion Fact is final-CTA-only and invalidates approval when rejected", async ({ page }) => {
-  await page.goto("/products/new");
+  await page.goto(opsPath("/products/new"));
   await page.getByLabel("商品名称").fill("Promotion Contract E2E");
   await page.getByLabel("商品描述").fill("The pouch is resealable");
   await page.getByRole("button", { name: "保存商品" }).click();

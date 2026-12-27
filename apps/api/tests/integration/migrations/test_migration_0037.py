@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 REPO_ROOT = Path(__file__).resolve().parents[5]
 API_ROOT = REPO_ROOT / "apps" / "api"
-PREV_REVISION = "0035_studio_uploads_limits_cap"
+PREV_REVISION = "0036_delivery_envelopes_ctx"
 TARGET_REVISION = "0037_credits_sell_card_managed"
 THROW_AWAY_DB = "rem_test_b4_mig"
 
@@ -102,6 +102,17 @@ async def test_migration_0037_roundtrip_triggers_and_schema() -> None:
                         "'WAIVER_TECH_REVIEW_FAILED')"
                     ),
                     {"id": waiver_id, "tid": tenant_id, "rid": res_id},
+                )
+                # Verify append-only transition to 'reinstated' is accepted on same reservation
+                await conn.execute(
+                    text(
+                        "INSERT INTO credit_waiver_entries "
+                        "(id, tenant_id, original_reservation_id, credits, price_card_version, "
+                        "waiver_status, waiver_reason_code) "
+                        "VALUES (:id, :tid, :rid, 100, 'sell-provisional-v1', 'reinstated', "
+                        "'WAIVER_REINSTATED_ON_REUSE')"
+                    ),
+                    {"id": uuid4(), "tid": tenant_id, "rid": res_id},
                 )
             with pytest.raises(DBAPIError, match="append-only"):
                 async with engine.begin() as conn:

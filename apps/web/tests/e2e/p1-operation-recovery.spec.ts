@@ -1,13 +1,13 @@
 import { expect, test, type Page } from "@playwright/test";
 
-import { injectAccessToken } from "./auth";
+import { injectAccessToken, opsPath } from "./auth";
 
 test.beforeEach(async ({ page }) => {
   await injectAccessToken(page);
 });
 
 async function openReadyGeneration(page: Page, title: string) {
-  await page.goto("/products/new");
+  await page.goto(opsPath("/products/new"));
   await page.getByLabel("商品名称").fill(title);
   await page.getByLabel("商品描述").fill("The pouch is resealable");
   await page.getByRole("button", { name: "保存商品" }).click();
@@ -40,7 +40,7 @@ test("opens the durable Job when a successful generation response is malformed",
   await page.getByRole("button", { name: "创建生成任务" }).click();
 
   await expect.poll(() => createdJobId).not.toBe("");
-  await expect(page).toHaveURL(new RegExp(`/jobs/${createdJobId}$`));
+  await expect(page).toHaveURL(new RegExp(`${opsPath(`/jobs/${createdJobId}`)}$`));
   expect(postCount).toBe(1);
 });
 
@@ -69,7 +69,7 @@ test("replays the exact original request after a transport failure", async ({ pa
   await page.getByRole("button", { name: "恢复原请求" }).click();
 
   await expect.poll(() => createdJobId).not.toBe("");
-  await expect(page).toHaveURL(new RegExp(`/jobs/${createdJobId}$`));
+  await expect(page).toHaveURL(new RegExp(`${opsPath(`/jobs/${createdJobId}`)}$`));
   expect(requestBodies).toHaveLength(2);
   expect(requestBodies[1]).toBe(requestBodies[0]);
   expect(idempotencyKeys[1]).toBe(idempotencyKeys[0]);

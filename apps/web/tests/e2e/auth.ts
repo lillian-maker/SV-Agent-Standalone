@@ -5,6 +5,12 @@ export const E2E_BILLING_ACCOUNT_ID =
   process.env.E2E_BILLING_ACCOUNT_ID ?? "22222222-2222-4222-8222-222222222222";
 export const E2E_OIDC_BASE_URL =
   process.env.E2E_OIDC_BASE_URL ?? `http://127.0.0.1:${E2E_OIDC_PORT}`;
+export const E2E_OPS_BASE_PATH = (process.env.E2E_OPS_BASE_PATH ?? "/ops").replace(/\/+$/, "");
+
+export function opsPath(routePath: string): string {
+  const normalized = routePath.startsWith("/") ? routePath : `/${routePath}`;
+  return `${E2E_OPS_BASE_PATH}${normalized}`;
+}
 
 export async function mintE2eBearerToken(): Promise<string> {
   const response = await fetch(`${E2E_OIDC_BASE_URL}/dev/token`, {

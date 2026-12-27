@@ -209,6 +209,7 @@ class Settings(BaseSettings):
     # Sell price card, ledger port, waivers & platform-managed credentials (B4 / AD-6).
     sell_price_card_version: str = "sell-provisional-v1"
     sell_price_card_path: str = ""
+    # Max technical-review waiver rounds per tenant per UTC day (config name kept for compat).
     credits_daily_waiver_project_limit: int = Field(default=3, ge=0, le=100)
     local_ledger_default_available_credits: int = Field(default=0, ge=0, le=10_000_000)
     store_ledger_base_url: str = ""

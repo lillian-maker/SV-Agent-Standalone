@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import String, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -521,7 +521,7 @@ class PointsLedgerRepository:
         original_reservation_id: UUID,
         credits: int,
         price_card_version: str,
-        waiver_status: Literal["waived", "frozen_daily_cap"],
+        waiver_status: Literal["waived", "frozen_daily_cap", "reinstated"],
         waiver_reason_code: str,
         billing_account_id: UUID | None = None,
         project_id: UUID | None = None,
@@ -529,9 +529,6 @@ class PointsLedgerRepository:
         metadata: dict[str, Any] | None = None,
         created_at: datetime | None = None,
     ) -> CreditWaiverEntryRecord:
-        existing = await self.get_waiver_by_reservation(original_reservation_id)
-        if existing is not None:
-            return existing
         record = CreditWaiverEntryRecord(
             id=waiver_id,
             tenant_id=self._tenant_id,
@@ -550,15 +547,58 @@ class PointsLedgerRepository:
         await self._session.flush()
         return record
 
-    async def get_waiver_by_reservation(
-        self, original_reservation_id: UUID
-    ) -> CreditWaiverEntryRecord | None:
+    async def get_waiver_by_id(self, waiver_id: UUID) -> CreditWaiverEntryRecord | None:
         return await self._session.scalar(
             select(CreditWaiverEntryRecord).where(
                 CreditWaiverEntryRecord.tenant_id == self._tenant_id,
-                CreditWaiverEntryRecord.original_reservation_id == original_reservation_id,
+                CreditWaiverEntryRecord.id == waiver_id,
             )
         )
+
+    async def get_waiver_by_reservation(
+        self, original_reservation_id: UUID
+    ) -> CreditWaiverEntryRecord | None:
+        """Return the latest append-only waiver state row for one reservation."""
+        return await self._session.scalar(
+            select(CreditWaiverEntryRecord)
+            .where(
+                CreditWaiverEntryRecord.tenant_id == self._tenant_id,
+                CreditWaiverEntryRecord.original_reservation_id == original_reservation_id,
+            )
+            .order_by(CreditWaiverEntryRecord.sequence.desc())
+            .limit(1)
+        )
+
+    async def list_latest_waivers_for_tenant(
+        self,
+        *,
+        project_id: UUID | None = None,
+    ) -> list[CreditWaiverEntryRecord]:
+        """Return the latest waiver row per (tenant_id, original_reservation_id)."""
+        rn = (
+            func.row_number()
+            .over(
+                partition_by=(
+                    CreditWaiverEntryRecord.tenant_id,
+                    CreditWaiverEntryRecord.original_reservation_id,
+                ),
+                order_by=CreditWaiverEntryRecord.sequence.desc(),
+            )
+            .label("rn")
+        )
+        base_stmt = select(CreditWaiverEntryRecord.id.label("wid"), rn).where(
+            CreditWaiverEntryRecord.tenant_id == self._tenant_id
+        )
+        if project_id is not None:
+            base_stmt = base_stmt.where(CreditWaiverEntryRecord.project_id == project_id)
+        ranked = base_stmt.subquery("cwe_latest_ranked")
+        stmt = (
+            select(CreditWaiverEntryRecord)
+            .join(ranked, CreditWaiverEntryRecord.id == ranked.c.wid)
+            .where(ranked.c.rn == 1)
+            .order_by(CreditWaiverEntryRecord.sequence)
+        )
+        return list(await self._session.scalars(stmt))
 
     async def list_waivers_for_project(
         self, project_id: UUID
@@ -574,31 +614,26 @@ class PointsLedgerRepository:
             )
         )
 
-    async def has_blocking_waiver_for_project(self, project_id: UUID) -> bool:
-        """True if project has a tech-review waiver/freeze blocking artifact delivery."""
-        hit = await self._session.scalar(
-            select(CreditWaiverEntryRecord.id)
-            .where(
-                CreditWaiverEntryRecord.tenant_id == self._tenant_id,
-                CreditWaiverEntryRecord.project_id == project_id,
-                CreditWaiverEntryRecord.waiver_reason_code.in_(
-                    ("WAIVER_TECH_REVIEW_FAILED", "WAIVER_DAILY_LIMIT_EXCEEDED")
-                ),
-            )
-            .limit(1)
-        )
-        return hit is not None
+    async def count_waiver_rounds_on_utc_day(self, day: datetime) -> int:
+        """Count distinct technical-review waiver rounds granted on the given UTC day.
 
-    async def count_waived_projects_on_utc_day(self, day: datetime) -> int:
-        day_start = datetime(day.year, day.month, day.day, tzinfo=UTC)
+        Each waiver round is keyed by metadata->>'waiver_round_id' (falling back to
+        row id for legacy rows lacking the key), so repeated rounds on the same
+        project consume separate daily quota slots.
+        """
         from datetime import timedelta
 
+        utc_day = day.astimezone(UTC) if day.tzinfo is not None else day.replace(tzinfo=UTC)
+        day_start = datetime(utc_day.year, utc_day.month, utc_day.day, tzinfo=UTC)
         day_end = day_start + timedelta(days=1)
+        round_expr = func.coalesce(
+            CreditWaiverEntryRecord.entry_metadata["waiver_round_id"].astext,
+            func.cast(CreditWaiverEntryRecord.id, String),
+        )
         count = await self._session.scalar(
-            select(func.count(func.distinct(CreditWaiverEntryRecord.project_id))).where(
+            select(func.count(func.distinct(round_expr))).where(
                 CreditWaiverEntryRecord.tenant_id == self._tenant_id,
                 CreditWaiverEntryRecord.waiver_status == "waived",
-                CreditWaiverEntryRecord.project_id.is_not(None),
                 CreditWaiverEntryRecord.waiver_reason_code == "WAIVER_TECH_REVIEW_FAILED",
                 CreditWaiverEntryRecord.created_at >= day_start,
                 CreditWaiverEntryRecord.created_at < day_end,
@@ -606,12 +641,16 @@ class PointsLedgerRepository:
         )
         return int(count or 0)
 
+    async def count_waived_projects_on_utc_day(self, day: datetime) -> int:
+        """Alias forwarding to round-based daily waiver counting (B4 rework #1)."""
+        return await self.count_waiver_rounds_on_utc_day(day)
+
     async def get_tenant_balance_breakdown(
         self,
         *,
         default_limit: int = 0,
     ) -> CreditBalanceSnapshot:
-        """Compute exact integer balance accounting for active reserves, waivers, and freezes."""
+        """Compute exact integer balance using the latest state per reservation."""
         from app.adapters.db.video_project_models import VideoProjectSubmitAttemptRecord
 
         account = await self.get_tenant_account()
@@ -669,24 +708,15 @@ class PointsLedgerRepository:
             )
             or 0
         )
-        waived_total = int(
-            await self._session.scalar(
-                select(func.coalesce(func.sum(CreditWaiverEntryRecord.credits), 0)).where(
-                    CreditWaiverEntryRecord.tenant_id == self._tenant_id,
-                    CreditWaiverEntryRecord.waiver_status == "waived",
-                )
-            )
-            or 0
+        latest_waivers = await self.list_latest_waivers_for_tenant()
+        waived_total = sum(
+            int(w.credits) for w in latest_waivers if w.waiver_status == "waived"
         )
-        frozen_daily_cap_total = int(
-            await self._session.scalar(
-                select(func.coalesce(func.sum(CreditWaiverEntryRecord.credits), 0)).where(
-                    CreditWaiverEntryRecord.tenant_id == self._tenant_id,
-                    CreditWaiverEntryRecord.waiver_status == "frozen_daily_cap",
-                )
-            )
-            or 0
+        frozen_daily_cap_total = sum(
+            int(w.credits) for w in latest_waivers if w.waiver_status == "frozen_daily_cap"
         )
+        # Rows whose latest status is 'reinstated' are intentionally excluded from both
+        # waived_total and frozen_daily_cap_total, restoring them into net_settled.
         reconciling_credits += frozen_daily_cap_total
         net_settled = max(0, settled_total - waived_total - frozen_daily_cap_total)
         available = max(0, limit - reserved_credits - reconciling_credits - net_settled)
@@ -706,7 +736,7 @@ class PointsLedgerRepository:
         after_sequence: int | None = None,
         limit: int = 50,
     ) -> list[dict[str, Any]]:
-        """Return seller-safe ledger items projecting waivers as entry_type='release'."""
+        """Return seller-safe ledger items projecting waivers/reinstatements cleanly."""
         proj_map: dict[UUID, str] = {}
         proj_stmt = select(VideoProjectRecord.id, VideoProjectRecord.title).where(
             VideoProjectRecord.tenant_id == self._tenant_id
@@ -755,18 +785,30 @@ class PointsLedgerRepository:
             )
         for w in waivers:
             seq = int(w.sequence) * 2 + 1
-            status_label = (
-                "技术评审未通过，已自动免扣退回（未扣点）"
-                if w.waiver_status == "waived"
-                else "已达今日自动免扣上限，保持冻结待人工核查"
-            )
+            if w.waiver_status == "reinstated":
+                proj_entry_type = "settle"
+                status_label = (
+                    "人工核查确认，已恢复计费"
+                    if w.waiver_reason_code == "WAIVER_MANUAL_CHARGED"
+                    else "返工复用历史镜头，已恢复计费"
+                )
+            elif w.waiver_status == "waived":
+                proj_entry_type = "release"
+                status_label = (
+                    "人工核查通过，已免扣退回（未扣点）"
+                    if w.waiver_reason_code == "WAIVER_MANUAL_APPROVED"
+                    else "技术评审未通过，已自动免扣退回（未扣点）"
+                )
+            else:
+                proj_entry_type = "release"
+                status_label = "已达今日自动免扣上限，保持冻结待人工核查"
             combined.append(
                 {
                     "id": w.id,
                     "sequence": seq,
                     "project_id": w.project_id,
                     "project_title": proj_map.get(w.project_id) if w.project_id else None,
-                    "entry_type": "release",
+                    "entry_type": proj_entry_type,
                     "status_label": status_label,
                     "credits": int(w.credits),
                     "price_card_version": w.price_card_version,
@@ -789,13 +831,12 @@ class PointsLedgerRepository:
         since: datetime | None = None,
         until: datetime | None = None,
     ) -> list[CreditWaiverEntryRecord]:
-        stmt = select(CreditWaiverEntryRecord).where(
-            CreditWaiverEntryRecord.tenant_id == self._tenant_id
-        )
-        if since is not None:
-            stmt = stmt.where(CreditWaiverEntryRecord.created_at >= since)
-        if until is not None:
-            stmt = stmt.where(CreditWaiverEntryRecord.created_at < until)
-        return list(
-            await self._session.scalars(stmt.order_by(CreditWaiverEntryRecord.sequence))
-        )
+        latest = await self.list_latest_waivers_for_tenant()
+        result: list[CreditWaiverEntryRecord] = []
+        for w in latest:
+            if since is not None and w.created_at < since:
+                continue
+            if until is not None and w.created_at >= until:
+                continue
+            result.append(w)
+        return result

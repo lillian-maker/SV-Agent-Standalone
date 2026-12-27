@@ -3017,7 +3017,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="RATE_LIMITED",
         is_gap=False,
         default_http_status=409,
-        seller_message="今日自动免扣项目数已达上限，本次点数保持冻结并转人工核查。",
+        seller_message="今日自动免扣轮次已达上限，本次点数保持冻结并转人工核查。",
         category="rate_budget",
     ),
     "PLATFORM_CREDENTIALS_DISABLED": ErrorCodeMapping(
@@ -3027,6 +3027,56 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         default_http_status=503,
         seller_message="平台托管模型能力暂时停用，请稍后重试或配置自有密钥。",
         category="provider",
+    ),
+    # B5 / AD-7 / AD-2: Delivery envelopes & context pointers.
+    "DELIVERY_ENVELOPE_NOT_READY": ErrorCodeMapping(
+        internal_code="DELIVERY_ENVELOPE_NOT_READY",
+        soul_code="NOT_FOUND",
+        is_gap=False,
+        default_http_status=404,
+        seller_message="当前成片尚未完成技术评审，暂不能读取交付信封或交付包。",
+        category="delivery",
+    ),
+    "DELIVERY_CONTENT_HASH_MISMATCH": ErrorCodeMapping(
+        internal_code="DELIVERY_CONTENT_HASH_MISMATCH",
+        soul_code="PLAN_SNAPSHOT_MISMATCH",
+        is_gap=False,
+        default_http_status=409,
+        seller_message="成片文件内容指纹校验未通过，已停止返回交付物，请联系支持核查。",
+        category="delivery",
+    ),
+    "CONTEXT_POINTER_INVALID": ErrorCodeMapping(
+        internal_code="CONTEXT_POINTER_INVALID",
+        soul_code="INVALID_REQUEST",
+        is_gap=False,
+        default_http_status=422,
+        seller_message="生态上下文指针格式不合法，请核对后重试。",
+        category="delivery",
+    ),
+    # B4 rework: manual frozen waiver resolution error codes.
+    "WAIVER_NOT_FOUND": ErrorCodeMapping(
+        internal_code="WAIVER_NOT_FOUND",
+        soul_code="NOT_FOUND",
+        is_gap=False,
+        default_http_status=404,
+        seller_message="未找到对应的免扣冻结记录。",
+        category="rate_budget",
+    ),
+    "WAIVER_NOT_FROZEN": ErrorCodeMapping(
+        internal_code="WAIVER_NOT_FROZEN",
+        soul_code="INVALID_REQUEST",
+        is_gap=False,
+        default_http_status=409,
+        seller_message="该记录当前不处于冻结状态，无需重复解冻处理。",
+        category="rate_budget",
+    ),
+    "WAIVER_ALREADY_RESOLVED": ErrorCodeMapping(
+        internal_code="WAIVER_ALREADY_RESOLVED",
+        soul_code="IDEMPOTENCY_CONFLICT",
+        is_gap=False,
+        default_http_status=409,
+        seller_message="该冻结记录已完成人工处理，不能更改为相反结论。",
+        category="rate_budget",
     ),
 }
 

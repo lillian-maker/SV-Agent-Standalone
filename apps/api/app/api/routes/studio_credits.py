@@ -8,12 +8,10 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.billing.local_ledger import LocalPointsLedgerAdapter
 from app.adapters.billing.store_ledger import build_points_ledger_port
-from app.adapters.db.points_ledger_models import CreditWaiverEntryRecord
 from app.adapters.db.points_ledger_repository import PointsLedgerRepository
 from app.adapters.db.session import get_db_session
 from app.adapters.db.tenant_repository import TenantRepository
@@ -161,13 +159,9 @@ async def list_credits_projects_usage(
 
     repo = PointsLedgerRepository(session, tenant_id=account_context.tenant_id)
     rows = await repo.list_tenant_project_usage(month=month)
-    # Subtract waived & frozen_daily_cap credits from seller-facing settled counts.
+    # Subtract latest waived & frozen_daily_cap credits from seller-facing settled counts.
     waivers_by_project: dict[UUID, tuple[int, int]] = {}
-    for w in await session.scalars(
-        select(CreditWaiverEntryRecord).where(
-            CreditWaiverEntryRecord.tenant_id == account_context.tenant_id
-        )
-    ):
+    for w in await repo.list_latest_waivers_for_tenant():
         if w.project_id is None:
             continue
         wv, fr = waivers_by_project.get(w.project_id, (0, 0))

@@ -6,6 +6,7 @@ import {
   E2E_OIDC_BASE_URL,
   injectAccessToken,
   mintE2eBearerToken,
+  opsPath,
 } from "./auth";
 
 async function provisionSyntheticTenant(sub: string) {
@@ -58,7 +59,7 @@ test.describe("M3-3 cold-start setup wizard, fake provider first project, and bi
     await injectAccessToken(page, tenantA.token, tenantA.billingAccountId);
 
     // 1. Open Settings -> wizard shows tokenhub unconfigured
-    await page.goto("/settings/providers");
+    await page.goto(opsPath("/settings/providers"));
     await expect(page.getByTestId("setup-wizard")).toBeVisible();
     await expect(page.getByTestId("verify-status-tokenhub")).toHaveText("未配置");
     await expect(page.getByTestId("live-charge-lock-banner")).toBeVisible();
@@ -86,11 +87,11 @@ test.describe("M3-3 cold-start setup wizard, fake provider first project, and bi
 
     // 5. Follow wizard CTA -> create FAST project & run all steps to completion
     await cta.click();
-    await expect(page).toHaveURL(/\/s6$/);
+    await expect(page).toHaveURL(new RegExp(`${opsPath("/s6")}$`));
     await page.getByLabel("项目标题").fill("M3-3 首个合成项目");
     await page.getByLabel(/一句话提示词/).fill("A bright tabletop bottle showcase");
     await page.getByRole("button", { name: /创建/ }).click();
-    await expect(page).toHaveURL(/\/video-projects\/[0-9a-f-]+$/);
+    await expect(page).toHaveURL(new RegExp(`${opsPath("/video-projects")}/[0-9a-f-]+$`));
 
     // Run through FAST_MODE steps (fast_draft -> seedance_clips -> assemble_final -> audit)
     const projectUrl = page.url();
@@ -121,7 +122,7 @@ test.describe("M3-3 cold-start setup wizard, fake provider first project, and bi
       .toBeGreaterThan(0);
 
     // 6. Open /billing -> auto-queries current UTC month and displays project cost & price card version
-    await page.goto("/billing");
+    await page.goto(opsPath("/billing"));
     await expect(page.getByTestId("billing-synthetic-notice")).toBeVisible();
     await expect(page.getByTestId(`project-usage-row-${projectId}`)).toBeVisible({
       timeout: 15_000,
@@ -135,9 +136,9 @@ test.describe("M3-3 cold-start setup wizard, fake provider first project, and bi
     const pageB = await ctxB.newPage();
     try {
       await injectAccessToken(pageB, tenantB.token, tenantB.billingAccountId);
-      await pageB.goto("/settings/providers");
+      await pageB.goto(opsPath("/settings/providers"));
       await expect(pageB.getByTestId("verify-status-tokenhub")).toHaveText("未配置");
-      await pageB.goto("/billing");
+      await pageB.goto(opsPath("/billing"));
       await expect(pageB.getByTestId("billing-synthetic-notice")).toBeVisible();
       await expect(pageB.getByTestId(`project-usage-row-${projectId}`)).toHaveCount(0);
     } finally {
@@ -148,7 +149,7 @@ test.describe("M3-3 cold-start setup wizard, fake provider first project, and bi
     for (const theme of ["light", "dark"] as const) {
       await page.setViewportSize({ width: 1280, height: 800 });
       for (const route of ["/settings/providers", "/billing"]) {
-        await page.goto(`${route}?theme=${theme}`);
+        await page.goto(opsPath(`${route}?theme=${theme}`));
         await page.waitForLoadState("networkidle");
         await expect
           .poll(() => page.evaluate(() => document.documentElement.getAttribute("data-theme")))
@@ -198,7 +199,7 @@ test.describe("M3-3 cold-start setup wizard, fake provider first project, and bi
       await sbPage.route("**/api/desktop/v1/**", corsApi);
       for (const route of ["/settings/providers", "/billing"]) {
         const hostPath = `${origin}/__e2e-sandbox-host-m33`;
-        await sbPage.route(`${origin}${route}`, async (routeHandler) => {
+        await sbPage.route(`${origin}${opsPath(route)}`, async (routeHandler) => {
           const res = await routeHandler.fetch();
           const headers = { ...res.headers() };
           delete headers["x-frame-options"];
@@ -209,7 +210,7 @@ test.describe("M3-3 cold-start setup wizard, fake provider first project, and bi
           await routeHandler.fulfill({
             status: 200,
             contentType: "text/html; charset=utf-8",
-            body: `<!doctype html><html><body><iframe id="sb" sandbox="allow-scripts" src="${origin}${route}" style="width:1200px;height:800px;border:0"></iframe></body></html>`,
+            body: `<!doctype html><html><body><iframe id="sb" sandbox="allow-scripts" src="${origin}${opsPath(route)}" style="width:1200px;height:800px;border:0"></iframe></body></html>`,
           });
         });
         await sbPage.goto(hostPath);
@@ -220,7 +221,7 @@ test.describe("M3-3 cold-start setup wizard, fake provider first project, and bi
         await expect(frame.getByText("需要访问凭据才能继续")).toBeVisible({
           timeout: 15_000,
         });
-        await sbPage.unroute(`${origin}${route}`);
+        await sbPage.unroute(`${origin}${opsPath(route)}`);
         await sbPage.unroute(hostPath);
       }
     } finally {

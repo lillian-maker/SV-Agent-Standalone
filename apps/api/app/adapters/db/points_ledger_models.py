@@ -287,14 +287,9 @@ class CreditWaiverEntryRecord(Base):
     __tablename__ = "credit_waiver_entries"
     __table_args__ = (
         UniqueConstraint("sequence", name="uq_cwe_sequence"),
-        UniqueConstraint(
-            "tenant_id",
-            "original_reservation_id",
-            name="uq_cwe_tenant_orig_reservation",
-        ),
         CheckConstraint("credits >= 0", name="ck_cwe_credits_non_negative"),
         CheckConstraint(
-            "waiver_status IN ('waived', 'frozen_daily_cap')",
+            "waiver_status IN ('waived', 'frozen_daily_cap', 'reinstated')",
             name="ck_cwe_waiver_status",
         ),
         CheckConstraint(
@@ -308,6 +303,7 @@ class CreditWaiverEntryRecord(Base):
             postgresql_where=text("project_id IS NOT NULL"),
         ),
         Index("ix_cwe_tenant_created", "tenant_id", "created_at"),
+        Index("ix_cwe_tenant_orig_seq", "tenant_id", "original_reservation_id", "sequence"),
     )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)

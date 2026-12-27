@@ -31,6 +31,8 @@ async def download_project_review_sagepack(
     project_id: UUID,
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> Response:
+    # Guard allows contract tests that override get_db_session with a bare object() stub
+    # (e.g. test_sagepack_contract.py) while enforcing the gate for every real AsyncSession.
     if isinstance(session, AsyncSession):
         from app.application.points_ledger import (
             ArtifactWaivedNotDeliverableError,

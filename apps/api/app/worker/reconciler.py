@@ -216,7 +216,88 @@ def parse_args() -> argparse.Namespace:
 
     cleanup_uploads = commands.add_parser("cleanup-expired-uploads")
     cleanup_uploads.add_argument("--batch-size", type=int, default=100)
+
+    resolve_waiver = commands.add_parser("resolve-frozen-waiver")
+    resolve_waiver.add_argument("--tenant-id", type=UUID, required=True)
+    resolve_waiver.add_argument("--waiver-id", type=UUID, required=True)
+    resolve_waiver.add_argument("--decision", choices=["waive", "charge"], required=True)
+    resolve_waiver.add_argument("--operator", required=True)
+    resolve_waiver.add_argument("--note", required=True)
+    resolve_waiver.add_argument("--json", dest="as_json", action="store_true")
     return parser.parse_args()
+
+
+async def resolve_frozen_waiver_cli(
+    *,
+    tenant_id: UUID,
+    waiver_id: UUID,
+    decision: str,
+    operator: str,
+    note: str,
+    as_json: bool = False,
+) -> int:
+    """Operator CLI resolving one 'frozen_daily_cap' waiver row (append-only)."""
+    from app.application.points_ledger import (
+        FrozenWaiverConflictError,
+        FrozenWaiverNotFoundError,
+        FrozenWaiverStateError,
+        PointsLedgerService,
+    )
+
+    engine = create_async_engine(settings.database_url, poolclass=NullPool)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        with tenant_scope(tenant_id):
+            async with factory() as session, session.begin():
+                try:
+                    result = await PointsLedgerService(
+                        session, tenant_id=tenant_id
+                    ).resolve_frozen_waiver(
+                        waiver_id,
+                        decision=decision,  # type: ignore[arg-type]
+                        operator=operator,
+                        note=note,
+                    )
+                except (
+                    FrozenWaiverNotFoundError,
+                    FrozenWaiverStateError,
+                    FrozenWaiverConflictError,
+                    ValueError,
+                ) as exc:
+                    err_payload = {
+                        "ok": False,
+                        "code": getattr(exc, "code", "INVALID_REQUEST"),
+                        "detail": str(exc),
+                    }
+                    if as_json:
+                        print(json.dumps(err_payload, ensure_ascii=False, indent=2))
+                    else:
+                        LOGGER.error("resolve-frozen-waiver failed: %s", exc)
+                    return 1
+        payload = {
+            "ok": True,
+            "replayed": result.replayed,
+            "decision": result.decision,
+            "waiver_id": str(result.waiver.id),
+            "original_reservation_id": str(result.waiver.original_reservation_id),
+            "waiver_status": result.waiver.waiver_status,
+            "waiver_reason_code": result.waiver.waiver_reason_code,
+            "credits": int(result.waiver.credits),
+        }
+        if as_json:
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+        else:
+            LOGGER.info(
+                "resolved frozen waiver id=%s tenant=%s decision=%s status=%s replayed=%s",
+                result.waiver.id,
+                tenant_id,
+                result.decision,
+                result.waiver.waiver_status,
+                result.replayed,
+            )
+        return 0
+    finally:
+        await engine.dispose()
 
 
 async def cleanup_expired_uploads_cli(*, batch_size: int = 100) -> int:
@@ -258,6 +339,19 @@ if __name__ == "__main__":
     elif args.command == "cleanup-expired-uploads":
         raise SystemExit(
             asyncio.run(cleanup_expired_uploads_cli(batch_size=args.batch_size))
+        )
+    elif args.command == "resolve-frozen-waiver":
+        raise SystemExit(
+            asyncio.run(
+                resolve_frozen_waiver_cli(
+                    tenant_id=args.tenant_id,
+                    waiver_id=args.waiver_id,
+                    decision=args.decision,
+                    operator=args.operator,
+                    note=args.note,
+                    as_json=args.as_json,
+                )
+            )
         )
     else:
         asyncio.run(run_forever())
