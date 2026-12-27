@@ -78,7 +78,12 @@ class FrozenWaiverConflictError(Exception):
 
 
 _BLOCKING_WAIVER_REASONS: frozenset[str] = frozenset(
-    {"WAIVER_TECH_REVIEW_FAILED", "WAIVER_DAILY_LIMIT_EXCEEDED", "WAIVER_MANUAL_APPROVED"}
+    {
+        "WAIVER_TECH_REVIEW_FAILED",
+        "WAIVER_DAILY_LIMIT_EXCEEDED",
+        "WAIVER_MANUAL_APPROVED",
+        "WAIVER_APPEAL_UPHELD",
+    }
 )
 
 
@@ -105,7 +110,11 @@ def _compute_waiver_block_sets(
     latest_by_res = _latest_waivers_map(waivers)
     reservations_by_sha: dict[str, set[UUID]] = {}
     for w in waivers:
-        if w.waiver_reason_code not in {"WAIVER_TECH_REVIEW_FAILED", "WAIVER_DAILY_LIMIT_EXCEEDED"}:
+        if w.waiver_reason_code not in {
+            "WAIVER_TECH_REVIEW_FAILED",
+            "WAIVER_DAILY_LIMIT_EXCEEDED",
+            "WAIVER_APPEAL_UPHELD",
+        }:
             continue
         sha = (w.entry_metadata or {}).get("assembled_sha256")
         if isinstance(sha, str) and len(sha) == 64:
@@ -985,6 +994,114 @@ class PointsLedgerService:
             replayed=False,
             decision=decision,
         )
+
+    async def waive_on_appeal_upheld(
+        self,
+        project_id: UUID,
+        *,
+        reservation_id: UUID | None = None,
+        operator: str,
+        note: str,
+        appeal_id: str | None = None,
+        assembled_sha256: str | None = None,
+        now: datetime | None = None,
+    ) -> list[CreditWaiverEntryRecord]:
+        """Append operational appeal-upheld waivers (exempt from daily tech-review caps).
+
+        - Acquires tenant account row lock first via ``self._repo.lock_tenant_account()``.
+        - Appends one `'waived'` row per eligible settled reservation (`WAIVER_APPEAL_UPHELD`).
+        - Idempotent per reservation: returns the existing row when already `'waived'`.
+        - Records `assembled_sha256` & `shot_version_id` in metadata matching B4.
+        - Does NOT count toward UTC daily `WAIVER_TECH_REVIEW_FAILED` round cap.
+        """
+        from app.adapters.db.video_project_repository import VideoProjectRepository
+        from app.domain.video.scenes import StepKey
+
+        clean_op = operator.strip()
+        clean_note = note.strip()
+        if not clean_op:
+            raise ValueError("operator is required")
+        if not clean_note:
+            raise ValueError("note is required")
+
+        current = now or datetime.now(UTC)
+        await self._repo.lock_tenant_account()
+        entries = await self._repo.list_project_entries(project_id)
+        if reservation_id is not None:
+            entries = [e for e in entries if e.reservation_id == reservation_id]
+        if not entries:
+            return []
+
+        eff_sha256 = assembled_sha256
+        if eff_sha256 is None:
+            proj = await VideoProjectRepository(
+                self._session, tenant_id=self._repo.tenant_id
+            ).get(project_id)
+            if proj is not None:
+                for step in reversed(proj.steps):
+                    if step.key is StepKey.ASSEMBLE_FINAL and isinstance(step.output, dict):
+                        data = step.output.get("data")
+                        if isinstance(data, dict) and isinstance(data.get("sha256"), str):
+                            eff_sha256 = data["sha256"]
+                            break
+
+        existing_waivers = await self._repo.list_waivers_for_project(project_id)
+        latest_by_res = _latest_waivers_map(existing_waivers)
+
+        attempt_ids = [e.attempt_id for e in entries if e.attempt_id is not None]
+        attempt_sv_map: dict[UUID, UUID | None] = {}
+        if attempt_ids:
+            rows = (
+                await self._session.execute(
+                    select(
+                        VideoProjectSubmitAttemptRecord.id,
+                        VideoProjectSubmitAttemptRecord.shot_version_id,
+                    ).where(VideoProjectSubmitAttemptRecord.id.in_(attempt_ids))
+                )
+            ).all()
+            for aid, sv_id in rows:
+                attempt_sv_map[aid] = sv_id
+
+        settled_entries = [
+            e
+            for e in entries
+            if e.entry_type == "settle"
+            and e.credits > 0
+            and e.external_sync_status != "unknown"
+        ]
+        results: list[CreditWaiverEntryRecord] = []
+        for e in settled_entries:
+            lat = latest_by_res.get(e.reservation_id)
+            if lat is not None and lat.waiver_status == "waived":
+                results.append(lat)
+                continue
+            sv_id = attempt_sv_map.get(e.attempt_id) if e.attempt_id is not None else None
+            meta: dict[str, Any] = {
+                "trigger_reason": "WAIVER_APPEAL_UPHELD",
+                "operator": clean_op,
+                "note": clean_note,
+                "assembled_sha256": eff_sha256,
+                "shot_version_id": str(sv_id) if sv_id is not None else None,
+            }
+            if appeal_id:
+                meta["appeal_id"] = appeal_id
+            if lat is not None and lat.waiver_status == "frozen_daily_cap":
+                meta["resolved_from_waiver_id"] = str(lat.id)
+            row = await self._repo.append_waiver_entry(
+                waiver_id=uuid4(),
+                original_reservation_id=e.reservation_id,
+                credits=int(e.credits),
+                price_card_version=e.sell_price_card_version or e.price_card_version,
+                waiver_status="waived",
+                waiver_reason_code="WAIVER_APPEAL_UPHELD",
+                billing_account_id=e.billing_account_id,
+                project_id=project_id,
+                metadata=meta,
+                created_at=current,
+            )
+            latest_by_res[e.reservation_id] = row
+            results.append(row)
+        return results
 
     async def is_project_artifact_blocked(self, project_id: UUID) -> bool:
         """Single authoritative predicate for whether a project's CURRENT artifact is blocked.

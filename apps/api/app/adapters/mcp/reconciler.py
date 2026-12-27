@@ -5,10 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal
+from uuid import UUID
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.adapters.db.tenant_guard import tenant_scope
+from app.application.points_ledger import PointsLedgerService
 from app.settings import Settings
 
 from .models import McpAppealRecord, McpRunRecord
@@ -39,6 +41,8 @@ class AppealResolutionResult:
     reason_code: str
     resolved_by: str
     idempotent_replay: bool
+    waived_entries: int = 0
+    waived_credits: int = 0
 
 
 async def reconcile_expired_mcp_appeals(
@@ -82,6 +86,7 @@ class AppealResolutionService:
         decision: Literal["uphold", "reject"],
         operator: str,
         notes: str,
+        expected_tenant_id: UUID | None = None,
         now: datetime | None = None,
     ) -> AppealResolutionResult:
         if not operator.strip():
@@ -104,7 +109,9 @@ class AppealResolutionService:
             .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
             .with_for_update()
         )
-        if appeal is None:
+        if appeal is None or (
+            expected_tenant_id is not None and appeal.tenant_id != expected_tenant_id
+        ):
             raise AppealResolutionError(
                 "MCP_APPEAL_NOT_FOUND",
                 404,
@@ -148,6 +155,8 @@ class AppealResolutionService:
                 f"Appeal {appeal_id!r} is already resolved as {appeal.status!r}.",
             )
 
+        waived_entries = 0
+        waived_credits = 0
         with tenant_scope(appeal.tenant_id):
             appeal.status = target_status
             appeal.resolution_reason_code = reason_code
@@ -163,8 +172,18 @@ class AppealResolutionService:
                 run.accepted_by_actor_id = f"operator:{operator.strip()}"
 
             await self._session.flush()
-        # Stage 2 (after B4 merges) will invoke PointsLedgerService.waive_appealed_project_charges
-        # here when decision == "uphold" and run.owned_project_id is not None.
+            if decision == "uphold" and run.owned_project_id is not None:
+                waivers = await PointsLedgerService(
+                    self._session, tenant_id=appeal.tenant_id
+                ).waive_on_appeal_upheld(
+                    run.owned_project_id,
+                    operator=operator.strip(),
+                    note=notes.strip(),
+                    appeal_id=appeal.appeal_id,
+                    now=current,
+                )
+                waived_entries = len(waivers)
+                waived_credits = sum(int(w.credits) for w in waivers)
         return AppealResolutionResult(
             appeal_id=appeal.appeal_id,
             run_id=appeal.run_id,
@@ -173,4 +192,6 @@ class AppealResolutionService:
             reason_code=reason_code,
             resolved_by=operator.strip(),
             idempotent_replay=False,
+            waived_entries=waived_entries,
+            waived_credits=waived_credits,
         )

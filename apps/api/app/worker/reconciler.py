@@ -235,6 +235,23 @@ def parse_args() -> argparse.Namespace:
     resolve_waiver.add_argument("--operator", required=True)
     resolve_waiver.add_argument("--note", required=True)
     resolve_waiver.add_argument("--json", dest="as_json", action="store_true")
+
+    resolve_appeal = commands.add_parser("resolve-mcp-appeal")
+    resolve_appeal.add_argument("--tenant-id", type=UUID, required=True)
+    resolve_appeal.add_argument("--appeal-id", required=True)
+    resolve_appeal.add_argument("--decision", choices=["uphold", "reject"], required=True)
+    resolve_appeal.add_argument("--operator", required=True)
+    resolve_appeal.add_argument("--note", required=True)
+    resolve_appeal.add_argument("--json", dest="as_json", action="store_true")
+
+    waive_appeal = commands.add_parser("waive-on-appeal-upheld")
+    waive_appeal.add_argument("--tenant-id", type=UUID, required=True)
+    waive_appeal.add_argument("--project-id", type=UUID, required=True)
+    waive_appeal.add_argument("--reservation-id", type=UUID, default=None)
+    waive_appeal.add_argument("--appeal-id", default=None)
+    waive_appeal.add_argument("--operator", required=True)
+    waive_appeal.add_argument("--note", required=True)
+    waive_appeal.add_argument("--json", dest="as_json", action="store_true")
     return parser.parse_args()
 
 
@@ -311,6 +328,134 @@ async def resolve_frozen_waiver_cli(
         await engine.dispose()
 
 
+async def resolve_mcp_appeal_cli(
+    *,
+    tenant_id: UUID,
+    appeal_id: str,
+    decision: str,
+    operator: str,
+    note: str,
+    as_json: bool = False,
+) -> int:
+    """Operator CLI resolving one MCP appeal (uphold triggers WAIVER_APPEAL_UPHELD)."""
+    from app.adapters.mcp.reconciler import (
+        AppealResolutionError,
+        AppealResolutionService,
+    )
+
+    engine = create_async_engine(settings.database_url, poolclass=NullPool)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        with tenant_scope(tenant_id):
+            async with factory() as session, session.begin():
+                try:
+                    result = await AppealResolutionService(session, settings).resolve_appeal(
+                        appeal_id=appeal_id,
+                        decision=decision,  # type: ignore[arg-type]
+                        operator=operator,
+                        notes=note,
+                        expected_tenant_id=tenant_id,
+                    )
+                except (AppealResolutionError, ValueError) as exc:
+                    err_payload = {
+                        "ok": False,
+                        "code": getattr(exc, "code", "INVALID_REQUEST"),
+                        "detail": str(exc),
+                    }
+                    if as_json:
+                        print(json.dumps(err_payload, ensure_ascii=False, indent=2))
+                    else:
+                        LOGGER.error("resolve-mcp-appeal failed: %s", exc)
+                    return 1
+        payload = {
+            "ok": True,
+            "appeal_id": result.appeal_id,
+            "run_id": result.run_id,
+            "status": result.status,
+            "run_status": result.run_status,
+            "reason_code": result.reason_code,
+            "resolved_by": result.resolved_by,
+            "idempotent_replay": result.idempotent_replay,
+            "waived_entries": result.waived_entries,
+            "waived_credits": result.waived_credits,
+        }
+        if as_json:
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+        else:
+            LOGGER.info(
+                "resolved mcp appeal id=%s tenant=%s decision=%s status=%s replayed=%s",
+                result.appeal_id,
+                tenant_id,
+                decision,
+                result.status,
+                result.idempotent_replay,
+            )
+        return 0
+    finally:
+        await engine.dispose()
+
+
+async def waive_on_appeal_upheld_cli(
+    *,
+    tenant_id: UUID,
+    project_id: UUID,
+    operator: str,
+    note: str,
+    reservation_id: UUID | None = None,
+    appeal_id: str | None = None,
+    as_json: bool = False,
+) -> int:
+    """Operator CLI directly appending WAIVER_APPEAL_UPHELD rows for a project/reservation."""
+    from app.application.points_ledger import PointsLedgerService
+
+    engine = create_async_engine(settings.database_url, poolclass=NullPool)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        with tenant_scope(tenant_id):
+            async with factory() as session, session.begin():
+                try:
+                    waivers = await PointsLedgerService(
+                        session, tenant_id=tenant_id
+                    ).waive_on_appeal_upheld(
+                        project_id,
+                        reservation_id=reservation_id,
+                        operator=operator,
+                        note=note,
+                        appeal_id=appeal_id,
+                    )
+                except ValueError as exc:
+                    err_payload = {
+                        "ok": False,
+                        "code": "INVALID_REQUEST",
+                        "detail": str(exc),
+                    }
+                    if as_json:
+                        print(json.dumps(err_payload, ensure_ascii=False, indent=2))
+                    else:
+                        LOGGER.error("waive-on-appeal-upheld failed: %s", exc)
+                    return 1
+        payload = {
+            "ok": True,
+            "tenant_id": str(tenant_id),
+            "project_id": str(project_id),
+            "waived_entries": len(waivers),
+            "waiver_ids": [str(w.id) for w in waivers],
+            "waived_credits": sum(int(w.credits) for w in waivers),
+        }
+        if as_json:
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+        else:
+            LOGGER.info(
+                "waived on appeal upheld project_id=%s tenant=%s entries=%s",
+                project_id,
+                tenant_id,
+                len(waivers),
+            )
+        return 0
+    finally:
+        await engine.dispose()
+
+
 async def cleanup_expired_uploads_cli(*, batch_size: int = 100) -> int:
     engine = create_async_engine(settings.database_url, poolclass=NullPool)
     factory = async_sessionmaker(engine, expire_on_commit=False)
@@ -358,6 +503,33 @@ if __name__ == "__main__":
                     tenant_id=args.tenant_id,
                     waiver_id=args.waiver_id,
                     decision=args.decision,
+                    operator=args.operator,
+                    note=args.note,
+                    as_json=args.as_json,
+                )
+            )
+        )
+    elif args.command == "resolve-mcp-appeal":
+        raise SystemExit(
+            asyncio.run(
+                resolve_mcp_appeal_cli(
+                    tenant_id=args.tenant_id,
+                    appeal_id=args.appeal_id,
+                    decision=args.decision,
+                    operator=args.operator,
+                    note=args.note,
+                    as_json=args.as_json,
+                )
+            )
+        )
+    elif args.command == "waive-on-appeal-upheld":
+        raise SystemExit(
+            asyncio.run(
+                waive_on_appeal_upheld_cli(
+                    tenant_id=args.tenant_id,
+                    project_id=args.project_id,
+                    reservation_id=args.reservation_id,
+                    appeal_id=args.appeal_id,
                     operator=args.operator,
                     note=args.note,
                     as_json=args.as_json,

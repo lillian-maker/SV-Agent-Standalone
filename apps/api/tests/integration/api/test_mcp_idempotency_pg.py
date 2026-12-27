@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_asyn
 
 from app.adapters.db.mcp_idempotency_models import McpIdempotencyRecord
 from app.adapters.db.mcp_idempotency_repository import McpIdempotencyRepository
+from app.adapters.db.points_ledger_repository import PointsLedgerRepository
 from app.adapters.db.tenant_guard import tenant_scope
 from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.adapters.mcp import McpPrincipal, McpService
@@ -225,6 +226,7 @@ async def test_pg_idempotency_two_concurrent_requests_create_single_run() -> Non
         async with factory() as seed_session, seed_session.begin():
             await _ensure_tenant(seed_session, tenant_id, "CF01 Concurrency Tenant")
             with tenant_scope(tenant_id):
+                await PointsLedgerRepository(seed_session, tenant_id=tenant_id).set_tenant_synthetic_credit_limit(5000)
                 quote_id = await _create_quote(
                     service,
                     principal,

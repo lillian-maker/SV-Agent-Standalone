@@ -23,6 +23,7 @@ from pydantic import SecretStr
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
+from app.adapters.db.points_ledger_repository import PointsLedgerRepository
 from app.adapters.db.repositories import ProductRepository
 from app.adapters.db.session import get_db_session
 from app.adapters.db.tenant_guard import tenant_scope
@@ -214,6 +215,7 @@ async def test_stage1_store_keys_revocation_real_runs_deliverables_and_appeals(
             with tenant_scope(tenant_a):
                 confirmed_prod_id, _ = await _seed_product(s, confirmed=True)
                 proposed_prod_id, _ = await _seed_product(s, confirmed=False)
+                await PointsLedgerRepository(s, tenant_id=tenant_a).set_tenant_synthetic_credit_limit(5000)
 
         async with factory() as s, s.begin():
             reg = FakeStoreKeyRegistryService(s, settings)
@@ -736,7 +738,7 @@ async def test_stage1_store_keys_revocation_real_runs_deliverables_and_appeals(
                     ) VALUES (
                         :qid, :tid, NULL, 'usr-a2', 'fast-draft',
                         '{}'::jsonb, :dig, '[]'::jsonb, 100, 100,
-                        'stage1-catalog-v1', true, false,
+                        'sell-provisional-v1', true, false,
                         :exp, :now
                     )
                     """
@@ -758,7 +760,7 @@ async def test_stage1_store_keys_revocation_real_runs_deliverables_and_appeals(
                         provisional, appeal_window_hours, appeal_deadline, created_at, updated_at
                     ) VALUES (
                         :rid, :tid, :qid, 'fast-draft', 'usr-a2',
-                        'store_api_key', 'awaiting_acceptance', 100, 'stage1-catalog-v1',
+                        'store_api_key', 'awaiting_acceptance', 100, 'sell-provisional-v1',
                         true, 72, :deadline, :created, :created
                     )
                     """
@@ -845,6 +847,8 @@ async def test_stage1_concurrent_run_accept_appeal_cli_and_rate_limits(
                 monthly_credit_budget=5000,
                 single_run_cap=1000,
             )
+            with tenant_scope(tenant_id):
+                await PointsLedgerRepository(s, tenant_id=tenant_id).set_tenant_synthetic_credit_limit(5000)
 
         app = create_app()
         app.state.jwks_client = oidc.build_jwks_client()
@@ -967,7 +971,7 @@ async def test_stage1_concurrent_run_accept_appeal_cli_and_rate_limits(
                         ) VALUES (
                             :qid, :tid, :kid, 'usr-conc-1', 'fast-draft',
                             '{}'::jsonb, :dig, '[]'::jsonb, 100, 100,
-                            'stage1-catalog-v1', true, false, :exp, :now
+                            'sell-provisional-v1', true, false, :exp, :now
                         )
                         """
                     ),
@@ -982,7 +986,7 @@ async def test_stage1_concurrent_run_accept_appeal_cli_and_rate_limits(
                             provisional, appeal_window_hours, appeal_deadline, created_at, updated_at
                         ) VALUES (
                             :rid, :tid, :qid, 'fast-draft', 'usr-conc-1',
-                            :kid, 'store_api_key', 'awaiting_acceptance', 100, 'stage1-catalog-v1',
+                            :kid, 'store_api_key', 'awaiting_acceptance', 100, 'sell-provisional-v1',
                             true, 72, :dl, :now, :now
                         )
                         """

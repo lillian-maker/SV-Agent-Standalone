@@ -5,20 +5,23 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import Any
 
-from app.domain.billing.sell_price_card import get_default_sell_price_card_registry
+from app.domain.billing.sell_price_card import SellQuote, get_default_sell_price_card_registry
 from app.domain.video.scenes import SceneKey
 
 IDEMPOTENCY_WINDOW = timedelta(hours=24)
-# Kept temporarily until service.py Stage 2 switches to quote_mcp_workflow metadata:
-STAGE1_PRICE_CARD_VERSION = "stage1-catalog-v1"
 
 
 def get_workflow_unit_credits(slug: str, *, version: str | None = None) -> int:
     """Resolve MCP workflow unit credits from the versioned sell price card (B4 / AD-6)."""
+    return quote_workflow_from_sell_card(slug, version=version).credits
+
+
+def quote_workflow_from_sell_card(slug: str, *, version: str | None = None) -> SellQuote:
+    """Resolve SellQuote (version, provisional flag, credits) dynamically from SellPriceCardRegistry."""
     return get_default_sell_price_card_registry(version_override=version).quote_mcp_workflow(
         workflow=slug,
         version=version,
-    ).credits
+    )
 
 
 def _build_workflow_catalog() -> tuple[dict[str, Any], ...]:
@@ -201,9 +204,39 @@ def _build_workflow_catalog() -> tuple[dict[str, Any], ...]:
     resolved: list[dict[str, Any]] = []
     for entry in items:
         item = dict(entry)
-        item["unit_credits"] = registry.quote_mcp_workflow(workflow=str(item["slug"])).credits
+        sq = registry.quote_mcp_workflow(workflow=str(item["slug"]))
+        item["unit_credits"] = sq.credits
+        item["price_card_version"] = sq.version
+        item["provisional"] = sq.provisional
         resolved.append(item)
     return tuple(resolved)
+
+
+def list_workflow_catalog(*, version: str | None = None) -> tuple[dict[str, Any], ...]:
+    """Build workflow catalog resolved against current SellPriceCardRegistry settings."""
+    registry = get_default_sell_price_card_registry(version_override=version)
+    resolved: list[dict[str, Any]] = []
+    for entry in WORKFLOW_CATALOG:
+        item = dict(entry)
+        sq = registry.quote_mcp_workflow(workflow=str(item["slug"]), version=version)
+        item["unit_credits"] = sq.credits
+        item["price_card_version"] = sq.version
+        item["provisional"] = sq.provisional
+        resolved.append(item)
+    return tuple(resolved)
+
+
+def get_workflow_by_slug(slug: str, *, version: str | None = None) -> dict[str, Any] | None:
+    """Look up a single workflow entry hydrated with current SellPriceCardRegistry quote."""
+    base = WORKFLOW_BY_SLUG.get(slug)
+    if base is None:
+        return None
+    sq = quote_workflow_from_sell_card(slug, version=version)
+    item = dict(base)
+    item["unit_credits"] = sq.credits
+    item["price_card_version"] = sq.version
+    item["provisional"] = sq.provisional
+    return item
 
 
 WORKFLOW_CATALOG: tuple[dict[str, Any], ...] = _build_workflow_catalog()
@@ -223,6 +256,7 @@ def localize_workflow_summary(wf: dict[str, Any], *, lang: str) -> dict[str, Any
         "name_en": wf["name_en"],
         "result_unit": wf["result_unit"],
         "unit_credits": wf["unit_credits"],
+        "price_card_version": wf["price_card_version"],
         "provisional": bool(wf.get("provisional", True)),
         "status": wf["status"],
         "available": wf["available"],
@@ -239,6 +273,7 @@ def localize_workflow_description(wf: dict[str, Any], *, lang: str) -> dict[str,
         "name_en": wf["name_en"],
         "result_unit": wf["result_unit"],
         "unit_credits": wf["unit_credits"],
+        "price_card_version": wf["price_card_version"],
         "provisional": bool(wf.get("provisional", True)),
         "inputs": wf["inputs"],
         "deliverables": wf["deliverables"],

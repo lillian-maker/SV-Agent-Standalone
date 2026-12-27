@@ -34,6 +34,10 @@ from app.application.delivery_envelopes import (
     DeliveryEnvelopeService,
 )
 from app.application.outbox import publish_video_project_outbox
+from app.application.points_ledger import (
+    ArtifactWaivedNotDeliverableError,
+    PointsLedgerService,
+)
 from app.application.studio_limits import (
     RateLimitExceededError,
     enforce_tenant_rate_limit_committed,
@@ -555,7 +559,7 @@ async def mcp_download_deliverable(
             )
             return _refusal_response(request, "RUN_NOT_FOUND", 404)
 
-        if run.status in {"waived", "frozen_reconciliation", "failed", "cancelled"}:
+        if run.status in {"failed", "cancelled"}:
             await commit_mcp_audit_event(
                 session,
                 cfg=settings,
@@ -576,6 +580,10 @@ async def mcp_download_deliverable(
             )
             return _refusal_response(request, "REVIEW_REQUIRED", 409)
 
+        # Single authoritative deliverability gate (B4 / AD-6) + B5 envelope fingerprint recheck.
+        ledger_svc = PointsLedgerService(
+            session, tenant_id=verified.account_context.tenant_id
+        )
         output_root, object_store = build_mcp_object_store(settings)
         review_svc = VideoProjectReviewService(
             session,
@@ -601,6 +609,7 @@ async def mcp_download_deliverable(
             tenant_id=verified.account_context.tenant_id,
         )
         try:
+            await ledger_svc.assert_project_artifact_deliverable(claims.project_id)
             envelope, artifact_path = await env_svc.get_verified_latest(claims.project_id)
             if envelope.content_hash != claims.content_hash:
                 raise DeliveryContentHashMismatch("Deliverable hash changed since token issuance.")
@@ -609,6 +618,26 @@ async def mcp_download_deliverable(
                     claims.project_id,
                     cfg=settings,
                 )
+        except ArtifactWaivedNotDeliverableError as exc:
+            await commit_mcp_audit_event(
+                session,
+                cfg=settings,
+                request_id=req_id,
+                actor_id=verified.principal.actor_id,
+                credential_path=verified.credential_path,
+                credential_id=verified.credential_id,
+                purpose=verified.purpose,
+                account_id=verified.account_context.account_id,
+                tenant_id=verified.account_context.tenant_id,
+                action="mcp.deliverable.download",
+                workflow_slug=run.workflow_slug,
+                run_id=run.run_id,
+                http_status=409,
+                result="refused",
+                error_code=exc.code,
+                client_ip=client_ip,
+            )
+            return _refusal_response(request, exc.code, 409)
         except (
             VideoProjectReviewNotFound,
             DeliveryEnvelopeNotReady,

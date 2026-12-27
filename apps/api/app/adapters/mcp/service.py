@@ -16,6 +16,7 @@ from uuid import UUID, uuid4
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db.mcp_idempotency_repository import McpIdempotencyRepository
+from app.adapters.db.points_ledger_repository import PointsLedgerRepository
 from app.adapters.db.studio_models import DirectUploadRecord
 from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.adapters.media.ffmpeg_contact_sheet import FfmpegContactSheet
@@ -26,6 +27,10 @@ from app.application.delivery_envelopes import (
     DeliveryEnvelopeService,
 )
 from app.application.direct_uploads import require_verified_uploads
+from app.application.points_ledger import (
+    ArtifactWaivedNotDeliverableError,
+    PointsLedgerService,
+)
 from app.application.products import ProductNotFoundError, ProductService
 from app.application.video_project_facts import resolve_and_validate_binding
 from app.application.video_project_reviews import (
@@ -60,6 +65,7 @@ from app.domain.video.projects import (
 )
 from app.domain.video.review import ReviewThresholds
 from app.domain.video.scenes import SceneKey, StepKey, scene_definition
+from app.ports.points_ledger import CreditBalanceSnapshot
 from app.settings import Settings
 
 from .auth import McpPrincipal, sign_deliverable_token
@@ -68,11 +74,12 @@ from .registry import MCP_TOOLS_BY_NAME, list_public_mcp_tools
 from .repository import McpAppealRepository, McpQuoteRunRepository, utc_month_string
 from .workflows import (
     IDEMPOTENCY_WINDOW,
-    STAGE1_PRICE_CARD_VERSION,
     WORKFLOW_BY_SLUG,
-    WORKFLOW_CATALOG,
+    get_workflow_by_slug,
+    list_workflow_catalog,
     localize_workflow_description,
     localize_workflow_summary,
+    quote_workflow_from_sell_card,
 )
 
 MAX_INPUT_IMAGE_BYTES = 20 * 1024 * 1024  # strictly < 20 MB per contract
@@ -202,6 +209,17 @@ def _build_review_service(
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _ProjectSyncOutcome:
+    pending_gate: dict[str, str] | None = None
+    web_action_url: str | None = None
+    deliverables: dict[str, Any] | None = None
+    credits_charged: int = 0
+    waiver: dict[str, Any] | None = None
+    deliverable_blocked: bool = False
+    deliverable_block_code: str | None = None
+
+
 def _serialize_run_record(
     run: McpRunRecord,
     *,
@@ -210,6 +228,9 @@ def _serialize_run_record(
     web_action_url: str | None = None,
     deliverables: dict[str, Any] | None = None,
     credits_charged: int | None = None,
+    waiver: dict[str, Any] | None = None,
+    deliverable_blocked: bool = False,
+    deliverable_block_code: str | None = None,
     idempotent_replay: bool | None = None,
 ) -> dict[str, Any]:
     appeal_data: dict[str, Any] | None = None
@@ -226,9 +247,8 @@ def _serialize_run_record(
         "workflow": run.workflow_slug,
         "status": run.status,
         "accepted": run.status == "accepted",
-        "credits_charged": (
-            int(credits_charged) if credits_charged is not None else int(run.credit_ceiling)
-        ),
+        "credit_ceiling": int(run.credit_ceiling),
+        "credits_charged": int(credits_charged) if credits_charged is not None else 0,
         "price_card_version": run.sell_price_card_version,
         "provisional": bool(run.provisional),
         "appeal_deadline": run.appeal_deadline.isoformat() if run.appeal_deadline else None,
@@ -244,6 +264,12 @@ def _serialize_run_record(
         out["web_action_url"] = web_action_url
     if deliverables is not None:
         out["deliverables"] = deliverables
+    if waiver is not None:
+        out["waiver"] = waiver
+    if deliverable_blocked:
+        out["deliverable_blocked"] = True
+        if deliverable_block_code is not None:
+            out["deliverable_block_code"] = deliverable_block_code
     if idempotent_replay is not None:
         out["idempotent_replay"] = idempotent_replay
     return out
@@ -517,7 +543,7 @@ class McpService:
         if lang not in {"zh", "en"}:
             lang = "zh"
         results = []
-        for wf in WORKFLOW_CATALOG:
+        for wf in list_workflow_catalog():
             if not include_market and not wf.get("available", False):
                 continue
             if scene and wf["scene"] != scene:
@@ -540,7 +566,8 @@ class McpService:
         action: str,
     ) -> McpServiceOutcome:
         slug = args.get("workflow")
-        if not isinstance(slug, str) or slug not in WORKFLOW_BY_SLUG:
+        wf = get_workflow_by_slug(slug) if isinstance(slug, str) else None
+        if wf is None:
             payload, st = _jsonrpc_error(
                 req_id,
                 -32004,
@@ -559,13 +586,12 @@ class McpService:
         lang = str(args.get("lang") or "zh").strip().lower()
         if lang not in {"zh", "en"}:
             lang = "zh"
-        wf = WORKFLOW_BY_SLUG[slug]
         payload, st = _jsonrpc_result(req_id, _tool_payload(localize_workflow_description(wf, lang=lang)))
         return McpServiceOutcome(
             payload=payload,
             http_status=st,
             action=action,
-            workflow_slug=slug,
+            workflow_slug=str(slug),
         )
 
     def _tool_ad_diagnosis(self, req_id: Any, *, action: str) -> McpServiceOutcome:
@@ -1161,10 +1187,11 @@ class McpService:
         if invalid_outcome is not None:
             return invalid_outcome
 
-        wf = WORKFLOW_BY_SLUG[workflow]
-        estimated_credits = int(wf["unit_credits"])
+        sell_quote = quote_workflow_from_sell_card(workflow)
+        estimated_credits = int(sell_quote.credits)
         credit_ceiling = estimated_credits
-        provisional = bool(wf.get("provisional", True))
+        provisional = bool(sell_quote.provisional)
+        sell_price_card_version = sell_quote.version
         exceeds_single_run_cap = (
             principal.single_run_cap >= 0 and estimated_credits > principal.single_run_cap
         )
@@ -1184,7 +1211,7 @@ class McpService:
             file_ids=normalized_fids,
             estimated_credits=estimated_credits,
             credit_ceiling=credit_ceiling,
-            sell_price_card_version=STAGE1_PRICE_CARD_VERSION,
+            sell_price_card_version=sell_price_card_version,
             provisional=provisional,
             exceeds_single_run_cap=exceeds_single_run_cap,
             consumed_by_run_id=None,
@@ -1199,7 +1226,7 @@ class McpService:
             "workflow": workflow,
             "estimated_credits": estimated_credits,
             "credit_ceiling": credit_ceiling,
-            "price_card_version": STAGE1_PRICE_CARD_VERSION,
+            "price_card_version": sell_price_card_version,
             "provisional": provisional,
             "single_run_cap": principal.single_run_cap,
             "exceeds_single_run_cap": exceeds_single_run_cap,
@@ -1406,6 +1433,44 @@ class McpService:
                 error_code="SINGLE_RUN_CAP_EXCEEDED",
             )
 
+        # Serialize concurrent billed launches on the tenant ledger lock (before video_projects)
+        # and verify available credits net of B4 ledger holds + active MCP in-flight ceilings.
+        if quote.estimated_credits > 0:
+            ledger_repo = PointsLedgerRepository(session, tenant_id=principal.tenant_id)
+            await ledger_repo.lock_tenant_account(billing_account_id=principal.account_id)
+            _bal, _in_flight_hold, effective_available, _limit = (
+                await self.compute_effective_balance_credits(
+                    session, tenant_id=principal.tenant_id
+                )
+            )
+            if effective_available < quote.estimated_credits:
+                await idem_repo.release_pending(
+                    session, tenant_id=principal.tenant_id, record_id=claimed_id
+                )
+                payload, st = _jsonrpc_error(
+                    req_id,
+                    -32009,
+                    SOUL_SELLER_MESSAGES.get(
+                        "INSUFFICIENT_CREDITS",
+                        "点数余额不足，请补充额度或调整规格后再试。",
+                    ),
+                    sage_code="INSUFFICIENT_CREDITS",
+                    http_status=409,
+                    tool_error="INSUFFICIENT_CREDITS",
+                    extra_data={
+                        "available_credits": effective_available,
+                        "required_credits": int(quote.estimated_credits),
+                    },
+                )
+                return McpServiceOutcome(
+                    payload=payload,
+                    http_status=st,
+                    action=action,
+                    workflow_slug=quote.workflow_slug,
+                    result_label="refused",
+                    error_code="INSUFFICIENT_CREDITS",
+                )
+
         utc_month = utc_month_string(now)
         if principal.key_id is not None and quote.estimated_credits > 0:
             used = await mcp_repo.get_key_monthly_usage(principal.key_id, utc_month)
@@ -1605,7 +1670,7 @@ class McpService:
         stored_payload = _serialize_run_record(
             run_rec,
             deliverables=extra_deliverables,
-            credits_charged=quote.estimated_credits,
+            credits_charged=0,
         )
         assert_safe_projection_value(
             stored_payload,
@@ -1632,27 +1697,169 @@ class McpService:
             outbox_id=outbox_id,
         )
 
+    async def compute_effective_balance_credits(
+        self,
+        session: AsyncSession,
+        *,
+        tenant_id: UUID,
+    ) -> tuple[CreditBalanceSnapshot, int, int, int | None]:
+        """Compute tenant balance net of B4 ledger state and MCP in-flight holds (incl. waiting_user)."""
+        ledger_repo = PointsLedgerRepository(session, tenant_id=tenant_id)
+        bal = await ledger_repo.get_tenant_balance_breakdown(
+            default_limit=self._cfg.local_ledger_default_available_credits
+        )
+        account = await ledger_repo.get_tenant_account()
+        synthetic_limit = (
+            int(account.synthetic_credit_limit)
+            if account is not None and account.synthetic_credit_limit is not None
+            else None
+        )
+        in_flight = await McpQuoteRunRepository(
+            session, tenant_id=tenant_id
+        ).list_in_flight_runs()
+        in_flight_hold = 0
+        for r in in_flight:
+            ceiling = int(r.credit_ceiling)
+            if ceiling <= 0:
+                continue
+            if r.owned_project_id is None:
+                in_flight_hold += ceiling
+                continue
+            entries = await ledger_repo.list_project_entries(r.owned_project_id)
+            terminal_res = {
+                e.reservation_id for e in entries if e.entry_type in {"settle", "release"}
+            }
+            proj_active_reserved = sum(
+                int(e.credits)
+                for e in entries
+                if e.entry_type == "reserve" and e.reservation_id not in terminal_res
+            )
+            proj_settled = sum(
+                int(e.credits) for e in entries if e.entry_type == "settle"
+            )
+            in_flight_hold += max(0, ceiling - proj_settled - proj_active_reserved)
+        effective_available = max(0, int(bal.available_credits) - in_flight_hold)
+        return bal, in_flight_hold, effective_available, synthetic_limit
+
+    async def _inspect_project_billing_and_waiver(
+        self,
+        session: AsyncSession,
+        *,
+        tenant_id: UUID,
+        project_id: UUID,
+    ) -> tuple[int, dict[str, Any] | None, bool, bool]:
+        """Read-only projection of settled net credits and B4 waiver/freeze states for one project."""
+        ledger_repo = PointsLedgerRepository(session, tenant_id=tenant_id)
+        entries = await ledger_repo.list_project_entries(project_id)
+        waivers = await ledger_repo.list_waivers_for_project(project_id)
+
+        settled_total = sum(int(e.credits) for e in entries if e.entry_type == "settle")
+        latest_by_res = {}
+        for w in sorted(waivers, key=lambda row: int(row.sequence)):
+            latest_by_res[w.original_reservation_id] = w
+
+        latest_rows = list(latest_by_res.values())
+        waived_credits = sum(int(w.credits) for w in latest_rows if w.waiver_status == "waived")
+        frozen_credits = sum(
+            int(w.credits) for w in latest_rows if w.waiver_status == "frozen_daily_cap"
+        )
+        reinstated_credits = sum(
+            int(w.credits) for w in latest_rows if w.waiver_status == "reinstated"
+        )
+        net_credits_charged = max(0, settled_total - waived_credits - frozen_credits)
+
+        has_waived = any(w.waiver_status == "waived" for w in latest_rows)
+        has_frozen = any(w.waiver_status == "frozen_daily_cap" for w in latest_rows)
+
+        waiver_info: dict[str, Any] | None = None
+        if latest_rows:
+            statuses = {w.waiver_status for w in latest_rows}
+            if has_frozen:
+                summary_status = "frozen_daily_cap"
+            elif has_waived:
+                summary_status = "waived"
+            else:
+                summary_status = "reinstated"
+            waiver_info = {
+                "status": summary_status,
+                "statuses": sorted(statuses),
+                "reason_codes": sorted({w.waiver_reason_code for w in latest_rows}),
+                "waived_credits": waived_credits,
+                "frozen_credits": frozen_credits,
+                "reinstated_credits": reinstated_credits,
+                "entry_count": len(waivers),
+            }
+        return net_credits_charged, waiver_info, has_waived, has_frozen
+
     async def _sync_run_with_project(
         self,
         *,
         run: McpRunRecord,
         principal: McpPrincipal,
         session: AsyncSession,
-    ) -> tuple[dict[str, Any] | None, str | None, dict[str, Any] | None]:
-        """Project live VideoProject state, human gates, and B5 deliverables without duplicate caches."""
+    ) -> _ProjectSyncOutcome:
+        """Project live VideoProject state, human gates, B4 waivers/deliverability, and B5 deliverables."""
         if run.owned_project_id is None:
-            return None, None, None
+            return _ProjectSyncOutcome()
+
+        net_credits_charged, waiver_info, has_waived, has_frozen = (
+            await self._inspect_project_billing_and_waiver(
+                session,
+                tenant_id=principal.tenant_id,
+                project_id=run.owned_project_id,
+            )
+        )
+        ledger_svc = PointsLedgerService(session, tenant_id=principal.tenant_id)
+        blocked_by_waiver = False
+        try:
+            await ledger_svc.assert_project_artifact_deliverable(run.owned_project_id)
+        except ArtifactWaivedNotDeliverableError:
+            blocked_by_waiver = True
 
         proj: VideoProject | None = await VideoProjectRepository(session).get(run.owned_project_id)
         if proj is None:
-            return None, None, None
+            return _ProjectSyncOutcome(
+                credits_charged=net_credits_charged,
+                waiver=waiver_info,
+                deliverable_blocked=blocked_by_waiver,
+                deliverable_block_code=(
+                    ArtifactWaivedNotDeliverableError.code if blocked_by_waiver else None
+                ),
+            )
 
         now = self._now()
+        if run.status not in {"accepted", "appealing", "cancelled"}:
+            if has_frozen and blocked_by_waiver:
+                if run.status != "frozen_reconciliation":
+                    run.status = "frozen_reconciliation"
+                    run.updated_at = now
+                    await session.flush()
+            elif has_waived and blocked_by_waiver:
+                if run.status != "waived":
+                    run.status = "waived"
+                    run.updated_at = now
+                    await session.flush()
+            elif not blocked_by_waiver and run.status == "frozen_reconciliation":
+                run.status = (
+                    "awaiting_acceptance"
+                    if proj.status is VideoProjectStatus.COMPLETED
+                    else "running"
+                )
+                run.updated_at = now
+                await session.flush()
+
         if proj.cancelled_at is not None:
             if run.status not in {"cancelled", "waived", "frozen_reconciliation"}:
                 run.status = "cancelled"
                 run.updated_at = now
-            return None, None, None
+            return _ProjectSyncOutcome(
+                credits_charged=net_credits_charged,
+                waiver=waiver_info,
+                deliverable_blocked=blocked_by_waiver,
+                deliverable_block_code=(
+                    ArtifactWaivedNotDeliverableError.code if blocked_by_waiver else None
+                ),
+            )
 
         if proj.status is VideoProjectStatus.AWAITING_APPROVAL:
             if run.status in {"queued", "running", "waiting_user"}:
@@ -1661,27 +1868,51 @@ class McpService:
             step = proj.current_step
             gate_key = step.gate_after.value if step and step.gate_after else "unknown"
             step_key = step.key.value if step else "unknown"
-            return (
-                {"gate_key": gate_key, "step": step_key},
-                _web_project_url(self._cfg, proj.id),
-                None,
+            return _ProjectSyncOutcome(
+                pending_gate={"gate_key": gate_key, "step": step_key},
+                web_action_url=_web_project_url(self._cfg, proj.id),
+                credits_charged=net_credits_charged,
+                waiver=waiver_info,
+                deliverable_blocked=blocked_by_waiver,
+                deliverable_block_code=(
+                    ArtifactWaivedNotDeliverableError.code if blocked_by_waiver else None
+                ),
             )
 
         if proj.status is VideoProjectStatus.FAILED:
             if run.status not in {"failed", "waived", "frozen_reconciliation", "cancelled"}:
                 run.status = "failed"
                 run.updated_at = now
-            return None, None, None
+            return _ProjectSyncOutcome(
+                credits_charged=net_credits_charged,
+                waiver=waiver_info,
+                deliverable_blocked=blocked_by_waiver,
+                deliverable_block_code=(
+                    ArtifactWaivedNotDeliverableError.code if blocked_by_waiver else None
+                ),
+            )
 
         if proj.status is VideoProjectStatus.RUNNING or proj.status is VideoProjectStatus.DRAFT:
             if run.status == "waiting_user":
                 run.status = "running"
                 run.updated_at = now
-            return None, None, None
+            return _ProjectSyncOutcome(
+                credits_charged=net_credits_charged,
+                waiver=waiver_info,
+                deliverable_blocked=blocked_by_waiver,
+                deliverable_block_code=(
+                    ArtifactWaivedNotDeliverableError.code if blocked_by_waiver else None
+                ),
+            )
 
-        # COMPLETED
-        if run.status in {"waived", "frozen_reconciliation"}:
-            return None, None, None
+        # COMPLETED: Single authoritative deliverability gate MUST pass before minting download URLs.
+        if blocked_by_waiver or run.status in {"waived", "frozen_reconciliation"}:
+            return _ProjectSyncOutcome(
+                credits_charged=net_credits_charged,
+                waiver=waiver_info,
+                deliverable_blocked=True,
+                deliverable_block_code=ArtifactWaivedNotDeliverableError.code,
+            )
 
         output_root, object_store = _build_object_store(self._cfg)
         review_svc = VideoProjectReviewService(
@@ -1706,9 +1937,20 @@ class McpService:
             tenant_id=principal.tenant_id,
         )
         try:
+            await ledger_svc.assert_project_artifact_deliverable(proj.id)
             envelope, _artifact_path = await env_svc.get_verified_latest(proj.id)
+        except ArtifactWaivedNotDeliverableError:
+            return _ProjectSyncOutcome(
+                credits_charged=net_credits_charged,
+                waiver=waiver_info,
+                deliverable_blocked=True,
+                deliverable_block_code=ArtifactWaivedNotDeliverableError.code,
+            )
         except (DeliveryEnvelopeNotReady, DeliveryContentHashMismatch, VideoProjectReviewNotFound):
-            return None, None, None
+            return _ProjectSyncOutcome(
+                credits_charged=net_credits_charged,
+                waiver=waiver_info,
+            )
 
         if run.status in {"queued", "running", "waiting_user"}:
             run.status = "awaiting_acceptance"
@@ -1750,7 +1992,11 @@ class McpService:
             deliverables,
             message="MCP deliverable projection contains sensitive path or presigned URL",
         )
-        return None, None, deliverables
+        return _ProjectSyncOutcome(
+            deliverables=deliverables,
+            credits_charged=net_credits_charged,
+            waiver=waiver_info,
+        )
 
     async def _tool_get_run(
         self,
@@ -1787,16 +2033,20 @@ class McpService:
                 result_label="failed",
                 error_code="RUN_NOT_FOUND",
             )
-        pending_gate, web_url, deliverables = await self._sync_run_with_project(
+        sync = await self._sync_run_with_project(
             run=run, principal=principal, session=session
         )
         appeal = await McpAppealRepository(session, tenant_id=principal.tenant_id).get_for_run(run_id)
         data = _serialize_run_record(
             run,
             appeal=appeal,
-            pending_gate=pending_gate,
-            web_action_url=web_url,
-            deliverables=deliverables,
+            pending_gate=sync.pending_gate,
+            web_action_url=sync.web_action_url,
+            deliverables=sync.deliverables,
+            credits_charged=sync.credits_charged,
+            waiver=sync.waiver,
+            deliverable_blocked=sync.deliverable_blocked,
+            deliverable_block_code=sync.deliverable_block_code,
         )
         payload, st = _jsonrpc_result(req_id, _tool_payload(data))
         return McpServiceOutcome(
@@ -1842,7 +2092,7 @@ class McpService:
                 result_label="failed",
                 error_code="RUN_NOT_FOUND",
             )
-        await self._sync_run_with_project(run=run, principal=principal, session=session)
+        sync = await self._sync_run_with_project(run=run, principal=principal, session=session)
         appeal = await McpAppealRepository(session, tenant_id=principal.tenant_id).get_for_run(run_id)
         if appeal is not None and appeal.status == "open":
             payload, st = _jsonrpc_error(
@@ -1942,7 +2192,16 @@ class McpService:
 
         payload, st = _jsonrpc_result(
             req_id,
-            _tool_payload(_serialize_run_record(run, appeal=appeal)),
+            _tool_payload(
+                _serialize_run_record(
+                    run,
+                    appeal=appeal,
+                    credits_charged=sync.credits_charged,
+                    waiver=sync.waiver,
+                    deliverable_blocked=sync.deliverable_blocked,
+                    deliverable_block_code=sync.deliverable_block_code,
+                )
+            ),
         )
         return McpServiceOutcome(
             payload=payload,
@@ -2171,17 +2430,24 @@ class McpService:
         key_used = 0
         if principal.key_id is not None:
             key_used = await repo.get_key_monthly_usage(principal.key_id, utc_month_string(now))
-        in_flight = await repo.list_in_flight_runs()
-        in_flight_ceiling = sum(int(r.credit_ceiling) for r in in_flight)
-        # Stage 1 computes local tenant remaining estimate cleanly without hardcoded 1000/500/50;
-        # Stage 2 replaces available_credits & in_flight netting with B4 PointsLedgerRepository.
-        avail = max(0, principal.monthly_credit_budget - in_flight_ceiling)
+        bal, in_flight_hold, effective_available, synthetic_limit = (
+            await self.compute_effective_balance_credits(session, tenant_id=principal.tenant_id)
+        )
+        account_budget = (
+            synthetic_limit
+            if synthetic_limit is not None
+            else self._cfg.local_ledger_default_available_credits
+        )
         payload, st = _jsonrpc_result(
             req_id,
             _tool_payload(
                 {
-                    "available_credits": avail,
-                    "account_monthly_budget": principal.monthly_credit_budget,
+                    "available_credits": effective_available,
+                    "ledger_available_credits": int(bal.available_credits),
+                    "reserved_credits": int(bal.reserved_credits),
+                    "reconciling_credits": int(bal.reconciling_credits),
+                    "in_flight_hold_credits": in_flight_hold,
+                    "account_monthly_budget": account_budget,
                     "key_monthly_budget": principal.key_monthly_budget,
                     "key_monthly_used": key_used,
                     "single_run_cap": principal.single_run_cap,
