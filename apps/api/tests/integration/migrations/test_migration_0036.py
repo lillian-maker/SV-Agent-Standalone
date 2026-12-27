@@ -31,16 +31,8 @@ def _run_alembic(db_url: str, *args: str) -> None:
     )
 
 
-async def test_migration_0036_round_trip_and_immutability_triggers() -> None:
-    raw_url = os.environ.get("TEST_DATABASE_URL", "")
-    assert raw_url, "TEST_DATABASE_URL must be set for migration tests"
-    # Use a dedicated disposable migration DB name if available on the same server.
-    parsed = make_url(raw_url)
-    mig_db = os.environ.get("B5_MIGRATION_TEST_DB", "rem_test_b5_mig")
-    mig_url = parsed.set(database=mig_db).render_as_string(hide_password=False)
-
+async def _verify_migration_0036(mig_url: str) -> None:
     # First ensure we can upgrade to 0035, seed a pre-0036 row, then upgrade to 0036.
-    _run_alembic(mig_url, "downgrade", "base")
     _run_alembic(mig_url, "upgrade", BASE_REVISION)
 
     tenant_id = uuid4()
@@ -157,3 +149,28 @@ async def test_migration_0036_round_trip_and_immutability_triggers() -> None:
                     )
     finally:
         await engine.dispose()
+
+
+async def test_migration_0036_round_trip_and_immutability_triggers() -> None:
+    raw_url = os.environ.get("TEST_DATABASE_URL", "")
+    assert raw_url, "TEST_DATABASE_URL must be set for migration tests"
+    parsed = make_url(raw_url)
+    mig_db = f"rem_mig_0036_{uuid4().hex[:8]}"
+    mig_url = parsed.set(database=mig_db).render_as_string(hide_password=False)
+
+    admin_engine = create_async_engine(raw_url, isolation_level="AUTOCOMMIT")
+    try:
+        async with admin_engine.connect() as admin_conn:
+            await admin_conn.execute(text(f'CREATE DATABASE "{mig_db}"'))
+    finally:
+        await admin_engine.dispose()
+
+    try:
+        await _verify_migration_0036(mig_url)
+    finally:
+        drop_engine = create_async_engine(raw_url, isolation_level="AUTOCOMMIT")
+        try:
+            async with drop_engine.connect() as admin_conn:
+                await admin_conn.execute(text(f'DROP DATABASE IF EXISTS "{mig_db}" WITH (FORCE)'))
+        finally:
+            await drop_engine.dispose()

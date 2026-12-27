@@ -218,6 +218,8 @@ class DeliveryEnvelopeService:
             authenticated_tenant_id=self._tenant_id,
         )
         acceptance_status = resolve_acceptance_status(review.human_review)
+        if not isinstance(storage_path, str) or not storage_path:
+            raise DeliveryEnvelopeNotReady("The assembled artifact path is invalid.")
         safe_storage_rel = validate_project_storage_path(
             storage_path,
             tenant_id=self._tenant_id,

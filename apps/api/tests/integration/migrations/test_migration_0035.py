@@ -173,3 +173,4 @@ async def test_migration_0035_round_trip_constraints_and_immutable_trigger() -> 
             await session.rollback()
     finally:
         await engine.dispose()
+        _run_alembic(mig_url, "upgrade", "head")

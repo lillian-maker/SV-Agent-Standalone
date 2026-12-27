@@ -31,19 +31,28 @@ from app.adapters.db.tenant_guard import tenant_scope
 from app.adapters.db.video_project_models import VideoProjectRecord
 from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.adapters.sagepack import (
-    MANIFEST_FILENAME,
     OfficialKeyRingEntry,
     OfficialPublicKeyRing,
     SagepackVerificationError,
-    strict_canonical_json,
     verify_sagepack,
 )
 from app.api.auth import resource_ticket_cookie_name
 from app.application.delivery_envelopes import DeliveryEnvelopeService
 from app.application.video_project_reviews import VideoProjectReviewService
 from app.domain.identity.web_session import WEB_SESSION_COOKIE_NAME
-from app.domain.products.entities import FactStatus, ProductFact, ProductSnapshot, ProductSource, SourceType
-from app.domain.video.projects import FactBindingMode, VideoProject, VideoProjectStatus, VideoStepStatus
+from app.domain.products.entities import (
+    FactStatus,
+    ProductFact,
+    ProductSnapshot,
+    ProductSource,
+    SourceType,
+)
+from app.domain.video.projects import (
+    FactBindingMode,
+    VideoProject,
+    VideoProjectStatus,
+    VideoStepStatus,
+)
 from app.domain.video.review import ReviewThresholds
 from app.domain.video.scenes import SceneKey, StepKey
 from app.settings import settings

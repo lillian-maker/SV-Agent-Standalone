@@ -110,22 +110,19 @@ def test_no_app_code_mutates_context_pointers_after_creation() -> None:
                 for target in node.targets:
                     if isinstance(target, ast.Attribute) and target.attr == "context_pointers":
                         attr_mutations.append(f"{rel}:{node.lineno}")
-            elif isinstance(node, ast.AnnAssign):
+            elif isinstance(node, (ast.AnnAssign, ast.AugAssign)):
                 if (
                     isinstance(node.target, ast.Attribute)
                     and node.target.attr == "context_pointers"
                 ):
                     attr_mutations.append(f"{rel}:{node.lineno}")
-            elif isinstance(node, ast.AugAssign):
-                if (
-                    isinstance(node.target, ast.Attribute)
-                    and node.target.attr == "context_pointers"
-                ):
-                    attr_mutations.append(f"{rel}:{node.lineno}")
-            elif isinstance(node, ast.Call):
-                if isinstance(node.func, ast.Attribute) and node.func.attr == "values":
-                    for kw in node.keywords:
-                        if kw.arg == "context_pointers":
+            elif (
+                isinstance(node, ast.Call)
+                and isinstance(node.func, ast.Attribute)
+                and node.func.attr == "values"
+            ):
+                for kw in node.keywords:
+                    if kw.arg == "context_pointers":
                             sql_mutations.append(f"{rel}:{node.lineno}")
 
     assert attr_mutations == [], f"Mutable context_pointers attribute writes found: {attr_mutations}"

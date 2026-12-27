@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.connectors.import_errors import classify_import_error
 from app.adapters.connectors.ssrf import SourceFetchBlocked, SsrfGuard
+from app.adapters.db.delivery_envelope_repository import DeliveryEnvelopeRepository
 from app.adapters.db.media_asset_models import MediaAssetRecord
 from app.adapters.db.media_asset_repository import MediaAssetRepository
 from app.adapters.db.models import ProductFactRecord, ProductSnapshotRecord
@@ -85,16 +86,15 @@ from app.application.video_shots import (
     StoryboardProjectCreateCommand,
     VideoShotService,
 )
-from app.adapters.db.delivery_envelope_repository import DeliveryEnvelopeRepository
 from app.domain.products.entities import FactStatus, ProductFact
-from app.domain.video.context_pointers import (
-    ContextPointerValidationError,
-    validate_context_pointers,
-)
 from app.domain.studio.cursors import (
     StudioCursorInvalidError,
     decode_cursor,
     encode_cursor,
+)
+from app.domain.video.context_pointers import (
+    ContextPointerValidationError,
+    validate_context_pointers,
 )
 from app.domain.video.media_assets import (
     MediaAssetError,

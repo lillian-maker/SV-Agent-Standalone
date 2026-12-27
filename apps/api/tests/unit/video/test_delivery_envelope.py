@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
+from typing import Self
 from unittest.mock import patch
 
 from app.domain.video.delivery_envelope import (
@@ -28,7 +29,7 @@ def test_compute_file_sha256_streaming_reads_in_chunks(tmp_path: Path) -> None:
         def __init__(self, inner: object) -> None:
             self._inner = inner
 
-        def __enter__(self) -> _TrackingReader:
+        def __enter__(self) -> Self:
             self._inner.__enter__()  # type: ignore[attr-defined]
             return self
 

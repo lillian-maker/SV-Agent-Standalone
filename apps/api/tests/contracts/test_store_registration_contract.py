@@ -10,12 +10,13 @@ REPO_ROOT = Path(__file__).resolve().parents[4]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from tests.contracts.loader import build_validator, load_schema
 from tools.ci.scan_seller_sanitization import (
     build_extra_neutrality_rules,
     load_soul_rules,
     scan_text,
 )
+
+from tests.contracts.loader import build_validator, load_schema
 
 REGISTRATION_FILE = REPO_ROOT / "config" / "sage-store-registration.workbench.json"
 SCHEMA_FILE = "docs/contracts/sage-store-registration-access-v1.schema.json"
