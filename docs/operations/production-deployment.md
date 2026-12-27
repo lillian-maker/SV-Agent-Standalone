@@ -466,3 +466,24 @@ WHERE e.event_type = 'video.project.human_review_recorded'
 - **本地脱敏诊断包（`D-83`）**：`POST /api/desktop/v1/diagnostics/bundle` 仅面向工作区治理角色（`owner` / `billing_admin`），零外发、严格白名单投影，仅由用户在设置页主动点击触发下载 ZIP。
 - **`CF-06` Redis 键前缀切换**：`embed_claims.py` 键前缀由 `pvw:embed-claim:` / `pvw:embed-claim-consumed:` 统一改为 `rem:embed-claim:` / `rem:embed-claim-consumed:`。已签发未消费的一次性票据最长有效期为 300 秒，切换瞬间正在嵌入打开中的旧票据会在过期后自然失效，可直接切换。
 - **24 小时资源泄漏浸泡验证（人工项）**：详见 [资源泄漏检测说明](leak-detection.md)。
+
+### 18.4 网页端 SSE 实时进度流反代不缓冲配置
+
+`GET /api/v1/video-projects/{project_id}/events/stream` 为长连接 `text/event-stream`，反向代理必须关闭响应缓冲并放宽读超时，确保心跳与事件实时下发：
+
+```nginx
+location ~ ^/api/v1/video-projects/[^/]+/events/stream$ {
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_buffering off;
+    proxy_cache off;
+    proxy_read_timeout 360s;
+    proxy_send_timeout 360s;
+    chunked_transfer_encoding on;
+    add_header X-Accel-Buffering "no" always;
+    add_header Cache-Control "no-cache, no-transform" always;
+}
+```
+
+- 后端响应已内置 `Cache-Control: no-cache, no-transform`、`X-Accel-Buffering: no` 与 `Connection: keep-alive`；反代不得覆盖为 `no-store` 以外的缓存指令，也不得对该路径启用 gzip/brotli 压缩缓冲。
+- 单条 SSE 流在服务端达到 `REM_STUDIO_SSE_MAX_LIFETIME_SECONDS`（默认 300s）或心跳检测到会话失效/租户切换时主动关闭，客户端携 `Last-Event-ID` 自动重连续传。
