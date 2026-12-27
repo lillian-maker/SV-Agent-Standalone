@@ -206,6 +206,11 @@ async def test_all_registered_routes_plus_dynamic_probe_reject_unauthenticated_r
         ("HEAD", "/.well-known/oauth-protected-resource"),
         ("GET", "/.well-known/oauth-protected-resource/{subpath:path}"),
         ("HEAD", "/.well-known/oauth-protected-resource/{subpath:path}"),
+        ("GET", "/api/v1/auth/login"),
+        ("HEAD", "/api/v1/auth/login"),
+        ("GET", "/api/v1/auth/callback"),
+        ("HEAD", "/api/v1/auth/callback"),
+        ("POST", "/api/v1/auth/exchange"),
     }
     sage_envelope_routes = {
         ("POST", "/mcp/v1"),
@@ -259,11 +264,12 @@ async def test_all_registered_routes_plus_dynamic_probe_reject_unauthenticated_r
                 )
                 assert _AUTH_TOKEN not in res_query.text
 
-    # 2 exempt health endpoints + 4 public RFC 9728 /.well-known/oauth-protected-resource probes (GET/HEAD x 2);
-    # 88 declared routes in ROUTE_AUTH_POLICIES (77 M2-integration + 3 M3-1 billing/ledger + 7 M3-2 media-assets + 1 M3-4 diagnostics)
-    # + 2 /mcp/v1 (no-slash + slash) + 1 /metrics (self-guarded) + 1 dynamic probe = 92.
-    assert exempt_seen == 6
-    assert checked == 92
+    # 2 exempt health endpoints + 4 public RFC 9728 /.well-known/oauth-protected-resource probes (GET/HEAD x 2)
+    # + 3 public/ticket web auth routes (GET login, GET callback, POST exchange) = 9.
+    # 92 declared routes in ROUTE_AUTH_POLICIES (88 desktop/both + 4 web-only auth routes)
+    # + 2 /mcp/v1 (no-slash + slash) + 1 /metrics (self-guarded) + 1 dynamic probe = 96.
+    assert exempt_seen == 9
+    assert checked == 96
 
 
 @pytest.mark.parametrize(

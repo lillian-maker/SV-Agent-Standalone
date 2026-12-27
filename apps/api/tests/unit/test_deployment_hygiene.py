@@ -95,6 +95,7 @@ def test_prod_compose_forbids_dev_oidc_and_forwards_lease_seconds() -> None:
     assert "/dev/token" not in text
     assert "local_oidc_dev_issuer" not in text
     assert "REM_SAGE_DESKTOP_JWKS_ALLOW_PRIVATE_URLS" not in text
+    assert "REM_SAGE_WEB_OIDC_ALLOW_PRIVATE_URLS" not in text
 
     compose_data = yaml.safe_load(text)
     api_env = compose_data["x-api-environment"]

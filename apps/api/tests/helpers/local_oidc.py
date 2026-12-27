@@ -264,3 +264,128 @@ class LocalTestOidcIssuer:
             algorithm="EdDSA",
             headers={"kid": self.rsa_kid},
         )
+
+
+class LocalTestWebOidcProvider:
+    """In-process OIDC Authorization Code + PKCE S256 fake provider (zero network)."""
+
+    def __init__(
+        self,
+        *,
+        issuer: str = "https://web-auth.example.test/oidc",
+        audience: str = "sv-agent-web-aud",
+        client_id: str = "sv-agent-web-client",
+        client_secret: str = "synthetic-web-client-secret-32bytes!",
+        redirect_uri: str = "https://video.sagegogo.com/api/v1/auth/callback",
+    ) -> None:
+        self.issuer = issuer
+        self.audience = audience
+        self.client_id = client_id
+        self.client_secret = client_secret
+        self.redirect_uri = redirect_uri
+        self.auth_endpoint = f"{issuer}/auth"
+        self.token_endpoint = f"{issuer}/token"
+        self.jwks_uri = f"{issuer}/.well-known/jwks.json"
+        self.end_session_endpoint = f"{issuer}/logout"
+        self.oidc = LocalTestOidcIssuer(
+            issuer=issuer,
+            audience=audience,
+            jwks_uri=self.jwks_uri,
+        )
+        self._codes: dict[str, dict[str, Any]] = {}
+        self.used_codes: set[str] = set()
+        self.next_id_token_override: dict[str, Any] = {}
+        self.token_endpoint_status_override: int | None = None
+
+    def authorize(
+        self,
+        *,
+        sub: str,
+        nonce: str,
+        code_challenge: str,
+        email: str | None = "seller@example.test",
+        email_verified: bool = True,
+        name: str = "Lin Xiao",
+        extra_claims: dict[str, Any] | None = None,
+    ) -> str:
+        code = f"code-{uuid.uuid4().hex}"
+        self._codes[code] = {
+            "sub": sub,
+            "nonce": nonce,
+            "code_challenge": code_challenge,
+            "email": email,
+            "email_verified": email_verified,
+            "name": name,
+            "extra_claims": dict(extra_claims or {}),
+        }
+        return code
+
+    def build_jwks_client(self) -> JwksClient:
+        return self.oidc.build_jwks_client()
+
+    def build_token_client(self, *, public_client: bool = False) -> Any:
+        import hashlib
+        from urllib.parse import parse_qs
+
+        from app.adapters.identity.oidc_token_client import WebOidcTokenClient
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            if self.token_endpoint_status_override is not None:
+                return httpx.Response(
+                    self.token_endpoint_status_override,
+                    json={"error": "upstream_error"},
+                )
+            if not public_client:
+                auth = request.headers.get("authorization", "")
+                expected_basic = base64.b64encode(
+                    f"{self.client_id}:{self.client_secret}".encode()
+                ).decode("ascii")
+                if auth != f"Basic {expected_basic}":
+                    return httpx.Response(401, json={"error": "invalid_client"})
+            form = parse_qs(request.content.decode("utf-8"))
+            code = (form.get("code") or [""])[0]
+            verifier = (form.get("code_verifier") or [""])[0]
+            if not code or code not in self._codes or code in self.used_codes:
+                return httpx.Response(400, json={"error": "invalid_grant"})
+            entry = self._codes[code]
+            computed_challenge = _b64url(hashlib.sha256(verifier.encode("ascii")).digest())
+            if computed_challenge != entry["code_challenge"]:
+                return httpx.Response(400, json={"error": "invalid_grant"})
+            self.used_codes.add(code)
+
+            now = int(time.time())
+            extra = dict(entry["extra_claims"])
+            extra["nonce"] = entry["nonce"]
+            extra["name"] = entry["name"]
+            extra.update(self.next_id_token_override.get("extra_claims", {}))
+            sign_kwargs: dict[str, Any] = {
+                "sub": entry["sub"],
+                "email": entry["email"],
+                "email_verified": entry["email_verified"],
+                "iat": now,
+                "exp": now + 600,
+                "extra_claims": extra,
+            }
+            for k, v in self.next_id_token_override.items():
+                if k != "extra_claims":
+                    sign_kwargs[k] = v
+            id_token = self.oidc.sign(**sign_kwargs)
+            return httpx.Response(
+                200,
+                json={
+                    "token_type": "Bearer",
+                    "access_token": "should-never-be-stored-or-logged",
+                    "refresh_token": "should-never-be-stored-or-logged-refresh",
+                    "id_token": id_token,
+                    "expires_in": 600,
+                },
+            )
+
+        return WebOidcTokenClient(
+            token_endpoint=self.token_endpoint,
+            client_id=self.client_id,
+            client_secret=None if public_client else self.client_secret,
+            public_client=public_client,
+            transport=httpx.MockTransport(handler),
+        )
+
