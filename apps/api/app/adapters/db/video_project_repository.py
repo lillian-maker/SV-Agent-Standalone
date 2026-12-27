@@ -432,6 +432,8 @@ def _record(project: VideoProject, *, tenant_id: UUID) -> VideoProjectRecord:
         cancelled_at=project.cancelled_at,
         assembly_stale=project.assembly_stale,
         review_stale=project.review_stale,
+        archived_at=project.archived_at,
+        context_pointers=dict(project.context_pointers or {}),
         created_at=project.created_at,
         updated_at=project.updated_at,
     )
@@ -467,6 +469,8 @@ def _entity(
         cancelled_at=record.cancelled_at,
         assembly_stale=record.assembly_stale,
         review_stale=record.review_stale,
+        archived_at=record.archived_at,
+        context_pointers=dict(record.context_pointers) if isinstance(record.context_pointers, dict) else {},
     )
 
 

@@ -183,6 +183,29 @@ class Settings(BaseSettings):
     cos_endpoint_url: str = ""
     log_format: Literal["json", "text"] = "json"
     log_level: str = "INFO"
+    # Studio API, SSE stream, direct uploads, tenant limits & metadata links (B3 / ADR 0021).
+    studio_sse_heartbeat_seconds: float = Field(default=15.0, ge=0.05, le=120.0)
+    studio_sse_max_lifetime_seconds: float = Field(default=300.0, ge=1.0, le=3600.0)
+    studio_sse_poll_interval_seconds: float = Field(default=1.0, ge=0.02, le=10.0)
+    studio_max_concurrent_sse_per_tenant: int = Field(default=5, ge=1, le=100)
+    studio_max_concurrent_projects_per_tenant: int = Field(default=3, ge=1, le=50)
+    studio_write_rate_limit_per_minute: int = Field(default=60, ge=1, le=1000)
+    studio_high_cost_rate_limit_per_minute: int = Field(default=20, ge=1, le=500)
+    studio_upload_ttl_seconds: int = Field(default=900, ge=60, le=3600)
+    studio_upload_image_max_bytes: int = Field(
+        default=20 * 1024 * 1024,
+        ge=1024,
+        le=100 * 1024 * 1024,
+    )
+    studio_upload_video_max_bytes: int = Field(
+        default=200 * 1024 * 1024,
+        ge=1024,
+        le=500 * 1024 * 1024,
+    )
+    studio_billing_manage_url: str = ""
+    studio_help_url: str = ""
+    studio_terms_url: str = ""
+    studio_privacy_url: str = ""
 
     @model_validator(mode="after")
     def _validate_celery_time_limits(self) -> "Settings":
