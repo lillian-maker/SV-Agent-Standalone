@@ -6,12 +6,18 @@ import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from app.domain.video.budget import BudgetLimits
 from app.domain.video.contracts import (
     VideoModelFamily,
     video_model,
     video_request_incompatibility_reason,
+    video_route,
 )
-from app.domain.video.shots import ShotDurationInvalidError
+from app.domain.video.scenes import SceneKey
+from app.domain.video.shots import (
+    ShotBudgetPreflightExceededError,
+    ShotDurationInvalidError,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,6 +116,30 @@ def resolve_provider_duration(model_id: str, required_seconds: float) -> int:
             f"{model_id} maximum ({max(spec.durations)}s)."
         )
     return candidates[0]
+
+
+def validate_shots_provider_duration_preflight(
+    shot_durations: Sequence[int],
+    *,
+    scene: SceneKey,
+    target_duration_seconds: int,
+    base_limits: BudgetLimits | None = None,
+    model_id: str | None = None,
+) -> int:
+    """Free preflight: reject shot layouts whose single-pass rounded duration exceeds cap."""
+    resolved_model = model_id or video_route(scene).primary
+    total_requested = sum(resolve_provider_duration(resolved_model, float(d)) for d in shot_durations)
+    limits = BudgetLimits.for_multi_shot(
+        target_duration_seconds=target_duration_seconds,
+        base=base_limits,
+    )
+    if limits.max_video_seconds > 0 and total_requested > limits.max_video_seconds:
+        raise ShotBudgetPreflightExceededError(
+            f"Single-pass provider-requested duration ({total_requested}s on {resolved_model}) "
+            f"exceeds fixed multi-shot cap ({limits.max_video_seconds:.0f}s for "
+            f"{target_duration_seconds}s project)."
+        )
+    return total_requested
 
 
 def resolve_shot_video_request(

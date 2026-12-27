@@ -50,9 +50,20 @@ class BudgetLimits:
     ) -> "BudgetLimits":
         """Derive fixed project hard caps for a 15s or 30s multi-shot project.
 
-        Guarantees one full pass plus one full regeneration of every shot fits
-        inside the caps (counting provider-requested seconds rounded up to
-        model-supported integers). Strictly preserves ``0`` as forbidden.
+        Formulas depend ONLY on persisted ``target_duration_seconds`` and
+        ``MAX_SHOTS_BY_TARGET_DURATION`` (never on mutable current shot count).
+
+        Because shots may be 1..15s while provider models enforce minimums of
+        3s or 4s, extreme short-shot layouts (e.g., 6 shots on a 15s project
+        with a 4s-minimum model -> worst-case 30s/pass, 60s for 2 passes) can
+        exceed the derived ceiling (42s for 15s; 84s for 30s). The cap is
+        intentionally tight on the safe side; call
+        ``validate_shots_provider_duration_preflight`` on create/edit to block
+        layouts whose single pass exceeds ``max_video_seconds`` before payment.
+
+        Non-zero dimensions use ``max(base, derived)``, so lowering global
+        operator defaults does NOT lower multi-shot hard caps. Only setting a
+        base dimension strictly to ``0`` forbids that category.
         """
         if target_duration_seconds not in MAX_SHOTS_BY_TARGET_DURATION:
             raise ValueError(

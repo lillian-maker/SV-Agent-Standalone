@@ -54,6 +54,7 @@ class VideoSubmitReservation:
     kind: Literal["proceed", "resume"]
     attempt_id: UUID | None = None
     submission: VideoSubmission | None = None
+    credits_reserved: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +62,7 @@ class ImageSubmitReservation:
     kind: Literal["proceed", "resume"]
     attempt_id: UUID | None = None
     submission: ImageSubmission | None = None
+    credits_reserved: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,6 +70,7 @@ class TtsSubmitReservation:
     kind: Literal["proceed", "cached"]
     attempt_id: UUID | None = None
     receipt: dict[str, Any] | None = None
+    credits_reserved: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -235,7 +238,7 @@ class VideoProjectStepJournal(Protocol):
         operation: SubmitOperation,
         error_code: str,
         error_detail: str,
-    ) -> None: ...
+    ) -> int: ...
 
     async def mark_submit_unreconciled(
         self,

@@ -2017,6 +2017,22 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         seller_message='依赖服务或外部接口暂不可用，请稍后重试。',
         category="upstream_unavailable",
     ),
+    "VIDEO_POLL_TIMEOUT": ErrorCodeMapping(
+        internal_code="VIDEO_POLL_TIMEOUT",
+        soul_code="operation-reconcile-required",
+        is_gap=False,
+        default_http_status=409,
+        seller_message='生成任务等待超时，当前状态需对账确认后再重试。',
+        category="reconcile_review",
+    ),
+    "VIDEO_POLL_TRANSIENT": ErrorCodeMapping(
+        internal_code="VIDEO_POLL_TRANSIENT",
+        soul_code=None,
+        is_gap=True,
+        default_http_status=503,
+        seller_message='依赖服务或外部接口暂不可用，请稍后重试。',
+        category="upstream_unavailable",
+    ),
     "VIDEO_SUBMIT_UNRECONCILED": ErrorCodeMapping(
         internal_code="VIDEO_SUBMIT_UNRECONCILED",
         soul_code="operation-reconcile-required",
@@ -2559,6 +2575,14 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         is_gap=False,
         default_http_status=422,
         seller_message="该镜头口播文案预计朗读时长明显超出镜头时长，请精简文案或增加镜头时长。",
+        category="shots",
+    ),
+    "SHOT_PROVIDER_DURATION_EXCEEDS_CAP": ErrorCodeMapping(
+        internal_code="SHOT_PROVIDER_DURATION_EXCEEDS_CAP",
+        soul_code="INVALID_REQUEST",
+        is_gap=False,
+        default_http_status=422,
+        seller_message="当前镜头组合在目标模型上单轮所需时长已超出项目固定硬顶，请减少镜头数量或调整镜头时长。",
         category="shots",
     ),
 }

@@ -208,6 +208,61 @@ class PointsLedgerRepository:
         released = int(await self._session.scalar(released_stmt) or 0)
         return active, settled, released
 
+    async def get_shot_version_credit_totals(
+        self,
+        project_id: UUID,
+        shot_version_id: UUID,
+    ) -> tuple[int, int, int]:
+        """Return (active_reserved_frozen, settled, released) credits for one shot version."""
+        from app.adapters.db.video_project_models import VideoProjectSubmitAttemptRecord
+
+        terminal_alias = PointsLedgerEntryRecord.__table__.alias("ple_sv_term")
+        attempt_ids_subq = select(VideoProjectSubmitAttemptRecord.id).where(
+            VideoProjectSubmitAttemptRecord.project_id == project_id,
+            VideoProjectSubmitAttemptRecord.shot_version_id == shot_version_id,
+        )
+        active = int(
+            await self._session.scalar(
+                select(func.coalesce(func.sum(PointsLedgerEntryRecord.credits), 0)).where(
+                    PointsLedgerEntryRecord.tenant_id == self._tenant_id,
+                    PointsLedgerEntryRecord.project_id == project_id,
+                    PointsLedgerEntryRecord.attempt_id.in_(attempt_ids_subq),
+                    PointsLedgerEntryRecord.entry_type == "reserve",
+                    ~select(terminal_alias.c.id)
+                    .where(
+                        terminal_alias.c.tenant_id == PointsLedgerEntryRecord.tenant_id,
+                        terminal_alias.c.reservation_id == PointsLedgerEntryRecord.reservation_id,
+                        terminal_alias.c.entry_type.in_(("settle", "release")),
+                    )
+                    .exists(),
+                )
+            )
+            or 0
+        )
+        settled = int(
+            await self._session.scalar(
+                select(func.coalesce(func.sum(PointsLedgerEntryRecord.credits), 0)).where(
+                    PointsLedgerEntryRecord.tenant_id == self._tenant_id,
+                    PointsLedgerEntryRecord.project_id == project_id,
+                    PointsLedgerEntryRecord.attempt_id.in_(attempt_ids_subq),
+                    PointsLedgerEntryRecord.entry_type == "settle",
+                )
+            )
+            or 0
+        )
+        released = int(
+            await self._session.scalar(
+                select(func.coalesce(func.sum(PointsLedgerEntryRecord.credits), 0)).where(
+                    PointsLedgerEntryRecord.tenant_id == self._tenant_id,
+                    PointsLedgerEntryRecord.project_id == project_id,
+                    PointsLedgerEntryRecord.attempt_id.in_(attempt_ids_subq),
+                    PointsLedgerEntryRecord.entry_type == "release",
+                )
+            )
+            or 0
+        )
+        return active, settled, released
+
     async def get_project_summary(self, project_id: UUID) -> ProjectLedgerSummary:
         """Aggregate project ledger summary in PostgreSQL with no row limit."""
         terminal_alias = PointsLedgerEntryRecord.__table__.alias("ple_proj_term")

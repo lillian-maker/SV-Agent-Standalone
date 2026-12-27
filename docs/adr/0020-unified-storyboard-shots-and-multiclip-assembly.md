@@ -20,7 +20,20 @@
 4. **镜头粒度付费围栏、并发上限与取消语义（延续 ADR 0009、0011）**：
    - 每个镜头版本的生成提交拥有独立幂等键与唯一 `points_ledger_entries` 预扣/结算/释放分录；重生成必生成新版本与新键，禁止复用旧键；逐镜失败桶沿用现有项目级账本语义（“失败不扣点”对外承诺由 B4 落实）。
    - 迁移 `0034_shots_and_multiclip`（B1 占用 `0033`）扩展 `0020`/`0030` 中的部分唯一索引（`uq_vpsa_active_video_image`、`uq_vpsa_active_tts`、`uq_vpsa_active_text`、`uq_vpe_video_image_submit_attempted`、`uq_vpe_tts_submit_attempted`）纳入 `shot_version_id` 作用域，并在 `video_project_shot_versions` 建 `uq_vpsv_shot_active`。
-   - **硬顶派生（Q3=A）**：派生硬顶仅由项目持久化 `target_duration_seconds`（15/30）和固定常量 `MAX_SHOTS_BY_TARGET_DURATION`（`{15: 6, 30: 12}`）算出，不得随当前镜头数浮动，严格保留 `0` = 禁止语义；`max_video_seconds` 按向供应商请求的秒数计数。
+   - **硬顶派生（Q3=A，含返工校正）**：派生硬顶仅由项目持久化 `target_duration_seconds`（15/30）和固定常量 `MAX_SHOTS_BY_TARGET_DURATION`（`{15: 6, 30: 12}`）算出，不得随当前镜头数浮动，严格保留 `0` = 禁止语义。`BudgetLimits.for_multi_shot` 对非零运营配置值取 **`max(base, derived)`**，因此运营把全局上限调低**不会**压低多镜头硬顶（只有 `0` 表示禁止）。`max_video_seconds` 按向供应商请求的秒数计数（如 15s 硬顶 `42s`、30s 硬顶 `84s`）。
+     - **与事实一致的硬顶说明**：镜头时长允许 `1–15s`，但不同模型存在最小请求时长（`3s` 或 `4s`），因此硬顶偏紧是**安全方向**，**并不保证**极端短镜头布局下的两轮（全片 + 每镜重生成一次）必然在硬顶内。建项、分镜展开、新增与编辑镜头时会先做不花钱的整轮预检（`validate_shots_provider_duration_preflight`），单轮向供应商请求的秒数超过硬顶时立即返 `422 SHOT_PROVIDER_DURATION_EXCEEDS_CAP`，而不是做到一半才触顶。
+     - **各受支持模型 1–15s 镜头极端布局最坏请求秒数表**（15s 最多 6 镜，硬顶 `42s`；30s 最多 12 镜，硬顶 `84s`）：
+
+       | 模型 ID | 单次时长范围 | 15s/6 镜 最坏一轮 | 15s/6 镜 最坏两轮 | 15s 硬顶 | 30s/12 镜 最坏一轮 | 30s/12 镜 最坏两轮 | 30s 硬顶 |
+       | :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: |
+       | `minimax-video-h3` | `4–15s` | 30s（5×1s→4s + 1×10s） | 60s（超） | 42s | 60s（10×1s→4s + 2×10s） | 120s（超） | 84s |
+       | `kling-video-v3` | `3–15s` | 25s（5×1s→3s + 1×10s） | 50s（超） | 42s | 50s（10×1s→3s + 2×10s） | 100s（超） | 84s |
+       | `kling-video-v4` | `3–30s` | 25s（5×1s→3s + 1×10s） | 50s（超） | 42s | 50s（10×1s→3s + 2×10s） | 100s（超） | 84s |
+       | `kling-video-motion-control-v3.0` | `3–30s` | 25s（5×1s→3s + 1×10s） | 50s（超） | 42s | 50s（10×1s→3s + 2×10s） | 100s（超） | 84s |
+       | `pixverse-video-c1` | `1–15s` | 15s（按原值） | 30s（内） | 42s | 30s（按原值） | 60s（内） | 84s |
+
+   - **终态账本不变量、有界轮询与执行租约**：数据库触发器 `trg_vpsv_terminal_no_open_attempt` 强制 `video_project_shot_versions` 进入 `failed`/`cancelled` 终态时名下不得存在 `attempting`、`unreconciled` 或未结算/未释放的 `accepted` 提交记录。受理后的瞬时轮询/下载/探测异常复用同一 `task_id` 并受 `max_polls` 与 `count_poll_deferrals`（按 `shot_version_id` 维度）限制，触顶进 `reconciling`（`VIDEO_POLL_TIMEOUT`）；Outbox 死信遇未完结尝试同样进 `reconciling` 并补发事件；对账 `attach_task_id` 在同一事务写入 Outbox 续跑；版本级执行租约（`execution_lease_token`/`execution_lease_expires_at`）防止重复并发投递误判对账。
+   - **真实账本事件金额**：面向卖家的流事件 `credits_reserved`/`credits_frozen`/`credits_released`/`credits_released_total` 一律取自账本回执或聚合查询，无记录时省略字段，禁止伪造常量 `0`。
    - **DB 层并发上限与持久化 Outbox**：并发上限（默认 3）在 `video_projects` 行锁内统计活跃镜头版本数强制执行；每镜生成经 `video_project_outbox_events`（`video_project.shot.dispatch.v1`）走有界执行与重启按镜恢复。
    - **取消语义（Q5=A）**：取消仅阻止新的付费提交；已提交给供应商的任务必须继续轮询或进入对账直至结算/释放。内部 `VideoProjectStatus` 保持 5 态不变（取消后落 `failed` + `PROJECT_CANCELLED` + `cancelled_at`），桌面重试/恢复入口遇 `cancelled_at` 一律拒绝；Studio 投影层派生 `cancelled` / `reconciling`。
    - **单调事件表**：新增严格只追加 `video_project_stream_events` 表（项目行锁分配连续 `sequence` `1..N`），支撑 B3 SSE 契约。

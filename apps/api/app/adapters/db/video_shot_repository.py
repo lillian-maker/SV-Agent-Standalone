@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -387,6 +387,69 @@ class VideoShotRepository:
         )
         await self._session.flush()
         return await self.get_shot_version(version_id)
+
+    async def acquire_shot_version_lease(
+        self,
+        project_id: UUID,
+        version_id: UUID,
+        *,
+        lease_token: UUID,
+        ttl_seconds: int,
+        now: datetime | None = None,
+    ) -> tuple[VideoShotVersion | None, bool]:
+        """Acquire an exclusive execution lease on an active shot version."""
+        record = await self._session.scalar(
+            select(VideoProjectShotVersionRecord)
+            .join(
+                VideoProjectRecord,
+                VideoProjectRecord.id == VideoProjectShotVersionRecord.project_id,
+            )
+            .where(
+                VideoProjectShotVersionRecord.id == version_id,
+                VideoProjectShotVersionRecord.project_id == project_id,
+                VideoProjectRecord.tenant_id == self._tenant_id,
+            )
+            .with_for_update(of=VideoProjectShotVersionRecord)
+        )
+        if record is None:
+            return None, False
+        if record.status in (
+            ShotStatus.SUCCEEDED.value,
+            ShotStatus.FAILED.value,
+            ShotStatus.CANCELLED.value,
+        ):
+            return _version_entity(record), False
+        current_time = now or datetime.now(UTC)
+        if (
+            record.execution_lease_token is not None
+            and record.execution_lease_expires_at is not None
+            and record.execution_lease_expires_at > current_time
+        ):
+            return _version_entity(record), False
+        record.execution_lease_token = lease_token
+        record.execution_lease_expires_at = current_time + timedelta(seconds=ttl_seconds)
+        record.updated_at = current_time
+        await self._session.flush()
+        return _version_entity(record), True
+
+    async def release_shot_version_lease(
+        self,
+        version_id: UUID,
+        *,
+        lease_token: UUID,
+    ) -> bool:
+        result = await self._session.execute(
+            update(VideoProjectShotVersionRecord)
+            .where(
+                VideoProjectShotVersionRecord.id == version_id,
+                VideoProjectShotVersionRecord.execution_lease_token == lease_token,
+            )
+            .values(
+                execution_lease_token=None,
+                execution_lease_expires_at=None,
+            )
+        )
+        return getattr(result, "rowcount", 0) == 1
 
     async def append_stream_event(
         self,

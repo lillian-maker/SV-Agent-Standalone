@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.db.points_ledger_repository import PointsLedgerRepository
 from app.adapters.db.repositories import ProductRepository, ScriptRepository
 from app.adapters.db.video_project_outbox_repository import VideoProjectOutboxRepository
 from app.adapters.db.video_project_repository import VideoProjectRepository
@@ -23,6 +24,7 @@ from app.application.video_project_facts import (
 from app.application.video_projects import VideoProjectNotFound
 from app.domain.common.canonical import canonical_digest
 from app.domain.products.entities import FactStatus
+from app.domain.video.consistency import validate_shots_provider_duration_preflight
 from app.domain.video.projects import (
     FactBindingMode,
     ProjectCancelledError,
@@ -155,6 +157,7 @@ class VideoShotService:
         self._scripts = ScriptRepository(session, tenant_id=tenant_id)
         self._products = ProductRepository(session, tenant_id=tenant_id)
         self._outbox = VideoProjectOutboxRepository(session, tenant_id=tenant_id)
+        self._ledger = PointsLedgerRepository(session, tenant_id=tenant_id)
 
     async def create_project_from_storyboard(
         self,
@@ -316,6 +319,12 @@ class VideoShotService:
                 )
             )
 
+        if parsed_shots:
+            validate_shots_provider_duration_preflight(
+                [s.duration_seconds for s in parsed_shots],
+                scene=command.scene,
+                target_duration_seconds=command.target_duration_seconds,
+            )
         await self._projects.add(project)
         await self._shots.add_shots(parsed_shots)
         studio_status = derive_studio_project_status(project, parsed_shots)
@@ -405,6 +414,12 @@ class VideoShotService:
                     updated_at=now,
                 )
             )
+        if created:
+            validate_shots_provider_duration_preflight(
+                [s.duration_seconds for s in created],
+                scene=project.scene,
+                target_duration_seconds=target_duration_seconds,
+            )
         await self._shots.add_shots(created)
         return created
 
@@ -429,6 +444,11 @@ class VideoShotService:
                 f"for {target_duration}s target duration)."
             )
         dur = validate_shot_duration(data.duration_seconds)
+        validate_shots_provider_duration_preflight(
+            [s.duration_seconds for s in existing] + [dur],
+            scene=project.scene,
+            target_duration_seconds=target_duration,
+        )
         t_dur = validate_transition_duration(data.transition_type, data.transition_duration_seconds)
         validate_shot_voiceover_duration(
             data.voiceover_text,
@@ -489,6 +509,15 @@ class VideoShotService:
             validate_shot_duration(data.duration_seconds)
             if data.duration_seconds is not None
             else shot.duration_seconds
+        )
+        existing_all = await self._shots.list_shots(project_id)
+        projected_durations = [
+            new_duration if s.id == shot_id else s.duration_seconds for s in existing_all
+        ]
+        validate_shots_provider_duration_preflight(
+            projected_durations,
+            scene=project.scene,
+            target_duration_seconds=_effective_target_duration(project),
         )
         new_voiceover = (
             data.voiceover_text.strip()
@@ -630,7 +659,6 @@ class VideoShotService:
         shot_id: UUID,
         *,
         regenerate_reason: str | None = None,
-        credits_reserved_estimate: int = 0,
         model: str | None = None,
         resolution: str | None = None,
         aspect_ratio: str | None = None,
@@ -721,7 +749,7 @@ class VideoShotService:
             tts_storage_path=None,
             tts_sha256=None,
             tts_duration_seconds=None,
-            credits_reserved=max(0, int(credits_reserved_estimate)),
+            credits_reserved=0,
             credits_settled=0,
             credits_released=0,
             error_code=None,
@@ -763,7 +791,7 @@ class VideoShotService:
                     shot_id=shot.id,
                     version=next_version,
                     previous_version=previous_version,
-                    credits_reserved=version.credits_reserved,
+                    credits_reserved=None,
                 ),
                 occurred_at=now,
             )
@@ -774,7 +802,7 @@ class VideoShotService:
                 build_shot_generation_started_payload(
                     shot_id=shot.id,
                     version=next_version,
-                    credits_reserved=version.credits_reserved,
+                    credits_reserved=None,
                 ),
                 occurred_at=now,
             )
@@ -822,9 +850,16 @@ class VideoShotService:
         now = datetime.now(UTC)
         active_ver = await self._shots.get_active_version_for_shot(shot_id)
         if active_ver is not None and active_ver.status is ShotStatus.PENDING:
+            _act_cr, _set_cr, rel_cr = await self._ledger.get_shot_version_credit_totals(
+                project_id, active_ver.id
+            )
             await self._shots.update_shot_version(
                 active_ver.id,
-                values={"status": ShotStatus.CANCELLED.value, "finished_at": now},
+                values={
+                    "status": ShotStatus.CANCELLED.value,
+                    "credits_released": rel_cr,
+                    "finished_at": now,
+                },
                 updated_at=now,
             )
             shot = await self._shots.update_shot(
@@ -839,7 +874,7 @@ class VideoShotService:
                 build_shot_cancelled_payload(
                     shot_id=shot.id,
                     version=active_ver.version_number,
-                    credits_released=0,
+                    credits_released=rel_cr if rel_cr > 0 else None,
                 ),
                 occurred_at=now,
             )
@@ -862,9 +897,16 @@ class VideoShotService:
             active_ver = await self._shots.get_active_version_for_shot(shot.id)
             if active_ver is not None:
                 if active_ver.status is ShotStatus.PENDING:
+                    _act_cr, _set_cr, rel_cr = await self._ledger.get_shot_version_credit_totals(
+                        project_id, active_ver.id
+                    )
                     await self._shots.update_shot_version(
                         active_ver.id,
-                        values={"status": ShotStatus.CANCELLED.value, "finished_at": now},
+                        values={
+                            "status": ShotStatus.CANCELLED.value,
+                            "credits_released": rel_cr,
+                            "finished_at": now,
+                        },
                         updated_at=now,
                     )
                     await self._shots.update_shot(
@@ -879,7 +921,7 @@ class VideoShotService:
                         build_shot_cancelled_payload(
                             shot_id=shot.id,
                             version=active_ver.version_number,
-                            credits_released=0,
+                            credits_released=rel_cr if rel_cr > 0 else None,
                         ),
                         occurred_at=now,
                     )
@@ -895,6 +937,7 @@ class VideoShotService:
         # Refresh project entity before calling mark_cancelled.
         project = await self._projects.get_for_update(project_id) or project
         if reconciling_count == 0 and project.cancelled_at is None:
+            proj_summary = await self._ledger.get_project_summary(project_id)
             cancelled_project = project.mark_cancelled(now=now)
             await self._projects.save(cancelled_project)
             project = cancelled_project
@@ -905,7 +948,11 @@ class VideoShotService:
                     completed_shot_count=completed_count,
                     cancelled_shot_count=cancelled_count,
                     reconciling_shot_count=0,
-                    credits_released_total=0,
+                    credits_released_total=(
+                        proj_summary.credits_released
+                        if proj_summary.entry_count > 0
+                        else None
+                    ),
                 ),
                 occurred_at=now,
             )

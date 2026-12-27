@@ -8,10 +8,11 @@ from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, cast
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.adapters.db.points_ledger_repository import PointsLedgerRepository
 from app.adapters.db.video_project_outbox_repository import VideoProjectOutboxRepository
 from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.adapters.db.video_shot_repository import VideoShotRepository
@@ -29,7 +30,6 @@ from app.application.video_project_executor import (
     _short_idempotency_key,
     _srt_timestamp,
     _video_defaults,
-    invoke_guarded_tts_synthesize,
 )
 from app.application.video_stream_events import DbCancellationCheck, DbStreamEventWriter
 from app.domain.common.canonical import canonical_digest
@@ -124,6 +124,7 @@ class VideoShotExecutor:
         max_polls: int = 120,
         max_polls_per_invocation: int = 1,
         requeue_on_poll_pending: bool = True,
+        lease_ttl_seconds: int = 900,
         tenant_id: UUID | None = None,
         cancellation_check: CancellationCheck | None = None,
         stream_event_writer: StreamEventWriter | None = None,
@@ -150,6 +151,7 @@ class VideoShotExecutor:
         self.max_polls = max_polls
         self.max_polls_per_invocation = max(1, max_polls_per_invocation)
         self.requeue_on_poll_pending = requeue_on_poll_pending
+        self.lease_ttl_seconds = max(30, int(lease_ttl_seconds))
         self.tenant_id = tenant_id
         self.cancellation_check = cancellation_check or DbCancellationCheck(
             session_factory, tenant_id=tenant_id
@@ -167,6 +169,18 @@ class VideoShotExecutor:
             return self.output_root / tenant_project_relative_prefix(eff_tenant, project_id)
         return self.output_root / str(project_id)
 
+    async def _ledger_credit_totals(
+        self,
+        project_id: UUID,
+        shot_version_id: UUID,
+        *,
+        tenant_id: UUID | None = None,
+    ) -> tuple[int, int, int]:
+        async with self.session_factory() as session:
+            return await PointsLedgerRepository(
+                session, tenant_id=tenant_id or self.tenant_id
+            ).get_shot_version_credit_totals(project_id, shot_version_id)
+
     async def execute_shot_version(
         self,
         project_id: UUID,
@@ -174,7 +188,8 @@ class VideoShotExecutor:
         *,
         tenant_id: UUID | None = None,
     ) -> VideoShotVersion:
-        async with self.session_factory() as session:
+        lease_token = uuid4()
+        async with self.session_factory() as session, session.begin():
             project = await VideoProjectRepository(
                 session, tenant_id=tenant_id or self.tenant_id
             ).get(project_id)
@@ -185,9 +200,17 @@ class VideoShotExecutor:
             shot = await shots_repo.get_shot(project_id, version.shot_id, include_archived=True)
             if shot is None:
                 raise LookupError(f"Shot {version.shot_id} not found.")
-
-        if version.status in (ShotStatus.SUCCEEDED, ShotStatus.FAILED, ShotStatus.CANCELLED):
-            return version
+            if version.status in (ShotStatus.SUCCEEDED, ShotStatus.FAILED, ShotStatus.CANCELLED):
+                return version
+            leased, acquired = await shots_repo.acquire_shot_version_lease(
+                project_id,
+                shot_version_id,
+                lease_token=lease_token,
+                ttl_seconds=self.lease_ttl_seconds,
+            )
+            if not acquired or leased is None:
+                return leased or version
+            version = leased
 
         target_duration = int(project.target_duration_seconds or project.brief.get("duration_seconds") or 15)
         limits = (
@@ -209,222 +232,236 @@ class VideoShotExecutor:
         total_released = version.credits_released
 
         try:
-            # Transition pending → generating only if not cancelled before first paid submit.
-            if version.status is ShotStatus.PENDING:
-                if await self.cancellation_check.is_cancelled(project_id, shot_id=version.shot_id):
-                    return await self._mark_version_cancelled(
-                        project_id,
-                        version,
-                        credits_released=total_released,
+            try:
+                # Transition pending → generating only if not cancelled before first paid submit.
+                if version.status is ShotStatus.PENDING:
+                    if await self.cancellation_check.is_cancelled(project_id, shot_id=version.shot_id):
+                        return await self._mark_version_cancelled(
+                            project_id,
+                            version,
+                            tenant_id=tenant_id,
+                        )
+                    async with self.session_factory() as session, session.begin():
+                        s_repo = VideoShotRepository(session, tenant_id=tenant_id or self.tenant_id)
+                        updated = await s_repo.update_shot_version(
+                            version.id, values={"status": ShotStatus.GENERATING.value}
+                        )
+                        if updated is not None:
+                            version = updated
+                        await s_repo.update_shot(
+                            project_id,
+                            version.shot_id,
+                            values={"status": ShotStatus.GENERATING.value},
+                        )
+
+                # Stage 1: Video generation (check cancel ONLY if no prior accepted/active task).
+                clip_storage_path = version.clip_storage_path
+                clip_sha256 = version.clip_sha256
+                clip_duration = version.clip_duration_seconds
+                provider_duration = version.requested_provider_duration_seconds
+                model_id = version.model or video_route(project.scene).primary
+                _default_dur, default_res, default_ar = _video_defaults(project, model_id)
+                resolution = version.resolution or default_res
+                aspect_ratio = version.aspect_ratio or default_ar
+
+                if clip_storage_path is None:
+                    # Reconcile/resume path is allowed even after cancel; reserve checks cancel first.
+                    res = await self._execute_shot_video(
+                        project=project,
+                        shot=shot,
+                        version=version,
+                        model_id=model_id,
+                        resolution=resolution,
+                        aspect_ratio=aspect_ratio,
+                        limits=limits,
+                        shot_dir=shot_dir,
                         tenant_id=tenant_id,
                     )
+                    if res is None:
+                        # Deferred poll re-enqueued on outbox.
+                        async with self.session_factory() as session:
+                            refreshed = await VideoShotRepository(
+                                session, tenant_id=tenant_id or self.tenant_id
+                            ).get_shot_version(version.id)
+                        return refreshed or version
+                    if res["cancelled"]:
+                        return await self._mark_version_cancelled(
+                            project_id,
+                            version,
+                            tenant_id=tenant_id,
+                        )
+                    clip_storage_path = str(res["storage_path"])
+                    clip_sha256 = str(res["sha256"])
+                    clip_duration = float(res["duration_seconds"])
+                    provider_duration = int(res["provider_duration_seconds"])
+                    total_settled += int(res.get("credits_settled") or 0)
+                    await self.stream_event_writer.append(
+                        project_id,
+                        EVENT_SHOT_PROGRESS,
+                        build_shot_progress_payload(
+                            shot_id=version.shot_id,
+                            version=version.version_number,
+                            stage="video",
+                            progress_percent=75,
+                        ),
+                    )
+
+                # Stage 2: Per-shot TTS (uniform project voice_id and tts_speed).
+                tts_storage_path = version.tts_storage_path
+                tts_sha256 = version.tts_sha256
+                tts_duration = version.tts_duration_seconds
+                if (
+                    version.voiceover_snapshot.strip()
+                    and self.tts_provider is not None
+                    and tts_storage_path is None
+                ):
+                    if await self.cancellation_check.is_cancelled(project_id, shot_id=version.shot_id):
+                        # Clip already succeeded & settled; stop BEFORE paying for TTS.
+                        return await self._mark_version_cancelled(
+                            project_id,
+                            version,
+                            tenant_id=tenant_id,
+                            clip_updates={
+                                "clip_storage_path": clip_storage_path,
+                                "clip_sha256": clip_sha256,
+                                "clip_duration_seconds": clip_duration,
+                                "requested_provider_duration_seconds": provider_duration,
+                                "credits_settled": total_settled,
+                            },
+                        )
+                    tts_res = await self._execute_shot_tts(
+                        project=project,
+                        version=version,
+                        limits=limits,
+                        shot_dir=shot_dir,
+                        tenant_id=tenant_id,
+                    )
+                    tts_storage_path = str(tts_res["storage_path"])
+                    tts_sha256 = str(tts_res["sha256"])
+                    tts_duration = float(tts_res["duration_seconds"])
+                    total_settled += int(tts_res.get("credits_settled") or 0)
+                    await self.stream_event_writer.append(
+                        project_id,
+                        EVENT_SHOT_PROGRESS,
+                        build_shot_progress_payload(
+                            shot_id=version.shot_id,
+                            version=version.version_number,
+                            stage="tts",
+                            progress_percent=95,
+                        ),
+                    )
+
+                _active_cr, settled_cr, released_cr = await self._ledger_credit_totals(
+                    project_id, version.id, tenant_id=tenant_id
+                )
+                effective_settled = settled_cr if settled_cr > 0 else total_settled
+                effective_released = released_cr if released_cr > 0 else total_released
+                now = datetime.now(UTC)
                 async with self.session_factory() as session, session.begin():
                     s_repo = VideoShotRepository(session, tenant_id=tenant_id or self.tenant_id)
-                    updated = await s_repo.update_shot_version(
-                        version.id, values={"status": ShotStatus.GENERATING.value}
-                    )
-                    if updated is not None:
-                        version = updated
-                    await s_repo.update_shot(
-                        project_id,
-                        version.shot_id,
-                        values={"status": ShotStatus.GENERATING.value},
-                    )
-
-            # Stage 1: Video generation (check cancel ONLY if no prior accepted/active task).
-            clip_storage_path = version.clip_storage_path
-            clip_sha256 = version.clip_sha256
-            clip_duration = version.clip_duration_seconds
-            provider_duration = version.requested_provider_duration_seconds
-            model_id = version.model or video_route(project.scene).primary
-            _default_dur, default_res, default_ar = _video_defaults(project, model_id)
-            resolution = version.resolution or default_res
-            aspect_ratio = version.aspect_ratio or default_ar
-
-            if clip_storage_path is None:
-                # Reconcile/resume path is allowed even after cancel; reserve checks cancel first.
-                res = await self._execute_shot_video(
-                    project=project,
-                    shot=shot,
-                    version=version,
-                    model_id=model_id,
-                    resolution=resolution,
-                    aspect_ratio=aspect_ratio,
-                    limits=limits,
-                    shot_dir=shot_dir,
-                    tenant_id=tenant_id,
-                )
-                if res is None:
-                    # Deferred poll re-enqueued on outbox.
-                    async with self.session_factory() as session:
-                        refreshed = await VideoShotRepository(
-                            session, tenant_id=tenant_id or self.tenant_id
-                        ).get_shot_version(version.id)
-                    return refreshed or version
-                if res["cancelled"]:
-                    return await self._mark_version_cancelled(
-                        project_id,
-                        version,
-                        credits_released=total_released,
-                        tenant_id=tenant_id,
-                    )
-                clip_storage_path = str(res["storage_path"])
-                clip_sha256 = str(res["sha256"])
-                clip_duration = float(res["duration_seconds"])
-                provider_duration = int(res["provider_duration_seconds"])
-                total_settled += int(res.get("credits_settled") or 0)
-                await self.stream_event_writer.append(
-                    project_id,
-                    EVENT_SHOT_PROGRESS,
-                    build_shot_progress_payload(
-                        shot_id=version.shot_id,
-                        version=version.version_number,
-                        stage="video",
-                        progress_percent=75,
-                    ),
-                )
-
-            # Stage 2: Per-shot TTS (uniform project voice_id and tts_speed).
-            tts_storage_path = version.tts_storage_path
-            tts_sha256 = version.tts_sha256
-            tts_duration = version.tts_duration_seconds
-            if (
-                version.voiceover_snapshot.strip()
-                and self.tts_provider is not None
-                and tts_storage_path is None
-            ):
-                if await self.cancellation_check.is_cancelled(project_id, shot_id=version.shot_id):
-                    # Clip already succeeded & settled; stop BEFORE paying for TTS.
-                    return await self._mark_version_cancelled(
-                        project_id,
-                        version,
-                        credits_released=total_released,
-                        tenant_id=tenant_id,
-                        clip_updates={
+                    updated_ver = await s_repo.update_shot_version(
+                        version.id,
+                        values={
+                            "status": ShotStatus.SUCCEEDED.value,
+                            "model": model_id,
+                            "resolution": resolution,
+                            "aspect_ratio": aspect_ratio,
+                            "requested_provider_duration_seconds": provider_duration,
                             "clip_storage_path": clip_storage_path,
                             "clip_sha256": clip_sha256,
                             "clip_duration_seconds": clip_duration,
-                            "requested_provider_duration_seconds": provider_duration,
-                            "credits_settled": total_settled,
+                            "tts_storage_path": tts_storage_path,
+                            "tts_sha256": tts_sha256,
+                            "tts_duration_seconds": tts_duration,
+                            "credits_settled": effective_settled,
+                            "credits_released": effective_released,
+                            "finished_at": now,
                         },
-                    )
-                tts_res = await self._execute_shot_tts(
-                    project=project,
-                    version=version,
-                    limits=limits,
-                    shot_dir=shot_dir,
-                )
-                tts_storage_path = str(tts_res["storage_path"])
-                tts_sha256 = str(tts_res["sha256"])
-                tts_duration = float(tts_res["duration_seconds"])
-                total_settled += int(tts_res.get("credits_settled") or 0)
-                await self.stream_event_writer.append(
-                    project_id,
-                    EVENT_SHOT_PROGRESS,
-                    build_shot_progress_payload(
-                        shot_id=version.shot_id,
-                        version=version.version_number,
-                        stage="tts",
-                        progress_percent=95,
-                    ),
-                )
-
-            now = datetime.now(UTC)
-            async with self.session_factory() as session, session.begin():
-                s_repo = VideoShotRepository(session, tenant_id=tenant_id or self.tenant_id)
-                updated_ver = await s_repo.update_shot_version(
-                    version.id,
-                    values={
-                        "status": ShotStatus.SUCCEEDED.value,
-                        "model": model_id,
-                        "resolution": resolution,
-                        "aspect_ratio": aspect_ratio,
-                        "requested_provider_duration_seconds": provider_duration,
-                        "clip_storage_path": clip_storage_path,
-                        "clip_sha256": clip_sha256,
-                        "clip_duration_seconds": clip_duration,
-                        "tts_storage_path": tts_storage_path,
-                        "tts_sha256": tts_sha256,
-                        "tts_duration_seconds": tts_duration,
-                        "credits_settled": total_settled,
-                        "credits_released": total_released,
-                        "finished_at": now,
-                    },
-                    updated_at=now,
-                )
-                cur_shot = await s_repo.get_shot(project_id, version.shot_id, include_archived=True)
-                if cur_shot is not None and cur_shot.current_version_id == version.id:
-                    await s_repo.update_shot(
-                        project_id,
-                        version.shot_id,
-                        values={"status": ShotStatus.SUCCEEDED.value},
                         updated_at=now,
                     )
-            await self.stream_event_writer.append(
-                project_id,
-                EVENT_SHOT_SUCCEEDED,
-                build_shot_succeeded_payload(
-                    shot_id=version.shot_id,
-                    version=version.version_number,
-                    duration_seconds=version.duration_seconds,
-                    thumbnail_url=None,
-                    credits_settled=total_settled,
-                ),
-            )
-            await self._maybe_finalize_project_cancel(project_id, tenant_id=tenant_id)
-            return updated_ver or version
-        except (StepBlocked, StepExecutionFailed) as exc:
-            is_reconcile = exc.code.endswith("_SUBMIT_UNRECONCILED")
-            target_status = ShotStatus.RECONCILING if is_reconcile else ShotStatus.FAILED
-            now = datetime.now(UTC)
-            async with self.session_factory() as session, session.begin():
-                s_repo = VideoShotRepository(session, tenant_id=tenant_id or self.tenant_id)
-                updated_ver = await s_repo.update_shot_version(
-                    version.id,
-                    values={
-                        "status": target_status.value,
-                        "error_code": exc.code[:64],
-                        "error_detail": str(exc)[:2000],
-                        "credits_settled": total_settled,
-                        "credits_released": total_released,
-                        "finished_at": None if is_reconcile else now,
-                    },
-                    updated_at=now,
-                )
-                cur_shot = await s_repo.get_shot(project_id, version.shot_id, include_archived=True)
-                if cur_shot is not None and cur_shot.current_version_id == version.id:
-                    await s_repo.update_shot(
-                        project_id,
-                        version.shot_id,
-                        values={"status": target_status.value},
-                        updated_at=now,
-                    )
-            if is_reconcile:
+                    cur_shot = await s_repo.get_shot(project_id, version.shot_id, include_archived=True)
+                    if cur_shot is not None and cur_shot.current_version_id == version.id:
+                        await s_repo.update_shot(
+                            project_id,
+                            version.shot_id,
+                            values={"status": ShotStatus.SUCCEEDED.value},
+                            updated_at=now,
+                        )
                 await self.stream_event_writer.append(
                     project_id,
-                    EVENT_SHOT_RECONCILE_REQUIRED,
-                    build_shot_reconcile_required_payload(
+                    EVENT_SHOT_SUCCEEDED,
+                    build_shot_succeeded_payload(
                         shot_id=version.shot_id,
                         version=version.version_number,
-                        credits_frozen=version.credits_reserved,
-                        reason_code=exc.code,
-                    ),
-                )
-            else:
-                await self.stream_event_writer.append(
-                    project_id,
-                    EVENT_SHOT_FAILED,
-                    build_shot_failed_payload(
-                        shot_id=version.shot_id,
-                        version=version.version_number,
-                        error_code=exc.code,
-                        user_message=str(exc),
-                        credits_released=total_released,
-                        retryable=exc.code not in {"BUDGET_EXCEEDED", "FACT_GATE_BLOCKED"},
+                        duration_seconds=version.duration_seconds,
+                        thumbnail_url=None,
+                        credits_settled=effective_settled,
                     ),
                 )
                 await self._maybe_finalize_project_cancel(project_id, tenant_id=tenant_id)
-            return updated_ver or version
+                return updated_ver or version
+            except (StepBlocked, StepExecutionFailed) as exc:
+                is_reconcile = (
+                    exc.code.endswith("_SUBMIT_UNRECONCILED") or exc.code == "VIDEO_POLL_TIMEOUT"
+                )
+                target_status = ShotStatus.RECONCILING if is_reconcile else ShotStatus.FAILED
+                active_cr, settled_cr, released_cr = await self._ledger_credit_totals(
+                    project_id, version.id, tenant_id=tenant_id
+                )
+                now = datetime.now(UTC)
+                async with self.session_factory() as session, session.begin():
+                    s_repo = VideoShotRepository(session, tenant_id=tenant_id or self.tenant_id)
+                    updated_ver = await s_repo.update_shot_version(
+                        version.id,
+                        values={
+                            "status": target_status.value,
+                            "error_code": exc.code[:64],
+                            "error_detail": str(exc)[:2000],
+                            "credits_settled": settled_cr,
+                            "credits_released": released_cr,
+                            "finished_at": None if is_reconcile else now,
+                        },
+                        updated_at=now,
+                    )
+                    cur_shot = await s_repo.get_shot(project_id, version.shot_id, include_archived=True)
+                    if cur_shot is not None and cur_shot.current_version_id == version.id:
+                        await s_repo.update_shot(
+                            project_id,
+                            version.shot_id,
+                            values={"status": target_status.value},
+                            updated_at=now,
+                        )
+                if is_reconcile:
+                    await self.stream_event_writer.append(
+                        project_id,
+                        EVENT_SHOT_RECONCILE_REQUIRED,
+                        build_shot_reconcile_required_payload(
+                            shot_id=version.shot_id,
+                            version=version.version_number,
+                            credits_frozen=active_cr if active_cr > 0 else None,
+                            reason_code=exc.code,
+                        ),
+                    )
+                else:
+                    await self.stream_event_writer.append(
+                        project_id,
+                        EVENT_SHOT_FAILED,
+                        build_shot_failed_payload(
+                            shot_id=version.shot_id,
+                            version=version.version_number,
+                            error_code=exc.code,
+                            user_message=str(exc),
+                            credits_released=released_cr if released_cr > 0 else None,
+                            retryable=exc.code not in {"BUDGET_EXCEEDED", "FACT_GATE_BLOCKED"},
+                        ),
+                    )
+                    await self._maybe_finalize_project_cancel(project_id, tenant_id=tenant_id)
+                return updated_ver or version
+        finally:
+            async with self.session_factory() as session, session.begin():
+                await VideoShotRepository(
+                    session, tenant_id=tenant_id or self.tenant_id
+                ).release_shot_version_lease(version.id, lease_token=lease_token)
 
     async def _execute_shot_video(
         self,
@@ -501,6 +538,14 @@ class VideoShotExecutor:
             raise StepBlocked(exc.code, str(exc)) from exc
 
         attempt_id = reservation.attempt_id
+        if reservation.credits_reserved is not None:
+            async with self.session_factory() as session, session.begin():
+                await VideoShotRepository(
+                    session, tenant_id=tenant_id or self.tenant_id
+                ).update_shot_version(
+                    version.id,
+                    values={"credits_reserved": int(reservation.credits_reserved)},
+                )
         if reservation.kind == "resume":
             assert reservation.submission is not None
             submission = reservation.submission
@@ -573,11 +618,82 @@ class VideoShotExecutor:
             )
 
         # Already submitted → poll even if project cancel was requested!
+        # Enforce bounded poll count (per shot_version_id) and never fail an accepted attempt
+        # on transient polling / intake / probe errors (re-enqueue to reuse the same task_id).
         try:
             if self.requeue_on_poll_pending:
-                polled = await service.poll_once(submission, shot_dir)
-                if polled is None:
+                count_deferrals = getattr(self.journal, "count_poll_deferrals", None)
+                prior_polls = (
+                    await count_deferrals(
+                        project.id,
+                        StepKey.SEEDANCE_CLIPS.value,
+                        "video",
+                        submission.task_id,
+                        shot_version_id=version.id,
+                    )
+                    if callable(count_deferrals)
+                    else 0
+                )
+                try:
+                    polled = await service.poll_once(submission, shot_dir)
+                except (VideoProviderError, MediaIntakeError, MediaProbeError) as exc:
+                    total_polls = prior_polls + 1
+                    if total_polls >= self.max_polls:
+                        raise VideoPollTimeout(
+                            f"Video task {submission.task_id} did not finish "
+                            f"within {self.max_polls} polls (last error: {exc})."
+                        ) from exc
                     async with self.session_factory() as session, session.begin():
+                        await VideoProjectRepository(
+                            session, tenant_id=tenant_id or self.tenant_id
+                        ).append_event(
+                            project.id,
+                            "video.project.poll_deferred",
+                            {
+                                "step": StepKey.SEEDANCE_CLIPS.value,
+                                "operation": "video",
+                                "task_id": submission.task_id,
+                                "shot_id": str(version.shot_id),
+                                "shot_version_id": str(version.id),
+                                "poll_count": total_polls,
+                                "error_code": getattr(exc, "code", "VIDEO_POLL_TRANSIENT"),
+                            },
+                        )
+                        outbox = VideoProjectOutboxRepository(
+                            session, tenant_id=tenant_id or self.tenant_id
+                        )
+                        await outbox.enqueue_shot(
+                            project.id,
+                            shot_id=version.shot_id,
+                            shot_version_id=version.id,
+                            step_key=StepKey.SEEDANCE_CLIPS.value,
+                            project_revision=project.revision,
+                            task_name=VIDEO_PROJECT_TASK_NAME,
+                            delay_seconds=self.poll_interval_seconds,
+                        )
+                    return None
+                if polled is None:
+                    total_polls = prior_polls + 1
+                    if total_polls >= self.max_polls:
+                        raise VideoPollTimeout(
+                            f"Video task {submission.task_id} did not finish "
+                            f"within {self.max_polls} polls."
+                        )
+                    async with self.session_factory() as session, session.begin():
+                        await VideoProjectRepository(
+                            session, tenant_id=tenant_id or self.tenant_id
+                        ).append_event(
+                            project.id,
+                            "video.project.poll_deferred",
+                            {
+                                "step": StepKey.SEEDANCE_CLIPS.value,
+                                "operation": "video",
+                                "task_id": submission.task_id,
+                                "shot_id": str(version.shot_id),
+                                "shot_version_id": str(version.id),
+                                "poll_count": total_polls,
+                            },
+                        )
                         outbox = VideoProjectOutboxRepository(
                             session, tenant_id=tenant_id or self.tenant_id
                         )
@@ -594,8 +710,17 @@ class VideoShotExecutor:
                 result = polled
             else:
                 result = await service.complete(submission, shot_dir)
-        except (VideoProviderError, MediaIntakeError, MediaProbeError, VideoPollTimeout) as exc:
-            raise StepExecutionFailed(getattr(exc, "code", "VIDEO_POLL_FAILED"), str(exc)) from exc
+        except VideoPollTimeout as exc:
+            if attempt_id is not None:
+                await self.journal.mark_submit_unreconciled(
+                    attempt_id,
+                    error_code="VIDEO_POLL_TIMEOUT",
+                    error_detail=str(exc),
+                )
+            raise StepBlocked("VIDEO_POLL_TIMEOUT", str(exc)) from exc
+        except (VideoProviderError, MediaIntakeError, MediaProbeError):
+            # Non-requeue mode: propagate so caller can retry without marking an accepted attempt failed.
+            raise
         except VideoPollFailed as exc:
             if attempt_id is not None:
                 await self.journal.mark_submit_failed_after_accept(
@@ -668,6 +793,7 @@ class VideoShotExecutor:
         version: VideoShotVersion,
         limits: BudgetLimits,
         shot_dir: Path,
+        tenant_id: UUID | None = None,
     ) -> dict[str, Any]:
         assert self.tts_provider is not None
         voice_id = str(project.brief.get("voice_id") or self.default_voice_id).strip()
@@ -723,6 +849,14 @@ class VideoShotExecutor:
                 "credits_settled": 0,
             }
         attempt_id = reservation.attempt_id
+        if reservation.credits_reserved is not None:
+            async with self.session_factory() as session, session.begin():
+                await VideoShotRepository(
+                    session, tenant_id=tenant_id or self.tenant_id
+                ).update_shot_version(
+                    version.id,
+                    values={"credits_reserved": int(reservation.credits_reserved)},
+                )
         try:
             await ensure_paid_calls_enabled("tts")
         except StepBlocked as exc:
@@ -737,7 +871,7 @@ class VideoShotExecutor:
                 )
             raise
         try:
-            tts_result = await invoke_guarded_tts_synthesize(self.tts_provider, request)
+            tts_result = await self.tts_provider.synthesize(request)
         except TtsProviderError as exc:
             if getattr(exc, "submit_outcome", "unknown") == "not_accepted":
                 if attempt_id is not None:
@@ -1008,18 +1142,22 @@ class VideoShotExecutor:
         project_id: UUID,
         version: VideoShotVersion,
         *,
-        credits_released: int,
         tenant_id: UUID | None = None,
         clip_updates: dict[str, Any] | None = None,
     ) -> VideoShotVersion:
+        _active_cr, settled_cr, released_cr = await self._ledger_credit_totals(
+            project_id, version.id, tenant_id=tenant_id
+        )
         now = datetime.now(UTC)
         values: dict[str, Any] = {
             "status": ShotStatus.CANCELLED.value,
-            "credits_released": credits_released,
+            "credits_settled": settled_cr,
+            "credits_released": released_cr,
             "finished_at": now,
         }
         if clip_updates:
             values.update(clip_updates)
+            values["credits_settled"] = max(settled_cr, int(clip_updates.get("credits_settled") or 0))
         async with self.session_factory() as session, session.begin():
             s_repo = VideoShotRepository(session, tenant_id=tenant_id or self.tenant_id)
             updated = await s_repo.update_shot_version(version.id, values=values, updated_at=now)
@@ -1037,7 +1175,7 @@ class VideoShotExecutor:
             build_shot_cancelled_payload(
                 shot_id=version.shot_id,
                 version=version.version_number,
-                credits_released=credits_released,
+                credits_released=released_cr if released_cr > 0 else None,
             ),
         )
         await self._maybe_finalize_project_cancel(project_id, tenant_id=tenant_id)
@@ -1059,15 +1197,23 @@ class VideoShotExecutor:
             active_remaining = 0
             completed = 0
             cancelled = 0
+            reconciling = 0
             for shot in shots:
                 active = await s_repo.get_active_version_for_shot(shot.id)
                 if active is not None:
                     active_remaining += 1
+                    if active.status is ShotStatus.RECONCILING:
+                        reconciling += 1
                 elif shot.status is ShotStatus.SUCCEEDED:
                     completed += 1
                 elif shot.status is ShotStatus.CANCELLED:
                     cancelled += 1
-            if active_remaining == 0:
+                elif shot.status is ShotStatus.RECONCILING:
+                    reconciling += 1
+            if active_remaining == 0 and reconciling == 0:
+                summary = await PointsLedgerRepository(
+                    session, tenant_id=tenant_id or self.tenant_id
+                ).get_project_summary(project_id)
                 now = datetime.now(UTC)
                 finalized = project.mark_cancelled(now=now)
                 await p_repo.save(finalized)
@@ -1077,8 +1223,10 @@ class VideoShotExecutor:
                     build_project_cancelled_payload(
                         completed_shot_count=completed,
                         cancelled_shot_count=cancelled,
-                        reconciling_shot_count=0,
-                        credits_released_total=0,
+                        reconciling_shot_count=reconciling,
+                        credits_released_total=(
+                            summary.credits_released if summary.entry_count > 0 else None
+                        ),
                     ),
                     occurred_at=now,
                 )

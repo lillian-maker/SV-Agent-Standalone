@@ -88,7 +88,7 @@ from app.ports.text_provider import (
     TextProvider,
     TextProviderError,
 )
-from app.ports.tts_provider import TtsProvider, TtsProviderError, TtsRequest, TtsResult
+from app.ports.tts_provider import TtsProvider, TtsProviderError, TtsRequest
 from app.ports.video_execution_hooks import CancellationCheck, StreamEventWriter
 from app.ports.video_project_journal import (
     JournalSubmitBlocked,
@@ -2474,14 +2474,6 @@ class VideoProjectStepExecutor:
 
 
 _VOICE_KEYS = ("voiceover", "narration", "script", "text")
-
-
-async def invoke_guarded_tts_synthesize(
-    provider: TtsProvider,
-    request: TtsRequest,
-) -> TtsResult:
-    """Delegate TTS synthesis through the ledger-guarded executor module."""
-    return await provider.synthesize(request)
 
 
 def _short_idempotency_key(project_id: UUID, step_key: str, input_digest: str) -> str:

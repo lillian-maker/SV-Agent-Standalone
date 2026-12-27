@@ -231,3 +231,43 @@ def test_legacy_single_clip_uuid5_and_studio_status_derivation() -> None:
     key2 = shot_version_idempotency_key(project.id, "seedance_clips", virtual_id, 2, "a" * 64)
     assert len(key1) == 48
     assert key1 != key2
+
+
+def test_provider_duration_preflight_rejects_over_cap_and_base_min_cannot_lower_cap() -> None:
+    from app.domain.video.consistency import validate_shots_provider_duration_preflight
+    from app.domain.video.shots import ShotBudgetPreflightExceededError
+
+    # Lowering non-zero base limits does NOT lower derived multi-shot hard caps (max(base, derived)).
+    lower_base = BudgetLimits(max_video_seconds=10.0, max_credits=100, max_paid_submits=2)
+    derived_15 = BudgetLimits.for_multi_shot(target_duration_seconds=15, base=lower_base)
+    assert derived_15.max_video_seconds == 42.0
+    assert derived_15.max_credits == 1500
+    assert derived_15.max_paid_submits == 38
+
+    # 15s project with four 12s shots -> 48s > 42s cap MUST be rejected at preflight (free check).
+    with pytest.raises(ShotBudgetPreflightExceededError) as exc_15:
+        validate_shots_provider_duration_preflight(
+            (12, 12, 12, 12),
+            scene=SceneKey.S1_PRODUCT_DIRECT,
+            target_duration_seconds=15,
+            model_id="minimax-video-h3",
+        )
+    assert exc_15.value.code == "SHOT_PROVIDER_DURATION_EXCEEDS_CAP"
+
+    # 30s project with twelve 8s shots -> 96s > 84s cap MUST be rejected at preflight.
+    with pytest.raises(ShotBudgetPreflightExceededError):
+        validate_shots_provider_duration_preflight(
+            (8,) * 12,
+            scene=SceneKey.S1_PRODUCT_DIRECT,
+            target_duration_seconds=30,
+            model_id="minimax-video-h3",
+        )
+
+    # Balanced 15s 5x3s on H3 (rounded to 4s each = 20s <= 42s) passes preflight.
+    total = validate_shots_provider_duration_preflight(
+        (3,) * 5,
+        scene=SceneKey.S1_PRODUCT_DIRECT,
+        target_duration_seconds=15,
+        model_id="minimax-video-h3",
+    )
+    assert total == 20

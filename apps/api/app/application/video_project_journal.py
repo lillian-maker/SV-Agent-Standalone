@@ -451,16 +451,14 @@ class DbVideoProjectStepJournal:
                 await PointsLedgerRepository(session, tenant_id=self._tenant_id).lock_tenant_account()
                 await self._lock_and_verify_lease(session, project_id, lease_token)
                 await self._lock_shot_if_present(session, project_id, shot_id, shot_version_id)
-                existing = await self._video_submitted_task(
-                    session, project_id, step_key, shot_version_id=shot_version_id
-                )
-                if existing is not None:
-                    return VideoSubmitReservation(kind="resume", submission=existing)
                 submit_repo = VideoProjectSubmitRepository(session)
                 accepted = await submit_repo.find_accepted_attempt(
                     project_id, step_key, "video", shot_version_id=shot_version_id
                 )
                 if accepted is not None and accepted.external_task_id:
+                    reserve_entry = await PointsLedgerRepository(
+                        session, tenant_id=self._tenant_id
+                    ).get_reserve_by_attempt(accepted.id)
                     return VideoSubmitReservation(
                         kind="resume",
                         attempt_id=accepted.id,
@@ -470,7 +468,15 @@ class DbVideoProjectStepJournal:
                             task_id=accepted.external_task_id,
                             state=VideoTaskState.QUEUED,
                         ),
+                        credits_reserved=(
+                            int(reserve_entry.credits) if reserve_entry is not None else None
+                        ),
                     )
+                existing = await self._video_submitted_task(
+                    session, project_id, step_key, shot_version_id=shot_version_id
+                )
+                if existing is not None:
+                    return VideoSubmitReservation(kind="resume", submission=existing)
                 if await self._step_has_unreconciled(
                     session, project_id, step_key, "video", shot_version_id=shot_version_id
                 ):
@@ -497,7 +503,7 @@ class DbVideoProjectStepJournal:
                     shot_id=shot_id,
                     shot_version_id=shot_version_id,
                 )
-                await self._reserve_ledger_in_session(
+                reserved_credits = await self._reserve_ledger_in_session(
                     session,
                     attempt_id=attempt_id,
                     project_id=project_id,
@@ -525,7 +531,11 @@ class DbVideoProjectStepJournal:
                     _ATTEMPTED,
                     event_payload,
                 )
-                return VideoSubmitReservation(kind="proceed", attempt_id=attempt_id)
+                return VideoSubmitReservation(
+                    kind="proceed",
+                    attempt_id=attempt_id,
+                    credits_reserved=reserved_credits,
+                )
         except IntegrityError as exc:
             raise JournalSubmitBlocked(
                 "VIDEO_SUBMIT_UNRECONCILED",
@@ -553,16 +563,14 @@ class DbVideoProjectStepJournal:
                 await PointsLedgerRepository(session, tenant_id=self._tenant_id).lock_tenant_account()
                 await self._lock_and_verify_lease(session, project_id, lease_token)
                 await self._lock_shot_if_present(session, project_id, shot_id, shot_version_id)
-                existing = await self._image_submitted_task(
-                    session, project_id, step_key, shot_version_id=shot_version_id
-                )
-                if existing is not None:
-                    return ImageSubmitReservation(kind="resume", submission=existing)
                 submit_repo = VideoProjectSubmitRepository(session)
                 accepted = await submit_repo.find_accepted_attempt(
                     project_id, step_key, "image", shot_version_id=shot_version_id
                 )
                 if accepted is not None and accepted.external_task_id:
+                    reserve_entry = await PointsLedgerRepository(
+                        session, tenant_id=self._tenant_id
+                    ).get_reserve_by_attempt(accepted.id)
                     return ImageSubmitReservation(
                         kind="resume",
                         attempt_id=accepted.id,
@@ -571,7 +579,15 @@ class DbVideoProjectStepJournal:
                             model=accepted.model,
                             task_id=accepted.external_task_id,
                         ),
+                        credits_reserved=(
+                            int(reserve_entry.credits) if reserve_entry is not None else None
+                        ),
                     )
+                existing = await self._image_submitted_task(
+                    session, project_id, step_key, shot_version_id=shot_version_id
+                )
+                if existing is not None:
+                    return ImageSubmitReservation(kind="resume", submission=existing)
                 if await self._step_has_unreconciled(
                     session, project_id, step_key, "image", shot_version_id=shot_version_id
                 ):
@@ -598,7 +614,7 @@ class DbVideoProjectStepJournal:
                     shot_id=shot_id,
                     shot_version_id=shot_version_id,
                 )
-                await self._reserve_ledger_in_session(
+                reserved_credits = await self._reserve_ledger_in_session(
                     session,
                     attempt_id=attempt_id,
                     project_id=project_id,
@@ -626,7 +642,11 @@ class DbVideoProjectStepJournal:
                     _IMAGE_ATTEMPTED,
                     event_payload,
                 )
-                return ImageSubmitReservation(kind="proceed", attempt_id=attempt_id)
+                return ImageSubmitReservation(
+                    kind="proceed",
+                    attempt_id=attempt_id,
+                    credits_reserved=reserved_credits,
+                )
         except IntegrityError as exc:
             raise JournalSubmitBlocked(
                 "IMAGE_SUBMIT_UNRECONCILED",
@@ -693,7 +713,7 @@ class DbVideoProjectStepJournal:
                     shot_id=shot_id,
                     shot_version_id=shot_version_id,
                 )
-                await self._reserve_ledger_in_session(
+                reserved_credits = await self._reserve_ledger_in_session(
                     session,
                     attempt_id=attempt_id,
                     project_id=project_id,
@@ -721,7 +741,11 @@ class DbVideoProjectStepJournal:
                     _TTS_ATTEMPTED,
                     event_payload,
                 )
-                return TtsSubmitReservation(kind="proceed", attempt_id=attempt_id)
+                return TtsSubmitReservation(
+                    kind="proceed",
+                    attempt_id=attempt_id,
+                    credits_reserved=reserved_credits,
+                )
         except IntegrityError as exc:
             raise JournalSubmitBlocked(
                 "TTS_SUBMIT_UNRECONCILED",
@@ -840,7 +864,7 @@ class DbVideoProjectStepJournal:
         operation: SubmitOperation,
         error_code: str,
         error_detail: str,
-    ) -> None:
+    ) -> int:
         """Pre-acceptance rejection (not_accepted): release credits AND refund submit counter."""
         async with self._session_factory() as session, session.begin():
             await VideoProjectSubmitRepository(session).update_attempt(
@@ -849,7 +873,7 @@ class DbVideoProjectStepJournal:
                 error_code=error_code,
                 error_detail=error_detail,
             )
-            await PointsLedgerService(
+            released = await PointsLedgerService(
                 session,
                 tenant_id=self._tenant_id,
                 registry=self._price_card_registry,
@@ -870,6 +894,7 @@ class DbVideoProjectStepJournal:
                     "charged": False,
                 },
             )
+            return int(released.credits) if released is not None else 0
 
     async def mark_submit_succeeded(
         self,
@@ -986,7 +1011,7 @@ class DbVideoProjectStepJournal:
         units: dict[str, Any],
         resolution: str | None,
         limits: BudgetLimits,
-    ) -> None:
+    ) -> int:
         ledger = PointsLedgerService(
             session,
             tenant_id=self._tenant_id,
@@ -1000,7 +1025,7 @@ class DbVideoProjectStepJournal:
             # pre-acceptance rejection or confirm_not_charged get a fresh reserve entry,
             # while duplicate calls for the same attempt remain idempotent.
             ledger_idempotency_key = f"{idempotency_key}:{attempt_id}"[:128]
-            await ledger.reserve(
+            entry, _quote = await ledger.reserve(
                 reservation_id=attempt_id,
                 idempotency_key=ledger_idempotency_key,
                 scope_type="video_project",
@@ -1017,6 +1042,7 @@ class DbVideoProjectStepJournal:
                 lock_tenant=False,  # Already locked in fixed order before video_projects.
                 metadata={"submit_idempotency_key": idempotency_key},
             )
+            return int(entry.credits)
         except (
             BudgetExceeded,
             CostCapExceeded,

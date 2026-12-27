@@ -1,9 +1,10 @@
 from datetime import UTC, datetime
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.db.points_ledger_models import PointsLedgerEntryRecord
 from app.adapters.db.tenant_guard import resolve_session_tenant
 from app.adapters.db.video_project_models import (
     VideoProjectReconciliationRecord,
@@ -173,6 +174,43 @@ class VideoProjectSubmitRepository:
                 VideoProjectSubmitAttemptRecord.project_id == project_id,
                 VideoProjectRecord.tenant_id == self._tenant_id,
                 VideoProjectSubmitAttemptRecord.status.in_(ACTIVE_ATTEMPT_STATUSES),
+            )
+            .order_by(VideoProjectSubmitAttemptRecord.created_at)
+        )
+        return list(records)
+
+    async def list_open_unsettled_attempts_for_shot_version(
+        self,
+        project_id: UUID,
+        shot_version_id: UUID,
+    ) -> list[VideoProjectSubmitAttemptRecord]:
+        """Return attempts that block terminal failed/cancelled shot version transition."""
+        terminal_alias = PointsLedgerEntryRecord.__table__.alias("ple_vpsa_term")
+        has_terminal = (
+            select(terminal_alias.c.id)
+            .where(
+                terminal_alias.c.attempt_id == VideoProjectSubmitAttemptRecord.id,
+                terminal_alias.c.entry_type.in_(("settle", "release")),
+            )
+            .exists()
+        )
+        records = await self._session.scalars(
+            select(VideoProjectSubmitAttemptRecord)
+            .join(
+                VideoProjectRecord,
+                VideoProjectRecord.id == VideoProjectSubmitAttemptRecord.project_id,
+            )
+            .where(
+                VideoProjectSubmitAttemptRecord.project_id == project_id,
+                VideoProjectSubmitAttemptRecord.shot_version_id == shot_version_id,
+                VideoProjectRecord.tenant_id == self._tenant_id,
+                or_(
+                    VideoProjectSubmitAttemptRecord.status.in_(ACTIVE_ATTEMPT_STATUSES),
+                    and_(
+                        VideoProjectSubmitAttemptRecord.status == "accepted",
+                        ~has_terminal,
+                    ),
+                ),
             )
             .order_by(VideoProjectSubmitAttemptRecord.created_at)
         )

@@ -247,7 +247,26 @@ class VideoProjectReconciliationService:
                     reason_code="MANUAL_CONFIRM_CHARGED",
                 )
             if shot_version_id is not None and shot_id is not None:
+                from datetime import UTC, datetime
+
+                from app.adapters.db.points_ledger_repository import PointsLedgerRepository
+                from app.adapters.db.video_project_outbox_repository import (
+                    VideoProjectOutboxRepository,
+                )
+                from app.application.outbox import VIDEO_PROJECT_TASK_NAME
+                from app.domain.video.stream_events import (
+                    EVENT_PROJECT_CANCELLED,
+                    build_project_cancelled_payload,
+                )
+
+                now_rec = datetime.now(UTC)
                 shots_repo = VideoShotRepository(self._session)
+                ledger_repo = PointsLedgerRepository(self._session)
+                _active_cr, settled_cr, released_cr = (
+                    await ledger_repo.get_shot_version_credit_totals(
+                        project_id, shot_version_id
+                    )
+                )
                 next_shot_status = (
                     ShotStatus.GENERATING.value
                     if command.resolution == "attach_task_id"
@@ -257,14 +276,74 @@ class VideoProjectReconciliationService:
                         else ShotStatus.FAILED.value
                     )
                 )
+                ver_updates: dict[str, object] = {
+                    "status": next_shot_status,
+                    "credits_settled": settled_cr,
+                    "credits_released": released_cr,
+                }
+                if next_shot_status in (ShotStatus.CANCELLED.value, ShotStatus.FAILED.value):
+                    ver_updates["finished_at"] = now_rec
                 await shots_repo.update_shot_version(
-                    shot_version_id, values={"status": next_shot_status}
+                    shot_version_id, values=ver_updates, updated_at=now_rec
                 )
                 shot = await shots_repo.get_shot(project_id, shot_id, include_archived=True)
                 if shot is not None and shot.current_version_id == shot_version_id:
                     await shots_repo.update_shot(
-                        project_id, shot_id, values={"status": next_shot_status}
+                        project_id, shot_id, values={"status": next_shot_status}, updated_at=now_rec
                     )
+                if command.resolution == "attach_task_id":
+                    await VideoProjectOutboxRepository(self._session).enqueue_shot(
+                        project_id,
+                        shot_id=shot_id,
+                        shot_version_id=shot_version_id,
+                        step_key=step_key,
+                        project_revision=project.revision,
+                        task_name=VIDEO_PROJECT_TASK_NAME,
+                        extra_payload={
+                            "reconciled": True,
+                            "reconciliation_id": str(record.id),
+                        },
+                    )
+                elif (
+                    project.cancel_requested_at is not None
+                    and project.cancelled_at is None
+                ):
+                    all_shots = await shots_repo.list_shots(project_id)
+                    remaining_active = 0
+                    completed_cnt = 0
+                    cancelled_cnt = 0
+                    reconciling_cnt = 0
+                    for s_item in all_shots:
+                        act = await shots_repo.get_active_version_for_shot(s_item.id)
+                        if act is not None:
+                            remaining_active += 1
+                            if act.status is ShotStatus.RECONCILING:
+                                reconciling_cnt += 1
+                        elif s_item.status is ShotStatus.SUCCEEDED:
+                            completed_cnt += 1
+                        elif s_item.status is ShotStatus.CANCELLED:
+                            cancelled_cnt += 1
+                        elif s_item.status is ShotStatus.RECONCILING:
+                            reconciling_cnt += 1
+                    if remaining_active == 0 and reconciling_cnt == 0:
+                        proj_summary = await ledger_repo.get_project_summary(project_id)
+                        finalized = project.mark_cancelled(now=now_rec)
+                        await self._projects.save(finalized)
+                        await shots_repo.append_stream_event(
+                            project_id,
+                            EVENT_PROJECT_CANCELLED,
+                            build_project_cancelled_payload(
+                                completed_shot_count=completed_cnt,
+                                cancelled_shot_count=cancelled_cnt,
+                                reconciling_shot_count=reconciling_cnt,
+                                credits_released_total=(
+                                    proj_summary.credits_released
+                                    if proj_summary.entry_count > 0
+                                    else None
+                                ),
+                            ),
+                            occurred_at=now_rec,
+                        )
 
         await self._projects.append_event(
             project_id,

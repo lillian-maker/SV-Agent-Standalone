@@ -62,6 +62,7 @@ async def test_migration_0034_round_trip_triggers_and_legacy_readonly() -> None:
                             "'trg_video_projects_storyboard_binding_immutable',"
                             "'trg_vps_no_delete',"
                             "'trg_vpsv_append_only_guard',"
+                            "'trg_vpsv_terminal_no_open_attempt',"
                             "'trg_vpse_append_only'"
                             ")"
                         )
@@ -72,6 +73,7 @@ async def test_migration_0034_round_trip_triggers_and_legacy_readonly() -> None:
                 "trg_video_projects_storyboard_binding_immutable",
                 "trg_vps_no_delete",
                 "trg_vpsv_append_only_guard",
+                "trg_vpsv_terminal_no_open_attempt",
                 "trg_vpse_append_only",
             }
 

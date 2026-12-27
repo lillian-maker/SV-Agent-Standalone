@@ -212,3 +212,39 @@ def test_mock_lifecycle_events_validate_and_forbidden_keys_rejected() -> None:
         )
     with pytest.raises(ValueError):
         assert_sanitized_event_payload("unknown.event", {})
+
+
+def test_event_builders_omit_unknown_credit_fields_instead_of_faking_zero() -> None:
+    sid = uuid4()
+    started = build_shot_generation_started_payload(
+        shot_id=sid, version=1, credits_reserved=None
+    )
+    assert "credits_reserved" not in started
+    regen = build_shot_regenerating_payload(
+        shot_id=sid, version=2, previous_version=1, credits_reserved=None
+    )
+    assert "credits_reserved" not in regen
+    reconcile = build_shot_reconcile_required_payload(
+        shot_id=sid, version=1, credits_frozen=None, reason_code="VIDEO_POLL_TIMEOUT"
+    )
+    assert "credits_frozen" not in reconcile
+    failed = build_shot_failed_payload(
+        shot_id=sid,
+        version=1,
+        error_code="OUTBOX_MAX_DELIVERY_ATTEMPTS",
+        user_message="failed",
+        credits_released=None,
+        retryable=True,
+    )
+    assert "credits_released" not in failed
+    cancelled = build_shot_cancelled_payload(
+        shot_id=sid, version=1, credits_released=None
+    )
+    assert "credits_released" not in cancelled
+    proj_cancelled = build_project_cancelled_payload(
+        completed_shot_count=1,
+        cancelled_shot_count=1,
+        reconciling_shot_count=0,
+        credits_released_total=None,
+    )
+    assert "credits_released_total" not in proj_cancelled

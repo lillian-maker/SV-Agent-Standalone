@@ -154,15 +154,16 @@ def build_shot_generation_started_payload(
     *,
     shot_id: UUID,
     version: int,
-    credits_reserved: int,
+    credits_reserved: int | None = None,
     provisional: bool = True,
 ) -> dict[str, Any]:
-    payload = {
+    payload: dict[str, Any] = {
         "shot_id": str(shot_id),
         "version": int(version),
-        "credits_reserved": int(credits_reserved),
         "provisional": bool(provisional),
     }
+    if credits_reserved is not None:
+        payload["credits_reserved"] = int(credits_reserved)
     assert_sanitized_event_payload(EVENT_SHOT_GENERATION_STARTED, payload)
     return payload
 
@@ -211,17 +212,18 @@ def build_shot_failed_payload(
     version: int,
     error_code: str,
     user_message: str,
-    credits_released: int,
+    credits_released: int | None = None,
     retryable: bool,
 ) -> dict[str, Any]:
-    payload = {
+    payload: dict[str, Any] = {
         "shot_id": str(shot_id),
         "version": int(version),
         "error_code": error_code,
         "user_message": user_message[:500],
-        "credits_released": int(credits_released),
         "retryable": bool(retryable),
     }
+    if credits_released is not None:
+        payload["credits_released"] = int(credits_released)
     assert_sanitized_event_payload(EVENT_SHOT_FAILED, payload)
     return payload
 
@@ -231,16 +233,17 @@ def build_shot_regenerating_payload(
     shot_id: UUID,
     version: int,
     previous_version: int,
-    credits_reserved: int,
+    credits_reserved: int | None = None,
     provisional: bool = True,
 ) -> dict[str, Any]:
-    payload = {
+    payload: dict[str, Any] = {
         "shot_id": str(shot_id),
         "version": int(version),
         "previous_version": int(previous_version),
-        "credits_reserved": int(credits_reserved),
         "provisional": bool(provisional),
     }
+    if credits_reserved is not None:
+        payload["credits_reserved"] = int(credits_reserved)
     assert_sanitized_event_payload(EVENT_SHOT_REGENERATING, payload)
     return payload
 
@@ -249,15 +252,16 @@ def build_shot_reconcile_required_payload(
     *,
     shot_id: UUID,
     version: int,
-    credits_frozen: int,
+    credits_frozen: int | None = None,
     reason_code: str,
 ) -> dict[str, Any]:
-    payload = {
+    payload: dict[str, Any] = {
         "shot_id": str(shot_id),
         "version": int(version),
-        "credits_frozen": int(credits_frozen),
         "reason_code": reason_code,
     }
+    if credits_frozen is not None:
+        payload["credits_frozen"] = int(credits_frozen)
     assert_sanitized_event_payload(EVENT_SHOT_RECONCILE_REQUIRED, payload)
     return payload
 
@@ -266,13 +270,14 @@ def build_shot_cancelled_payload(
     *,
     shot_id: UUID,
     version: int,
-    credits_released: int,
+    credits_released: int | None = None,
 ) -> dict[str, Any]:
-    payload = {
+    payload: dict[str, Any] = {
         "shot_id": str(shot_id),
         "version": int(version),
-        "credits_released": int(credits_released),
     }
+    if credits_released is not None:
+        payload["credits_released"] = int(credits_released)
     assert_sanitized_event_payload(EVENT_SHOT_CANCELLED, payload)
     return payload
 
@@ -367,13 +372,14 @@ def build_project_cancelled_payload(
     completed_shot_count: int,
     cancelled_shot_count: int,
     reconciling_shot_count: int,
-    credits_released_total: int,
+    credits_released_total: int | None = None,
 ) -> dict[str, Any]:
-    payload = {
+    payload: dict[str, Any] = {
         "completed_shot_count": int(completed_shot_count),
         "cancelled_shot_count": int(cancelled_shot_count),
         "reconciling_shot_count": int(reconciling_shot_count),
-        "credits_released_total": int(credits_released_total),
     }
+    if credits_released_total is not None:
+        payload["credits_released_total"] = int(credits_released_total)
     assert_sanitized_event_payload(EVENT_PROJECT_CANCELLED, payload)
     return payload

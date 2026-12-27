@@ -606,15 +606,15 @@ async def test_cancel_semantics_reconcile_and_unbound_fast_mode(
             with pytest.raises(ShotsIncompleteError):
                 await executor.assemble_multishot(project.id, tenant_id=tenant_id)
 
-            # Once marked cancelled, project internal status=failed + PROJECT_CANCELLED
-            # and Studio status derives to CANCELLED.
+            # reconcile(confirm_not_charged) automatically finalized the pending project cancel
+            # with status=failed + PROJECT_CANCELLED, so Studio status derives to CANCELLED.
             async with factory() as session, session.begin():
                 p_repo = VideoProjectRepository(session, tenant_id=tenant_id)
                 cur = await p_repo.get_for_update(project.id)
                 assert cur is not None
-                marked = cur.mark_cancelled()
-                await p_repo.save(marked)
-                assert derive_studio_project_status(marked) is StudioProjectStatus.CANCELLED
+                assert cur.cancelled_at is not None
+                assert cur.status is VideoProjectStatus.FAILED
+                assert derive_studio_project_status(cur) is StudioProjectStatus.CANCELLED
                 with pytest.raises(ProjectCancelledError):
                     await VideoShotService(session, tenant_id=tenant_id).dispatch_shot_generation(
                         project.id, shots[2].id
@@ -700,5 +700,440 @@ async def test_crash_recovery_resumes_same_task_and_cancel_drains_inflight_shot(
                 assert final_proj.cancelled_at is not None
                 assert any(s.error_code == "PROJECT_CANCELLED" for s in final_proj.steps)
                 assert derive_studio_project_status(final_proj) is StudioProjectStatus.CANCELLED
+    finally:
+        await engine.dispose()
+
+
+async def test_accepted_poll_transient_error_reuses_same_task_without_dangling_reserve(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _allow_paid(_op: str) -> None:
+        return None
+
+    monkeypatch.setattr(
+        "app.application.video_shot_executor.ensure_paid_calls_enabled",
+        _allow_paid,
+    )
+
+    class _FlakyPollVideoProvider(_FakeVideoProvider):
+        def __init__(self) -> None:
+            super().__init__()
+            self._failed_once = False
+
+        async def get_status(self, submission: VideoSubmission) -> VideoTaskStatus:
+            self.polls.append(submission.task_id)
+            if not self._failed_once:
+                self._failed_once = True
+                raise VideoProviderUnavailable("transient poll network blip")
+            return VideoTaskStatus(
+                task_id=submission.task_id,
+                state=VideoTaskState.SUCCEEDED,
+                output_url=f"https://fake.local/{submission.task_id}.mp4",
+            )
+
+    engine = create_async_engine(_db_url(), poolclass=NullPool)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        async with factory() as session, session.begin():
+            tenant_id = await _seed_tenant_with_credits(session, 5000)
+            sb_id, _s, _sn, _f, _pf = await _seed_storyboard(
+                session, tenant_id, shot_count=3, shot_duration=5
+            )
+            svc = VideoShotService(session, tenant_id=tenant_id)
+            project, shots = await svc.create_project_from_storyboard(
+                StoryboardProjectCreateCommand(
+                    storyboard_id=sb_id,
+                    brief={
+                        "selling_points": ["12 hours insulation"],
+                        "usage_scene": "commute",
+                        "tone": "warm",
+                    },
+                    target_duration_seconds=15,
+                    skip_script_gate=True,
+                )
+            )
+            disp = await svc.dispatch_shot_generation(project.id, shots[0].id)
+
+        flaky = _FlakyPollVideoProvider()
+        with tenant_scope(tenant_id):
+            executor = VideoShotExecutor(
+                session_factory=factory,
+                video_provider=flaky,
+                intake=_FakeIntake(),
+                probe=_FakeProbe(),
+                assembler=_FakeAssembler(),
+                journal=DbVideoProjectStepJournal(factory, tenant_id=tenant_id),
+                output_root=tmp_path,
+                poll_interval_seconds=0.01,
+                max_polls=3,
+                requeue_on_poll_pending=True,
+                tenant_id=tenant_id,
+            )
+            first = await executor.execute_shot_version(
+                project.id, disp.version.id, tenant_id=tenant_id
+            )
+            assert first.status is ShotStatus.GENERATING
+            assert len(flaky.submits) == 1
+
+            async with factory() as session:
+                requeued = await session.scalar(
+                    text(
+                        "SELECT count(*) FROM video_project_outbox_events "
+                        "WHERE project_id = :pid AND shot_version_id = :svid "
+                        "AND delivery_state = 'pending' "
+                        "AND event_type = 'video_project.shot.dispatch.v1'"
+                    ),
+                    {"pid": project.id, "svid": disp.version.id},
+                )
+                assert int(requeued or 0) >= 1
+
+            second = await executor.execute_shot_version(
+                project.id, disp.version.id, tenant_id=tenant_id
+            )
+            assert second.status is ShotStatus.SUCCEEDED
+            assert len(flaky.submits) == 1
+            assert flaky.polls == ["task-1", "task-1"]
+
+            async with factory() as session:
+                bind_session_tenant(session, tenant_id)
+                active, settled, _released = await PointsLedgerRepository(
+                    session, tenant_id=tenant_id
+                ).get_shot_version_credit_totals(project.id, disp.version.id)
+                assert active == 0
+                assert settled > 0
+    finally:
+        await engine.dispose()
+
+
+async def test_db_invariant_blocks_terminal_failed_or_cancelled_with_open_attempt() -> None:
+    from sqlalchemy.exc import DBAPIError
+
+    engine = create_async_engine(_db_url(), poolclass=NullPool)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        async with factory() as session, session.begin():
+            tenant_id = await _seed_tenant_with_credits(session, 5000)
+            sb_id, _s, _sn, _f, _pf = await _seed_storyboard(
+                session, tenant_id, shot_count=3, shot_duration=5
+            )
+            project, shots = await VideoShotService(
+                session, tenant_id=tenant_id
+            ).create_project_from_storyboard(
+                StoryboardProjectCreateCommand(
+                    storyboard_id=sb_id,
+                    brief={
+                        "selling_points": ["12 hours insulation"],
+                        "usage_scene": "commute",
+                        "tone": "warm",
+                    },
+                    target_duration_seconds=15,
+                    skip_script_gate=True,
+                )
+            )
+            disp = await VideoShotService(session, tenant_id=tenant_id).dispatch_shot_generation(
+                project.id, shots[0].id
+            )
+            await session.execute(
+                text(
+                    "INSERT INTO video_project_submit_attempts "
+                    "(id, project_id, shot_id, shot_version_id, step_key, operation, "
+                    "input_digest, idempotency_key, provider, model, status, created_at, updated_at) "
+                    "VALUES (:aid, :pid, :sid, :svid, 'seedance_clips', 'video', :dig, :ikey, "
+                    "'fake', 'minimax-video-h3', 'accepted', now(), now())"
+                ),
+                {
+                    "aid": uuid4(),
+                    "pid": project.id,
+                    "sid": shots[0].id,
+                    "svid": disp.version.id,
+                    "dig": "a" * 64,
+                    "ikey": f"inv-{uuid4().hex}",
+                },
+            )
+            for terminal in ("failed", "cancelled"):
+                with pytest.raises(DBAPIError):
+                    async with session.begin_nested():
+                        await session.execute(
+                            text(
+                                "UPDATE video_project_shot_versions "
+                                "SET status = :st WHERE id = :svid"
+                            ),
+                            {"st": terminal, "svid": disp.version.id},
+                        )
+    finally:
+        await engine.dispose()
+
+
+async def test_shot_poll_bound_enters_reconciling_at_max_polls(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _allow_paid(_op: str) -> None:
+        return None
+
+    monkeypatch.setattr(
+        "app.application.video_shot_executor.ensure_paid_calls_enabled",
+        _allow_paid,
+    )
+    engine = create_async_engine(_db_url(), poolclass=NullPool)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        async with factory() as session, session.begin():
+            tenant_id = await _seed_tenant_with_credits(session, 5000)
+            sb_id, _s, _sn, _f, _pf = await _seed_storyboard(
+                session, tenant_id, shot_count=3, shot_duration=5
+            )
+            svc = VideoShotService(session, tenant_id=tenant_id)
+            project, shots = await svc.create_project_from_storyboard(
+                StoryboardProjectCreateCommand(
+                    storyboard_id=sb_id,
+                    brief={
+                        "selling_points": ["12 hours insulation"],
+                        "usage_scene": "commute",
+                        "tone": "warm",
+                    },
+                    target_duration_seconds=15,
+                    skip_script_gate=True,
+                )
+            )
+            disp = await svc.dispatch_shot_generation(project.id, shots[0].id)
+
+        always_running = _FakeVideoProvider(stay_running_polls=10)
+        with tenant_scope(tenant_id):
+            executor = VideoShotExecutor(
+                session_factory=factory,
+                video_provider=always_running,
+                intake=_FakeIntake(),
+                probe=_FakeProbe(),
+                assembler=_FakeAssembler(),
+                journal=DbVideoProjectStepJournal(factory, tenant_id=tenant_id),
+                output_root=tmp_path,
+                poll_interval_seconds=0.01,
+                max_polls=2,
+                requeue_on_poll_pending=True,
+                tenant_id=tenant_id,
+            )
+            r1 = await executor.execute_shot_version(
+                project.id, disp.version.id, tenant_id=tenant_id
+            )
+            assert r1.status is ShotStatus.GENERATING
+            r2 = await executor.execute_shot_version(
+                project.id, disp.version.id, tenant_id=tenant_id
+            )
+            assert r2.status is ShotStatus.RECONCILING
+            assert r2.error_code == "VIDEO_POLL_TIMEOUT"
+            assert len(always_running.submits) == 1
+
+            async with factory() as session:
+                events = await VideoStreamEventService(session, tenant_id=tenant_id).list_after(
+                    project.id
+                )
+                rec_events = [e for e in events if e.event_type == "shot.reconcile_required"]
+                assert len(rec_events) == 1
+                assert rec_events[0].payload["credits_frozen"] > 0
+    finally:
+        await engine.dispose()
+
+
+async def test_outbox_dead_letter_with_accepted_attempt_enters_reconciling_and_emits_event(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from app.application.outbox import publish_pending_video_project_outbox
+
+    async def _allow_paid(_op: str) -> None:
+        return None
+
+    monkeypatch.setattr(
+        "app.application.video_shot_executor.ensure_paid_calls_enabled",
+        _allow_paid,
+    )
+    engine = create_async_engine(_db_url(), poolclass=NullPool)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        async with factory() as session, session.begin():
+            tenant_id = await _seed_tenant_with_credits(session, 5000)
+            sb_id, _s, _sn, _f, _pf = await _seed_storyboard(
+                session, tenant_id, shot_count=3, shot_duration=5
+            )
+            svc = VideoShotService(session, tenant_id=tenant_id)
+            project, shots = await svc.create_project_from_storyboard(
+                StoryboardProjectCreateCommand(
+                    storyboard_id=sb_id,
+                    brief={
+                        "selling_points": ["12 hours insulation"],
+                        "usage_scene": "commute",
+                        "tone": "warm",
+                    },
+                    target_duration_seconds=15,
+                    skip_script_gate=True,
+                )
+            )
+            disp = await svc.dispatch_shot_generation(project.id, shots[0].id)
+
+        # Submit task-1 and leave it generating with an open accepted attempt.
+        video_fake = _FakeVideoProvider(stay_running_polls=10)
+        with tenant_scope(tenant_id):
+            executor = VideoShotExecutor(
+                session_factory=factory,
+                video_provider=video_fake,
+                intake=_FakeIntake(),
+                probe=_FakeProbe(),
+                assembler=_FakeAssembler(),
+                journal=DbVideoProjectStepJournal(factory, tenant_id=tenant_id),
+                output_root=tmp_path,
+                poll_interval_seconds=0.01,
+                max_polls=5,
+                requeue_on_poll_pending=True,
+                tenant_id=tenant_id,
+            )
+            await executor.execute_shot_version(project.id, disp.version.id, tenant_id=tenant_id)
+
+            async with factory() as session, session.begin():
+                bind_session_tenant(session, tenant_id)
+                await session.execute(
+                    text(
+                        "UPDATE video_project_outbox_events SET delivery_attempt_count = 99, "
+                        "delivery_state = 'pending' WHERE project_id = :pid AND shot_version_id = :svid"
+                    ),
+                    {"pid": project.id, "svid": disp.version.id},
+                )
+                res = await publish_pending_video_project_outbox(
+                    session,
+                    lambda *_a, **_kw: None,
+                    limit=1,
+                    max_delivery_attempts=1,
+                )
+                assert res.dead_lettered == 1
+
+            async with factory() as session:
+                ver = await VideoShotRepository(session, tenant_id=tenant_id).get_shot_version(
+                    disp.version.id
+                )
+                assert ver is not None and ver.status is ShotStatus.RECONCILING
+                events = await VideoStreamEventService(session, tenant_id=tenant_id).list_after(
+                    project.id
+                )
+                rec_events = [e for e in events if e.event_type == "shot.reconcile_required"]
+                assert rec_events
+                assert rec_events[-1].payload["credits_frozen"] > 0
+    finally:
+        await engine.dispose()
+
+
+async def test_reconcile_attach_task_id_enqueues_outbox_and_settles(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async def _allow_paid(_op: str) -> None:
+        return None
+
+    monkeypatch.setattr(
+        "app.application.video_shot_executor.ensure_paid_calls_enabled",
+        _allow_paid,
+    )
+    engine = create_async_engine(_db_url(), poolclass=NullPool)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        async with factory() as session, session.begin():
+            tenant_id = await _seed_tenant_with_credits(session, 5000)
+            sb_id, _s, _sn, _f, _pf = await _seed_storyboard(
+                session, tenant_id, shot_count=3, shot_duration=5
+            )
+            svc = VideoShotService(session, tenant_id=tenant_id)
+            project, shots = await svc.create_project_from_storyboard(
+                StoryboardProjectCreateCommand(
+                    storyboard_id=sb_id,
+                    brief={
+                        "selling_points": ["12 hours insulation"],
+                        "usage_scene": "commute",
+                        "tone": "warm",
+                    },
+                    target_duration_seconds=15,
+                    skip_script_gate=True,
+                )
+            )
+            disp = await svc.dispatch_shot_generation(project.id, shots[0].id)
+
+        video_fake = _FakeVideoProvider(fail_first_submit_unknown=True)
+        with tenant_scope(tenant_id):
+            executor = VideoShotExecutor(
+                session_factory=factory,
+                video_provider=video_fake,
+                intake=_FakeIntake(),
+                probe=_FakeProbe(),
+                assembler=_FakeAssembler(),
+                journal=DbVideoProjectStepJournal(factory, tenant_id=tenant_id),
+                output_root=tmp_path,
+                poll_interval_seconds=0.01,
+                requeue_on_poll_pending=False,
+                tenant_id=tenant_id,
+            )
+            v1 = await executor.execute_shot_version(
+                project.id, disp.version.id, tenant_id=tenant_id
+            )
+            assert v1.status is ShotStatus.RECONCILING
+
+            async with factory() as session, session.begin():
+                bind_session_tenant(session, tenant_id)
+                queued_before = int(
+                    (
+                        await session.scalar(
+                            text(
+                                "SELECT count(*) FROM video_project_outbox_events "
+                                "WHERE project_id = :pid AND shot_version_id = :svid "
+                                "AND delivery_state = 'pending' "
+                                "AND event_type = 'video_project.shot.dispatch.v1'"
+                            ),
+                            {"pid": project.id, "svid": disp.version.id},
+                        )
+                    )
+                    or 0
+                )
+                attempt_id = await session.scalar(
+                    text(
+                        "SELECT id FROM video_project_submit_attempts "
+                        "WHERE project_id = :pid AND shot_version_id = :svid"
+                    ),
+                    {"pid": project.id, "svid": disp.version.id},
+                )
+                assert attempt_id is not None
+                await VideoProjectReconciliationService(session).reconcile(
+                    project.id,
+                    ReconciliationCommand(
+                        resolution="attach_task_id",
+                        operator="ops-tester",
+                        evidence="provider console shows task-attached-1",
+                        attempt_id=attempt_id,
+                        external_task_id="task-attached-1",
+                    ),
+                )
+                queued_after = await session.scalar(
+                    text(
+                        "SELECT count(*) FROM video_project_outbox_events "
+                        "WHERE project_id = :pid AND shot_version_id = :svid "
+                        "AND delivery_state = 'pending' "
+                        "AND event_type = 'video_project.shot.dispatch.v1'"
+                    ),
+                    {"pid": project.id, "svid": disp.version.id},
+                )
+                assert int(queued_after or 0) == queued_before + 1
+
+            # Resumed worker MUST poll task-attached-1 without submitting again and settle ledger.
+            done = await executor.execute_shot_version(
+                project.id, disp.version.id, tenant_id=tenant_id
+            )
+            assert done.status is ShotStatus.SUCCEEDED
+            assert len(video_fake.submits) == 1
+            assert "task-attached-1" in video_fake.polls
+
+            async with factory() as session:
+                bind_session_tenant(session, tenant_id)
+                active, settled, _released = await PointsLedgerRepository(
+                    session, tenant_id=tenant_id
+                ).get_shot_version_credit_totals(project.id, disp.version.id)
+                assert active == 0
+                assert settled > 0
     finally:
         await engine.dispose()

@@ -123,6 +123,10 @@ class VoiceoverTooLongError(ShotDomainError):
     code = "VOICEOVER_TOO_LONG"
 
 
+class ShotBudgetPreflightExceededError(ShotDomainError):
+    code = "SHOT_PROVIDER_DURATION_EXCEEDS_CAP"
+
+
 @dataclass(frozen=True, slots=True)
 class VideoShot:
     id: UUID

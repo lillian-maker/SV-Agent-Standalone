@@ -20,6 +20,7 @@ APP_ROOT = REPO_ROOT / "apps" / "api" / "app"
 ALLOWED_PAID_CALL_FILES: frozenset[str] = frozenset(
     {
         "apps/api/app/application/video_project_executor.py",
+        "apps/api/app/application/video_shot_executor.py",
         "apps/api/app/application/video_poll_service.py",
         "apps/api/app/application/script_ledger_provider.py",
         "apps/api/app/application/generations.py",
@@ -84,6 +85,53 @@ def test_executor_text_and_sync_image_paths_reserve_before_calling_provider() ->
 
     tasks_src = (APP_ROOT / "worker" / "tasks.py").read_text(encoding="utf-8")
     assert "LedgerGuardedScriptProvider" in tasks_src
+
+
+def test_shot_executor_paid_calls_reserve_and_guard_before_provider() -> None:
+    executor_src = (APP_ROOT / "application" / "video_project_executor.py").read_text(
+        encoding="utf-8"
+    )
+    assert "invoke_guarded_tts_synthesize" not in executor_src
+
+    shot_path = APP_ROOT / "application" / "video_shot_executor.py"
+    shot_src = shot_path.read_text(encoding="utf-8")
+    assert "invoke_guarded_tts_synthesize" not in shot_src
+
+    tree = ast.parse(shot_src, filename=str(shot_path))
+    checked_methods = 0
+    for node in ast.walk(tree):
+        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            continue
+        provider_lines: list[int] = []
+        reserve_lines: list[int] = []
+        guard_lines: list[int] = []
+        for child in ast.walk(node):
+            if not isinstance(child, ast.Call):
+                continue
+            if isinstance(child.func, ast.Attribute):
+                attr = child.func.attr
+                recv = ast.unparse(child.func.value)
+                if (
+                    attr in {"submit", "synthesize", "generate"}
+                    and any(k in recv for k in ("provider", "service"))
+                    and (attr == "submit" or "provider" in recv)
+                ):
+                    provider_lines.append(child.lineno)
+                if attr.startswith("reserve_") and attr.endswith("_submit"):
+                    reserve_lines.append(child.lineno)
+            elif isinstance(child.func, ast.Name) and child.func.id == "ensure_paid_calls_enabled":
+                guard_lines.append(child.lineno)
+        if not provider_lines:
+            continue
+        checked_methods += 1
+        first_call = min(provider_lines)
+        assert reserve_lines and min(reserve_lines) < first_call, (
+            f"{node.name}: paid call at line {first_call} lacks prior reserve_*_submit"
+        )
+        assert guard_lines and min(guard_lines) < first_call, (
+            f"{node.name}: paid call at line {first_call} lacks prior ensure_paid_calls_enabled"
+        )
+    assert checked_methods >= 2
 
 
 def test_wave4_live_charge_lock_defaults_false_and_fails_closed() -> None:

@@ -267,6 +267,8 @@ def upgrade() -> None:
         sa.Column("error_code", sa.String(length=64), nullable=True),
         sa.Column("error_detail", sa.Text(), nullable=True),
         sa.Column("regenerate_reason", sa.Text(), nullable=True),
+        sa.Column("execution_lease_token", postgresql.UUID(as_uuid=True), nullable=True),
+        sa.Column("execution_lease_expires_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("finished_at", sa.DateTime(timezone=True), nullable=True),
@@ -381,6 +383,36 @@ def upgrade() -> None:
         CREATE TRIGGER trg_vpsv_append_only_guard
         BEFORE UPDATE OR DELETE ON video_project_shot_versions
         FOR EACH ROW EXECUTE FUNCTION guard_vpsv_append_only()
+        """
+    )
+    op.execute(
+        """
+        CREATE OR REPLACE FUNCTION guard_vpsv_terminal_no_open_attempt()
+        RETURNS trigger LANGUAGE plpgsql AS $$
+        BEGIN
+            IF NEW.status IN ('failed', 'cancelled')
+               AND NEW.status IS DISTINCT FROM OLD.status THEN
+                IF EXISTS (
+                    SELECT 1
+                    FROM video_project_submit_attempts a
+                    WHERE a.shot_version_id = NEW.id
+                      AND a.status IN ('attempting', 'accepted', 'unreconciled')
+                ) THEN
+                    RAISE EXCEPTION 'shot version % cannot transition to % with open unsettled submit attempt',
+                        NEW.id, NEW.status
+                        USING ERRCODE = 'check_violation';
+                END IF;
+            END IF;
+            RETURN NEW;
+        END;
+        $$
+        """
+    )
+    op.execute(
+        """
+        CREATE TRIGGER trg_vpsv_terminal_no_open_attempt
+        BEFORE UPDATE OF status ON video_project_shot_versions
+        FOR EACH ROW EXECUTE FUNCTION guard_vpsv_terminal_no_open_attempt()
         """
     )
 
@@ -664,6 +696,8 @@ def downgrade() -> None:
     op.execute("DROP FUNCTION IF EXISTS reject_vpse_mutation()")
     op.drop_table("video_project_stream_events")
 
+    op.execute("DROP TRIGGER IF EXISTS trg_vpsv_terminal_no_open_attempt ON video_project_shot_versions")
+    op.execute("DROP FUNCTION IF EXISTS guard_vpsv_terminal_no_open_attempt()")
     op.execute("DROP TRIGGER IF EXISTS trg_vpsv_append_only_guard ON video_project_shot_versions")
     op.execute("DROP FUNCTION IF EXISTS guard_vpsv_append_only()")
     op.execute("DROP TRIGGER IF EXISTS trg_vps_no_delete ON video_project_shots")
