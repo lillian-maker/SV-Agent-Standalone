@@ -219,3 +219,45 @@ async def test_channel_isolation_desktop_alias_cookie_ignore_and_dual_cred_guard
         r_desktop_login = await client.get("/api/desktop/v1/auth/login")
         assert r_desktop_login.status_code == 403
         assert r_desktop_login.json()["error"]["code"] == "FORBIDDEN"
+
+
+async def test_forged_web_session_cookie_rejected_on_all_15_web_routes(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    provider = LocalTestWebOidcProvider()
+    app, _factory = await _build_web_app(db_session, monkeypatch, provider)
+
+    web_policy_routes = sorted(
+        key
+        for key, policy in ROUTE_AUTH_POLICIES.items()
+        if "web_session" in policy.allowed_channels
+    )
+    assert len(web_policy_routes) == 15
+
+    forged_cookies = (
+        "forged-random-session-value-0123456789abcdef",
+        "expired.fake.session.value",
+    )
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url=HTTPS_ORIGIN) as client:
+        for forged in forged_cookies:
+            for method, path in web_policy_routes:
+                headers: dict[str, str] = {}
+                json_body: dict[str, object] | None = None
+                if method in {"POST", "PUT", "PATCH", "DELETE"}:
+                    headers["Origin"] = HTTPS_ORIGIN
+                    headers["X-CSRF-Token"] = "forged-csrf-token"
+                    json_body = {}
+                resp = await client.request(
+                    method,
+                    _sample_path(path),
+                    cookies={WEB_SESSION_COOKIE_NAME: forged},
+                    headers=headers,
+                    json=json_body,
+                )
+                assert resp.status_code == 401, (
+                    f"Expected 401 for forged cookie on {method} {path}, got {resp.status_code}"
+                )
+                assert resp.headers["content-type"] == "application/problem+json"
+                assert resp.json()["code"] == "WEB_SESSION_REQUIRED"

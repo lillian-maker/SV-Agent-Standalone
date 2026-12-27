@@ -2530,6 +2530,14 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         seller_message="登录服务暂时不可用，请稍后重试。",
         category="web_auth",
     ),
+    "AUTH_RATE_LIMITER_UNAVAILABLE": ErrorCodeMapping(
+        internal_code="AUTH_RATE_LIMITER_UNAVAILABLE",
+        soul_code=None,
+        is_gap=True,
+        default_http_status=503,
+        seller_message="登录防刷服务暂时不可用，请稍后重试。",
+        category="web_auth",
+    ),
     "WEB_SESSION_REQUIRED": ErrorCodeMapping(
         internal_code="WEB_SESSION_REQUIRED",
         soul_code=None,

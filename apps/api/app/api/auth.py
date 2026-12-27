@@ -542,13 +542,28 @@ def get_rate_limiter_for_request(request: Request) -> ProvisioningRateLimiter:
     return _SHARED_RATE_LIMITER
 
 
+def extract_client_ip(
+    request: Request,
+    *,
+    trusted_proxy_hops: int | None = None,
+) -> str:
+    hops = settings.trusted_proxy_hops if trusted_proxy_hops is None else trusted_proxy_hops
+    peer_ip = request.client.host if request.client and request.client.host else "unknown"
+    if hops <= 0:
+        return peer_ip
+    parts: list[str] = []
+    for header_val in request.headers.getlist("x-forwarded-for"):
+        for item in header_val.split(","):
+            cleaned = item.strip()
+            if cleaned:
+                parts.append(cleaned)
+    if not parts:
+        return peer_ip
+    return parts[max(0, len(parts) - hops)]
+
+
 def build_audit_request_context(request: Request, *, hash_key: bytes) -> AuditRequestContext:
-    forwarded = request.headers.get("x-forwarded-for", "")
-    client_ip = (
-        forwarded.split(",")[0].strip()
-        if forwarded.strip()
-        else (request.client.host if request.client else "unknown")
-    )
+    client_ip = extract_client_ip(request)
     device_fp = request.headers.get(DEVICE_FINGERPRINT_HEADER.lower(), "") or "unknown"
     user_agent = request.headers.get("user-agent", "") or "unknown"
     return AuditRequestContext(

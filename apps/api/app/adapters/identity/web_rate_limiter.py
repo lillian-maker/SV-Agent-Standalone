@@ -78,11 +78,11 @@ class InMemoryWebAuthRateLimiter:
 
 
 class RedisWebAuthRateLimiter:
-    """Fixed-bucket Redis counter limiter for web auth endpoints."""
+    """Atomic fixed-bucket Redis counter limiter for web auth endpoints."""
 
-    def __init__(self, redis_url: str) -> None:
+    def __init__(self, redis_url: str, *, client: Redis | None = None) -> None:  # type: ignore[type-arg]
         self._redis_url = redis_url
-        self._client: Redis | None = None  # type: ignore[type-arg]
+        self._client: Redis | None = client  # type: ignore[type-arg]
 
     def _get_client(self) -> Redis:  # type: ignore[type-arg]
         if self._client is None:
@@ -103,18 +103,24 @@ class RedisWebAuthRateLimiter:
         hour_key = f"sv:webauth:{endpoint}:h:{hour_bucket}:{ip_hash}"
 
         client = self._get_client()
-        min_raw, hour_raw = await client.mget(min_key, hour_key)
-        min_count = int(min_raw or 0)
-        hour_count = int(hour_raw or 0)
+        pipe = client.pipeline(transaction=True)
+        pipe.incr(min_key)
+        pipe.expire(min_key, _MINUTE_SECONDS + 30)
+        pipe.incr(hour_key)
+        pipe.expire(hour_key, _HOUR_SECONDS + 60)
+        results = await pipe.execute()
 
-        if min_count >= per_min:
+        min_count = int(results[0])
+        hour_count = int(results[2])
+
+        if min_count > per_min:
             retry_after = max(1, _MINUTE_SECONDS - (now % _MINUTE_SECONDS))
             return WebAuthRateLimitDecision(
                 allowed=False,
                 retry_after_seconds=retry_after,
                 reason=f"{endpoint}_minute_limit_exceeded",
             )
-        if hour_count >= per_hour:
+        if hour_count > per_hour:
             retry_after = max(1, _HOUR_SECONDS - (now % _HOUR_SECONDS))
             return WebAuthRateLimitDecision(
                 allowed=False,
@@ -122,10 +128,4 @@ class RedisWebAuthRateLimiter:
                 reason=f"{endpoint}_hour_limit_exceeded",
             )
 
-        pipe = client.pipeline(transaction=True)
-        pipe.incr(min_key)
-        pipe.expire(min_key, _MINUTE_SECONDS + 30)
-        pipe.incr(hour_key)
-        pipe.expire(hour_key, _HOUR_SECONDS + 60)
-        await pipe.execute()
         return WebAuthRateLimitDecision(allowed=True)

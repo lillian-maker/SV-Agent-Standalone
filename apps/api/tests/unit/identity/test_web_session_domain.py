@@ -291,3 +291,134 @@ def test_production_startup_requires_explicit_https_web_allowed_origins(
     monkeypatch.setattr(settings, "web_ticket_audience", "customer-voice-workbench")
     with pytest.raises(RuntimeError, match="REM_WEB_TICKET_AUDIENCE"):
         validate_startup_security(settings)
+
+
+def _make_request_for_ip(
+    *,
+    peer_host: str = "10.0.0.2",
+    xff_values: list[str] | None = None,
+) -> object:
+    from starlette.requests import Request
+
+    headers: list[tuple[bytes, bytes]] = []
+    for val in xff_values or []:
+        headers.append((b"x-forwarded-for", val.encode("latin-1")))
+    scope = {
+        "type": "http",
+        "method": "GET",
+        "path": "/api/v1/auth/login",
+        "headers": headers,
+        "client": (peer_host, 12345),
+    }
+    return Request(scope)
+
+
+def test_extract_client_ip_respects_trusted_proxy_hops_and_ignores_spoofed_left() -> None:
+    from starlette.requests import Request
+
+    from app.api.auth import extract_client_ip
+
+    req_no_xff = _make_request_for_ip(peer_host="198.51.100.99")
+    assert isinstance(req_no_xff, Request)
+    assert extract_client_ip(req_no_xff, trusted_proxy_hops=1) == "198.51.100.99"
+
+    req_single = _make_request_for_ip(xff_values=["198.51.100.10"])
+    assert isinstance(req_single, Request)
+    assert extract_client_ip(req_single, trusted_proxy_hops=1) == "198.51.100.10"
+
+    req_spoof = _make_request_for_ip(xff_values=["203.0.113.77, 198.51.100.10"])
+    assert isinstance(req_spoof, Request)
+    assert extract_client_ip(req_spoof, trusted_proxy_hops=1) == "198.51.100.10"
+
+    req_multi_header = _make_request_for_ip(xff_values=["203.0.113.77", "198.51.100.10"])
+    assert isinstance(req_multi_header, Request)
+    assert extract_client_ip(req_multi_header, trusted_proxy_hops=1) == "198.51.100.10"
+
+    req_blank = _make_request_for_ip(peer_host="198.51.100.88", xff_values=["  ,  "])
+    assert isinstance(req_blank, Request)
+    assert extract_client_ip(req_blank, trusted_proxy_hops=1) == "198.51.100.88"
+
+    req_two_hops = _make_request_for_ip(
+        xff_values=["203.0.113.77, 198.51.100.10, 10.0.0.5"]
+    )
+    assert isinstance(req_two_hops, Request)
+    assert extract_client_ip(req_two_hops, trusted_proxy_hops=2) == "198.51.100.10"
+
+    req_direct = _make_request_for_ip(peer_host="198.51.100.77", xff_values=["203.0.113.77"])
+    assert isinstance(req_direct, Request)
+    assert extract_client_ip(req_direct, trusted_proxy_hops=0) == "198.51.100.77"
+
+
+async def test_redis_web_auth_rate_limiter_is_atomic_under_concurrency(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import asyncio
+
+    from app.adapters.identity import web_rate_limiter
+    from app.adapters.identity.web_rate_limiter import RedisWebAuthRateLimiter
+
+    class _FakePipeline:
+        def __init__(self, store: dict[str, int]) -> None:
+            self._store = store
+            self._ops: list[tuple[str, str]] = []
+
+        def incr(self, key: str) -> _FakePipeline:
+            self._ops.append(("incr", key))
+            return self
+
+        def expire(self, key: str, ttl: int) -> _FakePipeline:
+            self._ops.append(("expire", f"{key}:{ttl}"))
+            return self
+
+        async def execute(self) -> list[object]:
+            # Yield before executing the atomic block to expose any non-atomic MGET->INCR race.
+            await asyncio.sleep(0)
+            out: list[object] = []
+            for op, arg in self._ops:
+                if op == "incr":
+                    self._store[arg] = self._store.get(arg, 0) + 1
+                    out.append(self._store[arg])
+                else:
+                    out.append(True)
+            return out
+
+    class _FakeRedis:
+        def __init__(self) -> None:
+            self.store: dict[str, int] = {}
+
+        async def mget(self, *args: object) -> None:
+            raise AssertionError("RedisWebAuthRateLimiter must not use racy mget()")
+
+        def pipeline(self, *, transaction: bool = True) -> _FakePipeline:
+            assert transaction is True
+            return _FakePipeline(self.store)
+
+    fake_redis = _FakeRedis()
+    limiter = RedisWebAuthRateLimiter("redis://unused", client=fake_redis)  # type: ignore[arg-type]
+
+    decisions = await asyncio.gather(
+        *(limiter.check_and_consume("login", "ip-hash-concurrent") for _ in range(50))
+    )
+    allowed = [d for d in decisions if d.allowed]
+    denied = [d for d in decisions if not d.allowed]
+    assert len(allowed) == 30
+    assert len(denied) == 20
+    assert all(
+        d.retry_after_seconds is not None and d.retry_after_seconds >= 1 for d in denied
+    )
+    assert all(d.reason == "login_minute_limit_exceeded" for d in denied)
+
+    # Verify per-hour cap across distinct minute buckets.
+    base_ts = 1_800_000_000
+    allowed_across_minutes = 0
+    denied_hour_reason = 0
+    for minute_offset in range(7):
+        monkeypatch.setattr(web_rate_limiter.time, "time", lambda o=minute_offset: base_ts + o * 60)
+        for _ in range(25):
+            dec = await limiter.check_and_consume("login", "ip-hash-hour")
+            if dec.allowed:
+                allowed_across_minutes += 1
+            elif dec.reason == "login_hour_limit_exceeded":
+                denied_hour_reason += 1
+    assert allowed_across_minutes == 120
+    assert denied_hour_reason == 55

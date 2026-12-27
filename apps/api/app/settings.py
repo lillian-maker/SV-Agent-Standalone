@@ -78,6 +78,7 @@ class Settings(BaseSettings):
     web_session_absolute_ttl_seconds: int = Field(default=86400, ge=300, le=2592000)
     web_session_max_concurrent: int = Field(default=5, ge=1, le=50)
     web_allowed_origins: str = ""
+    trusted_proxy_hops: int = Field(default=1, ge=0, le=10)
     web_ticket_auth_enabled: bool = False
     web_ticket_secret: SecretStr | None = None
     web_ticket_secret_previous: SecretStr | None = None

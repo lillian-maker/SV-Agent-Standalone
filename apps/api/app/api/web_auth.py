@@ -14,6 +14,7 @@ Routes implemented (7 new operations under `/api/v1/auth/*`):
 
 from __future__ import annotations
 
+import logging
 import secrets
 import time
 from datetime import UTC, datetime
@@ -76,6 +77,7 @@ from app.domain.tenancy import AuthenticatedPrincipal
 from app.settings import settings
 
 router = APIRouter(tags=["auth_session"])
+LOGGER = logging.getLogger(__name__)
 
 _SHARED_WEB_JWKS_CACHE: dict[tuple[str, float, bool], JwksClient] = {}
 _SHARED_WEB_TOKEN_CACHE: dict[tuple[str, str, bool, float, bool], WebOidcTokenClient] = {}
@@ -213,9 +215,23 @@ async def _enforce_rate_limit(
 ) -> None:
     hash_key = resolve_identity_hash_key(settings)
     audit_ctx = build_audit_request_context(request, hash_key=hash_key)
-    decision = await get_web_rate_limiter_for_request(request).check_and_consume(
-        endpoint, audit_ctx.ip_hash
-    )
+    try:
+        decision = await get_web_rate_limiter_for_request(request).check_and_consume(
+            endpoint, audit_ctx.ip_hash
+        )
+    except Exception as exc:
+        LOGGER.warning(
+            "web auth rate limiter unavailable endpoint=%s error_type=%s",
+            endpoint,
+            type(exc).__name__,
+        )
+        raise ApiProblem(
+            status=503,
+            code="AUTH_RATE_LIMITER_UNAVAILABLE",
+            title="Authentication service temporarily unavailable",
+            detail="Authentication protection is temporarily unavailable. Please try again shortly.",
+            headers={"Retry-After": "30"},
+        ) from exc
     if not decision.allowed:
         raise ApiProblem(
             status=429,
