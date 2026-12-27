@@ -10,6 +10,7 @@ import {
   getE2eAuthHeaders,
   injectAccessToken,
   mintE2eBearerToken,
+  opsPath,
 } from "./auth";
 
 const FIXTURE_HTML = fs.readFileSync(
@@ -53,20 +54,20 @@ test.describe("M3-2 Media Asset Library", () => {
     await injectAccessToken(page);
 
     // 1. Navigate via top nav link to /assets
-    await page.goto("/video-projects");
+    await page.goto(opsPath("/video-projects"));
     const assetsNav = page
       .getByRole("navigation", { name: "主导航" })
       .getByRole("link", { name: "资产库" });
     await expect(assetsNav).toBeVisible();
     await assetsNav.click();
-    await expect(page).toHaveURL(/\/assets$/);
+    await expect(page).toHaveURL(new RegExp(`${opsPath("/assets")}$`));
     await expect(page.getByRole("heading", { name: "成片资产库" })).toBeVisible();
     await expect(page.getByRole("search", { name: "资产检索筛选" })).toBeVisible();
 
     // 2. Audit /assets in both light and dark themes
     for (const theme of ["light", "dark"] as const) {
       await page.setViewportSize({ width: 1280, height: 800 });
-      await page.goto(`/assets?theme=${theme}`);
+      await page.goto(opsPath(`/assets?theme=${theme}`));
       await page.waitForLoadState("networkidle");
       await expect
         .poll(() => page.evaluate(() => document.documentElement.getAttribute("data-theme")))

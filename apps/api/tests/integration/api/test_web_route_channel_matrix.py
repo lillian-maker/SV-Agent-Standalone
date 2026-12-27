@@ -69,11 +69,13 @@ def _contract_operations_for_sessions(sessions: set[str]) -> set[tuple[str, str]
     return ops
 
 
-def test_web_reachable_routes_equal_exact_b1_and_b3_contract_set() -> None:
+def test_web_reachable_routes_equal_exact_b1_b3_and_b5_contract_set() -> None:
     contract_b1 = _contract_operations_for_sessions({"B1"})
     contract_b3 = _contract_operations_for_sessions({"B3"})
+    contract_b5 = _contract_operations_for_sessions({"B5"})
     assert len(contract_b1) == 18
     assert len(contract_b3) == 35
+    assert len(contract_b5) == 2
 
     policy_web_ops = {
         key
@@ -84,7 +86,7 @@ def test_web_reachable_routes_equal_exact_b1_and_b3_contract_set() -> None:
         (method, path) for method, path in WEB_PUBLIC_AUTH_ROUTES if method != "HEAD"
     }
     actual_web_ops = policy_web_ops | public_web_ops | set(UPLOAD_SIGNATURE_SELF_GUARDED_ROUTES)
-    assert actual_web_ops == (contract_b1 | contract_b3)
+    assert actual_web_ops == (contract_b1 | contract_b3 | contract_b5)
 
 
 async def test_channel_isolation_desktop_alias_cookie_ignore_and_dual_cred_guard(
@@ -243,7 +245,7 @@ async def test_forged_web_session_cookie_rejected_on_all_web_policy_routes(
         for key, policy in ROUTE_AUTH_POLICIES.items()
         if "web_session" in policy.allowed_channels
     )
-    assert len(web_policy_routes) == 49
+    assert len(web_policy_routes) == 51
 
     forged_cookies = (
         "forged-random-session-value-0123456789abcdef",

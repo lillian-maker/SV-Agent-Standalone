@@ -26,6 +26,11 @@ services:
       context: ..
       dockerfile: apps/web/Dockerfile
       args:
-        VITE_BASE_PATH: ${VITE_BASE_PATH:-/}
+        VITE_BASE_PATH: ${VITE_BASE_PATH:-/ops/}
         VITE_API_BASE_URL: ${VITE_API_BASE_URL:-}
         VITE_SHOW_LEGACY_FACTORY_LINK: ${VITE_SHOW_LEGACY_FACTORY_LINK:-false}
+
+  mcp-gateway:
+    build:
+      context: ..
+      dockerfile: infra/mcp-gateway.Dockerfile

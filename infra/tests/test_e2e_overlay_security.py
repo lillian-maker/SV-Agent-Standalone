@@ -30,7 +30,9 @@ FORBIDDEN_HARDENING_OVERRIDE_KEYS = frozenset(
 )
 
 ALLOWED_TOP_LEVEL_KEYS = frozenset({"services"})
-ALLOWED_SERVICES = frozenset({"dev-oidc", "migrate", "api", "worker", "reconciler", "web"})
+ALLOWED_SERVICES = frozenset(
+    {"dev-oidc", "migrate", "api", "worker", "reconciler", "web", "mcp-gateway"}
+)
 ALLOWED_SERVICE_KEYS: dict[str, frozenset[str]] = {
     "dev-oidc": frozenset({"build", "image", "command", "environment", "ports", "healthcheck"}),
     "migrate": frozenset({"command", "environment"}),
@@ -38,6 +40,7 @@ ALLOWED_SERVICE_KEYS: dict[str, frozenset[str]] = {
     "worker": frozenset({"environment"}),
     "reconciler": frozenset({"environment"}),
     "web": frozenset({"environment", "ports"}),
+    "mcp-gateway": frozenset({"environment", "ports"}),
 }
 ALLOWED_ENV_KEYS: dict[str, frozenset[str]] = {
     "dev-oidc": frozenset({"DEV_OIDC_ISSUER", "DEV_OIDC_AUDIENCE", "DEV_OIDC_PORT"}),
@@ -78,7 +81,14 @@ ALLOWED_ENV_KEYS: dict[str, frozenset[str]] = {
             "REM_STORE_WORKFLOW_LIVE_CHARGE_ENABLED",
         }
     ),
-    "web": frozenset({"REM_WEB_FRAME_ANCESTORS"}),
+    "web": frozenset(
+        {
+            "REM_WEB_FRAME_ANCESTORS",
+            "REM_WEB_TRUSTED_PROXY_CIDRS",
+            "REM_WEB_OPS_ALLOWED_CIDRS",
+        }
+    ),
+    "mcp-gateway": frozenset({"REM_MCP_ALLOWED_ORIGINS"}),
 }
 
 

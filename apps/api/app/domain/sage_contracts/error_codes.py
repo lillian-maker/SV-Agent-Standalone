@@ -2979,6 +2979,30 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         seller_message="未找到指定的商品卖点。",
         category="studio",
     ),
+    "DELIVERY_ENVELOPE_NOT_READY": ErrorCodeMapping(
+        internal_code="DELIVERY_ENVELOPE_NOT_READY",
+        soul_code="NOT_FOUND",
+        is_gap=False,
+        default_http_status=404,
+        seller_message="当前成片尚未完成技术评审，暂不能读取交付信封或交付包。",
+        category="delivery",
+    ),
+    "DELIVERY_CONTENT_HASH_MISMATCH": ErrorCodeMapping(
+        internal_code="DELIVERY_CONTENT_HASH_MISMATCH",
+        soul_code="PLAN_SNAPSHOT_MISMATCH",
+        is_gap=False,
+        default_http_status=409,
+        seller_message="成片文件内容指纹校验未通过，已停止返回交付物，请联系支持核查。",
+        category="delivery",
+    ),
+    "CONTEXT_POINTER_INVALID": ErrorCodeMapping(
+        internal_code="CONTEXT_POINTER_INVALID",
+        soul_code="INVALID_REQUEST",
+        is_gap=False,
+        default_http_status=422,
+        seller_message="生态上下文指针格式不合法，请核对后重试。",
+        category="delivery",
+    ),
 }
 
 GAP_ERROR_CODES: frozenset[str] = frozenset(

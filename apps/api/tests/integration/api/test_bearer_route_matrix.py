@@ -130,11 +130,11 @@ async def test_all_70_routes_declare_scope_and_enforce_contract_rejection_codes(
         | WEB_PUBLIC_AUTH_ROUTES
         | UPLOAD_SIGNATURE_SELF_GUARDED_ROUTES
     )
-    # 125 ROUTE_AUTH_POLICIES (88 desktop/both + 37 web-only B1/B3 routes)
+    # 127 ROUTE_AUTH_POLICIES (90 desktop/both + 37 web-only B1/B3 routes)
     # + 2 health GET + 2 /.well-known/oauth-protected-resource GET + 2 /mcp/v1 POST
     # + 1 /metrics GET + 3 web public/ticket auth routes
-    # + 1 HMAC self-guarded PUT /api/v1/uploads/{upload_id}/content = 136
-    assert len(routes) == 136
+    # + 1 HMAC self-guarded PUT /api/v1/uploads/{upload_id}/content = 138
+    assert len(routes) == 138
     exempt_seen = 0
     public_oauth_seen = 0
     mcp_self_guarded_seen = 0
@@ -169,7 +169,7 @@ async def test_all_70_routes_declare_scope_and_enforce_contract_rejection_codes(
     assert metrics_self_guarded_seen == 1
     assert web_public_seen == 3
     assert upload_self_guarded_seen == 1
-    assert len(ROUTE_AUTH_POLICIES) == 125
+    assert len(ROUTE_AUTH_POLICIES) == 127
     assert ("POST", "/api/v1/diagnostics/bundle") in ROUTE_AUTH_POLICIES
     assert ("GET", "/api/v1/video-projects/{project_id}/ledger") in ROUTE_AUTH_POLICIES
     assert ("GET", "/api/v1/billing/projects-usage") in ROUTE_AUTH_POLICIES
@@ -184,6 +184,8 @@ async def test_all_70_routes_declare_scope_and_enforce_contract_rejection_codes(
     assert ("POST", "/api/v1/embed/claims") in ROUTE_AUTH_POLICIES
     assert ("POST", "/api/v1/embed/claims/{matter_ref}/resolve") in ROUTE_AUTH_POLICIES
     assert ("GET", "/api/v1/video-projects/{project_id}/review/sagepack") in ROUTE_AUTH_POLICIES
+    assert ("GET", "/api/v1/video-projects/{project_id}/delivery-envelope") in ROUTE_AUTH_POLICIES
+    assert ("GET", "/api/v1/video-projects/{project_id}/delivery-bundle") in ROUTE_AUTH_POLICIES
     assert ("GET", "/api/v1/products/{product_id}/snapshots") in ROUTE_AUTH_POLICIES
     assert ("POST", "/api/v1/video-projects/motion-references/presets") in ROUTE_AUTH_POLICIES
     assert (

@@ -1,6 +1,6 @@
 # ADR 0019：双通道路由复用与 MCP 源隔离（AD-2）
 
-- 状态：`Accepted`（B1 双通道策略与版本头豁免已实施，2026-12-27；B5 反向代理与 MCP 独立源隔离仍为 `Proposed`）
+- 状态：`Accepted`（B1 双通道策略与版本头豁免已实施；B5 反向代理、`/ops/` 隔离与 MCP 独立源隔离已实施，2026-12-28）
 - 日期：2026-12-27
 - 会话与归属：W0-2（草案）→ B1（通道策略与版本头豁免）、B5（反向代理与源隔离拓扑）
 - 关联决策：[ADR 0010](0010-default-deny-access-guard-and-resource-tickets.md)、[ADR 0013](0013-desktop-bearer-identity-and-revocation.md)、[ADR 0018](0018-web-session-auth-and-csrf.md)
@@ -36,6 +36,22 @@
 
 - 无需触碰 `apps/web` 业务逻辑（仅 B5 按授权调整基础路径至 `/ops/` 与 Nginx 配置）。
 - 遵循 `sage-ingress-routing-contract-v1.schema.json` 的 `authorization_boundary`、`log_redaction`（日志剥离 query 与 Authorization）与缓存策略要求。
+
+## 实施说明（B5，2026-12-28）
+
+- **网页源（`apps/web/nginx.conf`、`infra/reverse-proxy.example.conf`）**：
+  - `/` 托管静态占位页 `infra/studio-placeholder/index.html`（F1 阶段切换为 `apps/studio/dist` 挂载至 `/usr/share/nginx/html/`）；
+  - `/ops/` 托管冻结旧调试台 `apps/web`（`VITE_BASE_PATH=/ops/`），启用 `set_real_ip_from` / `real_ip_header X-Forwarded-For` / `real_ip_recursive on` 真实客户端 IP 内网白名单（由 `apps/web/25-ops-acl.sh` 渲染，未配置可信代理与白名单时 fail-closed `deny all`）；
+  - `/embed/(review|timeline-diff|media-upload|assets)` 严格白名单同源相对 `302` 重定向至 `/ops/embed/$1$is_args$args`（`absolute_redirect off;`），`/ops/embed/`、`/ops/assets/`、`/embed-config.json` 豁免 `/ops/` 内网拦截；其余 `/embed/*` 返回 `404`；
+  - `/api/` 与 `server` 级继续强制剥离 `Authorization` 头并透传网页会话 Cookie 与 `sv_rt_*` 资源票据 Cookie；`/api/desktop/` 恢复 `Authorization` 并剥离 `Cookie`；
+  - 仅 `location ~ ^/api/v1/uploads/[^/]+/content$` 设置 `client_max_body_size 250m;`、`proxy_request_buffering off;` 与放宽读写超时；`server` 级默认保持 `client_max_body_size 16m;`；
+  - SSE 路径 `location ~ ^/api/v1/video-projects/[^/]+/events/stream$` 关闭 `proxy_buffering` 与 `proxy_cache`，**不**在 `location` 内写 `add_header`（由后端直接下发 `X-Accel-Buffering: no` 与 `Cache-Control: no-cache, no-transform`），以保留 `server` 级安全响应头；
+  - 网页源上全部 `/mcp/*` 一律返回 `404`。
+- **MCP 独立源（`infra/nginx-mcp.conf`、`infra/mcp-gateway.Dockerfile`、`infra/25-mcp-origins.sh`、`infra/reverse-proxy.example.conf` 第二 `server` 块）**：
+  - 独立容器 `mcp-gateway` 监听 `8081`；
+  - 带任意 `Origin` 头的请求（含 `OPTIONS` 预检）默认一律 `403` 且不返回任何 `Access-Control-Allow-*` 响应头（白名单由 `REM_MCP_ALLOWED_ORIGINS` 配置，默认空）；
+  - 仅 `= /mcp/v1`、`^~ /mcp/v1/`（透传 `Authorization`、剥离 `Cookie`）、`/.well-known/oauth-protected-resource*` 与 `/health/live` 可达；其余 `/api/*`、`/ops/`、网页静态资源一律 `404`。
+- **多跳代理口径**：`REM_TRUSTED_PROXY_HOPS` 默认 `1`，每增加一层反向代理必须同步 `+1` 并对齐 `REM_WEB_TRUSTED_PROXY_CIDRS`。
 
 ## 回滚方式
 

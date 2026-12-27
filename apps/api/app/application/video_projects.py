@@ -27,6 +27,10 @@ from app.application.video_project_facts import (
 )
 from app.application.video_project_journal import find_unreconciled_for_step
 from app.domain.video.assets import AssetKind, VideoProjectAsset
+from app.domain.video.context_pointers import (
+    EcosystemContextPointers,
+    validate_context_pointers,
+)
 from app.domain.video.media_assets import (
     MediaAssetReuseRole,
     MediaAssetUnavailableError,
@@ -92,6 +96,7 @@ class VideoProjectCommand:
     excluded_fact_ids: tuple[UUID, ...] = ()
     created_by_user_id: str | None = None
     reused_assets: tuple[ReusedAssetSelection, ...] = ()
+    context_pointers: EcosystemContextPointers | dict[str, Any] | None = None
 
 
 class VideoProjectService:
@@ -130,6 +135,10 @@ class VideoProjectService:
                 record_event=False,
             )
             effective_brief["reused_assets"] = [item.to_brief_dict() for item in resolved_reused]
+        validated_ctx = validate_context_pointers(
+            command.context_pointers,
+            authenticated_tenant_id=self._repository._tenant_id,
+        )
         project = VideoProject.create(
             scene=command.scene,
             title=command.title,
@@ -140,6 +149,7 @@ class VideoProjectService:
             selected_fact_ids=binding.selected_fact_ids,
             excluded_fact_ids=binding.excluded_fact_ids,
             created_by_user_id=command.created_by_user_id,
+            context_pointers=validated_ctx.to_dict(),
         )
         await self._repository.add(project)
         if resolved_reused:

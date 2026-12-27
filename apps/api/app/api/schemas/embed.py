@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -18,6 +18,7 @@ class EmbedClaimCreateInput(BaseModel):
     control_version_id: UUID | None = None
     variant_version_id: UUID | None = None
     ttl_seconds: int = Field(default=120, ge=30, le=300)
+    context_pointers: dict[str, Any] | None = None
 
 
 class EmbedClaimCreatedOutput(BaseModel):
@@ -40,3 +41,4 @@ class EmbedClaimResolvedOutput(BaseModel):
     script_id: UUID | None = None
     control_version_id: UUID | None = None
     variant_version_id: UUID | None = None
+    context_pointers: dict[str, Any] | None = None

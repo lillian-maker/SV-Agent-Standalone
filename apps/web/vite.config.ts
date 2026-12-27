@@ -46,7 +46,7 @@ function productIdentityHtmlPlugin() {
 }
 
 export default defineConfig({
-  base: process.env.VITE_BASE_PATH || "/",
+  base: process.env.VITE_BASE_PATH || "/ops/",
   plugins: [react(), productIdentityHtmlPlugin()],
   define: {
     __PRODUCT_IDENTITY__: JSON.stringify(productIdentity),

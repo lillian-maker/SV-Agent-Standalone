@@ -1,0 +1,165 @@
+{
+  "schema_version": "1.0",
+  "asset_ref": {
+    "authority_ref": "sage-store-catalog",
+    "object_kind": "asset",
+    "object_id": "product-video-workbench",
+    "revision": "asset-r1"
+  },
+  "display_name": "商品视频工作台",
+  "asset_type": "workbench",
+  "source_ref": {
+    "authority_ref": "sage-store-catalog",
+    "object_kind": "source",
+    "object_id": "product-video-workbench-source",
+    "revision": "source-r1"
+  },
+  "maintainer_ref": {
+    "authority_ref": "sage-store-catalog",
+    "object_kind": "maintainer",
+    "object_id": "sage-video-team"
+  },
+  "visibility_ref": {
+    "authority_ref": "sage-store-catalog",
+    "object_kind": "visibility",
+    "object_id": "workspace-controlled"
+  },
+  "purpose_refs": [
+    {
+      "authority_ref": "sage-store-catalog",
+      "object_kind": "purpose",
+      "object_id": "product-video-production"
+    }
+  ],
+  "applicability": {
+    "scope_ref": {
+      "authority_ref": "sage-store-catalog",
+      "object_kind": "target",
+      "object_id": "ecommerce-seller-video-workspace"
+    },
+    "description": "面向跨境电商卖家的商品短视频策划、分镜审核、多镜头合成与签名交付包导出工作台；不含社媒发布与投放排名能力。"
+  },
+  "limitations": [
+    "本声明文件仅为仓内静态契约登记稿，尚未向 Sage Store 正式提交或发布。",
+    "当前开发环境使用合成夹具与假供应商，真实音视频供应商与正式售价仍待上线前确认。",
+    "视频专属语义接口族尚未加入灵魂仓 12 项白名单，先行复用已登记的 desktop-wb-v1、mcp-v1 与 sage-pack-v1 接口标识。"
+  ],
+  "interface_refs": [
+    {
+      "authority_ref": "sage-store-catalog",
+      "object_kind": "interface",
+      "object_id": "desktop-wb-v1",
+      "revision": "interface-r1"
+    },
+    {
+      "authority_ref": "sage-store-catalog",
+      "object_kind": "interface",
+      "object_id": "mcp-v1",
+      "revision": "interface-r1"
+    },
+    {
+      "authority_ref": "sage-store-catalog",
+      "object_kind": "interface",
+      "object_id": "sage-pack-v1",
+      "revision": "interface-r1"
+    }
+  ],
+  "known_gaps": [],
+  "license_ref": {
+    "authority_ref": "sage-store-catalog",
+    "object_kind": "license",
+    "object_id": "sage-commercial-internal-v1",
+    "revision": "license-r1"
+  },
+  "commercial_offer_refs": [],
+  "support_ref": {
+    "authority_ref": "sage-store-catalog",
+    "object_kind": "support",
+    "object_id": "sage-video-support"
+  },
+  "declarations": {
+    "io": {
+      "status": "declared",
+      "contract_ref": {
+        "authority_ref": "sage-store-catalog",
+        "object_kind": "io_contract",
+        "object_id": "product-video-workbench-io",
+        "revision": "io-r1"
+      }
+    },
+    "host": {
+      "status": "not_applicable",
+      "reason": "独立网页工作台与受控嵌入子台托管运行，不要求宿主桌面本地执行权限。"
+    },
+    "runtime": {
+      "status": "declared",
+      "contract_ref": {
+        "authority_ref": "sage-store-catalog",
+        "object_kind": "runtime_requirements",
+        "object_id": "product-video-workbench-runtime",
+        "revision": "runtime-r1"
+      }
+    },
+    "compatibility": {
+      "status": "declared",
+      "contract_ref": {
+        "authority_ref": "sage-store-catalog",
+        "object_kind": "compatibility",
+        "object_id": "product-video-workbench-compat",
+        "revision": "compatibility-r1"
+      }
+    },
+    "dependencies": {
+      "status": "not_applicable",
+      "reason": "不强制依赖其他 Store 资产，外部生态上下文指针仅做只读原样透传。"
+    },
+    "permissions": {
+      "status": "declared",
+      "contract_ref": {
+        "authority_ref": "sage-store-catalog",
+        "object_kind": "permission_requirements",
+        "object_id": "product-video-workbench-permissions",
+        "revision": "permissions-r1"
+      }
+    },
+    "data_processing": {
+      "status": "declared",
+      "contract_ref": {
+        "authority_ref": "sage-store-catalog",
+        "object_kind": "data_processing",
+        "object_id": "product-video-workbench-data-processing",
+        "revision": "data-processing-r1"
+      }
+    }
+  },
+  "io_contract_ref": {
+    "authority_ref": "sage-store-catalog",
+    "object_kind": "io_contract",
+    "object_id": "product-video-workbench-io",
+    "revision": "io-r1"
+  },
+  "runtime_requirements_ref": {
+    "authority_ref": "sage-store-catalog",
+    "object_kind": "runtime_requirements",
+    "object_id": "product-video-workbench-runtime",
+    "revision": "runtime-r1"
+  },
+  "compatibility_ref": {
+    "authority_ref": "sage-store-catalog",
+    "object_kind": "compatibility",
+    "object_id": "product-video-workbench-compat",
+    "revision": "compatibility-r1"
+  },
+  "permission_requirements_ref": {
+    "authority_ref": "sage-store-catalog",
+    "object_kind": "permission_requirements",
+    "object_id": "product-video-workbench-permissions",
+    "revision": "permissions-r1"
+  },
+  "data_processing_ref": {
+    "authority_ref": "sage-store-catalog",
+    "object_kind": "data_processing",
+    "object_id": "product-video-workbench-data-processing",
+    "revision": "data-processing-r1"
+  }
+}

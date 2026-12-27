@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { injectAccessToken } from "./auth";
+import { injectAccessToken, opsPath } from "./auth";
 
 test.describe("M3-6 mobile viewport key pages (390x844)", () => {
   test.use({ viewport: { width: 390, height: 844 } });
@@ -19,7 +19,7 @@ test.describe("M3-6 mobile viewport key pages (390x844)", () => {
     ];
 
     for (const item of routes) {
-      await page.goto(item.path);
+      await page.goto(opsPath(item.path));
       await expect(page.getByRole("navigation", { name: "主导航" })).toBeVisible({
         timeout: 15_000,
       });

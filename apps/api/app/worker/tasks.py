@@ -1211,6 +1211,34 @@ async def _run_video_project_step(
                     if cur_proj is not None and cur_proj.status is VideoProjectStatus.RUNNING:
                         updated_proj = cur_proj.complete_current_step(assemble_output)
                         await p_repo.save(updated_proj)
+                        from app.adapters.media.ffmpeg_contact_sheet import FfmpegContactSheet
+                        from app.application.delivery_envelopes import DeliveryEnvelopeService
+                        from app.application.video_project_reviews import VideoProjectReviewService
+                        from app.domain.video.review import ReviewThresholds
+
+                        rev_svc = VideoProjectReviewService(
+                            asm_session,
+                            output_root=output_root,
+                            thresholds=ReviewThresholds(
+                                max_duration_deviation_seconds=settings.review_max_duration_deviation_seconds,
+                                warn_silence_ratio=settings.review_warn_silence_ratio,
+                                max_silence_ratio=settings.review_max_silence_ratio,
+                                max_peak_db=settings.review_max_peak_db,
+                                max_black_seconds=settings.review_max_black_seconds,
+                                min_subtitle_cues=settings.review_min_subtitle_cues,
+                            ),
+                            contact_sheet=FfmpegContactSheet(
+                                timeout_seconds=settings.media_contact_sheet_timeout_seconds
+                            ),
+                            object_store=object_store,
+                        )
+                        await DeliveryEnvelopeService(
+                            asm_session,
+                            output_root=output_root,
+                            review_service=rev_svc,
+                            object_store=object_store,
+                            tenant_id=get_active_tenant_id(),
+                        ).mint_if_review_passed(project_id)
             else:
                 await VideoProjectWorker(
                     factory,

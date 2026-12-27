@@ -5,6 +5,7 @@ import {
   getE2eAuthHeaders,
   injectAccessToken,
   mintE2eBearerToken,
+  opsPath,
 } from "./auth";
 
 let AUTH_HEADERS: Record<string, string> = {};
@@ -64,7 +65,7 @@ async function createScriptWithTwoVersions(
     expect(locked.status()).toBe(200);
   }
 
-  await page.goto(`/products/${product.product_id}/generate`);
+  await page.goto(opsPath(`/products/${product.product_id}/generate`));
   const includeButtons = page.getByRole("button", { name: "纳入" });
   await includeButtons.nth(0).click();
   await includeButtons.nth(1).click();
@@ -160,20 +161,20 @@ test("DoD #3: opens compare from evidence artifacts using control/variant and st
     });
   });
 
-  await page.goto("/tasks/e2e-task-compare/evidence");
+  await page.goto(opsPath("/tasks/e2e-task-compare/evidence"));
   const compareLink = page.getByRole("link", { name: "打开 Control / Variant 对比" });
   await expect(compareLink).toBeVisible();
   await compareLink.click();
 
   await expect(page).toHaveURL(
-    new RegExp(`/scripts/${scriptId}/compare\\?control=${v1}&variant=${v2}$`),
+    new RegExp(`${opsPath(`/scripts/${scriptId}/compare`)}\\?control=${v1}&variant=${v2}$`),
   );
   await expect(page.getByRole("heading", { name: "创意对比实验台" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Control" })).toBeVisible();
   await expect(page.getByRole("heading", { name: "Variant" })).toBeVisible();
   await expect(page.locator(".comparison-difference").first()).toBeVisible();
 
-  await page.goto(`/scripts/${scriptId}/compare?left=${v1}&right=${v2}`);
+  await page.goto(opsPath(`/scripts/${scriptId}/compare?left=${v1}&right=${v2}`));
   await expect(page.getByRole("heading", { name: "创意对比实验台" })).toBeVisible();
   await expect(page.locator(".comparison-difference").first()).toBeVisible();
 });
@@ -229,7 +230,7 @@ test("DoD #4: degrades gracefully without uncaught errors when sessionStorage th
     });
   });
 
-  await page.goto(`/products/${product.product_id}/generate`);
+  await page.goto(opsPath(`/products/${product.product_id}/generate`));
   await expect(page.getByText("需要访问凭据才能继续")).toBeVisible();
   await expect(page.getByText(/当前环境无法访问浏览器本地存储/)).toBeVisible();
   await expect(page.getByText(/页面遇到未预期错误/)).toHaveCount(0);
@@ -296,7 +297,7 @@ test("DoD #4: renders SettingsPage inside a sandboxed iframe without allow-same-
     await route.fulfill({ response, headers });
   });
 
-  await page.route(`${origin}/settings/providers`, async (route) => {
+  await page.route(`${origin}${opsPath("/settings/providers")}`, async (route) => {
     const response = await route.fetch();
     const headers = { ...response.headers() };
     delete headers["x-frame-options"];
@@ -308,7 +309,7 @@ test("DoD #4: renders SettingsPage inside a sandboxed iframe without allow-same-
     await route.fulfill({
       status: 200,
       contentType: "text/html; charset=utf-8",
-      body: `<!doctype html><html><body><iframe id="sandboxed" sandbox="allow-scripts" src="${origin}/settings/providers" style="width:1200px;height:800px;border:0"></iframe></body></html>`,
+      body: `<!doctype html><html><body><iframe id="sandboxed" sandbox="allow-scripts" src="${origin}${opsPath("/settings/providers")}" style="width:1200px;height:800px;border:0"></iframe></body></html>`,
     });
   });
 
@@ -348,7 +349,7 @@ test("DoD #7: creates regular facts, confirms to enable generation, and replaces
     product_id: string;
   };
 
-  await page.goto(`/products/${productId}`);
+  await page.goto(opsPath(`/products/${productId}`));
   const disabledGenerate = page.getByRole("button", { name: "生成脚本" });
   await expect(disabledGenerate).toBeDisabled();
   await expect(page.getByText(/尚无已确认或已锁定的事实/)).toBeVisible();
@@ -369,9 +370,9 @@ test("DoD #7: creates regular facts, confirms to enable generation, and replaces
   const generateLink = page.getByRole("link", { name: "生成脚本" });
   await expect(generateLink).toBeVisible();
   await generateLink.click();
-  await expect(page).toHaveURL(new RegExp(`/products/${productId}/generate$`));
+  await expect(page).toHaveURL(new RegExp(`${opsPath(`/products/${productId}/generate`)}$`));
 
-  await page.goto(`/products/${productId}`);
+  await page.goto(opsPath(`/products/${productId}`));
   await page.getByRole("button", { name: "锁定" }).first().click();
   await page.getByRole("dialog").getByRole("button", { name: "确定锁定" }).click();
   await expect(page.getByText("已锁定", { exact: true }).first()).toBeVisible();
@@ -416,7 +417,7 @@ test("DoD #9: blocks S3 creation without motion_video_url in UI and returns 422 
   expect(confirmed.status()).toBe(200);
 
   await injectAccessToken(page);
-  await page.goto("/s3");
+  await page.goto(opsPath("/s3"));
   await page.getByLabel("项目标题").fill("S3 Motion Guard E2E");
   await page.getByLabel("要植入的商品").fill("Bottle warmer");
   await page.getByLabel("网红名称").fill("Creator");

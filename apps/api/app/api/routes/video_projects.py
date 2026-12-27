@@ -93,6 +93,7 @@ from app.domain.video.budget import (
     detailed_budget_snapshot,
     usage_from_events,
 )
+from app.domain.video.context_pointers import ContextPointerValidationError
 from app.domain.video.contracts import scene_requires_motion_video
 from app.domain.video.media_assets import (
     MediaAssetArchivedError,
@@ -650,8 +651,16 @@ async def create_video_project(
                         ReusedAssetSelection(asset_id=item.asset_id, role=item.role)
                         for item in payload.reused_assets
                     ),
+                    context_pointers=payload.context_pointers,
                 )
             )
+    except ContextPointerValidationError as exc:
+        raise ApiProblem(
+            status=422,
+            code=exc.code,
+            title="Context pointer invalid",
+            detail=exc.detail,
+        ) from exc
     except ProductNotFoundError as exc:
         raise _product_not_found() from exc
     except MediaAssetNotFoundError as exc:

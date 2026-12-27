@@ -34,7 +34,8 @@
 - [Development and testing](development/testing.md)：本地、CI、证据链和图谱验证方式。
 - [Web auth local HTTPS guide](development/web-auth-local-https.md)：`__Host-` 网页会话 Cookie 的本地 HTTPS 开发与测试说明（B1）。
 - [D-77 acceptance ledger and sign-off governance](governance/acceptance/)：D-77 验收账本模板、四方签认名册模板与受信任私有门禁手册。
-- [Production deployment](operations/production-deployment.md)：生产 compose、访问边界、只读 smoke、付费验收、备份与回滚 runbook。
+- [Production deployment](operations/production-deployment.md)：生产 compose、双源部署拓扑、上传上限、访问边界、只读 smoke、付费验收、备份与回滚 runbook。
+- [Pre-launch manual checklist](operations/pre-launch-manual-checklist.md)：DNS、TLS、真实 Logto、B1 D13 `sub`/`public_id` 租户对齐、`REM_TRUSTED_PROXY_HOPS`、Ed25519 密钥环、`/ops/` CIDR 与 F1 切换等上线前人工事项清单。
 - [Legacy pink console retirement](operations/legacy-pink-console-retirement.md)：旧版粉台四阶段零停机退役、切流/回滚脚本、14 天观察期与空白盘点/签认附件。
 - [Media archive upload runbook](operations/media-archive-upload-runbook.md)：商业媒体与 `sites/.../dist/` 清单生成、私有冷备上传与 fail-closed 摘要校验手册。
 - [Git history rewrite runbook](operations/git-history-rewrite-runbook.md)：`git-filter-repo` 历史重写瘦身预案（仅文档，严禁自动执行）。
@@ -61,12 +62,12 @@
 - [ADR 0016 — Points ledger, versioned pricing, and budget attribution](adr/0016-points-ledger-versioned-pricing-and-budget-attribution.md)：可审计点数账本、版本化合成价卡、`¥0.025/点` 熔断、LLM/同步图纳管与 Wave-4 锁（`0030`）。
 - [ADR 0017 — Media asset library](adr/0017-media-asset-library.md)：成片资产库 `media_assets`/`asset_renditions`/`media_asset_events`、双层 `sha256` 去重、`/assets` 与 `/embed/assets`（`0031`）。
 - [ADR 0018 — Web session auth and CSRF (Accepted)](adr/0018-web-session-auth-and-csrf.md)：AD-1 网页服务端会话、OIDC+PKCE、`__Host-` HttpOnly Cookie、CSRF 与默认关闭 D13 票据适配器（B1 已实施）。
-- [ADR 0019 — Dual-surface routing and MCP origin isolation (Accepted / B5 pending)](adr/0019-dual-surface-routing-and-mcp-origin-isolation.md)：AD-2 单套 `/api/v1/*` 双通道策略（B1 已实施）、`/ops/` 旧台隔离与 MCP 独立源（B5 待实施）。
+- [ADR 0019 — Dual-surface routing and MCP origin isolation (Accepted)](adr/0019-dual-surface-routing-and-mcp-origin-isolation.md)：AD-2 单套 `/api/v1/*` 双通道策略（B1 已实施）、`/ops/` 真实 IP 隔离与 MCP 独立源隔离（B5 已实施）。
 - [ADR 0020 — Unified storyboard, shots, and multi-clip assembly (Proposed)](adr/0020-unified-storyboard-shots-and-multiclip-assembly.md)：AD-3 不可变分镜绑定、独立镜头/版本表、唯一索引扩展与 15s/30s 多镜头合成（W0-2 草案 → B2）。
 - [ADR 0021 — Studio API, SSE events, cancel, and direct upload (Proposed)](adr/0021-studio-api-sse-events-cancel-and-direct-upload.md)：AD-4 游标分页卖家接口、PG 单调序号 SSE 续传、幂等取消、直传与租户限流（W0-2 草案 → B3）。
 - [ADR 0022 — MCP durable runs and D-72 auth (Proposed)](adr/0022-mcp-durable-runs-and-d72-auth.md)：AD-5 MCP PG 持久化消除 `0032` 脑裂、接真实产线与 D-72 停用位校验（W0-2 草案 → B6）。
 - [ADR 0023 — Sell price card, ledger port, and managed credentials (Proposed)](adr/0023-sell-price-card-ledger-port-and-managed-credentials.md)：AD-6 `1 点 = ¥0.1`、版本化售价卡、`PointsLedgerPort`、不合格不扣与平台托管凭据（W0-2 草案 → B4）。
-- [ADR 0024 — Artifact envelope projection and sagepack delivery (Proposed)](adr/0024-artifact-envelope-projection-and-sagepack-delivery.md)：AD-7 内部模型保留与对外最小承诺信封投影、五只读上下文指针、`.sagepack` 接线（W0-2 草案 → B5）。
+- [ADR 0024 — Artifact envelope projection and sagepack delivery (Accepted)](adr/0024-artifact-envelope-projection-and-sagepack-delivery.md)：AD-7 内部模型保留与对外最小承诺信封投影、五只读上下文指针、`.sagepack` 接线（B5 已实施）。
 - [ADR 0025 — Studio frontend app and design system (Proposed)](adr/0025-studio-frontend-app-and-design-system.md)：AD-8 新建 `apps/studio`（Node 22 / React 19 / Tailwind v4）、单一令牌文件与无令牌 Cookie 数据层（W0-2 草案 → F1）。
 - Roadmap reserved ADRs: `0026`（AD-9 → F5）、`0027`（AD-10 → B7）、`0028`（AD-11 → B8）、`0029`（AD-12 → B9），详见 [产品规格](product/studio/product-spec.md)。
 - [Implemented decisions](decisions/)：P0/P1/P2 已实施合同与回归边界，保留原日期。

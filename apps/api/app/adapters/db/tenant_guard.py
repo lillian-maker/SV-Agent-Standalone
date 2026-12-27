@@ -10,6 +10,7 @@ from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import ORMExecuteState, Session
 
+from app.adapters.db import delivery_envelope_models as _delivery_envelope_models  # noqa: F401
 from app.adapters.db import governance_models as _governance_models  # noqa: F401
 from app.adapters.db import identity_models as _identity_models  # noqa: F401
 from app.adapters.db import mcp_idempotency_models as _mcp_idempotency_models  # noqa: F401
@@ -50,6 +51,7 @@ DIRECT_TENANT_BUSINESS_TABLES: frozenset[str] = frozenset(
         "tenant_rate_limit_windows",
         "tenant_sse_connections",
         "studio_idempotency_records",
+        "video_delivery_envelopes",
     }
 )
 
