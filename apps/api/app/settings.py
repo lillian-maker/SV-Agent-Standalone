@@ -248,6 +248,13 @@ class Settings(BaseSettings):
     scheduler_max_batch_in_flight_per_tenant: int = Field(default=1, ge=1, le=50)
     studio_feature_batch_variants: bool = True
     studio_feature_multi_aspect_ratio: bool = True
+    # Viral replication runtime, reference video retention & preview flags (B7 / AD-10).
+    viral_replication_enabled: bool = False
+    viral_replication_sell_price_card_version: str = "sell-provisional-v2"
+    reference_video_retention_days: int = Field(default=7, ge=1, le=90)
+    reference_video_max_duration_seconds: int = Field(default=180, ge=10, le=600)
+    reference_video_allow_inline_preview: bool = False
+    reference_video_purge_max_defer_hours: int = Field(default=24, ge=1, le=72)
 
     @model_validator(mode="after")
     def _validate_celery_time_limits(self) -> "Settings":

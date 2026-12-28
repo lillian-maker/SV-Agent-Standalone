@@ -317,7 +317,7 @@ class CheckStudioContractsTests(unittest.TestCase):
 
         findings = validate_adrs(REPO_ROOT)
         self.assertEqual(findings, [], "\n".join(f.format() for f in findings))
-        for num in ("0026", "0027", "0029"):
+        for num in ("0026", "0029"):
             self.assertEqual(
                 list((REPO_ROOT / "docs" / "adr").glob(f"{num}-*.md")),
                 [],

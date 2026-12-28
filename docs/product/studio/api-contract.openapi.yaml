@@ -41,6 +41,8 @@ tags:
     description: Credit balance, usage attribution, pre-generation estimates, and ledger entries (1 credit = ¥0.1)
   - name: studio_metadata
     description: Available durations, aspect ratios, quality tiers, transitions, voices, limits, and feature flags
+  - name: viral_replication
+    description: Reference video structural decomposition, immutable replication contract, fact-bound adaptation, and gated handoff to video production (B7 / AD-10)
 
 paths:
   # =========================================================================
@@ -1360,6 +1362,8 @@ paths:
               schema: { type: string, format: binary }
         "401":
           $ref: "#/components/responses/Problem401"
+        "403":
+          $ref: "#/components/responses/Problem403"
         "404":
           $ref: "#/components/responses/Problem404"
 
@@ -1515,7 +1519,235 @@ paths:
           $ref: "#/components/responses/Problem401"
 
   # =========================================================================
-  # 12. batches_aspect_quotas (B8 / AD-11 / ADR 0028)
+  # 12. viral_replication (B7 / AD-10)
+  # =========================================================================
+  /api/v1/viral-replications:
+    post:
+      operationId: create_viral_replication_job
+      tags: [viral_replication]
+      summary: Create a draft viral replication job from a verified reference_video upload
+      x-sv-status: "new"
+      x-sv-owner-session: "B7"
+      x-sv-auth: "web_session_csrf"
+      x-sv-idempotency: "idempotent"
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ViralReplicationCreateInput" }
+      responses:
+        "201":
+          description: Draft viral replication job created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ViralReplicationDetailOutput" }
+        "401":
+          $ref: "#/components/responses/Problem401"
+        "404":
+          $ref: "#/components/responses/Problem404"
+        "409":
+          $ref: "#/components/responses/Problem409"
+        "422":
+          $ref: "#/components/responses/Problem422"
+        "429":
+          $ref: "#/components/responses/Problem429"
+    get:
+      operationId: list_viral_replication_jobs
+      tags: [viral_replication]
+      summary: List tenant viral replication jobs with cursor pagination
+      x-sv-status: "new"
+      x-sv-owner-session: "B7"
+      x-sv-auth: "web_session"
+      x-sv-idempotency: "safe_read"
+      parameters:
+        - $ref: "#/components/parameters/CursorParam"
+        - $ref: "#/components/parameters/LimitParam"
+      responses:
+        "200":
+          description: Paginated viral replication jobs
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ViralReplicationPageOutput" }
+        "401":
+          $ref: "#/components/responses/Problem401"
+        "422":
+          $ref: "#/components/responses/Problem422"
+
+  /api/v1/viral-replications/{job_id}:
+    get:
+      operationId: get_viral_replication_job
+      tags: [viral_replication]
+      summary: Get viral replication job detail, timed structural evidence, and originality report
+      x-sv-status: "new"
+      x-sv-owner-session: "B7"
+      x-sv-auth: "web_session"
+      x-sv-idempotency: "safe_read"
+      parameters:
+        - name: job_id
+          in: path
+          required: true
+          description: Viral replication job UUID
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Viral replication job detail
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ViralReplicationDetailOutput" }
+        "401":
+          $ref: "#/components/responses/Problem401"
+        "404":
+          $ref: "#/components/responses/Problem404"
+        "422":
+          $ref: "#/components/responses/Problem422"
+
+  /api/v1/viral-replications/{job_id}/decompose:
+    post:
+      operationId: request_viral_replication_decompose
+      tags: [viral_replication]
+      summary: Reserve decompose credits and enqueue async structural decomposition
+      x-sv-status: "new"
+      x-sv-owner-session: "B7"
+      x-sv-auth: "web_session_csrf"
+      x-sv-idempotency: "idempotent"
+      parameters:
+        - name: job_id
+          in: path
+          required: true
+          description: Viral replication job UUID
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ViralReplicationDecomposeInput" }
+      responses:
+        "202":
+          description: Decomposition reserved and queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ViralReplicationStageDispatchOutput" }
+        "401":
+          $ref: "#/components/responses/Problem401"
+        "404":
+          $ref: "#/components/responses/Problem404"
+        "409":
+          $ref: "#/components/responses/Problem409"
+        "422":
+          $ref: "#/components/responses/Problem422"
+        "429":
+          $ref: "#/components/responses/Problem429"
+
+  /api/v1/viral-replications/{job_id}/contract/freeze:
+    post:
+      operationId: freeze_viral_replication_contract
+      tags: [viral_replication]
+      summary: Freeze immutable replication contract bound to confirmed/locked product facts
+      x-sv-status: "new"
+      x-sv-owner-session: "B7"
+      x-sv-auth: "web_session_csrf"
+      x-sv-idempotency: "idempotent"
+      parameters:
+        - name: job_id
+          in: path
+          required: true
+          description: Viral replication job UUID
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ViralReplicationContractFreezeInput" }
+      responses:
+        "200":
+          description: Immutable replication contract frozen
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ViralReplicationDetailOutput" }
+        "401":
+          $ref: "#/components/responses/Problem401"
+        "404":
+          $ref: "#/components/responses/Problem404"
+        "409":
+          $ref: "#/components/responses/Problem409"
+        "422":
+          $ref: "#/components/responses/Problem422"
+
+  /api/v1/viral-replications/{job_id}/adapt:
+    post:
+      operationId: request_viral_replication_adapt
+      tags: [viral_replication]
+      summary: Reserve adapt credits and enqueue async script and draft storyboard generation
+      x-sv-status: "new"
+      x-sv-owner-session: "B7"
+      x-sv-auth: "web_session_csrf"
+      x-sv-idempotency: "idempotent"
+      parameters:
+        - name: job_id
+          in: path
+          required: true
+          description: Viral replication job UUID
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "202":
+          description: Adaptation reserved and queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ViralReplicationStageDispatchOutput" }
+        "401":
+          $ref: "#/components/responses/Problem401"
+        "404":
+          $ref: "#/components/responses/Problem404"
+        "409":
+          $ref: "#/components/responses/Problem409"
+        "422":
+          $ref: "#/components/responses/Problem422"
+        "429":
+          $ref: "#/components/responses/Problem429"
+
+  /api/v1/viral-replications/{job_id}/create-project:
+    post:
+      operationId: create_project_from_viral_replication
+      tags: [viral_replication]
+      summary: Create a video project from the approved replicated storyboard (never skips script gate)
+      x-sv-status: "new"
+      x-sv-owner-session: "B7"
+      x-sv-auth: "web_session_csrf"
+      x-sv-idempotency: "idempotent"
+      parameters:
+        - name: job_id
+          in: path
+          required: true
+          description: Viral replication job UUID
+          schema: { type: string, format: uuid }
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ViralReplicationCreateProjectInput" }
+      responses:
+        "201":
+          description: Video project created at script gate
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ViralReplicationCreateProjectOutput" }
+        "401":
+          $ref: "#/components/responses/Problem401"
+        "404":
+          $ref: "#/components/responses/Problem404"
+        "409":
+          $ref: "#/components/responses/Problem409"
+        "422":
+          $ref: "#/components/responses/Problem422"
+
+  # =========================================================================
+  # 13. batches_aspect_quotas (B8 / AD-11 / ADR 0028)
   # =========================================================================
   /api/v1/studio/batches/estimate:
     post:
@@ -1949,7 +2181,7 @@ components:
         intent_kind:
           type: string
           enum: [product_url, product_media, idea_text, reference_video]
-          description: "Input mode; reference_video is reserved and disabled until B7"
+          description: "Input mode; reference_video creates a draft viral replication job when REM_VIRAL_REPLICATION_ENABLED=true"
         product_url: { type: [string, "null"], description: "Public HTTP/HTTPS product page URL (Schema.org only)" }
         idea_text: { type: [string, "null"], maxLength: 2000, description: "Free-form idea or selling-point brief" }
         upload_ids: { type: array, description: "Verified direct-upload UUIDs", items: { type: string, format: uuid } }
@@ -1962,10 +2194,17 @@ components:
       additionalProperties: false
       required: [product_id, project_id, import_job_id, next_step, proposed_fact_count, estimated_credits, provisional]
       properties:
-        product_id: { type: string, format: uuid, description: "Created or reused product UUID" }
-        project_id: { type: string, format: uuid, description: "Created draft video project UUID" }
+        product_id: { type: [string, "null"], format: uuid, description: "Created or reused product UUID (null for reference_video draft)" }
+        project_id: { type: [string, "null"], format: uuid, description: "Created draft video project UUID (null for reference_video draft)" }
+        replication_job_id: { type: [string, "null"], format: uuid, description: "Created draft viral replication job UUID when intent_kind is reference_video" }
         import_job_id: { type: [string, "null"], format: uuid, description: "Async link import job UUID when intent_kind is product_url" }
-        next_step: { type: string, enum: [confirm_facts, review_storyboard, workspace], description: "Recommended next UI route" }
+        next_step: { type: string, enum: [confirm_facts, review_storyboard, workspace, viral_replication_setup], description: "Recommended next UI route" }
+        next_actions:
+          type: array
+          description: "Follow-up setup actions required before execution (used by reference_video draft)"
+          items:
+            type: string
+            enum: [confirm_rights_declaration, select_product]
         proposed_fact_count: { type: integer, minimum: 0, description: "Count of newly extracted facts awaiting confirmation" }
         estimated_credits: { type: integer, minimum: 0, description: "Estimated integer credits (1 credit = ¥0.1)" }
         provisional: { type: boolean, description: "True while pricing uses placeholder values" }
@@ -2716,6 +2955,196 @@ components:
             help_url: { type: [string, "null"], description: "Help center URL" }
             terms_url: { type: [string, "null"], description: "Terms of service URL" }
             privacy_url: { type: [string, "null"], description: "Privacy policy URL" }
+
+    # -------------------------------------------------------------------------
+    # B7: Viral Replication Schemas (AD-10)
+    # -------------------------------------------------------------------------
+    ViralReplicationRightsDeclarationInput:
+      type: object
+      additionalProperties: false
+      required: [accepted, policy_version]
+      properties:
+        accepted: { type: boolean, description: "Explicit confirmation that the user holds rights to analyze the reference video" }
+        policy_version: { type: string, minLength: 1, maxLength: 64, description: "Displayed rights declaration policy version (e.g. vr-rights-v1)" }
+        scope: { type: string, enum: [analysis_only], default: analysis_only, description: "Restricted analysis scope" }
+
+    ViralReplicationCreateInput:
+      type: object
+      additionalProperties: false
+      required: [reference_upload_id, target_duration_seconds, aspect_ratio]
+      properties:
+        reference_upload_id: { type: string, format: uuid, description: "Verified reference_video direct upload UUID" }
+        product_id: { type: [string, "null"], format: uuid, description: "Optional seller product UUID to bind early" }
+        target_duration_seconds: { type: integer, enum: [15, 30], description: "Target duration of adapted video" }
+        aspect_ratio: { $ref: "#/components/schemas/AspectRatio", description: "Target aspect ratio" }
+        language: { type: string, enum: [zh-CN, en], default: zh-CN, description: "Script language" }
+        rights_declaration:
+          description: "Optional explicit rights declaration confirmed at creation time"
+          anyOf:
+            - $ref: "#/components/schemas/ViralReplicationRightsDeclarationInput"
+            - type: "null"
+
+    ViralReplicationDecomposeInput:
+      type: object
+      additionalProperties: false
+      properties:
+        rights_declaration:
+          description: "Explicit rights declaration required if not confirmed at creation time"
+          anyOf:
+            - $ref: "#/components/schemas/ViralReplicationRightsDeclarationInput"
+            - type: "null"
+
+    ViralReplicationContractFreezeInput:
+      type: object
+      additionalProperties: false
+      required: [product_id, selected_fact_ids, primary_mechanism, selected_component]
+      properties:
+        product_id: { type: string, format: uuid, description: "Seller product UUID whose confirmed/locked facts will be bound" }
+        selected_fact_ids:
+          type: array
+          minItems: 1
+          items: { type: string, format: uuid }
+          description: "Confirmed or locked fact UUIDs to allow in adapted script"
+        excluded_fact_ids:
+          type: array
+          items: { type: string, format: uuid }
+          description: "Facts explicitly forbidden from appearing in adapted script"
+        primary_mechanism:
+          type: string
+          enum: [narrative-transformation, proof-demonstration, experience-pov, attention-grammar, conversion-action, trend-native]
+          description: "Single primary replication mechanism"
+        selected_component: { type: string, minLength: 1, maxLength: 64, description: "Single changeable mechanism component" }
+        stop_conditions:
+          type: array
+          items: { type: string, minLength: 1, maxLength: 300 }
+          description: "Optional additional stop conditions"
+        rights_declaration:
+          description: "Optional rights declaration re-confirmation bound to the reference video"
+          anyOf:
+            - $ref: "#/components/schemas/ViralReplicationRightsDeclarationInput"
+            - type: "null"
+
+    ViralReplicationCreateProjectInput:
+      type: object
+      additionalProperties: false
+      properties:
+        title: { type: [string, "null"], maxLength: 300, description: "Optional project title override" }
+
+    ViralReplicationRightsOutput:
+      type: object
+      additionalProperties: false
+      required: [accepted, policy_version, scope, reference_upload_id, reference_sha256, declared_at]
+      properties:
+        accepted: { type: boolean, description: "True when explicitly confirmed" }
+        policy_version: { type: string, description: "Declaration policy version" }
+        scope: { type: string, description: "Always analysis_only" }
+        reference_upload_id: { type: string, format: uuid, description: "Bound reference upload UUID" }
+        reference_sha256: { type: string, description: "Bound reference video SHA-256 digest" }
+        declared_at: { type: string, format: date-time, description: "UTC confirmation timestamp" }
+
+    ViralReplicationSummaryOutput:
+      type: object
+      additionalProperties: false
+      required: [job_id, status, reference_upload_id, target_duration_seconds, aspect_ratio, language, sell_price_card_version, provisional, created_at, updated_at]
+      properties:
+        job_id: { type: string, format: uuid, description: "Replication job UUID" }
+        status:
+          type: string
+          enum: [draft, decomposing, decomposed, contract_frozen, adapting, adapted, failed, cancelled, reconciling]
+          description: "Current replication job lifecycle state"
+        reference_upload_id: { type: string, format: uuid, description: "Reference upload UUID" }
+        product_id: { type: [string, "null"], format: uuid, description: "Bound seller product UUID if selected" }
+        primary_mechanism: { type: [string, "null"], description: "Selected or inferred primary replication mechanism" }
+        target_duration_seconds: { type: integer, enum: [15, 30], description: "Target duration of adapted video in seconds" }
+        aspect_ratio: { $ref: "#/components/schemas/AspectRatio", description: "Target video aspect ratio" }
+        language: { type: string, description: "Target script language code" }
+        sell_price_card_version: { type: string, description: "Locked sell price card version for this job" }
+        provisional: { type: boolean, description: "True when pricing uses provisional estimates" }
+        storyboard_version_id: { type: [string, "null"], format: uuid, description: "Generated storyboard version UUID once adapted" }
+        video_project_id: { type: [string, "null"], format: uuid, description: "Created video project UUID once approved and promoted" }
+        error_code: { type: [string, "null"], description: "Stable error code if the job failed or awaits reconciliation" }
+        created_at: { type: string, format: date-time, description: "Job creation timestamp (UTC)" }
+        updated_at: { type: string, format: date-time, description: "Last job update timestamp (UTC)" }
+
+    ViralReplicationPageOutput:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor, has_more]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ViralReplicationSummaryOutput" }
+          description: "Replication job summaries for the current page"
+        next_cursor: { type: [string, "null"], description: "Opaque cursor for the next page, or null at end" }
+        has_more: { type: boolean, description: "True when additional jobs exist beyond this page" }
+
+    ViralReplicationDetailOutput:
+      type: object
+      additionalProperties: false
+      required: [job_id, status, reference_upload_id, reference_sha256, reference_purged, target_duration_seconds, aspect_ratio, language, sell_price_card_version, provisional, has_rights_declaration, created_at, updated_at]
+      properties:
+        job_id: { type: string, format: uuid, description: "Replication job UUID" }
+        status:
+          type: string
+          enum: [draft, decomposing, decomposed, contract_frozen, adapting, adapted, failed, cancelled, reconciling]
+          description: "Current replication job lifecycle state"
+        reference_upload_id: { type: string, format: uuid, description: "Source reference_video direct upload UUID" }
+        reference_sha256: { type: string, description: "SHA-256 digest of the uploaded reference video" }
+        reference_duration_seconds: { type: [number, "null"], description: "Probed reference video duration in seconds" }
+        reference_purged: { type: boolean, description: "True once reference video bytes and raw text have been purged" }
+        product_id: { type: [string, "null"], format: uuid, description: "Bound seller product UUID if selected" }
+        snapshot_id: { type: [string, "null"], format: uuid, description: "Locked product snapshot UUID at contract freeze" }
+        primary_mechanism: { type: [string, "null"], description: "Primary replication mechanism" }
+        selected_component: { type: [string, "null"], description: "Single changeable mechanism component" }
+        target_duration_seconds: { type: integer, enum: [15, 30], description: "Target adapted video duration in seconds" }
+        aspect_ratio: { $ref: "#/components/schemas/AspectRatio", description: "Target video aspect ratio" }
+        language: { type: string, description: "Target script language code" }
+        sell_price_card_version: { type: string, description: "Locked sell price card version for this job" }
+        provisional: { type: boolean, description: "True when pricing uses provisional estimates" }
+        has_rights_declaration: { type: boolean, description: "True when a valid rights declaration is recorded" }
+        rights_declaration:
+          description: "Recorded rights declaration details, or null if not yet confirmed"
+          anyOf:
+            - $ref: "#/components/schemas/ViralReplicationRightsOutput"
+            - type: "null"
+        decomposition_summary: { type: [object, "null"], additionalProperties: true, description: "Timed structural evidence without raw transcript text" }
+        pattern_hypothesis: { type: [object, "null"], additionalProperties: true, description: "Abstracted invariant vs replaceable/prohibited elements" }
+        fact_mapping_summary: { type: [object, "null"], additionalProperties: true, description: "Bound confirmed facts and unsupported claims" }
+        contract_digest: { type: [string, "null"], description: "Immutable SHA-256 digest of the frozen replication contract" }
+        contract_frozen_at: { type: [string, "null"], format: date-time, description: "UTC timestamp when the contract was frozen" }
+        originality_report: { type: [object, "null"], additionalProperties: true, description: "Automated anti-copy check summary" }
+        script_generation_id: { type: [string, "null"], format: uuid, description: "Script generation UUID produced by adaptation" }
+        script_version_id: { type: [string, "null"], format: uuid, description: "Script version UUID produced by adaptation" }
+        storyboard_version_id: { type: [string, "null"], format: uuid, description: "Draft storyboard version UUID awaiting review" }
+        video_project_id: { type: [string, "null"], format: uuid, description: "Created video project UUID once promoted" }
+        decompose_credits: { type: [integer, "null"], description: "Credits quoted or reserved for decomposition stage" }
+        adapt_credits: { type: [integer, "null"], description: "Credits quoted or reserved for adaptation stage" }
+        error_code: { type: [string, "null"], description: "Stable error code if failed or awaiting reconciliation" }
+        created_at: { type: string, format: date-time, description: "Job creation timestamp (UTC)" }
+        updated_at: { type: string, format: date-time, description: "Last job update timestamp (UTC)" }
+
+    ViralReplicationStageDispatchOutput:
+      type: object
+      additionalProperties: false
+      required: [job_id, status, stage, credits_reserved, sell_price_card_version, provisional]
+      properties:
+        job_id: { type: string, format: uuid, description: "Replication job UUID" }
+        status: { type: string, description: "Updated job status after reserving credits and queueing dispatch" }
+        stage: { type: string, enum: [decompose, adapt], description: "Queued replication stage" }
+        credits_reserved: { type: integer, minimum: 0, description: "Credits reserved for this stage" }
+        sell_price_card_version: { type: string, description: "Sell price card version used for the reservation" }
+        provisional: { type: boolean, description: "True when provisional pricing applies" }
+
+    ViralReplicationCreateProjectOutput:
+      type: object
+      additionalProperties: false
+      required: [job_id, video_project_id, storyboard_version_id, status, script_gate_required]
+      properties:
+        job_id: { type: string, format: uuid, description: "Replication job UUID" }
+        video_project_id: { type: string, format: uuid, description: "Newly created video project UUID" }
+        storyboard_version_id: { type: string, format: uuid, description: "Approved storyboard version UUID bound to the project" }
+        status: { type: string, description: "Initial project status (awaiting_approval)" }
+        script_gate_required: { type: boolean, description: "Always true; B7 never skips the script gate" }
 
     BatchVariantSpecInput:
       type: object

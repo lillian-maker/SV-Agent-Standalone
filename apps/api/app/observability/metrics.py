@@ -214,6 +214,11 @@ class MetricsRegistry:
             "Total batch shared artifact cache hits reused by consumer variants.",
             ("artifact_kind",),
         )
+        self.reference_video_purge_failures_total = CounterMetric(
+            "sv_agent_reference_video_purge_failures_total",
+            "Total failed reference video purge deletions awaiting retry.",
+            ("reason",),
+        )
         self.paid_calls_enabled.set(1.0)
         self.readiness_status.set(1.0)
 
@@ -276,6 +281,9 @@ class MetricsRegistry:
     def inc_batch_shared_artifact_reused(self, *, artifact_kind: str) -> None:
         with self._lock:
             self.batch_shared_artifact_reused_total.inc(artifact_kind=artifact_kind)
+    def inc_reference_video_purge_failure(self, *, reason: str) -> None:
+        with self._lock:
+            self.reference_video_purge_failures_total.inc(reason=reason or "unknown")
 
     def render(self) -> str:
         with self._lock:
@@ -291,6 +299,7 @@ class MetricsRegistry:
                 self.quota_rejected_total,
                 self.fair_scheduler_deferred_total,
                 self.batch_shared_artifact_reused_total,
+                self.reference_video_purge_failures_total,
             )
             lines: list[str] = []
             for metric in sections:

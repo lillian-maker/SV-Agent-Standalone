@@ -57,7 +57,9 @@
         "fast-draft": 100,
         "video-quality-review": 0,
         "script-fact-validation": 0
-      }
+      },
+      "viral_replication_decompose_credits": 60,
+      "viral_replication_adapt_credits": 120
     }
   ]
 }

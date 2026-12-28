@@ -39,4 +39,4 @@
 ## 回滚方式
 
 - 业务回滚：通过环境变量 `REM_STUDIO_FEATURE_BATCH_VARIANTS=false` / `REM_STUDIO_FEATURE_MULTI_ASPECT_RATIO=false` 关闭元数据开关，将 worker 命令回切默认队列（兼容消费遗留消息），保留历史账本与配额记录。
-- 结构回滚：迁移 `0039_batch_aspect_quotas` 仅在一次性数据库验证完整 `upgrade -> downgrade -> upgrade`；若存在不可变 `operation='aspect_reframe'` 资金流水，降级拒绝执行（绝不删除流水）；生产环境遵循只向前迁移策略。
+- 结构回滚：迁移 `0040_batch_aspect_quotas`（`down_revision = "0039_viral_replication_runtime"`）仅在一次性数据库验证完整 `upgrade -> downgrade -> upgrade`；若存在不可变 `operation='aspect_reframe'` 资金流水，降级拒绝执行（绝不删除流水）；生产环境遵循只向前迁移策略。

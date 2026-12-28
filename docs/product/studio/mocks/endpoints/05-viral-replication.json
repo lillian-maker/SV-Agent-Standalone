@@ -1,0 +1,413 @@
+{
+  "samples": [
+    {
+      "id": "intent-reference-video-draft-ok",
+      "method": "POST",
+      "path": "/api/v1/studio/intents",
+      "status": 201,
+      "content_type": "application/json",
+      "request": {
+        "intent_kind": "reference_video",
+        "upload_ids": ["44444444-4444-4444-8444-444444444401"],
+        "target_duration_seconds": 15,
+        "aspect_ratio": "9:16",
+        "fast_mode": false
+      },
+      "response": {
+        "product_id": null,
+        "project_id": null,
+        "replication_job_id": "55555555-5555-4555-8555-555555555501",
+        "import_job_id": null,
+        "next_step": "viral_replication_setup",
+        "next_actions": ["confirm_rights_declaration", "select_product"],
+        "proposed_fact_count": 0,
+        "estimated_credits": 180,
+        "provisional": true
+      }
+    },
+    {
+      "id": "viral-replication-create-ok",
+      "method": "POST",
+      "path": "/api/v1/viral-replications",
+      "status": 201,
+      "content_type": "application/json",
+      "request": {
+        "reference_upload_id": "44444444-4444-4444-8444-444444444401",
+        "target_duration_seconds": 15,
+        "aspect_ratio": "9:16",
+        "language": "zh-CN",
+        "rights_declaration": {
+          "accepted": true,
+          "policy_version": "vr-rights-v1",
+          "scope": "analysis_only"
+        }
+      },
+      "response": {
+        "job_id": "55555555-5555-4555-8555-555555555501",
+        "status": "draft",
+        "reference_upload_id": "44444444-4444-4444-8444-444444444401",
+        "reference_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "reference_duration_seconds": 9.0,
+        "reference_purged": false,
+        "product_id": null,
+        "snapshot_id": null,
+        "primary_mechanism": null,
+        "selected_component": null,
+        "target_duration_seconds": 15,
+        "aspect_ratio": "9:16",
+        "language": "zh-CN",
+        "sell_price_card_version": "sell-provisional-v2",
+        "provisional": true,
+        "has_rights_declaration": true,
+        "rights_declaration": {
+          "accepted": true,
+          "policy_version": "vr-rights-v1",
+          "scope": "analysis_only",
+          "reference_upload_id": "44444444-4444-4444-8444-444444444401",
+          "reference_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "declared_at": "2026-12-28T05:00:00Z"
+        },
+        "decomposition_summary": null,
+        "pattern_hypothesis": null,
+        "fact_mapping_summary": null,
+        "contract_digest": null,
+        "contract_frozen_at": null,
+        "originality_report": null,
+        "script_generation_id": null,
+        "script_version_id": null,
+        "storyboard_version_id": null,
+        "video_project_id": null,
+        "decompose_credits": 60,
+        "adapt_credits": 120,
+        "error_code": null,
+        "created_at": "2026-12-28T05:00:00Z",
+        "updated_at": "2026-12-28T05:00:00Z"
+      }
+    },
+    {
+      "id": "viral-replication-disabled-err",
+      "method": "POST",
+      "path": "/api/v1/viral-replications",
+      "status": 422,
+      "content_type": "application/problem+json",
+      "request": {
+        "reference_upload_id": "44444444-4444-4444-8444-444444444401",
+        "target_duration_seconds": 15,
+        "aspect_ratio": "9:16"
+      },
+      "response": {
+        "type": "/problems/viral-replication-not-enabled",
+        "title": "Viral replication disabled",
+        "status": 422,
+        "detail": "Viral replication is not enabled in this environment.",
+        "code": "VIRAL_REPLICATION_NOT_ENABLED",
+        "request_id": "req-demo-7001"
+      }
+    },
+    {
+      "id": "viral-replication-list-ok",
+      "method": "GET",
+      "path": "/api/v1/viral-replications",
+      "status": 200,
+      "content_type": "application/json",
+      "response": {
+        "items": [
+          {
+            "job_id": "55555555-5555-4555-8555-555555555501",
+            "status": "draft",
+            "reference_upload_id": "44444444-4444-4444-8444-444444444401",
+            "product_id": null,
+            "primary_mechanism": null,
+            "target_duration_seconds": 15,
+            "aspect_ratio": "9:16",
+            "language": "zh-CN",
+            "sell_price_card_version": "sell-provisional-v2",
+            "provisional": true,
+            "storyboard_version_id": null,
+            "video_project_id": null,
+            "error_code": null,
+            "created_at": "2026-12-28T05:00:00Z",
+            "updated_at": "2026-12-28T05:00:00Z"
+          }
+        ],
+        "next_cursor": null,
+        "has_more": false
+      }
+    },
+    {
+      "id": "viral-replication-list-err",
+      "method": "GET",
+      "path": "/api/v1/viral-replications",
+      "status": 422,
+      "content_type": "application/problem+json",
+      "response": {
+        "type": "/problems/viral-replication-not-enabled",
+        "title": "Viral replication disabled",
+        "status": 422,
+        "detail": "Viral replication is not enabled in this environment.",
+        "code": "VIRAL_REPLICATION_NOT_ENABLED",
+        "request_id": "req-demo-7002"
+      }
+    },
+    {
+      "id": "viral-replication-detail-ok",
+      "method": "GET",
+      "path": "/api/v1/viral-replications/{job_id}",
+      "status": 200,
+      "content_type": "application/json",
+      "response": {
+        "job_id": "55555555-5555-4555-8555-555555555501",
+        "status": "draft",
+        "reference_upload_id": "44444444-4444-4444-8444-444444444401",
+        "reference_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "reference_duration_seconds": 9.0,
+        "reference_purged": false,
+        "product_id": null,
+        "snapshot_id": null,
+        "primary_mechanism": null,
+        "selected_component": null,
+        "target_duration_seconds": 15,
+        "aspect_ratio": "9:16",
+        "language": "zh-CN",
+        "sell_price_card_version": "sell-provisional-v2",
+        "provisional": true,
+        "has_rights_declaration": true,
+        "rights_declaration": {
+          "accepted": true,
+          "policy_version": "vr-rights-v1",
+          "scope": "analysis_only",
+          "reference_upload_id": "44444444-4444-4444-8444-444444444401",
+          "reference_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "declared_at": "2026-12-28T05:00:00Z"
+        },
+        "decomposition_summary": null,
+        "pattern_hypothesis": null,
+        "fact_mapping_summary": null,
+        "contract_digest": null,
+        "contract_frozen_at": null,
+        "originality_report": null,
+        "script_generation_id": null,
+        "script_version_id": null,
+        "storyboard_version_id": null,
+        "video_project_id": null,
+        "decompose_credits": 60,
+        "adapt_credits": 120,
+        "error_code": null,
+        "created_at": "2026-12-28T05:00:00Z",
+        "updated_at": "2026-12-28T05:00:00Z"
+      }
+    },
+    {
+      "id": "viral-replication-detail-err",
+      "method": "GET",
+      "path": "/api/v1/viral-replications/{job_id}",
+      "status": 404,
+      "content_type": "application/problem+json",
+      "response": {
+        "type": "/problems/viral-replication-not-found",
+        "title": "Viral replication job not found",
+        "status": 404,
+        "detail": "Viral replication job not found.",
+        "code": "VIRAL_REPLICATION_NOT_FOUND",
+        "request_id": "req-demo-7003"
+      }
+    },
+    {
+      "id": "viral-replication-decompose-ok",
+      "method": "POST",
+      "path": "/api/v1/viral-replications/{job_id}/decompose",
+      "status": 202,
+      "content_type": "application/json",
+      "request": {
+        "rights_declaration": {
+          "accepted": true,
+          "policy_version": "vr-rights-v1",
+          "scope": "analysis_only"
+        }
+      },
+      "response": {
+        "job_id": "55555555-5555-4555-8555-555555555501",
+        "status": "decomposing",
+        "stage": "decompose",
+        "credits_reserved": 60,
+        "sell_price_card_version": "sell-provisional-v2",
+        "provisional": true
+      }
+    },
+    {
+      "id": "viral-replication-decompose-err",
+      "method": "POST",
+      "path": "/api/v1/viral-replications/{job_id}/decompose",
+      "status": 422,
+      "content_type": "application/problem+json",
+      "request": {},
+      "response": {
+        "type": "/problems/reference-rights-required",
+        "title": "Rights declaration required",
+        "status": 422,
+        "detail": "Explicit rights declaration is required before starting decomposition.",
+        "code": "REFERENCE_RIGHTS_REQUIRED",
+        "request_id": "req-demo-7004"
+      }
+    },
+    {
+      "id": "viral-replication-contract-freeze-ok",
+      "method": "POST",
+      "path": "/api/v1/viral-replications/{job_id}/contract/freeze",
+      "status": 200,
+      "content_type": "application/json",
+      "request": {
+        "product_id": "33333333-3333-4333-8333-333333333301",
+        "selected_fact_ids": ["66666666-6666-4666-8666-666666666601"],
+        "excluded_fact_ids": [],
+        "primary_mechanism": "proof-demonstration",
+        "selected_component": "proof_device",
+        "stop_conditions": ["unsupported_claim_detected"]
+      },
+      "response": {
+        "job_id": "55555555-5555-4555-8555-555555555501",
+        "status": "contract_frozen",
+        "reference_upload_id": "44444444-4444-4444-8444-444444444401",
+        "reference_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "reference_duration_seconds": 9.0,
+        "reference_purged": false,
+        "product_id": "33333333-3333-4333-8333-333333333301",
+        "snapshot_id": "77777777-7777-4777-8777-777777777702",
+        "primary_mechanism": "proof-demonstration",
+        "selected_component": "proof_device",
+        "target_duration_seconds": 15,
+        "aspect_ratio": "9:16",
+        "language": "zh-CN",
+        "sell_price_card_version": "sell-provisional-v2",
+        "provisional": true,
+        "has_rights_declaration": true,
+        "rights_declaration": {
+          "accepted": true,
+          "policy_version": "vr-rights-v1",
+          "scope": "analysis_only",
+          "reference_upload_id": "44444444-4444-4444-8444-444444444401",
+          "reference_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "declared_at": "2026-12-28T05:00:00Z"
+        },
+        "decomposition_summary": {
+          "primary_mechanism": "proof-demonstration",
+          "cut_count": 2,
+          "transcript_availability": "observed",
+          "timeline_segments": [
+            { "start_seconds": 0.0, "end_seconds": 3.0, "dimension": "hook" }
+          ]
+        },
+        "pattern_hypothesis": {
+          "primary_mechanism": "proof-demonstration",
+          "invariant_elements": ["hook_before_proof"],
+          "replaceable_elements": ["product_visuals"],
+          "prohibited_elements": ["original_audio", "original_copy"]
+        },
+        "fact_mapping_summary": {
+          "bound_count": 1,
+          "unsupported_count": 1,
+          "unsupported_claims": ["无法支持"]
+        },
+        "contract_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "contract_frozen_at": "2026-12-28T05:02:00Z",
+        "originality_report": null,
+        "script_generation_id": null,
+        "script_version_id": null,
+        "storyboard_version_id": null,
+        "video_project_id": null,
+        "decompose_credits": 60,
+        "adapt_credits": 120,
+        "error_code": null,
+        "created_at": "2026-12-28T05:00:00Z",
+        "updated_at": "2026-12-28T05:02:00Z"
+      }
+    },
+    {
+      "id": "viral-replication-contract-freeze-err",
+      "method": "POST",
+      "path": "/api/v1/viral-replications/{job_id}/contract/freeze",
+      "status": 409,
+      "content_type": "application/problem+json",
+      "request": {
+        "product_id": "33333333-3333-4333-8333-333333333301",
+        "selected_fact_ids": ["66666666-6666-4666-8666-666666666601"],
+        "excluded_fact_ids": [],
+        "primary_mechanism": "proof-demonstration",
+        "selected_component": "proof_device"
+      },
+      "response": {
+        "type": "/problems/replication-contract-already-frozen",
+        "title": "Contract already frozen",
+        "status": 409,
+        "detail": "Replication contract is already frozen and immutable.",
+        "code": "REPLICATION_CONTRACT_ALREADY_FROZEN",
+        "request_id": "req-demo-7005"
+      }
+    },
+    {
+      "id": "viral-replication-adapt-ok",
+      "method": "POST",
+      "path": "/api/v1/viral-replications/{job_id}/adapt",
+      "status": 202,
+      "content_type": "application/json",
+      "response": {
+        "job_id": "55555555-5555-4555-8555-555555555501",
+        "status": "adapting",
+        "stage": "adapt",
+        "credits_reserved": 120,
+        "sell_price_card_version": "sell-provisional-v2",
+        "provisional": true
+      }
+    },
+    {
+      "id": "viral-replication-adapt-err",
+      "method": "POST",
+      "path": "/api/v1/viral-replications/{job_id}/adapt",
+      "status": 409,
+      "content_type": "application/problem+json",
+      "response": {
+        "type": "/problems/replication-contract-not-frozen",
+        "title": "Contract not frozen",
+        "status": 409,
+        "detail": "Replication contract must be frozen before adaptation.",
+        "code": "REPLICATION_CONTRACT_NOT_FROZEN",
+        "request_id": "req-demo-7006"
+      }
+    },
+    {
+      "id": "viral-replication-create-project-ok",
+      "method": "POST",
+      "path": "/api/v1/viral-replications/{job_id}/create-project",
+      "status": 201,
+      "content_type": "application/json",
+      "request": {
+        "title": "复刻结构演示项目"
+      },
+      "response": {
+        "job_id": "55555555-5555-4555-8555-555555555501",
+        "video_project_id": "22222222-2222-4222-8222-222222222201",
+        "storyboard_version_id": "88888888-8888-4888-8888-888888888801",
+        "status": "awaiting_approval",
+        "script_gate_required": true
+      }
+    },
+    {
+      "id": "viral-replication-create-project-err",
+      "method": "POST",
+      "path": "/api/v1/viral-replications/{job_id}/create-project",
+      "status": 409,
+      "content_type": "application/problem+json",
+      "request": {
+        "title": "复刻结构演示项目"
+      },
+      "response": {
+        "type": "/problems/storyboard-not-approved",
+        "title": "Storyboard not approved",
+        "status": 409,
+        "detail": "Storyboard must be approved before creating a video project.",
+        "code": "STORYBOARD_NOT_APPROVED",
+        "request_id": "req-demo-7007"
+      }
+    }
+  ]
+}

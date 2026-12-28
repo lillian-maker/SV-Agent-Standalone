@@ -21,6 +21,7 @@ ALLOWED_PAID_CALL_FILES: frozenset[str] = frozenset(
     {
         "apps/api/app/application/video_project_executor.py",
         "apps/api/app/application/video_shot_executor.py",
+        "apps/api/app/application/viral_replication_executor.py",
         "apps/api/app/application/video_poll_service.py",
         "apps/api/app/application/script_ledger_provider.py",
         "apps/api/app/application/generations.py",
@@ -132,6 +133,33 @@ def test_shot_executor_paid_calls_reserve_and_guard_before_provider() -> None:
             f"{node.name}: paid call at line {first_call} lacks prior ensure_paid_calls_enabled"
         )
     assert checked_methods >= 2
+
+
+def test_viral_replication_executor_reserves_and_guards_before_provider() -> None:
+    vr_path = APP_ROOT / "application" / "viral_replication_executor.py"
+    tree = ast.parse(vr_path.read_text(encoding="utf-8"), filename=str(vr_path))
+    decomp_fn = next(
+        n
+        for n in ast.walk(tree)
+        if isinstance(n, ast.AsyncFunctionDef) and n.name == "execute_decompose"
+    )
+    provider_lines: list[int] = []
+    reserve_lines: list[int] = []
+    guard_lines: list[int] = []
+    for child in ast.walk(decomp_fn):
+        if not isinstance(child, ast.Call):
+            continue
+        if isinstance(child.func, ast.Attribute):
+            if child.func.attr in {"transcribe", "analyze"}:
+                provider_lines.append(child.lineno)
+            if child.func.attr == "reserve_viral_replication_stage":
+                reserve_lines.append(child.lineno)
+        elif isinstance(child.func, ast.Name) and child.func.id == "ensure_paid_calls_enabled":
+            guard_lines.append(child.lineno)
+    assert provider_lines, "Expected ASR/visual calls in execute_decompose"
+    first_call = min(provider_lines)
+    assert guard_lines and min(guard_lines) < first_call
+    assert reserve_lines and min(reserve_lines) < first_call
 
 
 def test_wave4_live_charge_lock_defaults_false_and_fails_closed() -> None:

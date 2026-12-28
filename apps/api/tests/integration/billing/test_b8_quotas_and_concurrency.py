@@ -862,3 +862,109 @@ async def test_mcp_monthly_budget_ignores_web_spend_and_legacy_route_guards(
     assert "BUCKET_STUDIO_HIGH_COST" in run_next_src
     assert "enforce_concurrent_projects" in run_next_src
     assert "required_credits=0" not in run_next_src
+
+
+async def test_viral_replication_decompose_enforces_daily_quota_with_zero_side_effects(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """B7+B8 sync #4: daily limit=100 -> first decompose(60) succeeds, second decompose(60)
+    is rejected by QuotaExceededError with ZERO ledger/job/outbox side effects.
+    """
+    from pathlib import Path
+
+    from sqlalchemy import func, select
+
+    from app.adapters.db.points_ledger_models import PointsLedgerEntryRecord
+    from app.adapters.db.viral_replication_models import (
+        ViralReplicationJobRecord,
+        ViralReplicationOutboxEventRecord,
+    )
+    from app.application.viral_replication import ViralReplicationService
+    from tests.integration.api.test_viral_replication_coord_probes import (
+        RIGHTS,
+        _seed_verified_upload,
+        _set_relative_credit_limit,
+    )
+
+    assert isinstance(tmp_path, Path)
+
+    monkeypatch.setattr(settings, "viral_replication_enabled", True)
+    monkeypatch.setattr(settings, "paid_calls_enabled", True)
+    monkeypatch.setattr(settings, "video_project_output_dir", str(tmp_path))
+
+    await _set_relative_credit_limit(db_session, SYNTHETIC_TEST_TENANT_ID, 1000)
+    await TenantQuotaService(
+        db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID
+    ).set_tenant_quota_override(
+        TenantQuotaOverrideCommand(daily_credit_limit=100, reason="b7 sync daily cap 100"),
+        actor_id="ops",
+        actor_channel="ops_cli",
+    )
+
+    upload1, _ = await _seed_verified_upload(
+        db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID, output_root=tmp_path
+    )
+    upload2, _ = await _seed_verified_upload(
+        db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID, output_root=tmp_path
+    )
+
+    vr_svc = ViralReplicationService(db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID)
+    job1 = await vr_svc.create_job(
+        reference_upload_id=upload1.id,
+        target_duration_seconds=15,
+        aspect_ratio="9:16",
+        rights_declaration_input=RIGHTS,
+        idempotency_key=f"b7q-job1-{uuid4().hex[:8]}",
+    )
+    job2 = await vr_svc.create_job(
+        reference_upload_id=upload2.id,
+        target_duration_seconds=15,
+        aspect_ratio="9:16",
+        rights_declaration_input=RIGHTS,
+        idempotency_key=f"b7q-job2-{uuid4().hex[:8]}",
+    )
+
+    # First decompose (60 credits) fits within daily limit 100.
+    d1 = await vr_svc.request_decompose(job_id=job1.id)
+    assert d1.status == "decomposing"
+    assert d1.credits_reserved == 60
+
+    # Second decompose (60 credits -> 120 > 100) MUST be rejected with zero side effects.
+    with pytest.raises(QuotaExceededError) as exc:
+        await vr_svc.request_decompose(job_id=job2.id)
+    assert exc.value.code == "QUOTA_DAILY_CREDITS_EXCEEDED"
+
+    refreshed_job2 = await db_session.get(
+        ViralReplicationJobRecord, job2.id, populate_existing=True
+    )
+    assert refreshed_job2 is not None
+    assert refreshed_job2.status == "draft"
+    assert refreshed_job2.decompose_reservation_id is None
+    assert refreshed_job2.decompose_credits is None
+
+    ledger_job2 = int(
+        (
+            await db_session.execute(
+                select(func.count())
+                .select_from(PointsLedgerEntryRecord)
+                .where(
+                    PointsLedgerEntryRecord.tenant_id == SYNTHETIC_TEST_TENANT_ID,
+                    PointsLedgerEntryRecord.idempotency_key == f"vr:decompose:{job2.id}",
+                )
+            )
+        ).scalar_one()
+    )
+    assert ledger_job2 == 0
+
+    outbox_job2 = int(
+        (
+            await db_session.execute(
+                select(func.count())
+                .select_from(ViralReplicationOutboxEventRecord)
+                .where(ViralReplicationOutboxEventRecord.job_id == job2.id)
+            )
+        ).scalar_one()
+    )
+    assert outbox_job2 == 0

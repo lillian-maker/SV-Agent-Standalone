@@ -6,8 +6,8 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-revision: str = "0039_batch_aspect_quotas"
-down_revision: str | Sequence[str] | None = "0038_mcp_real_runs_auth_audit"
+revision: str = "0040_batch_aspect_quotas"
+down_revision: str | Sequence[str] | None = "0039_viral_replication_runtime"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -384,7 +384,7 @@ def downgrade() -> None:
     ).scalar_one()
     if int(aspect_reframe_count or 0) > 0:
         raise RuntimeError(
-            "Cannot downgrade 0039_batch_aspect_quotas: "
+            "Cannot downgrade 0040_batch_aspect_quotas: "
             f"{aspect_reframe_count} immutable points_ledger_entries rows have "
             "operation='aspect_reframe'. Refusing to delete financial ledger records."
         )

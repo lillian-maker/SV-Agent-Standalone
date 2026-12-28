@@ -267,11 +267,13 @@ export interface components {
     CreationIntentOutput: {
       estimated_credits: number;
       import_job_id: string | null;
-      next_step: "confirm_facts" | "review_storyboard" | "workspace";
-      product_id: string;
-      project_id: string;
+      next_actions?: Array<"confirm_rights_declaration" | "select_product">;
+      next_step: "confirm_facts" | "review_storyboard" | "workspace" | "viral_replication_setup";
+      product_id: string | null;
+      project_id: string | null;
       proposed_fact_count: number;
       provisional: boolean;
+      replication_job_id?: string | null;
     };
     CreativeComparisonProjection: {
       asset_evidence: components["schemas"]["EvidenceAvailabilityProjection"];
@@ -1342,6 +1344,11 @@ export interface components {
       revocation_id: string;
       revoke_all: boolean;
     };
+    RightsDeclarationInput: {
+      accepted: boolean;
+      policy_version: string;
+      scope?: "analysis_only";
+    };
     RightsState: "confirmed_for_analysis" | "analysis_only" | "unknown" | "restricted" | "blocked";
     RunState: "draft" | "planning" | "awaiting_input" | "runnable" | "running" | "awaiting_approval" | "blocked" | "completed_with_limits" | "failed" | "stopped";
     SceneInputKind: "text" | "list" | "asset";
@@ -2112,6 +2119,108 @@ export interface components {
       steps: Array<components["schemas"]["SceneStepOutput"]>;
     };
     VideoStepStatus: "pending" | "running" | "completed" | "skipped" | "failed";
+    ViralReplicationContractFreezeInput: {
+      excluded_fact_ids?: Array<string>;
+      primary_mechanism: "narrative-transformation" | "proof-demonstration" | "experience-pov" | "attention-grammar" | "conversion-action" | "trend-native";
+      product_id: string;
+      rights_declaration?: components["schemas"]["RightsDeclarationInput"] | null;
+      selected_component: string;
+      selected_fact_ids: Array<string>;
+      stop_conditions?: Array<string>;
+    };
+    ViralReplicationCreateInput: {
+      aspect_ratio: "9:16" | "16:9" | "1:1";
+      language?: "zh-CN" | "en";
+      product_id?: string | null;
+      reference_upload_id: string;
+      rights_declaration?: components["schemas"]["RightsDeclarationInput"] | null;
+      target_duration_seconds: 15 | 30;
+    };
+    ViralReplicationCreateProjectInput: {
+      title?: string | null;
+    };
+    ViralReplicationCreateProjectOutput: {
+      job_id: string;
+      script_gate_required: boolean;
+      status: string;
+      storyboard_version_id: string;
+      video_project_id: string;
+    };
+    ViralReplicationDecomposeInput: {
+      rights_declaration?: components["schemas"]["RightsDeclarationInput"] | null;
+    };
+    ViralReplicationDetailOutput: {
+      adapt_credits?: number | null;
+      aspect_ratio: string;
+      contract_digest?: string | null;
+      contract_frozen_at?: string | null;
+      created_at: string;
+      decompose_credits?: number | null;
+      decomposition_summary?: Record<string, unknown> | null;
+      error_code?: string | null;
+      fact_mapping_summary?: Record<string, unknown> | null;
+      has_rights_declaration: boolean;
+      job_id: string;
+      language: string;
+      originality_report?: Record<string, unknown> | null;
+      pattern_hypothesis?: Record<string, unknown> | null;
+      primary_mechanism?: string | null;
+      product_id?: string | null;
+      provisional: boolean;
+      reference_duration_seconds?: number | null;
+      reference_purged: boolean;
+      reference_sha256: string;
+      reference_upload_id: string;
+      rights_declaration?: components["schemas"]["ViralReplicationRightsOutput"] | null;
+      script_generation_id?: string | null;
+      script_version_id?: string | null;
+      selected_component?: string | null;
+      sell_price_card_version: string;
+      snapshot_id?: string | null;
+      status: string;
+      storyboard_version_id?: string | null;
+      target_duration_seconds: number;
+      updated_at: string;
+      video_project_id?: string | null;
+    };
+    ViralReplicationPageOutput: {
+      has_more: boolean;
+      items: Array<components["schemas"]["ViralReplicationSummaryOutput"]>;
+      next_cursor: string | null;
+    };
+    ViralReplicationRightsOutput: {
+      accepted: boolean;
+      declared_at: string;
+      policy_version: string;
+      reference_sha256: string;
+      reference_upload_id: string;
+      scope: string;
+    };
+    ViralReplicationStageDispatchOutput: {
+      credits_reserved: number;
+      job_id: string;
+      provisional: boolean;
+      sell_price_card_version: string;
+      stage: string;
+      status: string;
+    };
+    ViralReplicationSummaryOutput: {
+      aspect_ratio: string;
+      created_at: string;
+      error_code?: string | null;
+      job_id: string;
+      language: string;
+      primary_mechanism?: string | null;
+      product_id?: string | null;
+      provisional: boolean;
+      reference_upload_id: string;
+      sell_price_card_version: string;
+      status: string;
+      storyboard_version_id?: string | null;
+      target_duration_seconds: number;
+      updated_at: string;
+      video_project_id?: string | null;
+    };
     WorkspaceAvailability: "available" | "unavailable" | "out_of_scope" | "quarantined";
   };
 }
@@ -2298,6 +2407,7 @@ export type ReviewCheckOutput = components["schemas"]["ReviewCheckOutput"];
 export type ReviewFactsOutput = components["schemas"]["ReviewFactsOutput"];
 export type RevokeSessionInput = components["schemas"]["RevokeSessionInput"];
 export type RevokeSessionOutput = components["schemas"]["RevokeSessionOutput"];
+export type RightsDeclarationInput = components["schemas"]["RightsDeclarationInput"];
 export type RightsState = components["schemas"]["RightsState"];
 export type RunState = components["schemas"]["RunState"];
 export type SceneInputKind = components["schemas"]["SceneInputKind"];
@@ -2400,6 +2510,16 @@ export type VideoProjectStatus = components["schemas"]["VideoProjectStatus"];
 export type VideoProjectStepOutput = components["schemas"]["VideoProjectStepOutput"];
 export type VideoSceneOutput = components["schemas"]["VideoSceneOutput"];
 export type VideoStepStatus = components["schemas"]["VideoStepStatus"];
+export type ViralReplicationContractFreezeInput = components["schemas"]["ViralReplicationContractFreezeInput"];
+export type ViralReplicationCreateInput = components["schemas"]["ViralReplicationCreateInput"];
+export type ViralReplicationCreateProjectInput = components["schemas"]["ViralReplicationCreateProjectInput"];
+export type ViralReplicationCreateProjectOutput = components["schemas"]["ViralReplicationCreateProjectOutput"];
+export type ViralReplicationDecomposeInput = components["schemas"]["ViralReplicationDecomposeInput"];
+export type ViralReplicationDetailOutput = components["schemas"]["ViralReplicationDetailOutput"];
+export type ViralReplicationPageOutput = components["schemas"]["ViralReplicationPageOutput"];
+export type ViralReplicationRightsOutput = components["schemas"]["ViralReplicationRightsOutput"];
+export type ViralReplicationStageDispatchOutput = components["schemas"]["ViralReplicationStageDispatchOutput"];
+export type ViralReplicationSummaryOutput = components["schemas"]["ViralReplicationSummaryOutput"];
 export type WorkspaceAvailability = components["schemas"]["WorkspaceAvailability"];
 
 export interface paths {
@@ -5608,6 +5728,184 @@ export interface paths {
         "200": {
           content: {
             "application/json": Array<components["schemas"]["VideoSceneOutput"]>;
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/viral-replications": {
+    get: {
+      parameters: {
+        query: {
+          cursor?: string | null;
+          limit?: number;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["ViralReplicationPageOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+    post: {
+      parameters: {
+        header: {
+          "Idempotency-Key": string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["ViralReplicationCreateInput"];
+        };
+      };
+      responses: {
+        "201": {
+          content: {
+            "application/json": components["schemas"]["ViralReplicationDetailOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/viral-replications/{job_id}": {
+    get: {
+      parameters: {
+        path: {
+          job_id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["ViralReplicationDetailOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/viral-replications/{job_id}/adapt": {
+    post: {
+      parameters: {
+        header: {
+          "Idempotency-Key": string;
+        };
+        path: {
+          job_id: string;
+        };
+      };
+      responses: {
+        "202": {
+          content: {
+            "application/json": components["schemas"]["ViralReplicationStageDispatchOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/viral-replications/{job_id}/contract/freeze": {
+    post: {
+      parameters: {
+        header: {
+          "Idempotency-Key": string;
+        };
+        path: {
+          job_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["ViralReplicationContractFreezeInput"];
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["ViralReplicationDetailOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/viral-replications/{job_id}/create-project": {
+    post: {
+      parameters: {
+        header: {
+          "Idempotency-Key": string;
+        };
+        path: {
+          job_id: string;
+        };
+      };
+      requestBody?: {
+        content: {
+          "application/json": components["schemas"]["ViralReplicationCreateProjectInput"] | null;
+        };
+      };
+      responses: {
+        "201": {
+          content: {
+            "application/json": components["schemas"]["ViralReplicationCreateProjectOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/viral-replications/{job_id}/decompose": {
+    post: {
+      parameters: {
+        header: {
+          "Idempotency-Key": string;
+        };
+        path: {
+          job_id: string;
+        };
+      };
+      requestBody?: {
+        content: {
+          "application/json": components["schemas"]["ViralReplicationDecomposeInput"] | null;
+        };
+      };
+      responses: {
+        "202": {
+          content: {
+            "application/json": components["schemas"]["ViralReplicationStageDispatchOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
           };
         };
       };

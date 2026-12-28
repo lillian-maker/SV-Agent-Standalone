@@ -196,6 +196,13 @@ x-api-environment: &api-environment
   REM_SCHEDULER_MAX_BATCH_IN_FLIGHT_PER_TENANT: ${REM_SCHEDULER_MAX_BATCH_IN_FLIGHT_PER_TENANT:-1}
   REM_STUDIO_FEATURE_BATCH_VARIANTS: ${REM_STUDIO_FEATURE_BATCH_VARIANTS:-true}
   REM_STUDIO_FEATURE_MULTI_ASPECT_RATIO: ${REM_STUDIO_FEATURE_MULTI_ASPECT_RATIO:-true}
+  # Viral replication runtime, reference video retention & preview flags (B7 / AD-10).
+  REM_VIRAL_REPLICATION_ENABLED: ${REM_VIRAL_REPLICATION_ENABLED:-false}
+  REM_VIRAL_REPLICATION_SELL_PRICE_CARD_VERSION: ${REM_VIRAL_REPLICATION_SELL_PRICE_CARD_VERSION:-sell-provisional-v2}
+  REM_REFERENCE_VIDEO_RETENTION_DAYS: ${REM_REFERENCE_VIDEO_RETENTION_DAYS:-7}
+  REM_REFERENCE_VIDEO_MAX_DURATION_SECONDS: ${REM_REFERENCE_VIDEO_MAX_DURATION_SECONDS:-180}
+  REM_REFERENCE_VIDEO_ALLOW_INLINE_PREVIEW: ${REM_REFERENCE_VIDEO_ALLOW_INLINE_PREVIEW:-false}
+  REM_REFERENCE_VIDEO_PURGE_MAX_DEFER_HOURS: ${REM_REFERENCE_VIDEO_PURGE_MAX_DEFER_HOURS:-24}
 
 x-logging: &default-logging
   driver: json-file
@@ -386,6 +393,8 @@ services:
       - /tmp:size=64m,noexec,nosuid
     command: ["python", "-m", "app.worker.reconciler"]
     environment: *api-environment
+    volumes:
+      - outputs-data:/workspace/outputs
     depends_on:
       migrate:
         condition: service_completed_successfully

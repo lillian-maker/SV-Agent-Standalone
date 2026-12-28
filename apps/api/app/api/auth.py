@@ -377,6 +377,28 @@ ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
     ("GET", "/api/v1/credits/ledger"): RouteAuthPolicy(
         None, "required_fail_closed", allowed_channels=_WEB_ONLY
     ),
+    # --- Viral replication runtime (B7 / AD-10, 7 web-only routes) ---
+    ("POST", "/api/v1/viral-replications"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("GET", "/api/v1/viral-replications"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("GET", "/api/v1/viral-replications/{job_id}"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("POST", "/api/v1/viral-replications/{job_id}/decompose"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("POST", "/api/v1/viral-replications/{job_id}/contract/freeze"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("POST", "/api/v1/viral-replications/{job_id}/adapt"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("POST", "/api/v1/viral-replications/{job_id}/create-project"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
     # --- Auth lifecycle (4 desktop + resource-tickets both) ---
     ("GET", "/api/v1/auth/me"): RouteAuthPolicy(
         "desktop.commerce.read", "identity_only_no_account_header"

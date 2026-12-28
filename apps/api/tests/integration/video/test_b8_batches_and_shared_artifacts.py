@@ -379,6 +379,16 @@ async def test_batch_two_variants_shared_tts_end_to_end_exact_settled_and_delive
 
     async with factory() as s, s.begin():
         product_id, fids = await _seed_confirmed_product(s, credit_limit=50_000)
+        q_svc = TenantQuotaService(s, tenant_id=SYNTHETIC_TEST_TENANT_ID)
+        base_active = (await q_svc.get_usage_snapshot()).active_projects
+        await q_svc.set_tenant_quota_override(
+            TenantQuotaOverrideCommand(
+                max_concurrent_projects=base_active + 4,
+                reason="ensure headroom past leaked rows from prior committed tests",
+            ),
+            actor_id="ops",
+            actor_channel="ops_cli",
+        )
         # Same hook & facts & voice_id, different style -> distinct video clips, SHARED TTS!
         variants = [
             {"label": "v1", "hook": "Shared Opening", "selected_fact_ids": fids[:1], "style": "clean", "aspect_ratio": "9:16"},
@@ -511,6 +521,16 @@ async def test_owner_shot_failure_hands_off_to_consumer_and_accepted_owner_cance
     # Part 1: pre-accept owner shot failure -> handoff to Consumer v2.
     async with factory() as s, s.begin():
         prod_id, fids = await _seed_confirmed_product(s)
+        q_svc = TenantQuotaService(s, tenant_id=SYNTHETIC_TEST_TENANT_ID)
+        base_active = (await q_svc.get_usage_snapshot()).active_projects
+        await q_svc.set_tenant_quota_override(
+            TenantQuotaOverrideCommand(
+                max_concurrent_projects=base_active + 6,
+                reason="ensure headroom past leaked rows from prior committed tests",
+            ),
+            actor_id="ops",
+            actor_channel="ops_cli",
+        )
         identical = [
             {"label": "v1", "hook": "H", "selected_fact_ids": fids[:1], "style": "clean", "aspect_ratio": "9:16"},
             {"label": "v2", "hook": "H", "selected_fact_ids": fids[:1], "style": "clean", "aspect_ratio": "9:16"},
@@ -573,8 +593,19 @@ async def test_owner_shot_failure_hands_off_to_consumer_and_accepted_owner_cance
             auto_start=True,
         )
     b2_id = UUID(detail2["id"])
-    o_pid = UUID(detail2["variants"][0]["project_id"])
+    # Resolve actual owner from shared video_clip artifact (UUID sort order may swap variants).
     async with factory() as s, s.begin():
+        sa_v_init = await s.scalar(
+            select(BatchSharedArtifactRecord)
+            .where(
+                BatchSharedArtifactRecord.batch_id == b2_id,
+                BatchSharedArtifactRecord.artifact_kind == "video_clip",
+                BatchSharedArtifactRecord.shared_across_count == 2,
+            )
+            .limit(1)
+        )
+        assert sa_v_init is not None
+        o_pid = sa_v_init.owner_project_id
         o_shot = (await VideoShotRepository(s, tenant_id=SYNTHETIC_TEST_TENANT_ID).list_shots(o_pid))[0]
         assert o_shot.current_version_id is not None
         from datetime import UTC, datetime

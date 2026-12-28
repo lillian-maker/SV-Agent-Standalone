@@ -72,6 +72,8 @@ class SellPriceCard:
     mcp_workflow_credits: dict[str, int]
     max_variable_cost_per_credit_cny: Decimal = DEFAULT_MAX_COST_PER_CREDIT_CNY
     aspect_reframe_credits_per_export: int | None = None
+    viral_replication_decompose_credits: int | None = None
+    viral_replication_adapt_credits: int | None = None
 
     def __post_init__(self) -> None:
         if not self.version.strip():
@@ -136,6 +138,22 @@ def parse_sell_price_card(payload: Mapping[str, Any]) -> SellPriceCard:
             "max_variable_cost_per_credit_cny",
         ),
         aspect_reframe_credits_per_export=aspect_reframe_credits,
+        viral_replication_decompose_credits=(
+            _parse_int(
+                payload["viral_replication_decompose_credits"],
+                "viral_replication_decompose_credits",
+            )
+            if payload.get("viral_replication_decompose_credits") is not None
+            else None
+        ),
+        viral_replication_adapt_credits=(
+            _parse_int(
+                payload["viral_replication_adapt_credits"],
+                "viral_replication_adapt_credits",
+            )
+            if payload.get("viral_replication_adapt_credits") is not None
+            else None
+        ),
     )
 
 
@@ -182,6 +200,32 @@ class SellPriceCardRegistry:
             provisional=card.provisional,
             spec_key="storyboard",
             credits=card.storyboard_credits,
+        )
+
+    def quote_viral_replication_decompose(self, *, version: str | None = None) -> SellQuote:
+        card = self.get_card(version)
+        if card.viral_replication_decompose_credits is None:
+            raise SellPriceSpecNotFound(
+                f"viral_replication_decompose_credits is not priced in sell price card {card.version}."
+            )
+        return SellQuote(
+            version=card.version,
+            provisional=card.provisional,
+            spec_key="viral_replication:decompose",
+            credits=card.viral_replication_decompose_credits,
+        )
+
+    def quote_viral_replication_adapt(self, *, version: str | None = None) -> SellQuote:
+        card = self.get_card(version)
+        if card.viral_replication_adapt_credits is None:
+            raise SellPriceSpecNotFound(
+                f"viral_replication_adapt_credits is not priced in sell price card {card.version}."
+            )
+        return SellQuote(
+            version=card.version,
+            provisional=card.provisional,
+            spec_key="viral_replication:adapt",
+            credits=card.viral_replication_adapt_credits,
         )
 
     def quote_shot_video(

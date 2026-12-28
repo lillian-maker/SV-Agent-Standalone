@@ -89,6 +89,23 @@ class DirectUploadCleanupResult:
     deleted_files: int
 
 
+@dataclass(frozen=True, slots=True)
+class ReferenceVideoPurgeResult:
+    scanned: int
+    purged_count: int
+    deferred_count: int
+    timed_out_jobs: int
+    deleted_files: int
+    failed_deletes: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class StorageDeleteOutcome:
+    ok: bool
+    deleted_any: bool
+    reason: str | None = None
+
+
 def has_configured_upload_signing_secret(cfg: Settings | None = None) -> bool:
     """Return True when a durable signing secret is configured (session or resource ticket)."""
     target_cfg = settings if cfg is None else cfg
@@ -440,37 +457,20 @@ def commit_staged_local_upload(tmp_path: Path, target_path: Path) -> None:
     tmp_path.replace(target_path)
 
 
-async def _delete_upload_object(
+async def _delete_upload_object_strict(
     record: DirectUploadRecord,
     *,
     object_store: DualWriteObjectStore | None,
     output_root: Path,
-) -> bool:
-    """Delete a rejected or expired upload object. Never deletes a verified upload."""
+) -> StorageDeleteOutcome:
+    """Delete remote (COS) first, then local cached object; reports failures explicitly."""
     if record.status == "verified":
-        return False
+        return StorageDeleteOutcome(ok=False, deleted_any=False, reason="still_verified")
     expected_prefix = f"tenants/{record.tenant_id}/uploads/{record.id}/"
     if not record.object_key.startswith(expected_prefix):
-        return False
+        return StorageDeleteOutcome(ok=False, deleted_any=False, reason="invalid_object_key")
 
     deleted = False
-    resolved_root = output_root.resolve()
-    target = (resolved_root / record.object_key).resolve()
-    if target.is_relative_to(resolved_root):
-        if target.is_file():
-            target.unlink(missing_ok=True)
-            deleted = True
-        if target.parent.is_dir() and record.status in {"rejected", "expired"}:
-            for leftover in target.parent.glob(".tmp-*"):
-                try:
-                    leftover.unlink(missing_ok=True)
-                except OSError:
-                    pass
-            try:
-                target.parent.rmdir()
-            except OSError:
-                pass
-
     remote = object_store._remote if object_store is not None and object_store.remote_enabled else None
     if remote is not None:
         key = remote.object_key(record.object_key, raw_key=True)
@@ -492,13 +492,68 @@ async def _delete_upload_object(
                     response.status_code,
                     record.id,
                 )
+                return StorageDeleteOutcome(
+                    ok=False,
+                    deleted_any=False,
+                    reason=f"cos_http_{response.status_code}",
+                )
         except httpx.HTTPError as exc:
             LOGGER.warning(
                 "direct upload remote delete failed upload_id=%s error_type=%s",
                 record.id,
                 type(exc).__name__,
             )
-    return deleted
+            return StorageDeleteOutcome(
+                ok=False,
+                deleted_any=False,
+                reason=f"cos_{type(exc).__name__}",
+            )
+
+    resolved_root = output_root.resolve()
+    target = (resolved_root / record.object_key).resolve()
+    if target.is_relative_to(resolved_root):
+        if target.is_file():
+            try:
+                target.unlink(missing_ok=True)
+                deleted = True
+            except OSError as exc:
+                LOGGER.warning(
+                    "direct upload local delete failed upload_id=%s error_type=%s",
+                    record.id,
+                    type(exc).__name__,
+                )
+                return StorageDeleteOutcome(
+                    ok=False,
+                    deleted_any=deleted,
+                    reason=f"local_{type(exc).__name__}",
+                )
+        if target.parent.is_dir() and record.status in {"rejected", "expired", "purging", "purged"}:
+            for leftover in target.parent.glob(".tmp-*"):
+                try:
+                    leftover.unlink(missing_ok=True)
+                except OSError:
+                    pass
+            try:
+                target.parent.rmdir()
+            except OSError:
+                pass
+
+    return StorageDeleteOutcome(ok=True, deleted_any=deleted)
+
+
+async def _delete_upload_object(
+    record: DirectUploadRecord,
+    *,
+    object_store: DualWriteObjectStore | None,
+    output_root: Path,
+) -> bool:
+    """Delete a rejected or expired upload object. Never deletes a verified upload."""
+    outcome = await _delete_upload_object_strict(
+        record,
+        object_store=object_store,
+        output_root=output_root,
+    )
+    return outcome.deleted_any
 
 
 async def _reject_and_delete(
@@ -604,6 +659,388 @@ async def reconcile_expired_direct_uploads(
             now=now,
             batch_size=batch_size,
         )
+
+
+_RAW_FINGERPRINT_KEYS: frozenset[str] = frozenset(
+    {"raw_transcript", "raw_ocr", "ocr_text", "normalized_hint", "summary", "text_segments"}
+)
+
+
+async def _scrub_purged_job_raw_fields(
+    session: AsyncSession,
+    *,
+    upload_id: UUID,
+    current: datetime,
+) -> None:
+    """Remove any residual raw text keys from job.source_fingerprints while keeping hashes."""
+    from app.adapters.db.viral_replication_models import ViralReplicationJobRecord
+
+    jobs = list(
+        await session.scalars(
+            select(ViralReplicationJobRecord)
+            .where(ViralReplicationJobRecord.reference_upload_id == upload_id)
+            .with_for_update(skip_locked=True)
+            .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
+        )
+    )
+    for job in jobs:
+        fps = dict(job.source_fingerprints or {})
+        changed = False
+        for key in list(fps.keys()):
+            if key in _RAW_FINGERPRINT_KEYS:
+                fps.pop(key, None)
+                changed = True
+        candidates = fps.get("claim_candidates")
+        if isinstance(candidates, list):
+            cleaned_candidates = []
+            for item in candidates:
+                if isinstance(item, dict) and any(k in item for k in _RAW_FINGERPRINT_KEYS):
+                    cleaned_candidates.append(
+                        {k: v for k, v in item.items() if k not in _RAW_FINGERPRINT_KEYS}
+                    )
+                    changed = True
+                else:
+                    cleaned_candidates.append(item)
+            fps["claim_candidates"] = cleaned_candidates
+        if changed:
+            await session.execute(
+                update(ViralReplicationJobRecord)
+                .where(ViralReplicationJobRecord.id == job.id)
+                .values(source_fingerprints=fps, updated_at=current)
+                .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
+            )
+
+
+async def _prepare_one_reference_purge(
+    session: AsyncSession,
+    *,
+    rec_id: UUID,
+    current: datetime,
+    defer_hours: int,
+) -> tuple[str, DirectUploadRecord | None, int]:
+    """Lock one due reference_video upload, handle defer/timeout with skip_locked, mark purging.
+
+    Returns (outcome, detached_record_for_delete, timed_out_job_count).
+    outcome in {"skip", "deferred", "ready"}.
+    """
+    from app.adapters.db.tenant_guard import tenant_scope
+    from app.adapters.db.viral_replication_models import ViralReplicationJobRecord
+    from app.application.points_ledger import PointsLedgerService
+
+    record = await session.scalar(
+        select(DirectUploadRecord)
+        .where(
+            DirectUploadRecord.id == rec_id,
+            DirectUploadRecord.purpose == "reference_video",
+            DirectUploadRecord.status.in_(("verified", "purging")),
+            DirectUploadRecord.purge_after.is_not(None),
+            DirectUploadRecord.purge_after <= current,
+        )
+        .with_for_update(skip_locked=True)
+        .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
+    )
+    if record is None:
+        return "skip", None, 0
+
+    assert record.purge_after is not None
+    rec_tenant_id = record.tenant_id
+    rec_object_key = record.object_key
+    rec_purge_after = record.purge_after
+
+    active_ids = list(
+        await session.scalars(
+            select(ViralReplicationJobRecord.id)
+            .where(
+                ViralReplicationJobRecord.reference_upload_id == rec_id,
+                ViralReplicationJobRecord.status == "decomposing",
+            )
+            .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
+        )
+    )
+    max_deadline = rec_purge_after + timedelta(hours=max(1, defer_hours))
+    if active_ids and current < max_deadline:
+        await session.execute(
+            update(DirectUploadRecord)
+            .where(DirectUploadRecord.id == rec_id)
+            .values(purge_deferred_until=max_deadline, updated_at=current)
+            .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
+        )
+        return "deferred", None, 0
+
+    timed_out_jobs = 0
+    if active_ids:
+        active_jobs = list(
+            await session.scalars(
+                select(ViralReplicationJobRecord)
+                .where(
+                    ViralReplicationJobRecord.reference_upload_id == rec_id,
+                    ViralReplicationJobRecord.status == "decomposing",
+                )
+                .with_for_update(skip_locked=True)
+                .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
+            )
+        )
+        if len(active_jobs) < len(active_ids):
+            # Another worker holds a job lock; skip without blocking the reconciler loop.
+            return "skip", None, 0
+        with tenant_scope(rec_tenant_id):
+            ledger = PointsLedgerService(session, tenant_id=rec_tenant_id)
+            for job in active_jobs:
+                if job.decompose_reservation_id is not None:
+                    try:
+                        await ledger.release(
+                            reservation_id=job.decompose_reservation_id,
+                            outcome="released",
+                            reason_code="REFERENCE_VIDEO_PURGED_TIMEOUT",
+                        )
+                    except Exception:
+                        LOGGER.warning(
+                            "purge timeout reservation release skipped job_id=%s",
+                            job.id,
+                            exc_info=True,
+                        )
+                await session.execute(
+                    update(ViralReplicationJobRecord)
+                    .where(ViralReplicationJobRecord.id == job.id)
+                    .values(
+                        status="failed",
+                        error_code="REFERENCE_VIDEO_PURGED_TIMEOUT",
+                        error_detail="Reference video exceeded max purge deferral while decomposing.",
+                        updated_at=current,
+                    )
+                    .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
+                )
+                timed_out_jobs += 1
+
+    await _scrub_purged_job_raw_fields(session, upload_id=rec_id, current=current)
+    await session.execute(
+        update(DirectUploadRecord)
+        .where(
+            DirectUploadRecord.id == rec_id,
+            DirectUploadRecord.purpose == "reference_video",
+            DirectUploadRecord.status.in_(("verified", "purging")),
+        )
+        .values(status="purging", updated_at=current)
+        .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
+    )
+    detached = DirectUploadRecord(
+        id=rec_id,
+        tenant_id=rec_tenant_id,
+        object_key=rec_object_key,
+        status="purging",
+    )
+    return "ready", detached, timed_out_jobs
+
+
+async def purge_expired_reference_videos(
+    session: AsyncSession,
+    *,
+    output_root: Path,
+    object_store: DualWriteObjectStore | None = None,
+    now: datetime | None = None,
+    batch_size: int = 100,
+    max_defer_hours: int | None = None,
+) -> ReferenceVideoPurgeResult:
+    """Purge ONLY purpose='reference_video' uploads past retention (B7 / Q-C2).
+
+    - Never touches product_image or shot_media uploads.
+    - Defers purge while linked jobs are actively 'decomposing' up to max_defer_hours.
+    - Uses skip_locked on job rows so active workers never block the reconciler loop.
+    - Only transitions to 'purged' after storage deletion succeeds; failures stay 'verified'
+      for retry and increment sv_agent_reference_video_purge_failures_total.
+    """
+    from app.observability.metrics import METRICS_REGISTRY
+
+    current = now or datetime.now(UTC)
+    defer_hours = (
+        settings.reference_video_purge_max_defer_hours
+        if max_defer_hours is None
+        else max_defer_hours
+    )
+    candidate_ids = list(
+        await session.scalars(
+            select(DirectUploadRecord.id)
+            .where(
+                DirectUploadRecord.purpose == "reference_video",
+                DirectUploadRecord.status.in_(("verified", "purging")),
+                DirectUploadRecord.purge_after.is_not(None),
+                DirectUploadRecord.purge_after <= current,
+            )
+            .order_by(DirectUploadRecord.purge_after.asc())
+            .limit(max(1, batch_size))
+            .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
+        )
+    )
+    purged_count = 0
+    deferred_count = 0
+    timed_out_jobs = 0
+    deleted_files = 0
+    failed_deletes = 0
+
+    for rec_id in candidate_ids:
+        outcome, detached, timed_out = await _prepare_one_reference_purge(
+            session,
+            rec_id=rec_id,
+            current=current,
+            defer_hours=defer_hours,
+        )
+        timed_out_jobs += timed_out
+        if outcome == "skip":
+            continue
+        if outcome == "deferred":
+            deferred_count += 1
+            continue
+        assert detached is not None
+        del_outcome = await _delete_upload_object_strict(
+            detached,
+            object_store=object_store,
+            output_root=output_root,
+        )
+        if not del_outcome.ok:
+            await session.execute(
+                update(DirectUploadRecord)
+                .where(
+                    DirectUploadRecord.id == rec_id,
+                    DirectUploadRecord.status == "purging",
+                )
+                .values(status="verified", updated_at=current)
+                .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
+            )
+            METRICS_REGISTRY.inc_reference_video_purge_failure(
+                reason=del_outcome.reason or "unknown"
+            )
+            failed_deletes += 1
+            continue
+        await session.execute(
+            update(DirectUploadRecord)
+            .where(
+                DirectUploadRecord.id == rec_id,
+                DirectUploadRecord.purpose == "reference_video",
+                DirectUploadRecord.status == "purging",
+            )
+            .values(status="purged", purged_at=current, updated_at=current)
+            .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
+        )
+        purged_count += 1
+        if del_outcome.deleted_any:
+            deleted_files += 1
+
+    return ReferenceVideoPurgeResult(
+        scanned=len(candidate_ids),
+        purged_count=purged_count,
+        deferred_count=deferred_count,
+        timed_out_jobs=timed_out_jobs,
+        deleted_files=deleted_files,
+        failed_deletes=failed_deletes,
+    )
+
+
+async def reconcile_expired_reference_videos(
+    session_factory: async_sessionmaker[AsyncSession],
+    *,
+    output_root: Path | None = None,
+    object_store: DualWriteObjectStore | None = None,
+    now: datetime | None = None,
+    batch_size: int = 100,
+    max_defer_hours: int | None = None,
+) -> ReferenceVideoPurgeResult:
+    """Two-phase transactional entrypoint for worker reconciler and operator purge CLI.
+
+    Phase 1 (Tx 1): commit 'purging' (and handle deferral/timeout with skip_locked).
+    Outside Tx: delete remote (COS) then local object bytes.
+    Phase 2 (Tx 2): mark 'purged' on success; revert to 'verified' and emit alert metric on failure.
+    """
+    from app.observability.metrics import METRICS_REGISTRY
+
+    root = (output_root or Path(settings.video_project_output_dir)).resolve()
+    current = now or datetime.now(UTC)
+    defer_hours = (
+        settings.reference_video_purge_max_defer_hours
+        if max_defer_hours is None
+        else max_defer_hours
+    )
+
+    async with session_factory() as session:
+        candidate_ids = list(
+            await session.scalars(
+                select(DirectUploadRecord.id)
+                .where(
+                    DirectUploadRecord.purpose == "reference_video",
+                    DirectUploadRecord.status.in_(("verified", "purging")),
+                    DirectUploadRecord.purge_after.is_not(None),
+                    DirectUploadRecord.purge_after <= current,
+                )
+                .order_by(DirectUploadRecord.purge_after.asc())
+                .limit(max(1, batch_size))
+                .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
+            )
+        )
+
+    purged_count = 0
+    deferred_count = 0
+    timed_out_jobs = 0
+    deleted_files = 0
+    failed_deletes = 0
+
+    for rec_id in candidate_ids:
+        async with session_factory() as session, session.begin():
+            outcome, detached, timed_out = await _prepare_one_reference_purge(
+                session,
+                rec_id=rec_id,
+                current=current,
+                defer_hours=defer_hours,
+            )
+        timed_out_jobs += timed_out
+        if outcome == "skip":
+            continue
+        if outcome == "deferred":
+            deferred_count += 1
+            continue
+        assert detached is not None
+
+        del_outcome = await _delete_upload_object_strict(
+            detached,
+            object_store=object_store,
+            output_root=root,
+        )
+        async with session_factory() as session, session.begin():
+            if not del_outcome.ok:
+                await session.execute(
+                    update(DirectUploadRecord)
+                    .where(
+                        DirectUploadRecord.id == rec_id,
+                        DirectUploadRecord.status == "purging",
+                    )
+                    .values(status="verified", updated_at=current)
+                    .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
+                )
+                METRICS_REGISTRY.inc_reference_video_purge_failure(
+                    reason=del_outcome.reason or "unknown"
+                )
+                failed_deletes += 1
+            else:
+                await session.execute(
+                    update(DirectUploadRecord)
+                    .where(
+                        DirectUploadRecord.id == rec_id,
+                        DirectUploadRecord.purpose == "reference_video",
+                        DirectUploadRecord.status == "purging",
+                    )
+                    .values(status="purged", purged_at=current, updated_at=current)
+                    .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
+                )
+                purged_count += 1
+                if del_outcome.deleted_any:
+                    deleted_files += 1
+
+    return ReferenceVideoPurgeResult(
+        scanned=len(candidate_ids),
+        purged_count=purged_count,
+        deferred_count=deferred_count,
+        timed_out_jobs=timed_out_jobs,
+        deleted_files=deleted_files,
+        failed_deletes=failed_deletes,
+    )
 
 
 async def complete_direct_upload(
@@ -826,6 +1263,8 @@ async def complete_direct_upload(
     record.height = height
     record.duration_seconds = duration_seconds
     record.verified_at = current
+    if record.purpose == "reference_video":
+        record.purge_after = current + timedelta(days=settings.reference_video_retention_days)
     record.updated_at = current
     await session.flush()
     return UploadCompleteResult(

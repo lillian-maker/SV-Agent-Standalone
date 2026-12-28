@@ -43,13 +43,15 @@ class StudioIntentError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class CreationIntentResult:
-    product_id: UUID
-    project_id: UUID
+    product_id: UUID | None
+    project_id: UUID | None
     import_job_id: UUID | None
     next_step: str
     proposed_fact_count: int
     estimated_credits: int
     provisional: bool = True
+    replication_job_id: UUID | None = None
+    next_actions: tuple[str, ...] = ()
 
 
 def extract_proposed_claims(idea_text: str, *, max_claims: int = 8) -> list[str]:
@@ -120,10 +122,48 @@ async def submit_creation_intent(
 ) -> CreationIntentResult:
     """Create a product (proposed facts only) and a draft video project from one intent."""
     if intent_kind == "reference_video":
-        raise StudioIntentError(
-            "INTENT_KIND_NOT_ENABLED",
-            422,
-            "Reference video creation is not enabled in this release.",
+        if not settings.viral_replication_enabled:
+            raise StudioIntentError(
+                "INTENT_KIND_NOT_ENABLED",
+                422,
+                "Reference video creation is not enabled in this release.",
+            )
+        if len(upload_ids) != 1:
+            raise StudioIntentError(
+                "INTENT_INPUT_INVALID",
+                422,
+                "Exactly one verified reference_video upload_id is required.",
+            )
+        from app.application.viral_replication import (
+            ViralReplicationError,
+            ViralReplicationService,
+        )
+        from app.domain.billing.sell_price_card import get_default_sell_price_card_registry
+
+        try:
+            vr_job = await ViralReplicationService(session, tenant_id=tenant_id).create_job(
+                reference_upload_id=upload_ids[0],
+                target_duration_seconds=target_duration_seconds,
+                aspect_ratio=aspect_ratio,
+                language="zh-CN",
+                created_by_user_id=user_id,
+                idempotency_key=f"intent:{idempotency_key}"[:255],
+            )
+        except ViralReplicationError as exc:
+            raise StudioIntentError(exc.code, exc.status, exc.detail) from exc
+        reg = get_default_sell_price_card_registry()
+        q_dec = reg.quote_viral_replication_decompose(version=vr_job.sell_price_card_version)
+        q_adp = reg.quote_viral_replication_adapt(version=vr_job.sell_price_card_version)
+        return CreationIntentResult(
+            product_id=None,
+            project_id=None,
+            import_job_id=None,
+            replication_job_id=vr_job.id,
+            next_step="viral_replication_setup",
+            next_actions=("confirm_rights_declaration", "select_product"),
+            proposed_fact_count=0,
+            estimated_credits=q_dec.credits + q_adp.credits,
+            provisional=q_dec.provisional or q_adp.provisional,
         )
 
     scene = SceneKey.FAST_MODE if fast_mode else SceneKey.S1_PRODUCT_DIRECT

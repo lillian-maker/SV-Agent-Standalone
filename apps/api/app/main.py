@@ -49,6 +49,7 @@ from app.api.routes.studio_uploads import router as studio_uploads_router
 from app.api.routes.sv_agent import router as sv_agent_router
 from app.api.routes.video_generations import router as video_generations_router
 from app.api.routes.video_projects import router as video_projects_router
+from app.api.routes.viral_replication import router as viral_replication_router
 from app.api.web_auth import router as web_auth_router
 from app.observability.logging import bind_log_context, clear_log_context, configure_logging
 from app.observability.metrics import METRICS_REGISTRY
@@ -162,6 +163,7 @@ def create_app() -> FastAPI:
     application.include_router(studio_quotas_router, dependencies=tenant_deps)
     application.include_router(studio_sse_router, dependencies=tenant_deps)
     application.include_router(studio_uploads_router, dependencies=tenant_deps)
+    application.include_router(viral_replication_router, dependencies=tenant_deps)
     # Signed local direct-upload PUT authenticates via HMAC headers, not tenant_deps.
     application.include_router(studio_uploads_content_router)
     return application

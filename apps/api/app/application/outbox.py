@@ -717,3 +717,160 @@ async def retry_dead_video_project_outbox(
             },
         )
         return record.id
+
+
+async def publish_pending_viral_replication_outbox(
+    session: AsyncSession,
+    dispatcher: TaskDispatcher,
+    *,
+    limit: int = 10,
+    lease_seconds: int = 30,
+    job_id: UUID | None = None,
+    max_delivery_attempts: int | None = None,
+    max_delivery_age_seconds: int | None = None,
+    retry_base_seconds: int | None = None,
+    retry_max_seconds: int | None = None,
+    system_mode: bool | None = None,
+) -> PublishResult:
+    """Claim and dispatch durable viral replication outbox events (B7 / Q2=A)."""
+    from app.adapters.db.viral_replication_repository import (
+        ViralReplicationOutboxRepository,
+        ViralReplicationRepository,
+    )
+    from app.application.points_ledger import PointsLedgerService
+
+    use_system_mode = (
+        system_mode
+        if system_mode is not None
+        else (session.info.get("tenant_id") is None and get_active_tenant_id() is None)
+    )
+    max_attempts = max_delivery_attempts or settings.outbox_max_delivery_attempts
+    max_age = (
+        settings.outbox_max_delivery_age_seconds
+        if max_delivery_age_seconds is None
+        else max_delivery_age_seconds
+    )
+    base_s = settings.outbox_retry_base_seconds if retry_base_seconds is None else retry_base_seconds
+    max_s = settings.outbox_retry_max_seconds if retry_max_seconds is None else retry_max_seconds
+
+    result = PublishResult()
+    for _ in range(limit):
+        async with _transaction(session):
+            outbox = ViralReplicationOutboxRepository(session, system_mode=use_system_mode)
+            dead = await outbox.dead_letter_due(
+                max_delivery_attempts=max_attempts,
+                max_delivery_age_seconds=max_age,
+                job_id=job_id,
+            )
+            if dead is not None:
+                with tenant_scope(dead.tenant_id):
+                    job = await ViralReplicationRepository(
+                        session, tenant_id=dead.tenant_id
+                    ).get_job(dead.job_id, for_update=True)
+                    if job is not None and job.status in {"decomposing", "adapting"}:
+                        res_id = (
+                            job.decompose_reservation_id
+                            if job.status == "decomposing"
+                            else job.adapt_reservation_id
+                        )
+                        if res_id is not None:
+                            await PointsLedgerService(
+                                session, tenant_id=dead.tenant_id
+                            ).release(
+                                reservation_id=res_id,
+                                outcome="released",
+                                reason_code=dead.dead_letter_code or "OUTBOX_MAX_DELIVERY_ATTEMPTS",
+                            )
+                        job.status = "failed"
+                        job.error_code = dead.dead_letter_code or "OUTBOX_MAX_DELIVERY_ATTEMPTS"
+                        job.error_detail = "Viral replication dispatch exceeded retry budget."
+                event = None
+            else:
+                event = await outbox.claim_due(lease_seconds=lease_seconds, job_id=job_id)
+
+        if dead is not None:
+            result = PublishResult(
+                claimed=result.claimed,
+                published=result.published,
+                failed=result.failed,
+                dead_lettered=result.dead_lettered + 1,
+            )
+            continue
+        if event is None:
+            return result
+
+        result = PublishResult(
+            claimed=result.claimed + 1,
+            published=result.published,
+            failed=result.failed,
+            dead_lettered=result.dead_lettered,
+        )
+        assert event.lease_token is not None
+        try:
+            _invoke_dispatcher(dispatcher, event.task_name, event.job_id, event.tenant_id)
+        except OSError:
+            async with _transaction(session):
+                with tenant_scope(event.tenant_id):
+                    await ViralReplicationOutboxRepository(
+                        session, tenant_id=event.tenant_id
+                    ).release(
+                        event_id=event.id,
+                        lease_token=event.lease_token,
+                        error_code="BROKER_UNAVAILABLE",
+                        error_detail="Broker did not accept viral replication task.",
+                        backoff_seconds=_backoff_seconds(
+                            attempt=event.delivery_attempt_count,
+                            base_seconds=base_s,
+                            max_seconds=max_s,
+                        ),
+                    )
+            result = PublishResult(
+                claimed=result.claimed,
+                published=result.published,
+                failed=result.failed + 1,
+                dead_lettered=result.dead_lettered,
+            )
+            continue
+
+        async with _transaction(session):
+            with tenant_scope(event.tenant_id):
+                marked = await ViralReplicationOutboxRepository(
+                    session, tenant_id=event.tenant_id
+                ).mark_published(event_id=event.id, lease_token=event.lease_token)
+        if marked:
+            result = PublishResult(
+                claimed=result.claimed,
+                published=result.published + 1,
+                failed=result.failed,
+                dead_lettered=result.dead_lettered,
+            )
+    return result
+
+
+async def reconcile_viral_replication_outbox(
+    session_factory: async_sessionmaker[AsyncSession],
+    dispatcher: TaskDispatcher,
+    *,
+    batch_size: int = 20,
+    lease_seconds: int = 30,
+) -> PublishResult:
+    """Recover pending/expired viral replication outbox rows from the reconciler loop."""
+    result = PublishResult()
+    for _ in range(batch_size):
+        async with session_factory() as session:
+            current = await publish_pending_viral_replication_outbox(
+                session,
+                dispatcher,
+                limit=1,
+                lease_seconds=lease_seconds,
+                system_mode=True,
+            )
+        result = PublishResult(
+            claimed=result.claimed + current.claimed,
+            published=result.published + current.published,
+            failed=result.failed + current.failed,
+            dead_lettered=result.dead_lettered + current.dead_lettered,
+        )
+        if current.claimed == 0 and current.dead_lettered == 0:
+            return result
+    return result

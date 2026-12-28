@@ -277,10 +277,19 @@ class CreationIntentInput(BaseModel):
 
 
 class CreationIntentOutput(BaseModel):
-    product_id: UUID
-    project_id: UUID
+    product_id: UUID | None
+    project_id: UUID | None
+    replication_job_id: UUID | None = None
     import_job_id: UUID | None
-    next_step: Literal["confirm_facts", "review_storyboard", "workspace"]
+    next_step: Literal[
+        "confirm_facts",
+        "review_storyboard",
+        "workspace",
+        "viral_replication_setup",
+    ]
+    next_actions: list[Literal["confirm_rights_declaration", "select_product"]] = Field(
+        default_factory=list
+    )
     proposed_fact_count: int
     estimated_credits: int
     provisional: bool
@@ -900,8 +909,10 @@ async def submit_creation_intent_route(
             out = CreationIntentOutput(
                 product_id=result.product_id,
                 project_id=result.project_id,
+                replication_job_id=result.replication_job_id,
                 import_job_id=result.import_job_id,
                 next_step=result.next_step,  # type: ignore[arg-type]
+                next_actions=list(result.next_actions),  # type: ignore[arg-type]
                 proposed_fact_count=result.proposed_fact_count,
                 estimated_credits=result.estimated_credits,
                 provisional=result.provisional,
@@ -2564,8 +2575,8 @@ async def get_studio_metadata() -> StudioMetadataOutput:
             video_mime_types=sorted(VIDEO_MIME_TYPES),
         ),
         feature_flags=StudioFeatureFlagsOutput(
-            reference_video_intent=False,
-            viral_replication=False,
+            reference_video_intent=settings.viral_replication_enabled,
+            viral_replication=settings.viral_replication_enabled,
             batch_variants=settings.studio_feature_batch_variants,
             multi_aspect_ratio=settings.studio_feature_multi_aspect_ratio,
             avatar_dubbing=False,

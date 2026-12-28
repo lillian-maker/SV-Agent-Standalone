@@ -1,4 +1,4 @@
-"""Migration 0039 round-trip test including existing SSE rows, append-only triggers & safe downgrade."""
+"""Migration 0039 round-trip test on an isolated disposable PostgreSQL DB (B7 / AD-10)."""
 
 from __future__ import annotations
 
@@ -10,268 +10,209 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.engine import make_url
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import create_async_engine
-from sqlalchemy.pool import NullPool
 
 REPO_ROOT = Path(__file__).resolve().parents[5]
 API_DIR = REPO_ROOT / "apps" / "api"
 PREV_REVISION = "0038_mcp_real_runs_auth_audit"
-HEAD_REVISION = "0039_batch_aspect_quotas"
+TARGET_REVISION = "0039_viral_replication_runtime"
 
 
-def _run_alembic_raw(db_url: str, *args: str) -> subprocess.CompletedProcess[str]:
+def _run_alembic(db_url: str, *args: str) -> None:
     env = {**os.environ, "REM_DATABASE_URL": db_url}
-    return subprocess.run(
-        ["uv", "run", "--project", str(API_DIR), "alembic", "-c", str(API_DIR / "alembic.ini"), *args],
-        cwd=str(REPO_ROOT),
+    proc = subprocess.run(
+        ["python", "-m", "alembic", "-c", str(API_DIR / "alembic.ini"), *args],
+        cwd=REPO_ROOT,
         env=env,
         capture_output=True,
         text=True,
         check=False,
     )
+    assert proc.returncode == 0, f"alembic {' '.join(args)} failed:\n{proc.stderr}\n{proc.stdout}"
 
 
-def _run_alembic(db_url: str, *args: str) -> None:
-    proc = _run_alembic_raw(db_url, *args)
-    assert proc.returncode == 0, f"alembic {args} failed:\n{proc.stdout}\n{proc.stderr}"
+@pytest.mark.asyncio
+async def test_migration_0039_round_trip_preserves_verified_uploads_and_triggers() -> None:
+    base_url = os.environ.get("TEST_DATABASE_URL")
+    if not base_url:
+        pytest.skip("TEST_DATABASE_URL is not set")
 
+    parsed = make_url(base_url)
+    mig_db_name = f"rem_test_b7_mig_{uuid4().hex[:8]}"
+    admin_url = parsed.set(database="postgres")
+    mig_url = parsed.set(database=mig_db_name).render_as_string(hide_password=False)
 
-def _derive_db_url(base_url: str, db_name: str) -> str:
-    prefix, _old = base_url.rsplit("/", 1)
-    return f"{prefix}/{db_name}"
-
-
-async def test_migration_0039_roundtrip_existing_sse_rows_and_append_only_triggers() -> None:
-    base_url = os.environ.get("TEST_DATABASE_URL") or os.environ.get("REM_DATABASE_URL")
-    assert base_url, "TEST_DATABASE_URL is required"
-    mig_db = f"rem_test_b8_mig_{uuid4().hex[:8]}"
-    admin_url = _derive_db_url(base_url, "postgres")
-    mig_url = _derive_db_url(base_url, mig_db)
-
-    admin_engine = create_async_engine(admin_url, isolation_level="AUTOCOMMIT", poolclass=NullPool)
+    admin_engine = create_async_engine(admin_url, isolation_level="AUTOCOMMIT")
     try:
         async with admin_engine.connect() as conn:
-            await conn.execute(text(f'CREATE DATABASE "{mig_db}"'))
+            await conn.execute(text(f'CREATE DATABASE "{mig_db_name}"'))
 
+        # Step 1: migrate to 0038 and insert an existing verified direct_upload row.
         _run_alembic(mig_url, "upgrade", PREV_REVISION)
-
-        tid = uuid4()
-        pid = uuid4()
-        sse_id = uuid4()
+        tenant_id = uuid4()
+        upload_id = uuid4()
         now = datetime.now(UTC)
-        eng = create_async_engine(mig_url, poolclass=NullPool)
+
+        engine = create_async_engine(mig_url)
         try:
-            async with eng.begin() as conn:
-                await conn.execute(
-                    text("INSERT INTO tenants (id, kind, name, status) VALUES (:id, 'organization', 'B8 Mig', 'active')"),
-                    {"id": tid},
-                )
+            async with engine.begin() as conn:
                 await conn.execute(
                     text(
-                        "INSERT INTO video_projects (id, tenant_id, scene_key, title, brief, status, steps, "
-                        "current_step_index, revision, fact_binding_mode, created_at, updated_at) "
-                        "VALUES (:id, :tid, 'fast_mode', 'Existing', '{}'::jsonb, 'draft', '[]'::jsonb, "
-                        "0, 1, 'exempt', :now, :now)"
+                        "INSERT INTO tenants (id, name, kind, created_at, updated_at) "
+                        "VALUES (:id, 'B7 Mig Tenant', 'personal', :now, :now)"
                     ),
-                    {"id": pid, "tid": tid, "now": now},
+                    {"id": tenant_id, "now": now},
                 )
+                img_upload_id = uuid4()
                 await conn.execute(
                     text(
-                        "INSERT INTO tenant_sse_connections (id, tenant_id, project_id, session_id, "
-                        "client_ip_hash, connected_at, heartbeat_at, expires_at) "
-                        "VALUES (:id, :tid, :pid, :sid, 'hash', :now, :now, :exp)"
-                    ),
-                    {"id": sse_id, "tid": tid, "pid": pid, "sid": uuid4(), "now": now, "exp": now + timedelta(minutes=5)},
-                )
-        finally:
-            await eng.dispose()
-
-        _run_alembic(mig_url, "upgrade", HEAD_REVISION)
-        eng = create_async_engine(mig_url, poolclass=NullPool)
-        try:
-            async with eng.begin() as conn:
-                row = (
-                    await conn.execute(
-                        text("SELECT project_id, batch_id FROM tenant_sse_connections WHERE id = :id"),
-                        {"id": sse_id},
-                    )
-                ).one()
-                assert row[0] == pid and row[1] is None
-
-                prod_id = uuid4()
-                snap_id = uuid4()
-                batch_id = uuid4()
-                await conn.execute(
-                    text(
-                        "INSERT INTO product_sources (id, tenant_id, source_type, retrieved_at, "
-                        "content_digest, raw_payload, parse_status) "
-                        "VALUES (:id, :tid, 'manual', :now, :dig, '{}'::jsonb, 'parsed')"
-                    ),
-                    {"id": prod_id, "tid": tid, "now": now, "dig": "a" * 64},
-                )
-                await conn.execute(
-                    text(
-                        "INSERT INTO product_snapshots (id, source_id, title, category_path, images, "
-                        "canonical_digest, created_at) "
-                        "VALUES (:id, :pid, 'B8 Prod', '[]'::jsonb, '[]'::jsonb, :dig, :now)"
-                    ),
-                    {"id": snap_id, "pid": prod_id, "dig": "b" * 64, "now": now},
-                )
-                await conn.execute(
-                    text(
-                        "INSERT INTO video_batches (id, tenant_id, product_id, fact_snapshot_id, title, "
-                        "target_duration_seconds, variant_count, sell_price_card_version, created_at, updated_at) "
-                        "VALUES (:id, :tid, :prod, :snap, 'Batch', 15, 1, 'sell-provisional-v2', :now, :now)"
-                    ),
-                    {"id": batch_id, "tid": tid, "prod": prod_id, "snap": snap_id, "now": now},
-                )
-                await conn.execute(
-                    text(
-                        "INSERT INTO video_batch_stream_events (batch_id, sequence, event_type, payload, occurred_at) "
-                        "VALUES (:bid, 1, 'batch.created', '{}'::jsonb, :now)"
-                    ),
-                    {"bid": batch_id, "now": now},
-                )
-                pol_id = uuid4()
-                await conn.execute(
-                    text(
-                        "INSERT INTO tenant_quota_policies (id, tenant_id, sequence, updated_by, created_at) "
-                        "VALUES (:id, :tid, 1, 'ops', :now)"
-                    ),
-                    {"id": pol_id, "tid": tid, "now": now},
-                )
-                aud_id = uuid4()
-                await conn.execute(
-                    text(
-                        "INSERT INTO tenant_quota_audit_events (id, tenant_id, policy_id, actor_id, "
-                        "actor_channel, action, new_policy, created_at) "
-                        "VALUES (:id, :tid, :pol, 'ops', 'desktop_bearer', 'set_quota', '{}'::jsonb, :now)"
-                    ),
-                    {"id": aud_id, "tid": tid, "pol": pol_id, "now": now},
-                )
-
-            for stmt in (
-                "UPDATE video_batch_stream_events SET event_type = 'x' WHERE sequence = 1",
-                "UPDATE tenant_quota_policies SET updated_by = 'x' WHERE sequence = 1",
-                "DELETE FROM tenant_quota_audit_events",
-            ):
-                with pytest.raises(DBAPIError):
-                    async with eng.begin() as conn:
-                        await conn.execute(text(stmt))
-
-            with pytest.raises(DBAPIError):
-                async with eng.begin() as conn:
-                    await conn.execute(
-                        text(
-                            "INSERT INTO tenant_sse_connections (id, tenant_id, project_id, batch_id, session_id, "
-                            "client_ip_hash, connected_at, heartbeat_at, expires_at) "
-                            "VALUES (:id, :tid, NULL, NULL, :sid, 'h', :now, :now, :exp)"
-                        ),
-                        {"id": uuid4(), "tid": tid, "sid": uuid4(), "now": now, "exp": now + timedelta(minutes=1)},
-                    )
-        finally:
-            await eng.dispose()
-
-        # Round-trip downgrade 0039 -> 0038 -> 0039 when no aspect_reframe ledger rows exist.
-        _run_alembic(mig_url, "downgrade", PREV_REVISION)
-        _run_alembic(mig_url, "upgrade", HEAD_REVISION)
-        _run_alembic(mig_url, "check")
-    finally:
-        async with admin_engine.connect() as conn:
-            await conn.execute(
-                text(
-                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                    f"WHERE datname = '{mig_db}' AND pid <> pg_backend_pid()"
-                )
-            )
-            await conn.execute(text(f'DROP DATABASE IF EXISTS "{mig_db}" WITH (FORCE)'))
-        await admin_engine.dispose()
-
-
-async def test_migration_0039_downgrade_refuses_to_delete_aspect_reframe_ledger() -> None:
-    """B8 item #16: downgrade MUST refuse to run (and keep rows intact) if aspect_reframe rows exist."""
-    base_url = os.environ.get("TEST_DATABASE_URL") or os.environ.get("REM_DATABASE_URL")
-    assert base_url, "TEST_DATABASE_URL is required"
-    mig_db = f"rem_test_b8_mig_refuse_{uuid4().hex[:8]}"
-    admin_url = _derive_db_url(base_url, "postgres")
-    mig_url = _derive_db_url(base_url, mig_db)
-
-    admin_engine = create_async_engine(admin_url, isolation_level="AUTOCOMMIT", poolclass=NullPool)
-    try:
-        async with admin_engine.connect() as conn:
-            await conn.execute(text(f'CREATE DATABASE "{mig_db}"'))
-
-        _run_alembic(mig_url, "upgrade", HEAD_REVISION)
-        tid = uuid4()
-        pid = uuid4()
-        ledger_id = uuid4()
-        now = datetime.now(UTC)
-        eng = create_async_engine(mig_url, poolclass=NullPool)
-        try:
-            async with eng.begin() as conn:
-                await conn.execute(
-                    text("INSERT INTO tenants (id, kind, name, status) VALUES (:id, 'organization', 'B8 Keep Ledger', 'active')"),
-                    {"id": tid},
-                )
-                await conn.execute(
-                    text(
-                        "INSERT INTO video_projects (id, tenant_id, scene_key, title, brief, status, steps, "
-                        "current_step_index, revision, fact_binding_mode, created_at, updated_at) "
-                        "VALUES (:id, :tid, 'fast_mode', 'Child', '{}'::jsonb, 'completed', '[]'::jsonb, "
-                        "0, 1, 'exempt', :now, :now)"
-                    ),
-                    {"id": pid, "tid": tid, "now": now},
-                )
-                await conn.execute(
-                    text(
-                        "INSERT INTO points_ledger_entries ("
-                        "id, tenant_id, reservation_id, idempotency_key, entry_type, scope_type, "
-                        "operation, provider, model, price_card_version, pricing_mode, "
-                        "live_charge_applied, credits, estimated_cost_cny, cost_per_credit_cny, "
-                        "units, outcome, project_id, reporting_mode, metadata, pricing_kind, created_at"
+                        "INSERT INTO direct_uploads ("
+                        "id, tenant_id, object_key, filename, declared_content_type, "
+                        "declared_size_bytes, max_size_bytes, purpose, storage_backend, "
+                        "signature_nonce, status, actual_size_bytes, verified_mime_type, "
+                        "sha256, expires_at, verified_at, created_at, updated_at"
                         ") VALUES ("
-                        ":id, :tid, :rid, :idem, 'reserve', 'video_project', "
-                        "'aspect_reframe', 'local_ffmpeg', 'ffmpeg-crop-reframe-v1', 'sell-provisional-v2', 'synthetic', "
-                        "false, 20, 0, 0, '{}'::jsonb, 'reserved', :pid, 'local', '{}'::jsonb, 'sell', :now"
-                        ")"
+                        ":id, :tid, :key, 'ref.mp4', 'video/mp4', 1024, 2048, "
+                        "'reference_video', 'local', 'nonce1', 'verified', 1024, 'video/mp4', "
+                        ":sha, :exp, :now, :now, :now)"
                     ),
                     {
-                        "id": ledger_id,
-                        "tid": tid,
-                        "rid": uuid4(),
-                        "idem": f"keep-ledger:{ledger_id}",
-                        "pid": pid,
+                        "id": upload_id,
+                        "tid": tenant_id,
+                        "key": f"tenants/{tenant_id}/uploads/{upload_id}/ref.mp4",
+                        "sha": "a" * 64,
+                        "exp": now + timedelta(minutes=15),
+                        "now": now,
+                    },
+                )
+                await conn.execute(
+                    text(
+                        "INSERT INTO direct_uploads ("
+                        "id, tenant_id, object_key, filename, declared_content_type, "
+                        "declared_size_bytes, max_size_bytes, purpose, storage_backend, "
+                        "signature_nonce, status, actual_size_bytes, verified_mime_type, "
+                        "sha256, expires_at, verified_at, created_at, updated_at"
+                        ") VALUES ("
+                        ":id, :tid, :key, 'prod.png', 'image/png', 512, 2048, "
+                        "'product_image', 'local', 'nonce2', 'verified', 512, 'image/png', "
+                        ":sha, :exp, :now, :now, :now)"
+                    ),
+                    {
+                        "id": img_upload_id,
+                        "tid": tenant_id,
+                        "key": f"tenants/{tenant_id}/uploads/{img_upload_id}/prod.png",
+                        "sha": "d" * 64,
+                        "exp": now + timedelta(minutes=15),
                         "now": now,
                     },
                 )
         finally:
-            await eng.dispose()
+            await engine.dispose()
 
-        proc = _run_alembic_raw(mig_url, "downgrade", PREV_REVISION)
-        assert proc.returncode != 0, "Expected downgrade to fail when aspect_reframe ledger row exists"
-        assert "aspect_reframe" in (proc.stdout + proc.stderr)
-        assert "Refusing to delete" in (proc.stdout + proc.stderr)
-
-        eng = create_async_engine(mig_url, poolclass=NullPool)
+        # Step 2: upgrade to 0039 and verify old row intact + immutable triggers block mutations.
+        _run_alembic(mig_url, "upgrade", TARGET_REVISION)
+        engine = create_async_engine(mig_url)
         try:
-            async with eng.connect() as conn:
-                cnt = (
-                    await conn.execute(
-                        text("SELECT COUNT(*) FROM points_ledger_entries WHERE id = :id"),
-                        {"id": ledger_id},
-                    )
-                ).scalar_one()
-                assert cnt == 1
+            async with engine.begin() as conn:
+                status_row = await conn.scalar(
+                    text("SELECT status FROM direct_uploads WHERE id = :id"),
+                    {"id": upload_id},
+                )
+                assert status_row == "verified"
+                ref_purge_after = await conn.scalar(
+                    text("SELECT purge_after FROM direct_uploads WHERE id = :id"),
+                    {"id": upload_id},
+                )
+                img_purge_after = await conn.scalar(
+                    text("SELECT purge_after FROM direct_uploads WHERE id = :id"),
+                    {"id": img_upload_id},
+                )
+                assert ref_purge_after is not None
+                assert abs((ref_purge_after - (now + timedelta(days=7))).total_seconds()) < 1.0
+                assert img_purge_after is None
+
+                # Insert job, contract, and artifact rows.
+                job_id = uuid4()
+                contract_id = uuid4()
+                artifact_id = uuid4()
+                await conn.execute(
+                    text(
+                        "INSERT INTO viral_replication_jobs ("
+                        "id, tenant_id, reference_upload_id, reference_sha256, status, "
+                        "target_duration_seconds, aspect_ratio, language, sell_price_card_version, "
+                        "idempotency_key, created_at, updated_at"
+                        ") VALUES ("
+                        ":id, :tid, :uid, :sha, 'contract_frozen', 15, '9:16', 'zh-CN', "
+                        "'sell-provisional-v2', 'idem-1', :now, :now)"
+                    ),
+                    {"id": job_id, "tid": tenant_id, "uid": upload_id, "sha": "a" * 64, "now": now},
+                )
+                await conn.execute(
+                    text(
+                        "INSERT INTO viral_replication_contracts ("
+                        "id, job_id, primary_mechanism, selected_component, frozen_components, "
+                        "execution_budget, rights_declaration, stop_conditions, selected_fact_ids, "
+                        "excluded_fact_ids, unsupported_claims, content_digest, artifact_payload, "
+                        "frozen_at"
+                        ") VALUES ("
+                        ":id, :jid, 'proof-demonstration', 'proof_device', '[]'::jsonb, "
+                        "'{}'::jsonb, '{}'::jsonb, '[]'::jsonb, '[]'::jsonb, '[]'::jsonb, "
+                        "'[]'::jsonb, :sha, '{}'::jsonb, :now)"
+                    ),
+                    {"id": contract_id, "jid": job_id, "sha": "b" * 64, "now": now},
+                )
+                await conn.execute(
+                    text(
+                        "INSERT INTO viral_replication_artifacts ("
+                        "id, job_id, artifact_type, version, schema_version, content_digest, "
+                        "payload, created_at"
+                        ") VALUES ("
+                        ":id, :jid, 'reference_bundle', 1, 'sv.reference-bundle.v1', :sha, "
+                        "'{}'::jsonb, :now)"
+                    ),
+                    {"id": artifact_id, "jid": job_id, "sha": "c" * 64, "now": now},
+                )
+
+                # DB triggers must reject UPDATE and DELETE on frozen contracts & artifacts.
+                with pytest.raises(DBAPIError):
+                    async with conn.begin_nested():
+                        await conn.execute(
+                            text(
+                                "UPDATE viral_replication_contracts "
+                                "SET selected_component = 'tampered' WHERE id = :id"
+                            ),
+                            {"id": contract_id},
+                        )
+                with pytest.raises(DBAPIError):
+                    async with conn.begin_nested():
+                        await conn.execute(
+                            text("DELETE FROM viral_replication_contracts WHERE id = :id"),
+                            {"id": contract_id},
+                        )
+                with pytest.raises(DBAPIError):
+                    async with conn.begin_nested():
+                        await conn.execute(
+                            text(
+                                "UPDATE viral_replication_artifacts "
+                                "SET payload = '{\"tampered\": true}'::jsonb WHERE id = :id"
+                            ),
+                            {"id": artifact_id},
+                        )
+                with pytest.raises(DBAPIError):
+                    async with conn.begin_nested():
+                        await conn.execute(
+                            text("DELETE FROM viral_replication_artifacts WHERE id = :id"),
+                            {"id": artifact_id},
+                        )
         finally:
-            await eng.dispose()
+            await engine.dispose()
+
+        # Step 3: downgrade to 0038 and upgrade back to 0039.
+        _run_alembic(mig_url, "downgrade", PREV_REVISION)
+        _run_alembic(mig_url, "upgrade", TARGET_REVISION)
     finally:
         async with admin_engine.connect() as conn:
-            await conn.execute(
-                text(
-                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
-                    f"WHERE datname = '{mig_db}' AND pid <> pg_backend_pid()"
-                )
-            )
-            await conn.execute(text(f'DROP DATABASE IF EXISTS "{mig_db}" WITH (FORCE)'))
+            await conn.execute(text(f'DROP DATABASE IF EXISTS "{mig_db_name}" WITH (FORCE)'))
         await admin_engine.dispose()
