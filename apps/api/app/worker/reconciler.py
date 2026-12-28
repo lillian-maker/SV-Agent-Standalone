@@ -9,12 +9,16 @@ from sqlalchemy.pool import NullPool
 
 from app.adapters.db.tenant_guard import tenant_scope
 from app.adapters.mcp.reconciler import reconcile_expired_mcp_appeals
-from app.application.direct_uploads import reconcile_expired_direct_uploads
+from app.application.direct_uploads import (
+    reconcile_expired_direct_uploads,
+    reconcile_expired_reference_videos,
+)
 from app.application.outbox import (
     publish_job_outbox,
     publish_video_project_outbox,
     reconcile_pending_outbox,
     reconcile_video_project_outbox,
+    reconcile_viral_replication_outbox,
     retry_dead_outbox,
     retry_dead_video_project_outbox,
 )
@@ -22,7 +26,11 @@ from app.application.points_reconciliation import PointsLedgerReconciliationServ
 from app.observability.logging import configure_logging
 from app.observability.metrics import METRICS_REGISTRY
 from app.settings import settings
-from app.worker.tasks import dispatch_job, dispatch_video_project_step
+from app.worker.tasks import (
+    dispatch_job,
+    dispatch_video_project_step,
+    dispatch_viral_replication_task,
+)
 
 LOGGER = logging.getLogger(__name__)
 RECONCILE_INTERVAL_SECONDS = 5
@@ -93,6 +101,42 @@ async def run_once() -> None:
                 extra={
                     "event": "mcp_appeals_auto_accepted",
                     "auto_accepted": mcp_auto_accepted,
+                },
+            )
+        vr_result = await reconcile_viral_replication_outbox(
+            factory, dispatch_viral_replication_task
+        )
+        if vr_result.claimed or vr_result.dead_lettered:
+            LOGGER.info(
+                "reconciled viral_replication_outbox claimed=%s published=%s failed=%s dead_lettered=%s",
+                vr_result.claimed,
+                vr_result.published,
+                vr_result.failed,
+                vr_result.dead_lettered,
+                extra={
+                    "event": "viral_replication_outbox_reconciled",
+                    "claimed": vr_result.claimed,
+                    "published": vr_result.published,
+                    "failed": vr_result.failed,
+                    "dead_lettered": vr_result.dead_lettered,
+                },
+            )
+        ref_purge = await reconcile_expired_reference_videos(factory)
+        if ref_purge.purged_count or ref_purge.deferred_count or ref_purge.timed_out_jobs:
+            LOGGER.info(
+                "purged expired reference videos scanned=%s purged=%s deferred=%s timed_out=%s deleted=%s",
+                ref_purge.scanned,
+                ref_purge.purged_count,
+                ref_purge.deferred_count,
+                ref_purge.timed_out_jobs,
+                ref_purge.deleted_files,
+                extra={
+                    "event": "reference_videos_purged",
+                    "scanned": ref_purge.scanned,
+                    "purged": ref_purge.purged_count,
+                    "deferred": ref_purge.deferred_count,
+                    "timed_out_jobs": ref_purge.timed_out_jobs,
+                    "deleted": ref_purge.deleted_files,
                 },
             )
     finally:
@@ -227,6 +271,9 @@ def parse_args() -> argparse.Namespace:
 
     cleanup_uploads = commands.add_parser("cleanup-expired-uploads")
     cleanup_uploads.add_argument("--batch-size", type=int, default=100)
+
+    purge_refs = commands.add_parser("purge-expired-reference-videos")
+    purge_refs.add_argument("--batch-size", type=int, default=100)
 
     resolve_waiver = commands.add_parser("resolve-frozen-waiver")
     resolve_waiver.add_argument("--tenant-id", type=UUID, required=True)
@@ -472,6 +519,24 @@ async def cleanup_expired_uploads_cli(*, batch_size: int = 100) -> int:
         await engine.dispose()
 
 
+async def purge_expired_reference_videos_cli(*, batch_size: int = 100) -> int:
+    engine = create_async_engine(settings.database_url, poolclass=NullPool)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        result = await reconcile_expired_reference_videos(factory, batch_size=batch_size)
+        LOGGER.info(
+            "manual reference video purge scanned=%s purged=%s deferred=%s timed_out=%s deleted=%s",
+            result.scanned,
+            result.purged_count,
+            result.deferred_count,
+            result.timed_out_jobs,
+            result.deleted_files,
+        )
+        return 0
+    finally:
+        await engine.dispose()
+
+
 if __name__ == "__main__":
     configure_logging(component="reconciler")
     args = parse_args()
@@ -495,6 +560,10 @@ if __name__ == "__main__":
     elif args.command == "cleanup-expired-uploads":
         raise SystemExit(
             asyncio.run(cleanup_expired_uploads_cli(batch_size=args.batch_size))
+        )
+    elif args.command == "purge-expired-reference-videos":
+        raise SystemExit(
+            asyncio.run(purge_expired_reference_videos_cli(batch_size=args.batch_size))
         )
     elif args.command == "resolve-frozen-waiver":
         raise SystemExit(

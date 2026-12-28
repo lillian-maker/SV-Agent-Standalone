@@ -89,6 +89,15 @@ class DirectUploadCleanupResult:
     deleted_files: int
 
 
+@dataclass(frozen=True, slots=True)
+class ReferenceVideoPurgeResult:
+    scanned: int
+    purged_count: int
+    deferred_count: int
+    timed_out_jobs: int
+    deleted_files: int
+
+
 def has_configured_upload_signing_secret(cfg: Settings | None = None) -> bool:
     """Return True when a durable signing secret is configured (session or resource ticket)."""
     target_cfg = settings if cfg is None else cfg
@@ -460,7 +469,7 @@ async def _delete_upload_object(
         if target.is_file():
             target.unlink(missing_ok=True)
             deleted = True
-        if target.parent.is_dir() and record.status in {"rejected", "expired"}:
+        if target.parent.is_dir() and record.status in {"rejected", "expired", "purged"}:
             for leftover in target.parent.glob(".tmp-*"):
                 try:
                     leftover.unlink(missing_ok=True)
@@ -598,6 +607,166 @@ async def reconcile_expired_direct_uploads(
     root = (output_root or Path(settings.video_project_output_dir)).resolve()
     async with session_factory() as session, session.begin():
         return await cleanup_expired_direct_uploads(
+            session,
+            output_root=root,
+            object_store=object_store,
+            now=now,
+            batch_size=batch_size,
+        )
+
+
+async def purge_expired_reference_videos(
+    session: AsyncSession,
+    *,
+    output_root: Path,
+    object_store: DualWriteObjectStore | None = None,
+    now: datetime | None = None,
+    batch_size: int = 100,
+    max_defer_hours: int | None = None,
+) -> ReferenceVideoPurgeResult:
+    """Purge ONLY purpose='reference_video' uploads past retention (B7 / Q-C2).
+
+    - Never touches product_image or shot_media uploads.
+    - Defers purge while linked jobs are actively 'decomposing' up to max_defer_hours.
+    - After max_defer_hours, marks decomposing jobs failed (REFERENCE_VIDEO_PURGED_TIMEOUT),
+      releases their unsettled decompose reservation, and deletes the media bytes.
+    """
+    from app.adapters.db.tenant_guard import tenant_scope
+    from app.adapters.db.viral_replication_models import ViralReplicationJobRecord
+    from app.application.points_ledger import PointsLedgerService
+
+    current = now or datetime.now(UTC)
+    defer_hours = (
+        settings.reference_video_purge_max_defer_hours
+        if max_defer_hours is None
+        else max_defer_hours
+    )
+    stmt = (
+        select(DirectUploadRecord)
+        .where(
+            DirectUploadRecord.purpose == "reference_video",
+            DirectUploadRecord.status == "verified",
+            DirectUploadRecord.purge_after.is_not(None),
+            DirectUploadRecord.purge_after <= current,
+        )
+        .order_by(DirectUploadRecord.purge_after.asc())
+        .limit(max(1, batch_size))
+        .with_for_update(skip_locked=True)
+        .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
+    )
+    rows = list(await session.scalars(stmt))
+    purged_count = 0
+    deferred_count = 0
+    timed_out_jobs = 0
+    deleted_files = 0
+
+    for record in rows:
+        assert record.purge_after is not None
+        rec_id = record.id
+        rec_tenant_id = record.tenant_id
+        rec_object_key = record.object_key
+        rec_purge_after = record.purge_after
+
+        active_jobs = list(
+            await session.scalars(
+                select(ViralReplicationJobRecord)
+                .where(
+                    ViralReplicationJobRecord.reference_upload_id == rec_id,
+                    ViralReplicationJobRecord.status == "decomposing",
+                )
+                .with_for_update()
+                .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
+            )
+        )
+        max_deadline = rec_purge_after + timedelta(hours=max(1, defer_hours))
+        if active_jobs and current < max_deadline:
+            await session.execute(
+                update(DirectUploadRecord)
+                .where(DirectUploadRecord.id == rec_id)
+                .values(purge_deferred_until=max_deadline, updated_at=current)
+                .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
+            )
+            deferred_count += 1
+            continue
+
+        if active_jobs:
+            with tenant_scope(rec_tenant_id):
+                ledger = PointsLedgerService(session, tenant_id=rec_tenant_id)
+                for job in active_jobs:
+                    if job.decompose_reservation_id is not None:
+                        try:
+                            await ledger.release(
+                                reservation_id=job.decompose_reservation_id,
+                                outcome="released",
+                                reason_code="REFERENCE_VIDEO_PURGED_TIMEOUT",
+                            )
+                        except Exception:
+                            LOGGER.warning(
+                                "purge timeout reservation release skipped job_id=%s",
+                                job.id,
+                                exc_info=True,
+                            )
+                    await session.execute(
+                        update(ViralReplicationJobRecord)
+                        .where(ViralReplicationJobRecord.id == job.id)
+                        .values(
+                            status="failed",
+                            error_code="REFERENCE_VIDEO_PURGED_TIMEOUT",
+                            error_detail="Reference video exceeded max purge deferral while decomposing.",
+                            updated_at=current,
+                        )
+                        .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
+                    )
+                    timed_out_jobs += 1
+
+        updated_id = await session.scalar(
+            update(DirectUploadRecord)
+            .where(
+                DirectUploadRecord.id == rec_id,
+                DirectUploadRecord.purpose == "reference_video",
+                DirectUploadRecord.status == "verified",
+            )
+            .values(status="purged", purged_at=current, updated_at=current)
+            .returning(DirectUploadRecord.id)
+            .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
+        )
+        if updated_id is None:
+            continue
+        purged_count += 1
+        detached = DirectUploadRecord(
+            id=rec_id,
+            tenant_id=rec_tenant_id,
+            object_key=rec_object_key,
+            status="purged",
+        )
+        if await _delete_upload_object(
+            detached,
+            object_store=object_store,
+            output_root=output_root,
+        ):
+            deleted_files += 1
+
+    return ReferenceVideoPurgeResult(
+        scanned=len(rows),
+        purged_count=purged_count,
+        deferred_count=deferred_count,
+        timed_out_jobs=timed_out_jobs,
+        deleted_files=deleted_files,
+    )
+
+
+async def reconcile_expired_reference_videos(
+    session_factory: async_sessionmaker[AsyncSession],
+    *,
+    output_root: Path | None = None,
+    object_store: DualWriteObjectStore | None = None,
+    now: datetime | None = None,
+    batch_size: int = 100,
+) -> ReferenceVideoPurgeResult:
+    """Transactional entrypoint for worker reconciler and operator purge CLI."""
+    root = (output_root or Path(settings.video_project_output_dir)).resolve()
+    async with session_factory() as session, session.begin():
+        return await purge_expired_reference_videos(
             session,
             output_root=root,
             object_store=object_store,
@@ -826,6 +995,8 @@ async def complete_direct_upload(
     record.height = height
     record.duration_seconds = duration_seconds
     record.verified_at = current
+    if record.purpose == "reference_video":
+        record.purge_after = current + timedelta(days=settings.reference_video_retention_days)
     record.updated_at = current
     await session.flush()
     return UploadCompleteResult(

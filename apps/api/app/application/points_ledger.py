@@ -369,7 +369,26 @@ class PointsLedgerService:
 
         # Always settle using the reserve's locked price_card_version; never block
         # post-hoc accounting of an already-executed provider call.
-        if reserve_entry.pricing_kind == "sell" and reserve_entry.sell_price_card_version:
+        if reserve_entry.pricing_kind == "sell" and reserve_entry.step_key in {
+            "viral_replication_decompose",
+            "viral_replication_adapt",
+        }:
+            quote = PricingQuote(
+                price_card_version=reserve_entry.price_card_version,
+                pricing_mode="synthetic",
+                cost_basis="synthetic_price_card",
+                operation=reserve_entry.operation,  # type: ignore[arg-type]
+                model=reserve_entry.model,
+                resolution=effective_resolution,
+                units=effective_units,
+                credits=reserve_entry.credits,
+                estimated_cost_cny=Decimal(str(reserve_entry.estimated_cost_cny)),
+                cost_per_credit_cny=Decimal(str(reserve_entry.cost_per_credit_cny)),
+                currency="CNY",
+                cost_cap_breach_post_hoc=False,
+                usage_estimated=usage_estimated,
+            )
+        elif reserve_entry.pricing_kind == "sell" and reserve_entry.sell_price_card_version:
             cost_quote = self._registry.quote(
                 operation=reserve_entry.operation,  # type: ignore[arg-type]
                 model=reserve_entry.model,
@@ -1525,3 +1544,103 @@ class PointsLedgerService:
             occurred_at=record.created_at or datetime.now(UTC),
         )
         await self._reporter.report(payload)
+
+    async def reserve_viral_replication_stage(
+        self,
+        *,
+        reservation_id: UUID,
+        idempotency_key: str,
+        stage: Literal["decompose", "adapt"],
+        viral_job_id: UUID,
+        provider: str,
+        model: str,
+        estimated_cost_cny: Decimal = Decimal(0),
+        sell_price_card_version: str | None = None,
+        lock_tenant: bool = True,
+        metadata: dict[str, Any] | None = None,
+    ) -> tuple[PointsLedgerEntryRecord, SellQuote]:
+        """Reserve credits for one viral replication stage (decompose or adapt).
+
+        Uses the sell price card version locked on the job, enforces D-75 cost cap
+        and deducts MCP in-flight holds under tenant row lock (B7 / AD-10).
+        """
+        assert_live_charge_disabled_or_approved(
+            live_charge_enabled=self._live_charge_enabled,
+            live_adapter_registered=False,
+        )
+        card_ver = sell_price_card_version or settings.viral_replication_sell_price_card_version
+        if stage == "decompose":
+            sell_quote = self._sell_registry.quote_viral_replication_decompose(version=card_ver)
+        else:
+            sell_quote = self._sell_registry.quote_viral_replication_adapt(version=card_ver)
+
+        self._sell_registry.assert_cost_within_cap(
+            sell_credits=sell_quote.credits,
+            estimated_cost_cny=estimated_cost_cny,
+            version=sell_quote.version,
+        )
+
+        billing_account_id = await self._resolve_billing_account_id()
+        if lock_tenant:
+            await self._repo.lock_tenant_account(billing_account_id=billing_account_id)
+
+        existing = await self._repo.get_by_idempotency(
+            idempotency_key=idempotency_key,
+            entry_type="reserve",
+        )
+        if existing is not None:
+            return existing, sell_quote
+
+        if sell_quote.credits > 0:
+            balance, in_flight_hold_after, _effective, _limit = (
+                await self._repo.get_effective_balance_breakdown(
+                    default_limit=settings.local_ledger_default_available_credits,
+                    pending_reserve_credits=sell_quote.credits,
+                )
+            )
+            effective_after = balance.available_credits - sell_quote.credits - in_flight_hold_after
+            if effective_after < 0:
+                raise InsufficientCreditsError(
+                    f"Available credits {max(0, balance.available_credits - in_flight_hold_after)} "
+                    f"are insufficient for required {sell_quote.credits} credits."
+                )
+
+        cost_per_credit = (
+            (estimated_cost_cny / Decimal(sell_quote.credits)).quantize(Decimal("0.000001"))
+            if sell_quote.credits > 0 and estimated_cost_cny > 0
+            else Decimal("0.000000")
+        )
+        entry_meta = {
+            "spec_key": sell_quote.spec_key,
+            "viral_replication_job_id": str(viral_job_id),
+            "viral_replication_stage": stage,
+            **(metadata or {}),
+        }
+        record = await self._repo.append_entry(
+            entry_id=uuid4(),
+            reservation_id=reservation_id,
+            idempotency_key=idempotency_key,
+            entry_type="reserve",
+            scope_type="standalone",
+            operation="text",
+            provider=provider,
+            model=model,
+            price_card_version=self._price_card_version,
+            pricing_mode="synthetic",
+            live_charge_applied=False,
+            credits=sell_quote.credits,
+            estimated_cost_cny=estimated_cost_cny,
+            cost_per_credit_cny=cost_per_credit,
+            units={"stage": stage},
+            outcome="reserved",
+            billing_account_id=billing_account_id,
+            step_key=f"viral_replication_{stage}",
+            reporting_mode=self._reporter.reporting_mode,
+            metadata=entry_meta,
+            pricing_kind="sell",
+            sell_price_card_version=sell_quote.version,
+            provisional=sell_quote.provisional,
+            external_sync_status="local_only",
+        )
+        await self._report_safe(record)
+        return record, sell_quote
