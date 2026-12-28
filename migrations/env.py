@@ -18,6 +18,7 @@ from app.adapters.db import (  # noqa: F401
     video_generation_models,
     video_project_models,
     video_shot_models,
+    viral_replication_models,
     web_session_models,
 )
 from app.adapters.db.base import Base

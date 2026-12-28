@@ -38,7 +38,7 @@ class DirectUploadRecord(Base):
             name="ck_direct_uploads_backend",
         ),
         CheckConstraint(
-            "status IN ('initiated', 'uploaded', 'verified', 'rejected', 'expired')",
+            "status IN ('initiated', 'uploaded', 'verified', 'rejected', 'expired', 'purged')",
             name="ck_direct_uploads_status",
         ),
         CheckConstraint(
@@ -55,6 +55,7 @@ class DirectUploadRecord(Base):
         ),
         UniqueConstraint("object_key", name="uq_direct_uploads_object_key"),
         Index("ix_direct_uploads_tenant_status", "tenant_id", "status", "expires_at"),
+        Index("ix_direct_uploads_purge_due", "purpose", "status", "purge_after"),
     )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
@@ -82,6 +83,11 @@ class DirectUploadRecord(Base):
     duration_seconds: Mapped[float | None] = mapped_column(Float, nullable=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    purge_after: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    purged_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    purge_deferred_until: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 

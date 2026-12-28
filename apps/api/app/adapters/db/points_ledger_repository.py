@@ -185,6 +185,20 @@ class PointsLedgerRepository:
             )
         )
 
+    async def get_by_idempotency(
+        self,
+        *,
+        idempotency_key: str,
+        entry_type: LedgerEntryType,
+    ) -> PointsLedgerEntryRecord | None:
+        return await self._session.scalar(
+            select(PointsLedgerEntryRecord).where(
+                PointsLedgerEntryRecord.tenant_id == self._tenant_id,
+                PointsLedgerEntryRecord.idempotency_key == idempotency_key[:128],
+                PointsLedgerEntryRecord.entry_type == entry_type,
+            )
+        )
+
     async def get_terminal_entry(self, reservation_id: UUID) -> PointsLedgerEntryRecord | None:
         return await self._session.scalar(
             select(PointsLedgerEntryRecord).where(

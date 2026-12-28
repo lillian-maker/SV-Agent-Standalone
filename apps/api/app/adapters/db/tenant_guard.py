@@ -21,6 +21,7 @@ from app.adapters.db import points_ledger_models as _points_ledger_models  # noq
 from app.adapters.db import studio_models as _studio_models  # noqa: F401
 from app.adapters.db import tenant_models as _tenant_models  # noqa: F401
 from app.adapters.db import video_shot_models as _video_shot_models  # noqa: F401
+from app.adapters.db import viral_replication_models as _viral_replication_models  # noqa: F401
 from app.adapters.db import web_session_models as _web_session_models  # noqa: F401
 from app.adapters.mcp import models as _mcp_models  # noqa: F401
 from app.domain.tenancy.errors import (
@@ -61,6 +62,8 @@ DIRECT_TENANT_BUSINESS_TABLES: frozenset[str] = frozenset(
         "mcp_quotes",
         "mcp_runs",
         "mcp_appeals",
+        "viral_replication_jobs",
+        "viral_replication_outbox_events",
     }
 )
 
