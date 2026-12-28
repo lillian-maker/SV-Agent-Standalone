@@ -722,6 +722,35 @@ class VideoShotService:
                 raise ShotReconcileRequiredError(
                     f"Shot {shot_id} version {active_ver.version_number} requires reconciliation."
                 )
+            # Round 2 I-5: allow resuming a quota/balance-blocked PENDING shot version cleanly.
+            if active_ver.status is ShotStatus.PENDING and active_ver.error_code and (
+                active_ver.error_code == "INSUFFICIENT_CREDITS"
+                or active_ver.error_code.startswith("QUOTA_")
+            ):
+                now = datetime.now(UTC)
+                cleared = await self._shots.update_shot_version(
+                    active_ver.id,
+                    values={
+                        "error_code": None,
+                        "error_detail": None,
+                        "finished_at": None,
+                    },
+                    updated_at=now,
+                )
+                outbox = await self._outbox.enqueue_shot(
+                    project_id,
+                    shot_id=shot.id,
+                    shot_version_id=active_ver.id,
+                    step_key=StepKey.SEEDANCE_CLIPS.value,
+                    project_revision=project.revision,
+                    task_name=VIDEO_PROJECT_TASK_NAME,
+                )
+                return ShotDispatchResult(
+                    shot=shot,
+                    version=cleared or active_ver,
+                    outbox_id=outbox.id,
+                    is_regeneration=False,
+                )
             raise ShotSubmitActiveError(
                 f"Shot {shot_id} already has an active version ({active_ver.version_number})."
             )
@@ -871,16 +900,32 @@ class VideoShotService:
         active_count = await self._shots.count_active_versions(project_id)
         available = max(0, MAX_CONCURRENT_ACTIVE_SHOTS_PER_PROJECT - active_count)
         for shot in shots:
-            if available <= 0:
-                break
             if only_pending_or_failed and shot.status not in (
                 ShotStatus.PENDING,
                 ShotStatus.FAILED,
                 ShotStatus.CANCELLED,
             ):
                 continue
+            # Round 2 I-5: resuming a quota/balance-blocked PENDING version does not add a new active slot.
+            active_ver = (
+                await self._shots.get_active_version_for_shot(shot.id)
+                if shot.status is ShotStatus.PENDING
+                else None
+            )
+            is_quota_resume = bool(
+                active_ver is not None
+                and active_ver.status is ShotStatus.PENDING
+                and active_ver.error_code
+                and (
+                    active_ver.error_code == "INSUFFICIENT_CREDITS"
+                    or active_ver.error_code.startswith("QUOTA_")
+                )
+            )
+            if not is_quota_resume and available <= 0:
+                break
             results.append(await self.dispatch_shot_generation(project_id, shot.id))
-            available -= 1
+            if not is_quota_resume:
+                available -= 1
         return results
 
     async def cancel_shot(

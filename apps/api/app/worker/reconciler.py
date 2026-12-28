@@ -82,6 +82,33 @@ async def run_once() -> None:
                     "dead_lettered": job_result.dead_lettered,
                 },
             )
+        # Round 2 M-4 / I-3 / B-2: recover stalled auto-assemblies, time out unknown
+        # shared-artifact waits, and promote queued DRAFT batch variants when slots free up.
+        from app.application.video_batches import (
+            reconcile_queued_batch_promotions,
+            reconcile_stalled_auto_assemblies,
+            reconcile_timed_out_shared_artifacts,
+        )
+
+        stalled_assemblies = await reconcile_stalled_auto_assemblies(
+            factory,
+            timeout_seconds=max(settings.video_project_execution_lease_seconds, 600),
+        )
+        timed_out_shared = await reconcile_timed_out_shared_artifacts(factory)
+        promoted_batch_shots = await reconcile_queued_batch_promotions(factory)
+        if stalled_assemblies or timed_out_shared or promoted_batch_shots:
+            LOGGER.info(
+                "reconciled batches stalled_assemblies=%s timed_out_shared=%s promoted_shots=%s",
+                stalled_assemblies,
+                timed_out_shared,
+                promoted_batch_shots,
+                extra={
+                    "event": "batches_reconciled",
+                    "stalled_assemblies": stalled_assemblies,
+                    "timed_out_shared": timed_out_shared,
+                    "promoted_shots": promoted_batch_shots,
+                },
+            )
         video_result = await reconcile_video_project_outbox(
             factory, dispatch_video_project_step
         )

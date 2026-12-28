@@ -42,7 +42,7 @@ from app.domain.video.fact_gate import (
     validate_voiceover_for_tts,
 )
 from app.domain.video.projects import FactBindingMode, VideoProject
-from app.domain.video.scenes import StepKey
+from app.domain.video.scenes import DEFAULT_TTS_MODEL, DEFAULT_TTS_PROVIDER, StepKey
 from app.domain.video.shots import (
     ShotsIncompleteError,
     ShotStatus,
@@ -110,7 +110,7 @@ class VideoShotExecutor:
         image_task_provider: ImageTaskProvider | None = None,
         image_model: str = "OG:image2_high",
         tts_provider: TtsProvider | None = None,
-        tts_model: str = "tts-l1-v3",
+        tts_model: str = DEFAULT_TTS_MODEL,
         default_voice_id: str = "",
         intake: MediaIntake,
         probe: MediaProbe,
@@ -297,6 +297,11 @@ class VideoShotExecutor:
                         clip_sha256 = shared_decision.sha256
                         clip_duration = shared_decision.duration_seconds
                         provider_duration = int(version.duration_seconds)
+                    elif shared_decision.owner_timed_out:
+                        raise StepExecutionFailed(
+                            "SHARED_ARTIFACT_OWNER_TIMEOUT",
+                            "Shared video artifact owner timed out awaiting reconciliation.",
+                        )
                     elif shared_decision.wait_for_owner:
                         return await self._revert_version_to_pending(
                             project_id,
@@ -491,7 +496,7 @@ class VideoShotExecutor:
                         tts_speed = float(project.brief.get("tts_speed") or 1.0)
                         tts_lang = str(project.brief.get("language") or "zh-CN").strip()
                         tts_provider_label = getattr(
-                            self.tts_provider, "provider_label", "tencent_mps"
+                            self.tts_provider, "provider_label", DEFAULT_TTS_PROVIDER
                         )
                         tts_digest = compute_shared_artifact_digest(
                             "tts",
@@ -530,6 +535,11 @@ class VideoShotExecutor:
                                 tts_storage_path = tts_decision.storage_path
                                 tts_sha256 = tts_decision.sha256
                                 tts_duration = tts_decision.duration_seconds
+                            elif tts_decision.owner_timed_out:
+                                raise StepExecutionFailed(
+                                    "SHARED_ARTIFACT_OWNER_TIMEOUT",
+                                    "Shared TTS artifact owner timed out awaiting reconciliation.",
+                                )
                             elif tts_decision.wait_for_owner:
                                 # Persist clip progress & revert to PENDING to free shot slot.
                                 return await self._revert_version_to_pending(
@@ -1181,7 +1191,7 @@ class VideoShotExecutor:
                     )
         input_digest = canonical_digest(request.model_dump(mode="json"))
         idem_key = _short_idempotency_key(project.id, f"tts:{version.shot_id}:v{version.version_number}", input_digest)
-        provider_label = getattr(self.tts_provider, "provider_label", "tencent_mps")
+        provider_label = getattr(self.tts_provider, "provider_label", DEFAULT_TTS_PROVIDER)
         try:
             reservation = await self.journal.reserve_tts_submit(
                 project.id,

@@ -146,65 +146,102 @@ async def update_tenant_quota_policy(
             detail="Tenant quota policy not found.",
         )
 
-    default_bounds = (
-        ("daily_credit_limit", payload.daily_credit_limit, settings.quota_default_daily_credits),
-        ("monthly_credit_limit", payload.monthly_credit_limit, settings.quota_default_monthly_credits),
-        (
-            "single_run_credit_limit",
-            payload.single_run_credit_limit,
-            settings.quota_default_single_run_credits,
-        ),
-        ("batch_credit_limit", payload.batch_credit_limit, settings.quota_default_batch_credits),
-        (
-            "max_variants_per_batch",
-            payload.max_variants_per_batch,
-            settings.quota_default_max_variants_per_batch,
-        ),
-        (
-            "max_concurrent_projects",
-            payload.max_concurrent_projects,
-            settings.quota_default_max_concurrent_projects,
-        ),
-        (
-            "max_concurrent_shots",
-            payload.max_concurrent_shots,
-            settings.quota_default_max_concurrent_shots,
-        ),
-    )
-    exceeded_fields = [
-        f"{name} ({val} > default {default_val})"
-        for name, val, default_val in default_bounds
-        if val is not None and val > default_val
-    ]
-    if exceeded_fields:
+    # Round 2 M-3: HTTP governance route may NOT change quota_timezone.
+    if payload.quota_timezone is not None:
         raise ApiProblem(
             status=403,
             code="ROLE_FORBIDDEN",
-            title="Quota increase requires ops CLI",
-            detail=(
-                "HTTP governance route may only tighten limits to <= platform defaults; "
-                "use reconciler set-tenant-quota CLI to raise above defaults: "
-                + ", ".join(exceeded_fields)
-            ),
+            title="Timezone override requires ops CLI",
+            detail="quota_timezone cannot be modified via HTTP governance route; use reconciler set-tenant-quota CLI.",
         )
 
-    cmd = TenantQuotaOverrideCommand(
-        quota_timezone=payload.quota_timezone,
-        daily_credit_limit=payload.daily_credit_limit,
-        monthly_credit_limit=payload.monthly_credit_limit,
-        single_run_credit_limit=payload.single_run_credit_limit,
-        batch_credit_limit=payload.batch_credit_limit,
-        max_variants_per_batch=payload.max_variants_per_batch,
-        max_concurrent_projects=payload.max_concurrent_projects,
-        max_concurrent_shots=payload.max_concurrent_shots,
-        reason=payload.reason,
-    )
     try:
         async with session.begin():
             with tenant_scope(account_context.tenant_id):
-                effective, audit = await TenantQuotaService(
-                    session, tenant_id=account_context.tenant_id
-                ).set_tenant_quota_override(
+                q_svc = TenantQuotaService(session, tenant_id=account_context.tenant_id)
+                # Round 2 M-3: tighten relative to min(current_effective, platform_default) so ops
+                # overrides stricter than defaults can NEVER be loosened via HTTP.
+                current_eff = await q_svc.get_effective_quota()
+                tighten_bounds = (
+                    (
+                        "daily_credit_limit",
+                        payload.daily_credit_limit,
+                        min(current_eff.daily_credit_limit, settings.quota_default_daily_credits),
+                    ),
+                    (
+                        "monthly_credit_limit",
+                        payload.monthly_credit_limit,
+                        min(
+                            current_eff.monthly_credit_limit,
+                            settings.quota_default_monthly_credits,
+                        ),
+                    ),
+                    (
+                        "single_run_credit_limit",
+                        payload.single_run_credit_limit,
+                        min(
+                            current_eff.single_run_credit_limit,
+                            settings.quota_default_single_run_credits,
+                        ),
+                    ),
+                    (
+                        "batch_credit_limit",
+                        payload.batch_credit_limit,
+                        min(current_eff.batch_credit_limit, settings.quota_default_batch_credits),
+                    ),
+                    (
+                        "max_variants_per_batch",
+                        payload.max_variants_per_batch,
+                        min(
+                            current_eff.max_variants_per_batch,
+                            settings.quota_default_max_variants_per_batch,
+                        ),
+                    ),
+                    (
+                        "max_concurrent_projects",
+                        payload.max_concurrent_projects,
+                        min(
+                            current_eff.max_concurrent_projects,
+                            settings.quota_default_max_concurrent_projects,
+                        ),
+                    ),
+                    (
+                        "max_concurrent_shots",
+                        payload.max_concurrent_shots,
+                        min(
+                            current_eff.max_concurrent_shots,
+                            settings.quota_default_max_concurrent_shots,
+                        ),
+                    ),
+                )
+                exceeded_fields = [
+                    f"{name} ({val} > allowed {allowed_val})"
+                    for name, val, allowed_val in tighten_bounds
+                    if val is not None and val > allowed_val
+                ]
+                if exceeded_fields:
+                    raise ApiProblem(
+                        status=403,
+                        code="ROLE_FORBIDDEN",
+                        title="Quota increase requires ops CLI",
+                        detail=(
+                            "HTTP governance route may only tighten limits relative to current effective "
+                            "policy and platform defaults; use reconciler set-tenant-quota CLI to raise: "
+                            + ", ".join(exceeded_fields)
+                        ),
+                    )
+                cmd = TenantQuotaOverrideCommand(
+                    quota_timezone=payload.quota_timezone,
+                    daily_credit_limit=payload.daily_credit_limit,
+                    monthly_credit_limit=payload.monthly_credit_limit,
+                    single_run_credit_limit=payload.single_run_credit_limit,
+                    batch_credit_limit=payload.batch_credit_limit,
+                    max_variants_per_batch=payload.max_variants_per_batch,
+                    max_concurrent_projects=payload.max_concurrent_projects,
+                    max_concurrent_shots=payload.max_concurrent_shots,
+                    reason=payload.reason,
+                )
+                effective, audit = await q_svc.set_tenant_quota_override(
                     cmd,
                     actor_id=actor_id,
                     actor_channel=channel or "desktop_bearer",

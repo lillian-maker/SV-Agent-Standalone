@@ -965,3 +965,761 @@ async def test_batch_sse_single_lease_and_format_frame(
     assert "id: 1\n" in frame
     assert "event: batch.created\n" in frame
     assert str(batch_id) in frame
+
+
+async def test_b1_five_variants_worst_case_uuid_and_draft_owner_handoff_completes_without_deadlock(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Round 2 B-1: cap=3, 5 identical variants where consumers acquire while owner is DRAFT.
+    Consumer MUST take ownership (and demote old DRAFT owner to consumer) so batch never deadlocks;
+    promotion MUST also prioritize owners ahead of consumers deterministically by variant_index.
+    """
+    async def _allow_paid(_op: str) -> None:
+        return None
+
+    monkeypatch.setattr(
+        "app.application.video_shot_executor.ensure_paid_calls_enabled", _allow_paid
+    )
+    factory = async_sessionmaker(
+        db_session.bind,
+        expire_on_commit=False,
+        join_transaction_mode="create_savepoint",
+    )
+    product_id, fids = await _seed_confirmed_product(db_session, credit_limit=50_000)
+    q_svc = TenantQuotaService(db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID)
+    base_active = (await q_svc.get_usage_snapshot()).active_projects
+    await q_svc.set_tenant_quota_override(
+        TenantQuotaOverrideCommand(max_concurrent_projects=base_active + 3, reason="b1 cap 3"),
+        actor_id="ops",
+        actor_channel="ops_cli",
+    )
+    variants = [
+        {
+            "label": f"v{i}",
+            "hook": "Shared B1 Hook",
+            "selected_fact_ids": fids[:1],
+            "style": "clean",
+            "aspect_ratio": "9:16",
+        }
+        for i in range(1, 6)
+    ]
+    detail = await create_batch(
+        db_session,
+        tenant_id=SYNTHETIC_TEST_TENANT_ID,
+        product_id=product_id,
+        title="B1 Deadlock Check",
+        target_duration_seconds=15,
+        variants=variants,
+        auto_start=True,
+    )
+    batch_id = UUID(detail["id"])
+
+    # Owner MUST be among the promoted RUNNING variants (not stranded in DRAFT).
+    sa_v = await db_session.scalar(
+        select(BatchSharedArtifactRecord)
+        .where(
+            BatchSharedArtifactRecord.batch_id == batch_id,
+            BatchSharedArtifactRecord.artifact_kind == "video_clip",
+        )
+        .limit(1)
+    )
+    assert sa_v is not None
+    owner_proj = await db_session.get(VideoProjectRecord, sa_v.owner_project_id)
+    assert owner_proj is not None and owner_proj.status == "running"
+
+    # Explicit worst-case: simulate owner forced back to DRAFT while a RUNNING consumer calls acquire.
+    consumer_pid: UUID | None = None
+    for raw_cid in sa_v.consumer_project_ids or []:
+        cand = UUID(str(raw_cid))
+        cp = await db_session.get(VideoProjectRecord, cand)
+        if cp is not None and cp.status == "running":
+            consumer_pid = cand
+            break
+    assert consumer_pid is not None
+    c_shot = (
+        await VideoShotRepository(db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID).list_shots(
+            consumer_pid
+        )
+    )[0]
+    assert c_shot.current_version_id is not None
+    old_owner_pid = sa_v.owner_project_id
+    await db_session.execute(
+        update(VideoProjectRecord)
+        .where(VideoProjectRecord.id == old_owner_pid)
+        .values(status="draft")
+    )
+    await db_session.flush()
+    decision = await acquire_or_reuse_shared_artifact(
+        db_session,
+        tenant_id=SYNTHETIC_TEST_TENANT_ID,
+        shared_artifact_id=sa_v.id,
+        project_id=consumer_pid,
+        shot_id=c_shot.id,
+        shot_version_id=c_shot.current_version_id,
+    )
+    assert decision.should_generate is True
+    assert decision.wait_for_owner is False
+    assert decision.handed_off_from == old_owner_pid
+    assert str(old_owner_pid) in (sa_v.consumer_project_ids or [])
+
+    # Restore old owner to RUNNING and drive all 5 variants to completed.
+    await db_session.execute(
+        update(VideoProjectRecord)
+        .where(VideoProjectRecord.id == old_owner_pid)
+        .values(status="running")
+    )
+    await db_session.flush()
+    vp = _FakeVideoProvider()
+    tp = _FakeTtsProvider()
+    ex = _make_executor(factory, tmp_path, vp, tp)
+    for _ in range(10):
+        async with factory() as s:
+            b_row = await s.get(VideoBatchRecord, batch_id)
+            if b_row is not None and b_row.status == "completed":
+                break
+            running_projs = list(
+                (
+                    await s.scalars(
+                        select(VideoProjectRecord).where(
+                            VideoProjectRecord.batch_id == batch_id,
+                            VideoProjectRecord.status == "running",
+                        )
+                    )
+                ).all()
+            )
+            todo: list[tuple[UUID, UUID]] = []
+            for rp in running_projs:
+                shots = await VideoShotRepository(
+                    s, tenant_id=SYNTHETIC_TEST_TENANT_ID
+                ).list_shots(rp.id)
+                for sh in shots:
+                    if sh.status is ShotStatus.PENDING and sh.current_version_id is not None:
+                        todo.append((rp.id, sh.current_version_id))
+        if not todo:
+            break
+        for pid, vid in todo:
+            await ex.execute_shot_version(pid, vid)
+
+    b_final = await db_session.get(VideoBatchRecord, batch_id, populate_existing=True)
+    projs_dbg = list(
+        (
+            await db_session.scalars(
+                select(VideoProjectRecord).where(VideoProjectRecord.batch_id == batch_id)
+            )
+        ).all()
+    )
+    assert b_final is not None and b_final.status == "completed", (
+        b_final.status if b_final else None,
+        [(str(p.id)[:8], p.status, [(sh.position, sh.status.value, sh.clip_storage_path is not None, sh.tts_storage_path is not None) for sh in await VideoShotRepository(db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID).list_shots(p.id)]) for p in projs_dbg],
+    )
+
+
+async def test_b2_normal_projects_filling_slots_then_completing_promotes_batch_via_reconciler(
+    db_session: AsyncSession,
+) -> None:
+    """Round 2 B-2: 3 non-batch RUNNING projects occupy all slots -> batch starts 0 variants (all DRAFT);
+    after normal projects complete, reconciler promotes DRAFT variants and enqueues shots.
+    """
+    from app.adapters.db.video_project_repository import VideoProjectRepository
+    from app.application.video_batches import reconcile_queued_batch_promotions
+    from app.domain.video.projects import FactBindingMode, VideoProject
+
+    product_id, fids = await _seed_confirmed_product(db_session)
+    q_svc = TenantQuotaService(db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID)
+    base_active = (await q_svc.get_usage_snapshot()).active_projects
+    await q_svc.set_tenant_quota_override(
+        TenantQuotaOverrideCommand(max_concurrent_projects=base_active + 3, reason="b2 cap 3"),
+        actor_id="ops",
+        actor_channel="ops_cli",
+    )
+    p_repo = VideoProjectRepository(db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID)
+    normal_ids: list[UUID] = []
+    for i in range(3):
+        p = VideoProject.create(
+            scene=SceneKey.FAST_MODE,
+            title=f"Normal Blocker {i}",
+            brief={"prompt": "normal", "aspect_ratio": "9:16", "duration_seconds": 15},
+            fact_binding_mode=FactBindingMode.EXEMPT,
+        ).start_current_step()
+        await p_repo.add(p)
+        normal_ids.append(p.id)
+    await db_session.flush()
+
+    detail = await create_batch(
+        db_session,
+        tenant_id=SYNTHETIC_TEST_TENANT_ID,
+        product_id=product_id,
+        title="B2 Waiting Batch",
+        target_duration_seconds=15,
+        variants=[
+            {
+                "label": f"v{i}",
+                "hook": f"Hook {i}",
+                "selected_fact_ids": fids[:1],
+                "style": "clean",
+                "aspect_ratio": "9:16",
+            }
+            for i in range(1, 3)
+        ],
+        auto_start=True,
+    )
+    batch_id = UUID(detail["id"])
+    assert all(v["status"] == "draft" for v in detail["variants"])
+
+    # Mark the 3 non-batch projects completed (no direct promote call).
+    await db_session.execute(
+        update(VideoProjectRecord)
+        .where(VideoProjectRecord.id.in_(normal_ids))
+        .values(status="completed")
+    )
+    await db_session.flush()
+
+    factory = async_sessionmaker(
+        db_session.bind,
+        expire_on_commit=False,
+        join_transaction_mode="create_savepoint",
+    )
+    promoted = await reconcile_queued_batch_promotions(factory)
+    assert promoted >= 2
+
+    projs = list(
+        (
+            await db_session.scalars(
+                select(VideoProjectRecord).where(VideoProjectRecord.batch_id == batch_id)
+            )
+        ).all()
+    )
+    assert all(p.status == "running" for p in projs)
+    outbox_cnt = len(
+        list(
+            (
+                await db_session.scalars(
+                    select(VideoProjectOutboxEventRecord).where(
+                        VideoProjectOutboxEventRecord.project_id.in_([p.id for p in projs])
+                    )
+                )
+            ).all()
+        )
+    )
+    assert outbox_cnt >= 6
+
+
+async def test_i2_same_variant_duplicate_voiceover_charges_tts_once_and_reuses_audio(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Round 2 I-2: 30s single variant has duplicate voiceover across shots; owner project MUST NOT
+    be listed in its own consumer_project_ids; sibling shots wait and reuse owner TTS (charged once).
+    """
+    async def _allow_paid(_op: str) -> None:
+        return None
+
+    monkeypatch.setattr(
+        "app.application.video_shot_executor.ensure_paid_calls_enabled", _allow_paid
+    )
+    factory = async_sessionmaker(
+        db_session.bind,
+        expire_on_commit=False,
+        join_transaction_mode="create_savepoint",
+    )
+    product_id, fids = await _seed_confirmed_product(db_session, credit_limit=50_000)
+    detail = await create_batch(
+        db_session,
+        tenant_id=SYNTHETIC_TEST_TENANT_ID,
+        product_id=product_id,
+        title="I2 Same Variant Dedup TTS",
+        target_duration_seconds=30,
+        variants=[
+            {
+                "label": "v1",
+                "hook": "Unique Intro",
+                "selected_fact_ids": fids[:1],
+                "style": "clean",
+                "aspect_ratio": "9:16",
+            }
+        ],
+        auto_start=True,
+    )
+    batch_id = UUID(detail["id"])
+    pid = UUID(detail["variants"][0]["project_id"])
+
+    tts_shared_rows = list(
+        (
+            await db_session.scalars(
+                select(BatchSharedArtifactRecord).where(
+                    BatchSharedArtifactRecord.batch_id == batch_id,
+                    BatchSharedArtifactRecord.artifact_kind == "tts",
+                )
+            )
+        ).all()
+    )
+    # Never add owner project to its own consumer list.
+    for row in tts_shared_rows:
+        assert str(row.owner_project_id) not in (row.consumer_project_ids or [])
+
+    # Find the shared TTS artifact whose voiceover is repeated across shots 2..6.
+    dup_tts = next(r for r in tts_shared_rows if r.owner_shot_id is not None)
+    shots = await VideoShotRepository(
+        db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID
+    ).list_shots(pid)
+    # Shots 2..6 all share the same fact voiceover in a 1-fact 30s plan.
+    fact_shots = [s for s in shots if s.position >= 2]
+    assert len(fact_shots) >= 2
+    s_owner = next(s for s in fact_shots if s.id == dup_tts.owner_shot_id) if dup_tts.owner_shot_id in {s.id for s in fact_shots} else fact_shots[0]
+    s_sibling = next(s for s in fact_shots if s.id != s_owner.id)
+    assert s_owner.current_version_id is not None and s_sibling.current_version_id is not None
+
+    vp = _FakeVideoProvider()
+    tp = _FakeTtsProvider()
+    ex = _make_executor(factory, tmp_path, vp, tp)
+
+    # Execute sibling BEFORE owner -> sibling waits PENDING (0 TTS synth calls!).
+    r_sib1 = await ex.execute_shot_version(pid, s_sibling.current_version_id)
+    assert r_sib1.status is ShotStatus.PENDING
+    assert tp.synth_calls == 0
+
+    # Execute owner -> exactly 1 TTS synth call!
+    r_own = await ex.execute_shot_version(pid, s_owner.current_version_id)
+    assert r_own.status is ShotStatus.SUCCEEDED
+    assert tp.synth_calls == 1
+
+    # Execute sibling again -> reuses owner's audio at 0 extra TTS charge!
+    r_sib2 = await ex.execute_shot_version(pid, s_sibling.current_version_id)
+    assert r_sib2.status is ShotStatus.SUCCEEDED
+    assert tp.synth_calls == 1
+    assert r_sib2.tts_storage_path == r_own.tts_storage_path
+    assert r_sib2.tts_sha256 == r_own.tts_sha256
+
+    tts_settled = sum(
+        int(e.credits)
+        for e in (
+            await PointsLedgerRepository(
+                db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID
+            ).list_project_entries(pid)
+        )
+        if e.entry_type == "settle" and e.operation == "tts"
+    )
+    assert tts_settled == 4  # Charged ONCE (4 cr), NOT 8 cr!
+
+
+async def test_i3_owner_accepted_then_provider_fails_hands_off_to_consumer(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Round 2 I-3a: owner's video submit was accepted, then provider definitively failed & hold released
+    -> shared artifact MUST mark failed and hand off to consumer (never stuck PENDING forever).
+    """
+    from datetime import UTC, datetime
+
+    from app.application.video_batches import fail_and_handoff_shared_artifact
+
+    prod_id, fids = await _seed_confirmed_product(db_session, credit_limit=50_000)
+    q_svc = TenantQuotaService(db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID)
+    base_active = (await q_svc.get_usage_snapshot()).active_projects
+    await q_svc.set_tenant_quota_override(
+        TenantQuotaOverrideCommand(max_concurrent_projects=base_active + 4, reason="i3a"),
+        actor_id="ops",
+        actor_channel="ops_cli",
+    )
+    identical = [
+        {"label": "v1", "hook": "I3 H", "selected_fact_ids": fids[:1], "style": "clean", "aspect_ratio": "9:16"},
+        {"label": "v2", "hook": "I3 H", "selected_fact_ids": fids[:1], "style": "clean", "aspect_ratio": "9:16"},
+    ]
+    detail = await create_batch(
+        db_session,
+        tenant_id=SYNTHETIC_TEST_TENANT_ID,
+        product_id=prod_id,
+        title="I3 Accepted Then Failed",
+        target_duration_seconds=15,
+        variants=identical,
+        auto_start=True,
+    )
+    b_id = UUID(detail["id"])
+    sa_v = await db_session.scalar(
+        select(BatchSharedArtifactRecord)
+        .where(
+            BatchSharedArtifactRecord.batch_id == b_id,
+            BatchSharedArtifactRecord.artifact_kind == "video_clip",
+            BatchSharedArtifactRecord.shared_across_count == 2,
+        )
+        .limit(1)
+    )
+    assert sa_v is not None
+    o_pid = sa_v.owner_project_id
+    c_pid = UUID(sa_v.consumer_project_ids[0])
+    o_ver_id = sa_v.owner_shot_version_id
+    assert o_ver_id is not None
+    now = datetime.now(UTC)
+
+    # Record accepted attempt that later deterministically FAILED (DB trigger requires attempt terminal).
+    db_session.add(
+        VideoProjectSubmitAttemptRecord(
+            id=uuid4(),
+            project_id=o_pid,
+            shot_id=sa_v.owner_shot_id,
+            shot_version_id=o_ver_id,
+            step_key="seedance_clips",
+            operation="video",
+            input_digest="e" * 64,
+            idempotency_key=f"i3a-accepted-fail:{o_ver_id}",
+            provider="tokenhub",
+            model="minimax-video-h3",
+            status="reconciled_not_charged",
+            external_task_id="ext-fail-after-accept",
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    await VideoShotRepository(
+        db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID
+    ).update_shot_version(
+        o_ver_id,
+        values={"status": ShotStatus.FAILED.value, "error_code": "VIDEO_PROVIDER_FAILED", "finished_at": now},
+        updated_at=now,
+    )
+    await db_session.flush()
+
+    new_owner = await fail_and_handoff_shared_artifact(
+        db_session,
+        tenant_id=SYNTHETIC_TEST_TENANT_ID,
+        shared_artifact_id=sa_v.id,
+        failed_project_id=o_pid,
+        failed_shot_version_id=o_ver_id,
+    )
+    assert new_owner == c_pid
+
+
+async def test_i3_owner_unreconciled_past_timeout_marks_reconciling_and_fails_consumers(
+    db_session: AsyncSession,
+) -> None:
+    """Round 2 I-3b: genuinely unknown owner task past timeout marks artifact reconciling
+    and fails waiting consumer shots with SHARED_ARTIFACT_OWNER_TIMEOUT (no infinite PENDING).
+    """
+    from datetime import UTC, datetime, timedelta
+
+    from app.application.video_batches import reconcile_timed_out_shared_artifacts
+
+    factory = async_sessionmaker(
+        db_session.bind,
+        expire_on_commit=False,
+        join_transaction_mode="create_savepoint",
+    )
+    prod_id, fids = await _seed_confirmed_product(db_session, credit_limit=50_000)
+    q_svc = TenantQuotaService(db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID)
+    base_active = (await q_svc.get_usage_snapshot()).active_projects
+    await q_svc.set_tenant_quota_override(
+        TenantQuotaOverrideCommand(max_concurrent_projects=base_active + 4, reason="i3b"),
+        actor_id="ops",
+        actor_channel="ops_cli",
+    )
+    identical = [
+        {"label": "v1", "hook": "I3 Timeout H", "selected_fact_ids": fids[:1], "style": "clean", "aspect_ratio": "9:16"},
+        {"label": "v2", "hook": "I3 Timeout H", "selected_fact_ids": fids[:1], "style": "clean", "aspect_ratio": "9:16"},
+    ]
+    detail = await create_batch(
+        db_session,
+        tenant_id=SYNTHETIC_TEST_TENANT_ID,
+        product_id=prod_id,
+        title="I3 Unreconciled Timeout",
+        target_duration_seconds=15,
+        variants=identical,
+        auto_start=True,
+    )
+    b_id = UUID(detail["id"])
+    sa_v = await db_session.scalar(
+        select(BatchSharedArtifactRecord)
+        .where(
+            BatchSharedArtifactRecord.batch_id == b_id,
+            BatchSharedArtifactRecord.artifact_kind == "video_clip",
+            BatchSharedArtifactRecord.shared_across_count == 2,
+        )
+        .limit(1)
+    )
+    assert sa_v is not None
+    o_pid = sa_v.owner_project_id
+    c_pid = UUID(sa_v.consumer_project_ids[0])
+    old_ts = datetime.now(UTC) - timedelta(seconds=3600)
+
+    db_session.add(
+        VideoProjectSubmitAttemptRecord(
+            id=uuid4(),
+            project_id=o_pid,
+            shot_id=sa_v.owner_shot_id,
+            shot_version_id=sa_v.owner_shot_version_id,
+            step_key="seedance_clips",
+            operation="video",
+            input_digest="f" * 64,
+            idempotency_key=f"i3b-unknown:{sa_v.owner_shot_version_id}",
+            provider="tokenhub",
+            model="minimax-video-h3",
+            status="unreconciled",
+            created_at=old_ts,
+            updated_at=old_ts,
+        )
+    )
+    sa_v.status = "generating"
+    sa_v.updated_at = old_ts
+    await db_session.flush()
+
+    recovered = await reconcile_timed_out_shared_artifacts(factory, timeout_seconds=900)
+    assert recovered >= 1
+
+    await db_session.refresh(sa_v)
+    assert sa_v.status == "reconciling"
+    c_shots = await VideoShotRepository(
+        db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID
+    ).list_shots(c_pid)
+    failed_c = [s for s in c_shots if s.status is ShotStatus.FAILED]
+    assert len(failed_c) >= 1
+
+
+async def test_item9_e2e_accepted_owner_cancelled_completes_once_consumer_reuses_zero_duplicate_billing(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Round 2 Item #9 E2E: owner accepted -> owner cancelled -> owner completes & settles ONCE ->
+    consumer reuses completed clip at 0 cr -> total settled video credits across batch == 1x clip.
+    """
+    from datetime import UTC, datetime
+
+    async def _allow_paid(_op: str) -> None:
+        return None
+
+    monkeypatch.setattr(
+        "app.application.video_shot_executor.ensure_paid_calls_enabled", _allow_paid
+    )
+    factory = async_sessionmaker(
+        db_session.bind,
+        expire_on_commit=False,
+        join_transaction_mode="create_savepoint",
+    )
+    prod_id, fids = await _seed_confirmed_product(db_session, credit_limit=50_000)
+    q_svc = TenantQuotaService(db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID)
+    base_active = (await q_svc.get_usage_snapshot()).active_projects
+    await q_svc.set_tenant_quota_override(
+        TenantQuotaOverrideCommand(max_concurrent_projects=base_active + 4, reason="item9 e2e"),
+        actor_id="ops",
+        actor_channel="ops_cli",
+    )
+    identical = [
+        {"label": "v1", "hook": "Item9 Hook", "selected_fact_ids": fids[:1], "style": "clean", "aspect_ratio": "9:16"},
+        {"label": "v2", "hook": "Item9 Hook", "selected_fact_ids": fids[:1], "style": "clean", "aspect_ratio": "9:16"},
+    ]
+    detail = await create_batch(
+        db_session,
+        tenant_id=SYNTHETIC_TEST_TENANT_ID,
+        product_id=prod_id,
+        title="Item9 Accepted Cancel E2E",
+        target_duration_seconds=15,
+        variants=identical,
+        auto_start=True,
+    )
+    b_id = UUID(detail["id"])
+    sa_v = await db_session.scalar(
+        select(BatchSharedArtifactRecord)
+        .where(
+            BatchSharedArtifactRecord.batch_id == b_id,
+            BatchSharedArtifactRecord.artifact_kind == "video_clip",
+            BatchSharedArtifactRecord.shared_across_count == 2,
+        )
+        .limit(1)
+    )
+    assert sa_v is not None
+    o_pid = sa_v.owner_project_id
+    c_pid = UUID(sa_v.consumer_project_ids[0])
+    o_ver_id = sa_v.owner_shot_version_id
+    assert o_ver_id is not None
+
+    # Owner's provider call accepted (simulate mid-flight before cancel).
+    now = datetime.now(UTC)
+    db_session.add(
+        VideoProjectSubmitAttemptRecord(
+            id=uuid4(),
+            project_id=o_pid,
+            shot_id=sa_v.owner_shot_id,
+            shot_version_id=o_ver_id,
+            step_key="seedance_clips",
+            operation="video",
+            input_digest="9" * 64,
+            idempotency_key=f"item9-e2e:{o_ver_id}",
+            provider="tokenhub",
+            model="minimax-video-h3",
+            status="accepted",
+            external_task_id="ext-item9-ok",
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    await db_session.execute(
+        update(VideoProjectRecord)
+        .where(VideoProjectRecord.id == o_pid)
+        .values(cancelled_at=now)
+    )
+    await db_session.flush()
+
+    # Cancel hook MUST NOT hand off because task is already accepted.
+    handoffs = await handoff_or_cancel_owned_shared_artifacts(
+        db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID, cancelled_project_id=o_pid
+    )
+    assert sa_v.id not in {aid for aid, _ in handoffs}
+
+    # Owner completes & settles once -> consumer reuses at 0 cr!
+    clip_path = tmp_path / "owner_clip.mp4"
+    clip_path.write_bytes(b"fake-video")
+    await PointsLedgerService(
+        db_session,
+        tenant_id=SYNTHETIC_TEST_TENANT_ID,
+        sell_price_card_version=DEFAULT_B8_SELL_PRICE_CARD_VERSION,
+    ).reserve_sell(
+        reservation_id=(res_id := uuid4()),
+        idempotency_key=f"item9-res:{o_ver_id}",
+        scope_type="video_project",
+        operation="video",
+        provider="tokenhub",
+        model="minimax-video-h3",
+        units={"seconds": 5},
+        resolution="768P",
+        project_id=o_pid,
+        step_key="seedance_clips",
+        lock_tenant=True,
+    )
+    await PointsLedgerService(
+        db_session,
+        tenant_id=SYNTHETIC_TEST_TENANT_ID,
+        sell_price_card_version=DEFAULT_B8_SELL_PRICE_CARD_VERSION,
+    ).settle(reservation_id=res_id, actual_units={"seconds": 5})
+    await complete_shared_artifact(
+        db_session,
+        tenant_id=SYNTHETIC_TEST_TENANT_ID,
+        shared_artifact_id=sa_v.id,
+        storage_path=str(clip_path),
+        sha256="a" * 64,
+        duration_seconds=5.0,
+        credits_charged=125,
+        reservation_id=res_id,
+    )
+    # Also mark the shared TTS artifact completed by the owner so consumer finishes SUCCEEDED.
+    tts_path = tmp_path / "owner_tts.mp3"
+    tts_path.write_bytes(b"fake-tts")
+    sa_tts_rows = list(
+        (
+            await db_session.scalars(
+                select(BatchSharedArtifactRecord).where(
+                    BatchSharedArtifactRecord.batch_id == b_id,
+                    BatchSharedArtifactRecord.artifact_kind == "tts",
+                )
+            )
+        ).all()
+    )
+    for sa_t in sa_tts_rows:
+        await complete_shared_artifact(
+            db_session,
+            tenant_id=SYNTHETIC_TEST_TENANT_ID,
+            shared_artifact_id=sa_t.id,
+            storage_path=str(tts_path),
+            sha256="b" * 64,
+            duration_seconds=4.0,
+            credits_charged=4,
+        )
+
+    c_vers = await VideoShotRepository(
+        db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID
+    ).list_project_versions(c_pid)
+    c_ver = next(v for v in c_vers if v.shared_artifact_id == sa_v.id)
+    vp = _FakeVideoProvider()
+    tp = _FakeTtsProvider()
+    ex = _make_executor(factory, tmp_path, vp, tp)
+    c_res = await ex.execute_shot_version(c_pid, c_ver.id)
+    assert c_res.status is ShotStatus.SUCCEEDED
+    assert vp.submit_calls == 0  # Reused owner clip — NO second paid video generation!
+
+    ledger_repo = PointsLedgerRepository(db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID)
+    total_video_settled = 0
+    for pid in (o_pid, c_pid):
+        for e in await ledger_repo.list_project_entries(pid):
+            if e.entry_type == "settle" and e.operation == "video":
+                total_video_settled += int(e.credits)
+    assert total_video_settled == 125  # Charged ONCE (125 cr), NOT 250 cr!
+
+
+def test_m2_sell_provisional_v2_effective_from_preserved() -> None:
+    """Round 2 M-2: sell-provisional-v2 effective_from stays B7's 2026-12-28T00:00:00Z."""
+    import json
+    from pathlib import Path
+
+    cards_path = (
+        Path(__file__).resolve().parents[3]
+        / "app"
+        / "domain"
+        / "billing"
+        / "sell_price_cards.json"
+    )
+    data = json.loads(cards_path.read_text(encoding="utf-8"))
+    v2 = next(c for c in data["cards"] if c["version"] == "sell-provisional-v2")
+    assert v2["effective_from"] == "2026-12-28T00:00:00Z"
+
+
+async def test_m4_stalled_auto_assembly_recovered_by_reconciler(
+    db_session: AsyncSession,
+) -> None:
+    """Round 2 M-4: stalled assemble_final RUNNING step past lease timeout is failed by reconciler
+    with ASSEMBLY_LEASE_EXPIRED, metric incremented, and batch reconciled.
+    """
+    from datetime import UTC, datetime, timedelta
+
+    from app.application.video_batches import reconcile_stalled_auto_assemblies
+    from app.observability.metrics import METRICS_REGISTRY
+
+    factory = async_sessionmaker(
+        db_session.bind,
+        expire_on_commit=False,
+        join_transaction_mode="create_savepoint",
+    )
+    prod_id, fids = await _seed_confirmed_product(db_session)
+    detail = await create_batch(
+        db_session,
+        tenant_id=SYNTHETIC_TEST_TENANT_ID,
+        product_id=prod_id,
+        title="M4 Stalled Assembly",
+        target_duration_seconds=15,
+        variants=[
+            {
+                "label": "v1",
+                "hook": "Stalled Hook",
+                "selected_fact_ids": fids[:1],
+                "style": "clean",
+                "aspect_ratio": "9:16",
+            }
+        ],
+        auto_start=True,
+    )
+    pid = UUID(detail["variants"][0]["project_id"])
+    old_ts = (datetime.now(UTC) - timedelta(seconds=1200)).isoformat()
+    proj = await db_session.get(VideoProjectRecord, pid)
+    assert proj is not None
+    steps = [dict(st) for st in proj.steps]
+    for st in steps:
+        if st.get("key") == "assemble_final":
+            st["status"] = "running"
+            st["started_at"] = old_ts
+    await db_session.execute(
+        update(VideoProjectRecord)
+        .where(VideoProjectRecord.id == pid)
+        .values(steps=steps, status="running")
+    )
+    await db_session.flush()
+
+    before = METRICS_REGISTRY.render()
+    recovered = await reconcile_stalled_auto_assemblies(factory, timeout_seconds=600)
+    assert recovered >= 1
+    after = METRICS_REGISTRY.render()
+    assert "sv_agent_stalled_assembly_recovered_total" in after
+    assert after != before
+
+    refreshed = await db_session.get(VideoProjectRecord, pid, populate_existing=True)
+    assert refreshed is not None and refreshed.status == "failed"

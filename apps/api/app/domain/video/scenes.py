@@ -4,6 +4,9 @@ from enum import StrEnum
 from app.domain.providers.credentials import ProviderKind
 from app.domain.video.assets import AssetKind
 
+DEFAULT_TTS_MODEL = "tts-l1-v3"
+DEFAULT_TTS_PROVIDER = "tencent_mps"
+
 
 class SceneKey(StrEnum):
     S1_PRODUCT_DIRECT = "product_direct"

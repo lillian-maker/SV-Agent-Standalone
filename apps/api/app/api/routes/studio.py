@@ -424,6 +424,7 @@ class StudioProjectDetailOutput(BaseModel):
     final_video_url: str | None
     delivery_envelope_ready: bool
     context_pointers: EcosystemContextPointersModel
+    error_code: str | None = None
     created_at: str
     updated_at: str
 
@@ -809,10 +810,27 @@ async def _project_detail_out(
     if ar not in {"9:16", "16:9", "1:1"}:
         ar = "9:16"
     td = int(project.target_duration_seconds) if project.target_duration_seconds in (15, 30) else 15
+    blocked_code: str | None = None
+    for s in shots:
+        if s.archived_at is not None or s.current_version_id is None:
+            continue
+        if s.status is ShotStatus.PENDING:
+            ver = await VideoShotRepository(
+                session, tenant_id=tenant_id
+            ).get_shot_version(s.current_version_id)
+            if ver is not None and ver.error_code and (
+                ver.error_code == "INSUFFICIENT_CREDITS" or ver.error_code.startswith("QUOTA_")
+            ):
+                blocked_code = ver.error_code
+                break
+    fallback_error_code = project.current_step.error_code if project.current_step is not None else None
+    detail_error_code = blocked_code or fallback_error_code
     return StudioProjectDetailOutput(
         id=project.id,
         title=project.title,
-        status=derive_studio_project_status(project, shots).value,
+        status=derive_studio_project_status(
+            project, shots, blocked_error_code=blocked_code
+        ).value,
         target_duration_seconds=td,
         aspect_ratio=ar,
         storyboard_id=project.source_storyboard_version_id,
@@ -826,6 +844,7 @@ async def _project_detail_out(
         final_video_url=(f"/api/v1/video-projects/{project.id}/artifact" if has_artifact else None),
         delivery_envelope_ready=envelope_ready,
         context_pointers=_context_pointers_out(project, tenant_id=tenant_id),
+        error_code=detail_error_code,
         created_at=_utc_iso(project.created_at) or "",
         updated_at=_utc_iso(project.updated_at) or "",
     )

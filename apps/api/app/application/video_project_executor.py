@@ -59,6 +59,7 @@ from app.domain.video.projects import (
     VideoProjectStep,
 )
 from app.domain.video.scenes import (
+    DEFAULT_TTS_MODEL,
     SceneKey,
     StepKey,
     scene_definition,
@@ -438,7 +439,7 @@ class VideoProjectStepExecutor:
         image_task_provider: ImageTaskProvider | None = None,
         image_model: str = "OG:image2_high",
         tts_provider: TtsProvider | None = None,
-        tts_model: str = "tts-l1-v3",
+        tts_model: str = DEFAULT_TTS_MODEL,
         default_voice_id: str = "",
         intake: MediaIntake,
         probe: MediaProbe,
@@ -2513,7 +2514,7 @@ def _short_idempotency_key(project_id: UUID, step_key: str, input_digest: str) -
 def _build_tts_request(
     project: VideoProject,
     *,
-    tts_model: str = "tts-l1-v3",
+    tts_model: str = DEFAULT_TTS_MODEL,
     default_voice_id: str = "",
 ) -> TtsRequest:
     text = _voiceover_text(project)
@@ -2554,7 +2555,7 @@ def _build_tts_request(
 def compute_tts_input_digest(
     project: VideoProject,
     *,
-    tts_model: str = "tts-l1-v3",
+    tts_model: str = DEFAULT_TTS_MODEL,
     default_voice_id: str = "",
 ) -> str | None:
     try:

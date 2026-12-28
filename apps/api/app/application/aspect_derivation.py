@@ -695,6 +695,7 @@ async def execute_aspect_reframe_project(
     height = int(child.brief.get("height") or 1280)
     fps = int(child.brief.get("fps") or 30)
 
+    settled = False
     try:
         try:
             raw_clips, clip_durs, transitions, timed_vo, legacy_vo, cues = (
@@ -811,6 +812,7 @@ async def execute_aspect_reframe_project(
                     actual_units={"exports": 1},
                     outcome="succeeded",
                 )
+            settled = True
             p_repo = VideoProjectRepository(rw, tenant_id=tenant_id)
             cur = await p_repo.get_for_update(child.id)
             if cur is None or cur.status is not VideoProjectStatus.RUNNING:
@@ -861,6 +863,31 @@ async def execute_aspect_reframe_project(
             except (DeliveryEnvelopeNotReady, VideoProjectReviewNotFound):
                 pass
             return completed_child
+    except Exception as exc:
+        # Round 2 I-4: derivation makes zero external paid provider calls, so ANY unexpected
+        # error (e.g. OSError / disk full in put_file) releases the hold, fails the child with
+        # ASPECT_DERIVATION_FAILED, and re-raises for dead-letter visibility.
+        if not settled:
+            async with session_factory() as rw, rw.begin():
+                if res_id is not None:
+                    await PointsLedgerService(
+                        rw,
+                        tenant_id=tenant_id,
+                        sell_price_card_version=DEFAULT_B8_SELL_PRICE_CARD_VERSION,
+                    ).release(
+                        reservation_id=res_id,
+                        outcome="failed",
+                        reason_code="ASPECT_DERIVATION_FAILED",
+                    )
+                p_repo = VideoProjectRepository(rw, tenant_id=tenant_id)
+                cur = await p_repo.get_for_update(child.id)
+                if cur is not None and cur.status is VideoProjectStatus.RUNNING:
+                    failed = cur.fail_current_step(
+                        error_code="ASPECT_DERIVATION_FAILED",
+                        error_message=str(exc)[:500],
+                    )
+                    await p_repo.save(failed)
+        raise
     finally:
         async with session_factory() as rw, rw.begin():
             await VideoProjectRepository(

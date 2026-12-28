@@ -2073,7 +2073,7 @@ components:
 
     ProjectStatus:
       type: string
-      enum: [draft, running, awaiting_gate, completed, failed, cancelled, reconciling]
+      enum: [draft, running, awaiting_gate, completed, failed, cancelled, reconciling, blocked]
 
     ShotStatus:
       type: string
@@ -2415,6 +2415,7 @@ components:
         final_video_url: { type: [string, "null"], description: "Authorized relative final video stream URL" }
         delivery_envelope_ready: { type: boolean, description: "Whether an immutable delivery envelope is available" }
         context_pointers: { $ref: "#/components/schemas/EcosystemContextPointers", description: "Read-only preserved ecosystem pointers" }
+        error_code: { type: [string, "null"], description: "Stable blocking or failure error code when blocked/failed" }
         created_at: { type: string, format: date-time, description: "UTC creation time" }
         updated_at: { type: string, format: date-time, description: "UTC last updated time" }
 

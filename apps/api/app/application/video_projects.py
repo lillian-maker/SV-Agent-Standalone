@@ -43,7 +43,7 @@ from app.domain.video.projects import (
     VideoProjectStep,
     VideoStepStatus,
 )
-from app.domain.video.scenes import SceneKey, StepKey
+from app.domain.video.scenes import DEFAULT_TTS_MODEL, SceneKey, StepKey
 from app.ports.object_store import ObjectStore
 
 
@@ -389,7 +389,7 @@ class VideoProjectRunner:
         project_id: UUID,
         *,
         default_voice_id: str = "",
-        tts_model: str = "tts-l1-v3",
+        tts_model: str = DEFAULT_TTS_MODEL,
     ) -> VideoProject:
         project = await self._repository.get_for_update(project_id)
         if project is None:

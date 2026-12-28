@@ -219,6 +219,11 @@ class MetricsRegistry:
             "Total failed reference video purge deletions awaiting retry.",
             ("reason",),
         )
+        self.stalled_assembly_recovered_total = CounterMetric(
+            "sv_agent_stalled_assembly_recovered_total",
+            "Total stalled auto-assembly steps recovered by reconciler.",
+            ("reason",),
+        )
         self.paid_calls_enabled.set(1.0)
         self.readiness_status.set(1.0)
 
@@ -285,6 +290,10 @@ class MetricsRegistry:
         with self._lock:
             self.reference_video_purge_failures_total.inc(reason=reason or "unknown")
 
+    def inc_stalled_assembly_recovered(self, *, reason: str = "lease_expired") -> None:
+        with self._lock:
+            self.stalled_assembly_recovered_total.inc(reason=reason or "lease_expired")
+
     def render(self) -> str:
         with self._lock:
             sections: tuple[CounterMetric | GaugeMetric | HistogramMetric, ...] = (
@@ -300,6 +309,7 @@ class MetricsRegistry:
                 self.fair_scheduler_deferred_total,
                 self.batch_shared_artifact_reused_total,
                 self.reference_video_purge_failures_total,
+                self.stalled_assembly_recovered_total,
             )
             lines: list[str] = []
             for metric in sections:

@@ -23,6 +23,7 @@ from app.ports.script_provider import (
     ScriptGenerationRequest,
     ScriptProvider,
 )
+from app.ports.tenant_quota import QuotaExceededError
 
 
 class ScriptLedgerBlockedError(ProviderError):
@@ -80,6 +81,7 @@ class LedgerGuardedScriptProvider:
             CostCapExceeded,
             PriceCardModelUnpriced,
             LiveChargeLockedError,
+            QuotaExceededError,
         ) as exc:
             raise ScriptLedgerBlockedError(exc.code, str(exc)) from exc
 

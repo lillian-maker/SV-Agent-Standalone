@@ -432,3 +432,55 @@ async def test_regenerate_enqueues_shots_reuses_tts_zero_cost_and_honors_quotas(
     vers = await s_repo.list_project_versions(derived[0].project_id)
     assert vers[0].model == video_route(source.scene).primary
     assert vers[0].tts_storage_path is not None
+
+
+async def test_i4_crop_reframe_unexpected_put_file_oserror_releases_hold_and_fails_child(
+    db_session: AsyncSession, tmp_path: Path
+) -> None:
+    """Round 2 I-4: unexpected OSError in object_store.put_file releases 20 cr hold, marks child
+    project FAILED with ASPECT_DERIVATION_FAILED, and re-raises for dead-letter visibility.
+    """
+    class _FailingStore:
+        async def put_file(self, _key: str, _path: Path, *, content_type: str = "") -> str:
+            raise OSError("disk full")
+
+    source, _raw_clip, _final_mp4 = await _seed_completed_source_project(db_session, tmp_path)
+    factory = async_sessionmaker(
+        db_session.bind,
+        expire_on_commit=False,
+        join_transaction_mode="create_savepoint",
+    )
+    derived = await derive_aspect_ratios(
+        db_session,
+        tenant_id=SYNTHETIC_TEST_TENANT_ID,
+        source_project_id=source.id,
+        target_aspect_ratios=["16:9"],
+        mode="crop_reframe",
+        output_root=tmp_path,
+    )
+    child_id = derived[0].project_id
+    with pytest.raises(OSError, match="disk full"):
+        await execute_aspect_reframe_project(
+            factory,
+            tenant_id=SYNTHETIC_TEST_TENANT_ID,
+            child_project_id=child_id,
+            output_root=tmp_path,
+            assembler=_SpyAssembler(),
+            quality_probe=_PassingQualityProbe(),
+            object_store=_FailingStore(),  # type: ignore[arg-type]
+        )
+
+    summary = await PointsLedgerRepository(
+        db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID
+    ).get_project_summary(child_id)
+    assert summary.credits_reserved_active == 0
+    assert summary.credits_released == 20
+    assert summary.credits_settled == 0
+
+    child = await VideoProjectRepository(
+        db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID
+    ).get(child_id)
+    assert child is not None
+    assert child.status is VideoProjectStatus.FAILED
+    assert child.current_step is not None
+    assert child.current_step.error_code == "ASPECT_DERIVATION_FAILED"

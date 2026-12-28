@@ -30,7 +30,7 @@ _BATCH_STATUSES = (
     "'completed', 'partial_completed', 'failed', 'cancelling', 'cancelled'"
 )
 _SHARED_KINDS = "'tts', 'video_clip', 'keyframe'"
-_SHARED_STATUSES = "'pending', 'generating', 'succeeded', 'failed', 'cancelled'"
+_SHARED_STATUSES = "'pending', 'generating', 'succeeded', 'failed', 'cancelled', 'reconciling'"
 
 
 class VideoBatchRecord(Base):

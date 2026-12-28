@@ -1756,6 +1756,7 @@ export interface components {
       credits_reserved: number;
       credits_settled: number;
       delivery_envelope_ready: boolean;
+      error_code?: string | null;
       final_video_url: string | null;
       gates: Array<components["schemas"]["GateStateSummary"]>;
       id: string;

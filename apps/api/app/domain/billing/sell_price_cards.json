@@ -33,7 +33,7 @@
     },
     {
       "version": "sell-provisional-v2",
-      "effective_from": "2026-12-28T05:00:00Z",
+      "effective_from": "2026-12-28T00:00:00Z",
       "provisional": true,
       "max_variable_cost_per_credit_cny": "0.025",
       "storyboard_credits": 150,

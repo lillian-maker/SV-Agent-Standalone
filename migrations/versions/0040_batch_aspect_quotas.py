@@ -174,7 +174,7 @@ def upgrade() -> None:
         sa.UniqueConstraint("batch_id", "artifact_kind", "input_digest", name="uq_bsa_batch_kind_digest"),
         sa.CheckConstraint("artifact_kind IN ('tts', 'video_clip', 'keyframe')", name="ck_bsa_kind"),
         sa.CheckConstraint(
-            "status IN ('pending', 'generating', 'succeeded', 'failed', 'cancelled')",
+            "status IN ('pending', 'generating', 'succeeded', 'failed', 'cancelled', 'reconciling')",
             name="ck_bsa_status",
         ),
         sa.CheckConstraint("input_digest ~ '^[0-9a-f]{64}$'", name="ck_bsa_input_digest"),

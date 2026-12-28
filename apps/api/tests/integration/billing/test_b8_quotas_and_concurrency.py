@@ -710,8 +710,15 @@ async def test_append_only_override_audit_and_governance_http_restrictions(
         auth_source="oidc_bearer",
     )
 
+    factory = async_sessionmaker(
+        db_session.bind,
+        expire_on_commit=False,
+        join_transaction_mode="create_savepoint",
+    )
+
     async def _override_db() -> AsyncSession:  # type: ignore[misc]
-        yield db_session
+        async with factory() as gov_session:
+            yield gov_session
 
     async def _override_ctx() -> AccountContext:
         return gov_ctx
@@ -968,3 +975,326 @@ async def test_viral_replication_decompose_enforces_daily_quota_with_zero_side_e
         ).scalar_one()
     )
     assert outbox_job2 == 0
+
+
+async def test_m3_governance_http_cannot_loosen_ops_override_or_change_timezone(
+    db_session: AsyncSession,
+) -> None:
+    """Round 2 M-3: HTTP governance route may only tighten relative to CURRENT effective quota
+    (not platform default) and may NOT change quota_timezone.
+    """
+    from fastapi import FastAPI, Request
+
+    from app.adapters.db.session import get_db_session
+    from app.api.account_context import get_account_context
+    from app.api.problems import ApiProblem, problem_response
+    from app.api.routes.studio_quotas import router as quotas_router
+    from app.domain.tenancy.models import AccountContext, AuthenticatedPrincipal
+
+    q_svc = TenantQuotaService(db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID)
+    await q_svc.set_tenant_quota_override(
+        TenantQuotaOverrideCommand(daily_credit_limit=1000, reason="ops tighten to 1000"),
+        actor_id="ops-cli",
+        actor_channel="ops_cli",
+    )
+
+    gov_app = FastAPI()
+
+    @gov_app.exception_handler(ApiProblem)
+    async def _handle(request: Request, exc: ApiProblem):
+        return problem_response(
+            request,
+            status=exc.status,
+            code=exc.code,
+            title=exc.title,
+            detail=exc.detail,
+            headers=exc.headers,
+        )
+
+    gov_app.include_router(quotas_router)
+    gov_principal = AuthenticatedPrincipal(
+        actor_id="gov-user",
+        auth_source="oidc_bearer",
+        credential_tenant_id=SYNTHETIC_TEST_TENANT_ID,
+        user_id="gov-user",
+        credential_role="admin",
+        scopes=frozenset({"desktop.governance.write"}),
+    )
+    gov_ctx = AccountContext(
+        tenant_id=SYNTHETIC_TEST_TENANT_ID,
+        tenant_kind="organization",
+        tenant_name="Test Org",
+        role="admin",
+        account_id=None,
+        user_id="gov-user",
+        auth_source="oidc_bearer",
+    )
+
+    factory = async_sessionmaker(
+        db_session.bind,
+        expire_on_commit=False,
+        join_transaction_mode="create_savepoint",
+    )
+
+    async def _override_db() -> AsyncSession:  # type: ignore[misc]
+        async with factory() as gov_session:
+            yield gov_session
+
+    async def _override_ctx() -> AccountContext:
+        return gov_ctx
+
+    gov_app.dependency_overrides[get_db_session] = _override_db
+    gov_app.dependency_overrides[get_account_context] = _override_ctx
+
+    @gov_app.middleware("http")
+    async def _inject(request: Request, call_next: object) -> object:
+        request.state.auth_principal = gov_principal
+        request.state.account_context = gov_ctx
+        return await call_next(request)  # type: ignore[operator]
+
+    async with AsyncClient(transport=ASGITransport(app=gov_app), base_url=HTTPS_ORIGIN) as gclient:
+        # Attempt to loosen ops override (1000 -> 2000, still < default 5000) -> 403!
+        r_loosen = await gclient.put(
+            "/api/v1/governance/tenants/quotas",
+            json={
+                "tenant_id": str(SYNTHETIC_TEST_TENANT_ID),
+                "daily_credit_limit": 2000,
+                "reason": "attempt loosen",
+            },
+        )
+        assert r_loosen.status_code == 403, r_loosen.text
+
+        # Attempt to change quota_timezone -> 403!
+        r_tz = await gclient.put(
+            "/api/v1/governance/tenants/quotas",
+            json={
+                "tenant_id": str(SYNTHETIC_TEST_TENANT_ID),
+                "quota_timezone": "UTC",
+                "reason": "attempt change tz",
+            },
+        )
+        assert r_tz.status_code == 403, r_tz.text
+
+        # Tightening further (1000 -> 800) -> 200!
+        r_tighten = await gclient.put(
+            "/api/v1/governance/tenants/quotas",
+            json={
+                "tenant_id": str(SYNTHETIC_TEST_TENANT_ID),
+                "daily_credit_limit": 800,
+                "reason": "tighten further",
+            },
+        )
+        assert r_tighten.status_code == 200, r_tighten.text
+        assert r_tighten.json()["limits"]["daily_credits"] == 800
+
+
+async def test_m1_script_ledger_provider_maps_quota_exceeded_error(
+    db_session: AsyncSession,
+) -> None:
+    """Round 2 M-1: LedgerGuardedScriptProvider maps QuotaExceededError to ScriptLedgerBlockedError."""
+    from unittest.mock import AsyncMock
+
+    from app.application.script_ledger_provider import (
+        LedgerGuardedScriptProvider,
+        ScriptLedgerBlockedError,
+    )
+    from app.domain.scripts.models import ScriptDraft
+    from app.domain.scripts.patterns import compile_pattern
+    from app.ports.script_provider import ScriptGenerationRequest, SupportedFact
+
+    factory = async_sessionmaker(
+        db_session.bind,
+        expire_on_commit=False,
+        join_transaction_mode="create_savepoint",
+    )
+    await PointsLedgerRepository(
+        db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID
+    ).set_tenant_synthetic_credit_limit(50_000)
+    await TenantQuotaService(
+        db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID
+    ).set_tenant_quota_override(
+        TenantQuotaOverrideCommand(daily_credit_limit=0, reason="m1 zero daily"),
+        actor_id="ops",
+        actor_channel="ops_cli",
+    )
+    fake_provider = AsyncMock()
+    fake_provider.generate = AsyncMock(return_value=AsyncMock(spec=ScriptDraft))
+    guarded = LedgerGuardedScriptProvider(
+        session_factory=factory,
+        job_id=uuid4(),
+        provider=fake_provider,
+        model="gpt-4o-mini",
+    )
+    pattern = compile_pattern(
+        "problem_solution",
+        duration_seconds=15,
+        language="en",
+        audience_profile_key="general",
+    )
+    req = ScriptGenerationRequest(
+        snapshot_id=uuid4(),
+        title="Mug",
+        facts=[SupportedFact(id=uuid4(), claim="Keeps hot", claim_type="feature")],
+        target_duration_seconds=15,
+        language="en",
+        audience="general",
+        pattern_definition=pattern,
+    )
+    with pytest.raises(ScriptLedgerBlockedError) as exc:
+        await guarded.generate(req)
+    assert exc.value.code == "QUOTA_DAILY_CREDITS_EXCEEDED"
+
+
+async def test_i5_non_batch_project_blocked_by_quota_visible_in_detail_and_resumable(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Round 2 I-5: non-batch project blocked by QUOTA_DAILY_CREDITS_EXCEEDED shows status='blocked'
+    and error_code in GET detail; after raising quota, POST generate-all resumes cleanly (202).
+    """
+    from app.application.video_project_journal import DbVideoProjectStepJournal
+    from app.application.video_shot_executor import VideoShotExecutor
+    from app.application.video_shots import ShotCreateInput, VideoShotService
+    from app.domain.video.shots import ShotStatus
+    from app.ports.media_assembly import MediaAssemblyResult
+    from app.ports.media_intake import DownloadedMedia, MediaProbeResult
+    from app.ports.tts_provider import TtsResult
+    from app.ports.video_provider import VideoSubmission, VideoTaskState, VideoTaskStatus
+
+    async def _allow_paid(_op: str) -> None:
+        return None
+
+    monkeypatch.setattr(
+        "app.application.video_shot_executor.ensure_paid_calls_enabled", _allow_paid
+    )
+    app, _provider, sid, csrf = await _login_web_client(db_session, monkeypatch)
+    cookies = {WEB_SESSION_COOKIE_NAME: sid}
+    await PointsLedgerRepository(
+        db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID
+    ).set_tenant_synthetic_credit_limit(50_000)
+    q_svc = TenantQuotaService(db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID)
+    await q_svc.set_tenant_quota_override(
+        TenantQuotaOverrideCommand(daily_credit_limit=10, reason="i5 block shot"),
+        actor_id="ops",
+        actor_channel="ops_cli",
+    )
+
+    p = VideoProject.create(
+        scene=SceneKey.FAST_MODE,
+        title="I5 Blocked Project",
+        brief={
+            "prompt": "mug",
+            "aspect_ratio": "9:16",
+            "duration_seconds": 15,
+            "voice_id": "voice-warm-zh-1",
+        },
+        fact_binding_mode=FactBindingMode.EXEMPT,
+    ).start_current_step()
+    await VideoProjectRepository(db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID).add(p)
+    await db_session.flush()
+    shot_svc = VideoShotService(db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID)
+    created_shot = await shot_svc.create_shot(
+        p.id,
+        ShotCreateInput(visual_prompt="mug on desk", duration_seconds=5, voiceover_text="Hi"),
+    )
+    dispatched = await shot_svc.dispatch_shot_generation(p.id, created_shot.id)
+    await db_session.flush()
+
+    class _VP:
+        provider_label = "tokenhub"
+        async def submit(self, req: object) -> VideoSubmission:
+            return VideoSubmission(provider="tokenhub", model="minimax-video-h3", task_id="t1", state=VideoTaskState.QUEUED)
+        async def get_status(self, sub: VideoSubmission) -> VideoTaskStatus:
+            return VideoTaskStatus(task_id=sub.task_id, state=VideoTaskState.SUCCEEDED, output_url="https://x.invalid/a.mp4")
+
+    class _TP:
+        provider_label = "tencent_mps"
+        async def synthesize(self, req: object) -> TtsResult:
+            return TtsResult(
+                model=str(getattr(req, "model", "tts-l1-v3")),
+                audio=b"fake-tts-audio-bytes",
+                mime_type="audio/mpeg",
+                duration_seconds=2.0,
+            )
+
+    class _Intake:
+        async def download(self, _u: str, dest: Path) -> DownloadedMedia:
+            out_file = dest / "clip.mp4" if dest.is_dir() or not dest.suffix else dest
+            out_file.parent.mkdir(parents=True, exist_ok=True)
+            out_file.write_bytes(b"mp4")
+            return DownloadedMedia(
+                path=out_file,
+                size_bytes=3,
+                mime_type="video/mp4",
+                sha256="b" * 64,
+            )
+
+    class _Probe:
+        async def probe(self, _m: DownloadedMedia) -> MediaProbeResult:
+            return MediaProbeResult(
+                duration_seconds=5.0,
+                width=720,
+                height=1280,
+                has_audio=True,
+                video_codec="h264",
+            )
+
+    class _Asm:
+        async def compose(self, req: object) -> MediaAssemblyResult:
+            out = req.output_path  # type: ignore[attr-defined]
+            out.write_bytes(b"out")
+            return MediaAssemblyResult(
+                path=out,
+                duration_seconds=5.0,
+                width=720,
+                height=1280,
+                size_bytes=3,
+                sha256="c" * 64,
+                has_audio=True,
+            )
+
+    factory = async_sessionmaker(
+        db_session.bind,
+        expire_on_commit=False,
+        join_transaction_mode="create_savepoint",
+    )
+    ex = VideoShotExecutor(
+        session_factory=factory,
+        video_provider=_VP(),  # type: ignore[arg-type]
+        tts_provider=_TP(),  # type: ignore[arg-type]
+        intake=_Intake(),  # type: ignore[arg-type]
+        probe=_Probe(),  # type: ignore[arg-type]
+        assembler=_Asm(),  # type: ignore[arg-type]
+        journal=DbVideoProjectStepJournal(factory, tenant_id=SYNTHETIC_TEST_TENANT_ID),
+        output_root=tmp_path,
+        requeue_on_poll_pending=False,
+        tenant_id=SYNTHETIC_TEST_TENANT_ID,
+    )
+    blocked_ver = await ex.execute_shot_version(p.id, dispatched.version.id)
+    assert blocked_ver.status is ShotStatus.PENDING
+    assert blocked_ver.error_code == "QUOTA_DAILY_CREDITS_EXCEEDED"
+
+    # Detail endpoint exposes blocked status + error_code.
+    async with AsyncClient(transport=ASGITransport(app=app), base_url=HTTPS_ORIGIN) as client:
+        r_det = await client.get(f"/api/v1/studio/video-projects/{p.id}", cookies=cookies)
+        assert r_det.status_code == 200, r_det.text
+        body = r_det.json()
+        assert body["status"] == "blocked"
+        assert body["error_code"] == "QUOTA_DAILY_CREDITS_EXCEEDED"
+
+        # Raise daily quota and resume via existing generate-all endpoint.
+        await q_svc.set_tenant_quota_override(
+            TenantQuotaOverrideCommand(daily_credit_limit=5000, reason="i5 raise"),
+            actor_id="ops",
+            actor_channel="ops_cli",
+        )
+        r_resume = await client.post(
+            f"/api/v1/video-projects/{p.id}/shots/generate-all",
+            cookies=cookies,
+            headers=_csrf_headers(csrf, idempotency_key="i5-resume-all"),
+        )
+        assert r_resume.status_code == 202, r_resume.text
+
+    done_ver = await ex.execute_shot_version(p.id, dispatched.version.id)
+    assert done_ver.status is ShotStatus.SUCCEEDED
