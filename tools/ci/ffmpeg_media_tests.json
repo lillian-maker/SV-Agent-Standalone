@@ -5,6 +5,7 @@
     "apps/api/tests/unit/media/test_ffmpeg_assembler.py",
     "apps/api/tests/unit/media/test_ffmpeg_multishot_assembly.py",
     "apps/api/tests/unit/media/test_ffmpeg_quality.py",
+    "apps/api/tests/unit/media/test_ffmpeg_scene_cuts.py",
     "apps/api/tests/unit/media/test_ffprobe.py"
   ],
   "required_tests": [
@@ -20,6 +21,8 @@
     "test_multishot_missing_subtitle_font_fails_without_output",
     "test_quality_probe_reads_audio_and_black_facts",
     "test_quality_probe_skips_audio_measurement_for_silent_video",
+    "test_ffmpeg_scene_cuts_accuracy_within_0_25s",
+    "test_ffmpeg_scene_cuts_solid_silent_degrades_cleanly",
     "test_ffprobe_reads_a_real_mp4"
   ]
 }
