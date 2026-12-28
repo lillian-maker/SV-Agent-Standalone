@@ -166,14 +166,17 @@ async def acquire_sse_connection_lease(
     session: AsyncSession,
     *,
     tenant_id: UUID,
-    project_id: UUID,
+    project_id: UUID | None = None,
+    batch_id: UUID | None = None,
     session_id: UUID,
     client_ip_hash: str,
     max_concurrent: int,
     ttl_seconds: float,
     now: datetime | None = None,
 ) -> UUID:
-    """Reserve a tenant-scoped SSE connection slot in PostgreSQL."""
+    """Reserve a tenant-scoped SSE connection slot in PostgreSQL (project XOR batch)."""
+    if (project_id is None) == (batch_id is None):
+        raise ValueError("Exactly one of project_id or batch_id must be provided for SSE lease.")
     current = now or datetime.now(UTC)
     await session.execute(
         select(func.pg_advisory_xact_lock(func.hashtext(f"studio_sse:{tenant_id}")))
@@ -184,6 +187,24 @@ async def acquire_sse_connection_lease(
             TenantSseConnectionRecord.expires_at <= current,
         )
     )
+    # B8 batch SSE contract: at most 1 active stream lease per batch.
+    if batch_id is not None:
+        batch_active = int(
+            await session.scalar(
+                select(func.count(TenantSseConnectionRecord.id)).where(
+                    TenantSseConnectionRecord.tenant_id == tenant_id,
+                    TenantSseConnectionRecord.batch_id == batch_id,
+                    TenantSseConnectionRecord.expires_at > current,
+                )
+            )
+            or 0
+        )
+        if batch_active >= 1:
+            raise RateLimitExceededError(
+                code="RATE_LIMITED",
+                detail="Only 1 concurrent progress stream is allowed per batch.",
+                retry_after_seconds=15,
+            )
     active_count = int(
         await session.scalar(
             select(func.count(TenantSseConnectionRecord.id)).where(
@@ -209,6 +230,7 @@ async def acquire_sse_connection_lease(
             id=lease_id,
             tenant_id=tenant_id,
             project_id=project_id,
+            batch_id=batch_id,
             session_id=session_id,
             client_ip_hash=client_ip_hash,
             connected_at=current,

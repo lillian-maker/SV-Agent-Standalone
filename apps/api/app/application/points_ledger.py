@@ -239,6 +239,8 @@ class PointsLedgerService:
             live_charge_enabled=self._live_charge_enabled,
             live_adapter_registered=False,
         )
+        if operation == "aspect_reframe":
+            raise ValueError("Use reserve_sell() for seller-side aspect_reframe operations.")
         quote = self._registry.quote(
             operation=operation,
             model=model,
@@ -282,6 +284,18 @@ class PointsLedgerService:
                     "BUDGET_CREDITS_LIMIT",
                     f"Tenant credits {projected_tenant} exceed synthetic limit {tenant_limit}.",
                 )
+
+        # B8 / AD-11: unified tenant quota check while holding tenant account row lock.
+        if lock_tenant and quote.credits > 0:
+            from app.application.tenant_quotas import TenantQuotaService
+
+            await TenantQuotaService(
+                self._session, tenant_id=self._repo.tenant_id
+            ).enforce_credit_quotas(
+                required_credits=quote.credits,
+                project_id=project_id,
+                channel="ledger",
+            )
 
         record = await self._repo.append_entry(
             entry_id=uuid4(),
@@ -370,15 +384,29 @@ class PointsLedgerService:
         # Always settle using the reserve's locked price_card_version; never block
         # post-hoc accounting of an already-executed provider call.
         if reserve_entry.pricing_kind == "sell" and reserve_entry.sell_price_card_version:
-            cost_quote = self._registry.quote(
-                operation=reserve_entry.operation,  # type: ignore[arg-type]
-                model=reserve_entry.model,
-                units=effective_units,
-                resolution=effective_resolution,
-                version=reserve_entry.price_card_version,
-                enforce_cost_cap=False,
-                usage_estimated=usage_estimated,
-            )
+            if reserve_entry.operation == "aspect_reframe":
+                cost_quote = PricingQuote(
+                    price_card_version=reserve_entry.price_card_version,
+                    pricing_mode="synthetic",
+                    cost_basis="deterministic_exempt",
+                    operation="video",
+                    model=reserve_entry.model,
+                    resolution=effective_resolution,
+                    units=effective_units,
+                    credits=0,
+                    estimated_cost_cny=Decimal("0.000000"),
+                    cost_per_credit_cny=Decimal("0.000000"),
+                )
+            else:
+                cost_quote = self._registry.quote(
+                    operation=reserve_entry.operation,  # type: ignore[arg-type]
+                    model=reserve_entry.model,
+                    units=effective_units,
+                    resolution=effective_resolution,
+                    version=reserve_entry.price_card_version,
+                    enforce_cost_cap=False,
+                    usage_estimated=usage_estimated,
+                )
             sell_quote = self._quote_sell_for_operation(
                 operation=reserve_entry.operation,  # type: ignore[arg-type]
                 units=effective_units,
@@ -560,14 +588,29 @@ class PointsLedgerService:
             aspect_ratio=aspect_ratio,
         )
         # 2. Internal cost estimation (no cost-per-cost-credit cap; enforce against SELL credits!).
-        cost_quote = self._registry.quote(
-            operation=operation,
-            model=model,
-            units=units,
-            resolution=resolution,
-            version=self._price_card_version,
-            enforce_cost_cap=False,
-        )
+        if operation == "aspect_reframe":
+            # Local ffmpeg reframe/re-compose incurs zero external provider cost.
+            cost_quote = PricingQuote(
+                price_card_version=self._price_card_version or self._registry.default_version,
+                pricing_mode="synthetic",
+                cost_basis="deterministic_exempt",
+                operation="video",
+                model=model,
+                resolution=resolution,
+                units=dict(units),
+                credits=0,
+                estimated_cost_cny=Decimal("0.000000"),
+                cost_per_credit_cny=Decimal("0.000000"),
+            )
+        else:
+            cost_quote = self._registry.quote(
+                operation=operation,
+                model=model,
+                units=units,
+                resolution=resolution,
+                version=self._price_card_version,
+                enforce_cost_cap=False,
+            )
         # 3. Enforce D-75 cost cap against sell credits (fails closed, never raises seller price).
         self._sell_registry.assert_cost_within_cap(
             sell_credits=sell_quote.credits,
@@ -611,6 +654,18 @@ class PointsLedgerService:
                     f"Available credits {max(0, balance.available_credits - in_flight_hold_after)} "
                     f"are insufficient for required {sell_quote.credits} credits."
                 )
+
+        # B8 / AD-11: unified tenant quota check while holding tenant account row lock.
+        if lock_tenant and sell_quote.credits > 0:
+            from app.application.tenant_quotas import TenantQuotaService
+
+            await TenantQuotaService(
+                self._session, tenant_id=self._repo.tenant_id
+            ).enforce_credit_quotas(
+                required_credits=sell_quote.credits,
+                project_id=project_id,
+                channel="studio",
+            )
 
         cost_per_credit = (
             (cost_quote.estimated_cost_cny / Decimal(sell_quote.credits)).quantize(
@@ -1133,25 +1188,20 @@ class PointsLedgerService:
             results.append(row)
         return results
 
-    async def is_project_artifact_blocked(self, project_id: UUID) -> bool:
-        """Single authoritative predicate for whether a project's CURRENT artifact is blocked.
-
-        Used across HTTP download routes, B5 delivery envelopes/bundles, desktop aliases,
-        Studio detail projection, and future B6 MCP tools.
-        """
+    async def _is_single_project_waiver_blocked(self, project_id: UUID) -> bool:
+        """Check direct waivers, shot versions, legacy waivers, and tenant-wide SHA-256 fallback."""
         from app.adapters.db.video_project_repository import VideoProjectRepository
         from app.adapters.db.video_shot_repository import VideoShotRepository
         from app.domain.video.scenes import StepKey
 
         waivers = await self._repo.list_waivers_for_project(project_id)
-        if not waivers:
-            return False
-
-        blocked_shas, active_blocked_sv_ids, legacy_unscoped_active = (
-            _compute_waiver_block_sets(waivers)
-        )
-        if not blocked_shas and not active_blocked_sv_ids and not legacy_unscoped_active:
-            return False
+        blocked_shas: set[str] = set()
+        active_blocked_sv_ids: set[UUID] = set()
+        legacy_unscoped_active: list[Any] = []
+        if waivers:
+            blocked_shas, active_blocked_sv_ids, legacy_unscoped_active = (
+                _compute_waiver_block_sets(waivers)
+            )
 
         project = await VideoProjectRepository(
             self._session, tenant_id=self._repo.tenant_id
@@ -1205,6 +1255,73 @@ class PointsLedgerService:
             latest_legacy_at = max(w.created_at for w in legacy_unscoped_active)
             if assemble_finished_at is None or assemble_finished_at <= latest_legacy_at:
                 return True
+
+        return False
+
+    async def is_project_artifact_blocked(self, project_id: UUID) -> bool:
+        """Single authoritative predicate for whether a project's CURRENT artifact is blocked.
+
+        Traces:
+        1. Direct waivers/freezes on `project_id` + W2-FIX tenant-wide SHA-256 fallback.
+        2. Derived aspect-ratio lineage via `parent_project_id` (depth <= 16, cycle-safe).
+        3. Shared-artifact owners via `batch_shared_artifacts.owner_project_id` (depth <= 16).
+        """
+        from app.adapters.db.batch_quota_models import BatchSharedArtifactRecord
+        from app.adapters.db.video_project_models import VideoProjectRecord
+        from app.adapters.db.video_shot_models import VideoProjectShotVersionRecord
+
+        visited: set[UUID] = set()
+        queue: list[tuple[UUID, int]] = [(project_id, 0)]
+        while queue:
+            cur_pid, depth = queue.pop(0)
+            if cur_pid in visited or depth > _MAX_ASSET_LINEAGE_DEPTH:
+                continue
+            visited.add(cur_pid)
+            if await self._is_single_project_waiver_blocked(cur_pid):
+                return True
+            if depth >= _MAX_ASSET_LINEAGE_DEPTH:
+                continue
+
+            parent_pid = await self._session.scalar(
+                select(VideoProjectRecord.parent_project_id).where(
+                    VideoProjectRecord.id == cur_pid,
+                    VideoProjectRecord.tenant_id == self._repo.tenant_id,
+                )
+            )
+            if parent_pid is not None and parent_pid not in visited:
+                queue.append((parent_pid, depth + 1))
+
+            # Check shared-artifact owners referenced by this project's shot versions.
+            owner_rows = (
+                await self._session.scalars(
+                    select(BatchSharedArtifactRecord.owner_project_id)
+                    .join(
+                        VideoProjectShotVersionRecord,
+                        VideoProjectShotVersionRecord.shared_artifact_id
+                        == BatchSharedArtifactRecord.id,
+                    )
+                    .where(
+                        VideoProjectShotVersionRecord.project_id == cur_pid,
+                        BatchSharedArtifactRecord.tenant_id == self._repo.tenant_id,
+                    )
+                )
+            ).all()
+            for owner_pid in owner_rows:
+                if owner_pid not in visited:
+                    queue.append((owner_pid, depth + 1))
+
+            # Also check shared artifacts where cur_pid is recorded in consumer_project_ids.
+            consumer_owner_rows = (
+                await self._session.scalars(
+                    select(BatchSharedArtifactRecord.owner_project_id).where(
+                        BatchSharedArtifactRecord.tenant_id == self._repo.tenant_id,
+                        BatchSharedArtifactRecord.consumer_project_ids.contains([str(cur_pid)]),
+                    )
+                )
+            ).all()
+            for owner_pid in consumer_owner_rows:
+                if owner_pid not in visited:
+                    queue.append((owner_pid, depth + 1))
 
         return False
 
@@ -1495,6 +1612,11 @@ class PointsLedgerService:
             )
         if operation == "tts":
             return self._sell_registry.quote_shot_tts_assembly(version=version)
+        if operation == "aspect_reframe":
+            return self._sell_registry.quote_aspect_reframe(
+                aspect_ratio=aspect_ratio,
+                version=version,
+            )
         # Text / image operations inside a video project are covered by storyboard/video pricing.
         card = self._sell_registry.get_card(version)
         return SellQuote(

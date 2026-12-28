@@ -265,6 +265,32 @@ class VideoShotExecutor:
                 aspect_ratio = version.aspect_ratio or default_ar
 
                 if clip_storage_path is None:
+                    # B8 Q2: single-owner shared artifact reuse / handoff before provider submit.
+                    shared_decision = None
+                    if version.shared_artifact_id is not None:
+                        from app.application.video_batches import acquire_or_reuse_shared_artifact
+
+                        resolved_sa_tid = tenant_id or self.tenant_id
+                        assert resolved_sa_tid is not None
+                        async with self.session_factory() as s_sa, s_sa.begin():
+                            shared_decision = await acquire_or_reuse_shared_artifact(
+                                s_sa,
+                                tenant_id=resolved_sa_tid,
+                                shared_artifact_id=version.shared_artifact_id,
+                                project_id=project_id,
+                                shot_id=version.shot_id,
+                                shot_version_id=version.id,
+                            )
+                        if shared_decision.reused and shared_decision.storage_path:
+                            clip_storage_path = shared_decision.storage_path
+                            clip_sha256 = shared_decision.sha256
+                            clip_duration = shared_decision.duration_seconds
+                            provider_duration = int(version.duration_seconds)
+                            # Zero-credit reuse: do not call video provider or reserve ledger.
+                        elif shared_decision.wait_for_owner:
+                            return version
+
+                if clip_storage_path is None:
                     # Reconcile/resume path is allowed even after cancel; reserve checks cancel first.
                     res = await self._execute_shot_video(
                         project=project,
@@ -294,7 +320,23 @@ class VideoShotExecutor:
                     clip_sha256 = str(res["sha256"])
                     clip_duration = float(res["duration_seconds"])
                     provider_duration = int(res["provider_duration_seconds"])
-                    total_settled += int(res.get("credits_settled") or 0)
+                    settled_clip_credits = int(res.get("credits_settled") or 0)
+                    total_settled += settled_clip_credits
+                    if version.shared_artifact_id is not None:
+                        from app.application.video_batches import complete_shared_artifact
+
+                        resolved_sa_tid = tenant_id or self.tenant_id
+                        assert resolved_sa_tid is not None
+                        async with self.session_factory() as s_sa, s_sa.begin():
+                            await complete_shared_artifact(
+                                s_sa,
+                                tenant_id=resolved_sa_tid,
+                                shared_artifact_id=version.shared_artifact_id,
+                                storage_path=clip_storage_path,
+                                sha256=clip_sha256,
+                                duration_seconds=clip_duration,
+                                credits_charged=settled_clip_credits,
+                            )
                     await self.stream_event_writer.append(
                         project_id,
                         EVENT_SHOT_PROGRESS,
@@ -401,6 +443,17 @@ class VideoShotExecutor:
                 await self._maybe_finalize_project_cancel(project_id, tenant_id=tenant_id)
                 return updated_ver or version
             except (StepBlocked, StepExecutionFailed) as exc:
+                if exc.code == "INSUFFICIENT_CREDITS" and project.batch_id is not None:
+                    from app.application.video_batches import pause_batch_insufficient_credits
+
+                    resolved_pause_tid = tenant_id or self.tenant_id
+                    assert resolved_pause_tid is not None
+                    async with self.session_factory() as s_pause, s_pause.begin():
+                        await pause_batch_insufficient_credits(
+                            s_pause,
+                            tenant_id=resolved_pause_tid,
+                            batch_id=project.batch_id,
+                        )
                 is_reconcile = (
                     exc.code.endswith("_SUBMIT_UNRECONCILED") or exc.code == "VIDEO_POLL_TIMEOUT"
                 )
@@ -1072,9 +1125,14 @@ class VideoShotExecutor:
             ]
             subtitle_path.write_text("\n".join(srt_lines), encoding="utf-8")
 
-        width = int(project.brief.get("width") or 720)
-        height = int(project.brief.get("height") or 1280)
+        from app.domain.video.aspect_ratio import resolve_output_dimensions
+
+        width, height = resolve_output_dimensions(project.brief)
         fps = int(project.brief.get("fps") or 30)
+        raw_fit_mode = str(project.brief.get("fit_mode") or "pad")
+        fit_mode = "crop" if raw_fit_mode == "crop" else "pad"
+        raw_anchor = str(project.crop_anchor or project.brief.get("crop_anchor") or "center")
+        crop_anchor = raw_anchor if raw_anchor in {"center", "top", "bottom"} else "center"
         output_path = project_dir / "final.mp4"
         first_transition = transitions[0].transition_type if transitions else "none"
         await self.stream_event_writer.append(
@@ -1102,6 +1160,8 @@ class VideoShotExecutor:
                     music_path=music_path,
                     enable_music_ducking=enable_music_ducking,
                     subtitles_path=subtitle_path,
+                    fit_mode=fit_mode,  # type: ignore[arg-type]
+                    crop_anchor=crop_anchor,  # type: ignore[arg-type]
                 )
             )
         except MediaAssemblyError as exc:

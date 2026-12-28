@@ -198,6 +198,22 @@ class MetricsRegistry:
             "Total Celery worker task executions by task name and outcome.",
             ("task_name", "outcome"),
         )
+        # B8 / AD-11 low-cardinality metrics (strictly NO tenant_id label).
+        self.quota_rejected_total = CounterMetric(
+            "sv_agent_quota_rejected_total",
+            "Total requests rejected by tenant quota enforcement.",
+            ("reason", "channel"),
+        )
+        self.fair_scheduler_deferred_total = CounterMetric(
+            "sv_agent_fair_scheduler_deferred_total",
+            "Total video project outbox events deferred by fair scheduling.",
+            ("queue_name",),
+        )
+        self.batch_shared_artifact_reused_total = CounterMetric(
+            "sv_agent_batch_shared_artifact_reused_total",
+            "Total batch shared artifact cache hits reused by consumer variants.",
+            ("artifact_kind",),
+        )
         self.paid_calls_enabled.set(1.0)
         self.readiness_status.set(1.0)
 
@@ -249,6 +265,18 @@ class MetricsRegistry:
         with self._lock:
             self.worker_tasks_total.inc(task_name=task_name, outcome=outcome)
 
+    def inc_quota_rejected(self, *, reason: str, channel: str) -> None:
+        with self._lock:
+            self.quota_rejected_total.inc(reason=reason, channel=channel)
+
+    def inc_fair_scheduler_deferred(self, *, queue_name: str) -> None:
+        with self._lock:
+            self.fair_scheduler_deferred_total.inc(queue_name=queue_name)
+
+    def inc_batch_shared_artifact_reused(self, *, artifact_kind: str) -> None:
+        with self._lock:
+            self.batch_shared_artifact_reused_total.inc(artifact_kind=artifact_kind)
+
     def render(self) -> str:
         with self._lock:
             sections: tuple[CounterMetric | GaugeMetric | HistogramMetric, ...] = (
@@ -260,6 +288,9 @@ class MetricsRegistry:
                 self.paid_calls_blocked_total,
                 self.outbox_dead_letters_total,
                 self.worker_tasks_total,
+                self.quota_rejected_total,
+                self.fair_scheduler_deferred_total,
+                self.batch_shared_artifact_reused_total,
             )
             lines: list[str] = []
             for metric in sections:

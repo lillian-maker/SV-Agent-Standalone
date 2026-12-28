@@ -192,6 +192,9 @@ class VideoShotVersion:
     created_at: datetime
     updated_at: datetime
     finished_at: datetime | None = None
+    shared_artifact_id: UUID | None = None
+    is_shared_consumer: bool = False
+    crop_anchor: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

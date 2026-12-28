@@ -109,8 +109,13 @@ class TenantRateLimitWindowRecord(Base):
 class TenantSseConnectionRecord(Base):
     __tablename__ = "tenant_sse_connections"
     __table_args__ = (
+        CheckConstraint(
+            "(project_id IS NOT NULL) <> (batch_id IS NOT NULL)",
+            name="ck_tsse_target_xor",
+        ),
         Index("ix_tsse_tenant_expires", "tenant_id", "expires_at"),
         Index("ix_tsse_project", "project_id"),
+        Index("ix_tsse_batch", "batch_id"),
     )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
@@ -119,10 +124,15 @@ class TenantSseConnectionRecord(Base):
         ForeignKey("tenants.id", ondelete="RESTRICT", name="fk_tsse_tenant_id"),
         nullable=False,
     )
-    project_id: Mapped[UUID] = mapped_column(
+    project_id: Mapped[UUID | None] = mapped_column(
         PGUUID(as_uuid=True),
         ForeignKey("video_projects.id", ondelete="RESTRICT", name="fk_tsse_project_id"),
-        nullable=False,
+        nullable=True,
+    )
+    batch_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("video_batches.id", ondelete="RESTRICT", name="fk_tsse_batch_id"),
+        nullable=True,
     )
     session_id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), nullable=False)
     client_ip_hash: Mapped[str] = mapped_column(String(64), nullable=False)

@@ -69,7 +69,8 @@
 - [ADR 0023 — Sell price card, ledger port, and managed credentials (Proposed)](adr/0023-sell-price-card-ledger-port-and-managed-credentials.md)：AD-6 `1 点 = ¥0.1`、版本化售价卡、`PointsLedgerPort`、不合格不扣与平台托管凭据（W0-2 草案 → B4）。
 - [ADR 0024 — Artifact envelope projection and sagepack delivery (Accepted)](adr/0024-artifact-envelope-projection-and-sagepack-delivery.md)：AD-7 内部模型保留与对外最小承诺信封投影、五只读上下文指针、`.sagepack` 接线（B5 已实施）。
 - [ADR 0025 — Studio frontend app and design system (Proposed)](adr/0025-studio-frontend-app-and-design-system.md)：AD-8 新建 `apps/studio`（Node 22 / React 19 / Tailwind v4）、单一令牌文件与无令牌 Cookie 数据层（W0-2 草案 → F1）。
-- Roadmap reserved ADRs: `0026`（AD-9 → F5）、`0027`（AD-10 → B7）、`0028`（AD-11 → B8）、`0029`（AD-12 → B9），详见 [产品规格](product/studio/product-spec.md)。
+- [ADR 0028 — Batch variants, multi-aspect-ratio derivation, and tenant quotas (Accepted)](adr/0028-batch-variants-aspect-ratios-and-tenant-quotas.md)：AD-11 批量多版本与共享产物单 Owner 记账、一键多尺寸派生、预扣层统一租户配额与公平调度（B8 已实施）。
+- Roadmap reserved ADRs: `0026`（AD-9 → F5）、`0027`（AD-10 → B7）、`0029`（AD-12 → B9），详见 [产品规格](product/studio/product-spec.md)。
 - [Implemented decisions](decisions/)：P0/P1/P2 已实施合同与回归边界，保留原日期。
 
 ## Research and evidence

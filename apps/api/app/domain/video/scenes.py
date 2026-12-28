@@ -124,6 +124,10 @@ def missing_brief_inputs(
                 for entry in reused_assets
             ):
                 continue
+        if item.key == "selling_points":
+            pending_pid = brief.get("pending_product_id")
+            if isinstance(pending_pid, str) and pending_pid.strip():
+                continue
         if isinstance(value, str) and value.strip():
             continue
         if isinstance(value, (list, tuple)) and any(

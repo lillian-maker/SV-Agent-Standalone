@@ -192,6 +192,13 @@ class VideoProject:
     archived_at: datetime | None = None
     context_pointers: dict[str, Any] | None = None
     sell_price_card_version: str | None = None
+    batch_id: UUID | None = None
+    parent_project_id: UUID | None = None
+    derivation_kind: str | None = None
+    derivation_mode: str | None = None
+    crop_anchor: str | None = None
+    variant_label: str | None = None
+    variant_spec: dict[str, Any] | None = None
 
     @classmethod
     def create(
@@ -212,6 +219,13 @@ class VideoProject:
         target_duration_seconds: int | None = None,
         context_pointers: dict[str, Any] | None = None,
         sell_price_card_version: str | None = None,
+        batch_id: UUID | None = None,
+        parent_project_id: UUID | None = None,
+        derivation_kind: str | None = None,
+        derivation_mode: str | None = None,
+        crop_anchor: str | None = None,
+        variant_label: str | None = None,
+        variant_spec: dict[str, Any] | None = None,
     ) -> "VideoProject":
         definition = scene_definition(scene)
         _validate_scene_brief(scene, brief)
@@ -264,6 +278,13 @@ class VideoProject:
             target_duration_seconds=target_duration_seconds,
             context_pointers=dict(context_pointers) if context_pointers else {},
             sell_price_card_version=sell_price_card_version,
+            batch_id=batch_id,
+            parent_project_id=parent_project_id,
+            derivation_kind=derivation_kind,
+            derivation_mode=derivation_mode,
+            crop_anchor=crop_anchor,
+            variant_label=variant_label,
+            variant_spec=dict(variant_spec) if variant_spec else {},
         )
 
     @property

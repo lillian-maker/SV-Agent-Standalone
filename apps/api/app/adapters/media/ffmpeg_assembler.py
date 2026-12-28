@@ -223,10 +223,13 @@ class FfmpegMediaAssembler(MediaAssembler):
         return media.duration_seconds
 
     async def _normalize_clips(self, request: MediaAssemblyRequest, work_dir: Path) -> list[Path]:
-        scale = (
-            f"scale={request.width}:{request.height}:"
-            "force_original_aspect_ratio=decrease,"
-            f"pad={request.width}:{request.height}:(ow-iw)/2:(oh-ih)/2,setsar=1"
+        from app.domain.video.aspect_ratio import build_video_fit_filter
+
+        scale = build_video_fit_filter(
+            width=request.width,
+            height=request.height,
+            fit_mode=request.fit_mode,
+            crop_anchor=request.crop_anchor,
         )
         normalized: list[Path] = []
         for index, clip in enumerate(request.clips):

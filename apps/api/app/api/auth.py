@@ -339,6 +339,34 @@ ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
     ("GET", "/api/v1/studio/metadata"): RouteAuthPolicy(
         None, "required_fail_closed", allowed_channels=_WEB_ONLY
     ),
+    # --- Studio B8 Batch Variants, Aspect Derivation & Quotas (9 web-only routes, ADR 0028) ---
+    ("POST", "/api/v1/studio/batches/estimate"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("GET", "/api/v1/studio/batches"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("POST", "/api/v1/studio/batches"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("GET", "/api/v1/studio/batches/{batch_id}"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("POST", "/api/v1/studio/batches/{batch_id}/cancel"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("POST", "/api/v1/studio/batches/{batch_id}/resume"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("GET", "/api/v1/studio/batches/{batch_id}/events/stream"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("POST", "/api/v1/studio/video-projects/{project_id}/derive-aspect-ratios"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("GET", "/api/v1/studio/quotas"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
     # --- Seller-facing Credits API (3 web-only routes, B4 / AD-6) ---
     ("GET", "/api/v1/credits/balance"): RouteAuthPolicy(
         None, "required_fail_closed", allowed_channels=_WEB_ONLY
@@ -604,6 +632,9 @@ ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
     ),
     # --- desktop.governance.write (10 existing high-privilege write routes) ---
     ("POST", "/api/v1/governance/signoffs"): RouteAuthPolicy(
+        "desktop.governance.write", "required_fail_closed", require_governance_role=True
+    ),
+    ("PUT", "/api/v1/governance/tenants/quotas"): RouteAuthPolicy(
         "desktop.governance.write", "required_fail_closed", require_governance_role=True
     ),
     ("DELETE", "/api/v1/settings/providers/{provider_key}"): RouteAuthPolicy(

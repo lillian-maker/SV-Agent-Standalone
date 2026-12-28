@@ -6,7 +6,8 @@
     "endpoints/01-auth-and-intents.json",
     "endpoints/02-products-and-projects.json",
     "endpoints/03-shots-and-gates.json",
-    "endpoints/04-assets-uploads-credits-metadata.json"
+    "endpoints/04-assets-uploads-credits-metadata.json",
+    "endpoints/05-batches-aspect-quotas.json"
   ],
   "event_sequence_file": "events/project-lifecycle-events.json"
 }

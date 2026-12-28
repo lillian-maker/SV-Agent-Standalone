@@ -95,6 +95,11 @@ DECLARED_FILE_EGRESS_ROUTES: dict[tuple[str, str], DeclaredEgressRoute] = {
         desktop_alias=True,
         gate_file="apps/api/app/api/routes/studio_sse.py",
     ),
+    ("GET", "/api/v1/studio/batches/{batch_id}/events/stream"): DeclaredEgressRoute(
+        gate="exempt:sse_event_stream",
+        desktop_alias=True,
+        gate_file="apps/api/app/api/routes/studio_batches.py",
+    ),
 }
 
 

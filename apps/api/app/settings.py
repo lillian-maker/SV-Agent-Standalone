@@ -236,6 +236,16 @@ class Settings(BaseSettings):
     mcp_default_single_run_cap: int = Field(default=500, ge=0, le=1_000_000)
     mcp_fake_store_registry_enabled: bool = False
     mcp_web_base_url: str = ""
+    # Batch variants, multi-aspect-ratio, fair scheduling & tenant quotas (B8 / AD-11 / ADR 0028).
+    quota_timezone: str = "Asia/Shanghai"
+    quota_default_daily_credits: int = Field(default=5000, ge=0, le=100_000_000)
+    quota_default_monthly_credits: int = Field(default=50000, ge=0, le=1_000_000_000)
+    quota_default_single_run_credits: int = Field(default=2000, ge=0, le=100_000_000)
+    quota_default_batch_credits: int = Field(default=3000, ge=0, le=100_000_000)
+    quota_default_max_variants_per_batch: int = Field(default=10, ge=1, le=100)
+    quota_default_max_concurrent_projects: int = Field(default=3, ge=1, le=100)
+    quota_default_max_concurrent_shots: int = Field(default=4, ge=1, le=200)
+    scheduler_max_batch_in_flight_per_tenant: int = Field(default=1, ge=1, le=50)
 
     @model_validator(mode="after")
     def _validate_celery_time_limits(self) -> "Settings":

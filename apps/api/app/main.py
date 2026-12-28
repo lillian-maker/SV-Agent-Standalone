@@ -38,7 +38,9 @@ from app.api.routes.provider_settings import router as provider_settings_router
 from app.api.routes.sagepack import router as sagepack_router
 from app.api.routes.scripts import router as scripts_router
 from app.api.routes.studio import router as studio_router
+from app.api.routes.studio_batches import router as studio_batches_router
 from app.api.routes.studio_credits import router as studio_credits_router
+from app.api.routes.studio_quotas import router as studio_quotas_router
 from app.api.routes.studio_sse import router as studio_sse_router
 from app.api.routes.studio_uploads import (
     content_router as studio_uploads_content_router,
@@ -155,7 +157,9 @@ def create_app() -> FastAPI:
     application.include_router(governance_router, dependencies=tenant_deps)
     application.include_router(embed_router, dependencies=tenant_deps)
     application.include_router(studio_router, dependencies=tenant_deps)
+    application.include_router(studio_batches_router, dependencies=tenant_deps)
     application.include_router(studio_credits_router, dependencies=tenant_deps)
+    application.include_router(studio_quotas_router, dependencies=tenant_deps)
     application.include_router(studio_sse_router, dependencies=tenant_deps)
     application.include_router(studio_uploads_router, dependencies=tenant_deps)
     # Signed local direct-upload PUT authenticates via HMAC headers, not tenant_deps.

@@ -39,6 +39,7 @@ def _invoke_dispatcher(
     tenant_id: UUID,
     *,
     shot_version_id: UUID | None = None,
+    queue_name: str | None = None,
 ) -> None:
     """Invoke a dispatcher with explicit tenant_id (supports legacy 2-arg test stubs)."""
     try:
@@ -56,13 +57,19 @@ def _invoke_dispatcher(
         p.kind is inspect.Parameter.VAR_KEYWORD for p in params
     )
     has_shot_kw = any(p.name == "shot_version_id" for p in params)
+    has_queue_kw = any(p.name == "queue_name" for p in params)
     positional = [
         p
         for p in params
         if p.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
     ]
+    kwargs: dict[str, Any] = {}
     if shot_version_id is not None and (accepts_varkw or has_shot_kw):
-        dispatcher(task_name, entity_id, tenant_id, shot_version_id=shot_version_id)
+        kwargs["shot_version_id"] = shot_version_id
+    if queue_name is not None and (accepts_varkw or has_queue_kw):
+        kwargs["queue_name"] = queue_name
+    if kwargs:
+        dispatcher(task_name, entity_id, tenant_id, **kwargs)
     elif accepts_varargs or len(positional) >= 3:
         dispatcher(task_name, entity_id, tenant_id)
     else:
@@ -503,7 +510,9 @@ async def publish_pending_video_project_outbox(
                             )
                 event = None
             else:
-                event = await outbox.claim_due(lease_seconds=lease_seconds, outbox_id=outbox_id)
+                event = await outbox.claim_due_fair(
+                    lease_seconds=lease_seconds, outbox_id=outbox_id
+                )
                 if event is not None:
                     with tenant_scope(event.tenant_id):
                         await VideoProjectRepository(
@@ -543,6 +552,7 @@ async def publish_pending_video_project_outbox(
                 event.project_id,
                 event.tenant_id,
                 shot_version_id=event.shot_version_id,
+                queue_name=event.queue_name,
             )
         except OSError:
             async with _transaction(session):

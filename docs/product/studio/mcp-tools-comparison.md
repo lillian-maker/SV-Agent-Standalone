@@ -60,3 +60,9 @@
 ### 3.2 `docs/architecture/sage-decisions-native-agenticos-stable.md:2443`（归属 `### D-86` `L2431` 第 9 条收口）
 
 > 9. **鉴权通路收敛（D-72）**：无头执行器使用用户 bearer 派生的 15 分钟受限凭据，绑定 user、tenant、purpose，限定单次 run；保留用户级可撤销 key 作备选。统一审计字段 actor、credential_path、credential_id、account、tenant、purpose、action、result、request_id、time，入 `AuditEvent` 保留 365 天；Django `CredentialRegistry` 登记会话/键并每请求校验停用位；用途枚举 `external_ai_tool`、`automation`、`headless_executor`、`internal_ops`。
+
+## B8 范围说明：批量多版本与多尺寸不经 MCP 开放
+
+- 工具注册表继续锁定 SOUL 契约规定的 **11 个工具**，本波次（B8 / AD-11）**不新增**任何 MCP 批量或多尺寸工具。
+- 批量多版本（`/api/v1/studio/batches*`）与一键多尺寸派生（`/api/v1/studio/video-projects/{id}/derive-aspect-ratios`）仅通过网页 Studio 接口开放，不经 `/mcp/v1` 暴露。
+- 统一租户配额（日/月/单次/并发上限）在预扣层及 `sage_run` 入口统一生效；`principal.monthly_credit_budget` 已真正执行（取 `min(租户月限, principal.monthly_credit_budget)`），超限时继续按既有 MCP JSON-RPC `-32009` 错误包络返回（含稳定 `sage_code` / `tool_error`）。

@@ -184,6 +184,16 @@ x-api-environment: &api-environment
   REM_MCP_DEFAULT_SINGLE_RUN_CAP: ${REM_MCP_DEFAULT_SINGLE_RUN_CAP:-500}
   REM_MCP_FAKE_STORE_REGISTRY_ENABLED: ${REM_MCP_FAKE_STORE_REGISTRY_ENABLED:-false}
   REM_MCP_WEB_BASE_URL: ${REM_MCP_WEB_BASE_URL:-}
+  # Batch variants, multi-aspect-ratio, fair scheduling & tenant quotas (B8 / AD-11 / ADR 0028).
+  REM_QUOTA_TIMEZONE: ${REM_QUOTA_TIMEZONE:-Asia/Shanghai}
+  REM_QUOTA_DEFAULT_DAILY_CREDITS: ${REM_QUOTA_DEFAULT_DAILY_CREDITS:-5000}
+  REM_QUOTA_DEFAULT_MONTHLY_CREDITS: ${REM_QUOTA_DEFAULT_MONTHLY_CREDITS:-50000}
+  REM_QUOTA_DEFAULT_SINGLE_RUN_CREDITS: ${REM_QUOTA_DEFAULT_SINGLE_RUN_CREDITS:-2000}
+  REM_QUOTA_DEFAULT_BATCH_CREDITS: ${REM_QUOTA_DEFAULT_BATCH_CREDITS:-3000}
+  REM_QUOTA_DEFAULT_MAX_VARIANTS_PER_BATCH: ${REM_QUOTA_DEFAULT_MAX_VARIANTS_PER_BATCH:-10}
+  REM_QUOTA_DEFAULT_MAX_CONCURRENT_PROJECTS: ${REM_QUOTA_DEFAULT_MAX_CONCURRENT_PROJECTS:-3}
+  REM_QUOTA_DEFAULT_MAX_CONCURRENT_SHOTS: ${REM_QUOTA_DEFAULT_MAX_CONCURRENT_SHOTS:-4}
+  REM_SCHEDULER_MAX_BATCH_IN_FLIGHT_PER_TENANT: ${REM_SCHEDULER_MAX_BATCH_IN_FLIGHT_PER_TENANT:-1}
 
 x-logging: &default-logging
   driver: json-file
@@ -341,7 +351,7 @@ services:
     read_only: true
     tmpfs:
       - /tmp:size=512m,noexec,nosuid
-    command: ["celery", "-A", "app.worker.celery_app:celery_app", "worker", "--loglevel=INFO", "--concurrency=2"]
+    command: ["celery", "-A", "app.worker.celery_app:celery_app", "worker", "--loglevel=INFO", "--concurrency=2", "-Q", "video_interactive,celery,video_batch"]
     environment: *api-environment
     volumes:
       - outputs-data:/workspace/outputs

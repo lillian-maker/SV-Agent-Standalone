@@ -435,6 +435,13 @@ def _record(project: VideoProject, *, tenant_id: UUID) -> VideoProjectRecord:
         archived_at=project.archived_at,
         context_pointers=dict(project.context_pointers or {}),
         sell_price_card_version=project.sell_price_card_version,
+        batch_id=project.batch_id,
+        parent_project_id=project.parent_project_id,
+        derivation_kind=project.derivation_kind,
+        derivation_mode=project.derivation_mode,
+        crop_anchor=project.crop_anchor,
+        variant_label=project.variant_label,
+        variant_spec=dict(project.variant_spec or {}),
         created_at=project.created_at,
         updated_at=project.updated_at,
     )
@@ -473,6 +480,13 @@ def _entity(
         archived_at=record.archived_at,
         context_pointers=dict(record.context_pointers) if isinstance(record.context_pointers, dict) else {},
         sell_price_card_version=record.sell_price_card_version,
+        batch_id=record.batch_id,
+        parent_project_id=record.parent_project_id,
+        derivation_kind=record.derivation_kind,
+        derivation_mode=record.derivation_mode,
+        crop_anchor=record.crop_anchor,
+        variant_label=record.variant_label,
+        variant_spec=dict(record.variant_spec) if isinstance(record.variant_spec, dict) else {},
     )
 
 

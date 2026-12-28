@@ -626,6 +626,37 @@ async def create_video_project(
     guard: Annotated[SsrfGuard, Depends(get_ssrf_guard)],
     account_context: AccountContextDependency,
 ) -> VideoProjectOutput:
+    from app.application.studio_idempotency import (
+        StudioIdempotencyConflictError,
+        lookup_idempotency_record,
+        store_idempotency_record,
+    )
+    from app.application.studio_limits import (
+        BUCKET_STUDIO_WRITE,
+        RateLimitExceededError,
+        enforce_tenant_rate_limit_committed,
+    )
+
+    try:
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_WRITE,
+            limit=settings.studio_write_rate_limit_per_minute,
+        )
+    except RateLimitExceededError as exc:
+        raise ApiProblem(
+            status=429,
+            code=exc.code,
+            title="Rate limited",
+            detail=exc.detail,
+            headers={"Retry-After": str(exc.retry_after_seconds)},
+        ) from exc
+
+    raw_idem_key = request.headers.get("Idempotency-Key")
+    idem_key = raw_idem_key.strip() if raw_idem_key and raw_idem_key.strip() else None
+    idem_payload = payload.model_dump(mode="json") if idem_key is not None else None
+
     await _validate_brief_motion_object_key(
         payload.brief,
         session,
@@ -646,6 +677,16 @@ async def create_video_project(
     store = _object_store(output_root)
     try:
         async with session.begin():
+            if idem_key is not None:
+                replay = await lookup_idempotency_record(
+                    session,
+                    tenant_id=account_context.tenant_id,
+                    operation="legacy_video_projects_create",
+                    idempotency_key=idem_key,
+                    request_payload=idem_payload,
+                )
+                if replay is not None:
+                    return VideoProjectOutput.model_validate(replay[1])
             project = await VideoProjectService(
                 session,
                 output_root=output_root,
@@ -671,6 +712,24 @@ async def create_video_project(
                     context_pointers=payload.context_pointers,
                 )
             )
+            out = video_project_output(project)
+            if idem_key is not None:
+                await store_idempotency_record(
+                    session,
+                    tenant_id=account_context.tenant_id,
+                    operation="legacy_video_projects_create",
+                    idempotency_key=idem_key,
+                    request_payload=idem_payload,
+                    response_status=201,
+                    response_body=out.model_dump(mode="json"),
+                )
+    except StudioIdempotencyConflictError as exc:
+        raise ApiProblem(
+            status=409,
+            code=exc.code,
+            title="Idempotency conflict",
+            detail=str(exc),
+        ) from exc
     except ContextPointerValidationError as exc:
         raise ApiProblem(
             status=422,
@@ -1125,12 +1184,59 @@ async def list_project_receipts(
 async def run_next_step(
     project_id: UUID,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    account_context: AccountContextDependency,
 ) -> VideoProjectOutput:
+    from app.application.studio_limits import (
+        BUCKET_STUDIO_HIGH_COST,
+        RateLimitExceededError,
+        enforce_tenant_rate_limit_committed,
+    )
+    from app.application.tenant_quotas import TenantQuotaService
+    from app.ports.tenant_quota import QuotaExceededError
+
+    try:
+        await enforce_tenant_rate_limit_committed(
+            session,
+            tenant_id=account_context.tenant_id,
+            bucket_key=BUCKET_STUDIO_HIGH_COST,
+            limit=settings.studio_high_cost_rate_limit_per_minute,
+        )
+    except RateLimitExceededError as exc:
+        raise ApiProblem(
+            status=429,
+            code=exc.code,
+            title="Rate limited",
+            detail=exc.detail,
+            headers={"Retry-After": str(exc.retry_after_seconds)},
+        ) from exc
+
     try:
         async with session.begin():
+            quota_svc = TenantQuotaService(session, tenant_id=account_context.tenant_id)
+            await quota_svc.enforce_concurrent_projects(
+                exclude_project_id=project_id, channel="legacy"
+            )
+            await quota_svc.enforce_credit_quotas(
+                required_credits=0,
+                project_id=project_id,
+                channel="legacy",
+            )
             project, outbox_id = await VideoProjectRunner(session).start_next_with_outbox(
                 project_id
             )
+    except QuotaExceededError as exc:
+        headers = (
+            {"Retry-After": str(exc.retry_after_seconds)}
+            if exc.retry_after_seconds is not None
+            else None
+        )
+        raise ApiProblem(
+            status=exc.http_status,
+            code=exc.code,
+            title="Tenant quota exceeded",
+            detail=str(exc),
+            headers=headers,
+        ) from exc
     except VideoProjectNotFound as exc:
         raise _not_found(exc) from exc
     except FactStateDegraded as exc:

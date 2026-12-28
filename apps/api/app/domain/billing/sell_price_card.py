@@ -22,6 +22,7 @@ from app.domain.billing.price_card import (
 )
 
 DEFAULT_SELL_PRICE_CARD_VERSION = "sell-provisional-v1"
+DEFAULT_B8_SELL_PRICE_CARD_VERSION = "sell-provisional-v2"
 _DEFAULT_CATALOG_PATH = Path(__file__).with_name("sell_price_cards.json")
 _ZERO = Decimal(0)
 
@@ -70,6 +71,7 @@ class SellPriceCard:
     allowed_aspect_ratios: frozenset[str]
     mcp_workflow_credits: dict[str, int]
     max_variable_cost_per_credit_cny: Decimal = DEFAULT_MAX_COST_PER_CREDIT_CNY
+    aspect_reframe_credits_per_export: int | None = None
 
     def __post_init__(self) -> None:
         if not self.version.strip():
@@ -112,6 +114,12 @@ def parse_sell_price_card(payload: Mapping[str, Any]) -> SellPriceCard:
         str(k).strip(): _parse_int(v, f"mcp_workflow_credits.{k}")
         for k, v in mcp_raw.items()
     }
+    raw_reframe = payload.get("aspect_reframe_credits_per_export")
+    aspect_reframe_credits = (
+        _parse_int(raw_reframe, "aspect_reframe_credits_per_export")
+        if raw_reframe is not None
+        else None
+    )
     return SellPriceCard(
         version=str(payload.get("version") or "").strip(),
         effective_from=_parse_iso_dt(payload.get("effective_from")),
@@ -127,6 +135,7 @@ def parse_sell_price_card(payload: Mapping[str, Any]) -> SellPriceCard:
             payload.get("max_variable_cost_per_credit_cny", str(DEFAULT_MAX_COST_PER_CREDIT_CNY)),
             "max_variable_cost_per_credit_cny",
         ),
+        aspect_reframe_credits_per_export=aspect_reframe_credits,
     )
 
 
@@ -216,6 +225,30 @@ class SellPriceCardRegistry:
             spec_key="shot:tts_assembly",
             credits=card.tts_assembly_credits_per_shot,
             tts_assembly_credits=card.tts_assembly_credits_per_shot,
+        )
+
+    def quote_aspect_reframe(
+        self,
+        *,
+        aspect_ratio: str,
+        version: str | None = None,
+    ) -> SellQuote:
+        card = self.get_card(version)
+        ratio = aspect_ratio.strip()
+        if ratio not in card.allowed_aspect_ratios:
+            raise SellPriceSpecNotFound(
+                f"Aspect ratio {aspect_ratio!r} is not supported in sell price card {card.version}."
+            )
+        if card.aspect_reframe_credits_per_export is None:
+            raise SellPriceSpecNotFound(
+                f"aspect_reframe_credits_per_export is not configured in sell price card {card.version}."
+            )
+        credits = int(card.aspect_reframe_credits_per_export)
+        return SellQuote(
+            version=card.version,
+            provisional=card.provisional,
+            spec_key=f"aspect_reframe:{ratio}",
+            credits=credits,
         )
 
     def quote_video_project(

@@ -71,7 +71,10 @@ from app.application.provider_credential_factory import build_provider_credentia
 from app.application.provider_credentials import ProviderCredentialService
 from app.application.script_ledger_provider import LedgerGuardedScriptProvider
 from app.application.video_project_executor import VideoProjectStepExecutor
-from app.application.video_project_facts import verify_bound_facts_for_update
+from app.application.video_project_facts import (
+    load_pending_product_confirmed_bundle,
+    verify_bound_facts_for_update,
+)
 from app.application.video_project_journal import DbVideoProjectStepJournal
 from app.application.video_projects import StepBlocked, VideoProjectWorker
 from app.domain.common.canonical import canonical_digest
@@ -849,11 +852,19 @@ def dispatch_video_project_step(
     tenant_id: UUID,
     *,
     shot_version_id: UUID | None = None,
+    queue_name: str | None = None,
 ) -> None:
     if task_name != VIDEO_PROJECT_TASK_NAME:
         raise ValueError(f"unsupported video project outbox task {task_name}")
     try:
-        if shot_version_id is not None:
+        if queue_name is not None:
+            args = (
+                (str(project_id), str(tenant_id), str(shot_version_id))
+                if shot_version_id is not None
+                else (str(project_id), str(tenant_id))
+            )
+            run_video_project_step.apply_async(args=args, queue=queue_name)
+        elif shot_version_id is not None:
             run_video_project_step.delay(
                 str(project_id), str(tenant_id), str(shot_version_id)
             )
@@ -1080,7 +1091,9 @@ async def _run_video_project_step(
 
                 assert isinstance(target_project, VideoProject)
                 async with factory() as fact_session, fact_session.begin():
-                    return await verify_bound_facts_for_update(fact_session, target_project)
+                    if target_project.fact_binding_mode.value == "bound":
+                        return await verify_bound_facts_for_update(fact_session, target_project)
+                    return await load_pending_product_confirmed_bundle(fact_session, target_project)
 
             async def _load_motion_preset_scope(object_key: str) -> str | None:
                 from app.adapters.db.motion_reference_repository import (

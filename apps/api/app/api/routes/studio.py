@@ -1282,8 +1282,13 @@ async def create_studio_video_project(
                         brief["product_images"] = list(product_view.snapshot.images)
                     if scene is not SceneKey.FAST_MODE:
                         brief["product_name"] = product_view.snapshot.title[:200]
-                        if product_view.facts:
-                            brief["selling_points"] = [f.claim for f in product_view.facts[:8]]
+                        confirmed_claims = [
+                            f.claim
+                            for f in product_view.facts
+                            if f.claim_type != "promotion"
+                            and f.status in {FactStatus.CONFIRMED, FactStatus.LOCKED}
+                        ][:8]
+                        brief["selling_points"] = confirmed_claims
                     eligible = tuple(
                         f.id
                         for f in product_view.facts
@@ -1402,6 +1407,16 @@ async def cancel_video_project_route(
             res = await VideoShotService(
                 session, tenant_id=account_context.tenant_id
             ).cancel_project(project_id)
+            if proj_check.batch_id is not None:
+                from app.application.video_batches import (
+                    handoff_or_cancel_owned_shared_artifacts,
+                )
+
+                await handoff_or_cancel_owned_shared_artifacts(
+                    session,
+                    tenant_id=account_context.tenant_id,
+                    cancelled_project_id=project_id,
+                )
             shots = await VideoShotRepository(
                 session, tenant_id=account_context.tenant_id
             ).list_shots(project_id)
@@ -2529,8 +2544,8 @@ async def get_studio_metadata() -> StudioMetadataOutput:
         feature_flags=StudioFeatureFlagsOutput(
             reference_video_intent=False,
             viral_replication=False,
-            batch_variants=False,
-            multi_aspect_ratio=False,
+            batch_variants=True,
+            multi_aspect_ratio=True,
             avatar_dubbing=False,
             ticket_auth=settings.web_ticket_auth_enabled,
         ),
