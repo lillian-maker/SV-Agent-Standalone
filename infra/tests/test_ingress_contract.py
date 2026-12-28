@@ -4,6 +4,8 @@ import re
 import sys
 from pathlib import Path
 
+import pytest
+
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
@@ -235,7 +237,8 @@ def _assert_common_server_security(raw: str, label: str, *, expected_restore: li
     log_match = re.search(r"log_format\s+sage_no_query\s+([^;]+);", raw)
     assert log_match is not None, f"{label}: missing log_format sage_no_query"
     fmt = log_match.group(1)
-    assert "$uri" in fmt
+    uses_mapped_uri = "$sage_mcp_log_uri" in fmt and "map $uri $sage_mcp_log_uri" in raw
+    assert uses_mapped_uri or (label == WEB_NGINX_CONF.name and "$uri" in fmt)
     assert "$request " not in fmt
     assert "$request_uri" not in fmt
     assert "$args" not in fmt
@@ -390,8 +393,71 @@ def _assert_mcp_origin_rules(
     assert "$http_authorization" not in wk_blocks[0], label
 
 
+def _discover_infra_sage_log_confs() -> list[Path]:
+    confs = sorted(
+        p
+        for p in (_REPO_ROOT / "infra").glob("*.conf")
+        if re.search(
+            r"\blog_format\s+sage_no_query\b",
+            _strip_comments(p.read_text(encoding="utf-8")),
+        )
+    )
+    assert {p.name for p in confs} >= {
+        "nginx-mcp.conf",
+        "reverse-proxy.example.conf",
+        "nginx-root-cutover.conf",
+    }
+    return confs
+
+
+@pytest.mark.parametrize(
+    "conf_path",
+    _discover_infra_sage_log_confs(),
+    ids=lambda p: p.name,
+)
+def test_mcp_nginx_masks_deliverable_token_in_access_log(conf_path: Path) -> None:
+    raw = _strip_comments(conf_path.read_text(encoding="utf-8"))
+    map_match = re.search(
+        r"map\s+\$uri\s+\$sage_mcp_log_uri\s*\{(.*?)\}",
+        raw,
+        flags=re.DOTALL,
+    )
+    assert map_match is not None, f"{conf_path.name}: missing map $uri $sage_mcp_log_uri"
+    map_body = map_match.group(1)
+    assert "default $uri;" in map_body, conf_path.name
+
+    rule_match = re.search(
+        r'~(\S+)\s+"([^"]+)";',
+        map_body,
+    )
+    assert rule_match is not None, f"{conf_path.name}: missing redaction regex rule in map"
+    py_pattern, nginx_repl = rule_match.group(1), rule_match.group(2)
+    py_repl = re.sub(r"\$(\d+)", r"\\g<\1>", nginx_repl)
+
+    for sample in (
+        "/mcp/v1/deliverables/v1.AAA.BBB/video",
+        "/console/mcp/v1/deliverables/v1.AAA.BBB",
+    ):
+        redacted = re.sub(py_pattern, py_repl, sample)
+        assert "v1.AAA" not in redacted, f"{conf_path.name}: {sample} -> {redacted}"
+        assert "BBB" not in redacted, f"{conf_path.name}: {sample} -> {redacted}"
+        assert "[REDACTED]" in redacted, f"{conf_path.name}: {sample} -> {redacted}"
+    assert re.sub(py_pattern, py_repl, "/mcp/v1") == "/mcp/v1", conf_path.name
+
+    log_match = re.search(r"log_format\s+sage_no_query\s+([^;]+);", raw)
+    assert log_match is not None, conf_path.name
+    fmt = log_match.group(1)
+    assert "$sage_mcp_log_uri" in fmt, conf_path.name
+    assert "$uri" not in fmt, conf_path.name
+    assert "$request_uri" not in fmt, conf_path.name
+    assert "$args" not in fmt, conf_path.name
+
+
 def test_console_location_nginx_enforces_dec_m2_15_and_no_location_add_header() -> None:
-    raw = _strip_comments(CONSOLE_LOC_CONF.read_text(encoding="utf-8"))
+    raw_with_comments = CONSOLE_LOC_CONF.read_text(encoding="utf-8")
+    assert "$sage_mcp_log_uri" in raw_with_comments
+    assert "sage_no_query" in raw_with_comments
+    raw = _strip_comments(raw_with_comments)
     blocks = _parse_location_blocks(raw)
     restored: list[str] = []
     for header, body in blocks:

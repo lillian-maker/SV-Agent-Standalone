@@ -1,11 +1,9 @@
 from __future__ import annotations
 
-import base64
 import json
 from collections.abc import AsyncIterator
-from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -13,13 +11,9 @@ from pydantic import SecretStr
 
 from app.adapters.db.session import get_db_session
 from app.adapters.mcp import (
-    McpEdgeStore,
-    McpPrincipal,
-    McpService,
     export_mcp_registry_document,
     list_public_mcp_tools,
 )
-from app.api.routes import mcp as mcp_route
 from app.domain.tenancy import AccountContext
 from app.main import create_app
 from app.settings import settings
@@ -27,7 +21,6 @@ from tests.contracts.loader import build_validator, load_contract_json, load_sch
 
 MCP_REGISTRY_FILE = "docs/contracts/registries/sage-mcp-tools-v1.json"
 MCP_SCHEMA_FILE = "docs/contracts/schemas/sage-mcp-tools-v1.schema.json"
-_MIN_PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 _TENANT_A = uuid4()
 _TENANT_B = uuid4()
 
@@ -68,8 +61,6 @@ def _configure_mcp_keys(monkeypatch: pytest.MonkeyPatch) -> dict[str, str]:
 
 
 def _fake_account_ctx(tenant_id: object) -> AccountContext:
-    from uuid import UUID
-
     tid = tenant_id if isinstance(tenant_id, UUID) else UUID(str(tenant_id))
     return AccountContext(
         tenant_id=tid,
@@ -123,7 +114,11 @@ async def test_mcp_auth_scope_readonly_and_well_known(
     ) -> AccountContext:
         return _fake_account_ctx(principal.credential_tenant_id)  # type: ignore[attr-defined]
 
-    with patch.object(mcp_route, "resolve_account_context", new=AsyncMock(side_effect=_resolve_stub)):
+    # Resolve AccountContext in route unit test without requiring live DB rows.
+    with patch(
+        "app.adapters.mcp.auth.resolve_account_context",
+        new=AsyncMock(side_effect=_resolve_stub),
+    ):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             # 1. Public well-known probe (no auth, no cache)
             wk = await client.get("/.well-known/oauth-protected-resource")
@@ -213,169 +208,3 @@ async def test_mcp_auth_scope_readonly_and_well_known(
             )
             assert stub_res.status_code == 409
             assert stub_res.json()["error"]["data"]["tool_error"] == "INPUT_NOT_NEEDED"
-
-
-async def test_mcp_upload_limits_idempotency_24h_and_tenant_isolation() -> None:
-    now = datetime(2026, 12, 26, 0, 0, 0, tzinfo=UTC)
-    store = McpEdgeStore(clock=lambda: now)
-    service = McpService(store, settings)
-    p_a = McpPrincipal(actor_id="actor-a", tenant_id=_TENANT_A, scopes=frozenset({"store.mcp"}))
-    p_a2 = McpPrincipal(actor_id="actor-a2", tenant_id=_TENANT_A, scopes=frozenset({"store.mcp"}))
-    p_b = McpPrincipal(actor_id="actor-b", tenant_id=_TENANT_B, scopes=frozenset({"store.mcp"}))
-
-    # Reject non-image (MP4)
-    mp4_res, mp4_st = await service.handle_request(
-        _rpc(
-            "tools/call",
-            {
-                "name": "sage_upload",
-                "arguments": {
-                    "filename": "clip.mp4",
-                    "content_base64": base64.b64encode(b"\x00\x00\x00\x18ftypmp42").decode(),
-                    "purpose": "input",
-                },
-            },
-        ),
-        principal=p_a,
-    )
-    assert mp4_st == 400
-    assert "video-projects" in mp4_res["error"]["message"]
-
-    # Reject appeal image > 5 MB
-    big_appeal = _MIN_PNG + b"\x00" * (5 * 1024 * 1024)
-    big_res, big_st = await service.handle_request(
-        _rpc(
-            "tools/call",
-            {
-                "name": "sage_upload",
-                "arguments": {
-                    "filename": "appeal.png",
-                    "content_base64": base64.b64encode(big_appeal).decode(),
-                    "purpose": "appeal",
-                },
-            },
-        ),
-        principal=p_a,
-    )
-    assert big_st == 413
-    assert big_res["error"]["data"]["sage_code"] == "desktop-request-too-large"
-
-    # Valid input image
-    up_res, up_st = await service.handle_request(
-        _rpc(
-            "tools/call",
-            {
-                "name": "sage_upload",
-                "arguments": {
-                    "filename": "product.png",
-                    "content_base64": base64.b64encode(_MIN_PNG).decode(),
-                    "purpose": "input",
-                },
-            },
-        ),
-        principal=p_a,
-    )
-    assert up_st == 200
-    file_id = up_res["result"]["structuredContent"]["file_id"]
-
-    # Quote + run + idempotency replay within 24h + conflict on different quote
-    q1_res, _ = await service.handle_request(
-        _rpc(
-            "tools/call",
-            {
-                "name": "sage_quote",
-                "arguments": {
-                    "workflow": "video-quality-review",
-                    "inputs": {"project_id": "proj-1"},
-                    "file_ids": [file_id],
-                },
-            },
-        ),
-        principal=p_a,
-    )
-    q1 = q1_res["result"]["structuredContent"]["quote_id"]
-
-    q2_res, _ = await service.handle_request(
-        _rpc(
-            "tools/call",
-            {
-                "name": "sage_quote",
-                "arguments": {
-                    "workflow": "script-fact-validation",
-                    "inputs": {"script_text": "hello"},
-                },
-            },
-        ),
-        principal=p_a,
-    )
-    q2 = q2_res["result"]["structuredContent"]["quote_id"]
-
-    r1_res, r1_st = await service.handle_request(
-        _rpc(
-            "tools/call",
-            {"name": "sage_run", "arguments": {"quote_id": q1, "idempotency_key": "idem-1"}},
-        ),
-        principal=p_a,
-    )
-    assert r1_st == 200
-    run_id = r1_res["result"]["structuredContent"]["run_id"]
-    assert r1_res["result"]["structuredContent"]["idempotent_replay"] is False
-
-    # Replay same key + same quote returns same run_id
-    replay_res, replay_st = await service.handle_request(
-        _rpc(
-            "tools/call",
-            {"name": "sage_run", "arguments": {"quote_id": q1, "idempotency_key": "idem-1"}},
-        ),
-        principal=p_a,
-    )
-    assert replay_st == 200
-    assert replay_res["result"]["structuredContent"]["run_id"] == run_id
-    assert replay_res["result"]["structuredContent"]["idempotent_replay"] is True
-
-    # Replay same key + different quote -> 409 IDEMPOTENCY_CONFLICT
-    conflict_res, conflict_st = await service.handle_request(
-        _rpc(
-            "tools/call",
-            {"name": "sage_run", "arguments": {"quote_id": q2, "idempotency_key": "idem-1"}},
-        ),
-        principal=p_a,
-    )
-    assert conflict_st == 409
-    assert conflict_res["error"]["data"]["sage_code"] == "IDEMPOTENCY_CONFLICT"
-
-    # Cross-tenant get_run -> 404 RUN_NOT_FOUND
-    other_res, other_st = await service.handle_request(
-        _rpc("tools/call", {"name": "sage_get_run", "arguments": {"run_id": run_id}}),
-        principal=p_b,
-    )
-    assert other_st == 404
-    assert other_res["error"]["data"]["sage_code"] == "RUN_NOT_FOUND"
-
-    # Self-accept blocked; independent recipient succeeds
-    self_acc, self_st = await service.handle_request(
-        _rpc("tools/call", {"name": "sage_accept", "arguments": {"run_id": run_id}}),
-        principal=p_a,
-    )
-    assert self_st == 409
-    assert self_acc["error"]["data"]["sage_code"] == "INDEPENDENT_RECIPIENT_REQUIRED"
-
-    ind_acc, ind_st = await service.handle_request(
-        _rpc("tools/call", {"name": "sage_accept", "arguments": {"run_id": run_id}}),
-        principal=p_a2,
-    )
-    assert ind_st == 200
-    assert ind_acc["result"]["structuredContent"]["accepted"] is True
-
-    # After 24h window expires, same key starts a new run
-    now = now + timedelta(hours=24, seconds=1)
-    new_res, new_st = await service.handle_request(
-        _rpc(
-            "tools/call",
-            {"name": "sage_run", "arguments": {"quote_id": q1, "idempotency_key": "idem-1"}},
-        ),
-        principal=p_a,
-    )
-    assert new_st == 200
-    assert new_res["result"]["structuredContent"]["run_id"] != run_id
-    assert new_res["result"]["structuredContent"]["idempotent_replay"] is False

@@ -137,6 +137,7 @@ def _sample_path(template: str) -> str:
     path = path.replace("{upload_id}", str(uuid4()))
     path = path.replace("{gate_key}", "script_review")
     path = path.replace("{provider_key}", "openai")
+    path = path.replace("{download_token}", "sample-token")
     path = path.replace("{filename}", "sample.mp4")
     return path
 
@@ -218,6 +219,7 @@ async def test_all_registered_routes_plus_dynamic_probe_reject_unauthenticated_r
     sage_envelope_routes = {
         ("POST", "/mcp/v1"),
         ("POST", "/mcp/v1/"),
+        ("GET", "/mcp/v1/deliverables/{download_token}"),
     }
     signature_self_guarded_routes = {
         ("PUT", "/api/v1/uploads/{upload_id}/content"),
@@ -281,10 +283,12 @@ async def test_all_registered_routes_plus_dynamic_probe_reject_unauthenticated_r
     # 2 exempt health endpoints + 4 public RFC 9728 /.well-known/oauth-protected-resource probes (GET/HEAD x 2)
     # + 3 public/ticket web auth routes (GET login, GET callback, POST exchange) = 9.
     # 127 declared routes in ROUTE_AUTH_POLICIES (90 desktop/both + 37 web-only)
-    # + 2 /mcp/v1 (no-slash + slash) + 1 /metrics (self-guarded)
-    # + 1 PUT /api/v1/uploads/{upload_id}/content (HMAC self-guarded) + 1 dynamic probe = 132.
+    # + 2 /mcp/v1 (no-slash + slash) + 1 /mcp/v1/deliverables/{download_token} + 1 /metrics (self-guarded)
+    # + 1 PUT /api/v1/uploads/{upload_id}/content (HMAC self-guarded) + 1 dynamic probe = 133.
     assert exempt_seen == 9
-    assert checked == 135
+    # 130 declared routes in ROUTE_AUTH_POLICIES + 2 /mcp/v1 + 1 /mcp/v1/deliverables/{download_token}
+    # + 1 /metrics + 1 PUT /api/v1/uploads/{upload_id}/content + 1 dynamic probe = 136.
+    assert checked == 136
 
 
 @pytest.mark.parametrize(
