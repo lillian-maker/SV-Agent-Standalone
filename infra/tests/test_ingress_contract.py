@@ -238,7 +238,8 @@ def _assert_common_server_security(raw: str, label: str, *, expected_restore: li
     assert log_match is not None, f"{label}: missing log_format sage_no_query"
     fmt = log_match.group(1)
     uses_mapped_uri = "$sage_mcp_log_uri" in fmt and "map $uri $sage_mcp_log_uri" in raw
-    assert uses_mapped_uri or (label == WEB_NGINX_CONF.name and "$uri" in fmt)
+    assert uses_mapped_uri, f"{label}: must use map $uri $sage_mcp_log_uri in sage_no_query"
+    assert "$uri" not in fmt, f"{label}: raw $uri forbidden in sage_no_query"
     assert "$request " not in fmt
     assert "$request_uri" not in fmt
     assert "$args" not in fmt
@@ -360,6 +361,12 @@ def _assert_web_origin_rules(
         assert len(matching) == 1 and "return 404;" in matching[0], (
             f"{label}: web origin must return 404 on {mcp_hdr}"
         )
+    if label == WEB_NGINX_CONF.name:
+        for console_mcp_hdr in ("= /console/mcp/v1", "^~ /console/mcp/v1/", "^~ /console/mcp/"):
+            matching = [body for header, body in blocks if header == console_mcp_hdr]
+            assert len(matching) == 1 and "return 404;" in matching[0], (
+                f"{label}: web origin must return 404 on {console_mcp_hdr}"
+            )
 
     # Well-known probe exists publicly without restoring Authorization.
     wk_blocks = [
@@ -412,7 +419,7 @@ def _discover_infra_sage_log_confs() -> list[Path]:
 
 @pytest.mark.parametrize(
     "conf_path",
-    _discover_infra_sage_log_confs(),
+    [*_discover_infra_sage_log_confs(), WEB_NGINX_CONF],
     ids=lambda p: p.name,
 )
 def test_mcp_nginx_masks_deliverable_token_in_access_log(conf_path: Path) -> None:
@@ -468,9 +475,13 @@ def test_console_location_nginx_enforces_dec_m2_15_and_no_location_add_header() 
             restored.append(header)
             assert 'proxy_set_header Cookie "";' in body, header
 
-    assert sorted(restored) == sorted(
-        ["^~ /console/api/desktop/", "= /console/mcp/v1", "^~ /console/mcp/v1/"]
-    )
+    assert sorted(restored) == sorted(["^~ /console/api/desktop/"])
+    assert "MCP 走独立源（ADR 0019）" in raw_with_comments
+    for mcp_hdr in ("= /console/mcp/v1", "^~ /console/mcp/v1/"):
+        matching = [body for header, body in blocks if header == mcp_hdr]
+        assert len(matching) == 1, f"nginx-console-location.conf: missing {mcp_hdr}"
+        assert "return 404;" in matching[0], mcp_hdr
+        assert "proxy_pass" not in matching[0], mcp_hdr
     console_api = [body for header, body in blocks if header == "/console/api/"]
     assert len(console_api) == 1
     assert 'proxy_set_header Authorization "";' in console_api[0]
@@ -526,7 +537,9 @@ def test_x_frame_options_conditional_on_allowlist_and_well_known_dedups_cache_co
 
 def test_root_cutover_nginx_enforces_dec_m2_15_and_explicit_legacy_mappings() -> None:
     cutover_conf = _REPO_ROOT / "infra" / "nginx-root-cutover.conf"
-    raw = _strip_comments(cutover_conf.read_text(encoding="utf-8"))
+    raw_with_comments = cutover_conf.read_text(encoding="utf-8")
+    assert "MCP 走独立源（ADR 0019）" in raw_with_comments
+    raw = _strip_comments(raw_with_comments)
     server_level = _strip_location_blocks(raw)
     assert 'proxy_set_header Authorization "";' in server_level
 
@@ -545,13 +558,14 @@ def test_root_cutover_nginx_enforces_dec_m2_15_and_explicit_legacy_mappings() ->
     assert sorted(restored) == sorted(
         [
             "^~ /api/desktop/",
-            "= /mcp/v1",
-            "^~ /mcp/v1/",
             "^~ /console/api/desktop/",
-            "= /console/mcp/v1",
-            "^~ /console/mcp/v1/",
         ]
     )
+    for mcp_hdr in ("= /mcp/v1", "^~ /mcp/v1/", "= /console/mcp/v1", "^~ /console/mcp/v1/"):
+        matching = [body for header, body in blocks if header == mcp_hdr]
+        assert len(matching) == 1, f"nginx-root-cutover.conf: missing {mcp_hdr}"
+        assert "return 404;" in matching[0], mcp_hdr
+        assert "proxy_pass" not in matching[0], mcp_hdr
     for api_header in ("/api/", "^~ /console/api/"):
         api_blocks = [body for header, body in blocks if header == api_header]
         assert len(api_blocks) == 1, api_header

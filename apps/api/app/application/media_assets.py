@@ -719,6 +719,7 @@ class MediaAssetService:
                 await PointsLedgerService(self._session).assert_media_asset_deliverable(
                     asset.source_project_id,
                     asset_sha256=asset.sha256,
+                    asset_id=asset.id,
                 )
 
             resolved.append(

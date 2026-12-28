@@ -121,6 +121,21 @@ async def download_video_artifact(
             title="Video artifact not found",
             detail="The stored video artifact is unavailable.",
         )
+    if isinstance(session, AsyncSession):
+        from app.application.points_ledger import (
+            ArtifactWaivedNotDeliverableError,
+            PointsLedgerService,
+        )
+
+        try:
+            await PointsLedgerService(session).assert_file_not_tenant_waiver_blocked(path)
+        except ArtifactWaivedNotDeliverableError as exc:
+            raise ApiProblem(
+                status=409,
+                code=exc.code,
+                title="Artifact not deliverable",
+                detail=str(exc),
+            ) from exc
     return FileResponse(
         path,
         media_type=artifact.mime_type,
