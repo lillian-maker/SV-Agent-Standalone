@@ -614,6 +614,16 @@ class PointsLedgerRepository:
             )
         )
 
+    async def list_all_waivers_for_tenant(self) -> list[CreditWaiverEntryRecord]:
+        """Return every waiver entry for the tenant ordered by append-only sequence."""
+        return list(
+            await self._session.scalars(
+                select(CreditWaiverEntryRecord)
+                .where(CreditWaiverEntryRecord.tenant_id == self._tenant_id)
+                .order_by(CreditWaiverEntryRecord.sequence)
+            )
+        )
+
     async def count_waiver_rounds_on_utc_day(self, day: datetime) -> int:
         """Count distinct technical-review waiver rounds granted on the given UTC day.
 
@@ -727,6 +737,79 @@ class PointsLedgerRepository:
             updated_at=account.updated_at if account is not None else datetime.now(UTC),
             source="local",
         )
+
+    async def compute_mcp_in_flight_hold_credits(
+        self,
+        *,
+        pending_project_id: UUID | None = None,
+        pending_reserve_credits: int = 0,
+    ) -> int:
+        """Single authoritative calculation of tenant MCP in-flight ceiling holds.
+
+        Counts queued/running/waiting_user/awaiting_acceptance runs net of credits
+        already committed (active reserves + settled) on each run's owned project.
+        When ``pending_project_id`` and ``pending_reserve_credits`` are provided, the
+        prospective reservation consumes its own MCP run's ceiling so self-reserves
+        are never double-counted.
+        """
+        from app.adapters.mcp.repository import McpQuoteRunRepository
+
+        in_flight = await McpQuoteRunRepository(
+            self._session, tenant_id=self._tenant_id
+        ).list_in_flight_runs()
+        in_flight_hold = 0
+        remaining_pending = max(0, int(pending_reserve_credits))
+        for r in in_flight:
+            ceiling = int(r.credit_ceiling)
+            if ceiling <= 0:
+                continue
+            if r.owned_project_id is None:
+                in_flight_hold += ceiling
+                continue
+            entries = await self.list_project_entries(r.owned_project_id)
+            terminal_res = {
+                e.reservation_id for e in entries if e.entry_type in {"settle", "release"}
+            }
+            proj_active_reserved = sum(
+                int(e.credits)
+                for e in entries
+                if e.entry_type == "reserve" and e.reservation_id not in terminal_res
+            )
+            proj_settled = sum(
+                int(e.credits) for e in entries if e.entry_type == "settle"
+            )
+            proj_committed = proj_settled + proj_active_reserved
+            if (
+                pending_project_id is not None
+                and r.owned_project_id == pending_project_id
+                and remaining_pending > 0
+            ):
+                proj_committed += remaining_pending
+                remaining_pending = 0
+            in_flight_hold += max(0, ceiling - proj_committed)
+        return in_flight_hold
+
+    async def get_effective_balance_breakdown(
+        self,
+        *,
+        default_limit: int = 0,
+        pending_project_id: UUID | None = None,
+        pending_reserve_credits: int = 0,
+    ) -> tuple[CreditBalanceSnapshot, int, int, int | None]:
+        """Return (raw_ledger_balance, mcp_in_flight_hold, effective_available, synthetic_limit)."""
+        bal = await self.get_tenant_balance_breakdown(default_limit=default_limit)
+        account = await self.get_tenant_account()
+        synthetic_limit = (
+            int(account.synthetic_credit_limit)
+            if account is not None and account.synthetic_credit_limit is not None
+            else None
+        )
+        in_flight_hold = await self.compute_mcp_in_flight_hold_credits(
+            pending_project_id=pending_project_id,
+            pending_reserve_credits=pending_reserve_credits,
+        )
+        effective_available = max(0, int(bal.available_credits) - in_flight_hold)
+        return bal, in_flight_hold, effective_available, synthetic_limit
 
     async def list_seller_ledger_entries(
         self,

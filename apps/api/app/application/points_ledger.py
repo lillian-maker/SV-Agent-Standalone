@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
+from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
@@ -75,6 +77,25 @@ class FrozenWaiverStateError(Exception):
 
 class FrozenWaiverConflictError(Exception):
     code = "WAIVER_ALREADY_RESOLVED"
+
+
+_MAX_ASSET_LINEAGE_DEPTH = 16
+
+
+def _is_sha256_hex(value: object) -> bool:
+    return (
+        isinstance(value, str)
+        and len(value) == 64
+        and all(ch in "0123456789abcdefABCDEF" for ch in value)
+    )
+
+
+def _compute_file_sha256(file_path: Path) -> str:
+    digest = hashlib.sha256()
+    with file_path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 _BLOCKING_WAIVER_REASONS: frozenset[str] = frozenset(
@@ -575,15 +596,20 @@ class PointsLedgerService:
                 f"limit {project_credit_limit}.",
             )
 
-        # 5. Tenant balance check accounting for active reserves, freezes & waivers.
+        # 5. Tenant balance check accounting for active reserves, freezes, waivers & MCP in-flight holds.
         if sell_quote.credits > 0:
-            balance = await self._repo.get_tenant_balance_breakdown(
-                default_limit=settings.local_ledger_default_available_credits
+            balance, in_flight_hold_after, _effective, _limit = (
+                await self._repo.get_effective_balance_breakdown(
+                    default_limit=settings.local_ledger_default_available_credits,
+                    pending_project_id=project_id,
+                    pending_reserve_credits=sell_quote.credits,
+                )
             )
-            if balance.available_credits < sell_quote.credits:
+            effective_after = balance.available_credits - sell_quote.credits - in_flight_hold_after
+            if effective_after < 0:
                 raise InsufficientCreditsError(
-                    f"Available credits {balance.available_credits} are insufficient "
-                    f"for required {sell_quote.credits} credits."
+                    f"Available credits {max(0, balance.available_credits - in_flight_hold_after)} "
+                    f"are insufficient for required {sell_quote.credits} credits."
                 )
 
         cost_per_credit = (
@@ -887,13 +913,17 @@ class PointsLedgerService:
             int(w.credits) for w in to_reinstate if w.waiver_status == "waived"
         )
         if needed_credits > 0:
-            balance = await self._repo.get_tenant_balance_breakdown(
-                default_limit=settings.local_ledger_default_available_credits
+            balance, in_flight_hold_after, _effective, _limit = (
+                await self._repo.get_effective_balance_breakdown(
+                    default_limit=settings.local_ledger_default_available_credits,
+                    pending_project_id=project_id,
+                    pending_reserve_credits=needed_credits,
+                )
             )
-            if balance.available_credits < needed_credits:
+            if balance.available_credits - needed_credits - in_flight_hold_after < 0:
                 raise InsufficientCreditsError(
-                    f"Available credits {balance.available_credits} are insufficient "
-                    f"to reinstate {needed_credits} credits for reused shots."
+                    f"Available credits {max(0, balance.available_credits - in_flight_hold_after)} "
+                    f"are insufficient to reinstate {needed_credits} credits for reused shots."
                 )
 
         appended: list[CreditWaiverEntryRecord] = []
@@ -1149,9 +1179,12 @@ class PointsLedgerService:
                     assemble_finished_at = step.finished_at or project.updated_at
                     break
 
-        # 1. Exact artifact sha256 matches a waived/frozen failed assembly.
-        if current_sha256 is not None and current_sha256 in blocked_shas:
-            return True
+        # 1. Exact artifact sha256 matches a waived/frozen failed assembly (own or tenant-wide fallback).
+        if current_sha256 is not None:
+            if current_sha256 in blocked_shas:
+                return True
+            if current_sha256 in await self._collect_tenant_blocked_sha256s():
+                return True
 
         # 2. Any shot version used in the current assembly is still waived/frozen.
         if active_blocked_sv_ids:
@@ -1188,13 +1221,70 @@ class PointsLedgerService:
                 "delivery and download are blocked."
             )
 
-    async def assert_media_asset_deliverable(
+    async def _collect_tenant_blocked_sha256s(self) -> set[str]:
+        """Collect all SHA-256 digests currently blocked by waivers/freezes across the tenant."""
+        waivers = await self._repo.list_all_waivers_for_tenant()
+        if not waivers:
+            return set()
+        blocked_shas, active_blocked_sv_ids, _ = _compute_waiver_block_sets(waivers)
+        result = set(blocked_shas)
+        if active_blocked_sv_ids:
+            from app.adapters.db.video_project_models import VideoProjectRecord
+            from app.adapters.db.video_shot_models import VideoProjectShotVersionRecord
+
+            sv_rows = (
+                await self._session.execute(
+                    select(
+                        VideoProjectShotVersionRecord.clip_sha256,
+                        VideoProjectShotVersionRecord.tts_sha256,
+                    )
+                    .join(
+                        VideoProjectRecord,
+                        VideoProjectRecord.id == VideoProjectShotVersionRecord.project_id,
+                    )
+                    .where(
+                        VideoProjectRecord.tenant_id == self._repo.tenant_id,
+                        VideoProjectShotVersionRecord.id.in_(active_blocked_sv_ids),
+                    )
+                )
+            ).all()
+            for clip_sha, tts_sha in sv_rows:
+                if _is_sha256_hex(clip_sha):
+                    result.add(clip_sha)
+                if _is_sha256_hex(tts_sha):
+                    result.add(tts_sha)
+        return result
+
+    async def assert_sha256_not_tenant_waiver_blocked(self, *sha256s: str | None) -> None:
+        """Layer 2 fallback: block any byte digest matching a tenant blocking waiver artifact/shot."""
+        candidates = {s for s in sha256s if _is_sha256_hex(s)}
+        if not candidates:
+            return
+        blocked = await self._collect_tenant_blocked_sha256s()
+        if candidates & blocked:
+            raise ArtifactWaivedNotDeliverableError(
+                "These media bytes match a waived or frozen artifact in this tenant; "
+                "delivery and download are blocked."
+            )
+
+    async def assert_file_not_tenant_waiver_blocked(self, file_path: Path) -> None:
+        """Layer 2 fallback for file routes lacking stored SHA-256; skips disk read if tenant has no waivers."""
+        blocked = await self._collect_tenant_blocked_sha256s()
+        if not blocked:
+            return
+        digest = _compute_file_sha256(file_path)
+        if digest in blocked:
+            raise ArtifactWaivedNotDeliverableError(
+                "These media bytes match a waived or frozen artifact in this tenant; "
+                "delivery and download are blocked."
+            )
+
+    async def _assert_project_media_sha_deliverable(
         self,
         project_id: UUID,
         *,
         asset_sha256: str | None,
     ) -> None:
-        """Block downloading library media assets whose bytes match a waived artifact or shot."""
         waivers = await self._repo.list_waivers_for_project(project_id)
         if not waivers:
             return
@@ -1228,6 +1318,162 @@ class PointsLedgerService:
             raise ArtifactWaivedNotDeliverableError(
                 "This project has an active unscoped waiver; media asset download is blocked."
             )
+
+    async def _collect_media_asset_lineage(
+        self,
+        start_asset_id: UUID,
+        *,
+        visited: set[UUID] | None = None,
+    ) -> list[Any]:
+        """Trace media_assets.source_asset_id (and content_duplicate_of_id) ancestors with cycle/depth guards."""
+        from app.adapters.db.media_asset_repository import MediaAssetRepository
+
+        repo = MediaAssetRepository(self._session, tenant_id=self._repo.tenant_id)
+        seen = visited if visited is not None else set()
+        ancestors: list[Any] = []
+        queue: list[tuple[UUID, int]] = [(start_asset_id, 0)]
+        while queue:
+            cur_id, depth = queue.pop(0)
+            if cur_id in seen or depth > _MAX_ASSET_LINEAGE_DEPTH:
+                continue
+            seen.add(cur_id)
+            rec = await repo.get(cur_id)
+            if rec is None:
+                continue
+            ancestors.append(rec)
+            if depth >= _MAX_ASSET_LINEAGE_DEPTH:
+                continue
+            for next_id in (rec.source_asset_id, rec.content_duplicate_of_id):
+                if next_id is not None and next_id not in seen:
+                    queue.append((next_id, depth + 1))
+        return ancestors
+
+    async def assert_media_asset_deliverable(
+        self,
+        project_id: UUID,
+        *,
+        asset_sha256: str | None,
+        asset_id: UUID | None = None,
+        extra_sha256s: Sequence[str | None] = (),
+    ) -> None:
+        """Block library media assets via Layer 1 (origin project & source_asset_id lineage) + Layer 2 (tenant SHA-256)."""
+        # Layer 1a: direct owning project.
+        await self._assert_project_media_sha_deliverable(
+            project_id,
+            asset_sha256=asset_sha256,
+        )
+        candidate_shas: list[str | None] = [asset_sha256, *extra_sha256s]
+        # Layer 1b: trace source_asset_id / content_duplicate_of_id lineage to root assets.
+        if asset_id is not None:
+            ancestors = await self._collect_media_asset_lineage(asset_id)
+            for anc in ancestors:
+                if anc.sha256:
+                    candidate_shas.append(anc.sha256)
+                await self._assert_project_media_sha_deliverable(
+                    anc.source_project_id,
+                    asset_sha256=anc.sha256,
+                )
+                if asset_sha256 and asset_sha256 != anc.sha256:
+                    await self._assert_project_media_sha_deliverable(
+                        anc.source_project_id,
+                        asset_sha256=asset_sha256,
+                    )
+        # Layer 2: tenant-wide SHA-256 fallback across all blocking waivers.
+        await self.assert_sha256_not_tenant_waiver_blocked(*candidate_shas)
+
+    async def assert_project_asset_deliverable(
+        self,
+        project_id: UUID,
+        *,
+        asset_sha256: str | None,
+    ) -> None:
+        """Block project asset files via Layer 1 (project + reused brief/sha lineage) + Layer 2 (tenant SHA-256)."""
+        from app.adapters.db.media_asset_models import MediaAssetRecord
+        from app.adapters.db.video_project_repository import VideoProjectRepository
+
+        # Layer 1a: owning project itself.
+        await self._assert_project_media_sha_deliverable(
+            project_id,
+            asset_sha256=asset_sha256,
+        )
+        candidate_shas: list[str | None] = [asset_sha256]
+        seed_asset_ids: set[UUID] = set()
+        fallback_source_projects: set[UUID] = set()
+
+        # Locate origin from project.brief.reused_assets / reused_asset_ids.
+        project = await VideoProjectRepository(
+            self._session, tenant_id=self._repo.tenant_id
+        ).get(project_id)
+        if project is not None and isinstance(project.brief, dict):
+            reused_list = project.brief.get("reused_assets")
+            if isinstance(reused_list, list):
+                for entry in reused_list:
+                    if not isinstance(entry, dict):
+                        continue
+                    entry_sha = entry.get("sha256")
+                    sha_matches = (
+                        not asset_sha256
+                        or not isinstance(entry_sha, str)
+                        or not entry_sha
+                        or entry_sha == asset_sha256
+                    )
+                    if not sha_matches:
+                        continue
+                    raw_aid = entry.get("asset_id")
+                    if isinstance(raw_aid, str):
+                        try:
+                            seed_asset_ids.add(UUID(raw_aid))
+                        except ValueError:
+                            pass
+                    raw_spid = entry.get("source_project_id")
+                    if isinstance(raw_spid, str):
+                        try:
+                            fallback_source_projects.add(UUID(raw_spid))
+                        except ValueError:
+                            pass
+            raw_ids = project.brief.get("reused_asset_ids")
+            if isinstance(raw_ids, list):
+                for raw_id in raw_ids:
+                    if isinstance(raw_id, str):
+                        try:
+                            seed_asset_ids.add(UUID(raw_id))
+                        except ValueError:
+                            pass
+
+        # Locate origin media_assets by SHA-256 within the tenant.
+        if _is_sha256_hex(asset_sha256):
+            matched_ids = (
+                await self._session.scalars(
+                    select(MediaAssetRecord.id).where(
+                        MediaAssetRecord.tenant_id == self._repo.tenant_id,
+                        MediaAssetRecord.sha256 == asset_sha256,
+                    )
+                )
+            ).all()
+            seed_asset_ids.update(matched_ids)
+
+        visited: set[UUID] = set()
+        for aid in seed_asset_ids:
+            for anc in await self._collect_media_asset_lineage(aid, visited=visited):
+                if anc.sha256:
+                    candidate_shas.append(anc.sha256)
+                await self._assert_project_media_sha_deliverable(
+                    anc.source_project_id,
+                    asset_sha256=anc.sha256,
+                )
+                if asset_sha256 and asset_sha256 != anc.sha256:
+                    await self._assert_project_media_sha_deliverable(
+                        anc.source_project_id,
+                        asset_sha256=asset_sha256,
+                    )
+        for spid in fallback_source_projects:
+            await self._assert_project_media_sha_deliverable(
+                spid,
+                asset_sha256=asset_sha256,
+            )
+
+        # Layer 2: tenant-wide SHA-256 fallback across all blocking waivers.
+        await self.assert_sha256_not_tenant_waiver_blocked(*candidate_shas)
 
     def _quote_sell_for_operation(
         self,

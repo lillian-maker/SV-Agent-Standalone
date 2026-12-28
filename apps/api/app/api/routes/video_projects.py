@@ -444,6 +444,7 @@ async def upload_motion_reference(
 async def download_motion_reference(
     filename: str,
     account_context: AccountContextDependency,
+    session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> FileResponse:
     if "/" in filename or "\\" in filename or filename.startswith("."):
         raise ApiProblem(
@@ -479,6 +480,21 @@ async def download_motion_reference(
             title="Media asset not found",
             detail="The requested motion reference does not exist.",
         )
+    if isinstance(session, AsyncSession):
+        from app.application.points_ledger import (
+            ArtifactWaivedNotDeliverableError,
+            PointsLedgerService,
+        )
+
+        try:
+            await PointsLedgerService(session).assert_file_not_tenant_waiver_blocked(resolved)
+        except ArtifactWaivedNotDeliverableError as exc:
+            raise ApiProblem(
+                status=409,
+                code=exc.code,
+                title="Artifact not deliverable",
+                detail=str(exc),
+            ) from exc
     suffix = resolved.suffix.lower()
     media_type = _MOTION_SUFFIX_MIME.get(suffix, "video/mp4")
     return FileResponse(resolved, media_type=media_type, filename=filename)
@@ -812,6 +828,23 @@ async def download_project_asset(
             title="Media asset not found",
             detail="The requested media asset does not exist.",
         )
+    from app.application.points_ledger import (
+        ArtifactWaivedNotDeliverableError,
+        PointsLedgerService,
+    )
+
+    try:
+        await PointsLedgerService(session).assert_project_asset_deliverable(
+            project_id,
+            asset_sha256=asset.sha256,
+        )
+    except ArtifactWaivedNotDeliverableError as exc:
+        raise ApiProblem(
+            status=409,
+            code=exc.code,
+            title="Artifact not deliverable",
+            detail=str(exc),
+        ) from exc
     safe_rel = validate_project_storage_path(
         asset.storage_path,
         tenant_id=account_context.tenant_id,

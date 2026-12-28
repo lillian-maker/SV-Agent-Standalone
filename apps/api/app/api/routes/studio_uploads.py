@@ -306,6 +306,23 @@ async def download_direct_upload_file(
             title="Upload not found",
             detail="The requested verified upload file is unavailable.",
         )
+    if isinstance(session, AsyncSession) and record.sha256:
+        from app.application.points_ledger import (
+            ArtifactWaivedNotDeliverableError,
+            PointsLedgerService,
+        )
+
+        try:
+            await PointsLedgerService(session).assert_sha256_not_tenant_waiver_blocked(
+                record.sha256
+            )
+        except ArtifactWaivedNotDeliverableError as exc:
+            raise ApiProblem(
+                status=409,
+                code=exc.code,
+                title="Artifact not deliverable",
+                detail=str(exc),
+            ) from exc
     return FileResponse(
         resolved,
         media_type=record.verified_mime_type or record.declared_content_type,

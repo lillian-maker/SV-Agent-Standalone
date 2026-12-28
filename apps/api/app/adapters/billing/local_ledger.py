@@ -50,7 +50,16 @@ class LocalPointsLedgerAdapter:
                 source="local",
             )
         repo = PointsLedgerRepository(self._session_getter(), tenant_id=tenant_id)
-        return await repo.get_tenant_balance_breakdown(default_limit=self._default_limit)
+        bal, in_flight_hold, effective_available, _limit = (
+            await repo.get_effective_balance_breakdown(default_limit=self._default_limit)
+        )
+        return CreditBalanceSnapshot(
+            available_credits=effective_available,
+            reserved_credits=int(bal.reserved_credits) + in_flight_hold,
+            reconciling_credits=int(bal.reconciling_credits),
+            updated_at=bal.updated_at,
+            source=bal.source,
+        )
 
     async def reserve(self, request: LedgerReserveRequest) -> LedgerReserveResponse:
         if self._session_getter is None:
@@ -62,15 +71,23 @@ class LocalPointsLedgerAdapter:
                 available_credits=self._default_limit - request.credits,
             )
         repo = PointsLedgerRepository(self._session_getter(), tenant_id=request.tenant_id)
-        bal = await repo.get_tenant_balance_breakdown(default_limit=self._default_limit)
-        if request.credits > 0 and bal.available_credits < request.credits:
+        bal, in_flight_hold_after, _effective, _limit = (
+            await repo.get_effective_balance_breakdown(
+                default_limit=self._default_limit,
+                pending_project_id=request.project_id,
+                pending_reserve_credits=request.credits,
+            )
+        )
+        effective_after = int(bal.available_credits) - int(request.credits) - in_flight_hold_after
+        if request.credits > 0 and effective_after < 0:
             raise InsufficientCreditsError(
-                f"Available credits {bal.available_credits} < required {request.credits}."
+                f"Available credits {max(0, int(bal.available_credits) - in_flight_hold_after)} "
+                f"< required {request.credits}."
             )
         return LedgerReserveResponse(
             external_reservation_id=None,
             status="reserved",
-            available_credits=bal.available_credits - request.credits,
+            available_credits=max(0, effective_after),
         )
 
     async def settle(self, request: LedgerSettleRequest) -> LedgerTerminalResponse:

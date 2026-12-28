@@ -1703,43 +1703,11 @@ class McpService:
         *,
         tenant_id: UUID,
     ) -> tuple[CreditBalanceSnapshot, int, int, int | None]:
-        """Compute tenant balance net of B4 ledger state and MCP in-flight holds (incl. waiting_user)."""
+        """Delegate effective balance and MCP in-flight hold computation to the ledger repository."""
         ledger_repo = PointsLedgerRepository(session, tenant_id=tenant_id)
-        bal = await ledger_repo.get_tenant_balance_breakdown(
+        return await ledger_repo.get_effective_balance_breakdown(
             default_limit=self._cfg.local_ledger_default_available_credits
         )
-        account = await ledger_repo.get_tenant_account()
-        synthetic_limit = (
-            int(account.synthetic_credit_limit)
-            if account is not None and account.synthetic_credit_limit is not None
-            else None
-        )
-        in_flight = await McpQuoteRunRepository(
-            session, tenant_id=tenant_id
-        ).list_in_flight_runs()
-        in_flight_hold = 0
-        for r in in_flight:
-            ceiling = int(r.credit_ceiling)
-            if ceiling <= 0:
-                continue
-            if r.owned_project_id is None:
-                in_flight_hold += ceiling
-                continue
-            entries = await ledger_repo.list_project_entries(r.owned_project_id)
-            terminal_res = {
-                e.reservation_id for e in entries if e.entry_type in {"settle", "release"}
-            }
-            proj_active_reserved = sum(
-                int(e.credits)
-                for e in entries
-                if e.entry_type == "reserve" and e.reservation_id not in terminal_res
-            )
-            proj_settled = sum(
-                int(e.credits) for e in entries if e.entry_type == "settle"
-            )
-            in_flight_hold += max(0, ceiling - proj_settled - proj_active_reserved)
-        effective_available = max(0, int(bal.available_credits) - in_flight_hold)
-        return bal, in_flight_hold, effective_available, synthetic_limit
 
     async def _inspect_project_billing_and_waiver(
         self,
