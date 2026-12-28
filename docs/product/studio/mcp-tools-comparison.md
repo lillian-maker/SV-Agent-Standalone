@@ -60,3 +60,14 @@
 ### 3.2 `docs/architecture/sage-decisions-native-agenticos-stable.md:2443`（归属 `### D-86` `L2431` 第 9 条收口）
 
 > 9. **鉴权通路收敛（D-72）**：无头执行器使用用户 bearer 派生的 15 分钟受限凭据，绑定 user、tenant、purpose，限定单次 run；保留用户级可撤销 key 作备选。统一审计字段 actor、credential_path、credential_id、account、tenant、purpose、action、result、request_id、time，入 `AuditEvent` 保留 365 天；Django `CredentialRegistry` 登记会话/键并每请求校验停用位；用途枚举 `external_ai_tool`、`automation`、`headless_executor`、`internal_ops`。
+
+---
+
+## 四、W3 / B7 结论：爆款复刻暂不经 MCP 开放（AD-10）
+
+- **决议（2026-12-28，设计闸门 Q3=A）**：W3 波次 **不**通过 MCP 暴露 `viral-remake` / 爆款复刻运行入口，`viral-remake` 在目录与生态映射中保持筹备不可运行状态。
+- **原因**：
+  1. 灵魂仓锁定契约 `sage-mcp-tools-v1.json` 规定 `sage_upload` 仅接收 `< 20 MB` 的图片（PNG/JPEG/WebP），无法上传参考视频（最大 200 MiB，MP4/MOV/WebM）。
+  2. B7 严禁修改灵魂仓与 11 个 MCP 工具注册表（`contracts-pin.json` 锁死 Epoch `1.4`）。
+  3. 爆款复刻需用户逐条勾选权利声明（`vr-rights-v1`，绑定 `reference_upload_id` 与 `reference_sha256`）并经网页端分镜批准闸门后进入生产。
+- **后续路径**：待后续波次与 Store / 灵魂仓协商跨通道上传或“引用网页端已验证 `reference_upload_id` + 权利声明确认”协议后另立设计评估。

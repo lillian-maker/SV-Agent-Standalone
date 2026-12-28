@@ -43,6 +43,7 @@ from app.adapters.db.tenant_guard import (
 from app.adapters.db.video_project_models import VideoProjectRecord
 from app.adapters.db.video_project_outbox_repository import WorkerDeadLetterRepository
 from app.adapters.db.video_project_repository import VideoProjectRepository
+from app.adapters.db.viral_replication_models import ViralReplicationJobRecord
 from app.adapters.media.ffmpeg_assembler import FfmpegMediaAssembler
 from app.adapters.media.ffmpeg_frames import FfmpegFrameExtractor
 from app.adapters.media.ffmpeg_quality import FfmpegQualityProbe
@@ -451,7 +452,7 @@ def _dead_letter_to_redis_fallback(payload: dict[str, object]) -> None:
 async def _dead_letter_and_fail(
     *,
     task_name: str,
-    entity_type: Literal["job", "video_project"],
+    entity_type: Literal["job", "video_project", "viral_replication_job"],
     entity_id: UUID,
     celery_task_id: str | None,
     retries: int,
@@ -500,6 +501,19 @@ async def _dead_letter_and_fail(
                         error_code=error_code,
                         error_detail=safe_detail[:500],
                     )
+            elif entity_type == "viral_replication_job":
+                vr_job = await session.scalar(
+                    select(ViralReplicationJobRecord)
+                    .where(ViralReplicationJobRecord.id == entity_id)
+                    .with_for_update()
+                    .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
+                )
+                if vr_job is not None and vr_job.status in {"decomposing", "adapting"}:
+                    vr_job.status = "reconciling"
+                    vr_job.error_code = error_code
+                    vr_job.error_detail = safe_detail[:500]
+                    vr_job.updated_at = datetime.now(UTC)
+                    await session.flush()
             else:
                 projects = VideoProjectRepository(session)
                 project = await projects.get_for_update(entity_id)
@@ -538,7 +552,7 @@ async def _dead_letter_and_fail(
 
 async def _validate_worker_entity_tenant(
     *,
-    entity_type: Literal["job", "video_project"],
+    entity_type: Literal["job", "video_project", "viral_replication_job"],
     entity_id: UUID,
     expected_tenant_id: UUID,
 ) -> tuple[bool, UUID | None]:
@@ -551,6 +565,12 @@ async def _validate_worker_entity_tenant(
                 owner = await session.scalar(
                     select(JobRecord.tenant_id)
                     .where(JobRecord.id == entity_id)
+                    .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
+                )
+            elif entity_type == "viral_replication_job":
+                owner = await session.scalar(
+                    select(ViralReplicationJobRecord.tenant_id)
+                    .where(ViralReplicationJobRecord.id == entity_id)
                     .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
                 )
             else:
@@ -569,7 +589,7 @@ async def _validate_worker_entity_tenant(
 async def _record_tenant_mismatch_dead_letter(
     *,
     task_name: str,
-    entity_type: Literal["job", "video_project"],
+    entity_type: Literal["job", "video_project", "viral_replication_job"],
     entity_id: UUID,
     owner_tenant_id: UUID,
     presented_tenant_id: UUID,
@@ -616,7 +636,7 @@ def _execute_bounded_task(
     task: object,
     *,
     task_name: str,
-    entity_type: Literal["job", "video_project"],
+    entity_type: Literal["job", "video_project", "viral_replication_job"],
     entity_id: UUID,
     tenant_id: str | None,
     runner: Callable[[], Coroutine[Any, Any, str | None]],
@@ -771,7 +791,11 @@ def _execute_bounded_task(
                         celery_task_id=celery_task_id,
                         retries=retries,
                         error_code=exhausted_code,
-                        error_detail=f"{type(exc).__name__}: {exc}",
+                        error_detail=(
+                            type(exc).__name__
+                            if entity_type == "viral_replication_job"
+                            else f"{type(exc).__name__}: {exc}"
+                        ),
                     )
                 )
                 return None
@@ -797,7 +821,11 @@ def _execute_bounded_task(
                     celery_task_id=celery_task_id,
                     retries=retries,
                     error_code=failed_code,
-                    error_detail=f"{type(exc).__name__}: {exc}",
+                    error_detail=(
+                        type(exc).__name__
+                        if entity_type == "viral_replication_job"
+                        else f"{type(exc).__name__}: {exc}"
+                    ),
                 )
             )
             return None
@@ -859,6 +887,19 @@ def dispatch_video_project_step(
             )
         else:
             _invoke_delay(run_video_project_step.delay, project_id, tenant_id)
+    except Exception as exc:
+        raise OSError("Celery broker did not accept the task") from exc
+
+
+def dispatch_viral_replication_task(task_name: str, job_id: UUID, tenant_id: UUID) -> None:
+    if task_name == "app.worker.tasks.run_viral_replication_decompose":
+        dispatch = run_viral_replication_decompose.delay
+    elif task_name == "app.worker.tasks.run_viral_replication_adapt":
+        dispatch = run_viral_replication_adapt.delay
+    else:
+        raise ValueError(f"unsupported viral replication outbox task {task_name}")
+    try:
+        _invoke_delay(dispatch, job_id, tenant_id)
     except Exception as exc:
         raise OSError("Celery broker did not accept the task") from exc
 
@@ -1323,4 +1364,77 @@ def run_video_project_step(
         runner=lambda: _run_video_project_step(
             parsed_id, shot_version_id=parsed_shot_version_id
         ),
+    )
+
+
+async def _run_viral_replication_stage(job_id: UUID, tenant_id: UUID, stage: str) -> str:
+    from app.adapters.db.tenant_guard import tenant_scope
+    from app.application.viral_replication_executor import ViralReplicationExecutor
+
+    engine = create_async_engine(settings.database_url, poolclass=NullPool)
+    session_factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        with tenant_scope(tenant_id):
+            async with session_factory() as session, session.begin():
+                executor = ViralReplicationExecutor(session, tenant_id=tenant_id)
+                if stage == "decompose":
+                    return await executor.execute_decompose(job_id)
+                return await executor.execute_adapt(job_id)
+    finally:
+        await engine.dispose()
+
+
+@celery_app.task(
+    bind=True,
+    name="app.worker.tasks.run_viral_replication_decompose",
+    autoretry_for=TRANSIENT_INFRASTRUCTURE_ERRORS,
+    retry_backoff=True,
+    retry_backoff_max=60,
+    retry_jitter=True,
+    max_retries=settings.celery_task_max_retries,
+    soft_time_limit=settings.celery_video_soft_time_limit,
+    time_limit=settings.celery_video_time_limit,
+)
+def run_viral_replication_decompose(
+    task: object,
+    job_id: str,
+    tenant_id: str,
+) -> str | None:
+    parsed_job = UUID(job_id)
+    parsed_tenant = UUID(tenant_id)
+    return _execute_bounded_task(
+        task,
+        task_name="app.worker.tasks.run_viral_replication_decompose",
+        entity_type="viral_replication_job",
+        entity_id=parsed_job,
+        tenant_id=tenant_id,
+        runner=lambda: _run_viral_replication_stage(parsed_job, parsed_tenant, "decompose"),
+    )
+
+
+@celery_app.task(
+    bind=True,
+    name="app.worker.tasks.run_viral_replication_adapt",
+    autoretry_for=TRANSIENT_INFRASTRUCTURE_ERRORS,
+    retry_backoff=True,
+    retry_backoff_max=60,
+    retry_jitter=True,
+    max_retries=settings.celery_task_max_retries,
+    soft_time_limit=settings.celery_script_soft_time_limit,
+    time_limit=settings.celery_script_time_limit,
+)
+def run_viral_replication_adapt(
+    task: object,
+    job_id: str,
+    tenant_id: str,
+) -> str | None:
+    parsed_job = UUID(job_id)
+    parsed_tenant = UUID(tenant_id)
+    return _execute_bounded_task(
+        task,
+        task_name="app.worker.tasks.run_viral_replication_adapt",
+        entity_type="viral_replication_job",
+        entity_id=parsed_job,
+        tenant_id=tenant_id,
+        runner=lambda: _run_viral_replication_stage(parsed_job, parsed_tenant, "adapt"),
     )

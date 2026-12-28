@@ -290,6 +290,7 @@ async def download_direct_upload_file(
             title="Upload not found",
             detail="The requested verified upload does not exist.",
         )
+    is_reference_video = record.purpose == "reference_video"
     output_root = Path(settings.video_project_output_dir).resolve()
     store = _object_store(output_root)
     materialized = await store.materialize(record.object_key)
@@ -323,13 +324,20 @@ async def download_direct_upload_file(
                 title="Artifact not deliverable",
                 detail=str(exc),
             ) from exc
+    if is_reference_video and not settings.reference_video_allow_inline_preview:
+        raise ApiProblem(
+            status=403,
+            code="UPLOAD_DOWNLOAD_RESTRICTED",
+            title="Reference video download restricted",
+            detail="Reference videos cannot be downloaded; they are used for structural analysis only.",
+        )
     return FileResponse(
         resolved,
         media_type=record.verified_mime_type or record.declared_content_type,
         filename=record.filename,
         content_disposition_type="inline",
         headers={
-            "Cache-Control": "private, max-age=300",
+            "Cache-Control": "no-store" if is_reference_video else "private, max-age=300",
             "X-Content-Type-Options": "nosniff",
         },
     )

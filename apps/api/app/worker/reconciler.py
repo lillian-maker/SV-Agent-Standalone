@@ -2,6 +2,7 @@ import argparse
 import asyncio
 import json
 import logging
+from pathlib import Path
 from uuid import UUID
 
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -9,12 +10,17 @@ from sqlalchemy.pool import NullPool
 
 from app.adapters.db.tenant_guard import tenant_scope
 from app.adapters.mcp.reconciler import reconcile_expired_mcp_appeals
-from app.application.direct_uploads import reconcile_expired_direct_uploads
+from app.adapters.storage.object_store import DualWriteObjectStore, build_object_store
+from app.application.direct_uploads import (
+    reconcile_expired_direct_uploads,
+    reconcile_expired_reference_videos,
+)
 from app.application.outbox import (
     publish_job_outbox,
     publish_video_project_outbox,
     reconcile_pending_outbox,
     reconcile_video_project_outbox,
+    reconcile_viral_replication_outbox,
     retry_dead_outbox,
     retry_dead_video_project_outbox,
 )
@@ -22,10 +28,36 @@ from app.application.points_reconciliation import PointsLedgerReconciliationServ
 from app.observability.logging import configure_logging
 from app.observability.metrics import METRICS_REGISTRY
 from app.settings import settings
-from app.worker.tasks import dispatch_job, dispatch_video_project_step
+from app.worker.tasks import (
+    dispatch_job,
+    dispatch_video_project_step,
+    dispatch_viral_replication_task,
+)
 
 LOGGER = logging.getLogger(__name__)
 RECONCILE_INTERVAL_SECONDS = 5
+
+
+def _build_reconciler_object_store(output_root: Path) -> DualWriteObjectStore:
+    return build_object_store(
+        output_root,
+        bucket=settings.cos_bucket,
+        region=settings.cos_region,
+        secret_id=(
+            settings.cos_secret_id.get_secret_value()
+            if settings.cos_secret_id is not None
+            else ""
+        ),
+        secret_key=(
+            settings.cos_secret_key.get_secret_value()
+            if settings.cos_secret_key is not None
+            else ""
+        ),
+        prefix=settings.cos_prefix,
+        legacy_read_prefixes=settings.parsed_cos_legacy_read_prefixes(),
+        default_presign_ttl_seconds=settings.cos_presign_ttl_seconds,
+        endpoint_url=settings.cos_endpoint_url,
+    )
 
 
 async def run_once() -> None:
@@ -71,7 +103,13 @@ async def run_once() -> None:
                     "dead_lettered": video_result.dead_lettered,
                 },
             )
-        upload_cleanup = await reconcile_expired_direct_uploads(factory)
+        output_root = Path(settings.video_project_output_dir).resolve()
+        object_store = _build_reconciler_object_store(output_root)
+        upload_cleanup = await reconcile_expired_direct_uploads(
+            factory,
+            output_root=output_root,
+            object_store=object_store,
+        )
         if upload_cleanup.expired_count or upload_cleanup.deleted_files:
             LOGGER.info(
                 "cleaned expired direct uploads scanned=%s expired=%s deleted=%s",
@@ -93,6 +131,53 @@ async def run_once() -> None:
                 extra={
                     "event": "mcp_appeals_auto_accepted",
                     "auto_accepted": mcp_auto_accepted,
+                },
+            )
+        vr_result = await reconcile_viral_replication_outbox(
+            factory, dispatch_viral_replication_task
+        )
+        if vr_result.claimed or vr_result.dead_lettered:
+            LOGGER.info(
+                "reconciled viral_replication_outbox claimed=%s published=%s failed=%s dead_lettered=%s",
+                vr_result.claimed,
+                vr_result.published,
+                vr_result.failed,
+                vr_result.dead_lettered,
+                extra={
+                    "event": "viral_replication_outbox_reconciled",
+                    "claimed": vr_result.claimed,
+                    "published": vr_result.published,
+                    "failed": vr_result.failed,
+                    "dead_lettered": vr_result.dead_lettered,
+                },
+            )
+        ref_purge = await reconcile_expired_reference_videos(
+            factory,
+            output_root=output_root,
+            object_store=object_store,
+        )
+        if (
+            ref_purge.purged_count
+            or ref_purge.deferred_count
+            or ref_purge.timed_out_jobs
+            or ref_purge.failed_deletes
+        ):
+            LOGGER.info(
+                "purged expired reference videos scanned=%s purged=%s deferred=%s timed_out=%s deleted=%s failed=%s",
+                ref_purge.scanned,
+                ref_purge.purged_count,
+                ref_purge.deferred_count,
+                ref_purge.timed_out_jobs,
+                ref_purge.deleted_files,
+                ref_purge.failed_deletes,
+                extra={
+                    "event": "reference_videos_purged",
+                    "scanned": ref_purge.scanned,
+                    "purged": ref_purge.purged_count,
+                    "deferred": ref_purge.deferred_count,
+                    "timed_out_jobs": ref_purge.timed_out_jobs,
+                    "deleted": ref_purge.deleted_files,
+                    "failed_deletes": ref_purge.failed_deletes,
                 },
             )
     finally:
@@ -227,6 +312,21 @@ def parse_args() -> argparse.Namespace:
 
     cleanup_uploads = commands.add_parser("cleanup-expired-uploads")
     cleanup_uploads.add_argument("--batch-size", type=int, default=100)
+
+    purge_refs = commands.add_parser("purge-expired-reference-videos")
+    purge_refs.add_argument("--batch-size", type=int, default=100)
+
+    resolve_vr = commands.add_parser("resolve-viral-replication-reconciling")
+    resolve_vr.add_argument("--tenant-id", type=UUID, required=True)
+    resolve_vr.add_argument("--job-id", type=UUID, required=True)
+    resolve_vr.add_argument(
+        "--decision",
+        choices=["confirm_charged", "confirm_not_charged"],
+        required=True,
+    )
+    resolve_vr.add_argument("--operator", required=True)
+    resolve_vr.add_argument("--note", required=True)
+    resolve_vr.add_argument("--json", dest="as_json", action="store_true")
 
     resolve_waiver = commands.add_parser("resolve-frozen-waiver")
     resolve_waiver.add_argument("--tenant-id", type=UUID, required=True)
@@ -472,6 +572,94 @@ async def cleanup_expired_uploads_cli(*, batch_size: int = 100) -> int:
         await engine.dispose()
 
 
+async def purge_expired_reference_videos_cli(*, batch_size: int = 100) -> int:
+    engine = create_async_engine(settings.database_url, poolclass=NullPool)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    output_root = Path(settings.video_project_output_dir).resolve()
+    object_store = _build_reconciler_object_store(output_root)
+    try:
+        result = await reconcile_expired_reference_videos(
+            factory,
+            output_root=output_root,
+            object_store=object_store,
+            batch_size=batch_size,
+        )
+        LOGGER.info(
+            "manual reference video purge scanned=%s purged=%s deferred=%s timed_out=%s deleted=%s failed=%s",
+            result.scanned,
+            result.purged_count,
+            result.deferred_count,
+            result.timed_out_jobs,
+            result.deleted_files,
+            result.failed_deletes,
+        )
+        return 0 if result.failed_deletes == 0 else 1
+    finally:
+        await engine.dispose()
+
+
+async def resolve_viral_replication_reconciling_cli(
+    *,
+    tenant_id: UUID,
+    job_id: UUID,
+    decision: str,
+    operator: str,
+    note: str,
+    as_json: bool = False,
+) -> int:
+    from typing import Literal, cast
+
+    from app.application.viral_replication import (
+        ViralReplicationError,
+        ViralReplicationService,
+    )
+
+    engine = create_async_engine(settings.database_url, poolclass=NullPool)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        with tenant_scope(tenant_id):
+            async with factory() as session, session.begin():
+                try:
+                    res = await ViralReplicationService(
+                        session, tenant_id=tenant_id
+                    ).reconcile_reconciling_job(
+                        job_id=job_id,
+                        decision=cast(
+                            Literal["confirm_charged", "confirm_not_charged"], decision
+                        ),
+                        operator=operator,
+                        note=note,
+                    )
+                except ViralReplicationError as exc:
+                    payload = {"ok": False, "code": exc.code, "detail": exc.detail}
+                    if as_json:
+                        print(json.dumps(payload, ensure_ascii=False, indent=2))
+                    else:
+                        LOGGER.error("resolve-viral-replication-reconciling failed: %s", exc.code)
+                    return 1
+        payload = {
+            "ok": True,
+            "job_id": str(res.job_id),
+            "status": res.status,
+            "decision": res.decision,
+            "reservation_id": str(res.reservation_id) if res.reservation_id else None,
+            "stage": res.stage,
+            "error_code": res.error_code,
+        }
+        if as_json:
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+        else:
+            LOGGER.info(
+                "resolved viral replication reconciling job_id=%s decision=%s code=%s",
+                res.job_id,
+                res.decision,
+                res.error_code,
+            )
+        return 0
+    finally:
+        await engine.dispose()
+
+
 if __name__ == "__main__":
     configure_logging(component="reconciler")
     args = parse_args()
@@ -495,6 +683,23 @@ if __name__ == "__main__":
     elif args.command == "cleanup-expired-uploads":
         raise SystemExit(
             asyncio.run(cleanup_expired_uploads_cli(batch_size=args.batch_size))
+        )
+    elif args.command == "purge-expired-reference-videos":
+        raise SystemExit(
+            asyncio.run(purge_expired_reference_videos_cli(batch_size=args.batch_size))
+        )
+    elif args.command == "resolve-viral-replication-reconciling":
+        raise SystemExit(
+            asyncio.run(
+                resolve_viral_replication_reconciling_cli(
+                    tenant_id=args.tenant_id,
+                    job_id=args.job_id,
+                    decision=args.decision,
+                    operator=args.operator,
+                    note=args.note,
+                    as_json=args.as_json,
+                )
+            )
         )
     elif args.command == "resolve-frozen-waiver":
         raise SystemExit(

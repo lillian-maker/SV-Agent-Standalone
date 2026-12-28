@@ -606,7 +606,7 @@ class WorkerDeadLetterRecord(Base):
     __tablename__ = "worker_dead_letters"
     __table_args__ = (
         CheckConstraint(
-            "entity_type IN ('job', 'video_project')",
+            "entity_type IN ('job', 'video_project', 'viral_replication_job')",
             name="ck_wdl_entity_type",
         ),
         CheckConstraint("retries >= 0", name="ck_wdl_retries"),

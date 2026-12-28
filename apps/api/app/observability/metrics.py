@@ -198,6 +198,11 @@ class MetricsRegistry:
             "Total Celery worker task executions by task name and outcome.",
             ("task_name", "outcome"),
         )
+        self.reference_video_purge_failures_total = CounterMetric(
+            "sv_agent_reference_video_purge_failures_total",
+            "Total failed reference video purge deletions awaiting retry.",
+            ("reason",),
+        )
         self.paid_calls_enabled.set(1.0)
         self.readiness_status.set(1.0)
 
@@ -249,6 +254,10 @@ class MetricsRegistry:
         with self._lock:
             self.worker_tasks_total.inc(task_name=task_name, outcome=outcome)
 
+    def inc_reference_video_purge_failure(self, *, reason: str) -> None:
+        with self._lock:
+            self.reference_video_purge_failures_total.inc(reason=reason or "unknown")
+
     def render(self) -> str:
         with self._lock:
             sections: tuple[CounterMetric | GaugeMetric | HistogramMetric, ...] = (
@@ -260,6 +269,7 @@ class MetricsRegistry:
                 self.paid_calls_blocked_total,
                 self.outbox_dead_letters_total,
                 self.worker_tasks_total,
+                self.reference_video_purge_failures_total,
             )
             lines: list[str] = []
             for metric in sections:
