@@ -377,26 +377,29 @@ class TenantQuotaService:
         *,
         tenant_monthly_budget: int,
         required_credits: int,
-        key_monthly_budget: int | None = None,
         now: datetime | None = None,
     ) -> None:
-        """Enforce MCP principal.monthly_credit_budget against monthly usage (Coordinator req)."""
+        """Enforce MCP principal.monthly_credit_budget against MCP-channel monthly usage only.
+
+        Per-key budget is checked separately via `mcp_key_monthly_usage`.
+        Full-channel tenant daily/monthly limits are checked via `enforce_credit_quotas`.
+        """
         current = now or datetime.now(UTC)
         effective = await self.get_effective_quota()
         m_start, m_end, m_retry = compute_monthly_window(current, effective.quota_timezone)
-        m_active, m_settled = await self._repo.get_window_credit_usage(
-            window_start=m_start, window_end=m_end
+        utc_month = current.astimezone(UTC).strftime("%Y-%m")
+        monthly_used = await self._repo.get_mcp_channel_monthly_usage(
+            window_start=m_start,
+            window_end=m_end,
+            utc_month=utc_month,
         )
-        monthly_used = m_active + m_settled
         cap = tenant_monthly_budget
-        if key_monthly_budget is not None:
-            cap = min(cap, key_monthly_budget)
         if required_credits > 0 and monthly_used + required_credits > cap:
             _record_quota_reject("mcp_monthly_budget", "mcp")
             raise QuotaExceededError(
                 "TENANT_MONTHLY_CREDIT_QUOTA_EXCEEDED",
                 (
-                    f"Monthly credits {monthly_used + required_credits} exceed "
+                    f"MCP monthly credits {monthly_used + required_credits} exceed "
                     f"MCP monthly budget {cap} ({effective.quota_timezone})."
                 ),
                 http_status=409,

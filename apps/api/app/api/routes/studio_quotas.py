@@ -115,8 +115,15 @@ async def update_tenant_quota_policy(
     payload: TenantQuotaOverrideRequest,
     request: Request,
     session: Annotated[AsyncSession, Depends(get_db_session)],
+    account_context: AccountContextDependency,
 ) -> TenantQuotaOverrideResponse:
-    """Governance-only append-only tenant quota override (desktop bearer + governance role)."""
+    """Governance-only append-only tenant quota override (desktop bearer + governance role).
+
+    HTTP callers may ONLY update their own tenant (cross-tenant -> 404) and may ONLY tighten
+    limits to <= platform defaults (raising above defaults requires ops CLI -> 403).
+    """
+    from app.settings import settings
+
     principal = getattr(request.state, "auth_principal", None)
     channel = str(getattr(principal, "channel", "") or "").strip()
     actor_id = str(
@@ -130,6 +137,55 @@ async def update_tenant_quota_policy(
             code="ROLE_FORBIDDEN",
             title="Channel forbidden",
             detail="Tenant quota overrides cannot be performed via web cookie session.",
+        )
+    if payload.tenant_id != account_context.tenant_id:
+        raise ApiProblem(
+            status=404,
+            code="NOT_FOUND",
+            title="Tenant not found",
+            detail="Tenant quota policy not found.",
+        )
+
+    default_bounds = (
+        ("daily_credit_limit", payload.daily_credit_limit, settings.quota_default_daily_credits),
+        ("monthly_credit_limit", payload.monthly_credit_limit, settings.quota_default_monthly_credits),
+        (
+            "single_run_credit_limit",
+            payload.single_run_credit_limit,
+            settings.quota_default_single_run_credits,
+        ),
+        ("batch_credit_limit", payload.batch_credit_limit, settings.quota_default_batch_credits),
+        (
+            "max_variants_per_batch",
+            payload.max_variants_per_batch,
+            settings.quota_default_max_variants_per_batch,
+        ),
+        (
+            "max_concurrent_projects",
+            payload.max_concurrent_projects,
+            settings.quota_default_max_concurrent_projects,
+        ),
+        (
+            "max_concurrent_shots",
+            payload.max_concurrent_shots,
+            settings.quota_default_max_concurrent_shots,
+        ),
+    )
+    exceeded_fields = [
+        f"{name} ({val} > default {default_val})"
+        for name, val, default_val in default_bounds
+        if val is not None and val > default_val
+    ]
+    if exceeded_fields:
+        raise ApiProblem(
+            status=403,
+            code="ROLE_FORBIDDEN",
+            title="Quota increase requires ops CLI",
+            detail=(
+                "HTTP governance route may only tighten limits to <= platform defaults; "
+                "use reconciler set-tenant-quota CLI to raise above defaults: "
+                + ", ".join(exceeded_fields)
+            ),
         )
 
     cmd = TenantQuotaOverrideCommand(
@@ -145,9 +201,9 @@ async def update_tenant_quota_policy(
     )
     try:
         async with session.begin():
-            with tenant_scope(payload.tenant_id):
+            with tenant_scope(account_context.tenant_id):
                 effective, audit = await TenantQuotaService(
-                    session, tenant_id=payload.tenant_id
+                    session, tenant_id=account_context.tenant_id
                 ).set_tenant_quota_override(
                     cmd,
                     actor_id=actor_id,
@@ -162,7 +218,7 @@ async def update_tenant_quota_policy(
         ) from exc
 
     return TenantQuotaOverrideResponse(
-        tenant_id=str(payload.tenant_id),
+        tenant_id=str(account_context.tenant_id),
         policy_id=str(effective.policy_id),
         policy_sequence=effective.policy_sequence,
         audit_event_id=str(audit.id),

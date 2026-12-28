@@ -1216,11 +1216,6 @@ async def run_next_step(
             await quota_svc.enforce_concurrent_projects(
                 exclude_project_id=project_id, channel="legacy"
             )
-            await quota_svc.enforce_credit_quotas(
-                required_credits=0,
-                project_id=project_id,
-                channel="legacy",
-            )
             project, outbox_id = await VideoProjectRunner(session).start_next_with_outbox(
                 project_id
             )

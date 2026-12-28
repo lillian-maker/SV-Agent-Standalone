@@ -1410,12 +1410,24 @@ async def cancel_video_project_route(
             if proj_check.batch_id is not None:
                 from app.application.video_batches import (
                     handoff_or_cancel_owned_shared_artifacts,
+                    promote_queued_batch_variants,
+                    reconcile_batch_status,
                 )
 
                 await handoff_or_cancel_owned_shared_artifacts(
                     session,
                     tenant_id=account_context.tenant_id,
                     cancelled_project_id=project_id,
+                )
+                await reconcile_batch_status(
+                    session,
+                    tenant_id=account_context.tenant_id,
+                    batch_id=proj_check.batch_id,
+                )
+                await promote_queued_batch_variants(
+                    session,
+                    tenant_id=account_context.tenant_id,
+                    batch_id=proj_check.batch_id,
                 )
             shots = await VideoShotRepository(
                 session, tenant_id=account_context.tenant_id
@@ -1707,10 +1719,15 @@ async def generate_all_shots(
             if cached is not None:
                 st, body = cached
                 return JSONResponse(status_code=st, content=body)
+            from app.application.tenant_quotas import TenantQuotaService
+
+            eff_quota = await TenantQuotaService(
+                session, tenant_id=account_context.tenant_id
+            ).get_effective_quota()
             await enforce_concurrent_project_limit(
                 session,
                 tenant_id=account_context.tenant_id,
-                max_concurrent_projects=settings.studio_max_concurrent_projects_per_tenant,
+                max_concurrent_projects=eff_quota.max_concurrent_projects,
                 exclude_project_id=project_id,
             )
             results = await VideoShotService(
@@ -1884,10 +1901,15 @@ async def _dispatch_single_shot(
             if cached is not None:
                 st, body = cached
                 return JSONResponse(status_code=st, content=body)
+            from app.application.tenant_quotas import TenantQuotaService
+
+            eff_quota = await TenantQuotaService(
+                session, tenant_id=tenant_id
+            ).get_effective_quota()
             await enforce_concurrent_project_limit(
                 session,
                 tenant_id=tenant_id,
-                max_concurrent_projects=settings.studio_max_concurrent_projects_per_tenant,
+                max_concurrent_projects=eff_quota.max_concurrent_projects,
                 exclude_project_id=project_id,
             )
             res = await VideoShotService(session, tenant_id=tenant_id).dispatch_shot_generation(
@@ -2544,8 +2566,8 @@ async def get_studio_metadata() -> StudioMetadataOutput:
         feature_flags=StudioFeatureFlagsOutput(
             reference_video_intent=False,
             viral_replication=False,
-            batch_variants=True,
-            multi_aspect_ratio=True,
+            batch_variants=settings.studio_feature_batch_variants,
+            multi_aspect_ratio=settings.studio_feature_multi_aspect_ratio,
             avatar_dubbing=False,
             ticket_auth=settings.web_ticket_auth_enabled,
         ),

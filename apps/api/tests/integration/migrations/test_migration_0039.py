@@ -1,4 +1,4 @@
-"""Migration 0039 round-trip test including existing tenant_sse_connections rows and append-only triggers."""
+"""Migration 0039 round-trip test including existing SSE rows, append-only triggers & safe downgrade."""
 
 from __future__ import annotations
 
@@ -20,9 +20,9 @@ PREV_REVISION = "0038_mcp_real_runs_auth_audit"
 HEAD_REVISION = "0039_batch_aspect_quotas"
 
 
-def _run_alembic(db_url: str, *args: str) -> None:
+def _run_alembic_raw(db_url: str, *args: str) -> subprocess.CompletedProcess[str]:
     env = {**os.environ, "REM_DATABASE_URL": db_url}
-    proc = subprocess.run(
+    return subprocess.run(
         ["uv", "run", "--project", str(API_DIR), "alembic", "-c", str(API_DIR / "alembic.ini"), *args],
         cwd=str(REPO_ROOT),
         env=env,
@@ -30,6 +30,10 @@ def _run_alembic(db_url: str, *args: str) -> None:
         text=True,
         check=False,
     )
+
+
+def _run_alembic(db_url: str, *args: str) -> None:
+    proc = _run_alembic_raw(db_url, *args)
     assert proc.returncode == 0, f"alembic {args} failed:\n{proc.stdout}\n{proc.stderr}"
 
 
@@ -52,7 +56,6 @@ async def test_migration_0039_roundtrip_existing_sse_rows_and_append_only_trigge
 
         _run_alembic(mig_url, "upgrade", PREV_REVISION)
 
-        # Seed existing tenant + video_project + tenant_sse_connections row on 0038.
         tid = uuid4()
         pid = uuid4()
         sse_id = uuid4()
@@ -84,7 +87,6 @@ async def test_migration_0039_roundtrip_existing_sse_rows_and_append_only_trigge
         finally:
             await eng.dispose()
 
-        # Upgrade 0038 -> 0039 and verify existing row survives + append-only triggers + XOR check.
         _run_alembic(mig_url, "upgrade", HEAD_REVISION)
         eng = create_async_engine(mig_url, poolclass=NullPool)
         try:
@@ -149,7 +151,6 @@ async def test_migration_0039_roundtrip_existing_sse_rows_and_append_only_trigge
                     {"id": aud_id, "tid": tid, "pol": pol_id, "now": now},
                 )
 
-            # Verify append-only triggers reject UPDATE/DELETE.
             for stmt in (
                 "UPDATE video_batch_stream_events SET event_type = 'x' WHERE sequence = 1",
                 "UPDATE tenant_quota_policies SET updated_by = 'x' WHERE sequence = 1",
@@ -159,7 +160,6 @@ async def test_migration_0039_roundtrip_existing_sse_rows_and_append_only_trigge
                     async with eng.begin() as conn:
                         await conn.execute(text(stmt))
 
-            # Verify ck_tsse_target_xor rejects both null or both set.
             with pytest.raises(DBAPIError):
                 async with eng.begin() as conn:
                     await conn.execute(
@@ -173,10 +173,98 @@ async def test_migration_0039_roundtrip_existing_sse_rows_and_append_only_trigge
         finally:
             await eng.dispose()
 
-        # Round-trip downgrade 0039 -> 0038 -> 0039.
+        # Round-trip downgrade 0039 -> 0038 -> 0039 when no aspect_reframe ledger rows exist.
         _run_alembic(mig_url, "downgrade", PREV_REVISION)
         _run_alembic(mig_url, "upgrade", HEAD_REVISION)
         _run_alembic(mig_url, "check")
+    finally:
+        async with admin_engine.connect() as conn:
+            await conn.execute(
+                text(
+                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                    f"WHERE datname = '{mig_db}' AND pid <> pg_backend_pid()"
+                )
+            )
+            await conn.execute(text(f'DROP DATABASE IF EXISTS "{mig_db}" WITH (FORCE)'))
+        await admin_engine.dispose()
+
+
+async def test_migration_0039_downgrade_refuses_to_delete_aspect_reframe_ledger() -> None:
+    """B8 item #16: downgrade MUST refuse to run (and keep rows intact) if aspect_reframe rows exist."""
+    base_url = os.environ.get("TEST_DATABASE_URL") or os.environ.get("REM_DATABASE_URL")
+    assert base_url, "TEST_DATABASE_URL is required"
+    mig_db = f"rem_test_b8_mig_refuse_{uuid4().hex[:8]}"
+    admin_url = _derive_db_url(base_url, "postgres")
+    mig_url = _derive_db_url(base_url, mig_db)
+
+    admin_engine = create_async_engine(admin_url, isolation_level="AUTOCOMMIT", poolclass=NullPool)
+    try:
+        async with admin_engine.connect() as conn:
+            await conn.execute(text(f'CREATE DATABASE "{mig_db}"'))
+
+        _run_alembic(mig_url, "upgrade", HEAD_REVISION)
+        tid = uuid4()
+        pid = uuid4()
+        ledger_id = uuid4()
+        now = datetime.now(UTC)
+        eng = create_async_engine(mig_url, poolclass=NullPool)
+        try:
+            async with eng.begin() as conn:
+                await conn.execute(
+                    text("INSERT INTO tenants (id, kind, name, status) VALUES (:id, 'organization', 'B8 Keep Ledger', 'active')"),
+                    {"id": tid},
+                )
+                await conn.execute(
+                    text(
+                        "INSERT INTO video_projects (id, tenant_id, scene_key, title, brief, status, steps, "
+                        "current_step_index, revision, fact_binding_mode, created_at, updated_at) "
+                        "VALUES (:id, :tid, 'fast_mode', 'Child', '{}'::jsonb, 'completed', '[]'::jsonb, "
+                        "0, 1, 'exempt', :now, :now)"
+                    ),
+                    {"id": pid, "tid": tid, "now": now},
+                )
+                await conn.execute(
+                    text(
+                        "INSERT INTO points_ledger_entries ("
+                        "id, tenant_id, reservation_id, idempotency_key, entry_type, scope_type, "
+                        "operation, provider, model, price_card_version, pricing_mode, "
+                        "live_charge_applied, credits, estimated_cost_cny, cost_per_credit_cny, "
+                        "units, outcome, project_id, reporting_mode, metadata, pricing_kind, created_at"
+                        ") VALUES ("
+                        ":id, :tid, :rid, :idem, 'reserve', 'video_project', "
+                        "'aspect_reframe', 'local_ffmpeg', 'ffmpeg-crop-reframe-v1', 'sell-provisional-v2', 'synthetic', "
+                        "false, 20, 0, 0, '{}'::jsonb, 'reserved', :pid, 'local', '{}'::jsonb, 'sell', :now"
+                        ")"
+                    ),
+                    {
+                        "id": ledger_id,
+                        "tid": tid,
+                        "rid": uuid4(),
+                        "idem": f"keep-ledger:{ledger_id}",
+                        "pid": pid,
+                        "now": now,
+                    },
+                )
+        finally:
+            await eng.dispose()
+
+        proc = _run_alembic_raw(mig_url, "downgrade", PREV_REVISION)
+        assert proc.returncode != 0, "Expected downgrade to fail when aspect_reframe ledger row exists"
+        assert "aspect_reframe" in (proc.stdout + proc.stderr)
+        assert "Refusing to delete" in (proc.stdout + proc.stderr)
+
+        eng = create_async_engine(mig_url, poolclass=NullPool)
+        try:
+            async with eng.connect() as conn:
+                cnt = (
+                    await conn.execute(
+                        text("SELECT COUNT(*) FROM points_ledger_entries WHERE id = :id"),
+                        {"id": ledger_id},
+                    )
+                ).scalar_one()
+                assert cnt == 1
+        finally:
+            await eng.dispose()
     finally:
         async with admin_engine.connect() as conn:
             await conn.execute(

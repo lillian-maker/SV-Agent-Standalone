@@ -550,11 +550,21 @@ class VideoProjectOutboxRepository:
             return None
 
         candidate_tids = [row[0] for row in due_tenant_rows]
-        in_flight_rows = (
+        from app.settings import settings
+
+        # Item #14: real in-flight count across:
+        # 1) outbox rows currently leased for video_batch,
+        # 2) batch shot versions currently in 'generating', and
+        # 3) recently published video_batch outbox dispatches whose shot version is still
+        #    'pending' (waiting in Celery broker before worker picks it up / finishes).
+        in_flight_units: dict[UUID, set[str]] = {tid: set() for tid in candidate_tids}
+
+        leased_rows = (
             await self.session.execute(
                 select(
                     VideoProjectOutboxEventRecord.tenant_id,
-                    func.count(VideoProjectOutboxEventRecord.id),
+                    VideoProjectOutboxEventRecord.shot_version_id,
+                    VideoProjectOutboxEventRecord.id,
                 )
                 .where(
                     VideoProjectOutboxEventRecord.tenant_id.in_(candidate_tids),
@@ -562,11 +572,77 @@ class VideoProjectOutboxRepository:
                     VideoProjectOutboxEventRecord.delivery_state == "leased",
                     VideoProjectOutboxEventRecord.lease_expires_at > now,
                 )
-                .group_by(VideoProjectOutboxEventRecord.tenant_id)
                 .execution_options(**self._exec_opts())
             )
         ).all()
-        in_flight_by_tid: dict[UUID, int] = {r[0]: int(r[1]) for r in in_flight_rows}
+        for tid, sv_id, ob_id in leased_rows:
+            in_flight_units[tid].add(f"sv:{sv_id}" if sv_id is not None else f"ob:{ob_id}")
+
+        generating_rows = (
+            await self.session.execute(
+                select(
+                    VideoProjectRecord.tenant_id,
+                    VideoProjectShotVersionRecord.id,
+                )
+                .join(
+                    VideoProjectRecord,
+                    VideoProjectRecord.id == VideoProjectShotVersionRecord.project_id,
+                )
+                .where(
+                    VideoProjectRecord.tenant_id.in_(candidate_tids),
+                    VideoProjectRecord.batch_id.is_not(None),
+                    VideoProjectRecord.cancelled_at.is_(None),
+                    VideoProjectRecord.archived_at.is_(None),
+                    VideoProjectShotVersionRecord.status == "generating",
+                )
+                .execution_options(**self._exec_opts())
+            )
+        ).all()
+        for tid, sv_id in generating_rows:
+            in_flight_units[tid].add(f"sv:{sv_id}")
+
+        pub_window = now - timedelta(
+            seconds=max(lease_seconds, int(settings.video_project_execution_lease_seconds))
+        )
+        published_pending_rows = (
+            await self.session.execute(
+                select(
+                    VideoProjectOutboxEventRecord.tenant_id,
+                    VideoProjectOutboxEventRecord.shot_version_id,
+                )
+                .join(
+                    VideoProjectShotVersionRecord,
+                    VideoProjectShotVersionRecord.id
+                    == VideoProjectOutboxEventRecord.shot_version_id,
+                )
+                .join(
+                    VideoProjectRecord,
+                    VideoProjectRecord.id == VideoProjectShotVersionRecord.project_id,
+                )
+                .where(
+                    VideoProjectOutboxEventRecord.tenant_id.in_(candidate_tids),
+                    VideoProjectOutboxEventRecord.queue_name == QUEUE_VIDEO_BATCH,
+                    VideoProjectOutboxEventRecord.delivery_state == "published",
+                    VideoProjectOutboxEventRecord.published_at >= pub_window,
+                    VideoProjectRecord.batch_id.is_not(None),
+                    VideoProjectRecord.cancelled_at.is_(None),
+                    VideoProjectRecord.archived_at.is_(None),
+                    VideoProjectShotVersionRecord.status == "pending",
+                    or_(
+                        VideoProjectOutboxEventRecord.last_error_code.is_(None),
+                        VideoProjectOutboxEventRecord.last_error_code != "OUTBOX_SUPERSEDED",
+                    ),
+                )
+                .execution_options(**self._exec_opts())
+            )
+        ).all()
+        for tid, sv_id in published_pending_rows:
+            if sv_id is not None:
+                in_flight_units[tid].add(f"sv:{sv_id}")
+
+        in_flight_by_tid: dict[UUID, int] = {
+            tid: len(units) for tid, units in in_flight_units.items()
+        }
 
         eligible_tenants: list[tuple[int, Any, UUID]] = []
         throttled_tids: list[UUID] = []

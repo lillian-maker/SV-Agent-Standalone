@@ -285,8 +285,9 @@ class PointsLedgerService:
                     f"Tenant credits {projected_tenant} exceed synthetic limit {tenant_limit}.",
                 )
 
-        # B8 / AD-11: unified tenant quota check while holding tenant account row lock.
-        if lock_tenant and quote.credits > 0:
+        # B8 / AD-11: unified tenant quota check. lock_tenant=False only means the
+        # caller already holds the tenant account row lock, NOT skip quota checks.
+        if quote.credits > 0:
             from app.application.tenant_quotas import TenantQuotaService
 
             await TenantQuotaService(
@@ -655,8 +656,9 @@ class PointsLedgerService:
                     f"are insufficient for required {sell_quote.credits} credits."
                 )
 
-        # B8 / AD-11: unified tenant quota check while holding tenant account row lock.
-        if lock_tenant and sell_quote.credits > 0:
+        # B8 / AD-11: unified tenant quota check. lock_tenant=False only means the
+        # caller already holds the tenant account row lock, NOT skip quota checks.
+        if sell_quote.credits > 0:
             from app.application.tenant_quotas import TenantQuotaService
 
             await TenantQuotaService(

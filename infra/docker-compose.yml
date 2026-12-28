@@ -60,6 +60,8 @@ x-api-environment: &api-environment
   REM_VIDEO_PROJECT_BUDGET_MAX_CREDITS: ${REM_VIDEO_PROJECT_BUDGET_MAX_CREDITS:-500}
   REM_PRICE_CARD_VERSION: ${REM_PRICE_CARD_VERSION:-synthetic-2026-12-v1}
   REM_STORE_WORKFLOW_LIVE_CHARGE_ENABLED: ${REM_STORE_WORKFLOW_LIVE_CHARGE_ENABLED:-false}
+  REM_STUDIO_FEATURE_BATCH_VARIANTS: ${REM_STUDIO_FEATURE_BATCH_VARIANTS:-true}
+  REM_STUDIO_FEATURE_MULTI_ASPECT_RATIO: ${REM_STUDIO_FEATURE_MULTI_ASPECT_RATIO:-true}
 
 services:
   postgres:
@@ -154,7 +156,7 @@ services:
       context: ..
       dockerfile: apps/api/Dockerfile
     image: reverse-engineer-mode-api:local
-    command: ["celery", "-A", "app.worker.celery_app:celery_app", "worker", "--loglevel=INFO", "--concurrency=2"]
+    command: ["celery", "-A", "app.worker.celery_app:celery_app", "worker", "--loglevel=INFO", "--concurrency=2", "-Q", "video_interactive,celery,video_batch"]
     environment: *api-environment
     volumes:
       - outputs-data:/workspace/outputs

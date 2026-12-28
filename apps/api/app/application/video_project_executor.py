@@ -3392,6 +3392,8 @@ def _video_prompt(project: VideoProject) -> str:
     product = project.brief.get("product_name")
     if isinstance(product, str) and product.strip():
         return f"{product}, clean product shot, vertical 9:16, soft light"
+    if project.brief.get("pending_product_id"):
+        return "Product showcase, clean product shot, vertical 9:16, soft light"
     return f"{project.title}, clean product shot, vertical 9:16, soft light"
 
 

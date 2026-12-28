@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, Header, Query, Request, status
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncSession, async_sessionmaker
 
 from app.adapters.db.batch_quota_models import VideoBatchRecord
@@ -18,6 +19,7 @@ from app.api.account_context import AccountContextDependency
 from app.api.auth import extract_client_ip
 from app.api.problems import ApiProblem, get_request_id
 from app.application.aspect_derivation import AspectDerivationError, derive_aspect_ratios
+from app.application.outbox import publish_video_project_outbox
 from app.application.studio_idempotency import (
     StudioIdempotencyConflictError,
     lookup_idempotency_record,
@@ -44,6 +46,7 @@ from app.domain.identity.hashing import hash_ip, resolve_identity_hash_key
 from app.ports.points_ledger import InsufficientCreditsError
 from app.ports.tenant_quota import QuotaExceededError
 from app.settings import settings
+from app.worker.tasks import dispatch_video_project_step
 
 router = APIRouter(tags=["video_projects"])
 SessionDependency = Annotated[AsyncSession, Depends(get_db_session)]
@@ -284,6 +287,7 @@ async def create_studio_batch(
         ) from exc
 
     req_body = payload.model_dump(mode="json")
+    outbox_ids: list[UUID] = []
     try:
         async with session.begin():
             replay = await lookup_idempotency_record(
@@ -306,6 +310,7 @@ async def create_studio_batch(
                 auto_start=payload.auto_start,
                 actor_user_id=account_context.user_id,
                 idempotency_key=idem_key,
+                outbox_ids_sink=outbox_ids,
                 **_batch_kwargs(payload),
             )
             out = BatchDetailOutput(**result)
@@ -335,6 +340,13 @@ async def create_studio_batch(
         raise ApiProblem(
             status=exc.http_status, code=exc.code, title="Batch error", detail=str(exc)
         ) from exc
+    for oid in outbox_ids:
+        try:
+            await publish_video_project_outbox(
+                session, dispatch_video_project_step, outbox_id=oid
+            )
+        except (OSError, SQLAlchemyError):
+            pass
     return out
 
 
@@ -388,10 +400,14 @@ async def resume_studio_batch(
     session: SessionDependency,
     account_context: AccountContextDependency,
 ) -> BatchDetailOutput:
+    outbox_ids: list[UUID] = []
     try:
         async with session.begin():
             result = await resume_batch(
-                session, tenant_id=account_context.tenant_id, batch_id=batch_id
+                session,
+                tenant_id=account_context.tenant_id,
+                batch_id=batch_id,
+                outbox_ids_sink=outbox_ids,
             )
     except InsufficientCreditsError as exc:
         raise ApiProblem(
@@ -406,6 +422,13 @@ async def resume_studio_batch(
         raise ApiProblem(
             status=exc.http_status, code=exc.code, title="Batch error", detail=str(exc)
         ) from exc
+    for oid in outbox_ids:
+        try:
+            await publish_video_project_outbox(
+                session, dispatch_video_project_step, outbox_id=oid
+            )
+        except (OSError, SQLAlchemyError):
+            pass
     return BatchDetailOutput(**result)
 
 
@@ -537,6 +560,7 @@ async def derive_project_aspect_ratios(
         ) from exc
 
     req_body = {"project_id": str(project_id), **payload.model_dump(mode="json")}
+    enqueued_outbox_ids: list[UUID] = []
     try:
         async with session.begin():
             replay = await lookup_idempotency_record(
@@ -558,6 +582,8 @@ async def derive_project_aspect_ratios(
                 actor_user_id=account_context.user_id,
                 channel="studio",
             )
+            for d in derived_list:
+                enqueued_outbox_ids.extend(d.outbox_ids)
             summaries = [
                 DerivedProjectSummaryOutput(
                     project_id=d.project_id,
@@ -565,7 +591,7 @@ async def derive_project_aspect_ratios(
                     aspect_ratio=d.aspect_ratio,  # type: ignore[arg-type]
                     mode=d.mode,
                     status=d.status,
-                    estimated_credits=d.credits_charged,
+                    estimated_credits=d.estimated_credits,
                     width=d.width,
                     height=d.height,
                 )
@@ -607,4 +633,11 @@ async def derive_project_aspect_ratios(
             title="Aspect derivation error",
             detail=str(exc),
         ) from exc
+    for oid in enqueued_outbox_ids:
+        try:
+            await publish_video_project_outbox(
+                session, dispatch_video_project_step, outbox_id=oid
+            )
+        except (OSError, SQLAlchemyError):
+            pass
     return out

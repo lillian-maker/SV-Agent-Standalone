@@ -656,6 +656,8 @@ class VideoProjectWorker:
                     "poll_count": pending.poll_count,
                 },
             )
+            from app.application.fair_scheduler import queue_for_project
+
             outbox_repo = VideoProjectOutboxRepository(session)
             next_seq = await outbox_repo.next_dispatch_seq(project_id, current.revision)
             await outbox_repo.enqueue(
@@ -665,9 +667,15 @@ class VideoProjectWorker:
                 task_name=VIDEO_PROJECT_TASK_NAME,
                 dispatch_seq=next_seq,
                 delay_seconds=pending.next_delay_seconds,
+                queue_name=queue_for_project(is_batch=current.batch_id is not None),
                 extra_payload={
                     "poll_count": pending.poll_count,
                     "operation": pending.operation,
+                    **(
+                        {"batch_id": str(current.batch_id)}
+                        if current.batch_id is not None
+                        else {}
+                    ),
                 },
             )
             return current

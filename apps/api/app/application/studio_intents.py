@@ -187,10 +187,14 @@ async def submit_creation_intent(
             )
             for claim in claims
         ]
-        project_title = (claims[0][:80] if claims else uploads[0].filename[:80]) or "图文商品草稿"
+        product_title = (claims[0][:80] if claims else uploads[0].filename[:80]) or "图文商品草稿"
+        # B8 item #17: keep project.title neutral before seller confirms proposed facts.
+        project_title = (
+            product_title if fast_mode else "图文商品视频草稿"
+        )
         image_refs = tuple(f"/api/v1/uploads/{u.id}/file" for u in uploads)
         view = await ProductService(session).create_manual_product(
-            title=project_title,
+            title=product_title,
             description=idea_text.strip() if idea_text and idea_text.strip() else None,
             category_path=(),
             images=image_refs,
@@ -224,9 +228,13 @@ async def submit_creation_intent(
             )
             for claim in claims
         ]
-        project_title = claims[0][:80] if claims else raw_idea[:80]
+        product_title = claims[0][:80] if claims else raw_idea[:80]
+        # B8 item #17: keep project.title neutral before seller confirms proposed facts.
+        project_title = (
+            product_title if fast_mode else "待确认商品视频草稿"
+        )
         view = await ProductService(session).create_manual_product(
-            title=project_title,
+            title=product_title,
             description=raw_idea[:5000],
             category_path=(),
             images=(),

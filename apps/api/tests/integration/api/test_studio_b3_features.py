@@ -1023,7 +1023,7 @@ async def test_idempotency_replay_conflict_and_concurrent_project_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Acceptance #8/#9: Idempotency-Key replay/409 conflict & concurrent project 429."""
-    monkeypatch.setattr(settings, "studio_max_concurrent_projects_per_tenant", 1)
+    monkeypatch.setattr(settings, "quota_default_max_concurrent_projects", 1)
     app, factory, engine, provider = await _setup_committed_app(monkeypatch)
     try:
         tid, _bid, _sub, sid, csrf = await _seed_and_login_tenant(

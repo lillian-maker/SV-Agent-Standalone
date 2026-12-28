@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db.batch_quota_models import (
@@ -16,6 +16,7 @@ from app.adapters.db.points_ledger_models import PointsLedgerEntryRecord
 from app.adapters.db.tenant_guard import resolve_session_tenant
 from app.adapters.db.video_project_models import VideoProjectRecord
 from app.adapters.db.video_shot_models import VideoProjectShotVersionRecord
+from app.adapters.mcp.models import McpKeyMonthlyUsageRecord, McpRunRecord
 from app.domain.video.projects import VideoProjectStatus
 
 
@@ -157,11 +158,116 @@ class TenantQuotaRepository:
         )
         return active + settled
 
+    async def get_mcp_channel_monthly_usage(
+        self,
+        *,
+        window_start: datetime,
+        window_end: datetime,
+        utc_month: str,
+    ) -> int:
+        """Return MCP-channel monthly credit usage (never includes Web/Studio spend)."""
+        key_monthly_total = int(
+            await self._session.scalar(
+                select(
+                    func.coalesce(
+                        func.sum(
+                            McpKeyMonthlyUsageRecord.reserved_credits
+                            + McpKeyMonthlyUsageRecord.settled_credits
+                        ),
+                        0,
+                    )
+                ).where(
+                    McpKeyMonthlyUsageRecord.tenant_id == self._tenant_id,
+                    McpKeyMonthlyUsageRecord.utc_month == utc_month,
+                )
+            )
+            or 0
+        )
+
+        mcp_projects = select(McpRunRecord.owned_project_id).where(
+            McpRunRecord.tenant_id == self._tenant_id,
+            McpRunRecord.owned_project_id.is_not(None),
+        )
+        terminal_alias = PointsLedgerEntryRecord.__table__.alias("ple_mcp_quota_term")
+        mcp_active_reserved = int(
+            await self._session.scalar(
+                select(func.coalesce(func.sum(PointsLedgerEntryRecord.credits), 0)).where(
+                    PointsLedgerEntryRecord.tenant_id == self._tenant_id,
+                    PointsLedgerEntryRecord.entry_type == "reserve",
+                    PointsLedgerEntryRecord.project_id.in_(mcp_projects),
+                    PointsLedgerEntryRecord.created_at >= window_start,
+                    PointsLedgerEntryRecord.created_at < window_end,
+                    ~select(terminal_alias.c.id)
+                    .where(
+                        terminal_alias.c.tenant_id == PointsLedgerEntryRecord.tenant_id,
+                        terminal_alias.c.reservation_id
+                        == PointsLedgerEntryRecord.reservation_id,
+                        terminal_alias.c.entry_type.in_(("settle", "release")),
+                    )
+                    .exists(),
+                )
+            )
+            or 0
+        )
+        mcp_settled = int(
+            await self._session.scalar(
+                select(func.coalesce(func.sum(PointsLedgerEntryRecord.credits), 0)).where(
+                    PointsLedgerEntryRecord.tenant_id == self._tenant_id,
+                    PointsLedgerEntryRecord.entry_type == "settle",
+                    PointsLedgerEntryRecord.project_id.in_(mcp_projects),
+                    PointsLedgerEntryRecord.created_at >= window_start,
+                    PointsLedgerEntryRecord.created_at < window_end,
+                )
+            )
+            or 0
+        )
+        in_flight_runs = list(
+            (
+                await self._session.scalars(
+                    select(McpRunRecord).where(
+                        McpRunRecord.tenant_id == self._tenant_id,
+                        McpRunRecord.key_id.is_(None),
+                        McpRunRecord.created_at >= window_start,
+                        McpRunRecord.created_at < window_end,
+                        McpRunRecord.status.in_(
+                            ("queued", "running", "waiting_user", "awaiting_acceptance")
+                        ),
+                    )
+                )
+            ).all()
+        )
+        unreserved_hold = 0
+        for run in in_flight_runs:
+            ceiling = int(run.credit_ceiling or 0)
+            if ceiling <= 0:
+                continue
+            if run.owned_project_id is None:
+                unreserved_hold += ceiling
+            else:
+                proj_committed = await self.get_project_credit_usage(run.owned_project_id)
+                unreserved_hold += max(0, ceiling - proj_committed)
+
+        mcp_ledger_and_hold_total = mcp_active_reserved + mcp_settled + unreserved_hold
+        return max(key_monthly_total, mcp_ledger_and_hold_total)
+
     async def count_active_projects(self, *, exclude_project_id: UUID | None = None) -> int:
-        """Count concurrently active projects (running or having pending/generating shots)."""
+        """Count concurrently active projects (excludes queued batch DRAFT variants)."""
         active_shot_projects = (
             select(VideoProjectShotVersionRecord.project_id)
-            .where(VideoProjectShotVersionRecord.status.in_(("pending", "generating")))
+            .join(
+                VideoProjectRecord,
+                VideoProjectRecord.id == VideoProjectShotVersionRecord.project_id,
+            )
+            .where(
+                VideoProjectRecord.tenant_id == self._tenant_id,
+                or_(
+                    VideoProjectShotVersionRecord.status == "generating",
+                    and_(
+                        VideoProjectShotVersionRecord.status == "pending",
+                        VideoProjectRecord.batch_id.is_(None),
+                    ),
+                ),
+            )
             .distinct()
         )
         conditions = [
@@ -183,16 +289,16 @@ class TenantQuotaRepository:
         )
 
     async def count_active_shots(self, *, exclude_shot_version_id: UUID | None = None) -> int:
-        """Count shot versions in non-terminal active states ('pending', 'generating').
+        """Count shot versions currently occupying execution slots ('generating' only).
 
-        Terminal states ('succeeded', 'failed', 'cancelled', 'reconciling') are excluded so
-        concurrency slots release immediately on terminal transition.
+        Queued/deferred/waiting-for-owner/paused shots in 'pending' and terminal states
+        ('succeeded', 'failed', 'cancelled', 'reconciling') do NOT consume shot slots.
         """
         conditions = [
             VideoProjectRecord.tenant_id == self._tenant_id,
             VideoProjectRecord.cancelled_at.is_(None),
             VideoProjectRecord.archived_at.is_(None),
-            VideoProjectShotVersionRecord.status.in_(("pending", "generating")),
+            VideoProjectShotVersionRecord.status == "generating",
         ]
         if exclude_shot_version_id is not None:
             conditions.append(VideoProjectShotVersionRecord.id != exclude_shot_version_id)

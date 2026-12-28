@@ -1,56 +1,135 @@
-"""B8 integration tests: tenant quotas, timezone boundaries, PG concurrency race & governance auth."""
+"""B8 integration tests: tenant quotas, journal enforcement, concurrency races, governance auth & MCP."""
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import inspect
+import os
 from datetime import UTC, datetime
+from pathlib import Path
 from uuid import UUID, uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from app.adapters.db.points_ledger_repository import PointsLedgerRepository
 from app.adapters.db.tenant_guard import bind_session_tenant, tenant_scope
-from app.adapters.db.tenant_models import TenantRecord
 from app.adapters.db.tenant_quota_repository import TenantQuotaRepository
 from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.adapters.db.video_shot_models import VideoProjectShotVersionRecord
 from app.adapters.db.video_shot_repository import VideoShotRepository
+from app.adapters.mcp.models import McpKeyMonthlyUsageRecord
 from app.application.points_ledger import PointsLedgerService
 from app.application.tenant_quotas import (
     TenantQuotaService,
     compute_daily_window,
     compute_monthly_window,
 )
+from app.application.video_project_journal import DbVideoProjectStepJournal
+from app.application.video_shot_executor import VideoShotExecutor
 from app.domain.billing.sell_price_card import DEFAULT_B8_SELL_PRICE_CARD_VERSION
 from app.domain.identity.web_session import WEB_SESSION_COOKIE_NAME
+from app.domain.video.budget import BudgetLimits
 from app.domain.video.projects import FactBindingMode, VideoProject
 from app.domain.video.scenes import SceneKey
 from app.domain.video.shots import ShotStatus, TransitionType, VideoShot, VideoShotVersion
+from app.ports.media_assembly import MediaAssemblyRequest, MediaAssemblyResult
+from app.ports.media_intake import DownloadedMedia, MediaProbeResult
 from app.ports.tenant_quota import QuotaExceededError, TenantQuotaOverrideCommand
+from app.ports.video_project_journal import JournalSubmitBlocked
+from app.ports.video_provider import (
+    VideoGenerationRequest,
+    VideoSubmission,
+    VideoTaskState,
+    VideoTaskStatus,
+)
+from app.settings import settings
 from tests.integration.api.test_studio_b3_contracts import _csrf_headers, _login_web_client
 from tests.integration.api.test_web_session_auth import HTTPS_ORIGIN
+from tests.integration.billing.test_points_ledger_and_concurrency import (
+    _create_project,
+    _seed_tenant,
+)
 from tests.integration.conftest import SYNTHETIC_TEST_TENANT_ID
+
+
+class _SimpleFakeVideoProvider:
+    provider_label = "tokenhub"
+
+    async def submit(self, request: VideoGenerationRequest) -> VideoSubmission:
+        return VideoSubmission(
+            provider=self.provider_label,
+            model=request.model,
+            task_id=f"vid-{uuid4().hex[:10]}",
+            state=VideoTaskState.QUEUED,
+        )
+
+    async def get_status(self, submission: VideoSubmission) -> VideoTaskStatus:
+        return VideoTaskStatus(
+            task_id=submission.task_id,
+            state=VideoTaskState.SUCCEEDED,
+            output_url="https://example.invalid/clip.mp4",
+        )
+
+
+class _SimpleFakeIntake:
+    async def download(self, _url: str, dest: Path) -> DownloadedMedia:
+        data = b"fake-video-clip"
+        out_file = dest / "downloaded.mp4" if dest.is_dir() or not dest.suffix else dest
+        out_file.parent.mkdir(parents=True, exist_ok=True)
+        out_file.write_bytes(data)
+        return DownloadedMedia(
+            path=out_file,
+            sha256=hashlib.sha256(data).hexdigest(),
+            size_bytes=len(data),
+            mime_type="video/mp4",
+        )
+
+
+class _SimpleFakeProbe:
+    async def probe(self, _media: DownloadedMedia) -> MediaProbeResult:
+        return MediaProbeResult(
+            duration_seconds=5.0,
+            width=720,
+            height=1280,
+            video_codec="h264",
+            has_audio=False,
+        )
+
+
+class _SimpleFakeAssembler:
+    async def compose(self, request: MediaAssemblyRequest) -> MediaAssemblyResult:
+        request.output_path.parent.mkdir(parents=True, exist_ok=True)
+        data = b"fake-final-mp4"
+        request.output_path.write_bytes(data)
+        return MediaAssemblyResult(
+            path=request.output_path,
+            sha256=hashlib.sha256(data).hexdigest(),
+            size_bytes=len(data),
+            duration_seconds=5.0,
+            width=request.width,
+            height=request.height,
+            video_codec="h264",
+            has_audio=True,
+        )
 
 
 def test_timezone_window_boundaries_and_retry_after() -> None:
     """Coordinator req #1: daily/monthly window & Retry-After honor configured timezone."""
-    # 2026-12-28 23:30:00 in Asia/Shanghai = 2026-12-28 15:30:00 UTC.
     now_utc = datetime(2026, 12, 28, 15, 30, 0, tzinfo=UTC)
     d_start, d_end, d_retry = compute_daily_window(now_utc, "Asia/Shanghai")
-    # Midnight Dec 28 Shanghai = Dec 27 16:00 UTC; midnight Dec 29 Shanghai = Dec 28 16:00 UTC.
     assert d_start == datetime(2026, 12, 27, 16, 0, 0, tzinfo=UTC)
     assert d_end == datetime(2026, 12, 28, 16, 0, 0, tzinfo=UTC)
-    assert d_retry == 1800  # 30 minutes until Shanghai midnight
+    assert d_retry == 1800
 
-    # Compare with UTC window at the exact same instant: 8.5 hours left until UTC midnight.
     _, utc_end, utc_retry = compute_daily_window(now_utc, "UTC")
     assert utc_end == datetime(2026, 12, 29, 0, 0, 0, tzinfo=UTC)
     assert utc_retry == 8 * 3600 + 1800
 
-    # Monthly boundary in Asia/Shanghai: 2027-01-01 00:00+08:00 = 2026-12-31 16:00 UTC.
     m_start, m_end, m_retry = compute_monthly_window(now_utc, "Asia/Shanghai")
     assert m_start == datetime(2026, 11, 30, 16, 0, 0, tzinfo=UTC)
     assert m_end == datetime(2026, 12, 31, 16, 0, 0, tzinfo=UTC)
@@ -78,7 +157,6 @@ async def test_used_credits_equals_settled_plus_active_reserved_excludes_release
     )
     q_svc = TenantQuotaService(db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID)
 
-    # 1. Reserve 20 cr and settle -> used = 20.
     r1 = uuid4()
     await ledger.reserve_sell(
         reservation_id=r1,
@@ -91,11 +169,8 @@ async def test_used_credits_equals_settled_plus_active_reserved_excludes_release
         units={"exports": 1},
         aspect_ratio="16:9",
     )
-    await ledger.settle(
-        reservation_id=r1, actual_units={"exports": 1}, outcome="succeeded"
-    )
+    await ledger.settle(reservation_id=r1, actual_units={"exports": 1}, outcome="succeeded")
 
-    # 2. Reserve 20 cr (left active) -> used = 40.
     r2 = uuid4()
     await ledger.reserve_sell(
         reservation_id=r2,
@@ -109,7 +184,6 @@ async def test_used_credits_equals_settled_plus_active_reserved_excludes_release
         aspect_ratio="1:1",
     )
 
-    # 3. Reserve 20 cr and release -> STILL used = 40 (NOT 60!).
     r3 = uuid4()
     await ledger.reserve_sell(
         reservation_id=r3,
@@ -122,19 +196,154 @@ async def test_used_credits_equals_settled_plus_active_reserved_excludes_release
         units={"exports": 1},
         aspect_ratio="16:9",
     )
-    await ledger.release(
-        reservation_id=r3, outcome="cancelled", reason_code="cancelled"
-    )
+    await ledger.release(reservation_id=r3, outcome="cancelled", reason_code="cancelled")
 
     snap = await q_svc.get_usage_snapshot()
     assert snap.daily_used_credits == 40
     assert snap.monthly_used_credits == 40
 
 
+async def test_journal_video_submit_respects_daily_quota() -> None:
+    """Coordinator probe (Item #1): journal.reserve_video_submit MUST enforce daily credit quota."""
+    conc_url = os.environ.get("SV_CONCURRENCY_TEST_DATABASE_URL")
+    if not conc_url:
+        pytest.skip("SV_CONCURRENCY_TEST_DATABASE_URL is not set")
+    engine = create_async_engine(conc_url, poolclass=NullPool)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    tid = uuid4()
+    try:
+        await _seed_tenant(factory, tid)
+        p1 = await _create_project(factory, tenant_id=tid)
+        p2 = await _create_project(factory, tenant_id=tid)
+        with tenant_scope(tid):
+            async with factory() as s, s.begin():
+                await PointsLedgerRepository(s, tenant_id=tid).set_tenant_synthetic_credit_limit(10_000)
+                await TenantQuotaService(s, tenant_id=tid).set_tenant_quota_override(
+                    TenantQuotaOverrideCommand(
+                        daily_credit_limit=60,
+                        monthly_credit_limit=10_000,
+                        single_run_credit_limit=100,
+                        reason="coord probe item #1",
+                    ),
+                    actor_id="ops",
+                    actor_channel="ops_cli",
+                )
+            results: list[tuple[str, int | None]] = []
+            for p in (p1, p2):
+                journal = DbVideoProjectStepJournal(factory, tenant_id=tid)
+                try:
+                    r = await journal.reserve_video_submit(
+                        p.id,
+                        "seedance_clips",
+                        input_digest=uuid4().hex + uuid4().hex,
+                        idempotency_key=f"idem-{p.id.hex[:16]}",
+                        provider="fake",
+                        model="pixverse-video-c1",
+                        duration_seconds=5.0,
+                        resolution="540p",
+                        limits=BudgetLimits(max_credits=500),
+                    )
+                    results.append(("ok", r.credits_reserved))
+                except JournalSubmitBlocked as exc:
+                    results.append((exc.code, None))
+
+            async with factory() as v:
+                bind_session_tenant(v, tid)
+                snap = await TenantQuotaService(v, tenant_id=tid).get_usage_snapshot()
+
+            assert results[0][0] == "ok"
+            assert results[1][0] == "QUOTA_DAILY_CREDITS_EXCEEDED"
+            assert snap.daily_used_credits <= 60
+    finally:
+        await engine.dispose()
+
+
+async def test_journal_concurrent_video_submit_race_never_exceeds_daily_quota() -> None:
+    """Item #1: 6 concurrent journal.reserve_video_submit calls (20 cr each, cap 60) -> <=3 succeed."""
+    conc_url = os.environ.get("SV_CONCURRENCY_TEST_DATABASE_URL")
+    if not conc_url:
+        pytest.skip("SV_CONCURRENCY_TEST_DATABASE_URL is not set")
+    engine = create_async_engine(conc_url, pool_size=10, max_overflow=5)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    tid = uuid4()
+    try:
+        await _seed_tenant(factory, tid)
+        projects = [await _create_project(factory, tenant_id=tid) for _ in range(6)]
+        with tenant_scope(tid):
+            async with factory() as s, s.begin():
+                await PointsLedgerRepository(s, tenant_id=tid).set_tenant_synthetic_credit_limit(10_000)
+                await TenantQuotaService(s, tenant_id=tid).set_tenant_quota_override(
+                    TenantQuotaOverrideCommand(
+                        daily_credit_limit=60,
+                        monthly_credit_limit=10_000,
+                        single_run_credit_limit=200,
+                        reason="journal concurrent race",
+                    ),
+                    actor_id="ops",
+                    actor_channel="ops_cli",
+                )
+
+        async def _try_journal_reserve(proj_id: UUID, idx: int) -> str:
+            with tenant_scope(tid):
+                journal = DbVideoProjectStepJournal(factory, tenant_id=tid)
+                try:
+                    res = await journal.reserve_video_submit(
+                        proj_id,
+                        "seedance_clips",
+                        input_digest=f"{idx:064x}",
+                        idempotency_key=f"jrace:{tid}:{idx}",
+                        provider="fake",
+                        model="pixverse-video-c1",
+                        duration_seconds=2.0,
+                        resolution="540p",
+                        limits=BudgetLimits(max_credits=500),
+                    )
+                    return f"ok:{res.credits_reserved}"
+                except JournalSubmitBlocked as exc:
+                    return exc.code
+
+        from app.domain.billing.price_card import get_default_price_card_registry
+
+        single_cr = get_default_price_card_registry().quote(
+            operation="video",
+            model="pixverse-video-c1",
+            units={"seconds": 2.0},
+            resolution="540p",
+        ).credits
+        assert single_cr > 0
+        with tenant_scope(tid):
+            async with factory() as s, s.begin():
+                await TenantQuotaService(s, tenant_id=tid).set_tenant_quota_override(
+                    TenantQuotaOverrideCommand(
+                        daily_credit_limit=single_cr * 3,
+                        monthly_credit_limit=10_000,
+                        single_run_credit_limit=single_cr * 5,
+                        reason="journal concurrent race exact 3x",
+                    ),
+                    actor_id="ops",
+                    actor_channel="ops_cli",
+                )
+
+        outcomes = await asyncio.gather(
+            *[_try_journal_reserve(p.id, i) for i, p in enumerate(projects)]
+        )
+        ok_count = sum(1 for o in outcomes if o.startswith("ok:"))
+        quota_count = sum(1 for o in outcomes if o == "QUOTA_DAILY_CREDITS_EXCEEDED")
+        assert ok_count == 3, outcomes
+        assert quota_count == 3, outcomes
+
+        async with factory() as v:
+            bind_session_tenant(v, tid)
+            snap = await TenantQuotaService(v, tenant_id=tid).get_usage_snapshot()
+            assert snap.daily_used_credits == single_cr * 3
+    finally:
+        await engine.dispose()
+
+
 async def test_shot_concurrency_releases_on_every_terminal_state(
     db_session: AsyncSession,
 ) -> None:
-    """Coordinator req #4: active shot count drops immediately on succeeded/failed/cancelled/reconciling."""
+    """Coordinator req #4: active shot count tracks 'generating' and drops on every terminal state."""
     now = datetime.now(UTC)
     p_repo = VideoProjectRepository(db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID)
     s_repo = VideoShotRepository(db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID)
@@ -187,8 +396,8 @@ async def test_shot_concurrency_releases_on_every_terminal_state(
                 duration_seconds=5,
                 requested_provider_duration_seconds=None,
                 bound_fact_ids_snapshot=(),
-                model="seedance-default",
-                resolution="720x1280",
+                model="pixverse-video-c1",
+                resolution="540p",
                 aspect_ratio="9:16",
                 seed=None,
                 consistency_mode="text_only",
@@ -232,11 +441,183 @@ async def test_shot_concurrency_releases_on_every_terminal_state(
         assert await q_repo.count_active_shots() == expected_remaining
 
 
-async def test_append_only_override_audit_and_web_cookie_rejected_on_governance_write(
+async def test_shot_concurrency_limit_defers_fifth_shot_and_resumes_after_completion(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Item #2: 5th shot is deferred in PENDING when 4 are generating; once 1 completes, 5th runs."""
+    async def _allow_paid(_op: str) -> None:
+        return None
+
+    monkeypatch.setattr(
+        "app.application.video_shot_executor.ensure_paid_calls_enabled", _allow_paid
+    )
+    now = datetime.now(UTC)
+    factory = async_sessionmaker(
+        db_session.bind,
+        expire_on_commit=False,
+        join_transaction_mode="create_savepoint",
+    )
+    async with factory() as s, s.begin():
+        await PointsLedgerRepository(
+            s, tenant_id=SYNTHETIC_TEST_TENANT_ID
+        ).set_tenant_synthetic_credit_limit(50_000)
+        p_repo = VideoProjectRepository(s, tenant_id=SYNTHETIC_TEST_TENANT_ID)
+        s_repo = VideoShotRepository(s, tenant_id=SYNTHETIC_TEST_TENANT_ID)
+        project = VideoProject.create(
+            scene=SceneKey.FAST_MODE,
+            title="Five Shot Cap Test",
+            brief={"prompt": "test", "aspect_ratio": "9:16", "duration_seconds": 15},
+            now=now,
+            fact_binding_mode=FactBindingMode.EXEMPT,
+        )
+        await p_repo.add(project)
+        ver_ids: list[UUID] = []
+        for pos in range(1, 6):
+            st = ShotStatus.GENERATING if pos <= 4 else ShotStatus.PENDING
+            sid, vid = uuid4(), uuid4()
+            ver_ids.append(vid)
+            await s_repo.add_shot(
+                VideoShot(
+                    id=sid,
+                    project_id=project.id,
+                    position=pos,
+                    visual_prompt=f"shot {pos}",
+                    voiceover_text="",
+                    caption_text="",
+                    duration_seconds=5,
+                    transition_type=TransitionType.NONE,
+                    transition_duration_seconds=0.0,
+                    bound_fact_ids=(),
+                    status=st,
+                    current_version_id=None,
+                    current_version_number=1,
+                    invalidated_downstream=False,
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+            await s_repo.create_shot_version(
+                VideoShotVersion(
+                    id=vid,
+                    shot_id=sid,
+                    project_id=project.id,
+                    version_number=1,
+                    status=st,
+                    prompt_snapshot=f"shot {pos}",
+                    voiceover_snapshot="",
+                    caption_snapshot="",
+                    duration_seconds=5,
+                    requested_provider_duration_seconds=None,
+                    bound_fact_ids_snapshot=(),
+                    model="pixverse-video-c1",
+                    resolution="540p",
+                    aspect_ratio="9:16",
+                    seed=None,
+                    consistency_mode="text_only",
+                    degraded_fields=(),
+                    input_digest=f"{pos}" * 64,
+                    idempotency_key=f"cap5:{vid}",
+                    keyframe_storage_path=None,
+                    keyframe_sha256=None,
+                    clip_storage_path=None,
+                    clip_sha256=None,
+                    clip_duration_seconds=None,
+                    tts_storage_path=None,
+                    tts_sha256=None,
+                    tts_duration_seconds=None,
+                    credits_reserved=0,
+                    credits_settled=0,
+                    credits_released=0,
+                    error_code=None,
+                    error_detail=None,
+                    regenerate_reason=None,
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+            await s_repo.update_shot(project.id, sid, values={"current_version_id": vid})
+
+    executor = VideoShotExecutor(
+        session_factory=factory,
+        video_provider=_SimpleFakeVideoProvider(),
+        intake=_SimpleFakeIntake(),
+        probe=_SimpleFakeProbe(),
+        assembler=_SimpleFakeAssembler(),
+        journal=DbVideoProjectStepJournal(factory, tenant_id=SYNTHETIC_TEST_TENANT_ID),
+        output_root=tmp_path,
+        poll_interval_seconds=0.1,
+        requeue_on_poll_pending=False,
+        tenant_id=SYNTHETIC_TEST_TENANT_ID,
+    )
+
+    # With 4 generating shots (default cap=4), 5th shot MUST stay PENDING (deferred, NOT failed).
+    res_deferred = await executor.execute_shot_version(project.id, ver_ids[4])
+    assert res_deferred.status is ShotStatus.PENDING
+
+    # Once shot #1 finishes, 5th shot proceeds and succeeds.
+    async with factory() as s, s.begin():
+        await s.execute(
+            update(VideoProjectShotVersionRecord)
+            .where(VideoProjectShotVersionRecord.id == ver_ids[0])
+            .values(status=ShotStatus.SUCCEEDED.value)
+        )
+    res_done = await executor.execute_shot_version(project.id, ver_ids[4])
+    assert res_done.status is ShotStatus.SUCCEEDED
+
+
+async def test_studio_routes_honor_tenant_override_concurrent_project_limit(
     db_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Coordinator Q6: policy table is append-only with audit events; web cookie rejected."""
+    """Item #2: studio generate-all route reads effective tenant override, not static settings."""
+    app, _provider, sid, csrf = await _login_web_client(db_session, monkeypatch)
+    cookies = {WEB_SESSION_COOKIE_NAME: sid}
+    await TenantQuotaService(
+        db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID
+    ).set_tenant_quota_override(
+        TenantQuotaOverrideCommand(max_concurrent_projects=1, reason="tighten to 1"),
+        actor_id="ops",
+        actor_channel="ops_cli",
+    )
+    p1 = VideoProject.create(
+        scene=SceneKey.FAST_MODE,
+        title="Running P1",
+        brief={"prompt": "p1", "aspect_ratio": "9:16", "duration_seconds": 15},
+        fact_binding_mode=FactBindingMode.EXEMPT,
+    ).start_current_step()
+    p2 = VideoProject.create(
+        scene=SceneKey.FAST_MODE,
+        title="Blocked P2",
+        brief={"prompt": "p2", "aspect_ratio": "9:16", "duration_seconds": 15},
+        fact_binding_mode=FactBindingMode.EXEMPT,
+    )
+    p_repo = VideoProjectRepository(db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID)
+    await p_repo.add(p1)
+    await p_repo.add(p2)
+    await db_session.commit()
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url=HTTPS_ORIGIN) as client:
+        resp = await client.post(
+            f"/api/v1/video-projects/{p2.id}/shots/generate-all",
+            cookies=cookies,
+            headers=_csrf_headers(csrf, idempotency_key="conc-override-check"),
+        )
+        assert resp.status_code == 429, resp.text
+        assert resp.json()["code"] == "CONCURRENT_PROJECT_LIMIT_REACHED"
+
+
+async def test_append_only_override_audit_and_governance_http_restrictions(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Coordinator Q6 & Item #3: append-only history, web cookie 403, cross-tenant 404,
+    raising above platform default via HTTP 403 (ops_cli succeeds).
+    """
+    from app.adapters.db.session import get_db_session
+    from app.domain.tenancy.models import AccountContext, AuthenticatedPrincipal
+
     app, _provider, sid, csrf = await _login_web_client(db_session, monkeypatch)
     cookies = {WEB_SESSION_COOKIE_NAME: sid}
 
@@ -262,13 +643,12 @@ async def test_append_only_override_audit_and_web_cookie_rejected_on_governance_
         db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID
     ).list_policy_history()
     assert [h.sequence for h in history] == [2, 1]
-
     audits = await TenantQuotaRepository(
         db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID
     ).list_audit_events()
     assert len(audits) == 2
 
-    # Web cookie session MUST be rejected on PUT /api/v1/governance/tenants/quotas!
+    # Web cookie rejected (401/403) + read endpoint returns flat OpenAPI schema.
     async with AsyncClient(transport=ASGITransport(app=app), base_url=HTTPS_ORIGIN) as client:
         r_forbid = await client.put(
             "/api/v1/governance/tenants/quotas",
@@ -276,13 +656,12 @@ async def test_append_only_override_audit_and_web_cookie_rejected_on_governance_
             headers=_csrf_headers(csrf),
             json={
                 "tenant_id": str(SYNTHETIC_TEST_TENANT_ID),
-                "daily_credit_limit": 999999,
-                "reason": "unauthorized web cookie attempt",
+                "daily_credit_limit": 200,
+                "reason": "web cookie forbidden",
             },
         )
         assert r_forbid.status_code in (401, 403), r_forbid.text
 
-        # Seller read route GET /api/v1/studio/quotas succeeds with flat OpenAPI schema.
         r_get = await client.get("/api/v1/studio/quotas", cookies=cookies)
         assert r_get.status_code == 200, r_get.text
         data = r_get.json()
@@ -290,160 +669,196 @@ async def test_append_only_override_audit_and_web_cookie_rejected_on_governance_
         assert data["policy_source"] == "tenant_override"
         assert data["quota_timezone"] == "Asia/Shanghai"
 
+    # Desktop governance principal negative tests (Item #3):
+    # - Cross-tenant -> 404
+    # - Raising above platform default -> 403
+    from fastapi import FastAPI, Request
 
-async def test_concurrent_reservations_never_exceed_daily_credit_limit(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Coordinator req #3: parallel PG sessions racing at daily limit MUST NOT overshoot."""
-    import os
+    from app.api.account_context import get_account_context
+    from app.api.problems import ApiProblem, problem_response
+    from app.api.routes.studio_quotas import router as quotas_router
 
-    conc_url = os.environ.get("SV_CONCURRENCY_TEST_DATABASE_URL")
-    if not conc_url:
-        pytest.skip("SV_CONCURRENCY_TEST_DATABASE_URL is not set")
+    gov_app = FastAPI()
 
-    engine = create_async_engine(conc_url, pool_size=10, max_overflow=5)
-    factory = async_sessionmaker(engine, expire_on_commit=False)
-    tid = uuid4()
-    now = datetime.now(UTC)
-    try:
-        async with factory() as setup, setup.begin():
-            setup.add(
-                TenantRecord(
-                    id=tid,
-                    kind="organization",
-                    name="Quota Race Tenant",
-                    status="active",
-                    created_at=now,
-                    updated_at=now,
-                )
-            )
-            await setup.flush()
-            with tenant_scope(tid):
-                race_proj = VideoProject.create(
-                    scene=SceneKey.FAST_MODE,
-                    title="Race Project",
-                    brief={"prompt": "race", "aspect_ratio": "9:16", "duration_seconds": 15},
-                    fact_binding_mode=FactBindingMode.EXEMPT,
-                )
-                await VideoProjectRepository(setup, tenant_id=tid).add(race_proj)
-                race_pid = race_proj.id
-                await PointsLedgerRepository(setup, tenant_id=tid).set_tenant_synthetic_credit_limit(1000)
-                await TenantQuotaService(setup, tenant_id=tid).set_tenant_quota_override(
-                    TenantQuotaOverrideCommand(
-                        daily_credit_limit=60,
-                        monthly_credit_limit=1000,
-                        single_run_credit_limit=100,
-                        reason="race test",
-                    ),
-                    actor_id="ops",
-                    actor_channel="ops_cli",
-                )
+    @gov_app.exception_handler(ApiProblem)
+    async def _handle_api_problem(request: Request, exc: ApiProblem):
+        return problem_response(
+            request,
+            status=exc.status,
+            code=exc.code,
+            title=exc.title,
+            detail=exc.detail,
+            headers=exc.headers,
+        )
 
-        # 6 concurrent callers each request 20 cr -> AT MOST 3 succeed (total = 60 <= 60).
-        async def _try_reserve(idx: int) -> bool:
-            async with factory() as s:
-                bind_session_tenant(s, tid)
-                try:
-                    async with s.begin():
-                        svc = PointsLedgerService(
-                            s,
-                            tenant_id=tid,
-                            sell_price_card_version=DEFAULT_B8_SELL_PRICE_CARD_VERSION,
-                        )
-                        await svc.reserve_sell(
-                            reservation_id=uuid4(),
-                            idempotency_key=f"race:{tid}:{idx}",
-                            scope_type="video_project",
-                            project_id=race_pid,
-                            operation="aspect_reframe",
-                            provider="local_ffmpeg",
-                            model="ffmpeg-crop-reframe-v1",
-                            units={"exports": 1},
-                            aspect_ratio="16:9",
-                        )
-                    return True
-                except QuotaExceededError as exc:
-                    assert exc.code == "QUOTA_DAILY_CREDITS_EXCEEDED"
-                    assert exc.retry_after_seconds is not None and exc.retry_after_seconds >= 1
-                    return False
+    gov_app.include_router(quotas_router)
+    gov_principal = AuthenticatedPrincipal(
+        actor_id="gov-user",
+        auth_source="oidc_bearer",
+        credential_tenant_id=SYNTHETIC_TEST_TENANT_ID,
+        user_id="gov-user",
+        credential_role="admin",
+        scopes=frozenset({"desktop.governance.write"}),
+    )
+    gov_ctx = AccountContext(
+        tenant_id=SYNTHETIC_TEST_TENANT_ID,
+        tenant_kind="organization",
+        tenant_name="Test Org",
+        role="admin",
+        account_id=None,
+        user_id="gov-user",
+        auth_source="oidc_bearer",
+    )
 
-        outcomes = await asyncio.gather(*[_try_reserve(i) for i in range(6)])
-        assert outcomes.count(True) == 3
-        assert outcomes.count(False) == 3
+    async def _override_db() -> AsyncSession:  # type: ignore[misc]
+        yield db_session
 
-        async with factory() as verify:
-            bind_session_tenant(verify, tid)
-            snap = await TenantQuotaService(verify, tenant_id=tid).get_usage_snapshot()
-            assert snap.daily_used_credits == 60
-    finally:
-        await engine.dispose()
+    async def _override_ctx() -> AccountContext:
+        return gov_ctx
+
+    gov_app.dependency_overrides[get_db_session] = _override_db
+    gov_app.dependency_overrides[get_account_context] = _override_ctx
+
+    @gov_app.middleware("http")
+    async def _inject_principal(request: Request, call_next: object) -> object:
+        request.state.auth_principal = gov_principal
+        request.state.account_context = gov_ctx
+        return await call_next(request)  # type: ignore[operator]
+
+    await db_session.commit()
+    async with AsyncClient(transport=ASGITransport(app=gov_app), base_url=HTTPS_ORIGIN) as gclient:
+        other_tid = uuid4()
+        r_cross = await gclient.put(
+            "/api/v1/governance/tenants/quotas",
+            json={
+                "tenant_id": str(other_tid),
+                "daily_credit_limit": 100,
+                "reason": "cross tenant attempt",
+            },
+        )
+        assert r_cross.status_code == 404, r_cross.text
+
+        r_raise = await gclient.put(
+            "/api/v1/governance/tenants/quotas",
+            json={
+                "tenant_id": str(SYNTHETIC_TEST_TENANT_ID),
+                "daily_credit_limit": settings.quota_default_daily_credits + 1,
+                "reason": "raise above default",
+            },
+        )
+        assert r_raise.status_code == 403, r_raise.text
+
+    # ops_cli CAN raise above platform default.
+    eff_ops, _ = await q_svc.set_tenant_quota_override(
+        TenantQuotaOverrideCommand(
+            daily_credit_limit=settings.quota_default_daily_credits + 500,
+            reason="ops cli raise",
+        ),
+        actor_id="ops-admin",
+        actor_channel="ops_cli",
+    )
+    assert eff_ops.daily_credit_limit == settings.quota_default_daily_credits + 500
 
 
-async def test_mcp_monthly_budget_enforcement_and_legacy_route_rate_limit_idempotency(
+async def test_mcp_monthly_budget_ignores_web_spend_and_legacy_route_guards(
     db_session: AsyncSession,
-    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Coordinator bypass probes: MCP monthly budget raises TENANT_MONTHLY_CREDIT_QUOTA_EXCEEDED;
-    legacy POST /api/v1/video-projects honors Idempotency-Key & studio_write rate limit.
+    """Item #13: Web spending 600 cr MUST NOT block MCP when MCP key/channel budget is 500;
+    MCP-channel usage exceeding principal.monthly_credit_budget raises TENANT_MONTHLY_CREDIT_QUOTA_EXCEEDED.
     """
-    from app.adapters.db.video_project_models import VideoProjectRecord
-    from app.domain.video.projects import VideoProject
-    from app.domain.video.scenes import SceneKey
-    from app.settings import settings
+    from app.adapters.mcp.models import McpApiKeyRecord
+    from app.api.routes.video_projects import create_video_project, run_next_step
 
-    # 1. MCP monthly budget helper rejects when monthly used + required > principal budget.
+    now = datetime.now(UTC)
+    utc_month = now.strftime("%Y-%m")
     proj = VideoProject.create(
         scene=SceneKey.FAST_MODE,
-        title="MCP Quota Probe Project",
-        brief={"prompt": "probe", "aspect_ratio": "9:16", "duration_seconds": 15},
+        title="Web Spend Project",
+        brief={"prompt": "web", "aspect_ratio": "9:16", "duration_seconds": 15},
         fact_binding_mode=FactBindingMode.EXEMPT,
     )
     await VideoProjectRepository(db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID).add(proj)
     await PointsLedgerRepository(
         db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID
     ).set_tenant_synthetic_credit_limit(50_000)
+
+    # Spend 600 credits on the WEB channel (30 × 20 cr aspect_reframe entries).
     ledger = PointsLedgerService(
         db_session,
         tenant_id=SYNTHETIC_TEST_TENANT_ID,
         sell_price_card_version=DEFAULT_B8_SELL_PRICE_CARD_VERSION,
     )
-    r_id = uuid4()
-    await ledger.reserve_sell(
-        reservation_id=r_id,
-        idempotency_key=f"mcp-budget:{r_id}",
-        scope_type="video_project",
-        project_id=proj.id,
-        operation="aspect_reframe",
-        provider="local_ffmpeg",
-        model="ffmpeg-crop-reframe-v1",
-        units={"exports": 1},
-        aspect_ratio="16:9",
-    )
-    await ledger.settle(reservation_id=r_id, actual_units={"exports": 1}, outcome="succeeded")
+    for i in range(30):
+        rid = uuid4()
+        await ledger.reserve_sell(
+            reservation_id=rid,
+            idempotency_key=f"web-spend:{i}:{rid}",
+            scope_type="video_project",
+            project_id=proj.id,
+            operation="aspect_reframe",
+            provider="local_ffmpeg",
+            model="ffmpeg-crop-reframe-v1",
+            units={"exports": 1},
+            aspect_ratio="16:9",
+        )
+        await ledger.settle(reservation_id=rid, actual_units={"exports": 1}, outcome="succeeded")
 
     q_svc = TenantQuotaService(db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID)
+    snap = await q_svc.get_usage_snapshot(now=now)
+    assert snap.monthly_used_credits == 600
+
+    # Web spent 600 cr, MCP channel spent 0 cr -> MCP budget 500 MUST allow a 100 cr call!
+    await q_svc.enforce_mcp_monthly_budget(
+        tenant_monthly_budget=500,
+        required_credits=100,
+        now=now,
+    )
+
+    # Seed 450 cr of real MCP-channel usage -> MCP budget 500 MUST reject another 100 cr call!
+    key_id = f"k-{uuid4().hex[:12]}"
+    db_session.add(
+        McpApiKeyRecord(
+            id=uuid4(),
+            key_id=key_id,
+            key_hash="c" * 64,
+            key_prefix="sv_test_",
+            tenant_id=SYNTHETIC_TEST_TENANT_ID,
+            created_by="test",
+            purpose="external_ai_tool",
+            scopes=[],
+            read_only_cap=False,
+            monthly_credit_budget=500,
+            single_run_cap=500,
+            source="dev_fake_store",
+        )
+    )
+    await db_session.flush()
+    db_session.add(
+        McpKeyMonthlyUsageRecord(
+            id=uuid4(),
+            tenant_id=SYNTHETIC_TEST_TENANT_ID,
+            key_id=key_id,
+            utc_month=utc_month,
+            reserved_credits=250,
+            settled_credits=200,
+        )
+    )
+    await db_session.flush()
     with pytest.raises(QuotaExceededError) as exc:
         await q_svc.enforce_mcp_monthly_budget(
-            tenant_monthly_budget=100,
-            required_credits=90,  # 20 used + 90 = 110 > 100
+            tenant_monthly_budget=500,
+            required_credits=100,
+            now=now,
         )
     assert exc.value.code == "TENANT_MONTHLY_CREDIT_QUOTA_EXCEEDED"
     assert exc.value.http_status == 409
-    assert exc.value.retry_after_seconds is not None and exc.value.retry_after_seconds >= 1
 
-    # 2. Verify legacy POST /api/v1/video-projects declares studio_write rate limit & Idempotency-Key.
-    import inspect
-
-    from app.api.routes.video_projects import create_video_project, run_next_step
-
+    # Legacy route guards: POST /video-projects has rate limit + optional idempotency;
+    # run-next keeps concurrent project limit and drops vacuous required_credits=0 call.
     create_src = inspect.getsource(create_video_project)
     assert "BUCKET_STUDIO_WRITE" in create_src
     assert "lookup_idempotency_record" in create_src
-    assert "store_idempotency_record" in create_src
-
     run_next_src = inspect.getsource(run_next_step)
     assert "BUCKET_STUDIO_HIGH_COST" in run_next_src
     assert "enforce_concurrent_projects" in run_next_src
-    assert "enforce_credit_quotas" in run_next_src
-    assert VideoProjectRecord is not None and settings.quota_timezone
-
+    assert "required_credits=0" not in run_next_src

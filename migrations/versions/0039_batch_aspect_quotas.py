@@ -377,7 +377,17 @@ def downgrade() -> None:
     op.execute("DROP TRIGGER IF EXISTS trg_vbse_append_only ON video_batch_stream_events")
     op.execute("DROP FUNCTION IF EXISTS guard_b8_append_only()")
 
-    op.execute("DELETE FROM points_ledger_entries WHERE operation = 'aspect_reframe'")
+    # Item #16: refuse downgrade if immutable aspect_reframe ledger records exist (NEVER delete!).
+    bind = op.get_bind()
+    aspect_reframe_count = bind.execute(
+        sa.text("SELECT COUNT(*) FROM points_ledger_entries WHERE operation = 'aspect_reframe'")
+    ).scalar_one()
+    if int(aspect_reframe_count or 0) > 0:
+        raise RuntimeError(
+            "Cannot downgrade 0039_batch_aspect_quotas: "
+            f"{aspect_reframe_count} immutable points_ledger_entries rows have "
+            "operation='aspect_reframe'. Refusing to delete financial ledger records."
+        )
     op.drop_constraint("ck_ple_operation", "points_ledger_entries", type_="check")
     op.create_check_constraint(
         "ck_ple_operation",

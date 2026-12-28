@@ -30,7 +30,11 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.adapters.db.points_ledger_repository import PointsLedgerRepository
 from app.adapters.db.video_project_models import VideoProjectRecord
 from app.adapters.db.video_project_repository import VideoProjectRepository
-from app.application.video_project_executor import VideoProjectStepExecutor, _text_prompt
+from app.application.video_project_executor import (
+    VideoProjectStepExecutor,
+    _text_prompt,
+    _video_prompt,
+)
 from app.application.video_project_facts import (
     load_pending_product_confirmed_bundle,
     verify_bound_facts_for_update,
@@ -441,7 +445,7 @@ async def test_legacy_unversioned_exempt_project_blocks_unconfirmed_selling_poin
         project_id = UUID(r_proj.json()["id"])
 
     # Clear sell_price_card_version ONLY to bypass out-of-scope B4 text=0 COST_CAP_EXCEEDED bug
-    # and prove that unconfirmed/rejected claims are blocked by FACT_NOT_CONFIRMED, not billing.
+    # (COST_CAP 修复后移除) and prove that unconfirmed/rejected claims are blocked by FACT_NOT_CONFIRMED.
     await db_session.execute(
         update(VideoProjectRecord)
         .where(VideoProjectRecord.id == project_id)
@@ -499,6 +503,9 @@ async def test_studio_intent_idea_text_proposed_claims_blocked_before_confirmati
     ).get(project_id)
     assert project is not None
     assert project.brief.get("selling_points") == []
+    # Item #17: neutral title before confirmation & fallback video prompt never leaks claims.
+    assert proposed_claim not in project.title
+    assert proposed_claim not in _video_prompt(project)
 
     res = await _run_scripts_tts_assemble_and_collect_leaks(
         db_session=db_session,
@@ -629,7 +636,7 @@ async def test_idea_text_confirm_two_of_three_claims_runs_to_final_only_confirme
                 assert r_ok.status_code == 200
                 confirmed_ids.append(f["id"])
 
-    # Clear sell_price_card_version ONLY to bypass out-of-scope B4 text=0 COST_CAP_EXCEEDED bug.
+    # Clear sell_price_card_version ONLY to bypass out-of-scope B4 text=0 COST_CAP_EXCEEDED bug (COST_CAP 修复后移除).
     await db_session.execute(
         update(VideoProjectRecord)
         .where(VideoProjectRecord.id == project_id)

@@ -934,6 +934,48 @@ async def _run_video_project_step(
             project = await VideoProjectRepository(session).get(project_id)
         if project is None:
             return None
+        # B8 Items #10/#11: run deterministic local FFmpeg crop_reframe outside any tenant
+        # ledger lock and without requiring paid provider credentials.
+        if (
+            shot_version_id is None
+            and project.derivation_kind == "aspect_ratio"
+            and project.derivation_mode == "crop_reframe"
+            and bool(project.brief.get("aspect_reframe_async"))
+        ):
+            eff_tid = get_active_tenant_id()
+            if eff_tid is None:
+                return None
+            from app.application.aspect_derivation import execute_aspect_reframe_project
+
+            output_root = Path(settings.video_project_output_dir).resolve()
+            object_store = build_object_store(
+                output_root,
+                bucket=settings.cos_bucket,
+                region=settings.cos_region,
+                secret_id=(
+                    settings.cos_secret_id.get_secret_value()
+                    if settings.cos_secret_id is not None
+                    else ""
+                ),
+                secret_key=(
+                    settings.cos_secret_key.get_secret_value()
+                    if settings.cos_secret_key is not None
+                    else ""
+                ),
+                prefix=settings.cos_prefix,
+                legacy_read_prefixes=settings.parsed_cos_legacy_read_prefixes(),
+            )
+            await execute_aspect_reframe_project(
+                factory,
+                tenant_id=eff_tid,
+                child_project_id=project_id,
+                output_root=output_root,
+                assembler=FfmpegMediaAssembler(),
+                quality_probe=FfmpegQualityProbe(),
+                object_store=object_store,
+                lease_ttl_seconds=settings.video_project_execution_lease_seconds,
+            )
+            return str(project_id)
         try:
             async with factory() as session:
                 credential_service = build_provider_credential_service(session)

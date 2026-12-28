@@ -29,6 +29,8 @@ TUNING_VARS = {
     "REM_QUOTA_DEFAULT_MAX_CONCURRENT_PROJECTS",
     "REM_QUOTA_DEFAULT_MAX_CONCURRENT_SHOTS",
     "REM_SCHEDULER_MAX_BATCH_IN_FLIGHT_PER_TENANT",
+    "REM_STUDIO_FEATURE_BATCH_VARIANTS",
+    "REM_STUDIO_FEATURE_MULTI_ASPECT_RATIO",
 }
 
 FULL_PROD_ENV = {
@@ -219,3 +221,24 @@ def test_ops_docs_contain_no_environment_metadata() -> None:
                 line_no = content.count("\n", 0, match.start()) + 1
                 hits.append(f"{md_path.name}:{line_no} matched /{pat}/")
     assert hits == [], f"Environment metadata leaked in docs/operations: {hits}"
+
+
+def test_dev_and_prod_compose_workers_consume_all_video_queues() -> None:
+    """B8 item #15: dev/prod compose workers and README must consume all video queues."""
+    required_queues = {"video_interactive", "celery", "video_batch"}
+    dev_compose = yaml.safe_load(
+        (REPO_ROOT / "infra" / "docker-compose.yml").read_text(encoding="utf-8")
+    )
+    prod_compose = yaml.safe_load(PROD_COMPOSE.read_text(encoding="utf-8"))
+
+    for label, data in (("dev", dev_compose), ("prod", prod_compose)):
+        cmd = data["services"]["worker"]["command"]
+        assert isinstance(cmd, list), f"{label} worker command must be a list"
+        assert "-Q" in cmd, f"{label} worker missing -Q queue flag: {cmd}"
+        q_idx = cmd.index("-Q")
+        assert q_idx + 1 < len(cmd), f"{label} worker missing queue list after -Q"
+        queues = {q.strip() for q in cmd[q_idx + 1].split(",") if q.strip()}
+        assert required_queues.issubset(queues), f"{label} worker queues {queues} missing {required_queues}"
+
+    readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
+    assert "-Q video_interactive,celery,video_batch" in readme

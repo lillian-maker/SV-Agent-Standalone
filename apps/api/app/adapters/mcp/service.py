@@ -1504,7 +1504,6 @@ class McpService:
             try:
                 await quota_svc.enforce_mcp_monthly_budget(
                     tenant_monthly_budget=principal.monthly_credit_budget,
-                    key_monthly_budget=principal.key_monthly_budget,
                     required_credits=int(quote.estimated_credits),
                     now=now,
                 )

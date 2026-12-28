@@ -1,29 +1,34 @@
 """Batch variant expansion, full-input shared-artifact dedup, owner handoff & pause/resume (B8).
 
-Rules (Coordinator approval M2=A, Q2=A):
+Rules (Coordinator approval M2=A, Q2=A + PR #13 rework items #4-#9, #17):
 - Only confirmed/locked non-promotion product facts may be used in batch variants.
 - `input_digest` covers ALL generation inputs for the artifact kind; any single difference
   prevents sharing.
-- Deduplicated unique artifacts are charged ONCE at the original `sell-provisional-v2` rate
-  (no discount, no surcharge). Consumer variants reuse succeeded artifacts at 0 credits.
-- Owner handoff occurs ONLY before the shared artifact succeeds. Once succeeded/settled,
-  cancelling the Owner does NOT refund that entry and Consumers keep reusing it.
+- Both `video_clip` AND `tts` shared artifacts are deduplicated at quote time AND reused at
+  execution time (0 credits on reuse), so SUM(settled) == estimate.
+- Variant projects are created in `draft` (queued) and promoted up to the tenant's effective
+  `max_concurrent_projects`; queued variants occupy 0 active project slots.
+- 15s targets generate 3 × 5s shots; 30s targets generate 6 × 5s shots, using the scene's
+  configured `video_route(...)` primary model and valid model resolution token.
+- Owner handoff occurs ONLY before the shared artifact succeeds AND ONLY if the owner has no
+  accepted/unreconciled provider submit attempt. Once succeeded/settled, cancelling the Owner
+  does NOT refund that entry and Consumers keep reusing it.
 - Owner waiver/freeze blocks every Consumer project's delivery (handled via lineage in
   `PointsLedgerService.is_project_artifact_blocked`).
-- Mid-run `InsufficientCreditsError` pauses the batch (`paused_insufficient_credits`) without
-  discarding completed variants; `resume_batch` resumes pending variants after top-up.
+- Mid-run `InsufficientCreditsError` or `QUOTA_*` pauses the batch without failing shots;
+  `resume_batch` resumes pending variants after top-up.
 """
 
 from __future__ import annotations
 
 import itertools
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db.batch_quota_models import (
@@ -32,9 +37,11 @@ from app.adapters.db.batch_quota_models import (
     VideoBatchStreamEventRecord,
 )
 from app.adapters.db.points_ledger_repository import PointsLedgerRepository
+from app.adapters.db.tenant_quota_repository import TenantQuotaRepository
 from app.adapters.db.video_project_models import VideoProjectRecord
 from app.adapters.db.video_project_outbox_repository import VideoProjectOutboxRepository
 from app.adapters.db.video_project_repository import VideoProjectRepository
+from app.adapters.db.video_project_submit_repository import VideoProjectSubmitRepository
 from app.adapters.db.video_shot_models import (
     VideoProjectShotRecord,
     VideoProjectShotVersionRecord,
@@ -51,14 +58,17 @@ from app.domain.billing.sell_price_card import (
 )
 from app.domain.common.canonical import canonical_digest
 from app.domain.video.aspect_ratio import ALLOWED_ASPECT_RATIOS, resolve_output_dimensions
+from app.domain.video.consistency import resolve_provider_duration
+from app.domain.video.contracts import video_model, video_route
 from app.domain.video.projects import (
     FactBindingMode,
     FactSelectionInvalid,
     FactSnapshotNotReady,
     VideoProject,
     VideoProjectStatus,
+    VideoStepStatus,
 )
-from app.domain.video.scenes import SceneKey
+from app.domain.video.scenes import SceneKey, StepKey
 from app.domain.video.shots import (
     ShotStatus,
     TransitionType,
@@ -71,6 +81,12 @@ from app.settings import settings
 
 _TERMINAL_BATCH_STATUSES = frozenset({"completed", "partial_completed", "failed", "cancelled"})
 _ACTIVE_SHOT_STATUSES = frozenset({"pending", "generating"})
+_DEFAULT_TTS_MODEL = "tts-l1-v3"
+_DEFAULT_TTS_PROVIDER = "tencent_mps"
+_DEFAULT_VIDEO_PROVIDER = "tokenhub"
+_DEFAULT_TTS_SPEED = 1.0
+_DEFAULT_LANGUAGE = "zh-CN"
+_DEFAULT_BATCH_SHOT_DURATION = 5
 
 
 class VideoBatchError(Exception):
@@ -90,6 +106,24 @@ class NormalizedVariantSpec:
 
 
 @dataclass(frozen=True, slots=True)
+class PlannedBatchShot:
+    position: int
+    duration_seconds: int
+    provider_duration_seconds: int
+    model_id: str
+    video_provider: str
+    resolution: str
+    tts_model: str
+    tts_provider: str
+    voice_id: str
+    visual_prompt: str
+    voiceover_text: str
+    caption_text: str
+    video_digest: str
+    tts_digest: str
+
+
+@dataclass(frozen=True, slots=True)
 class SharedArtifactDecision:
     artifact_id: UUID
     artifact_kind: str
@@ -101,6 +135,31 @@ class SharedArtifactDecision:
     storage_path: str | None = None
     sha256: str | None = None
     duration_seconds: float | None = None
+
+
+def _default_batch_voice_id(voice_id: str | None) -> str:
+    cleaned = (voice_id or settings.tencent_mps_voice_id or "voice-warm-zh-1").strip()
+    return cleaned or "voice-warm-zh-1"
+
+
+def _provider_resolution_for_tier(model_id: str, quality_tier: str) -> str:
+    spec = video_model(model_id)
+    tier = quality_tier.strip().lower()
+    if tier == "high":
+        for cand in ("1080p", "2K", "4k"):
+            if cand in spec.resolutions:
+                return cand
+    for cand in ("768P", "720p", "540p"):
+        if cand in spec.resolutions:
+            return cand
+    return spec.resolutions[0]
+
+
+def _shot_durations_for_target(target_duration_seconds: int) -> list[int]:
+    """Return 5s shot slots totaling target_duration_seconds (15s -> 3 shots, 30s -> 6 shots)."""
+    total = int(target_duration_seconds)
+    count = max(1, total // _DEFAULT_BATCH_SHOT_DURATION)
+    return [_DEFAULT_BATCH_SHOT_DURATION] * count
 
 
 def compute_shared_artifact_digest(
@@ -115,12 +174,17 @@ def compute_shared_artifact_digest(
     """
     canonical_payload: dict[str, Any]
     if artifact_kind == "tts":
+        raw_speed = inputs.get("tts_speed", "1.00")
+        try:
+            speed_str = f"{float(raw_speed):.2f}"
+        except (TypeError, ValueError):
+            speed_str = str(raw_speed).strip()
         canonical_payload = {
             "artifact_kind": "tts",
             "voiceover_text": str(inputs.get("voiceover_text") or "").strip(),
             "voice_id": str(inputs.get("voice_id") or "").strip(),
-            "tts_speed": str(inputs.get("tts_speed", "1.0")),
-            "language": str(inputs.get("language") or "zh-CN").strip(),
+            "tts_speed": speed_str,
+            "language": str(inputs.get("language") or _DEFAULT_LANGUAGE).strip(),
             "tts_model": str(inputs.get("tts_model") or "").strip(),
             "provider": str(inputs.get("provider") or "").strip(),
         }
@@ -267,49 +331,79 @@ async def _append_batch_event(
     return next_seq
 
 
-def _variant_shared_keys(
+def _variant_shot_plan(
     spec: NormalizedVariantSpec,
     *,
     target_duration_seconds: int,
     quality_tier: str,
     voice_id: str | None,
     facts_text_by_id: Mapping[UUID, str],
-) -> tuple[str, str, int]:
-    """Compute (video_digest, tts_digest, provider_duration_seconds) for a variant's primary shot."""
+) -> list[PlannedBatchShot]:
+    """Build deterministic multi-shot plan using configured model routing (3×5s for 15s, 6×5s for 30s)."""
+    model_id = video_route(SceneKey.S1_PRODUCT_DIRECT).primary
+    provider_res = _provider_resolution_for_tier(model_id, quality_tier)
+    resolved_voice_id = _default_batch_voice_id(voice_id)
     fact_claims = [facts_text_by_id.get(fid, str(fid)) for fid in spec.selected_fact_ids]
-    vo_text = "；".join([spec.hook, *fact_claims])
-    width, height = resolve_output_dimensions(
-        None, aspect_ratio=spec.aspect_ratio, quality_tier=quality_tier
-    )
-    shot_dur = min(15, max(5, int(target_duration_seconds)))
-    video_prompt = f"[{spec.style}] {spec.hook} | " + "，".join(fact_claims)
-    video_digest = compute_shared_artifact_digest(
-        "video_clip",
-        {
-            "prompt": video_prompt,
-            "model": "seedance-default",
-            "provider": "seedance",
-            "resolution": f"{width}x{height}",
-            "aspect_ratio": spec.aspect_ratio,
-            "duration_seconds": shot_dur,
-            "seed": None,
-            "style": spec.style,
-            "keyframe_digest": "",
-            "camera_motion": "",
-        },
-    )
-    tts_digest = compute_shared_artifact_digest(
-        "tts",
-        {
-            "voiceover_text": vo_text,
-            "voice_id": voice_id or "default",
-            "tts_speed": "1.0",
-            "language": "zh-CN",
-            "tts_model": "tts-default",
-            "provider": "tts",
-        },
-    )
-    return video_digest, tts_digest, shot_dur
+    durations = _shot_durations_for_target(target_duration_seconds)
+
+    planned: list[PlannedBatchShot] = []
+    for pos, dur in enumerate(durations, start=1):
+        provider_dur = resolve_provider_duration(model_id, float(dur))
+        if pos == 1:
+            vo_text = spec.hook.strip()
+        elif fact_claims:
+            vo_text = fact_claims[(pos - 2) % len(fact_claims)].strip()
+        else:
+            vo_text = spec.hook.strip()
+        visual_prompt = (
+            f"[{spec.style}] shot {pos}/{len(durations)} | {vo_text} | "
+            + "，".join(fact_claims)
+        )
+        video_digest = compute_shared_artifact_digest(
+            "video_clip",
+            {
+                "prompt": visual_prompt,
+                "model": model_id,
+                "provider": _DEFAULT_VIDEO_PROVIDER,
+                "resolution": provider_res,
+                "aspect_ratio": spec.aspect_ratio,
+                "duration_seconds": provider_dur,
+                "seed": None,
+                "style": spec.style,
+                "keyframe_digest": "",
+                "camera_motion": "",
+            },
+        )
+        tts_digest = compute_shared_artifact_digest(
+            "tts",
+            {
+                "voiceover_text": vo_text,
+                "voice_id": resolved_voice_id,
+                "tts_speed": f"{_DEFAULT_TTS_SPEED:.2f}",
+                "language": _DEFAULT_LANGUAGE,
+                "tts_model": _DEFAULT_TTS_MODEL,
+                "provider": _DEFAULT_TTS_PROVIDER,
+            },
+        )
+        planned.append(
+            PlannedBatchShot(
+                position=pos,
+                duration_seconds=dur,
+                provider_duration_seconds=provider_dur,
+                model_id=model_id,
+                video_provider=_DEFAULT_VIDEO_PROVIDER,
+                resolution=provider_res,
+                tts_model=_DEFAULT_TTS_MODEL,
+                tts_provider=_DEFAULT_TTS_PROVIDER,
+                voice_id=resolved_voice_id,
+                visual_prompt=visual_prompt,
+                voiceover_text=vo_text,
+                caption_text=vo_text,
+                video_digest=video_digest,
+                tts_digest=tts_digest,
+            )
+        )
+    return planned
 
 
 def _compute_batch_pricing(
@@ -330,23 +424,24 @@ def _compute_batch_pricing(
     gross = 0
     unique_costs: dict[tuple[str, str], int] = {}
     for spec in specs:
-        v_digest, t_digest, shot_dur = _variant_shared_keys(
+        shots = _variant_shot_plan(
             spec,
             target_duration_seconds=target_duration_seconds,
             quality_tier=tier,
             voice_id=voice_id,
             facts_text_by_id=facts_text_by_id,
         )
-        v_cost = registry.quote_shot_video(
-            provider_duration_seconds=shot_dur,
-            quality_tier=tier,
-            aspect_ratio=spec.aspect_ratio,
-            version=version,
-        ).credits
-        t_cost = registry.quote_shot_tts_assembly(version=version).credits
-        gross += v_cost + t_cost
-        unique_costs.setdefault(("video_clip", v_digest), v_cost)
-        unique_costs.setdefault(("tts", t_digest), t_cost)
+        for shot in shots:
+            v_cost = registry.quote_shot_video(
+                provider_duration_seconds=shot.provider_duration_seconds,
+                quality_tier=tier,
+                aspect_ratio=spec.aspect_ratio,
+                version=version,
+            ).credits
+            t_cost = registry.quote_shot_tts_assembly(version=version).credits
+            gross += v_cost + t_cost
+            unique_costs.setdefault(("video_clip", shot.video_digest), v_cost)
+            unique_costs.setdefault(("tts", shot.tts_digest), t_cost)
     dedup = sum(unique_costs.values())
     return dedup, gross, unique_costs
 
@@ -419,14 +514,10 @@ async def estimate_batch(
         voice_id=voice_id,
         facts_text_by_id=facts_text,
     )
-    available: int | None = None
-    sufficient: bool | None = None
     ledger_repo = PointsLedgerRepository(session, tenant_id=tenant_id)
     _bal, _hold, effective_avail, _limit = await ledger_repo.get_effective_balance_breakdown(
         default_limit=settings.local_ledger_default_available_credits
     )
-    available = effective_avail
-    sufficient = effective_avail >= dedup
     return {
         "variant_count": len(specs),
         "estimated_credits": dedup,
@@ -434,9 +525,126 @@ async def estimate_batch(
         "shared_savings_credits": max(0, gross - dedup),
         "price_card_version": DEFAULT_B8_SELL_PRICE_CARD_VERSION,
         "provisional": True,
-        "available_credits": available,
-        "sufficient_balance": sufficient,
+        "available_credits": effective_avail,
+        "sufficient_balance": effective_avail >= dedup,
     }
+
+
+async def promote_queued_batch_variants(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    batch_id: UUID | None = None,
+) -> list[UUID]:
+    """Promote queued `draft` batch variants to `running` up to effective max_concurrent_projects."""
+    await session.execute(
+        select(func.pg_advisory_xact_lock(func.hashtext(f"studio_proj:{tenant_id}")))
+    )
+    eff = await TenantQuotaService(session, tenant_id=tenant_id).get_effective_quota()
+    active = await TenantQuotaRepository(session, tenant_id=tenant_id).count_active_projects()
+    slots = max(0, eff.max_concurrent_projects - active)
+    if slots <= 0:
+        return []
+
+    base_stmt = (
+        select(VideoProjectRecord)
+        .join(VideoBatchRecord, VideoBatchRecord.id == VideoProjectRecord.batch_id)
+        .where(
+            VideoProjectRecord.tenant_id == tenant_id,
+            VideoProjectRecord.batch_id.is_not(None),
+            VideoProjectRecord.status == VideoProjectStatus.DRAFT.value,
+            VideoProjectRecord.cancelled_at.is_(None),
+            VideoProjectRecord.archived_at.is_(None),
+            VideoBatchRecord.status == "running",
+        )
+        .with_for_update(skip_locked=True, of=VideoProjectRecord)
+    )
+    if batch_id is not None:
+        # Prioritize the caller's batch while still filling unused slots if needed.
+        stmt = base_stmt.order_by(
+            (VideoProjectRecord.batch_id != batch_id).asc(),
+            VideoProjectRecord.created_at.asc(),
+            VideoProjectRecord.id.asc(),
+        )
+    else:
+        stmt = base_stmt.order_by(
+            VideoProjectRecord.created_at.asc(),
+            VideoProjectRecord.id.asc(),
+        )
+    candidates = list((await session.scalars(stmt.limit(slots))).all())
+    if not candidates:
+        return []
+
+    now = datetime.now(UTC)
+    outbox_repo = VideoProjectOutboxRepository(session, tenant_id=tenant_id)
+    enqueued_ids: list[UUID] = []
+    for proj in candidates:
+        proj.status = VideoProjectStatus.RUNNING.value
+        proj.updated_at = now
+        await session.flush()
+        shots = list(
+            (
+                await session.scalars(
+                    select(VideoProjectShotRecord)
+                    .where(
+                        VideoProjectShotRecord.project_id == proj.id,
+                        VideoProjectShotRecord.archived_at.is_(None),
+                    )
+                    .order_by(VideoProjectShotRecord.position.asc())
+                )
+            ).all()
+        )
+        for shot in shots:
+            if shot.status in _ACTIVE_SHOT_STATUSES and shot.current_version_id is not None:
+                ob = await outbox_repo.enqueue_shot(
+                    proj.id,
+                    shot_id=shot.id,
+                    shot_version_id=shot.current_version_id,
+                    step_key=StepKey.SEEDANCE_CLIPS.value,
+                    project_revision=proj.revision,
+                    task_name="app.worker.tasks.run_video_project_step",
+                    queue_name=QUEUE_VIDEO_BATCH,
+                    extra_payload={"batch_id": str(proj.batch_id)},
+                )
+                enqueued_ids.append(ob.id)
+    return enqueued_ids
+
+
+def _prepare_batch_variant_project(
+    project: VideoProject,
+    *,
+    now: datetime,
+) -> VideoProject:
+    """Skip prior text steps and position current_step_index at assemble_final (stays DRAFT/queued)."""
+    assemble_idx = len(project.steps) - 1
+    seen_assemble = False
+    updated_steps = []
+    for idx, step in enumerate(project.steps):
+        if step.key is StepKey.ASSEMBLE_FINAL:
+            assemble_idx = idx
+            seen_assemble = True
+            updated_steps.append(
+                replace(step, gate_after=None)  # Batch variants auto-complete to COMPLETED.
+            )
+        elif seen_assemble:
+            updated_steps.append(replace(step, gate_after=None))
+        else:
+            updated_steps.append(
+                replace(
+                    step,
+                    status=VideoStepStatus.SKIPPED,
+                    output={"skipped": True, "reason": "batch_multishot_variant"},
+                    started_at=now,
+                    finished_at=now,
+                )
+            )
+    return replace(
+        project,
+        status=VideoProjectStatus.DRAFT,
+        steps=tuple(updated_steps),
+        current_step_index=assemble_idx,
+        updated_at=now,
+    )
 
 
 async def create_batch(
@@ -456,6 +664,7 @@ async def create_batch(
     auto_start: bool = True,
     actor_user_id: str | None = None,
     idempotency_key: str | None = None,
+    outbox_ids_sink: list[UUID] | None = None,
 ) -> dict[str, Any]:
     if target_duration_seconds not in (15, 30):
         raise VideoBatchError(
@@ -473,11 +682,12 @@ async def create_batch(
     snapshot_id, facts_text = await _resolve_product_confirmed_facts(
         session, product_id=product_id, specs=specs
     )
+    resolved_voice_id = _default_batch_voice_id(voice_id)
     dedup, gross, _unique = _compute_batch_pricing(
         specs,
         target_duration_seconds=target_duration_seconds,
         quality_tier=quality_tier,
-        voice_id=voice_id,
+        voice_id=resolved_voice_id,
         facts_text_by_id=facts_text,
     )
 
@@ -505,7 +715,7 @@ async def create_batch(
         pause_reason=None,
         target_duration_seconds=target_duration_seconds,
         quality_tier=quality_tier,
-        voice_id=voice_id,
+        voice_id=resolved_voice_id,
         variant_count=len(specs),
         estimated_credits=dedup,
         gross_credits_without_sharing=gross,
@@ -516,7 +726,7 @@ async def create_batch(
         batch_spec={
             "variant_count": len(specs),
             "quality_tier": quality_tier,
-            "voice_id": voice_id,
+            "voice_id": resolved_voice_id,
             "auto_start": auto_start,
         },
         created_at=now,
@@ -527,10 +737,8 @@ async def create_batch(
 
     p_repo = VideoProjectRepository(session, tenant_id=tenant_id)
     s_repo = VideoShotRepository(session, tenant_id=tenant_id)
-    outbox_repo = VideoProjectOutboxRepository(session, tenant_id=tenant_id)
 
     shared_by_key: dict[tuple[str, str], BatchSharedArtifactRecord] = {}
-    created_projects: list[VideoProject] = []
     for spec in specs:
         width, height = resolve_output_dimensions(
             None, aspect_ratio=spec.aspect_ratio, quality_tier=quality_tier
@@ -547,6 +755,10 @@ async def create_batch(
             "height": height,
             "quality_tier": quality_tier,
             "duration_seconds": target_duration_seconds,
+            "voice_id": resolved_voice_id,
+            "tts_speed": _DEFAULT_TTS_SPEED,
+            "language": _DEFAULT_LANGUAGE,
+            "multishot_assemble": True,
         }
         project = VideoProject.create(
             scene=SceneKey.S1_PRODUCT_DIRECT,
@@ -569,177 +781,165 @@ async def create_batch(
                 "selected_fact_ids": [str(fid) for fid in spec.selected_fact_ids],
             },
         )
-        if auto_start:
-            from dataclasses import replace
-
-            project = replace(project, status=VideoProjectStatus.RUNNING)
+        # Item #6: variants start queued in `draft`; promoted respecting max_concurrent_projects.
+        project = _prepare_batch_variant_project(project, now=now)
         await p_repo.add(project)
-        created_projects.append(project)
 
-        v_digest, t_digest, shot_dur = _variant_shared_keys(
+        shot_plans = _variant_shot_plan(
             spec,
             target_duration_seconds=target_duration_seconds,
             quality_tier=quality_tier,
-            voice_id=voice_id,
+            voice_id=resolved_voice_id,
             facts_text_by_id=facts_text,
         )
-        shot_id = uuid4()
-        ver_id = uuid4()
+        for sp in shot_plans:
+            shot_id = uuid4()
+            ver_id = uuid4()
 
-        # Acyclic FK insert order:
-        # 1. video_project_shots (current_version_id=None)
-        # 2. batch_shared_artifacts (owner_shot_id=shot_id, owner_shot_version_id=None)
-        # 3. video_project_shot_versions (shared_artifact_id=v_shared.id)
-        # 4. update video_project_shots.current_version_id & batch_shared_artifacts.owner_shot_version_id
-        vo_text = "；".join([spec.hook, *confirmed_claims])
-        prompt_text = f"[{spec.style}] {spec.hook} | " + "，".join(confirmed_claims)
-        await s_repo.add_shot(
-            VideoShot(
-                id=shot_id,
-                project_id=project.id,
-                position=1,
-                visual_prompt=prompt_text,
-                voiceover_text=vo_text,
-                caption_text=vo_text,
-                duration_seconds=shot_dur,
-                transition_type=TransitionType.NONE,
-                transition_duration_seconds=0.0,
-                bound_fact_ids=spec.selected_fact_ids,
-                status=ShotStatus.PENDING,
-                current_version_id=None,
-                current_version_number=1,
-                invalidated_downstream=False,
-                created_at=now,
-                updated_at=now,
+            await s_repo.add_shot(
+                VideoShot(
+                    id=shot_id,
+                    project_id=project.id,
+                    position=sp.position,
+                    visual_prompt=sp.visual_prompt,
+                    voiceover_text=sp.voiceover_text,
+                    caption_text=sp.caption_text,
+                    duration_seconds=sp.duration_seconds,
+                    transition_type=TransitionType.NONE,
+                    transition_duration_seconds=0.0,
+                    bound_fact_ids=spec.selected_fact_ids,
+                    status=ShotStatus.PENDING,
+                    current_version_id=None,
+                    current_version_number=1,
+                    invalidated_downstream=False,
+                    created_at=now,
+                    updated_at=now,
+                )
             )
+
+            # Register/attach shared video_clip artifact (single owner).
+            v_key = ("video_clip", sp.video_digest)
+            v_shared = shared_by_key.get(v_key)
+            is_v_consumer = False
+            is_v_owner = False
+            if v_shared is None:
+                is_v_owner = True
+                v_shared = BatchSharedArtifactRecord(
+                    id=uuid4(),
+                    tenant_id=tenant_id,
+                    batch_id=batch.id,
+                    artifact_kind="video_clip",
+                    input_digest=sp.video_digest,
+                    owner_project_id=project.id,
+                    owner_shot_id=shot_id,
+                    owner_shot_version_id=None,
+                    status="pending",
+                    credits_charged=0,
+                    shared_across_count=1,
+                    consumer_project_ids=[],
+                    created_at=now,
+                    updated_at=now,
+                )
+                session.add(v_shared)
+                shared_by_key[v_key] = v_shared
+            else:
+                is_v_consumer = True
+                consumers = list(v_shared.consumer_project_ids or [])
+                if str(project.id) not in consumers:
+                    consumers.append(str(project.id))
+                v_shared.consumer_project_ids = consumers
+                v_shared.shared_across_count = 1 + len(consumers)
+                v_shared.updated_at = now
+
+            # Register/attach shared tts artifact (single owner).
+            t_key = ("tts", sp.tts_digest)
+            t_shared = shared_by_key.get(t_key)
+            is_t_owner = False
+            if t_shared is None:
+                is_t_owner = True
+                t_shared = BatchSharedArtifactRecord(
+                    id=uuid4(),
+                    tenant_id=tenant_id,
+                    batch_id=batch.id,
+                    artifact_kind="tts",
+                    input_digest=sp.tts_digest,
+                    owner_project_id=project.id,
+                    owner_shot_id=shot_id,
+                    owner_shot_version_id=None,
+                    status="pending",
+                    credits_charged=0,
+                    shared_across_count=1,
+                    consumer_project_ids=[],
+                    created_at=now,
+                    updated_at=now,
+                )
+                session.add(t_shared)
+                shared_by_key[t_key] = t_shared
+            else:
+                consumers = list(t_shared.consumer_project_ids or [])
+                if str(project.id) not in consumers:
+                    consumers.append(str(project.id))
+                t_shared.consumer_project_ids = consumers
+                t_shared.shared_across_count = 1 + len(consumers)
+                t_shared.updated_at = now
+
+            await session.flush()
+            await s_repo.create_shot_version(
+                VideoShotVersion(
+                    id=ver_id,
+                    shot_id=shot_id,
+                    project_id=project.id,
+                    version_number=1,
+                    status=ShotStatus.PENDING,
+                    prompt_snapshot=sp.visual_prompt,
+                    voiceover_snapshot=sp.voiceover_text,
+                    caption_snapshot=sp.caption_text,
+                    duration_seconds=sp.duration_seconds,
+                    requested_provider_duration_seconds=sp.provider_duration_seconds,
+                    bound_fact_ids_snapshot=spec.selected_fact_ids,
+                    model=sp.model_id,
+                    resolution=sp.resolution,
+                    aspect_ratio=spec.aspect_ratio,
+                    seed=None,
+                    consistency_mode="text_only",
+                    degraded_fields=(),
+                    input_digest=sp.video_digest,
+                    idempotency_key=f"batch:{batch.id}:{project.id}:s{sp.position}:v1",
+                    keyframe_storage_path=None,
+                    keyframe_sha256=None,
+                    clip_storage_path=None,
+                    clip_sha256=None,
+                    clip_duration_seconds=None,
+                    tts_storage_path=None,
+                    tts_sha256=None,
+                    tts_duration_seconds=None,
+                    credits_reserved=0,
+                    credits_settled=0,
+                    credits_released=0,
+                    error_code=None,
+                    error_detail=None,
+                    regenerate_reason=None,
+                    created_at=now,
+                    updated_at=now,
+                    shared_artifact_id=v_shared.id,
+                    is_shared_consumer=is_v_consumer,
+                )
+            )
+            await s_repo.update_shot(
+                project.id, shot_id, values={"current_version_id": ver_id}
+            )
+            if is_v_owner:
+                v_shared.owner_shot_version_id = ver_id
+            if is_t_owner:
+                t_shared.owner_shot_version_id = ver_id
+            await session.flush()
+
+    if auto_start:
+        promoted_ids = await promote_queued_batch_variants(
+            session, tenant_id=tenant_id, batch_id=batch.id
         )
-
-        # Register/attach shared video_clip artifact (single owner).
-        v_key = ("video_clip", v_digest)
-        v_shared = shared_by_key.get(v_key)
-        is_v_consumer = False
-        is_v_owner = False
-        if v_shared is None:
-            is_v_owner = True
-            v_shared = BatchSharedArtifactRecord(
-                id=uuid4(),
-                tenant_id=tenant_id,
-                batch_id=batch.id,
-                artifact_kind="video_clip",
-                input_digest=v_digest,
-                owner_project_id=project.id,
-                owner_shot_id=shot_id,
-                owner_shot_version_id=None,
-                status="pending",
-                credits_charged=0,
-                shared_across_count=1,
-                consumer_project_ids=[],
-                created_at=now,
-                updated_at=now,
-            )
-            session.add(v_shared)
-            shared_by_key[v_key] = v_shared
-        else:
-            is_v_consumer = True
-            consumers = list(v_shared.consumer_project_ids or [])
-            consumers.append(str(project.id))
-            v_shared.consumer_project_ids = consumers
-            v_shared.shared_across_count = 1 + len(consumers)
-            v_shared.updated_at = now
-
-        # Register/attach shared tts artifact (single owner).
-        t_key = ("tts", t_digest)
-        t_shared = shared_by_key.get(t_key)
-        is_t_owner = False
-        if t_shared is None:
-            is_t_owner = True
-            t_shared = BatchSharedArtifactRecord(
-                id=uuid4(),
-                tenant_id=tenant_id,
-                batch_id=batch.id,
-                artifact_kind="tts",
-                input_digest=t_digest,
-                owner_project_id=project.id,
-                owner_shot_id=shot_id,
-                owner_shot_version_id=None,
-                status="pending",
-                credits_charged=0,
-                shared_across_count=1,
-                consumer_project_ids=[],
-                created_at=now,
-                updated_at=now,
-            )
-            session.add(t_shared)
-            shared_by_key[t_key] = t_shared
-        else:
-            consumers = list(t_shared.consumer_project_ids or [])
-            consumers.append(str(project.id))
-            t_shared.consumer_project_ids = consumers
-            t_shared.shared_across_count = 1 + len(consumers)
-            t_shared.updated_at = now
-
-        await session.flush()
-        await s_repo.create_shot_version(
-            VideoShotVersion(
-                id=ver_id,
-                shot_id=shot_id,
-                project_id=project.id,
-                version_number=1,
-                status=ShotStatus.PENDING,
-                prompt_snapshot=prompt_text,
-                voiceover_snapshot=vo_text,
-                caption_snapshot=vo_text,
-                duration_seconds=shot_dur,
-                requested_provider_duration_seconds=None,
-                bound_fact_ids_snapshot=spec.selected_fact_ids,
-                model="seedance-default",
-                resolution=f"{width}x{height}",
-                aspect_ratio=spec.aspect_ratio,
-                seed=None,
-                consistency_mode="text_only",
-                degraded_fields=(),
-                input_digest=v_digest,
-                idempotency_key=f"batch:{batch.id}:{project.id}:s1:v1",
-                keyframe_storage_path=None,
-                keyframe_sha256=None,
-                clip_storage_path=None,
-                clip_sha256=None,
-                clip_duration_seconds=None,
-                tts_storage_path=None,
-                tts_sha256=None,
-                tts_duration_seconds=None,
-                credits_reserved=0,
-                credits_settled=0,
-                credits_released=0,
-                error_code=None,
-                error_detail=None,
-                regenerate_reason=None,
-                created_at=now,
-                updated_at=now,
-                shared_artifact_id=v_shared.id,
-                is_shared_consumer=is_v_consumer,
-            )
-        )
-        await s_repo.update_shot(
-            project.id, shot_id, values={"current_version_id": ver_id}
-        )
-        if is_v_owner:
-            v_shared.owner_shot_version_id = ver_id
-        if is_t_owner:
-            t_shared.owner_shot_version_id = ver_id
-        await session.flush()
-
-        if auto_start:
-            await outbox_repo.enqueue_shot(
-                project.id,
-                shot_id=shot_id,
-                shot_version_id=ver_id,
-                step_key="seedance_clips",
-                project_revision=project.revision,
-                task_name="app.worker.tasks.run_video_project_step",
-                queue_name=QUEUE_VIDEO_BATCH,
-                extra_payload={"batch_id": str(batch.id)},
-            )
+        if outbox_ids_sink is not None:
+            outbox_ids_sink.extend(promoted_ids)
 
     await _append_batch_event(
         session,
@@ -755,6 +955,102 @@ async def create_batch(
         now=now,
     )
     return await get_batch_detail(session, tenant_id=tenant_id, batch_id=batch.id)
+
+
+async def find_batch_shared_artifact(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    batch_id: UUID,
+    artifact_kind: str,
+    input_digest: str,
+) -> BatchSharedArtifactRecord | None:
+    return await session.scalar(
+        select(BatchSharedArtifactRecord).where(
+            BatchSharedArtifactRecord.tenant_id == tenant_id,
+            BatchSharedArtifactRecord.batch_id == batch_id,
+            BatchSharedArtifactRecord.artifact_kind == artifact_kind,
+            BatchSharedArtifactRecord.input_digest == input_digest,
+        )
+    )
+
+
+async def _has_accepted_or_unreconciled_attempt(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    project_id: UUID,
+    shot_version_id: UUID | None,
+    artifact_kind: str,
+) -> bool:
+    """Return True if the owner shot version has an accepted/unreconciled provider task."""
+    if shot_version_id is None:
+        return False
+    if artifact_kind == "video_clip":
+        step_key, operation = StepKey.SEEDANCE_CLIPS.value, "video"
+    elif artifact_kind == "tts":
+        step_key, operation = StepKey.TTS_AUDIO.value, "tts"
+    else:
+        return False
+    submit_repo = VideoProjectSubmitRepository(session, tenant_id=tenant_id)
+    accepted = await submit_repo.find_accepted_attempt(
+        project_id,
+        step_key,
+        operation,
+        shot_version_id=shot_version_id,
+    )
+    if accepted is not None:
+        return True
+    open_attempts = await submit_repo.list_open_unsettled_attempts_for_shot_version(
+        project_id, shot_version_id
+    )
+    return any(
+        att.operation == operation
+        and att.status in ("accepted", "reconciled_attached", "unreconciled")
+        for att in open_attempts
+    )
+
+
+async def _find_consumer_shot_for_artifact(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    record: BatchSharedArtifactRecord,
+    candidate_project_id: UUID,
+    owner_voiceover: str | None = None,
+) -> tuple[UUID, UUID] | None:
+    """Locate (shot_id, shot_version_id) of a pending consumer shot for handoff."""
+    if record.artifact_kind == "video_clip":
+        ver = await session.scalar(
+            select(VideoProjectShotVersionRecord)
+            .where(
+                VideoProjectShotVersionRecord.project_id == candidate_project_id,
+                VideoProjectShotVersionRecord.shared_artifact_id == record.id,
+                VideoProjectShotVersionRecord.status.in_(("pending", "generating")),
+            )
+            .order_by(VideoProjectShotVersionRecord.created_at.asc())
+            .limit(1)
+        )
+        return (ver.shot_id, ver.id) if ver is not None else None
+
+    if record.artifact_kind == "tts":
+        stmt = (
+            select(VideoProjectShotVersionRecord)
+            .where(
+                VideoProjectShotVersionRecord.project_id == candidate_project_id,
+                VideoProjectShotVersionRecord.status.in_(("pending", "generating")),
+                VideoProjectShotVersionRecord.tts_storage_path.is_(None),
+            )
+            .order_by(VideoProjectShotVersionRecord.created_at.asc())
+        )
+        if owner_voiceover is not None:
+            stmt = stmt.where(
+                VideoProjectShotVersionRecord.voiceover_snapshot == owner_voiceover
+            )
+        ver = await session.scalar(stmt.limit(1))
+        return (ver.shot_id, ver.id) if ver is not None else None
+
+    return None
 
 
 async def acquire_or_reuse_shared_artifact(
@@ -810,17 +1106,45 @@ async def acquire_or_reuse_shared_artifact(
             wait_for_owner=False,
         )
 
-    # Check if the current Owner was cancelled/failed BEFORE succeeding -> hand off ownership!
     owner_proj = await session.scalar(
         select(VideoProjectRecord).where(
             VideoProjectRecord.id == record.owner_project_id,
             VideoProjectRecord.tenant_id == tenant_id,
         )
     )
-    owner_dead = owner_proj is None or owner_proj.cancelled_at is not None or (
-        owner_proj.status == VideoProjectStatus.FAILED.value
+    owner_ver = (
+        await session.scalar(
+            select(VideoProjectShotVersionRecord).where(
+                VideoProjectShotVersionRecord.id == record.owner_shot_version_id
+            )
+        )
+        if record.owner_shot_version_id is not None
+        else None
     )
-    if owner_dead and record.status in ("pending", "generating", "failed"):
+    owner_dead = (
+        owner_proj is None
+        or owner_proj.cancelled_at is not None
+        or owner_proj.status == VideoProjectStatus.FAILED.value
+        or record.status in ("failed", "cancelled")
+        or (owner_ver is not None and owner_ver.status in ("failed", "cancelled"))
+    )
+    if owner_dead and record.status in ("pending", "generating", "failed", "cancelled"):
+        # Item #9: NEVER hand off if the owner's provider task was already accepted/unreconciled!
+        if await _has_accepted_or_unreconciled_attempt(
+            session,
+            tenant_id=tenant_id,
+            project_id=record.owner_project_id,
+            shot_version_id=record.owner_shot_version_id,
+            artifact_kind=record.artifact_kind,
+        ):
+            return SharedArtifactDecision(
+                artifact_id=record.id,
+                artifact_kind=record.artifact_kind,
+                status=record.status,
+                reused=False,
+                should_generate=False,
+                wait_for_owner=True,
+            )
         prev_owner = record.owner_project_id
         consumers = [cid for cid in (record.consumer_project_ids or []) if cid != str(project_id)]
         record.owner_project_id = project_id
@@ -829,6 +1153,12 @@ async def acquire_or_reuse_shared_artifact(
         record.consumer_project_ids = consumers
         record.status = "generating"
         record.updated_at = now
+        if record.artifact_kind == "video_clip":
+            await session.execute(
+                update(VideoProjectShotVersionRecord)
+                .where(VideoProjectShotVersionRecord.id == shot_version_id)
+                .values(is_shared_consumer=False, updated_at=now)
+            )
         await session.flush()
         return SharedArtifactDecision(
             artifact_id=record.id,
@@ -861,6 +1191,7 @@ async def complete_shared_artifact(
     credits_charged: int,
     reservation_id: UUID | None = None,
 ) -> BatchSharedArtifactRecord:
+    """Mark shared artifact succeeded and re-enqueue all waiting consumer shots (Item #4)."""
     record = await session.scalar(
         select(BatchSharedArtifactRecord)
         .where(
@@ -871,15 +1202,190 @@ async def complete_shared_artifact(
     )
     if record is None:
         raise LookupError(f"Shared artifact {shared_artifact_id} not found.")
+    now = datetime.now(UTC)
     record.status = "succeeded"
     record.storage_path = storage_path
     record.sha256 = sha256
     record.duration_seconds = duration_seconds
     record.credits_charged = max(0, int(credits_charged))
     record.reservation_id = reservation_id
-    record.updated_at = datetime.now(UTC)
+    record.updated_at = now
     await session.flush()
+
+    batch = await session.scalar(
+        select(VideoBatchRecord).where(
+            VideoBatchRecord.id == record.batch_id,
+            VideoBatchRecord.tenant_id == tenant_id,
+        )
+    )
+    if batch is None or batch.status != "running":
+        return record
+
+    consumer_uuids: list[UUID] = []
+    for raw_cid in record.consumer_project_ids or []:
+        try:
+            consumer_uuids.append(UUID(str(raw_cid)))
+        except ValueError:
+            continue
+    if not consumer_uuids:
+        return record
+
+    owner_vo: str | None = None
+    if record.artifact_kind == "tts" and record.owner_shot_version_id is not None:
+        owner_vo = await session.scalar(
+            select(VideoProjectShotVersionRecord.voiceover_snapshot).where(
+                VideoProjectShotVersionRecord.id == record.owner_shot_version_id
+            )
+        )
+
+    stmt = (
+        select(VideoProjectShotVersionRecord, VideoProjectRecord)
+        .join(
+            VideoProjectRecord,
+            VideoProjectRecord.id == VideoProjectShotVersionRecord.project_id,
+        )
+        .where(
+            VideoProjectRecord.tenant_id == tenant_id,
+            VideoProjectRecord.id.in_(consumer_uuids),
+            VideoProjectRecord.status == VideoProjectStatus.RUNNING.value,
+            VideoProjectRecord.cancelled_at.is_(None),
+            VideoProjectShotVersionRecord.status == ShotStatus.PENDING.value,
+        )
+    )
+    if record.artifact_kind == "video_clip":
+        stmt = stmt.where(VideoProjectShotVersionRecord.shared_artifact_id == record.id)
+    elif record.artifact_kind == "tts":
+        stmt = stmt.where(VideoProjectShotVersionRecord.tts_storage_path.is_(None))
+        if owner_vo is not None:
+            stmt = stmt.where(
+                VideoProjectShotVersionRecord.voiceover_snapshot == owner_vo
+            )
+
+    waiting_rows = list((await session.execute(stmt)).all())
+    outbox_repo = VideoProjectOutboxRepository(session, tenant_id=tenant_id)
+    for ver, proj in waiting_rows:
+        await outbox_repo.enqueue_shot(
+            proj.id,
+            shot_id=ver.shot_id,
+            shot_version_id=ver.id,
+            step_key=StepKey.SEEDANCE_CLIPS.value,
+            project_revision=proj.revision,
+            task_name="app.worker.tasks.run_video_project_step",
+            queue_name=QUEUE_VIDEO_BATCH,
+            extra_payload={"batch_id": str(record.batch_id), "shared_artifact_ready": str(record.id)},
+        )
     return record
+
+
+async def fail_and_handoff_shared_artifact(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    shared_artifact_id: UUID,
+    failed_project_id: UUID,
+    failed_shot_version_id: UUID | None = None,
+) -> UUID | None:
+    """Mark artifact failed when owner shot fails pre-accept and hand off to a consumer (Item #4)."""
+    record = await session.scalar(
+        select(BatchSharedArtifactRecord)
+        .where(
+            BatchSharedArtifactRecord.id == shared_artifact_id,
+            BatchSharedArtifactRecord.tenant_id == tenant_id,
+        )
+        .with_for_update()
+    )
+    if record is None or record.status == "succeeded":
+        return None
+    if record.owner_project_id != failed_project_id:
+        return None
+    target_sv_id = failed_shot_version_id or record.owner_shot_version_id
+    if await _has_accepted_or_unreconciled_attempt(
+        session,
+        tenant_id=tenant_id,
+        project_id=failed_project_id,
+        shot_version_id=target_sv_id,
+        artifact_kind=record.artifact_kind,
+    ):
+        # Never hand off if the provider already accepted the task.
+        return None
+
+    now = datetime.now(UTC)
+    owner_vo: str | None = None
+    if record.artifact_kind == "tts" and target_sv_id is not None:
+        owner_vo = await session.scalar(
+            select(VideoProjectShotVersionRecord.voiceover_snapshot).where(
+                VideoProjectShotVersionRecord.id == target_sv_id
+            )
+        )
+
+    record.status = "failed"
+    record.updated_at = now
+
+    new_owner: UUID | None = None
+    new_owner_proj: VideoProjectRecord | None = None
+    new_owner_shot_pair: tuple[UUID, UUID] | None = None
+    remaining_consumers: list[str] = []
+    for raw_cid in record.consumer_project_ids or []:
+        try:
+            cid = UUID(str(raw_cid))
+        except ValueError:
+            continue
+        if new_owner is None:
+            c_proj = await session.scalar(
+                select(VideoProjectRecord).where(
+                    VideoProjectRecord.id == cid,
+                    VideoProjectRecord.tenant_id == tenant_id,
+                )
+            )
+            if (
+                c_proj is not None
+                and c_proj.cancelled_at is None
+                and c_proj.status != VideoProjectStatus.FAILED.value
+            ):
+                shot_pair = await _find_consumer_shot_for_artifact(
+                    session,
+                    tenant_id=tenant_id,
+                    record=record,
+                    candidate_project_id=cid,
+                    owner_voiceover=owner_vo,
+                )
+                if shot_pair is not None:
+                    new_owner = cid
+                    new_owner_proj = c_proj
+                    new_owner_shot_pair = shot_pair
+                    continue
+        remaining_consumers.append(str(cid))
+
+    if new_owner is not None and new_owner_proj is not None and new_owner_shot_pair is not None:
+        new_shot_id, new_ver_id = new_owner_shot_pair
+        record.owner_project_id = new_owner
+        record.owner_shot_id = new_shot_id
+        record.owner_shot_version_id = new_ver_id
+        record.consumer_project_ids = remaining_consumers
+        record.status = "pending"
+        record.updated_at = now
+        if record.artifact_kind == "video_clip":
+            await session.execute(
+                update(VideoProjectShotVersionRecord)
+                .where(VideoProjectShotVersionRecord.id == new_ver_id)
+                .values(is_shared_consumer=False, updated_at=now)
+            )
+        await session.flush()
+        if new_owner_proj.status == VideoProjectStatus.RUNNING.value:
+            await VideoProjectOutboxRepository(session, tenant_id=tenant_id).enqueue_shot(
+                new_owner,
+                shot_id=new_shot_id,
+                shot_version_id=new_ver_id,
+                step_key=StepKey.SEEDANCE_CLIPS.value,
+                project_revision=new_owner_proj.revision,
+                task_name="app.worker.tasks.run_video_project_step",
+                queue_name=QUEUE_VIDEO_BATCH,
+                extra_payload={"batch_id": str(record.batch_id), "handoff_from": str(failed_project_id)},
+            )
+        return new_owner
+
+    await session.flush()
+    return None
 
 
 async def handoff_or_cancel_owned_shared_artifacts(
@@ -891,7 +1397,10 @@ async def handoff_or_cancel_owned_shared_artifacts(
     """Handle shared artifacts owned by a cancelled variant.
 
     - Already `succeeded` artifacts are NEVER refunded or cancelled (Consumers keep reusing).
-    - Pending/generating artifacts transfer ownership to the first non-cancelled Consumer.
+    - Artifacts whose owner has an accepted/unreconciled provider task are NOT handed off
+      (avoid duplicate billing; Consumers reuse the result when it finishes/reconciles).
+    - Pending/unsubmitted artifacts transfer ownership to the first eligible Consumer and
+      re-enqueue the new owner's shot if its project is already running.
     """
     rows = (
         await session.scalars(
@@ -905,11 +1414,31 @@ async def handoff_or_cancel_owned_shared_artifacts(
     ).all()
     results: list[tuple[UUID, UUID | None]] = []
     now = datetime.now(UTC)
+    outbox_repo = VideoProjectOutboxRepository(session, tenant_id=tenant_id)
     for rec in rows:
         if rec.status == "succeeded":
-            # Coordinator Q2: after success/settlement, Owner cancel MUST NOT refund or revoke.
             continue
+        # Item #9: accepted/unreconciled provider task MUST NOT be handed off.
+        if await _has_accepted_or_unreconciled_attempt(
+            session,
+            tenant_id=tenant_id,
+            project_id=cancelled_project_id,
+            shot_version_id=rec.owner_shot_version_id,
+            artifact_kind=rec.artifact_kind,
+        ):
+            continue
+
+        owner_vo: str | None = None
+        if rec.artifact_kind == "tts" and rec.owner_shot_version_id is not None:
+            owner_vo = await session.scalar(
+                select(VideoProjectShotVersionRecord.voiceover_snapshot).where(
+                    VideoProjectShotVersionRecord.id == rec.owner_shot_version_id
+                )
+            )
+
         new_owner: UUID | None = None
+        new_owner_proj: VideoProjectRecord | None = None
+        new_owner_shot_pair: tuple[UUID, UUID] | None = None
         remaining_consumers: list[str] = []
         for raw_cid in rec.consumer_project_ids or []:
             try:
@@ -923,17 +1452,49 @@ async def handoff_or_cancel_owned_shared_artifacts(
                         VideoProjectRecord.tenant_id == tenant_id,
                     )
                 )
-                if c_proj is not None and c_proj.cancelled_at is None:
-                    new_owner = cid
-                    continue
+                if (
+                    c_proj is not None
+                    and c_proj.cancelled_at is None
+                    and c_proj.status != VideoProjectStatus.FAILED.value
+                ):
+                    shot_pair = await _find_consumer_shot_for_artifact(
+                        session,
+                        tenant_id=tenant_id,
+                        record=rec,
+                        candidate_project_id=cid,
+                        owner_voiceover=owner_vo,
+                    )
+                    if shot_pair is not None:
+                        new_owner = cid
+                        new_owner_proj = c_proj
+                        new_owner_shot_pair = shot_pair
+                        continue
             remaining_consumers.append(str(cid))
-        if new_owner is not None:
+        if new_owner is not None and new_owner_proj is not None and new_owner_shot_pair is not None:
+            new_shot_id, new_ver_id = new_owner_shot_pair
             rec.owner_project_id = new_owner
-            rec.owner_shot_id = None
-            rec.owner_shot_version_id = None
+            rec.owner_shot_id = new_shot_id
+            rec.owner_shot_version_id = new_ver_id
             rec.consumer_project_ids = remaining_consumers
             rec.status = "pending"
             rec.updated_at = now
+            if rec.artifact_kind == "video_clip":
+                await session.execute(
+                    update(VideoProjectShotVersionRecord)
+                    .where(VideoProjectShotVersionRecord.id == new_ver_id)
+                    .values(is_shared_consumer=False, updated_at=now)
+                )
+            if new_owner_proj.status == VideoProjectStatus.RUNNING.value:
+                await outbox_repo.enqueue_shot(
+                    new_owner,
+                    shot_id=new_shot_id,
+                    shot_version_id=new_ver_id,
+                    step_key=StepKey.SEEDANCE_CLIPS.value,
+                    project_revision=new_owner_proj.revision,
+                    task_name="app.worker.tasks.run_video_project_step",
+                    queue_name=QUEUE_VIDEO_BATCH,
+                    extra_payload={"batch_id": str(rec.batch_id), "handoff_from": str(cancelled_project_id)},
+                )
         else:
             rec.status = "cancelled"
             rec.updated_at = now
@@ -947,6 +1508,7 @@ async def pause_batch_insufficient_credits(
     *,
     tenant_id: UUID,
     batch_id: UUID,
+    reason: str = "INSUFFICIENT_CREDITS",
 ) -> VideoBatchRecord | None:
     batch = await session.scalar(
         select(VideoBatchRecord)
@@ -959,13 +1521,87 @@ async def pause_batch_insufficient_credits(
         return batch
     now = datetime.now(UTC)
     batch.status = "paused_insufficient_credits"
-    batch.pause_reason = "INSUFFICIENT_CREDITS"
+    batch.pause_reason = reason[:64]
     batch.updated_at = now
     await _append_batch_event(
         session,
         batch=batch,
         event_type="batch.paused",
-        payload={"batch_id": str(batch.id), "reason": "INSUFFICIENT_CREDITS"},
+        payload={"batch_id": str(batch.id), "reason": batch.pause_reason},
+        now=now,
+    )
+    return batch
+
+
+async def reconcile_batch_status(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    batch_id: UUID,
+) -> VideoBatchRecord | None:
+    """Transition a batch to terminal completed/partial_completed/failed/cancelled when all variants finish."""
+    batch = await session.scalar(
+        select(VideoBatchRecord)
+        .where(VideoBatchRecord.id == batch_id, VideoBatchRecord.tenant_id == tenant_id)
+        .with_for_update()
+    )
+    if batch is None or batch.status in _TERMINAL_BATCH_STATUSES:
+        return batch
+
+    variants = list(
+        (
+            await session.scalars(
+                select(VideoProjectRecord).where(
+                    VideoProjectRecord.tenant_id == tenant_id,
+                    VideoProjectRecord.batch_id == batch.id,
+                )
+            )
+        ).all()
+    )
+    if not variants:
+        return batch
+
+    completed = 0
+    failed = 0
+    cancelled = 0
+    in_progress = 0
+    for proj in variants:
+        if proj.cancelled_at is not None:
+            cancelled += 1
+        elif proj.status == VideoProjectStatus.COMPLETED.value:
+            completed += 1
+        elif proj.status == VideoProjectStatus.FAILED.value:
+            failed += 1
+        else:
+            in_progress += 1
+
+    if in_progress > 0:
+        return batch
+
+    if completed == len(variants):
+        new_status = "completed"
+    elif completed > 0:
+        new_status = "partial_completed"
+    elif failed > 0:
+        new_status = "failed"
+    else:
+        new_status = "cancelled"
+
+    now = datetime.now(UTC)
+    batch.status = new_status
+    batch.pause_reason = None
+    batch.updated_at = now
+    await _append_batch_event(
+        session,
+        batch=batch,
+        event_type=f"batch.{new_status}",
+        payload={
+            "batch_id": str(batch.id),
+            "status": new_status,
+            "completed_variants": completed,
+            "failed_variants": failed,
+            "cancelled_variants": cancelled,
+        },
         now=now,
     )
     return batch
@@ -976,6 +1612,7 @@ async def resume_batch(
     *,
     tenant_id: UUID,
     batch_id: UUID,
+    outbox_ids_sink: list[UUID] | None = None,
 ) -> dict[str, Any]:
     batch = await session.scalar(
         select(VideoBatchRecord)
@@ -990,11 +1627,14 @@ async def resume_batch(
         )
     ledger_repo = PointsLedgerRepository(session, tenant_id=tenant_id)
     await ledger_repo.lock_tenant_account()
-    _bal, _hold, effective_avail, _limit = await ledger_repo.get_effective_balance_breakdown(
-        default_limit=settings.local_ledger_default_available_credits
-    )
-    if effective_avail <= 0:
-        raise InsufficientCreditsError("Available credits are still insufficient to resume batch.")
+    if (batch.pause_reason or "INSUFFICIENT_CREDITS") == "INSUFFICIENT_CREDITS":
+        _bal, _hold, effective_avail, _limit = await ledger_repo.get_effective_balance_breakdown(
+            default_limit=settings.local_ledger_default_available_credits
+        )
+        if effective_avail <= 0:
+            raise InsufficientCreditsError(
+                "Available credits are still insufficient to resume batch."
+            )
 
     now = datetime.now(UTC)
     batch.status = "running"
@@ -1013,10 +1653,8 @@ async def resume_batch(
     outbox_repo = VideoProjectOutboxRepository(session, tenant_id=tenant_id)
     requeued = 0
     for proj in variant_rows:
-        if proj.status == VideoProjectStatus.COMPLETED.value:
+        if proj.status != VideoProjectStatus.RUNNING.value:
             continue
-        proj.status = VideoProjectStatus.RUNNING.value
-        proj.updated_at = now
         shots = (
             await session.scalars(
                 select(VideoProjectShotRecord).where(
@@ -1027,17 +1665,26 @@ async def resume_batch(
         ).all()
         for shot in shots:
             if shot.status in _ACTIVE_SHOT_STATUSES and shot.current_version_id is not None:
-                await outbox_repo.enqueue_shot(
+                ob = await outbox_repo.enqueue_shot(
                     proj.id,
                     shot_id=shot.id,
                     shot_version_id=shot.current_version_id,
-                    step_key="seedance_clips",
+                    step_key=StepKey.SEEDANCE_CLIPS.value,
                     project_revision=proj.revision,
                     task_name="app.worker.tasks.run_video_project_step",
                     queue_name=QUEUE_VIDEO_BATCH,
                     extra_payload={"batch_id": str(batch.id)},
                 )
                 requeued += 1
+                if outbox_ids_sink is not None:
+                    outbox_ids_sink.append(ob.id)
+
+    promoted_ids = await promote_queued_batch_variants(
+        session, tenant_id=tenant_id, batch_id=batch.id
+    )
+    requeued += len(promoted_ids)
+    if outbox_ids_sink is not None:
+        outbox_ids_sink.extend(promoted_ids)
 
     await _append_batch_event(
         session,

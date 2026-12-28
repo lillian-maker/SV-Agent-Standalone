@@ -246,6 +246,8 @@ class Settings(BaseSettings):
     quota_default_max_concurrent_projects: int = Field(default=3, ge=1, le=100)
     quota_default_max_concurrent_shots: int = Field(default=4, ge=1, le=200)
     scheduler_max_batch_in_flight_per_tenant: int = Field(default=1, ge=1, le=50)
+    studio_feature_batch_variants: bool = True
+    studio_feature_multi_aspect_ratio: bool = True
 
     @model_validator(mode="after")
     def _validate_celery_time_limits(self) -> "Settings":

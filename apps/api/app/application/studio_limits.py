@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import and_, delete, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -131,7 +131,20 @@ async def enforce_concurrent_project_limit(
     )
     active_shot_projects = (
         select(VideoProjectShotVersionRecord.project_id)
-        .where(VideoProjectShotVersionRecord.status.in_(("pending", "generating")))
+        .join(
+            VideoProjectRecord,
+            VideoProjectRecord.id == VideoProjectShotVersionRecord.project_id,
+        )
+        .where(
+            VideoProjectRecord.tenant_id == tenant_id,
+            or_(
+                VideoProjectShotVersionRecord.status == "generating",
+                and_(
+                    VideoProjectShotVersionRecord.status == "pending",
+                    VideoProjectRecord.batch_id.is_(None),
+                ),
+            ),
+        )
         .distinct()
     )
     conditions = [

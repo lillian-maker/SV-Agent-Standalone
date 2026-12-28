@@ -231,66 +231,160 @@ class VideoShotExecutor:
         total_settled = version.credits_settled
         total_released = version.credits_released
 
+        clip_storage_path = version.clip_storage_path
+        clip_sha256 = version.clip_sha256
+        clip_duration = version.clip_duration_seconds
+        provider_duration = version.requested_provider_duration_seconds
+        tts_storage_path = version.tts_storage_path
+        tts_sha256 = version.tts_sha256
+        tts_duration = version.tts_duration_seconds
+        active_tts_shared_id: UUID | None = None
+        eff_tid = tenant_id or self.tenant_id
+
         try:
             try:
-                # Transition pending → generating only if not cancelled before first paid submit.
-                if version.status is ShotStatus.PENDING:
-                    if await self.cancellation_check.is_cancelled(project_id, shot_id=version.shot_id):
+                # Item #8: check batch pause/cancel status BEFORE acquiring shot slot or reserving.
+                if project.batch_id is not None and eff_tid is not None:
+                    batch_status = await self._get_batch_status(project.batch_id, tenant_id=eff_tid)
+                    if batch_status == "paused_insufficient_credits":
+                        return await self._revert_version_to_pending(
+                            project_id,
+                            version,
+                            tenant_id=eff_tid,
+                        )
+                    if batch_status in ("cancelling", "cancelled"):
                         return await self._mark_version_cancelled(
                             project_id,
                             version,
-                            tenant_id=tenant_id,
-                        )
-                    async with self.session_factory() as session, session.begin():
-                        s_repo = VideoShotRepository(session, tenant_id=tenant_id or self.tenant_id)
-                        updated = await s_repo.update_shot_version(
-                            version.id, values={"status": ShotStatus.GENERATING.value}
-                        )
-                        if updated is not None:
-                            version = updated
-                        await s_repo.update_shot(
-                            project_id,
-                            version.shot_id,
-                            values={"status": ShotStatus.GENERATING.value},
+                            tenant_id=eff_tid,
                         )
 
-                # Stage 1: Video generation (check cancel ONLY if no prior accepted/active task).
-                clip_storage_path = version.clip_storage_path
-                clip_sha256 = version.clip_sha256
-                clip_duration = version.clip_duration_seconds
-                provider_duration = version.requested_provider_duration_seconds
+                # Transition pending → generating only if not cancelled before first paid submit.
+                if (
+                    version.status is ShotStatus.PENDING
+                    and await self.cancellation_check.is_cancelled(
+                        project_id, shot_id=version.shot_id
+                    )
+                ):
+                    return await self._mark_version_cancelled(
+                        project_id,
+                        version,
+                        tenant_id=tenant_id,
+                    )
+
                 model_id = version.model or video_route(project.scene).primary
                 _default_dur, default_res, default_ar = _video_defaults(project, model_id)
                 resolution = version.resolution or default_res
                 aspect_ratio = version.aspect_ratio or default_ar
 
-                if clip_storage_path is None:
-                    # B8 Q2: single-owner shared artifact reuse / handoff before provider submit.
-                    shared_decision = None
-                    if version.shared_artifact_id is not None:
-                        from app.application.video_batches import acquire_or_reuse_shared_artifact
+                # Item #4: resolve shared video_clip BEFORE transitioning pending -> generating
+                # so waiting consumer shots stay PENDING and consume 0 concurrent shot slots.
+                if clip_storage_path is None and version.shared_artifact_id is not None:
+                    from app.application.video_batches import acquire_or_reuse_shared_artifact
 
-                        resolved_sa_tid = tenant_id or self.tenant_id
-                        assert resolved_sa_tid is not None
-                        async with self.session_factory() as s_sa, s_sa.begin():
-                            shared_decision = await acquire_or_reuse_shared_artifact(
-                                s_sa,
-                                tenant_id=resolved_sa_tid,
-                                shared_artifact_id=version.shared_artifact_id,
-                                project_id=project_id,
-                                shot_id=version.shot_id,
-                                shot_version_id=version.id,
+                    assert eff_tid is not None
+                    async with self.session_factory() as s_sa, s_sa.begin():
+                        shared_decision = await acquire_or_reuse_shared_artifact(
+                            s_sa,
+                            tenant_id=eff_tid,
+                            shared_artifact_id=version.shared_artifact_id,
+                            project_id=project_id,
+                            shot_id=version.shot_id,
+                            shot_version_id=version.id,
+                        )
+                    if shared_decision.reused and shared_decision.storage_path:
+                        clip_storage_path = shared_decision.storage_path
+                        clip_sha256 = shared_decision.sha256
+                        clip_duration = shared_decision.duration_seconds
+                        provider_duration = int(version.duration_seconds)
+                    elif shared_decision.wait_for_owner:
+                        return await self._revert_version_to_pending(
+                            project_id,
+                            version,
+                            tenant_id=eff_tid,
+                        )
+
+                needs_media_slot = clip_storage_path is None or (
+                    bool(version.voiceover_snapshot.strip())
+                    and self.tts_provider is not None
+                    and tts_storage_path is None
+                )
+                # Item #2: atomically enforce tenant max_concurrent_shots under lock before
+                # entering GENERATING; defer in PENDING on limit instead of failing.
+                if version.status is ShotStatus.PENDING and needs_media_slot:
+                    from app.application.fair_scheduler import queue_for_project
+                    from app.application.tenant_quotas import TenantQuotaService
+                    from app.ports.tenant_quota import QuotaExceededError
+
+                    deferred_by_shot_cap = False
+                    async with self.session_factory() as session, session.begin():
+                        if eff_tid is not None:
+                            await PointsLedgerRepository(
+                                session, tenant_id=eff_tid
+                            ).lock_tenant_account()
+                            if project.batch_id is not None:
+                                b_status = await self._get_batch_status_in_session(
+                                    session, project.batch_id, tenant_id=eff_tid
+                                )
+                                if b_status == "paused_insufficient_credits":
+                                    return await self._revert_version_to_pending_in_session(
+                                        session, project_id, version, tenant_id=eff_tid
+                                    )
+                            try:
+                                await TenantQuotaService(
+                                    session, tenant_id=eff_tid
+                                ).enforce_concurrent_shots(
+                                    exclude_shot_version_id=version.id,
+                                    channel="studio",
+                                )
+                            except QuotaExceededError:
+                                deferred_by_shot_cap = True
+                                q_name = queue_for_project(is_batch=project.batch_id is not None)
+                                extra = (
+                                    {"batch_id": str(project.batch_id)}
+                                    if project.batch_id is not None
+                                    else None
+                                )
+                                await VideoProjectOutboxRepository(
+                                    session, tenant_id=eff_tid
+                                ).enqueue_shot(
+                                    project_id,
+                                    shot_id=version.shot_id,
+                                    shot_version_id=version.id,
+                                    step_key=StepKey.SEEDANCE_CLIPS.value,
+                                    project_revision=project.revision,
+                                    task_name=VIDEO_PROJECT_TASK_NAME,
+                                    delay_seconds=max(1.0, self.poll_interval_seconds),
+                                    queue_name=q_name,
+                                    extra_payload=extra,
+                                )
+                        if not deferred_by_shot_cap:
+                            s_repo = VideoShotRepository(session, tenant_id=eff_tid)
+                            updated = await s_repo.update_shot_version(
+                                version.id, values={"status": ShotStatus.GENERATING.value}
                             )
-                        if shared_decision.reused and shared_decision.storage_path:
-                            clip_storage_path = shared_decision.storage_path
-                            clip_sha256 = shared_decision.sha256
-                            clip_duration = shared_decision.duration_seconds
-                            provider_duration = int(version.duration_seconds)
-                            # Zero-credit reuse: do not call video provider or reserve ledger.
-                        elif shared_decision.wait_for_owner:
-                            return version
+                            if updated is not None:
+                                version = updated
+                            await s_repo.update_shot(
+                                project_id,
+                                version.shot_id,
+                                values={"status": ShotStatus.GENERATING.value},
+                            )
+                    if deferred_by_shot_cap:
+                        return version
 
+                # Stage 1: Video generation (check cancel ONLY if no prior accepted/active task).
                 if clip_storage_path is None:
+                    # Item #8: re-check batch pause right before paid video reserve/submit.
+                    if (
+                        project.batch_id is not None
+                        and eff_tid is not None
+                        and await self._get_batch_status(project.batch_id, tenant_id=eff_tid)
+                        == "paused_insufficient_credits"
+                    ):
+                        return await self._revert_version_to_pending(
+                            project_id, version, tenant_id=eff_tid
+                        )
                     # Reconcile/resume path is allowed even after cancel; reserve checks cancel first.
                     res = await self._execute_shot_video(
                         project=project,
@@ -325,12 +419,11 @@ class VideoShotExecutor:
                     if version.shared_artifact_id is not None:
                         from app.application.video_batches import complete_shared_artifact
 
-                        resolved_sa_tid = tenant_id or self.tenant_id
-                        assert resolved_sa_tid is not None
+                        assert eff_tid is not None
                         async with self.session_factory() as s_sa, s_sa.begin():
                             await complete_shared_artifact(
                                 s_sa,
-                                tenant_id=resolved_sa_tid,
+                                tenant_id=eff_tid,
                                 shared_artifact_id=version.shared_artifact_id,
                                 storage_path=clip_storage_path,
                                 sha256=clip_sha256,
@@ -348,10 +441,7 @@ class VideoShotExecutor:
                         ),
                     )
 
-                # Stage 2: Per-shot TTS (uniform project voice_id and tts_speed).
-                tts_storage_path = version.tts_storage_path
-                tts_sha256 = version.tts_sha256
-                tts_duration = version.tts_duration_seconds
+                # Stage 2: Per-shot TTS (uniform project voice_id and tts_speed; shared in batches).
                 if (
                     version.voiceover_snapshot.strip()
                     and self.tts_provider is not None
@@ -371,17 +461,116 @@ class VideoShotExecutor:
                                 "credits_settled": total_settled,
                             },
                         )
-                    tts_res = await self._execute_shot_tts(
-                        project=project,
-                        version=version,
-                        limits=limits,
-                        shot_dir=shot_dir,
-                        tenant_id=tenant_id,
-                    )
-                    tts_storage_path = str(tts_res["storage_path"])
-                    tts_sha256 = str(tts_res["sha256"])
-                    tts_duration = float(tts_res["duration_seconds"])
-                    total_settled += int(tts_res.get("credits_settled") or 0)
+                    if project.batch_id is not None and eff_tid is not None:
+                        if (
+                            await self._get_batch_status(project.batch_id, tenant_id=eff_tid)
+                            == "paused_insufficient_credits"
+                        ):
+                            return await self._revert_version_to_pending(
+                                project_id,
+                                version,
+                                tenant_id=eff_tid,
+                                extra_updates={
+                                    "clip_storage_path": clip_storage_path,
+                                    "clip_sha256": clip_sha256,
+                                    "clip_duration_seconds": clip_duration,
+                                    "requested_provider_duration_seconds": provider_duration,
+                                    "credits_settled": total_settled,
+                                },
+                            )
+                        # Item #5: check shared TTS artifact before paying for TTS.
+                        from app.application.video_batches import (
+                            acquire_or_reuse_shared_artifact,
+                            compute_shared_artifact_digest,
+                            find_batch_shared_artifact,
+                        )
+
+                        tts_voice_id = str(
+                            project.brief.get("voice_id") or self.default_voice_id
+                        ).strip()
+                        tts_speed = float(project.brief.get("tts_speed") or 1.0)
+                        tts_lang = str(project.brief.get("language") or "zh-CN").strip()
+                        tts_provider_label = getattr(
+                            self.tts_provider, "provider_label", "tencent_mps"
+                        )
+                        tts_digest = compute_shared_artifact_digest(
+                            "tts",
+                            {
+                                "voiceover_text": version.voiceover_snapshot,
+                                "voice_id": tts_voice_id,
+                                "tts_speed": f"{tts_speed:.2f}",
+                                "language": tts_lang,
+                                "tts_model": self.tts_model,
+                                "provider": tts_provider_label,
+                            },
+                        )
+                        async with self.session_factory() as s_tts, s_tts.begin():
+                            tts_shared = await find_batch_shared_artifact(
+                                s_tts,
+                                tenant_id=eff_tid,
+                                batch_id=project.batch_id,
+                                artifact_kind="tts",
+                                input_digest=tts_digest,
+                            )
+                            tts_decision = (
+                                await acquire_or_reuse_shared_artifact(
+                                    s_tts,
+                                    tenant_id=eff_tid,
+                                    shared_artifact_id=tts_shared.id,
+                                    project_id=project_id,
+                                    shot_id=version.shot_id,
+                                    shot_version_id=version.id,
+                                )
+                                if tts_shared is not None
+                                else None
+                            )
+                        if tts_decision is not None:
+                            active_tts_shared_id = tts_decision.artifact_id
+                            if tts_decision.reused and tts_decision.storage_path:
+                                tts_storage_path = tts_decision.storage_path
+                                tts_sha256 = tts_decision.sha256
+                                tts_duration = tts_decision.duration_seconds
+                            elif tts_decision.wait_for_owner:
+                                # Persist clip progress & revert to PENDING to free shot slot.
+                                return await self._revert_version_to_pending(
+                                    project_id,
+                                    version,
+                                    tenant_id=eff_tid,
+                                    extra_updates={
+                                        "clip_storage_path": clip_storage_path,
+                                        "clip_sha256": clip_sha256,
+                                        "clip_duration_seconds": clip_duration,
+                                        "requested_provider_duration_seconds": provider_duration,
+                                        "credits_settled": total_settled,
+                                    },
+                                )
+
+                    if tts_storage_path is None:
+                        tts_res = await self._execute_shot_tts(
+                            project=project,
+                            version=version,
+                            limits=limits,
+                            shot_dir=shot_dir,
+                            tenant_id=tenant_id,
+                        )
+                        tts_storage_path = str(tts_res["storage_path"])
+                        tts_sha256 = str(tts_res["sha256"])
+                        tts_duration = float(tts_res["duration_seconds"])
+                        tts_credits_settled = int(tts_res.get("credits_settled") or 0)
+                        total_settled += tts_credits_settled
+                        if active_tts_shared_id is not None and eff_tid is not None:
+                            from app.application.video_batches import complete_shared_artifact
+
+                            async with self.session_factory() as s_tts, s_tts.begin():
+                                await complete_shared_artifact(
+                                    s_tts,
+                                    tenant_id=eff_tid,
+                                    shared_artifact_id=active_tts_shared_id,
+                                    storage_path=tts_storage_path,
+                                    sha256=tts_sha256,
+                                    duration_seconds=tts_duration,
+                                    credits_charged=tts_credits_settled,
+                                )
                     await self.stream_event_writer.append(
                         project_id,
                         EVENT_SHOT_PROGRESS,
@@ -441,19 +630,49 @@ class VideoShotExecutor:
                     ),
                 )
                 await self._maybe_finalize_project_cancel(project_id, tenant_id=tenant_id)
+                if project.batch_id is not None or project.derivation_mode == "regenerate":
+                    await self._maybe_auto_assemble_and_finalize(
+                        project_id,
+                        batch_id=project.batch_id,
+                        tenant_id=eff_tid,
+                    )
                 return updated_ver or version
             except (StepBlocked, StepExecutionFailed) as exc:
-                if exc.code == "INSUFFICIENT_CREDITS" and project.batch_id is not None:
-                    from app.application.video_batches import pause_batch_insufficient_credits
+                is_quota_or_balance = exc.code == "INSUFFICIENT_CREDITS" or exc.code.startswith(
+                    "QUOTA_"
+                )
+                if is_quota_or_balance:
+                    # Items #1 & #8: revert shot to PENDING cleanly (never FAILED); pause batch.
+                    if project.batch_id is not None and eff_tid is not None:
+                        from app.application.video_batches import pause_batch_insufficient_credits
 
-                    resolved_pause_tid = tenant_id or self.tenant_id
-                    assert resolved_pause_tid is not None
-                    async with self.session_factory() as s_pause, s_pause.begin():
-                        await pause_batch_insufficient_credits(
-                            s_pause,
-                            tenant_id=resolved_pause_tid,
-                            batch_id=project.batch_id,
-                        )
+                        async with self.session_factory() as s_pause, s_pause.begin():
+                            await pause_batch_insufficient_credits(
+                                s_pause,
+                                tenant_id=eff_tid,
+                                batch_id=project.batch_id,
+                                reason=exc.code,
+                            )
+                    extra_clip: dict[str, Any] = {
+                        "error_code": exc.code[:64],
+                        "error_detail": str(exc)[:2000],
+                        "finished_at": None,
+                    }
+                    if clip_storage_path is not None:
+                        extra_clip["clip_storage_path"] = clip_storage_path
+                        extra_clip["clip_sha256"] = clip_sha256
+                        extra_clip["clip_duration_seconds"] = clip_duration
+                        extra_clip["requested_provider_duration_seconds"] = provider_duration
+                    if tts_storage_path is not None:
+                        extra_clip["tts_storage_path"] = tts_storage_path
+                        extra_clip["tts_sha256"] = tts_sha256
+                        extra_clip["tts_duration_seconds"] = tts_duration
+                    return await self._revert_version_to_pending(
+                        project_id,
+                        version,
+                        tenant_id=eff_tid,
+                        extra_updates=extra_clip,
+                    )
                 is_reconcile = (
                     exc.code.endswith("_SUBMIT_UNRECONCILED") or exc.code == "VIDEO_POLL_TIMEOUT"
                 )
@@ -484,6 +703,71 @@ class VideoShotExecutor:
                             values={"status": target_status.value},
                             updated_at=now,
                         )
+                if not is_reconcile and eff_tid is not None:
+                    # Item #4: hand off unaccepted shared artifacts on owner shot failure.
+                    from app.application.video_batches import (
+                        fail_and_handoff_shared_artifact,
+                        promote_queued_batch_variants,
+                        reconcile_batch_status,
+                    )
+
+                    if version.shared_artifact_id is not None and clip_storage_path is None:
+                        async with self.session_factory() as s_ho, s_ho.begin():
+                            await fail_and_handoff_shared_artifact(
+                                s_ho,
+                                tenant_id=eff_tid,
+                                shared_artifact_id=version.shared_artifact_id,
+                                failed_project_id=project_id,
+                                failed_shot_version_id=version.id,
+                            )
+                    if active_tts_shared_id is not None and tts_storage_path is None:
+                        async with self.session_factory() as s_ho, s_ho.begin():
+                            await fail_and_handoff_shared_artifact(
+                                s_ho,
+                                tenant_id=eff_tid,
+                                shared_artifact_id=active_tts_shared_id,
+                                failed_project_id=project_id,
+                                failed_shot_version_id=version.id,
+                            )
+                    if project.batch_id is not None:
+                        async with self.session_factory() as s_b, s_b.begin():
+                            p_repo = VideoProjectRepository(s_b, tenant_id=eff_tid)
+                            cur_proj = await p_repo.get_for_update(project_id)
+                            if cur_proj is not None and cur_proj.status.value == "running":
+                                if (
+                                    cur_proj.current_step is not None
+                                    and cur_proj.current_step.status.value == "pending"
+                                ):
+                                    cur_proj = cur_proj.start_current_step()
+                                    await p_repo.save(cur_proj)
+                                failed_proj = cur_proj.fail_current_step(
+                                    error_code=exc.code[:64],
+                                    error_message=str(exc)[:500],
+                                )
+                                await p_repo.save(failed_proj)
+                            await reconcile_batch_status(
+                                s_b, tenant_id=eff_tid, batch_id=project.batch_id
+                            )
+                            await promote_queued_batch_variants(
+                                s_b, tenant_id=eff_tid, batch_id=project.batch_id
+                            )
+                    elif project.derivation_mode == "regenerate":
+                        async with self.session_factory() as s_b, s_b.begin():
+                            p_repo = VideoProjectRepository(s_b, tenant_id=eff_tid)
+                            cur_proj = await p_repo.get_for_update(project_id)
+                            if cur_proj is not None and cur_proj.status.value == "running":
+                                if (
+                                    cur_proj.current_step is not None
+                                    and cur_proj.current_step.status.value == "pending"
+                                ):
+                                    cur_proj = cur_proj.start_current_step()
+                                    await p_repo.save(cur_proj)
+                                await p_repo.save(
+                                    cur_proj.fail_current_step(
+                                        error_code=exc.code[:64],
+                                        error_message=str(exc)[:500],
+                                    )
+                                )
                 if is_reconcile:
                     await self.stream_event_writer.append(
                         project_id,
@@ -718,6 +1002,8 @@ class VideoShotExecutor:
                         outbox = VideoProjectOutboxRepository(
                             session, tenant_id=tenant_id or self.tenant_id
                         )
+                        from app.application.fair_scheduler import queue_for_project
+
                         await outbox.enqueue_shot(
                             project.id,
                             shot_id=version.shot_id,
@@ -726,6 +1012,12 @@ class VideoShotExecutor:
                             project_revision=project.revision,
                             task_name=VIDEO_PROJECT_TASK_NAME,
                             delay_seconds=self.poll_interval_seconds,
+                            queue_name=queue_for_project(is_batch=project.batch_id is not None),
+                            extra_payload=(
+                                {"batch_id": str(project.batch_id)}
+                                if project.batch_id is not None
+                                else None
+                            ),
                         )
                     return None
                 if polled is None:
@@ -753,6 +1045,8 @@ class VideoShotExecutor:
                         outbox = VideoProjectOutboxRepository(
                             session, tenant_id=tenant_id or self.tenant_id
                         )
+                        from app.application.fair_scheduler import queue_for_project
+
                         await outbox.enqueue_shot(
                             project.id,
                             shot_id=version.shot_id,
@@ -761,6 +1055,12 @@ class VideoShotExecutor:
                             project_revision=project.revision,
                             task_name=VIDEO_PROJECT_TASK_NAME,
                             delay_seconds=self.poll_interval_seconds,
+                            queue_name=queue_for_project(is_batch=project.batch_id is not None),
+                            extra_payload=(
+                                {"batch_id": str(project.batch_id)}
+                                if project.batch_id is not None
+                                else None
+                            ),
                         )
                     return None
                 result = polled
@@ -1324,4 +1624,205 @@ class VideoShotExecutor:
                         ),
                     ),
                     occurred_at=now,
+                )
+
+    async def _get_batch_status_in_session(
+        self,
+        session: AsyncSession,
+        batch_id: UUID,
+        *,
+        tenant_id: UUID,
+    ) -> str | None:
+        from sqlalchemy import select
+
+        from app.adapters.db.batch_quota_models import VideoBatchRecord
+
+        return await session.scalar(
+            select(VideoBatchRecord.status).where(
+                VideoBatchRecord.id == batch_id,
+                VideoBatchRecord.tenant_id == tenant_id,
+            )
+        )
+
+    async def _get_batch_status(
+        self,
+        batch_id: UUID,
+        *,
+        tenant_id: UUID,
+    ) -> str | None:
+        async with self.session_factory() as session:
+            return await self._get_batch_status_in_session(
+                session, batch_id, tenant_id=tenant_id
+            )
+
+    async def _revert_version_to_pending_in_session(
+        self,
+        session: AsyncSession,
+        project_id: UUID,
+        version: VideoShotVersion,
+        *,
+        tenant_id: UUID | None = None,
+        extra_updates: dict[str, Any] | None = None,
+    ) -> VideoShotVersion:
+        now = datetime.now(UTC)
+        values: dict[str, Any] = {
+            "status": ShotStatus.PENDING.value,
+            "finished_at": None,
+        }
+        if extra_updates:
+            values.update(extra_updates)
+        s_repo = VideoShotRepository(session, tenant_id=tenant_id or self.tenant_id)
+        updated = await s_repo.update_shot_version(version.id, values=values, updated_at=now)
+        cur_shot = await s_repo.get_shot(project_id, version.shot_id, include_archived=True)
+        if cur_shot is not None and cur_shot.current_version_id == version.id:
+            await s_repo.update_shot(
+                project_id,
+                version.shot_id,
+                values={"status": ShotStatus.PENDING.value},
+                updated_at=now,
+            )
+        return updated or version
+
+    async def _revert_version_to_pending(
+        self,
+        project_id: UUID,
+        version: VideoShotVersion,
+        *,
+        tenant_id: UUID | None = None,
+        extra_updates: dict[str, Any] | None = None,
+    ) -> VideoShotVersion:
+        async with self.session_factory() as session, session.begin():
+            return await self._revert_version_to_pending_in_session(
+                session,
+                project_id,
+                version,
+                tenant_id=tenant_id,
+                extra_updates=extra_updates,
+            )
+
+    async def _maybe_auto_assemble_and_finalize(
+        self,
+        project_id: UUID,
+        *,
+        batch_id: UUID | None,
+        tenant_id: UUID | None,
+    ) -> None:
+        """Auto-assemble when all shots succeed for batch variants or regenerated aspect children."""
+        from app.domain.video.projects import VideoProjectStatus, VideoStepStatus
+
+        eff_tid = tenant_id or self.tenant_id
+        should_assemble = False
+        async with self.session_factory() as session, session.begin():
+            p_repo = VideoProjectRepository(session, tenant_id=eff_tid)
+            s_repo = VideoShotRepository(session, tenant_id=eff_tid)
+            proj = await p_repo.get_for_update(project_id)
+            if (
+                proj is None
+                or proj.cancelled_at is not None
+                or proj.cancel_requested_at is not None
+                or proj.status is not VideoProjectStatus.RUNNING
+            ):
+                return
+            shots = await s_repo.list_shots(project_id)
+            if not shots or any(
+                s.status is not ShotStatus.SUCCEEDED or not s.clip_storage_path for s in shots
+            ):
+                return
+            cur_step = proj.current_step
+            if cur_step is None or cur_step.key is not StepKey.ASSEMBLE_FINAL:
+                return
+            if cur_step.status in (VideoStepStatus.RUNNING, VideoStepStatus.COMPLETED):
+                return
+            await p_repo.save(proj.start_current_step())
+            should_assemble = True
+
+        if not should_assemble:
+            return
+
+        try:
+            assemble_output = await self.assemble_multishot(project_id, tenant_id=eff_tid)
+        except (StepBlocked, StepExecutionFailed, MediaAssemblyError, ShotsIncompleteError) as exc:
+            async with self.session_factory() as session, session.begin():
+                p_repo = VideoProjectRepository(session, tenant_id=eff_tid)
+                cur_proj = await p_repo.get_for_update(project_id)
+                if cur_proj is not None and cur_proj.status is VideoProjectStatus.RUNNING:
+                    err_code = getattr(exc, "code", "MEDIA_ASSEMBLY_ERROR")
+                    await p_repo.save(
+                        cur_proj.fail_current_step(
+                            error_code=str(err_code)[:64],
+                            error_message=str(exc)[:500],
+                        )
+                    )
+                if batch_id is not None and eff_tid is not None:
+                    from app.application.video_batches import (
+                        promote_queued_batch_variants,
+                        reconcile_batch_status,
+                    )
+
+                    await reconcile_batch_status(session, tenant_id=eff_tid, batch_id=batch_id)
+                    await promote_queued_batch_variants(
+                        session, tenant_id=eff_tid, batch_id=batch_id
+                    )
+            return
+
+        async with self.session_factory() as asm_session, asm_session.begin():
+            p_repo = VideoProjectRepository(asm_session, tenant_id=eff_tid)
+            cur_proj = await p_repo.get_for_update(project_id)
+            if cur_proj is not None and cur_proj.status is VideoProjectStatus.RUNNING:
+                completed_proj = cur_proj.complete_current_step(assemble_output)
+                await p_repo.save(completed_proj)
+                while (
+                    completed_proj.status is VideoProjectStatus.RUNNING
+                    and completed_proj.current_step is not None
+                ):
+                    completed_proj = completed_proj.skip_current_step("completed_by_assembly")
+                    await p_repo.save(completed_proj)
+                if eff_tid is not None:
+                    from app.adapters.media.ffmpeg_contact_sheet import FfmpegContactSheet
+                    from app.application.delivery_envelopes import (
+                        DeliveryEnvelopeNotReady,
+                        DeliveryEnvelopeService,
+                    )
+                    from app.application.video_project_reviews import (
+                        VideoProjectReviewNotFound,
+                        VideoProjectReviewService,
+                    )
+                    from app.domain.video.review import ReviewThresholds
+                    from app.settings import settings
+
+                    rev_svc = VideoProjectReviewService(
+                        asm_session,
+                        output_root=self.output_root,
+                        thresholds=ReviewThresholds(
+                            max_duration_deviation_seconds=settings.review_max_duration_deviation_seconds,
+                            warn_silence_ratio=settings.review_warn_silence_ratio,
+                            max_silence_ratio=settings.review_max_silence_ratio,
+                            max_peak_db=settings.review_max_peak_db,
+                            max_black_seconds=settings.review_max_black_seconds,
+                            min_subtitle_cues=settings.review_min_subtitle_cues,
+                        ),
+                        contact_sheet=FfmpegContactSheet(
+                            timeout_seconds=settings.media_contact_sheet_timeout_seconds
+                        ),
+                        object_store=self.object_store,
+                    )
+                    try:
+                        await DeliveryEnvelopeService(
+                            asm_session,
+                            output_root=self.output_root,
+                            review_service=rev_svc,
+                            object_store=self.object_store,
+                            tenant_id=eff_tid,
+                        ).mint_if_review_passed(project_id)
+                    except (DeliveryEnvelopeNotReady, VideoProjectReviewNotFound):
+                        pass
+            if batch_id is not None and eff_tid is not None:
+                from app.application.video_batches import (
+                    promote_queued_batch_variants,
+                    reconcile_batch_status,
+                )
+
+                await reconcile_batch_status(asm_session, tenant_id=eff_tid, batch_id=batch_id)
+                await promote_queued_batch_variants(
+                    asm_session, tenant_id=eff_tid, batch_id=batch_id
                 )
