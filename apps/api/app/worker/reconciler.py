@@ -82,20 +82,65 @@ async def run_once() -> None:
                     "dead_lettered": job_result.dead_lettered,
                 },
             )
-        # Round 2 M-4 / I-3 / B-2: recover stalled auto-assemblies, time out unknown
-        # shared-artifact waits, and promote queued DRAFT batch variants when slots free up.
+        # Round 2 M-4 / I-3 / B-2 & Round 3 R3-1: isolate each batch reconciler phase so a
+        # failure never stalls subsequent video/viral/upload/reference reconciliations.
         from app.application.video_batches import (
             reconcile_queued_batch_promotions,
             reconcile_stalled_auto_assemblies,
             reconcile_timed_out_shared_artifacts,
         )
 
-        stalled_assemblies = await reconcile_stalled_auto_assemblies(
-            factory,
-            timeout_seconds=max(settings.video_project_execution_lease_seconds, 600),
-        )
-        timed_out_shared = await reconcile_timed_out_shared_artifacts(factory)
-        promoted_batch_shots = await reconcile_queued_batch_promotions(factory)
+        stalled_assemblies = 0
+        try:
+            stalled_assemblies = await reconcile_stalled_auto_assemblies(
+                factory,
+                timeout_seconds=max(settings.video_project_execution_lease_seconds, 600),
+            )
+        except Exception:
+            METRICS_REGISTRY.inc_reconciler_phase_failure(
+                phase="stalled_auto_assemblies"
+            )
+            LOGGER.exception(
+                "reconciler phase failed phase=stalled_auto_assemblies",
+                extra={
+                    "event": "reconciler_phase_failed",
+                    "phase": "stalled_auto_assemblies",
+                },
+            )
+
+        timed_out_shared = 0
+        try:
+            timed_out_shared = await reconcile_timed_out_shared_artifacts(
+                factory,
+                timeout_seconds=settings.shared_artifact_wait_timeout_seconds,
+            )
+        except Exception:
+            METRICS_REGISTRY.inc_reconciler_phase_failure(
+                phase="timed_out_shared_artifacts"
+            )
+            LOGGER.exception(
+                "reconciler phase failed phase=timed_out_shared_artifacts",
+                extra={
+                    "event": "reconciler_phase_failed",
+                    "phase": "timed_out_shared_artifacts",
+                },
+            )
+
+        promoted_batch_shots = 0
+        try:
+            promoted_batch_shots = await reconcile_queued_batch_promotions(factory)
+        except Exception:
+            METRICS_REGISTRY.inc_reconciler_phase_failure(
+                phase="queued_batch_promotions"
+            )
+            LOGGER.exception(
+                "reconciler phase failed phase=queued_batch_promotions",
+                extra={
+                    "event": "reconciler_phase_failed",
+                    "phase": "queued_batch_promotions",
+                },
+            )
+
         if stalled_assemblies or timed_out_shared or promoted_batch_shots:
             LOGGER.info(
                 "reconciled batches stalled_assemblies=%s timed_out_shared=%s promoted_shots=%s",

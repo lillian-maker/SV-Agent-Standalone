@@ -434,6 +434,7 @@ class VideoShotExecutor:
                                 sha256=clip_sha256,
                                 duration_seconds=clip_duration,
                                 credits_charged=settled_clip_credits,
+                                reservation_id=res.get("reservation_id"),
                             )
                     await self.stream_event_writer.append(
                         project_id,
@@ -580,6 +581,7 @@ class VideoShotExecutor:
                                     sha256=tts_sha256,
                                     duration_seconds=tts_duration,
                                     credits_charged=tts_credits_settled,
+                                    reservation_id=tts_res.get("reservation_id"),
                                 )
                     await self.stream_event_writer.append(
                         project_id,
@@ -1150,6 +1152,7 @@ class VideoShotExecutor:
             "duration_seconds": result.artifact.duration_seconds,
             "provider_duration_seconds": provider_duration,
             "credits_settled": int(cost_receipt.get("credits") or 0),
+            "reservation_id": attempt_id,
         }
 
     async def _execute_shot_tts(
@@ -1213,6 +1216,7 @@ class VideoShotExecutor:
                 "sha256": reservation.receipt.get("sha256", ""),
                 "duration_seconds": reservation.receipt.get("duration_seconds", 0.0),
                 "credits_settled": 0,
+                "reservation_id": None,
             }
         attempt_id = reservation.attempt_id
         if reservation.credits_reserved is not None:
@@ -1309,6 +1313,7 @@ class VideoShotExecutor:
             "sha256": sha,
             "duration_seconds": media.duration_seconds,
             "credits_settled": int(cost_receipt.get("credits") or 0),
+            "reservation_id": attempt_id,
         }
 
     async def assemble_multishot(

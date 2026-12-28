@@ -248,6 +248,9 @@ class Settings(BaseSettings):
     scheduler_max_batch_in_flight_per_tenant: int = Field(default=1, ge=1, le=50)
     studio_feature_batch_variants: bool = True
     studio_feature_multi_aspect_ratio: bool = True
+    # Max normal in-flight time of an accepted video task:
+    # ceil(60 / 1) * (10s poll + 5s reconciler interval) + 900s execution lease = 1800s.
+    shared_artifact_wait_timeout_seconds: int = Field(default=1800, ge=60, le=86_400)
     # Viral replication runtime, reference video retention & preview flags (B7 / AD-10).
     viral_replication_enabled: bool = False
     viral_replication_sell_price_card_version: str = "sell-provisional-v2"

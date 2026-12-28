@@ -28,7 +28,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import Integer, cast, exists, func, select, update
+from sqlalchemy import Integer, cast, exists, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.adapters.db.batch_quota_models import (
@@ -37,7 +37,7 @@ from app.adapters.db.batch_quota_models import (
     VideoBatchStreamEventRecord,
 )
 from app.adapters.db.points_ledger_repository import PointsLedgerRepository
-from app.adapters.db.tenant_guard import tenant_scope
+from app.adapters.db.tenant_guard import SYSTEM_QUERY_EXECUTION_OPTION, tenant_scope
 from app.adapters.db.tenant_quota_repository import TenantQuotaRepository
 from app.adapters.db.video_project_models import VideoProjectRecord
 from app.adapters.db.video_project_outbox_repository import VideoProjectOutboxRepository
@@ -93,7 +93,6 @@ _DEFAULT_VIDEO_PROVIDER = "tokenhub"
 _DEFAULT_TTS_SPEED = 1.0
 _DEFAULT_LANGUAGE = "zh-CN"
 _DEFAULT_BATCH_SHOT_DURATION = 5
-SHARED_ARTIFACT_WAIT_TIMEOUT_SECONDS = 900
 
 
 class VideoBatchError(Exception):
@@ -1118,18 +1117,25 @@ async def acquire_or_reuse_shared_artifact(
     project_id: UUID,
     shot_id: UUID,
     shot_version_id: UUID,
-    wait_timeout_seconds: int = SHARED_ARTIFACT_WAIT_TIMEOUT_SECONDS,
+    wait_timeout_seconds: int | None = None,
 ) -> SharedArtifactDecision:
     """Lock shared artifact row and decide reuse vs generate vs wait vs owner handoff.
 
-    Round 2 fixes:
+    Round 2 & 3 fixes:
     - B-1: If the current owner project is still DRAFT (unstarted, cannot have accepted tasks),
       immediately hand off ownership to the calling RUNNING shot and demote old owner to consumer.
     - I-2: Exact shot-level owner check (`owner_project_id == project_id AND owner_shot_id == shot_id`)
       so duplicate-voiceover sibling shots within the same variant wait & reuse (charged once).
-    - I-3: Surface `owner_timed_out=True` when `status == 'reconciling'` or unknown owner exceeded
-      `wait_timeout_seconds`; allow handoff if owner failed deterministically with no active hold.
+    - I-3 / R3-3: Use configurable `settings.shared_artifact_wait_timeout_seconds`. Allow the
+      owner to resume & complete even after status transitioned to `reconciling` (keeping
+      `status='reconciling'` until `complete_shared_artifact`), while non-owners still receive
+      `owner_timed_out=True`.
     """
+    effective_timeout = (
+        settings.shared_artifact_wait_timeout_seconds
+        if wait_timeout_seconds is None
+        else wait_timeout_seconds
+    )
     record = await session.scalar(
         select(BatchSharedArtifactRecord)
         .where(
@@ -1157,6 +1163,28 @@ async def acquire_or_reuse_shared_artifact(
             duration_seconds=record.duration_seconds,
         )
 
+    now = datetime.now(UTC)
+    # Round 2 I-2 & Round 3 R3-3: exact shot-level owner check runs BEFORE the `reconciling`
+    # short-circuit so a late-completing owner can finish and record the artifact once.
+    is_owner = record.owner_project_id == project_id and (
+        record.owner_shot_id == shot_id or record.owner_shot_id is None
+    )
+    if is_owner:
+        if record.status != "reconciling":
+            record.status = "generating"
+            record.updated_at = now
+        record.owner_shot_id = shot_id
+        record.owner_shot_version_id = shot_version_id
+        await session.flush()
+        return SharedArtifactDecision(
+            artifact_id=record.id,
+            artifact_kind=record.artifact_kind,
+            status=record.status,
+            reused=False,
+            should_generate=True,
+            wait_for_owner=False,
+        )
+
     if record.status == "reconciling":
         return SharedArtifactDecision(
             artifact_id=record.id,
@@ -1166,25 +1194,6 @@ async def acquire_or_reuse_shared_artifact(
             should_generate=False,
             wait_for_owner=False,
             owner_timed_out=True,
-        )
-
-    now = datetime.now(UTC)
-    # Round 2 I-2: exact shot-level owner check so sibling shots in the same project wait & reuse.
-    if record.owner_project_id == project_id and (
-        record.owner_shot_id == shot_id or record.owner_shot_id is None
-    ):
-        record.status = "generating"
-        record.owner_shot_id = shot_id
-        record.owner_shot_version_id = shot_version_id
-        record.updated_at = now
-        await session.flush()
-        return SharedArtifactDecision(
-            artifact_id=record.id,
-            artifact_kind=record.artifact_kind,
-            status="generating",
-            reused=False,
-            should_generate=True,
-            wait_for_owner=False,
         )
 
     owner_proj = await session.scalar(
@@ -1264,7 +1273,7 @@ async def acquire_or_reuse_shared_artifact(
             treat_failed_without_active_hold_as_terminal=True,
         ):
             age_seconds = (now - record.updated_at).total_seconds()
-            if age_seconds >= wait_timeout_seconds:
+            if age_seconds >= effective_timeout:
                 record.status = "reconciling"
                 record.updated_at = now
                 await session.flush()
@@ -1343,6 +1352,9 @@ async def complete_shared_artifact(
     )
     if record is None:
         raise LookupError(f"Shared artifact {shared_artifact_id} not found.")
+    # Round 3 R3-3: idempotent completion — never overwrite an already succeeded artifact.
+    if record.status == "succeeded" and record.storage_path:
+        return record
     now = datetime.now(UTC)
     record.status = "succeeded"
     record.storage_path = storage_path
@@ -2035,9 +2047,10 @@ async def list_batches(
 async def reconcile_queued_batch_promotions(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> int:
-    """Round 2 B-2: periodically promote queued DRAFT batch variants across tenants.
+    """Round 2 B-2 / Round 3 R3-1: periodically promote queued DRAFT batch variants across tenants.
 
-    Each tenant runs in its own transaction under advisory lock; a single tenant failure
+    Cross-tenant candidate scan uses SYSTEM_QUERY_EXECUTION_OPTION; each tenant runs in its
+    own transaction under `tenant_scope(tid)` and advisory lock so a single tenant failure
     never blocks others.
     """
     async with session_factory() as ro:
@@ -2054,14 +2067,15 @@ async def reconcile_queued_batch_promotions(
                         VideoProjectRecord.archived_at.is_(None),
                         VideoBatchRecord.status == "running",
                     )
+                    .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
                 )
             ).all()
         )
     promoted_total = 0
     for tid in tenant_ids:
         try:
-            async with session_factory() as rw, rw.begin():
-                with tenant_scope(tid):
+            with tenant_scope(tid):
+                async with session_factory() as rw, rw.begin():
                     enqueued = await promote_queued_batch_variants(rw, tenant_id=tid)
                     promoted_total += len(enqueued)
         except Exception:
@@ -2077,20 +2091,26 @@ async def reconcile_queued_batch_promotions(
 async def reconcile_timed_out_shared_artifacts(
     session_factory: async_sessionmaker[AsyncSession],
     *,
-    timeout_seconds: int = SHARED_ARTIFACT_WAIT_TIMEOUT_SECONDS,
+    timeout_seconds: int | None = None,
     now: datetime | None = None,
 ) -> int:
-    """Round 2 I-3: time out shared artifacts stuck on unknown/in-flight owner attempts.
+    """Round 2 I-3 / Round 3 R3-1 & R3-3: time out shared artifacts stuck on unknown/in-flight owner attempts.
 
-    Transitions artifact -> `reconciling`, fails waiting consumer shots with
-    SHARED_ARTIFACT_OWNER_TIMEOUT (releasing any active holds on them), reconciles batch
-    status, and promotes queued variants.
+    Uses configurable `settings.shared_artifact_wait_timeout_seconds` by default and
+    SYSTEM_QUERY_EXECUTION_OPTION for the cross-tenant candidate scan. Transitions artifact ->
+    `reconciling`, fails waiting consumer shots with SHARED_ARTIFACT_OWNER_TIMEOUT (releasing
+    any active holds on them), reconciles batch status, and promotes queued variants.
     """
     from app.application.points_ledger import PointsLedgerService
     from app.domain.billing.sell_price_card import DEFAULT_B8_SELL_PRICE_CARD_VERSION
 
+    effective_timeout = (
+        settings.shared_artifact_wait_timeout_seconds
+        if timeout_seconds is None
+        else timeout_seconds
+    )
     current = now or datetime.now(UTC)
-    cutoff = current - timedelta(seconds=max(1, int(timeout_seconds)))
+    cutoff = current - timedelta(seconds=max(1, int(effective_timeout)))
     async with session_factory() as ro:
         candidates = list(
             (
@@ -2098,17 +2118,19 @@ async def reconcile_timed_out_shared_artifacts(
                     select(
                         BatchSharedArtifactRecord.id,
                         BatchSharedArtifactRecord.tenant_id,
-                    ).where(
+                    )
+                    .where(
                         BatchSharedArtifactRecord.status.in_(("pending", "generating")),
                         BatchSharedArtifactRecord.updated_at <= cutoff,
                     )
+                    .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
                 )
             ).all()
         )
     recovered = 0
     for artifact_id, tid in candidates:
-        async with session_factory() as rw, rw.begin():
-            with tenant_scope(tid):
+        with tenant_scope(tid):
+            async with session_factory() as rw, rw.begin():
                 rec = await rw.scalar(
                     select(BatchSharedArtifactRecord)
                     .where(
@@ -2218,7 +2240,12 @@ async def reconcile_stalled_auto_assemblies(
     timeout_seconds: int = 600,
     now: datetime | None = None,
 ) -> int:
-    """Round 2 M-4: recover RUNNING assemble_final steps whose worker crashed past lease timeout."""
+    """Round 2 M-4 / Round 3 R3-1 & R3-2: recover stalled auto-assembly steps.
+
+    Strictly scoped to projects driven by the shot executor's auto-assembler
+    (`batch_id IS NOT NULL` or `derivation_mode == 'regenerate'`) and skips any
+    project currently holding an active execution lease.
+    """
     current = now or datetime.now(UTC)
     cutoff = current - timedelta(seconds=max(1, int(timeout_seconds)))
     async with session_factory() as ro:
@@ -2230,10 +2257,21 @@ async def reconcile_stalled_auto_assemblies(
                         VideoProjectRecord.tenant_id,
                         VideoProjectRecord.batch_id,
                         VideoProjectRecord.steps,
-                    ).where(
+                    )
+                    .where(
                         VideoProjectRecord.status == VideoProjectStatus.RUNNING.value,
                         VideoProjectRecord.cancelled_at.is_(None),
+                        or_(
+                            VideoProjectRecord.batch_id.is_not(None),
+                            VideoProjectRecord.derivation_mode == "regenerate",
+                        ),
+                        or_(
+                            VideoProjectRecord.execution_lease_token.is_(None),
+                            VideoProjectRecord.execution_lease_expires_at.is_(None),
+                            VideoProjectRecord.execution_lease_expires_at <= current,
+                        ),
                     )
+                    .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
                 )
             ).all()
         )
@@ -2259,8 +2297,26 @@ async def reconcile_stalled_auto_assemblies(
                 break
         if not stalled:
             continue
-        async with session_factory() as rw, rw.begin():
-            with tenant_scope(tid):
+        with tenant_scope(tid):
+            async with session_factory() as rw, rw.begin():
+                row_rec = await rw.scalar(
+                    select(VideoProjectRecord)
+                    .where(
+                        VideoProjectRecord.id == pid,
+                        VideoProjectRecord.tenant_id == tid,
+                    )
+                    .with_for_update()
+                )
+                if row_rec is None:
+                    continue
+                if row_rec.batch_id is None and row_rec.derivation_mode != "regenerate":
+                    continue
+                if (
+                    row_rec.execution_lease_token is not None
+                    and row_rec.execution_lease_expires_at is not None
+                    and row_rec.execution_lease_expires_at > current
+                ):
+                    continue
                 p_repo = VideoProjectRepository(rw, tenant_id=tid)
                 proj = await p_repo.get_for_update(pid)
                 if proj is None or proj.status is not VideoProjectStatus.RUNNING:
@@ -2272,14 +2328,22 @@ async def reconcile_stalled_auto_assemblies(
                     or cur_step.status is not VideoStepStatus.RUNNING
                 ):
                     continue
+                if cur_step.started_at is None:
+                    continue
+                cur_started = cur_step.started_at
+                if cur_started.tzinfo is None:
+                    cur_started = cur_started.replace(tzinfo=UTC)
+                if cur_started > cutoff:
+                    continue
                 failed = proj.fail_current_step(
                     error_code="ASSEMBLY_LEASE_EXPIRED",
                     error_message="Auto-assembly step exceeded lease timeout and was recovered by reconciler.",
                 )
                 await p_repo.save(failed)
                 METRICS_REGISTRY.inc_stalled_assembly_recovered(reason="lease_expired")
-                if batch_id is not None:
-                    await reconcile_batch_status(rw, tenant_id=tid, batch_id=batch_id)
-                await promote_queued_batch_variants(rw, tenant_id=tid, batch_id=batch_id)
+                eff_batch_id = row_rec.batch_id if row_rec.batch_id is not None else batch_id
+                if eff_batch_id is not None:
+                    await reconcile_batch_status(rw, tenant_id=tid, batch_id=eff_batch_id)
+                await promote_queued_batch_variants(rw, tenant_id=tid, batch_id=eff_batch_id)
                 recovered += 1
     return recovered

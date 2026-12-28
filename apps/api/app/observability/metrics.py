@@ -224,6 +224,11 @@ class MetricsRegistry:
             "Total stalled auto-assembly steps recovered by reconciler.",
             ("reason",),
         )
+        self.reconciler_phase_failures_total = CounterMetric(
+            "sv_agent_reconciler_phase_failures_total",
+            "Total non-fatal reconciler phase failures skipped to keep the pass running.",
+            ("phase",),
+        )
         self.paid_calls_enabled.set(1.0)
         self.readiness_status.set(1.0)
 
@@ -294,6 +299,10 @@ class MetricsRegistry:
         with self._lock:
             self.stalled_assembly_recovered_total.inc(reason=reason or "lease_expired")
 
+    def inc_reconciler_phase_failure(self, *, phase: str) -> None:
+        with self._lock:
+            self.reconciler_phase_failures_total.inc(phase=phase or "unknown")
+
     def render(self) -> str:
         with self._lock:
             sections: tuple[CounterMetric | GaugeMetric | HistogramMetric, ...] = (
@@ -310,6 +319,7 @@ class MetricsRegistry:
                 self.batch_shared_artifact_reused_total,
                 self.reference_video_purge_failures_total,
                 self.stalled_assembly_recovered_total,
+                self.reconciler_phase_failures_total,
             )
             lines: list[str] = []
             for metric in sections:
