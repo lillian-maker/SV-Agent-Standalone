@@ -149,45 +149,45 @@ class PointsLedgerReconciliationService:
                                     },
                                 )
                             )
-                        continue
-                    recomputed = self._registry.recompute_from_receipt(
-                        version=terminal.price_card_version,
-                        operation=terminal.operation,  # type: ignore[arg-type]
-                        model=terminal.model,
-                        units=dict(terminal.units or {}),
-                        resolution=resolution if isinstance(resolution, str) else None,
-                    )
-                    recorded_cost = Decimal(str(terminal.estimated_cost_cny)).quantize(
-                        Decimal("0.000001")
-                    )
-                    if (
-                        recomputed.credits != terminal.credits
-                        or recomputed.estimated_cost_cny != recorded_cost
-                    ):
-                        discrepancies.append(
-                            LedgerDiscrepancy(
-                                kind="price_card_recalc_drift",
-                                reservation_id=reservation_id,
-                                project_id=terminal.project_id,
-                                job_id=terminal.job_id,
-                                step_key=terminal.step_key,
-                                operation=terminal.operation,
-                                detail=(
-                                    f"Recorded ({terminal.credits} credits, "
-                                    f"¥{recorded_cost}) differs from recomputed "
-                                    f"({recomputed.credits} credits, "
-                                    f"¥{recomputed.estimated_cost_cny}) under "
-                                    f"{terminal.price_card_version}."
-                                ),
-                                metadata={
-                                    "price_card_version": terminal.price_card_version,
-                                    "recorded_credits": terminal.credits,
-                                    "recomputed_credits": recomputed.credits,
-                                    "recorded_cost_cny": str(recorded_cost),
-                                    "recomputed_cost_cny": str(recomputed.estimated_cost_cny),
-                                },
-                            )
+                    else:
+                        recomputed = self._registry.recompute_from_receipt(
+                            version=terminal.price_card_version,
+                            operation=terminal.operation,  # type: ignore[arg-type]
+                            model=terminal.model,
+                            units=dict(terminal.units or {}),
+                            resolution=resolution if isinstance(resolution, str) else None,
                         )
+                        recorded_cost = Decimal(str(terminal.estimated_cost_cny)).quantize(
+                            Decimal("0.000001")
+                        )
+                        if (
+                            recomputed.credits != terminal.credits
+                            or recomputed.estimated_cost_cny != recorded_cost
+                        ):
+                            discrepancies.append(
+                                LedgerDiscrepancy(
+                                    kind="price_card_recalc_drift",
+                                    reservation_id=reservation_id,
+                                    project_id=terminal.project_id,
+                                    job_id=terminal.job_id,
+                                    step_key=terminal.step_key,
+                                    operation=terminal.operation,
+                                    detail=(
+                                        f"Recorded ({terminal.credits} credits, "
+                                        f"¥{recorded_cost}) differs from recomputed "
+                                        f"({recomputed.credits} credits, "
+                                        f"¥{recomputed.estimated_cost_cny}) under "
+                                        f"{terminal.price_card_version}."
+                                    ),
+                                    metadata={
+                                        "price_card_version": terminal.price_card_version,
+                                        "recorded_credits": terminal.credits,
+                                        "recomputed_credits": recomputed.credits,
+                                        "recorded_cost_cny": str(recorded_cost),
+                                        "recomputed_cost_cny": str(recomputed.estimated_cost_cny),
+                                    },
+                                )
+                            )
                 except PriceCardError as exc:
                     discrepancies.append(
                         LedgerDiscrepancy(
@@ -206,6 +206,33 @@ class PointsLedgerReconciliationService:
                     isinstance(terminal.entry_metadata, dict)
                     and terminal.entry_metadata.get("cost_cap_breach_post_hoc") is True
                 ):
+                    spec_key = terminal.entry_metadata.get("spec_key")
+                    if isinstance(spec_key, str) and spec_key.endswith(":included"):
+                        cap_str = str(terminal.entry_metadata.get("included_cost_cap_cny", ""))
+                        cum_str = str(
+                            terminal.entry_metadata.get("project_included_cost_after_cny", "")
+                        )
+                        detail = (
+                            f"Post-hoc cumulative included cost ¥{cum_str} exceeded "
+                            f"per-project D-75 cap ¥{cap_str}."
+                        )
+                        meta = {
+                            "spec_key": spec_key,
+                            "estimated_cost_cny": str(terminal.estimated_cost_cny),
+                            "project_included_cost_after_cny": cum_str,
+                            "included_cost_cap_cny": cap_str,
+                            "credits": terminal.credits,
+                        }
+                    else:
+                        detail = (
+                            f"Post-hoc cost per credit ¥{terminal.cost_per_credit_cny} "
+                            "exceeded D-75 ¥0.025 cap."
+                        )
+                        meta = {
+                            "cost_per_credit_cny": str(terminal.cost_per_credit_cny),
+                            "estimated_cost_cny": str(terminal.estimated_cost_cny),
+                            "credits": terminal.credits,
+                        }
                     discrepancies.append(
                         LedgerDiscrepancy(
                             kind="cost_cap_breach_post_hoc",
@@ -214,15 +241,8 @@ class PointsLedgerReconciliationService:
                             job_id=terminal.job_id,
                             step_key=terminal.step_key,
                             operation=terminal.operation,
-                            detail=(
-                                f"Post-hoc cost per credit ¥{terminal.cost_per_credit_cny} "
-                                "exceeded D-75 ¥0.025 cap."
-                            ),
-                            metadata={
-                                "cost_per_credit_cny": str(terminal.cost_per_credit_cny),
-                                "estimated_cost_cny": str(terminal.estimated_cost_cny),
-                                "credits": terminal.credits,
-                            },
+                            detail=detail,
+                            metadata=meta,
                         )
                     )
 

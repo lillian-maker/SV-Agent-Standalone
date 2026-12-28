@@ -62,6 +62,7 @@ ALLOWED_ENV_KEYS: dict[str, frozenset[str]] = {
             "REM_SAGE_DESKTOP_OIDC_JWKS_URI",
             "REM_SAGE_DESKTOP_OIDC_AUDIENCE",
             "REM_STORE_WORKFLOW_LIVE_CHARGE_ENABLED",
+            "REM_STUDIO_HIGH_COST_RATE_LIMIT_PER_MINUTE",
         }
     ),
     "worker": frozenset(
@@ -148,3 +149,9 @@ def test_prod_compose_keeps_hardening_baseline_intact_under_overlay() -> None:
         assert base.get("cpus")
         assert base.get("pids_limit")
         assert not (set(ov.keys()) & FORBIDDEN_HARDENING_OVERRIDE_KEYS)
+
+    # Production compose must retain the default 20/min high-cost rate limit.
+    assert (
+        prod_services["api"]["environment"].get("REM_STUDIO_HIGH_COST_RATE_LIMIT_PER_MINUTE")
+        == "${REM_STUDIO_HIGH_COST_RATE_LIMIT_PER_MINUTE:-20}"
+    )

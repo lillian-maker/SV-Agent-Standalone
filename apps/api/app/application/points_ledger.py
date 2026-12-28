@@ -31,6 +31,7 @@ from app.domain.billing.ledger import (
     assert_live_charge_disabled_or_approved,
 )
 from app.domain.billing.price_card import (
+    CostCapExceeded,
     PriceCardRegistry,
     PricingQuote,
     get_default_price_card_registry,
@@ -384,6 +385,7 @@ class PointsLedgerService:
 
         # Always settle using the reserve's locked price_card_version; never block
         # post-hoc accounting of an already-executed provider call.
+        extra_settle_meta: dict[str, Any] = {}
         if reserve_entry.pricing_kind == "sell" and reserve_entry.step_key in {
             "viral_replication_decompose",
             "viral_replication_adapt",
@@ -442,7 +444,31 @@ class PointsLedgerService:
                 else Decimal("0.000000")
             )
             card_obj = self._sell_registry.get_card(reserve_entry.sell_price_card_version)
-            breach = settle_credits > 0 and cost_per_credit > card_obj.max_variable_cost_per_credit_cny
+            is_included = sell_quote.spec_key.endswith(":included")
+            extra_settle_meta = {"spec_key": sell_quote.spec_key}
+            if is_included:
+                settle_credits = 0
+                cost_per_credit = Decimal("0.000000")
+                if reserve_entry.project_id is not None:
+                    await self._repo.lock_video_project(reserve_entry.project_id)
+                    other_included = await self._repo.get_project_included_cost_cny(
+                        reserve_entry.project_id,
+                        exclude_reservation_id=reservation_id,
+                    )
+                    cumulative_included = (
+                        other_included + cost_quote.estimated_cost_cny
+                    ).quantize(Decimal("0.000001"))
+                else:
+                    cumulative_included = cost_quote.estimated_cost_cny
+                included_cap = card_obj.included_operation_max_cost_cny_per_project
+                breach = cumulative_included > included_cap
+                extra_settle_meta["included_cost_cap_cny"] = str(included_cap)
+                extra_settle_meta["project_included_cost_after_cny"] = str(cumulative_included)
+            else:
+                breach = (
+                    settle_credits > 0
+                    and cost_per_credit > card_obj.max_variable_cost_per_credit_cny
+                )
             quote = PricingQuote(
                 price_card_version=reserve_entry.price_card_version,
                 pricing_mode=cost_quote.pricing_mode,
@@ -507,6 +533,7 @@ class PointsLedgerService:
                 "cost_basis": quote.cost_basis,
                 "usage_estimated": quote.usage_estimated,
                 "cost_cap_breach_post_hoc": quote.cost_cap_breach_post_hoc,
+                **extra_settle_meta,
                 **(metadata or {}),
             },
             pricing_kind=reserve_entry.pricing_kind,
@@ -631,16 +658,44 @@ class PointsLedgerService:
                 version=self._price_card_version,
                 enforce_cost_cap=False,
             )
-        # 3. Enforce D-75 cost cap against sell credits (fails closed, never raises seller price).
-        self._sell_registry.assert_cost_within_cap(
-            sell_credits=sell_quote.credits,
-            estimated_cost_cny=cost_quote.estimated_cost_cny,
-            version=sell_quote.version,
-        )
+        # 3. Enforce D-75 cost cap (fails closed, never raises seller price).
+        # Included operations (text/image covered by project price) use a per-project
+        # cumulative CNY cap serialized under the video_projects FOR UPDATE row lock;
+        # non-included sell operations keep the per-credit variable cost cap.
+        is_included = sell_quote.spec_key.endswith(":included")
+        if is_included:
+            if project_id is None:
+                raise CostCapExceeded(
+                    "Included sell operations require a project_id to enforce the "
+                    "per-project D-75 cost cap."
+                )
+        else:
+            self._sell_registry.assert_cost_within_cap(
+                sell_credits=sell_quote.credits,
+                estimated_cost_cny=cost_quote.estimated_cost_cny,
+                version=sell_quote.version,
+            )
 
         billing_account_id = await self._resolve_billing_account_id()
         if lock_tenant:
             await self._repo.lock_tenant_account(billing_account_id=billing_account_id)
+
+        included_cap_cny: Decimal | None = None
+        projected_included_cost: Decimal | None = None
+        if is_included:
+            assert project_id is not None
+            if not await self._repo.lock_video_project(project_id):
+                raise CostCapExceeded(
+                    f"Project {project_id} was not found in tenant for included cost cap check."
+                )
+            existing_included = await self._repo.get_project_included_cost_cny(project_id)
+            projected_included_cost = (
+                existing_included + cost_quote.estimated_cost_cny
+            ).quantize(Decimal("0.000001"))
+            included_cap_cny = self._sell_registry.assert_included_cost_within_cap(
+                projected_project_included_cost_cny=projected_included_cost,
+                version=sell_quote.version,
+            )
 
         # 4. Project-level credit cap (0 strictly blocks).
         if project_credit_limit == 0 and sell_quote.credits > 0:
@@ -695,12 +750,18 @@ class PointsLedgerService:
             if sell_quote.credits > 0
             else Decimal("0.000000")
         )
-        entry_meta = {
+        entry_meta: dict[str, Any] = {
             "resolution": cost_quote.resolution,
             "cost_basis": cost_quote.cost_basis,
             "spec_key": sell_quote.spec_key,
             **(metadata or {}),
         }
+        if is_included:
+            entry_meta["estimated_cost_cny"] = str(cost_quote.estimated_cost_cny)
+            if included_cap_cny is not None:
+                entry_meta["included_cost_cap_cny"] = str(included_cap_cny)
+            if projected_included_cost is not None:
+                entry_meta["project_included_cost_after_cny"] = str(projected_included_cost)
         if credential_source:
             entry_meta["credential_source"] = credential_source
 

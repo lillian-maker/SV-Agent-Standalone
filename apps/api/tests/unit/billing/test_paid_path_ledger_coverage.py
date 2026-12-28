@@ -188,3 +188,23 @@ def test_wave4_live_charge_lock_defaults_false_and_fails_closed() -> None:
     )
     with pytest.raises(RuntimeError, match="REM_STORE_WORKFLOW_LIVE_CHARGE_ENABLED"):
         validate_startup_security(locked_cfg)
+
+
+def test_reserve_sell_guards_included_ops_with_project_lock_and_cumulative_cap() -> None:
+    """W3-FIX1: included sell reserves serialize on video_projects row lock and enforce cumulative cap."""
+    ledger_src = (APP_ROOT / "application" / "points_ledger.py").read_text(encoding="utf-8")
+    tree = ast.parse(ledger_src, filename="points_ledger.py")
+    reserve_sell_fn = next(
+        n
+        for n in ast.walk(tree)
+        if isinstance(n, ast.AsyncFunctionDef) and n.name == "reserve_sell"
+    )
+    called_attrs = {
+        node.func.attr
+        for node in ast.walk(reserve_sell_fn)
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+    }
+    assert "lock_video_project" in called_attrs
+    assert "get_project_included_cost_cny" in called_attrs
+    assert "assert_included_cost_within_cap" in called_attrs
+    assert "assert_cost_within_cap" in called_attrs

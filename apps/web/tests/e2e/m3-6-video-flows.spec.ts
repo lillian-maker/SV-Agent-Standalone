@@ -252,9 +252,20 @@ async function advanceProjectToCompletion(
 
     const active = proj.steps[proj.current_step_index];
     if (active && active.status === "pending" && (proj.status === "draft" || proj.status === "running")) {
-      const runRes = await request.post(`/api/desktop/v1/video-projects/${projectId}/run-next`, {
+      let runRes = await request.post(`/api/desktop/v1/video-projects/${projectId}/run-next`, {
         headers,
       });
+      if (runRes.status() === 429) {
+        // Bounded single-window retry respecting Retry-After; 429 is never accepted as success.
+        const rawRetryAfter = Number.parseInt(runRes.headers()["retry-after"] ?? "", 10);
+        const waitSeconds = Number.isFinite(rawRetryAfter)
+          ? Math.min(Math.max(rawRetryAfter, 1), 65)
+          : 5;
+        await new Promise((resolve) => setTimeout(resolve, (waitSeconds + 1) * 1000));
+        runRes = await request.post(`/api/desktop/v1/video-projects/${projectId}/run-next`, {
+          headers,
+        });
+      }
       expect(
         runRes.status() === 202 || runRes.status() === 200 || runRes.status() === 409,
         `run-next failed for ${projectId}: ${runRes.status()} ${await runRes.text()}`,

@@ -46,6 +46,10 @@ services:
       REM_SAGE_DESKTOP_OIDC_JWKS_URI: ${REM_SAGE_DESKTOP_OIDC_JWKS_URI:-http://dev-oidc:8090/.well-known/jwks.json}
       REM_SAGE_DESKTOP_OIDC_AUDIENCE: ${REM_SAGE_DESKTOP_OIDC_AUDIENCE:-sv-agent-local}
       REM_STORE_WORKFLOW_LIVE_CHARGE_ENABLED: "false"
+      # E2E runs 6 sequential video flows (S1-S5 + FAST) plus uploads on one tenant
+      # within 60s and shares the high-cost bucket; raise limit for the E2E stack only.
+      # Production default remains 20/min in infra/docker-compose.prod.yml and .env.example.
+      REM_STUDIO_HIGH_COST_RATE_LIMIT_PER_MINUTE: "200"
     depends_on:
       dev-oidc:
         condition: service_healthy
