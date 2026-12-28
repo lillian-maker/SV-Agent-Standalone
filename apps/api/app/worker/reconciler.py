@@ -82,6 +82,78 @@ async def run_once() -> None:
                     "dead_lettered": job_result.dead_lettered,
                 },
             )
+        # Round 2 M-4 / I-3 / B-2 & Round 3 R3-1: isolate each batch reconciler phase so a
+        # failure never stalls subsequent video/viral/upload/reference reconciliations.
+        from app.application.video_batches import (
+            reconcile_queued_batch_promotions,
+            reconcile_stalled_auto_assemblies,
+            reconcile_timed_out_shared_artifacts,
+        )
+
+        stalled_assemblies = 0
+        try:
+            stalled_assemblies = await reconcile_stalled_auto_assemblies(
+                factory,
+                timeout_seconds=max(settings.video_project_execution_lease_seconds, 600),
+            )
+        except Exception:
+            METRICS_REGISTRY.inc_reconciler_phase_failure(
+                phase="stalled_auto_assemblies"
+            )
+            LOGGER.exception(
+                "reconciler phase failed phase=stalled_auto_assemblies",
+                extra={
+                    "event": "reconciler_phase_failed",
+                    "phase": "stalled_auto_assemblies",
+                },
+            )
+
+        timed_out_shared = 0
+        try:
+            timed_out_shared = await reconcile_timed_out_shared_artifacts(
+                factory,
+                timeout_seconds=settings.shared_artifact_wait_timeout_seconds,
+            )
+        except Exception:
+            METRICS_REGISTRY.inc_reconciler_phase_failure(
+                phase="timed_out_shared_artifacts"
+            )
+            LOGGER.exception(
+                "reconciler phase failed phase=timed_out_shared_artifacts",
+                extra={
+                    "event": "reconciler_phase_failed",
+                    "phase": "timed_out_shared_artifacts",
+                },
+            )
+
+        promoted_batch_shots = 0
+        try:
+            promoted_batch_shots = await reconcile_queued_batch_promotions(factory)
+        except Exception:
+            METRICS_REGISTRY.inc_reconciler_phase_failure(
+                phase="queued_batch_promotions"
+            )
+            LOGGER.exception(
+                "reconciler phase failed phase=queued_batch_promotions",
+                extra={
+                    "event": "reconciler_phase_failed",
+                    "phase": "queued_batch_promotions",
+                },
+            )
+
+        if stalled_assemblies or timed_out_shared or promoted_batch_shots:
+            LOGGER.info(
+                "reconciled batches stalled_assemblies=%s timed_out_shared=%s promoted_shots=%s",
+                stalled_assemblies,
+                timed_out_shared,
+                promoted_batch_shots,
+                extra={
+                    "event": "batches_reconciled",
+                    "stalled_assemblies": stalled_assemblies,
+                    "timed_out_shared": timed_out_shared,
+                    "promoted_shots": promoted_batch_shots,
+                },
+            )
         video_result = await reconcile_video_project_outbox(
             factory, dispatch_video_project_step
         )
@@ -352,6 +424,20 @@ def parse_args() -> argparse.Namespace:
     waive_appeal.add_argument("--operator", required=True)
     waive_appeal.add_argument("--note", required=True)
     waive_appeal.add_argument("--json", dest="as_json", action="store_true")
+
+    set_quota = commands.add_parser("set-tenant-quota")
+    set_quota.add_argument("--tenant-id", type=UUID, required=True)
+    set_quota.add_argument("--timezone", dest="quota_timezone", default=None)
+    set_quota.add_argument("--daily-credits", type=int, default=None)
+    set_quota.add_argument("--monthly-credits", type=int, default=None)
+    set_quota.add_argument("--single-run-credits", type=int, default=None)
+    set_quota.add_argument("--batch-credits", type=int, default=None)
+    set_quota.add_argument("--max-variants-per-batch", type=int, default=None)
+    set_quota.add_argument("--max-concurrent-projects", type=int, default=None)
+    set_quota.add_argument("--max-concurrent-shots", type=int, default=None)
+    set_quota.add_argument("--operator", required=True)
+    set_quota.add_argument("--reason", default="")
+    set_quota.add_argument("--json", dest="as_json", action="store_true")
     return parser.parse_args()
 
 
@@ -556,6 +642,78 @@ async def waive_on_appeal_upheld_cli(
         await engine.dispose()
 
 
+async def set_tenant_quota_cli(
+    *,
+    tenant_id: UUID,
+    quota_timezone: str | None,
+    daily_credits: int | None,
+    monthly_credits: int | None,
+    single_run_credits: int | None,
+    batch_credits: int | None,
+    max_variants_per_batch: int | None,
+    max_concurrent_projects: int | None,
+    max_concurrent_shots: int | None,
+    operator: str,
+    reason: str,
+    as_json: bool = False,
+) -> int:
+    """Operator CLI appending a tenant quota policy override + audit event."""
+    from app.application.tenant_quotas import TenantQuotaService
+    from app.ports.tenant_quota import TenantQuotaOverrideCommand
+
+    engine = create_async_engine(settings.database_url, poolclass=NullPool)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        cmd = TenantQuotaOverrideCommand(
+            quota_timezone=quota_timezone,
+            daily_credit_limit=daily_credits,
+            monthly_credit_limit=monthly_credits,
+            single_run_credit_limit=single_run_credits,
+            batch_credit_limit=batch_credits,
+            max_variants_per_batch=max_variants_per_batch,
+            max_concurrent_projects=max_concurrent_projects,
+            max_concurrent_shots=max_concurrent_shots,
+            reason=reason,
+        )
+        with tenant_scope(tenant_id):
+            async with factory() as session, session.begin():
+                try:
+                    effective, audit = await TenantQuotaService(
+                        session, tenant_id=tenant_id
+                    ).set_tenant_quota_override(
+                        cmd,
+                        actor_id=operator,
+                        actor_channel="ops_cli",
+                    )
+                except ValueError as exc:
+                    err = {"ok": False, "code": "INVALID_REQUEST", "detail": str(exc)}
+                    if as_json:
+                        print(json.dumps(err, ensure_ascii=False, indent=2))
+                    else:
+                        LOGGER.error("set-tenant-quota failed: %s", exc)
+                    return 1
+        payload = {
+            "ok": True,
+            "tenant_id": str(tenant_id),
+            "policy_id": str(effective.policy_id),
+            "policy_sequence": effective.policy_sequence,
+            "audit_event_id": str(audit.id),
+            "timezone": effective.quota_timezone,
+        }
+        if as_json:
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+        else:
+            LOGGER.info(
+                "tenant quota override applied tenant=%s seq=%s operator=%s",
+                tenant_id,
+                effective.policy_sequence,
+                operator,
+            )
+        return 0
+    finally:
+        await engine.dispose()
+
+
 async def cleanup_expired_uploads_cli(*, batch_size: int = 100) -> int:
     engine = create_async_engine(settings.database_url, poolclass=NullPool)
     factory = async_sessionmaker(engine, expire_on_commit=False)
@@ -737,6 +895,25 @@ if __name__ == "__main__":
                     appeal_id=args.appeal_id,
                     operator=args.operator,
                     note=args.note,
+                    as_json=args.as_json,
+                )
+            )
+        )
+    elif args.command == "set-tenant-quota":
+        raise SystemExit(
+            asyncio.run(
+                set_tenant_quota_cli(
+                    tenant_id=args.tenant_id,
+                    quota_timezone=args.quota_timezone,
+                    daily_credits=args.daily_credits,
+                    monthly_credits=args.monthly_credits,
+                    single_run_credits=args.single_run_credits,
+                    batch_credits=args.batch_credits,
+                    max_variants_per_batch=args.max_variants_per_batch,
+                    max_concurrent_projects=args.max_concurrent_projects,
+                    max_concurrent_shots=args.max_concurrent_shots,
+                    operator=args.operator,
+                    reason=args.reason,
                     as_json=args.as_json,
                 )
             )

@@ -115,11 +115,72 @@ export interface components {
       scopes: Array<string>;
       user_id: string | null;
     };
+    BatchCreateInput: {
+      aspect_ratios?: Array<"9:16" | "16:9" | "1:1"> | null;
+      auto_start?: boolean;
+      fact_subsets?: Array<Array<string>> | null;
+      hooks?: Array<string> | null;
+      product_id: string;
+      quality_tier?: "standard" | "high";
+      styles?: Array<string> | null;
+      target_duration_seconds: 15 | 30;
+      title: string;
+      variants?: Array<components["schemas"]["BatchVariantSpecInput"]> | null;
+      voice_id?: string | null;
+    };
+    BatchDetailOutput: {
+      created_at: string;
+      credits_settled_total: number;
+      estimated_credits: number;
+      id: string;
+      latest_event_sequence: number;
+      pause_reason: string | null;
+      price_card_version: string;
+      product_id: string;
+      provisional: boolean;
+      shared_artifact_count: number;
+      status: string;
+      title: string;
+      updated_at: string;
+      variant_count: number;
+      variants: Array<components["schemas"]["BatchVariantOutput"]>;
+    };
+    BatchEstimateOutput: {
+      available_credits: number | null;
+      estimated_credits: number;
+      gross_credits_without_sharing: number;
+      price_card_version: string;
+      provisional: boolean;
+      shared_savings_credits: number;
+      sufficient_balance: boolean | null;
+      variant_count: number;
+    };
+    BatchListOutput: {
+      has_more: boolean;
+      items: Array<components["schemas"]["BatchDetailOutput"]>;
+      next_cursor: string | null;
+    };
     BatchShotDispatchOutput: {
       dispatched: Array<components["schemas"]["ShotDispatchOutput"]>;
       project_id: string;
       provisional: boolean;
       total_credits_reserved: number | null;
+    };
+    BatchVariantOutput: {
+      aspect_ratio: "9:16" | "16:9" | "1:1";
+      credits_reserved: number;
+      credits_settled: number;
+      delivery_envelope_ready: boolean;
+      label: string;
+      project_id: string;
+      status: string;
+    };
+    BatchVariantSpecInput: {
+      aspect_ratio: "9:16" | "16:9" | "1:1";
+      hook: string;
+      label: string;
+      selected_fact_ids: Array<string>;
+      style: string;
     };
     BillingProductOutput: {
       bill_month?: string | null;
@@ -339,8 +400,30 @@ export interface components {
       supersedes_artifact_id: string | null;
       version: number;
     };
+    DeriveAspectRatiosInput: {
+      crop_anchor?: "center" | "top" | "bottom";
+      mode?: "crop_reframe" | "regenerate";
+      target_aspect_ratios: Array<"9:16" | "16:9" | "1:1">;
+    };
+    DeriveAspectRatiosOutput: {
+      derived: Array<components["schemas"]["DerivedProjectSummaryOutput"]>;
+      price_card_version: string;
+      provisional: boolean;
+      source_project_id: string;
+      total_estimated_credits: number;
+    };
     DeriveVersionInput: {
       fact_bindings: Array<components["schemas"]["FactBindingInput"]>;
+    };
+    DerivedProjectSummaryOutput: {
+      aspect_ratio: "9:16" | "16:9" | "1:1";
+      estimated_credits: number;
+      height: number;
+      mode: "crop_reframe" | "regenerate";
+      parent_project_id: string;
+      project_id: string;
+      status: string;
+      width: number;
     };
     EcosystemContextPointersModel: {
       case_id?: string | null;
@@ -1153,6 +1236,15 @@ export interface components {
       proof_scope?: string;
       provider_key: string;
     };
+    QuotaLimitsOut: {
+      batch_credits: number;
+      daily_credits: number;
+      max_concurrent_projects: number;
+      max_concurrent_shots: number;
+      max_variants_per_batch: number;
+      monthly_credits: number;
+      single_run_credits: number;
+    };
     ReadinessProjection: {
       blockers: Array<components["schemas"]["ComparisonFinding"]>;
       disposition: "revise" | "collect_evidence" | "stop";
@@ -1664,6 +1756,7 @@ export interface components {
       credits_reserved: number;
       credits_settled: number;
       delivery_envelope_ready: boolean;
+      error_code?: string | null;
       final_video_url: string | null;
       gates: Array<components["schemas"]["GateStateSummary"]>;
       id: string;
@@ -1729,6 +1822,42 @@ export interface components {
       ordering_policy_version: "sv-task-inbox-order/v1";
       schema_version: "sv-task-inbox/v1";
       truncated: boolean;
+    };
+    TenantQuotaOverrideRequest: {
+      batch_credit_limit?: number | null;
+      daily_credit_limit?: number | null;
+      max_concurrent_projects?: number | null;
+      max_concurrent_shots?: number | null;
+      max_variants_per_batch?: number | null;
+      monthly_credit_limit?: number | null;
+      quota_timezone?: string | null;
+      reason?: string;
+      single_run_credit_limit?: number | null;
+      tenant_id: string;
+    };
+    TenantQuotaOverrideResponse: {
+      audit_event_id: string;
+      limits: components["schemas"]["QuotaLimitsOut"];
+      policy_id: string;
+      policy_sequence: number;
+      policy_source: string;
+      tenant_id: string;
+      timezone: string;
+    };
+    TenantQuotaStatusOutput: {
+      active_concurrent_projects: number;
+      active_concurrent_shots: number;
+      batch_credit_limit: number;
+      daily_credit_limit: number;
+      daily_credits_used: number;
+      max_concurrent_projects: number;
+      max_concurrent_shots: number;
+      max_variants_per_batch: number;
+      monthly_credit_limit: number;
+      monthly_credits_used: number;
+      policy_source: string;
+      quota_timezone: string;
+      single_run_credit_limit: number;
     };
     TenantSummary: {
       kind: string;
@@ -2119,7 +2248,13 @@ export type AudiencePolicyDefinition = components["schemas"]["AudiencePolicyDefi
 export type AuthAccountItem = components["schemas"]["AuthAccountItem"];
 export type AuthAccountsOutput = components["schemas"]["AuthAccountsOutput"];
 export type AuthMeOutput = components["schemas"]["AuthMeOutput"];
+export type BatchCreateInput = components["schemas"]["BatchCreateInput"];
+export type BatchDetailOutput = components["schemas"]["BatchDetailOutput"];
+export type BatchEstimateOutput = components["schemas"]["BatchEstimateOutput"];
+export type BatchListOutput = components["schemas"]["BatchListOutput"];
 export type BatchShotDispatchOutput = components["schemas"]["BatchShotDispatchOutput"];
+export type BatchVariantOutput = components["schemas"]["BatchVariantOutput"];
+export type BatchVariantSpecInput = components["schemas"]["BatchVariantSpecInput"];
 export type BillingProductOutput = components["schemas"]["BillingProductOutput"];
 export type BillingSummaryOutput = components["schemas"]["BillingSummaryOutput"];
 export type BillingTotalOutput = components["schemas"]["BillingTotalOutput"];
@@ -2147,7 +2282,10 @@ export type CtaPolicyDefinition = components["schemas"]["CtaPolicyDefinition"];
 export type DeleteAccountOutput = components["schemas"]["DeleteAccountOutput"];
 export type DeliveryContextPointersOutput = components["schemas"]["DeliveryContextPointersOutput"];
 export type DeliveryEnvelopeOutput = components["schemas"]["DeliveryEnvelopeOutput"];
+export type DeriveAspectRatiosInput = components["schemas"]["DeriveAspectRatiosInput"];
+export type DeriveAspectRatiosOutput = components["schemas"]["DeriveAspectRatiosOutput"];
 export type DeriveVersionInput = components["schemas"]["DeriveVersionInput"];
+export type DerivedProjectSummaryOutput = components["schemas"]["DerivedProjectSummaryOutput"];
 export type EcosystemContextPointersModel = components["schemas"]["EcosystemContextPointersModel"];
 export type EffectClass = components["schemas"]["EffectClass"];
 export type EmbedClaimCreateInput = components["schemas"]["EmbedClaimCreateInput"];
@@ -2255,6 +2393,7 @@ export type ProviderSettingListOutput = components["schemas"]["ProviderSettingLi
 export type ProviderSettingOutput = components["schemas"]["ProviderSettingOutput"];
 export type ProviderSettingUpdateInput = components["schemas"]["ProviderSettingUpdateInput"];
 export type ProviderTestOutput = components["schemas"]["ProviderTestOutput"];
+export type QuotaLimitsOut = components["schemas"]["QuotaLimitsOut"];
 export type ReadinessProjection = components["schemas"]["ReadinessProjection"];
 export type ReconciliationInput = components["schemas"]["ReconciliationInput"];
 export type ReconciliationRecordOutput = components["schemas"]["ReconciliationRecordOutput"];
@@ -2333,6 +2472,9 @@ export type TaskInboxItemOutput = components["schemas"]["TaskInboxItemOutput"];
 export type TaskInboxLane = components["schemas"]["TaskInboxLane"];
 export type TaskInboxOrderingReason = components["schemas"]["TaskInboxOrderingReason"];
 export type TaskInboxOutput = components["schemas"]["TaskInboxOutput"];
+export type TenantQuotaOverrideRequest = components["schemas"]["TenantQuotaOverrideRequest"];
+export type TenantQuotaOverrideResponse = components["schemas"]["TenantQuotaOverrideResponse"];
+export type TenantQuotaStatusOutput = components["schemas"]["TenantQuotaStatusOutput"];
 export type TenantSummary = components["schemas"]["TenantSummary"];
 export type TenantSwitchInput = components["schemas"]["TenantSwitchInput"];
 export type TicketExchangeInput = components["schemas"]["TicketExchangeInput"];
@@ -2944,6 +3086,27 @@ export interface paths {
         "200": {
           content: {
             "application/json": components["schemas"]["GovernanceSignoffOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/governance/tenants/quotas": {
+    put: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["TenantQuotaOverrideRequest"];
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["TenantQuotaOverrideResponse"];
           };
         };
         "422": {
@@ -3826,6 +3989,163 @@ export interface paths {
       };
     };
   };
+  "/api/v1/studio/batches": {
+    get: {
+      parameters: {
+        query: {
+          cursor?: string | null;
+          limit?: number;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["BatchListOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+    post: {
+      parameters: {
+        header: {
+          "Idempotency-Key"?: string | null;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["BatchCreateInput"];
+        };
+      };
+      responses: {
+        "201": {
+          content: {
+            "application/json": components["schemas"]["BatchDetailOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/studio/batches/estimate": {
+    post: {
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["BatchCreateInput"];
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["BatchEstimateOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/studio/batches/{batch_id}": {
+    get: {
+      parameters: {
+        path: {
+          batch_id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["BatchDetailOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/studio/batches/{batch_id}/cancel": {
+    post: {
+      parameters: {
+        path: {
+          batch_id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["BatchDetailOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/studio/batches/{batch_id}/events/stream": {
+    get: {
+      parameters: {
+        header: {
+          "Last-Event-ID"?: string | null;
+        };
+        path: {
+          batch_id: string;
+        };
+        query: {
+          after_sequence?: number | null;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": unknown;
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/studio/batches/{batch_id}/resume": {
+    post: {
+      parameters: {
+        path: {
+          batch_id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["BatchDetailOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
   "/api/v1/studio/intents": {
     post: {
       parameters: {
@@ -4002,6 +4322,17 @@ export interface paths {
       };
     };
   };
+  "/api/v1/studio/quotas": {
+    get: {
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["TenantQuotaStatusOutput"];
+          };
+        };
+      };
+    };
+  };
   "/api/v1/studio/video-projects": {
     get: {
       parameters: {
@@ -4062,6 +4393,35 @@ export interface paths {
         "200": {
           content: {
             "application/json": components["schemas"]["StudioProjectDetailOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/studio/video-projects/{project_id}/derive-aspect-ratios": {
+    post: {
+      parameters: {
+        header: {
+          "Idempotency-Key"?: string | null;
+        };
+        path: {
+          project_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["DeriveAspectRatiosInput"];
+        };
+      };
+      responses: {
+        "201": {
+          content: {
+            "application/json": components["schemas"]["DeriveAspectRatiosOutput"];
           };
         };
         "422": {

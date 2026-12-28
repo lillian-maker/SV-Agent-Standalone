@@ -67,7 +67,7 @@ class PointsLedgerEntryRecord(Base):
             name="ck_ple_scope_type",
         ),
         CheckConstraint(
-            "operation IN ('text', 'image', 'video', 'tts')",
+            "operation IN ('text', 'image', 'video', 'tts', 'aspect_reframe')",
             name="ck_ple_operation",
         ),
         CheckConstraint(

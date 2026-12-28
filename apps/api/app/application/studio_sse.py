@@ -202,3 +202,128 @@ async def iter_project_sse_events(
                 await cleanup_session.commit()
         except Exception:
             LOGGER.warning("failed to release SSE connection lease %s", lease_id, exc_info=True)
+
+
+def format_batch_sse_frame(
+    *,
+    sequence: int,
+    event_type: str,
+    batch_id: UUID,
+    occurred_at: datetime,
+    payload: dict[str, object],
+) -> str:
+    """Format one batch-level SSE frame matching event-stream-contract.md §6."""
+    occurred_utc = occurred_at.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    envelope = {
+        "sequence": int(sequence),
+        "event_type": event_type,
+        "batch_id": str(batch_id),
+        "occurred_at": occurred_utc,
+        "payload": payload,
+    }
+    data_str = json.dumps(envelope, ensure_ascii=False, separators=(",", ":"))
+    return f"id: {int(sequence)}\nevent: {event_type}\nretry: 3000\ndata: {data_str}\n\n"
+
+
+async def iter_batch_sse_events(
+    *,
+    session_opener: Callable[[], AsyncSession],
+    batch_id: UUID,
+    tenant_id: UUID,
+    session_id: UUID,
+    lease_id: UUID,
+    after_sequence: int,
+    heartbeat_seconds: float,
+    max_lifetime_seconds: float,
+    poll_interval_seconds: float,
+) -> AsyncIterator[str]:
+    """Stream PG-backed monotonic batch SSE events with heartbeat session checks."""
+    from sqlalchemy import select
+
+    from app.adapters.db.batch_quota_models import VideoBatchStreamEventRecord
+
+    last_seq = max(0, int(after_sequence))
+    started = time.monotonic()
+    last_heartbeat = started
+    lease_ttl = max(5.0, heartbeat_seconds * 3.0)
+
+    try:
+        while True:
+            async with session_opener() as db_session:
+                bind_session_tenant(db_session, tenant_id)
+                events = list(
+                    (
+                        await db_session.scalars(
+                            select(VideoBatchStreamEventRecord)
+                            .where(
+                                VideoBatchStreamEventRecord.batch_id == batch_id,
+                                VideoBatchStreamEventRecord.sequence > last_seq,
+                            )
+                            .order_by(VideoBatchStreamEventRecord.sequence.asc())
+                            .limit(100)
+                        )
+                    ).all()
+                )
+                if db_session.in_transaction():
+                    await db_session.rollback()
+
+            for ev in events:
+                if ev.sequence <= last_seq:
+                    continue
+                last_seq = ev.sequence
+                yield format_batch_sse_frame(
+                    sequence=ev.sequence,
+                    event_type=ev.event_type,
+                    batch_id=ev.batch_id,
+                    occurred_at=ev.occurred_at,
+                    payload=dict(ev.payload or {}),
+                )
+
+            now_mono = time.monotonic()
+            if (now_mono - started) >= max_lifetime_seconds:
+                yield "retry: 3000\n\n"
+                return
+
+            if (now_mono - last_heartbeat) >= heartbeat_seconds:
+                async with session_opener() as hb_session:
+                    bind_session_tenant(hb_session, tenant_id)
+                    still_valid = await is_web_session_still_valid_for_tenant(
+                        hb_session,
+                        session_id=session_id,
+                        expected_tenant_id=tenant_id,
+                    )
+                    if not still_valid:
+                        if hb_session.in_transaction():
+                            await hb_session.rollback()
+                        return
+                    await refresh_sse_connection_lease(
+                        hb_session,
+                        lease_id=lease_id,
+                        tenant_id=tenant_id,
+                        ttl_seconds=lease_ttl,
+                    )
+                    await hb_session.commit()
+                last_heartbeat = time.monotonic()
+                yield ": keep-alive\n\n"
+                continue
+
+            wait_time = min(
+                poll_interval_seconds,
+                max(0.01, heartbeat_seconds - (now_mono - last_heartbeat)),
+                max(0.01, max_lifetime_seconds - (now_mono - started)),
+            )
+            await asyncio.sleep(wait_time)
+    finally:
+        try:
+            async with session_opener() as cleanup_session:
+                bind_session_tenant(cleanup_session, tenant_id)
+                await release_sse_connection_lease(
+                    cleanup_session,
+                    lease_id=lease_id,
+                    tenant_id=tenant_id,
+                )
+                await cleanup_session.commit()
+        except Exception:
+            LOGGER.warning(
+                "failed to release batch SSE connection lease %s", lease_id, exc_info=True
+            )

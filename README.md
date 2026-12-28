@@ -59,7 +59,7 @@ uv sync --project apps/api --python 3.12 --all-extras --frozen
 uv run --project apps/api python -m alembic -c apps/api/alembic.ini upgrade head
 uv run --project apps/api uvicorn app.main:app --app-dir apps/api --reload
 npm --prefix apps/web ci && npm --prefix apps/web run dev
-uv run --project apps/api celery -A app.worker.celery_app:celery_app worker --loglevel=INFO
+uv run --project apps/api celery -A app.worker.celery_app:celery_app worker --loglevel=INFO -Q video_interactive,celery,video_batch
 ```
 
 **Provider 密钥**：在 <http://localhost:5173/settings/providers> 配置（共 11 个 Provider，全部支持免费只读探活与最小可用配置向导）。密钥经 Fernet 加密入库，接口只返回末四位掩码；详见 [`docs/product/provider-settings.md`](docs/product/provider-settings.md)。

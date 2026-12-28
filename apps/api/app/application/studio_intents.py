@@ -96,8 +96,10 @@ def _draft_brief_for_scene(
     if scene is SceneKey.FAST_MODE:
         base["prompt"] = prompt_text[:500] or title[:200]
     else:
-        base["product_name"] = title[:200]
-        base["selling_points"] = selling_points or [title[:200]]
+        # B8 item #10: NEVER copy proposed/unconfirmed selling points into brief.selling_points
+        # or leak an unconfirmed claim verbatim via brief.product_name before seller confirmation.
+        base["product_name"] = "待确认商品"
+        base["selling_points"] = []
         base["usage_scene"] = "日常电商展示"
         base["tone"] = "简洁真诚"
     return base
@@ -225,10 +227,14 @@ async def submit_creation_intent(
             )
             for claim in claims
         ]
-        project_title = (claims[0][:80] if claims else uploads[0].filename[:80]) or "图文商品草稿"
+        product_title = (claims[0][:80] if claims else uploads[0].filename[:80]) or "图文商品草稿"
+        # B8 item #17: keep project.title neutral before seller confirms proposed facts.
+        project_title = (
+            product_title if fast_mode else "图文商品视频草稿"
+        )
         image_refs = tuple(f"/api/v1/uploads/{u.id}/file" for u in uploads)
         view = await ProductService(session).create_manual_product(
-            title=project_title,
+            title=product_title,
             description=idea_text.strip() if idea_text and idea_text.strip() else None,
             category_path=(),
             images=image_refs,
@@ -238,7 +244,8 @@ async def submit_creation_intent(
         )
         product_id = view.product_id
         proposed_fact_count = len(view.facts)
-        selling_points = [f.claim for f in view.facts]
+        # B8 item #10: keep proposed facts out of brief.selling_points until confirmed.
+        selling_points = []
         prompt_text = idea_text.strip() if idea_text else project_title
     elif intent_kind == "idea_text":
         raw_idea = (idea_text or "").strip()
@@ -261,9 +268,13 @@ async def submit_creation_intent(
             )
             for claim in claims
         ]
-        project_title = claims[0][:80] if claims else raw_idea[:80]
+        product_title = claims[0][:80] if claims else raw_idea[:80]
+        # B8 item #17: keep project.title neutral before seller confirms proposed facts.
+        project_title = (
+            product_title if fast_mode else "待确认商品视频草稿"
+        )
         view = await ProductService(session).create_manual_product(
-            title=project_title,
+            title=product_title,
             description=raw_idea[:5000],
             category_path=(),
             images=(),
@@ -273,7 +284,8 @@ async def submit_creation_intent(
         )
         product_id = view.product_id
         proposed_fact_count = len(view.facts)
-        selling_points = [f.claim for f in view.facts]
+        # B8 item #10: keep proposed facts out of brief.selling_points until confirmed.
+        selling_points = []
         prompt_text = raw_idea
     else:
         raise StudioIntentError(

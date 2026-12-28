@@ -59,6 +59,7 @@ from app.domain.video.projects import (
     VideoProjectStep,
 )
 from app.domain.video.scenes import (
+    DEFAULT_TTS_MODEL,
     SceneKey,
     StepKey,
     scene_definition,
@@ -438,7 +439,7 @@ class VideoProjectStepExecutor:
         image_task_provider: ImageTaskProvider | None = None,
         image_model: str = "OG:image2_high",
         tts_provider: TtsProvider | None = None,
-        tts_model: str = "tts-l1-v3",
+        tts_model: str = DEFAULT_TTS_MODEL,
         default_voice_id: str = "",
         intake: MediaIntake,
         probe: MediaProbe,
@@ -766,6 +767,28 @@ class VideoProjectStepExecutor:
     async def _load_bound_fact_bundle(
         self, project: VideoProject
     ) -> FactSnapshotBundle | None:
+        raw_pending_pid = project.brief.get("pending_product_id")
+        has_pending_product = (
+            project.fact_binding_mode is FactBindingMode.EXEMPT
+            and scene_definition(project.scene).fact_binding_required
+            and isinstance(raw_pending_pid, str)
+            and bool(raw_pending_pid.strip())
+        )
+        if has_pending_product:
+            if self.fact_loader is None:
+                raise StepBlocked(
+                    "FACT_NOT_CONFIRMED",
+                    "Pending product facts cannot be verified without a fact loader.",
+                )
+            bundle = await self.fact_loader(project)
+            if bundle is None or not bundle.selected_facts:
+                pid_label = raw_pending_pid.strip() if isinstance(raw_pending_pid, str) else ""
+                raise StepBlocked(
+                    "FACT_NOT_CONFIRMED",
+                    f"Confirm at least one non-promotion selling point at "
+                    f"/products/{pid_label} before running video generation.",
+                )
+            return bundle
         if project.fact_binding_mode is not FactBindingMode.BOUND:
             return None
         if self.fact_loader is None:
@@ -2342,8 +2365,15 @@ class VideoProjectStepExecutor:
                     "No completed video clips or uploaded footage are available to assemble.",
                 )
             clips = [footage_path]
-        width = _brief_int(project.brief, "width", 720)
-        height = _brief_int(project.brief, "height", 1280)
+        from app.domain.video.aspect_ratio import resolve_output_dimensions
+
+        default_w, default_h = resolve_output_dimensions(
+            None,
+            aspect_ratio=str(project.brief.get("aspect_ratio") or "9:16"),
+            quality_tier=str(project.brief.get("quality_tier") or "standard"),
+        )
+        width = _brief_int(project.brief, "width", default_w)
+        height = _brief_int(project.brief, "height", default_h)
         fps = _brief_int(project.brief, "fps", 30)
         output_path = self._project_root(project.id) / "final.mp4"
         expected_duration = _expected_video_duration(project)
@@ -2484,7 +2514,7 @@ def _short_idempotency_key(project_id: UUID, step_key: str, input_digest: str) -
 def _build_tts_request(
     project: VideoProject,
     *,
-    tts_model: str = "tts-l1-v3",
+    tts_model: str = DEFAULT_TTS_MODEL,
     default_voice_id: str = "",
 ) -> TtsRequest:
     text = _voiceover_text(project)
@@ -2525,7 +2555,7 @@ def _build_tts_request(
 def compute_tts_input_digest(
     project: VideoProject,
     *,
-    tts_model: str = "tts-l1-v3",
+    tts_model: str = DEFAULT_TTS_MODEL,
     default_voice_id: str = "",
 ) -> str | None:
     try:
@@ -3201,12 +3231,17 @@ def _text_prompt(
     ]
     guidance = _SCENE_GUIDANCE.get(project.scene, "")
     step_guidance = _STEP_GUIDANCE.get((project.scene, step.key), "")
+    safe_brief = dict(project.brief)
+    if fact_bundle is not None:
+        safe_brief["selling_points"] = [
+            fact.claim for fact in fact_bundle.selected_facts.values()
+        ]
     prompt = (
         f"Scene: {project.scene.value} ({scene_definition(project.scene).label})\n"
         f"Scene guidance: {guidance}\n"
         f"Step: {step.label} ({step.key.value})\n"
         f"Step guidance: {step_guidance}\n"
-        f"Brief: {json.dumps(project.brief, ensure_ascii=False)[:4000]}\n"
+        f"Brief: {json.dumps(safe_brief, ensure_ascii=False)[:4000]}\n"
         f"Uploaded assets: {json.dumps(_asset_context(project), ensure_ascii=False)}\n"
         f"Previous outputs: {json.dumps(previous, ensure_ascii=False)[:6000]}\n"
     )
@@ -3358,6 +3393,8 @@ def _video_prompt(project: VideoProject) -> str:
     product = project.brief.get("product_name")
     if isinstance(product, str) and product.strip():
         return f"{product}, clean product shot, vertical 9:16, soft light"
+    if project.brief.get("pending_product_id"):
+        return "Product showcase, clean product shot, vertical 9:16, soft light"
     return f"{project.title}, clean product shot, vertical 9:16, soft light"
 
 

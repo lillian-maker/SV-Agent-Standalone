@@ -10,6 +10,7 @@ from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import ORMExecuteState, Session
 
+from app.adapters.db import batch_quota_models as _batch_quota_models  # noqa: F401
 from app.adapters.db import delivery_envelope_models as _delivery_envelope_models  # noqa: F401
 from app.adapters.db import governance_models as _governance_models  # noqa: F401
 from app.adapters.db import identity_models as _identity_models  # noqa: F401
@@ -62,6 +63,10 @@ DIRECT_TENANT_BUSINESS_TABLES: frozenset[str] = frozenset(
         "mcp_quotes",
         "mcp_runs",
         "mcp_appeals",
+        "video_batches",
+        "batch_shared_artifacts",
+        "tenant_quota_policies",
+        "tenant_quota_audit_events",
         "viral_replication_jobs",
         "viral_replication_outbox_events",
     }

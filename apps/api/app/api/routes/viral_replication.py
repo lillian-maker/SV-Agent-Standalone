@@ -40,6 +40,7 @@ from app.domain.billing.sell_price_card import (
 )
 from app.domain.studio.cursors import StudioCursorInvalidError, decode_cursor, encode_cursor
 from app.ports.points_ledger import InsufficientCreditsError
+from app.ports.tenant_quota import QuotaExceededError
 from app.settings import settings
 from app.worker.tasks import dispatch_viral_replication_task
 
@@ -531,6 +532,18 @@ async def request_viral_replication_decompose(
         raise _raise_rate_limit(exc) from exc
     except StudioIdempotencyConflictError as exc:
         raise ApiProblem(status=409, code=exc.code, title="Idempotency conflict", detail=str(exc)) from exc
+    except QuotaExceededError as exc:
+        raise ApiProblem(
+            status=429,
+            code=exc.code,
+            title="Quota exceeded",
+            detail=str(exc),
+            headers=(
+                {"Retry-After": str(exc.retry_after_seconds)}
+                if exc.retry_after_seconds is not None
+                else None
+            ),
+        ) from exc
     except InsufficientCreditsError as exc:
         raise ApiProblem(status=409, code="INSUFFICIENT_CREDITS", title="Insufficient credits", detail=str(exc)) from exc
     except (CostCapExceeded, SellPriceSpecNotFound) as exc:
@@ -666,6 +679,18 @@ async def request_viral_replication_adapt(
         raise _raise_rate_limit(exc) from exc
     except StudioIdempotencyConflictError as exc:
         raise ApiProblem(status=409, code=exc.code, title="Idempotency conflict", detail=str(exc)) from exc
+    except QuotaExceededError as exc:
+        raise ApiProblem(
+            status=429,
+            code=exc.code,
+            title="Quota exceeded",
+            detail=str(exc),
+            headers=(
+                {"Retry-After": str(exc.retry_after_seconds)}
+                if exc.retry_after_seconds is not None
+                else None
+            ),
+        ) from exc
     except InsufficientCreditsError as exc:
         raise ApiProblem(status=409, code="INSUFFICIENT_CREDITS", title="Insufficient credits", detail=str(exc)) from exc
     except (CostCapExceeded, SellPriceSpecNotFound) as exc:

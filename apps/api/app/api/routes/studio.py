@@ -424,6 +424,7 @@ class StudioProjectDetailOutput(BaseModel):
     final_video_url: str | None
     delivery_envelope_ready: bool
     context_pointers: EcosystemContextPointersModel
+    error_code: str | None = None
     created_at: str
     updated_at: str
 
@@ -809,10 +810,27 @@ async def _project_detail_out(
     if ar not in {"9:16", "16:9", "1:1"}:
         ar = "9:16"
     td = int(project.target_duration_seconds) if project.target_duration_seconds in (15, 30) else 15
+    blocked_code: str | None = None
+    for s in shots:
+        if s.archived_at is not None or s.current_version_id is None:
+            continue
+        if s.status is ShotStatus.PENDING:
+            ver = await VideoShotRepository(
+                session, tenant_id=tenant_id
+            ).get_shot_version(s.current_version_id)
+            if ver is not None and ver.error_code and (
+                ver.error_code == "INSUFFICIENT_CREDITS" or ver.error_code.startswith("QUOTA_")
+            ):
+                blocked_code = ver.error_code
+                break
+    fallback_error_code = project.current_step.error_code if project.current_step is not None else None
+    detail_error_code = blocked_code or fallback_error_code
     return StudioProjectDetailOutput(
         id=project.id,
         title=project.title,
-        status=derive_studio_project_status(project, shots).value,
+        status=derive_studio_project_status(
+            project, shots, blocked_error_code=blocked_code
+        ).value,
         target_duration_seconds=td,
         aspect_ratio=ar,
         storyboard_id=project.source_storyboard_version_id,
@@ -826,6 +844,7 @@ async def _project_detail_out(
         final_video_url=(f"/api/v1/video-projects/{project.id}/artifact" if has_artifact else None),
         delivery_envelope_ready=envelope_ready,
         context_pointers=_context_pointers_out(project, tenant_id=tenant_id),
+        error_code=detail_error_code,
         created_at=_utc_iso(project.created_at) or "",
         updated_at=_utc_iso(project.updated_at) or "",
     )
@@ -1293,8 +1312,13 @@ async def create_studio_video_project(
                         brief["product_images"] = list(product_view.snapshot.images)
                     if scene is not SceneKey.FAST_MODE:
                         brief["product_name"] = product_view.snapshot.title[:200]
-                        if product_view.facts:
-                            brief["selling_points"] = [f.claim for f in product_view.facts[:8]]
+                        confirmed_claims = [
+                            f.claim
+                            for f in product_view.facts
+                            if f.claim_type != "promotion"
+                            and f.status in {FactStatus.CONFIRMED, FactStatus.LOCKED}
+                        ][:8]
+                        brief["selling_points"] = confirmed_claims
                     eligible = tuple(
                         f.id
                         for f in product_view.facts
@@ -1413,6 +1437,28 @@ async def cancel_video_project_route(
             res = await VideoShotService(
                 session, tenant_id=account_context.tenant_id
             ).cancel_project(project_id)
+            if proj_check.batch_id is not None:
+                from app.application.video_batches import (
+                    handoff_or_cancel_owned_shared_artifacts,
+                    promote_queued_batch_variants,
+                    reconcile_batch_status,
+                )
+
+                await handoff_or_cancel_owned_shared_artifacts(
+                    session,
+                    tenant_id=account_context.tenant_id,
+                    cancelled_project_id=project_id,
+                )
+                await reconcile_batch_status(
+                    session,
+                    tenant_id=account_context.tenant_id,
+                    batch_id=proj_check.batch_id,
+                )
+                await promote_queued_batch_variants(
+                    session,
+                    tenant_id=account_context.tenant_id,
+                    batch_id=proj_check.batch_id,
+                )
             shots = await VideoShotRepository(
                 session, tenant_id=account_context.tenant_id
             ).list_shots(project_id)
@@ -1703,10 +1749,15 @@ async def generate_all_shots(
             if cached is not None:
                 st, body = cached
                 return JSONResponse(status_code=st, content=body)
+            from app.application.tenant_quotas import TenantQuotaService
+
+            eff_quota = await TenantQuotaService(
+                session, tenant_id=account_context.tenant_id
+            ).get_effective_quota()
             await enforce_concurrent_project_limit(
                 session,
                 tenant_id=account_context.tenant_id,
-                max_concurrent_projects=settings.studio_max_concurrent_projects_per_tenant,
+                max_concurrent_projects=eff_quota.max_concurrent_projects,
                 exclude_project_id=project_id,
             )
             results = await VideoShotService(
@@ -1880,10 +1931,15 @@ async def _dispatch_single_shot(
             if cached is not None:
                 st, body = cached
                 return JSONResponse(status_code=st, content=body)
+            from app.application.tenant_quotas import TenantQuotaService
+
+            eff_quota = await TenantQuotaService(
+                session, tenant_id=tenant_id
+            ).get_effective_quota()
             await enforce_concurrent_project_limit(
                 session,
                 tenant_id=tenant_id,
-                max_concurrent_projects=settings.studio_max_concurrent_projects_per_tenant,
+                max_concurrent_projects=eff_quota.max_concurrent_projects,
                 exclude_project_id=project_id,
             )
             res = await VideoShotService(session, tenant_id=tenant_id).dispatch_shot_generation(
@@ -2540,8 +2596,8 @@ async def get_studio_metadata() -> StudioMetadataOutput:
         feature_flags=StudioFeatureFlagsOutput(
             reference_video_intent=settings.viral_replication_enabled,
             viral_replication=settings.viral_replication_enabled,
-            batch_variants=False,
-            multi_aspect_ratio=False,
+            batch_variants=settings.studio_feature_batch_variants,
+            multi_aspect_ratio=settings.studio_feature_multi_aspect_ratio,
             avatar_dubbing=False,
             ticket_auth=settings.web_ticket_auth_enabled,
         ),

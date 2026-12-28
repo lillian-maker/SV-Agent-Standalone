@@ -93,6 +93,16 @@ class VideoProjectRecord(Base):
             text("updated_at DESC"),
             text("id DESC"),
         ),
+        Index(
+            "ix_video_projects_batch_id",
+            "batch_id",
+            postgresql_where=text("batch_id IS NOT NULL"),
+        ),
+        Index(
+            "ix_video_projects_parent_project_id",
+            "parent_project_id",
+            postgresql_where=text("parent_project_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True)
@@ -189,6 +199,23 @@ class VideoProjectRecord(Base):
     )
     sell_price_card_version: Mapped[str | None] = mapped_column(
         String(64), nullable=True
+    )
+    batch_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("video_batches.id", ondelete="RESTRICT", name="fk_video_projects_batch_id"),
+        nullable=True,
+    )
+    parent_project_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey("video_projects.id", ondelete="RESTRICT", name="fk_video_projects_parent_id"),
+        nullable=True,
+    )
+    derivation_kind: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    derivation_mode: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    crop_anchor: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    variant_label: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    variant_spec: Mapped[dict[str, Any]] = mapped_column(
+        JSONB, nullable=False, server_default=text("'{}'::jsonb")
     )
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -597,6 +624,15 @@ class VideoProjectOutboxEventRecord(Base):
     )
     last_error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     last_error_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+    queue_name: Mapped[str] = mapped_column(
+        String(32), nullable=False, server_default=text("'video_interactive'")
+    )
+    deferred_by_fairness_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    fairness_defer_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, server_default=text("0")
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

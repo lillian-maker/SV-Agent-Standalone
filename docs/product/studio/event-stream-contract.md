@@ -79,3 +79,14 @@
 2. 收到事件后只更新对应查询缓存，不自行推演后续步骤状态；当页面切到后台再切回时，允许断开重连或带 `Last-Event-ID` 补齐。
 3. 连续重连失败（如网关不支持 SSE 或 429 冷却期）时遵循 `Retry-After` 指数退避，并可优雅回退至可见性感知的定时快照轮询。
 4. 遇到 `401` 停止重连并触发登录回跳；遇到 `404`/`403` 停止重连并展示无权限/不存在状态。
+
+## 6. 批次级实时进度事件流（B8 / AD-11）
+
+| 项 | 约定 |
+| --- | --- |
+| 方法与路径 | `GET /api/v1/studio/batches/{batch_id}/events/stream` |
+| 事实来源 | PostgreSQL `video_batch_stream_events`（主键 `(batch_id, sequence)`，只追加，单调递增） |
+| 租约占用 | 整批无论包含多少个变体，**仅占 1 个** `tenant_sse_connections` 连接租约（`project_id IS NULL AND batch_id = :bid`） |
+| 续传与心跳 | 与项目事件流一致：支持 `Last-Event-ID` 与 `?after_sequence=`；15s 心跳校验会话活性与租户绑定；300s 优雅重连 |
+| 事件类型 | `batch.created`、`batch.variant_status_changed`、`batch.paused_insufficient_credits`、`batch.resumed`、`batch.cancelling`、`batch.cancelled`、`batch.completed`、`batch.partial_completed`、`batch.failed` |
+| 脱敏红线 | 与项目事件流一致，严禁包含供应商名、模型名、成本价或私有存储路径 |

@@ -74,6 +74,7 @@ class VideoProjectOutboxRepository:
         task_name: str,
         dispatch_seq: int = 0,
         delay_seconds: float = 0.0,
+        queue_name: str = "video_interactive",
         extra_payload: dict[str, Any] | None = None,
     ) -> VideoProjectOutboxEventRecord:
         tenant_id = self._require_tenant_id()
@@ -104,6 +105,7 @@ class VideoProjectOutboxRepository:
             delivery_cycle_started_at=now,
             manual_retry_count=0,
             available_at=now + timedelta(seconds=max(0.0, delay_seconds)),
+            queue_name=queue_name,
         )
         self.session.add(record)
         await self.session.flush()
@@ -120,6 +122,7 @@ class VideoProjectOutboxRepository:
         task_name: str,
         dispatch_seq: int | None = None,
         delay_seconds: float = 0.0,
+        queue_name: str = "video_interactive",
         extra_payload: dict[str, Any] | None = None,
     ) -> VideoProjectOutboxEventRecord:
         tenant_id = self._require_tenant_id()
@@ -159,6 +162,7 @@ class VideoProjectOutboxRepository:
             delivery_cycle_started_at=now,
             manual_retry_count=0,
             available_at=now + timedelta(seconds=max(0.0, delay_seconds)),
+            queue_name=queue_name,
         )
         self.session.add(record)
         await self.session.flush()
@@ -206,6 +210,12 @@ class VideoProjectOutboxRepository:
             VideoProjectOutboxEventRecord.delivery_cycle_started_at
             <= now - timedelta(seconds=max_delivery_age_seconds)
         )
+        # B8 Q4 condition ③: entries deferred solely by fair scheduling (never failed delivery)
+        # MUST NOT be dead-lettered by OUTBOX_MAX_DELIVERY_AGE.
+        not_fairness_only_deferred = or_(
+            VideoProjectOutboxEventRecord.fairness_defer_count == 0,
+            VideoProjectOutboxEventRecord.delivery_attempt_count > 0,
+        )
         eligible = or_(
             VideoProjectOutboxEventRecord.delivery_state == "pending",
             and_(
@@ -215,7 +225,7 @@ class VideoProjectOutboxRepository:
         )
         exhausted = or_(
             VideoProjectOutboxEventRecord.delivery_attempt_count >= max_delivery_attempts,
-            expired_cycle,
+            and_(expired_cycle, not_fairness_only_deferred),
         )
         active_target = or_(
             and_(
@@ -412,6 +422,300 @@ class VideoProjectOutboxRepository:
         record.last_error_detail = None
         await self.session.flush()
         return record
+
+    async def claim_due_fair(
+        self,
+        *,
+        lease_seconds: int,
+        outbox_id: UUID | None = None,
+        max_batch_in_flight_per_tenant: int | None = None,
+        fairness_backoff_seconds: float = 1.0,
+    ) -> VideoProjectOutboxEventRecord | None:
+        """Fairly claim one due video-project outbox event (B8 Q4 / ADR 0028).
+
+        - Strictly video-project outbox only; Job outbox semantics remain untouched.
+        - Interactive queue (`video_interactive` / legacy) always takes priority over `video_batch`.
+        - Per-tenant `video_batch` in-flight cap prevents a large batch from starving other tenants;
+          deferred rows bump `fairness_defer_count` / `deferred_by_fairness_at` and are exempt
+          from `OUTBOX_MAX_DELIVERY_AGE` while awaiting their turn.
+        - Eligible batch tenants are picked by (in_flight ASC, oldest_available_at ASC, tenant_id)
+          so both small tenants and large batches make steady forward progress.
+        """
+        if outbox_id is not None:
+            return await self.claim_due(lease_seconds=lease_seconds, outbox_id=outbox_id)
+
+        from app.application.fair_scheduler import (
+            QUEUE_VIDEO_BATCH,
+            default_max_batch_in_flight_per_tenant,
+        )
+        from app.observability.metrics import METRICS_REGISTRY
+
+        await self.retire_stale_due()
+        now = await self._database_now()
+        cap = (
+            max_batch_in_flight_per_tenant
+            if max_batch_in_flight_per_tenant is not None
+            else default_max_batch_in_flight_per_tenant()
+        )
+        active_target = or_(
+            and_(
+                VideoProjectOutboxEventRecord.event_type == self.EVENT_TYPE,
+                VideoProjectRecord.status == VideoProjectStatus.RUNNING.value,
+                VideoProjectRecord.revision == VideoProjectOutboxEventRecord.project_revision,
+            ),
+            and_(
+                VideoProjectOutboxEventRecord.event_type == self.SHOT_EVENT_TYPE,
+                VideoProjectShotVersionRecord.status.in_(_ACTIVE_SHOT_VERSION_STATUSES),
+            ),
+        )
+        due_filter = or_(
+            and_(
+                VideoProjectOutboxEventRecord.delivery_state == "pending",
+                VideoProjectOutboxEventRecord.available_at <= now,
+            ),
+            and_(
+                VideoProjectOutboxEventRecord.delivery_state == "leased",
+                VideoProjectOutboxEventRecord.lease_expires_at <= now,
+            ),
+        )
+
+        # Priority 1: interactive / legacy events always go first.
+        inter_conditions = [
+            due_filter,
+            active_target,
+            VideoProjectOutboxEventRecord.queue_name != QUEUE_VIDEO_BATCH,
+        ]
+        if self._tenant_id is not None:
+            inter_conditions.append(VideoProjectOutboxEventRecord.tenant_id == self._tenant_id)
+        record = await self.session.scalar(
+            select(VideoProjectOutboxEventRecord)
+            .join(
+                VideoProjectRecord,
+                VideoProjectRecord.id == VideoProjectOutboxEventRecord.project_id,
+            )
+            .outerjoin(
+                VideoProjectShotVersionRecord,
+                VideoProjectShotVersionRecord.id == VideoProjectOutboxEventRecord.shot_version_id,
+            )
+            .where(*inter_conditions)
+            .order_by(
+                VideoProjectOutboxEventRecord.available_at,
+                VideoProjectOutboxEventRecord.id,
+            )
+            .with_for_update(skip_locked=True, of=VideoProjectOutboxEventRecord)
+            .limit(1)
+            .execution_options(**self._exec_opts())
+        )
+        if record is not None:
+            record.delivery_state = "leased"
+            record.delivery_attempt_count += 1
+            record.lease_token = uuid4()
+            record.lease_expires_at = now + timedelta(seconds=lease_seconds)
+            record.dead_letter_code = None
+            record.dead_lettered_at = None
+            record.last_error_code = None
+            record.last_error_detail = None
+            await self.session.flush()
+            return record
+
+        # Priority 2: fair selection across due video_batch tenants.
+        batch_conditions = [
+            due_filter,
+            active_target,
+            VideoProjectOutboxEventRecord.queue_name == QUEUE_VIDEO_BATCH,
+        ]
+        if self._tenant_id is not None:
+            batch_conditions.append(VideoProjectOutboxEventRecord.tenant_id == self._tenant_id)
+        due_tenant_rows = (
+            await self.session.execute(
+                select(
+                    VideoProjectOutboxEventRecord.tenant_id,
+                    func.min(VideoProjectOutboxEventRecord.available_at),
+                )
+                .join(
+                    VideoProjectRecord,
+                    VideoProjectRecord.id == VideoProjectOutboxEventRecord.project_id,
+                )
+                .outerjoin(
+                    VideoProjectShotVersionRecord,
+                    VideoProjectShotVersionRecord.id
+                    == VideoProjectOutboxEventRecord.shot_version_id,
+                )
+                .where(*batch_conditions)
+                .group_by(VideoProjectOutboxEventRecord.tenant_id)
+                .execution_options(**self._exec_opts())
+            )
+        ).all()
+        if not due_tenant_rows:
+            return None
+
+        candidate_tids = [row[0] for row in due_tenant_rows]
+        from app.settings import settings
+
+        # Item #14: real in-flight count across:
+        # 1) outbox rows currently leased for video_batch,
+        # 2) batch shot versions currently in 'generating', and
+        # 3) recently published video_batch outbox dispatches whose shot version is still
+        #    'pending' (waiting in Celery broker before worker picks it up / finishes).
+        in_flight_units: dict[UUID, set[str]] = {tid: set() for tid in candidate_tids}
+
+        leased_rows = (
+            await self.session.execute(
+                select(
+                    VideoProjectOutboxEventRecord.tenant_id,
+                    VideoProjectOutboxEventRecord.shot_version_id,
+                    VideoProjectOutboxEventRecord.id,
+                )
+                .where(
+                    VideoProjectOutboxEventRecord.tenant_id.in_(candidate_tids),
+                    VideoProjectOutboxEventRecord.queue_name == QUEUE_VIDEO_BATCH,
+                    VideoProjectOutboxEventRecord.delivery_state == "leased",
+                    VideoProjectOutboxEventRecord.lease_expires_at > now,
+                )
+                .execution_options(**self._exec_opts())
+            )
+        ).all()
+        for tid, sv_id, ob_id in leased_rows:
+            in_flight_units[tid].add(f"sv:{sv_id}" if sv_id is not None else f"ob:{ob_id}")
+
+        generating_rows = (
+            await self.session.execute(
+                select(
+                    VideoProjectRecord.tenant_id,
+                    VideoProjectShotVersionRecord.id,
+                )
+                .join(
+                    VideoProjectRecord,
+                    VideoProjectRecord.id == VideoProjectShotVersionRecord.project_id,
+                )
+                .where(
+                    VideoProjectRecord.tenant_id.in_(candidate_tids),
+                    VideoProjectRecord.batch_id.is_not(None),
+                    VideoProjectRecord.cancelled_at.is_(None),
+                    VideoProjectRecord.archived_at.is_(None),
+                    VideoProjectShotVersionRecord.status == "generating",
+                )
+                .execution_options(**self._exec_opts())
+            )
+        ).all()
+        for tid, sv_id in generating_rows:
+            in_flight_units[tid].add(f"sv:{sv_id}")
+
+        pub_window = now - timedelta(
+            seconds=max(lease_seconds, int(settings.video_project_execution_lease_seconds))
+        )
+        published_pending_rows = (
+            await self.session.execute(
+                select(
+                    VideoProjectOutboxEventRecord.tenant_id,
+                    VideoProjectOutboxEventRecord.shot_version_id,
+                )
+                .join(
+                    VideoProjectShotVersionRecord,
+                    VideoProjectShotVersionRecord.id
+                    == VideoProjectOutboxEventRecord.shot_version_id,
+                )
+                .join(
+                    VideoProjectRecord,
+                    VideoProjectRecord.id == VideoProjectShotVersionRecord.project_id,
+                )
+                .where(
+                    VideoProjectOutboxEventRecord.tenant_id.in_(candidate_tids),
+                    VideoProjectOutboxEventRecord.queue_name == QUEUE_VIDEO_BATCH,
+                    VideoProjectOutboxEventRecord.delivery_state == "published",
+                    VideoProjectOutboxEventRecord.published_at >= pub_window,
+                    VideoProjectRecord.batch_id.is_not(None),
+                    VideoProjectRecord.cancelled_at.is_(None),
+                    VideoProjectRecord.archived_at.is_(None),
+                    VideoProjectShotVersionRecord.status == "pending",
+                    or_(
+                        VideoProjectOutboxEventRecord.last_error_code.is_(None),
+                        VideoProjectOutboxEventRecord.last_error_code != "OUTBOX_SUPERSEDED",
+                    ),
+                )
+                .execution_options(**self._exec_opts())
+            )
+        ).all()
+        for tid, sv_id in published_pending_rows:
+            if sv_id is not None:
+                in_flight_units[tid].add(f"sv:{sv_id}")
+
+        in_flight_by_tid: dict[UUID, int] = {
+            tid: len(units) for tid, units in in_flight_units.items()
+        }
+
+        eligible_tenants: list[tuple[int, Any, UUID]] = []
+        throttled_tids: list[UUID] = []
+        for tid, oldest_at in due_tenant_rows:
+            used = in_flight_by_tid.get(tid, 0)
+            if used < cap:
+                eligible_tenants.append((used, oldest_at, tid))
+            else:
+                throttled_tids.append(tid)
+
+        if throttled_tids:
+            res = await self.session.execute(
+                update(VideoProjectOutboxEventRecord)
+                .where(
+                    VideoProjectOutboxEventRecord.tenant_id.in_(throttled_tids),
+                    VideoProjectOutboxEventRecord.queue_name == QUEUE_VIDEO_BATCH,
+                    VideoProjectOutboxEventRecord.delivery_state == "pending",
+                    VideoProjectOutboxEventRecord.available_at <= now,
+                )
+                .values(
+                    deferred_by_fairness_at=now,
+                    fairness_defer_count=VideoProjectOutboxEventRecord.fairness_defer_count + 1,
+                    available_at=now + timedelta(seconds=max(0.05, fairness_backoff_seconds)),
+                )
+                .returning(VideoProjectOutboxEventRecord.id)
+                .execution_options(**self._exec_opts())
+            )
+            deferred_n = len(res.all())
+            for _ in range(deferred_n):
+                METRICS_REGISTRY.inc_fair_scheduler_deferred(queue_name=QUEUE_VIDEO_BATCH)
+
+        if not eligible_tenants:
+            await self.session.flush()
+            return None
+
+        eligible_tenants.sort(key=lambda item: (item[0], item[1], str(item[2])))
+        for _used, _oldest, target_tid in eligible_tenants:
+            picked = await self.session.scalar(
+                select(VideoProjectOutboxEventRecord)
+                .join(
+                    VideoProjectRecord,
+                    VideoProjectRecord.id == VideoProjectOutboxEventRecord.project_id,
+                )
+                .outerjoin(
+                    VideoProjectShotVersionRecord,
+                    VideoProjectShotVersionRecord.id
+                    == VideoProjectOutboxEventRecord.shot_version_id,
+                )
+                .where(
+                    *batch_conditions,
+                    VideoProjectOutboxEventRecord.tenant_id == target_tid,
+                )
+                .order_by(
+                    VideoProjectOutboxEventRecord.available_at,
+                    VideoProjectOutboxEventRecord.id,
+                )
+                .with_for_update(skip_locked=True, of=VideoProjectOutboxEventRecord)
+                .limit(1)
+                .execution_options(**self._exec_opts())
+            )
+            if picked is not None:
+                picked.delivery_state = "leased"
+                picked.delivery_attempt_count += 1
+                picked.lease_token = uuid4()
+                picked.lease_expires_at = now + timedelta(seconds=lease_seconds)
+                picked.dead_letter_code = None
+                picked.dead_lettered_at = None
+                picked.last_error_code = None
+                picked.last_error_detail = None
+                await self.session.flush()
+                return picked
+        await self.session.flush()
+        return None
 
     async def mark_published(self, *, event_id: UUID, lease_token: UUID) -> bool:
         now = await self._database_now()

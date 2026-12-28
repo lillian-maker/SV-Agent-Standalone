@@ -1,6 +1,6 @@
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol
+from typing import Literal, Protocol
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +35,8 @@ class MediaAssemblyRequest:
     enable_music_ducking: bool = True
     music_fade_in_seconds: float = 0.5
     music_fade_out_seconds: float = 1.0
+    fit_mode: Literal["pad", "crop"] = "pad"
+    crop_anchor: Literal["center", "top", "bottom"] = "center"
 
 
 @dataclass(frozen=True, slots=True)

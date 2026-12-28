@@ -72,7 +72,10 @@ from app.application.provider_credential_factory import build_provider_credentia
 from app.application.provider_credentials import ProviderCredentialService
 from app.application.script_ledger_provider import LedgerGuardedScriptProvider
 from app.application.video_project_executor import VideoProjectStepExecutor
-from app.application.video_project_facts import verify_bound_facts_for_update
+from app.application.video_project_facts import (
+    load_pending_product_confirmed_bundle,
+    verify_bound_facts_for_update,
+)
 from app.application.video_project_journal import DbVideoProjectStepJournal
 from app.application.video_projects import StepBlocked, VideoProjectWorker
 from app.domain.common.canonical import canonical_digest
@@ -877,11 +880,19 @@ def dispatch_video_project_step(
     tenant_id: UUID,
     *,
     shot_version_id: UUID | None = None,
+    queue_name: str | None = None,
 ) -> None:
     if task_name != VIDEO_PROJECT_TASK_NAME:
         raise ValueError(f"unsupported video project outbox task {task_name}")
     try:
-        if shot_version_id is not None:
+        if queue_name is not None:
+            args = (
+                (str(project_id), str(tenant_id), str(shot_version_id))
+                if shot_version_id is not None
+                else (str(project_id), str(tenant_id))
+            )
+            run_video_project_step.apply_async(args=args, queue=queue_name)
+        elif shot_version_id is not None:
             run_video_project_step.delay(
                 str(project_id), str(tenant_id), str(shot_version_id)
             )
@@ -964,6 +975,48 @@ async def _run_video_project_step(
             project = await VideoProjectRepository(session).get(project_id)
         if project is None:
             return None
+        # B8 Items #10/#11: run deterministic local FFmpeg crop_reframe outside any tenant
+        # ledger lock and without requiring paid provider credentials.
+        if (
+            shot_version_id is None
+            and project.derivation_kind == "aspect_ratio"
+            and project.derivation_mode == "crop_reframe"
+            and bool(project.brief.get("aspect_reframe_async"))
+        ):
+            eff_tid = get_active_tenant_id()
+            if eff_tid is None:
+                return None
+            from app.application.aspect_derivation import execute_aspect_reframe_project
+
+            output_root = Path(settings.video_project_output_dir).resolve()
+            object_store = build_object_store(
+                output_root,
+                bucket=settings.cos_bucket,
+                region=settings.cos_region,
+                secret_id=(
+                    settings.cos_secret_id.get_secret_value()
+                    if settings.cos_secret_id is not None
+                    else ""
+                ),
+                secret_key=(
+                    settings.cos_secret_key.get_secret_value()
+                    if settings.cos_secret_key is not None
+                    else ""
+                ),
+                prefix=settings.cos_prefix,
+                legacy_read_prefixes=settings.parsed_cos_legacy_read_prefixes(),
+            )
+            await execute_aspect_reframe_project(
+                factory,
+                tenant_id=eff_tid,
+                child_project_id=project_id,
+                output_root=output_root,
+                assembler=FfmpegMediaAssembler(),
+                quality_probe=FfmpegQualityProbe(),
+                object_store=object_store,
+                lease_ttl_seconds=settings.video_project_execution_lease_seconds,
+            )
+            return str(project_id)
         try:
             async with factory() as session:
                 credential_service = build_provider_credential_service(session)
@@ -1121,7 +1174,9 @@ async def _run_video_project_step(
 
                 assert isinstance(target_project, VideoProject)
                 async with factory() as fact_session, fact_session.begin():
-                    return await verify_bound_facts_for_update(fact_session, target_project)
+                    if target_project.fact_binding_mode.value == "bound":
+                        return await verify_bound_facts_for_update(fact_session, target_project)
+                    return await load_pending_product_confirmed_bundle(fact_session, target_project)
 
             async def _load_motion_preset_scope(object_key: str) -> str | None:
                 from app.adapters.db.motion_reference_repository import (

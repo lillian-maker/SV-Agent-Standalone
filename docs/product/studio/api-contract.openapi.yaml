@@ -1746,6 +1746,232 @@ paths:
         "422":
           $ref: "#/components/responses/Problem422"
 
+  # =========================================================================
+  # 13. batches_aspect_quotas (B8 / AD-11 / ADR 0028)
+  # =========================================================================
+  /api/v1/studio/batches/estimate:
+    post:
+      operationId: estimate_studio_batch
+      tags: [video_projects]
+      summary: Estimate deduplicated credits and quota impact for a batch of variants
+      x-sv-status: "new"
+      x-sv-owner-session: "B8"
+      x-sv-auth: "web_session"
+      x-sv-idempotency: "safe_read"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BatchCreateInput" }
+      responses:
+        "200":
+          description: Batch credit estimate (deduplicated across shared artifacts)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BatchEstimateOutput" }
+        "401": { $ref: "#/components/responses/Problem401" }
+        "422": { $ref: "#/components/responses/Problem422" }
+
+  /api/v1/studio/batches:
+    get:
+      operationId: list_studio_batches
+      tags: [video_projects]
+      summary: List video batches for the active tenant (cursor paginated)
+      x-sv-status: "new"
+      x-sv-owner-session: "B8"
+      x-sv-auth: "web_session"
+      x-sv-idempotency: "safe_read"
+      parameters:
+        - name: cursor
+          in: query
+          required: false
+          description: Opaque keyset pagination cursor
+          schema: { type: string }
+        - name: limit
+          in: query
+          required: false
+          description: Maximum items per page
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        "200":
+          description: Paginated batch list
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BatchListOutput" }
+        "401": { $ref: "#/components/responses/Problem401" }
+    post:
+      operationId: create_studio_batch
+      tags: [video_projects]
+      summary: Create and start a batch of product video variants with shared artifact deduplication
+      x-sv-status: "new"
+      x-sv-owner-session: "B8"
+      x-sv-auth: "web_session"
+      x-sv-idempotency: "idempotency_key_header"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/BatchCreateInput" }
+      responses:
+        "201":
+          description: Batch created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BatchDetailOutput" }
+        "401": { $ref: "#/components/responses/Problem401" }
+        "409": { $ref: "#/components/responses/Problem409" }
+        "422": { $ref: "#/components/responses/Problem422" }
+        "429": { $ref: "#/components/responses/Problem429" }
+
+  /api/v1/studio/batches/{batch_id}:
+    get:
+      operationId: get_studio_batch
+      tags: [video_projects]
+      summary: Get batch status, variant progress, and shared artifact summary
+      x-sv-status: "new"
+      x-sv-owner-session: "B8"
+      x-sv-auth: "web_session"
+      x-sv-idempotency: "safe_read"
+      parameters:
+        - name: batch_id
+          in: path
+          required: true
+          description: Batch UUID
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Batch details
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BatchDetailOutput" }
+        "401": { $ref: "#/components/responses/Problem401" }
+        "404": { $ref: "#/components/responses/Problem404" }
+
+  /api/v1/studio/batches/{batch_id}/cancel:
+    post:
+      operationId: cancel_studio_batch
+      tags: [video_projects]
+      summary: Cancel pending variants and shots in a batch (in-flight submits finish reconciling)
+      x-sv-status: "new"
+      x-sv-owner-session: "B8"
+      x-sv-auth: "web_session"
+      x-sv-idempotency: "idempotent_action"
+      parameters:
+        - name: batch_id
+          in: path
+          required: true
+          description: Batch UUID
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Batch cancellation result
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BatchDetailOutput" }
+        "401": { $ref: "#/components/responses/Problem401" }
+        "404": { $ref: "#/components/responses/Problem404" }
+
+  /api/v1/studio/batches/{batch_id}/resume:
+    post:
+      operationId: resume_studio_batch
+      tags: [video_projects]
+      summary: Resume a batch paused due to insufficient credits
+      x-sv-status: "new"
+      x-sv-owner-session: "B8"
+      x-sv-auth: "web_session"
+      x-sv-idempotency: "idempotent_action"
+      parameters:
+        - name: batch_id
+          in: path
+          required: true
+          description: Batch UUID
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Batch resumed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BatchDetailOutput" }
+        "401": { $ref: "#/components/responses/Problem401" }
+        "404": { $ref: "#/components/responses/Problem404" }
+        "409": { $ref: "#/components/responses/Problem409" }
+        "429": { $ref: "#/components/responses/Problem429" }
+
+  /api/v1/studio/batches/{batch_id}/events/stream:
+    get:
+      operationId: stream_studio_batch_events
+      tags: [event_stream]
+      summary: Subscribe to batch-level monotonic SSE progress stream (1 lease per batch)
+      x-sv-status: "new"
+      x-sv-owner-session: "B8"
+      x-sv-auth: "web_session"
+      x-sv-idempotency: "safe_read"
+      parameters:
+        - name: batch_id
+          in: path
+          required: true
+          description: Batch UUID
+          schema: { type: string, format: uuid }
+        - name: after_sequence
+          in: query
+          required: false
+          description: Resume after this monotonic batch event sequence
+          schema: { type: integer, minimum: 0 }
+      responses:
+        "200":
+          description: SSE event stream
+          content:
+            text/event-stream:
+              schema: { type: string }
+        "401": { $ref: "#/components/responses/Problem401" }
+        "404": { $ref: "#/components/responses/Problem404" }
+        "429": { $ref: "#/components/responses/Problem429" }
+
+  /api/v1/studio/video-projects/{project_id}/derive-aspect-ratios:
+    post:
+      operationId: derive_project_aspect_ratios
+      tags: [video_projects]
+      summary: Derive child projects in additional aspect ratios from source shots
+      x-sv-status: "new"
+      x-sv-owner-session: "B8"
+      x-sv-auth: "web_session"
+      x-sv-idempotency: "idempotency_key_header"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeriveAspectRatiosInput" }
+      responses:
+        "201":
+          description: Derived child projects created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeriveAspectRatiosOutput" }
+        "401": { $ref: "#/components/responses/Problem401" }
+        "404": { $ref: "#/components/responses/Problem404" }
+        "409": { $ref: "#/components/responses/Problem409" }
+        "422": { $ref: "#/components/responses/Problem422" }
+        "429": { $ref: "#/components/responses/Problem429" }
+
+  /api/v1/studio/quotas:
+    get:
+      operationId: get_studio_quotas
+      tags: [credits]
+      summary: Get effective tenant quota policy and current daily/monthly/concurrent usage
+      x-sv-status: "new"
+      x-sv-owner-session: "B8"
+      x-sv-auth: "web_session"
+      x-sv-idempotency: "safe_read"
+      responses:
+        "200":
+          description: Effective tenant quotas and live usage
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TenantQuotaStatusOutput" }
+        "401": { $ref: "#/components/responses/Problem401" }
+
 components:
   parameters:
     ProjectId:
@@ -1847,7 +2073,7 @@ components:
 
     ProjectStatus:
       type: string
-      enum: [draft, running, awaiting_gate, completed, failed, cancelled, reconciling]
+      enum: [draft, running, awaiting_gate, completed, failed, cancelled, reconciling, blocked]
 
     ShotStatus:
       type: string
@@ -2189,6 +2415,7 @@ components:
         final_video_url: { type: [string, "null"], description: "Authorized relative final video stream URL" }
         delivery_envelope_ready: { type: boolean, description: "Whether an immutable delivery envelope is available" }
         context_pointers: { $ref: "#/components/schemas/EcosystemContextPointers", description: "Read-only preserved ecosystem pointers" }
+        error_code: { type: [string, "null"], description: "Stable blocking or failure error code when blocked/failed" }
         created_at: { type: string, format: date-time, description: "UTC creation time" }
         updated_at: { type: string, format: date-time, description: "UTC last updated time" }
 
@@ -2919,3 +3146,178 @@ components:
         storyboard_version_id: { type: string, format: uuid, description: "Approved storyboard version UUID bound to the project" }
         status: { type: string, description: "Initial project status (awaiting_approval)" }
         script_gate_required: { type: boolean, description: "Always true; B7 never skips the script gate" }
+
+    BatchVariantSpecInput:
+      type: object
+      additionalProperties: false
+      required: [label, hook, selected_fact_ids, style, aspect_ratio]
+      properties:
+        label: { type: string, minLength: 1, maxLength: 80, description: "Variant label" }
+        hook: { type: string, minLength: 1, maxLength: 200, description: "Opening hook copy" }
+        selected_fact_ids:
+          type: array
+          minItems: 1
+          description: "Confirmed/locked non-promotion fact UUIDs"
+          items: { type: string, format: uuid }
+        style: { type: string, minLength: 1, maxLength: 80, description: "Tone/style label" }
+        aspect_ratio: { $ref: "#/components/schemas/AspectRatio", description: "Target aspect ratio" }
+
+    BatchCreateInput:
+      type: object
+      additionalProperties: false
+      required: [product_id, title, target_duration_seconds]
+      properties:
+        product_id: { type: string, format: uuid, description: "Bound product UUID" }
+        title: { type: string, minLength: 1, maxLength: 200, description: "Batch title" }
+        target_duration_seconds: { type: integer, enum: [15, 30], description: "Target video duration" }
+        quality_tier: { type: string, enum: [standard, high], default: standard, description: "Quality tier" }
+        voice_id: { type: [string, "null"], description: "Optional voice identifier" }
+        variants:
+          type: array
+          maxItems: 100
+          description: "Explicit variant list (mutually optional with dimension matrix)"
+          items: { $ref: "#/components/schemas/BatchVariantSpecInput" }
+        hooks:
+          type: array
+          description: "Opening hooks for deterministic matrix expansion"
+          items: { type: string, minLength: 1, maxLength: 200 }
+        fact_subsets:
+          type: array
+          description: "Confirmed fact ID subsets for matrix expansion"
+          items:
+            type: array
+            minItems: 1
+            items: { type: string, format: uuid }
+        styles:
+          type: array
+          description: "Style tags for matrix expansion"
+          items: { type: string, minLength: 1, maxLength: 80 }
+        aspect_ratios:
+          type: array
+          description: "Aspect ratios for matrix expansion"
+          items: { $ref: "#/components/schemas/AspectRatio" }
+        auto_start: { type: boolean, default: true, description: "Start eligible variants immediately" }
+
+    BatchEstimateOutput:
+      type: object
+      additionalProperties: false
+      required: [variant_count, estimated_credits, gross_credits_without_sharing, shared_savings_credits, price_card_version, provisional, available_credits, sufficient_balance]
+      properties:
+        variant_count: { type: integer, minimum: 1, description: "Total variants" }
+        estimated_credits: { type: integer, minimum: 0, description: "Deduplicated total credits" }
+        gross_credits_without_sharing: { type: integer, minimum: 0, description: "Total credits before sharing" }
+        shared_savings_credits: { type: integer, minimum: 0, description: "Credits saved by shared artifacts" }
+        price_card_version: { type: string, description: "Sell price card version" }
+        provisional: { type: boolean, description: "True while placeholder pricing is active" }
+        available_credits: { type: [integer, "null"], description: "Effective available credits" }
+        sufficient_balance: { type: [boolean, "null"], description: "True if balance covers estimated credits" }
+
+    BatchVariantOutput:
+      type: object
+      additionalProperties: false
+      required: [project_id, label, status, aspect_ratio, credits_settled, credits_reserved, delivery_envelope_ready]
+      properties:
+        project_id: { type: string, format: uuid, description: "Variant child project UUID" }
+        label: { type: string, description: "Variant label" }
+        status: { type: string, description: "Variant status" }
+        aspect_ratio: { $ref: "#/components/schemas/AspectRatio", description: "Variant aspect ratio" }
+        credits_settled: { type: integer, minimum: 0, description: "Settled credits attributed to this variant" }
+        credits_reserved: { type: integer, minimum: 0, description: "Active reserved credits" }
+        delivery_envelope_ready: { type: boolean, description: "True when delivery envelope is minted" }
+
+    BatchDetailOutput:
+      type: object
+      additionalProperties: false
+      required: [id, product_id, title, status, pause_reason, variant_count, estimated_credits, credits_settled_total, shared_artifact_count, price_card_version, provisional, latest_event_sequence, variants, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid, description: "Batch UUID" }
+        product_id: { type: string, format: uuid, description: "Bound product UUID" }
+        title: { type: string, description: "Batch title" }
+        status: { type: string, description: "Batch status" }
+        pause_reason: { type: [string, "null"], description: "Pause reason code if paused" }
+        variant_count: { type: integer, minimum: 1, description: "Total variants" }
+        estimated_credits: { type: integer, minimum: 0, description: "Deduplicated estimated credits" }
+        credits_settled_total: { type: integer, minimum: 0, description: "Total settled credits across batch" }
+        shared_artifact_count: { type: integer, minimum: 0, description: "Unique shared artifact count" }
+        price_card_version: { type: string, description: "Locked sell price card version" }
+        provisional: { type: boolean, description: "Provisional pricing flag" }
+        latest_event_sequence: { type: integer, minimum: 0, description: "Latest batch SSE event sequence" }
+        variants:
+          type: array
+          description: "Variant child projects"
+          items: { $ref: "#/components/schemas/BatchVariantOutput" }
+        created_at: { type: string, format: date-time, description: "UTC timestamp" }
+        updated_at: { type: string, format: date-time, description: "UTC timestamp" }
+
+    BatchListOutput:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor, has_more]
+      properties:
+        items:
+          type: array
+          description: "Batch summaries"
+          items: { $ref: "#/components/schemas/BatchDetailOutput" }
+        next_cursor: { type: [string, "null"], description: "Next cursor" }
+        has_more: { type: boolean, description: "More pages available" }
+
+    DeriveAspectRatiosInput:
+      type: object
+      additionalProperties: false
+      required: [target_aspect_ratios]
+      properties:
+        target_aspect_ratios:
+          type: array
+          minItems: 1
+          maxItems: 2
+          description: "Target aspect ratios different from source project"
+          items: { $ref: "#/components/schemas/AspectRatio" }
+        mode: { type: string, enum: [crop_reframe, regenerate], default: crop_reframe, description: "Derivation mode" }
+        crop_anchor: { type: string, enum: [center, top, bottom], default: center, description: "Crop anchor for crop_reframe" }
+
+    DerivedProjectSummaryOutput:
+      type: object
+      additionalProperties: false
+      required: [project_id, parent_project_id, aspect_ratio, mode, status, estimated_credits, width, height]
+      properties:
+        project_id: { type: string, format: uuid, description: "Derived child project UUID" }
+        parent_project_id: { type: string, format: uuid, description: "Source parent project UUID" }
+        aspect_ratio: { $ref: "#/components/schemas/AspectRatio", description: "Derived aspect ratio" }
+        mode: { type: string, enum: [crop_reframe, regenerate], description: "Derivation mode" }
+        status: { type: string, description: "Derived project status" }
+        estimated_credits: { type: integer, minimum: 0, description: "Estimated credits" }
+        width: { type: integer, minimum: 1, description: "Target output width" }
+        height: { type: integer, minimum: 1, description: "Target output height" }
+
+    DeriveAspectRatiosOutput:
+      type: object
+      additionalProperties: false
+      required: [source_project_id, derived, total_estimated_credits, price_card_version, provisional]
+      properties:
+        source_project_id: { type: string, format: uuid, description: "Source project UUID" }
+        derived:
+          type: array
+          description: "Derived child projects"
+          items: { $ref: "#/components/schemas/DerivedProjectSummaryOutput" }
+        total_estimated_credits: { type: integer, minimum: 0, description: "Total estimated credits" }
+        price_card_version: { type: string, description: "Sell price card version" }
+        provisional: { type: boolean, description: "Provisional pricing flag" }
+
+    TenantQuotaStatusOutput:
+      type: object
+      additionalProperties: false
+      required: [quota_timezone, daily_credit_limit, daily_credits_used, monthly_credit_limit, monthly_credits_used, single_run_credit_limit, batch_credit_limit, max_variants_per_batch, max_concurrent_projects, active_concurrent_projects, max_concurrent_shots, active_concurrent_shots, policy_source]
+      properties:
+        quota_timezone: { type: string, description: "IANA timezone for daily/monthly windows" }
+        daily_credit_limit: { type: integer, minimum: 0, description: "Daily credit cap" }
+        daily_credits_used: { type: integer, minimum: 0, description: "Settled + active reserved today" }
+        monthly_credit_limit: { type: integer, minimum: 0, description: "Monthly credit cap" }
+        monthly_credits_used: { type: integer, minimum: 0, description: "Settled + active reserved this month" }
+        single_run_credit_limit: { type: integer, minimum: 0, description: "Single-run credit cap" }
+        batch_credit_limit: { type: integer, minimum: 0, description: "Single-batch credit cap" }
+        max_variants_per_batch: { type: integer, minimum: 1, description: "Max variants per batch" }
+        max_concurrent_projects: { type: integer, minimum: 1, description: "Max concurrent projects" }
+        active_concurrent_projects: { type: integer, minimum: 0, description: "Active concurrent projects" }
+        max_concurrent_shots: { type: integer, minimum: 1, description: "Max concurrent shots" }
+        active_concurrent_shots: { type: integer, minimum: 0, description: "Active concurrent shots" }
+        policy_source: { type: string, description: "Effective policy source (default/tenant_override)" }

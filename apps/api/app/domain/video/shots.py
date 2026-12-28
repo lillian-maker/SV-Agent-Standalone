@@ -35,6 +35,7 @@ class ShotStatus(StrEnum):
     FAILED = "failed"
     CANCELLED = "cancelled"
     RECONCILING = "reconciling"
+    BLOCKED = "blocked"
 
 
 class TransitionType(StrEnum):
@@ -53,6 +54,7 @@ class StudioProjectStatus(StrEnum):
     FAILED = "failed"
     CANCELLED = "cancelled"
     RECONCILING = "reconciling"
+    BLOCKED = "blocked"
 
 
 class ShotDomainError(Exception):
@@ -192,6 +194,9 @@ class VideoShotVersion:
     created_at: datetime
     updated_at: datetime
     finished_at: datetime | None = None
+    shared_artifact_id: UUID | None = None
+    is_shared_consumer: bool = False
+    crop_anchor: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -390,8 +395,9 @@ def derive_studio_project_status(
     shots: Sequence[VideoShot] = (),
     *,
     has_unreconciled: bool = False,
+    blocked_error_code: str | None = None,
 ) -> StudioProjectStatus:
-    """Project internal 5-state VideoProjectStatus + shots/cancel onto Studio 7 states."""
+    """Project internal 5-state VideoProjectStatus + shots/cancel onto Studio 8 states."""
     if project.cancelled_at is not None:
         return StudioProjectStatus.CANCELLED
     active_shots = [s for s in shots if s.archived_at is None]
@@ -401,6 +407,8 @@ def derive_studio_project_status(
         return StudioProjectStatus.RECONCILING
     if any(s.status is ShotStatus.FAILED for s in active_shots):
         return StudioProjectStatus.FAILED
+    if blocked_error_code is not None and any(s.status is ShotStatus.PENDING for s in active_shots):
+        return StudioProjectStatus.BLOCKED
     if project.status is VideoProjectStatus.AWAITING_APPROVAL:
         return StudioProjectStatus.AWAITING_GATE
     if project.status is VideoProjectStatus.COMPLETED:

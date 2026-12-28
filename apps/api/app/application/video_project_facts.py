@@ -249,3 +249,55 @@ async def verify_bound_facts_for_update(
         excluded_facts=excluded_map,
         all_snapshot_facts=all_facts_map,
     )
+
+
+async def load_pending_product_confirmed_bundle(
+    session: AsyncSession,
+    project: VideoProject,
+) -> FactSnapshotBundle | None:
+    """Resolve live confirmed non-promotion facts for EXEMPT projects carrying pending_product_id.
+
+    Avoids mutating migration 0026's immutable binding columns on video_projects:
+    - If ``brief.pending_product_id`` is absent, returns None.
+    - If the product has zero confirmed/locked non-promotion facts, raises
+      ``FactStateDegraded``/``FactNotConfirmed`` semantics (code ``FACT_NOT_CONFIRMED``).
+    - Once the seller confirms >=1 fact, returns a live FactSnapshotBundle so
+      SCRIPTS / TTS_AUDIO / ASSEMBLE_FINAL all run strictly through ``fact_gate``
+      using ONLY the confirmed facts while putting unconfirmed facts in ``excluded_facts``.
+    """
+    raw_pid = project.brief.get("pending_product_id")
+    if not isinstance(raw_pid, str) or not raw_pid.strip():
+        return None
+    try:
+        pending_pid = UUID(raw_pid.strip())
+    except ValueError:
+        return None
+
+    products = ProductRepository(session)
+    snapshot = await products.get_latest_snapshot(pending_pid)
+    if snapshot is None:
+        return None
+    all_facts = await products.list_facts(snapshot.id)
+    all_facts_map: dict[UUID, ProductFact] = {item.id: item for item in all_facts}
+    selected_map: dict[UUID, ProductFact] = {}
+    excluded_map: dict[UUID, ProductFact] = {}
+    for fact in all_facts:
+        if fact.claim_type != "promotion" and fact.status in _ELIGIBLE_STATUSES:
+            selected_map[fact.id] = fact
+        else:
+            excluded_map[fact.id] = fact
+    if not selected_map:
+        return FactSnapshotBundle(
+            product_id=pending_pid,
+            snapshot=snapshot,
+            selected_facts={},
+            excluded_facts=excluded_map,
+            all_snapshot_facts=all_facts_map,
+        )
+    return FactSnapshotBundle(
+        product_id=pending_pid,
+        snapshot=snapshot,
+        selected_facts=selected_map,
+        excluded_facts=excluded_map,
+        all_snapshot_facts=all_facts_map,
+    )

@@ -526,3 +526,14 @@ location ~ ^/api/v1/video-projects/[^/]+/events/stream$ {
 ### 19.4 F1 阶段切换方式
 
 当前 `/` 指向 `infra/studio-placeholder/index.html`。F1 就绪后，无需修改 `apps/web/nginx.conf` 路由结构，只需在构建/挂载阶段将 `apps/studio/dist` 产物放入镜像或卷的 `/usr/share/nginx/html/` 即可平滑切换；`/ops/` 下旧调试台继续独立运行直至退役。
+
+---
+
+## 20. 公平调度队列与租户配额（B8 / ADR 0028）
+
+- **Worker 多队列消费**：`infra/docker-compose.prod.yml` 的 `worker` 服务启动命令同时消费 `-Q video_interactive,celery,video_batch`（优先级从左到右）：
+  - `video_interactive`：单项目/交互式镜头与多尺寸任务（优先响应）；
+  - `celery`：默认队列（保留既有 Job 与滚动部署期间旧任务，**不丢任务**）；
+  - `video_batch`：批量多版本变体任务（单租户默认批在途软上限 `REM_SCHEDULER_MAX_BATCH_IN_FLIGHT_PER_TENANT=1`）。
+- **公平让位免死信**：视频项目 Outbox 启用 `claim_due_fair`（Job Outbox 不受影响）。因公平让位推迟、尚未实际尝试投递（`delivery_attempt_count = 0` 且 `deferred_by_fairness_at IS NOT NULL`）的条目不触发 `OUTBOX_MAX_DELIVERY_AGE` 死信。
+- **配额配置项**：`REM_QUOTA_TIMEZONE`（默认 `Asia/Shanghai`）及 `REM_QUOTA_DEFAULT_*` 均通过环境变量提供默认值，按租户覆盖保存在只追加表 `tenant_quota_policies`（含 `tenant_quota_audit_events` 审计）。

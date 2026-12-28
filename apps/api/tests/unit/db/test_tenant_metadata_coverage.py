@@ -82,6 +82,7 @@ EXPECTED_INHERITED_TABLES: frozenset[str] = frozenset(
         "video_project_shots",
         "video_project_stream_events",
         "video_project_submit_attempts",
+        "video_batch_stream_events",
         "viral_replication_artifacts",
         "viral_replication_contracts",
     }
@@ -116,10 +117,10 @@ def test_metadata_covers_all_53_orm_tables_with_tenant_ownership() -> None:
     all_tables = frozenset(Base.metadata.tables.keys())
     expected_all = GOVERNANCE_TABLES | DIRECT_TENANT_BUSINESS_TABLES | EXPECTED_INHERITED_TABLES
     assert len(GOVERNANCE_TABLES) == 13
-    assert len(DIRECT_TENANT_BUSINESS_TABLES) == 30
-    assert len(EXPECTED_INHERITED_TABLES) == 32
-    # 75 ORM tables + alembic_version = 76 database tables.
-    assert len(all_tables) == 75
+    assert len(DIRECT_TENANT_BUSINESS_TABLES) == 34
+    assert len(EXPECTED_INHERITED_TABLES) == 33
+    # 80 ORM tables + alembic_version = 81 database tables.
+    assert len(all_tables) == 80
     assert all_tables == expected_all
 
 

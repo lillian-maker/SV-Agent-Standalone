@@ -210,6 +210,20 @@ class VideoProjectShotVersionRecord(Base):
     error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
     error_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
     regenerate_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    shared_artifact_id: Mapped[UUID | None] = mapped_column(
+        PGUUID(as_uuid=True),
+        ForeignKey(
+            "batch_shared_artifacts.id",
+            ondelete="RESTRICT",
+            name="fk_vpsv_shared_artifact_id",
+            use_alter=True,
+        ),
+        nullable=True,
+    )
+    is_shared_consumer: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
+    crop_anchor: Mapped[str | None] = mapped_column(String(16), nullable=True)
     execution_lease_token: Mapped[UUID | None] = mapped_column(
         PGUUID(as_uuid=True), nullable=True
     )

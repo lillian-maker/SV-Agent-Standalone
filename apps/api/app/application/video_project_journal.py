@@ -30,6 +30,7 @@ from app.domain.video.budget import (
 )
 from app.domain.video.contracts import VideoTaskState
 from app.ports.image_provider import ImageSubmission
+from app.ports.tenant_quota import QuotaExceededError
 from app.ports.video_project_journal import (
     PROVIDER_RECEIPT_EVENT_TYPES,
     ImageSubmitReservation,
@@ -1094,6 +1095,7 @@ class DbVideoProjectStepJournal:
             CostCapExceeded,
             PriceCardModelUnpriced,
             LiveChargeLockedError,
+            QuotaExceededError,
         ) as exc:
             raise JournalSubmitBlocked(exc.code, str(exc)) from exc
         except Exception as exc:

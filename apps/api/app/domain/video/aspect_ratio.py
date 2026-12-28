@@ -1,0 +1,95 @@
+"""Pure output dimension resolution and ffmpeg crop/pad filter helpers (B8 / AD-11)."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any, Literal
+
+FitMode = Literal["pad", "crop"]
+CropAnchor = Literal["center", "top", "bottom"]
+
+_STANDARD_DIMENSIONS_BY_RATIO: dict[str, tuple[int, int]] = {
+    "9:16": (720, 1280),
+    "16:9": (1280, 720),
+    "1:1": (720, 720),
+}
+
+_HIGH_DIMENSIONS_BY_RATIO: dict[str, tuple[int, int]] = {
+    "9:16": (1080, 1920),
+    "16:9": (1920, 1080),
+    "1:1": (1080, 1080),
+}
+
+ALLOWED_ASPECT_RATIOS: frozenset[str] = frozenset(_STANDARD_DIMENSIONS_BY_RATIO.keys())
+ALLOWED_CROP_ANCHORS: frozenset[str] = frozenset({"center", "top", "bottom"})
+ALLOWED_FIT_MODES: frozenset[str] = frozenset({"pad", "crop"})
+
+
+def _positive_int_or_none(value: object) -> int | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, int):
+        return value if value > 0 else None
+    if isinstance(value, float):
+        parsed = int(value)
+        return parsed if parsed > 0 else None
+    if isinstance(value, str) and value.strip():
+        try:
+            parsed = int(value.strip())
+        except ValueError:
+            return None
+        return parsed if parsed > 0 else None
+    return None
+
+
+def resolve_output_dimensions(
+    brief: Mapping[str, Any] | None,
+    *,
+    aspect_ratio: str | None = None,
+    quality_tier: str | None = None,
+) -> tuple[int, int]:
+    """Derive canonical output (width, height) from explicit brief values or aspect_ratio.
+
+    Fixes the B8 item #2 defect where missing brief.width/height always defaulted to 720x1280
+    even for 16:9 or 1:1 projects.
+    """
+    src = brief or {}
+    explicit_w = _positive_int_or_none(src.get("width"))
+    explicit_h = _positive_int_or_none(src.get("height"))
+    if explicit_w is not None and explicit_h is not None:
+        return explicit_w, explicit_h
+
+    ratio = (aspect_ratio or str(src.get("aspect_ratio") or "9:16")).strip() or "9:16"
+    tier = (quality_tier or str(src.get("quality_tier") or "standard")).strip().lower()
+    table = (
+        _HIGH_DIMENSIONS_BY_RATIO
+        if tier in {"high", "2k", "4k", "1080p"}
+        else _STANDARD_DIMENSIONS_BY_RATIO
+    )
+    default_w, default_h = table.get(ratio, table["9:16"])
+    return (explicit_w or default_w, explicit_h or default_h)
+
+
+def build_video_fit_filter(
+    *,
+    width: int,
+    height: int,
+    fit_mode: FitMode = "pad",
+    crop_anchor: CropAnchor = "center",
+) -> str:
+    """Build ffmpeg scale+pad or scale+crop filter string preserving aspect ratio."""
+    if fit_mode == "crop":
+        if crop_anchor == "top":
+            y_expr = "0"
+        elif crop_anchor == "bottom":
+            y_expr = "ih-oh"
+        else:
+            y_expr = "(ih-oh)/2"
+        return (
+            f"scale={width}:{height}:force_original_aspect_ratio=increase,"
+            f"crop={width}:{height}:(iw-ow)/2:{y_expr},setsar=1"
+        )
+    return (
+        f"scale={width}:{height}:force_original_aspect_ratio=decrease,"
+        f"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1"
+    )

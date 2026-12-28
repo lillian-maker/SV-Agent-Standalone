@@ -4,6 +4,9 @@ from enum import StrEnum
 from app.domain.providers.credentials import ProviderKind
 from app.domain.video.assets import AssetKind
 
+DEFAULT_TTS_MODEL = "tts-l1-v3"
+DEFAULT_TTS_PROVIDER = "tencent_mps"
+
 
 class SceneKey(StrEnum):
     S1_PRODUCT_DIRECT = "product_direct"
@@ -123,6 +126,10 @@ def missing_brief_inputs(
                 isinstance(entry, dict) and entry.get("role") == "motion_reference"
                 for entry in reused_assets
             ):
+                continue
+        if item.key == "selling_points":
+            pending_pid = brief.get("pending_product_id")
+            if isinstance(pending_pid, str) and pending_pid.strip():
                 continue
         if isinstance(value, str) and value.strip():
             continue

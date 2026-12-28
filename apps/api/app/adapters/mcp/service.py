@@ -1495,6 +1495,48 @@ class McpService:
                     error_code="KEY_MONTHLY_BUDGET_EXCEEDED",
                 )
 
+        # B8 / AD-11: enforce principal.monthly_credit_budget + unified tenant quotas.
+        if quote.estimated_credits > 0:
+            from app.application.tenant_quotas import TenantQuotaService
+            from app.ports.tenant_quota import QuotaExceededError
+
+            quota_svc = TenantQuotaService(session, tenant_id=principal.tenant_id)
+            try:
+                await quota_svc.enforce_mcp_monthly_budget(
+                    tenant_monthly_budget=principal.monthly_credit_budget,
+                    required_credits=int(quote.estimated_credits),
+                    now=now,
+                )
+                await quota_svc.enforce_credit_quotas(
+                    required_credits=int(quote.estimated_credits),
+                    channel="mcp",
+                    now=now,
+                )
+            except QuotaExceededError as exc:
+                await idem_repo.release_pending(
+                    session, tenant_id=principal.tenant_id, record_id=claimed_id
+                )
+                extra: dict[str, Any] = exc.to_details()
+                payload, st = _jsonrpc_error(
+                    req_id,
+                    -32009,
+                    str(exc),
+                    sage_code="MEMBER_SHARED_CAP_REACHED"
+                    if "MONTHLY" in exc.code or "SINGLE_RUN" in exc.code
+                    else "RATE_LIMITED",
+                    http_status=exc.http_status,
+                    tool_error=exc.code,
+                    extra_data=extra,
+                )
+                return McpServiceOutcome(
+                    payload=payload,
+                    http_status=st,
+                    action=action,
+                    workflow_slug=quote.workflow_slug,
+                    result_label="refused",
+                    error_code=exc.code,
+                )
+
         # Re-validate facts, uploads & inputs against current DB snapshot before project creation.
         validated, invalid_outcome = await self._validate_workflow_inputs(
             req_id,

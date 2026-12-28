@@ -12,7 +12,7 @@ from app.domain.billing.price_card import LiveChargeLockedError
 
 LedgerEntryType = Literal["reserve", "settle", "release"]
 LedgerScopeType = Literal["video_project", "script_generation", "standalone"]
-LedgerOperation = Literal["text", "image", "video", "tts"]
+LedgerOperation = Literal["text", "image", "video", "tts", "aspect_reframe"]
 ReportingMode = Literal["local_only"]
 DiscrepancyKind = Literal[
     "dangling_reservation",
