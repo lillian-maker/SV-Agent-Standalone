@@ -149,7 +149,7 @@ def test_fact_mapping_and_unconfirmed_fact_rejection() -> None:
             snapshot_id=snap_id,
         )
 
-    # Mapping binds confirmed/locked and labels unmatched claim as "无法支持".
+    # M-1: same claim_type alone MUST NOT bind an unrelated seller fact as supported.
     mapped = map_reference_claims_to_facts(
         claim_candidates=[
             {
@@ -157,21 +157,27 @@ def test_fact_mapping_and_unconfirmed_fact_rejection() -> None:
                 "start_seconds": 0.0,
                 "end_seconds": 3.0,
                 "claim_type": "feature",
-                "normalized_hint": "",
+                "claim_hash": None,
             },
             {
                 "claim_id": "c2",
                 "start_seconds": 3.0,
                 "end_seconds": 6.0,
                 "claim_type": "nonexistent_claim_type",
-                "normalized_hint": "",
+                "claim_hash": None,
             },
         ],
         selected_facts={f_conf.id: f_conf, f_lock.id: f_lock},
     )
+    by_id = {e.claim_id: e for e in mapped.entries}
+    assert by_id["c1"].disposition == "unsupported"
+    assert by_id["c1"].fact_id is None
+    assert by_id["c2"].disposition == "unsupported"
+    assert len(mapped.unsupported_labels) == 2
+    assert all("无法支持" in lbl for lbl in mapped.unsupported_labels)
+    # Explicitly selected confirmed/locked facts remain bound under seller-fact-*.
     assert f_conf.id in mapped.bound_fact_ids
-    assert len(mapped.unsupported_labels) == 1
-    assert "无法支持" in mapped.unsupported_labels[0]
+    assert f_lock.id in mapped.bound_fact_ids
 
     # Script adapter uses ONLY confirmed/locked facts and passes validate_script().
     compiled, draft = build_adapted_script_draft(
@@ -245,3 +251,19 @@ def test_sell_price_card_v2_preserves_v1_and_adds_viral_replication_quotes() -> 
             estimated_cost_cny=Decimal("1.51"),
             version="sell-provisional-v2",
         )
+
+
+def test_text_fingerprints_use_keyed_hmac_sha256() -> None:
+    text_sample = [(0.0, 3.0, "纯钛双层保温轻便防腐蚀日常通勤")]
+    fp_k1 = build_text_fingerprints(text_sample, hmac_key=b"key-one-secret")
+    fp_k2 = build_text_fingerprints(text_sample, hmac_key=b"key-two-secret")
+    assert fp_k1["hash_scheme"] == "hmac-sha256"
+    assert fp_k1["cjk_ngram_hashes"]
+    assert fp_k1["cjk_ngram_hashes"] != fp_k2["cjk_ngram_hashes"]
+    # Same key detects copy; different key does not leak dictionary match.
+    assert not check_text_originality(
+        ["纯钛双层保温轻便防腐蚀"], fp_k1, hmac_key=b"key-one-secret"
+    ).passed
+    assert check_text_originality(
+        ["纯钛双层保温轻便防腐蚀"], fp_k1, hmac_key=b"key-two-secret"
+    ).passed

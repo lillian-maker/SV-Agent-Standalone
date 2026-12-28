@@ -985,3 +985,717 @@ async def test_unknown_provider_error_freezes_reservation_in_reconciling(
         ).get_tenant_credit_totals()
         assert res_after - base_res == 60
         assert set_after - base_set == 0
+
+
+@pytest.mark.asyncio
+async def test_purge_remote_cos_delete_success_and_failure_keeps_verified(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Coordinator #1: remote COS delete must run; failures keep status='verified' & alert."""
+    import httpx
+
+    from app.adapters.storage.object_store import build_object_store
+    from app.observability.metrics import METRICS_REGISTRY
+
+    monkeypatch.setattr(settings, "viral_replication_enabled", True)
+    monkeypatch.setattr(settings, "video_project_output_dir", str(tmp_path))
+    tid = SYNTHETIC_TEST_TENANT_ID
+    past = datetime.now(UTC) - timedelta(days=9)
+    ref_ok, path_ok = await _seed_verified_upload(
+        db_session, tenant_id=tid, output_root=tmp_path, purpose="reference_video", purge_after=past
+    )
+    ref_fail, path_fail = await _seed_verified_upload(
+        db_session, tenant_id=tid, output_root=tmp_path, purpose="reference_video", purge_after=past
+    )
+
+    deleted_paths: list[str] = []
+
+    def _ok_handler(request: httpx.Request) -> httpx.Response:
+        if request.method == "DELETE":
+            deleted_paths.append(request.url.path)
+            return httpx.Response(204)
+        return httpx.Response(404)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_ok_handler)) as mock_client:
+        store_ok = build_object_store(
+            tmp_path,
+            bucket="b7-test-bucket",
+            region="ap-singapore",
+            secret_id="sid",
+            secret_key="skey",
+            prefix="sv",
+            client=mock_client,
+        )
+        res_ok = await purge_expired_reference_videos(
+            db_session, output_root=tmp_path, object_store=store_ok, now=datetime.now(UTC)
+        )
+    assert res_ok.purged_count == 2
+    assert res_ok.failed_deletes == 0
+    assert any(str(ref_ok.id) in p for p in deleted_paths)
+    assert any(str(ref_fail.id) in p for p in deleted_paths)
+    assert not path_ok.exists()
+    assert not path_fail.exists()
+
+    # Now verify deletion failure keeps status='verified', local file intact, and increments metric.
+    ref_retry, path_retry = await _seed_verified_upload(
+        db_session, tenant_id=tid, output_root=tmp_path, purpose="reference_video", purge_after=past
+    )
+    before_fail = METRICS_REGISTRY.reference_video_purge_failures_total.get(reason="cos_http_500")
+
+    def _fail_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(_fail_handler)) as fail_client:
+        store_fail = build_object_store(
+            tmp_path,
+            bucket="b7-test-bucket",
+            region="ap-singapore",
+            secret_id="sid",
+            secret_key="skey",
+            prefix="sv",
+            client=fail_client,
+        )
+        res_fail = await purge_expired_reference_videos(
+            db_session, output_root=tmp_path, object_store=store_fail, now=datetime.now(UTC)
+        )
+    assert res_fail.purged_count == 0
+    assert res_fail.failed_deletes == 1
+    await db_session.refresh(ref_retry)
+    assert ref_retry.status == "verified"
+    assert path_retry.exists()
+    after_fail = METRICS_REGISTRY.reference_video_purge_failures_total.get(reason="cos_http_500")
+    assert after_fail == before_fail + 1
+
+
+class _CountingAsrProvider:
+    def __init__(self) -> None:
+        self.calls = 0
+
+    async def transcribe(self, request: object) -> object:
+        self.calls += 1
+        raise TimeoutError("should never be called")
+
+
+@pytest.mark.asyncio
+async def test_executor_blocks_failed_and_reconciling_redelivery_and_leased_outbox_safe(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Coordinator #2: (a) failed redelivery skips provider; (b) reconciling skips; (c) leased safe."""
+    from app.adapters.db.viral_replication_repository import ViralReplicationOutboxRepository
+
+    monkeypatch.setattr(settings, "viral_replication_enabled", True)
+    monkeypatch.setattr(settings, "video_project_output_dir", str(tmp_path))
+    tid = SYNTHETIC_TEST_TENANT_ID
+    base_res, base_set, base_rel = await _set_relative_credit_limit(db_session, tid, 1000)
+    upload, _ = await _seed_verified_upload(db_session, tenant_id=tid, output_root=tmp_path)
+
+    with tenant_scope(tid):
+        svc = ViralReplicationService(db_session, tenant_id=tid)
+        # (a) Failed job with reference video STILL intact.
+        job_failed = await svc.create_job(
+            reference_upload_id=upload.id,
+            target_duration_seconds=15,
+            aspect_ratio="9:16",
+            rights_declaration_input={
+                "accepted": True,
+                "policy_version": CURRENT_RIGHTS_POLICY_VERSION,
+            },
+            idempotency_key="vr-redeliv-failed",
+        )
+        await svc.request_decompose(job_id=job_failed.id)
+        assert job_failed.decompose_reservation_id is not None
+        from app.application.points_ledger import PointsLedgerService
+
+        await PointsLedgerService(db_session, tenant_id=tid).release(
+            reservation_id=job_failed.decompose_reservation_id,
+            outcome="released",
+            reason_code="REFERENCE_PROBE_FAILED",
+        )
+        job_failed.status = "failed"
+        job_failed.error_code = "REFERENCE_PROBE_FAILED"
+        await db_session.flush()
+
+        counter_a = _CountingAsrProvider()
+        res_a = await ViralReplicationExecutor(
+            db_session,
+            tenant_id=tid,
+            output_root=tmp_path,
+            scene_detector=_FakeSceneDetector(duration=9.0),
+            asr_provider=counter_a,  # type: ignore[arg-type]
+            visual_provider=FakeVisualUnderstandingProvider(),
+        ).execute_decompose(job_failed.id)
+        assert res_a == "failed"
+        assert counter_a.calls == 0
+
+        # (b) Reconciling job redelivery must NOT call provider.
+        job_rec = await svc.create_job(
+            reference_upload_id=upload.id,
+            target_duration_seconds=15,
+            aspect_ratio="9:16",
+            rights_declaration_input={
+                "accepted": True,
+                "policy_version": CURRENT_RIGHTS_POLICY_VERSION,
+            },
+            idempotency_key="vr-redeliv-reconciling",
+        )
+        await svc.request_decompose(job_id=job_rec.id)
+        job_rec.status = "reconciling"
+        await db_session.flush()
+        counter_b = _CountingAsrProvider()
+        res_b = await ViralReplicationExecutor(
+            db_session,
+            tenant_id=tid,
+            output_root=tmp_path,
+            scene_detector=_FakeSceneDetector(duration=9.0),
+            asr_provider=counter_b,  # type: ignore[arg-type]
+            visual_provider=FakeVisualUnderstandingProvider(),
+        ).execute_decompose(job_rec.id)
+        assert res_b == "reconciling"
+        assert counter_b.calls == 0
+
+        res_tot, set_tot, rel_tot = await PointsLedgerRepository(
+            db_session, tenant_id=tid
+        ).get_tenant_credit_totals()
+        assert (res_tot - base_res, set_tot - base_set, rel_tot - base_rel) == (60, 0, 60)
+
+        # (c) Leased outbox event whose lease has NOT expired must NOT be dead-lettered.
+        outbox_repo = ViralReplicationOutboxRepository(db_session, system_mode=True)
+        now = datetime.now(UTC)
+        await db_session.execute(
+            text(
+                "UPDATE viral_replication_outbox_events "
+                "SET delivery_state = 'leased', delivery_attempt_count = 99, "
+                "lease_token = 'tok-live', lease_expires_at = :future, "
+                "created_at = :old WHERE job_id = :jid"
+            ),
+            {
+                "future": now + timedelta(minutes=5),
+                "old": now - timedelta(days=1),
+                "jid": job_rec.id,
+            },
+        )
+        await db_session.flush()
+        assert (
+            await outbox_repo.dead_letter_due(
+                max_delivery_attempts=3,
+                max_delivery_age_seconds=60,
+                job_id=job_rec.id,
+            )
+            is None
+        )
+        # Once lease expires, dead_letter_due picks it up cleanly.
+        await db_session.execute(
+            text(
+                "UPDATE viral_replication_outbox_events "
+                "SET lease_expires_at = :past WHERE job_id = :jid"
+            ),
+            {"past": now - timedelta(seconds=10), "jid": job_rec.id},
+        )
+        await db_session.flush()
+        dead = await outbox_repo.dead_letter_due(
+            max_delivery_attempts=3,
+            max_delivery_age_seconds=60,
+            job_id=job_rec.id,
+        )
+        assert dead is not None and dead.delivery_state == "dead"
+
+
+@pytest.mark.asyncio
+async def test_adapt_known_failures_release_and_reconciling_cli_decisions(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Coordinator #3: paid switch off, rejected fact post-freeze, confirm_charged/not_charged."""
+    monkeypatch.setattr(settings, "viral_replication_enabled", True)
+    monkeypatch.setattr(settings, "video_project_output_dir", str(tmp_path))
+    tid = SYNTHETIC_TEST_TENANT_ID
+    base_res, base_set, base_rel = await _set_relative_credit_limit(db_session, tid, 1000)
+    upload, _ = await _seed_verified_upload(db_session, tenant_id=tid, output_root=tmp_path)
+    prod_id, _snap_id, confirmed_fact_id, _pf = await _seed_product_with_facts(
+        db_session, tenant_id=tid
+    )
+
+    with tenant_scope(tid):
+        svc = ViralReplicationService(db_session, tenant_id=tid)
+        # Case A: paid switch disabled before adapt -> failed + 120 released.
+        job_a = await svc.create_job(
+            reference_upload_id=upload.id,
+            target_duration_seconds=15,
+            aspect_ratio="9:16",
+            rights_declaration_input={
+                "accepted": True,
+                "policy_version": CURRENT_RIGHTS_POLICY_VERSION,
+            },
+            idempotency_key="vr-c3-paid-off",
+        )
+        await svc.request_decompose(job_id=job_a.id)
+        assert (
+            await ViralReplicationExecutor(
+                db_session,
+                tenant_id=tid,
+                output_root=tmp_path,
+                scene_detector=_FakeSceneDetector(duration=9.0),
+                asr_provider=FakeAsrTranscriptionProvider(),
+                visual_provider=FakeVisualUnderstandingProvider(),
+            ).execute_decompose(job_a.id)
+            == "decomposed"
+        )
+        await svc.freeze_contract(
+            job_id=job_a.id,
+            product_id=prod_id,
+            selected_fact_ids=[confirmed_fact_id],
+            primary_mechanism="proof-demonstration",
+            selected_component="proof_device",
+        )
+        await svc.request_adapt(job_id=job_a.id)
+        monkeypatch.setattr(settings, "paid_calls_enabled", False)
+        assert (
+            await ViralReplicationExecutor(
+                db_session, tenant_id=tid, output_root=tmp_path
+            ).execute_adapt(job_a.id)
+            == "failed"
+        )
+        monkeypatch.setattr(settings, "paid_calls_enabled", True)
+        await db_session.refresh(job_a)
+        assert job_a.error_code == "PAID_CALLS_DISABLED"
+
+        # Case B: fact rejected after contract freeze -> adapt fails + releases 120.
+        job_b = await svc.create_job(
+            reference_upload_id=upload.id,
+            target_duration_seconds=15,
+            aspect_ratio="9:16",
+            rights_declaration_input={
+                "accepted": True,
+                "policy_version": CURRENT_RIGHTS_POLICY_VERSION,
+            },
+            idempotency_key="vr-c3-fact-rej",
+        )
+        await svc.request_decompose(job_id=job_b.id)
+        assert (
+            await ViralReplicationExecutor(
+                db_session,
+                tenant_id=tid,
+                output_root=tmp_path,
+                scene_detector=_FakeSceneDetector(duration=9.0),
+                asr_provider=FakeAsrTranscriptionProvider(),
+                visual_provider=FakeVisualUnderstandingProvider(),
+            ).execute_decompose(job_b.id)
+            == "decomposed"
+        )
+        await svc.freeze_contract(
+            job_id=job_b.id,
+            product_id=prod_id,
+            selected_fact_ids=[confirmed_fact_id],
+            primary_mechanism="proof-demonstration",
+            selected_component="proof_device",
+        )
+        await svc.request_adapt(job_id=job_b.id)
+        await db_session.execute(
+            text("UPDATE product_facts SET status = 'rejected' WHERE id = :fid"),
+            {"fid": confirmed_fact_id},
+        )
+        await db_session.flush()
+        assert (
+            await ViralReplicationExecutor(
+                db_session, tenant_id=tid, output_root=tmp_path
+            ).execute_adapt(job_b.id)
+            == "failed"
+        )
+        await db_session.refresh(job_b)
+        assert job_b.error_code == "FACT_UNCONFIRMED"
+
+        # Case C: reconciling -> confirm_charged settles 60; confirm_not_charged releases 60.
+        job_c1 = await svc.create_job(
+            reference_upload_id=upload.id,
+            target_duration_seconds=15,
+            aspect_ratio="9:16",
+            rights_declaration_input={
+                "accepted": True,
+                "policy_version": CURRENT_RIGHTS_POLICY_VERSION,
+            },
+            idempotency_key="vr-c3-rec-chg",
+        )
+        await svc.request_decompose(job_id=job_c1.id)
+        job_c1.status = "reconciling"
+        job_c2 = await svc.create_job(
+            reference_upload_id=upload.id,
+            target_duration_seconds=15,
+            aspect_ratio="9:16",
+            rights_declaration_input={
+                "accepted": True,
+                "policy_version": CURRENT_RIGHTS_POLICY_VERSION,
+            },
+            idempotency_key="vr-c3-rec-rel",
+        )
+        await svc.request_decompose(job_id=job_c2.id)
+        job_c2.status = "reconciling"
+        await db_session.flush()
+
+        r1 = await svc.reconcile_reconciling_job(
+            job_id=job_c1.id,
+            decision="confirm_charged",
+            operator="coord-ops",
+            note="Vendor billed request",
+        )
+        r2 = await svc.reconcile_reconciling_job(
+            job_id=job_c2.id,
+            decision="confirm_not_charged",
+            operator="coord-ops",
+            note="Vendor confirmed no charge",
+        )
+        assert r1.error_code == "VIRAL_REPLICATION_RECONCILED_CHARGED"
+        assert r2.error_code == "VIRAL_REPLICATION_RECONCILED_NOT_CHARGED"
+
+    res_tot, set_tot, rel_tot = await PointsLedgerRepository(
+        db_session, tenant_id=tid
+    ).get_tenant_credit_totals()
+    # Settled: job_a decomp (60) + job_b decomp (60) + job_c1 (60) = 180.
+    # Released: job_a adapt (120) + job_b adapt (120) + job_c2 (60) = 300.
+    assert (res_tot - base_res, set_tot - base_set, rel_tot - base_rel) == (0, 180, 300)
+
+
+@pytest.mark.asyncio
+async def test_ocr_only_silent_video_blocks_copy_and_zero_canary_leak(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """Coordinator #4 & #5: OCR-only silent video blocks copy & no canary leaks anywhere."""
+    from app.adapters.db.viral_replication_models import (
+        ViralReplicationArtifactRecord,
+        ViralReplicationContractRecord,
+    )
+    from app.ports.viral_replication import OcrTextSegment
+
+    monkeypatch.setattr(settings, "viral_replication_enabled", True)
+    monkeypatch.setattr(settings, "video_project_output_dir", str(tmp_path))
+    tid = SYNTHETIC_TEST_TENANT_ID
+    await _set_relative_credit_limit(db_session, tid, 500)
+    upload, _ = await _seed_verified_upload(db_session, tenant_id=tid, output_root=tmp_path)
+    ocr_canary = "纯钛内胆双层保温防腐蚀"
+    app, _p, sid, _csrf = await _login_web_client(db_session, monkeypatch)
+
+    with tenant_scope(tid):
+        prod_svc = ProductService(db_session)
+        view = await prod_svc.create_manual_product(
+            title="字幕防照搬测试商品",
+            description="测试",
+            category_path=("家居",),
+            images=(),
+            price_amount=None,
+            price_currency=None,
+            facts=[
+                FactCommand(
+                    claim_type="feature",
+                    claim=ocr_canary,
+                    value={},
+                    evidence_kind="user_assertion",
+                    evidence_locator="manual",
+                    evidence_excerpt=ocr_canary,
+                    confidence=Decimal(1),
+                )
+            ],
+        )
+        fact_id = view.facts[0].id
+        await db_session.execute(
+            text("UPDATE product_facts SET status = 'confirmed' WHERE id = :fid"),
+            {"fid": fact_id},
+        )
+        await db_session.flush()
+
+        svc = ViralReplicationService(db_session, tenant_id=tid)
+        job = await svc.create_job(
+            reference_upload_id=upload.id,
+            target_duration_seconds=15,
+            aspect_ratio="9:16",
+            rights_declaration_input={
+                "accepted": True,
+                "policy_version": CURRENT_RIGHTS_POLICY_VERSION,
+            },
+            idempotency_key="vr-ocr-canary",
+        )
+        await svc.request_decompose(job_id=job.id)
+        caplog.clear()
+        with caplog.at_level("DEBUG"):
+            assert (
+                await ViralReplicationExecutor(
+                    db_session,
+                    tenant_id=tid,
+                    output_root=tmp_path,
+                    scene_detector=_FakeSceneDetector(duration=9.0, has_audio=False),
+                    asr_provider=FakeAsrTranscriptionProvider({}),
+                    visual_provider=FakeVisualUnderstandingProvider(
+                        ocr_fixtures_by_sha256={
+                            upload.sha256: [OcrTextSegment(0.0, 5.0, ocr_canary)]
+                        }
+                    ),
+                ).execute_decompose(job.id)
+                == "decomposed"
+            )
+        assert ocr_canary not in caplog.text
+        await svc.freeze_contract(
+            job_id=job.id,
+            product_id=view.product_id,
+            selected_fact_ids=[fact_id],
+            primary_mechanism="proof-demonstration",
+            selected_component="proof_device",
+        )
+        await svc.request_adapt(job_id=job.id)
+        assert (
+            await ViralReplicationExecutor(
+                db_session, tenant_id=tid, output_root=tmp_path
+            ).execute_adapt(job.id)
+            == "failed"
+        )
+        await db_session.refresh(job)
+        assert job.error_code == "ORIGINALITY_COPY_DETECTED"
+
+        # Verify canary is absent from job row, artifacts, contracts, and HTTP detail response.
+        assert ocr_canary not in str(job.source_fingerprints)
+        assert ocr_canary not in (job.error_detail or "")
+        arts = list(
+            await db_session.scalars(
+                select(ViralReplicationArtifactRecord).where(
+                    ViralReplicationArtifactRecord.job_id == job.id
+                )
+            )
+        )
+        for art in arts:
+            assert ocr_canary not in str(art.payload)
+        contract = await db_session.scalar(
+            select(ViralReplicationContractRecord).where(
+                ViralReplicationContractRecord.job_id == job.id
+            )
+        )
+        assert contract is not None and ocr_canary not in str(contract.artifact_payload)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url=HTTPS_ORIGIN) as client:
+        client.cookies.set(WEB_SESSION_COOKIE_NAME, sid)
+        det = await client.get(f"/api/v1/viral-replications/{job.id}")
+        assert det.status_code == 200
+        assert ocr_canary not in det.text
+
+
+@pytest.mark.asyncio
+async def test_m8_repo_tenant_isolation_and_m2_idempotent_reservation_id(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Coordinator #7 (M-2 & M-8): repo tenant predicate & authoritative reservation_id."""
+    from app.adapters.db.viral_replication_repository import ViralReplicationRepository
+    from app.application.points_ledger import PointsLedgerService
+
+    monkeypatch.setattr(settings, "viral_replication_enabled", True)
+    monkeypatch.setattr(settings, "video_project_output_dir", str(tmp_path))
+    tid_a = SYNTHETIC_TEST_TENANT_ID
+    tid_b = uuid4()
+    now = datetime.now(UTC)
+    await db_session.execute(
+        text(
+            "INSERT INTO tenants (id, name, kind, created_at, updated_at) "
+            "VALUES (:id, 'B-M8', 'personal', :now, :now)"
+        ),
+        {"id": tid_b, "now": now},
+    )
+    await _set_relative_credit_limit(db_session, tid_a, 500)
+    upload, _ = await _seed_verified_upload(db_session, tenant_id=tid_a, output_root=tmp_path)
+    prod_id, _s, fact_id, _pf = await _seed_product_with_facts(db_session, tenant_id=tid_a)
+
+    with tenant_scope(tid_a):
+        svc = ViralReplicationService(db_session, tenant_id=tid_a)
+        job = await svc.create_job(
+            reference_upload_id=upload.id,
+            target_duration_seconds=15,
+            aspect_ratio="9:16",
+            rights_declaration_input={
+                "accepted": True,
+                "policy_version": CURRENT_RIGHTS_POLICY_VERSION,
+            },
+            idempotency_key="vr-m2-m8",
+        )
+        # Pre-seed a ledger reservation under vr:decompose:<job.id> to verify M-2 adopts its ID.
+        preset_res_id = uuid4()
+        await PointsLedgerService(db_session, tenant_id=tid_a).reserve_viral_replication_stage(
+            reservation_id=preset_res_id,
+            idempotency_key=f"vr:decompose:{job.id}",
+            stage="decompose",
+            viral_job_id=job.id,
+            provider="fake-viral-decompose",
+            model="local-ffmpeg+fake-v1",
+            estimated_cost_cny=Decimal(0),
+            sell_price_card_version=job.sell_price_card_version,
+        )
+        await svc.request_decompose(job_id=job.id)
+        await db_session.refresh(job)
+        assert job.decompose_reservation_id == preset_res_id
+
+        assert (
+            await ViralReplicationExecutor(
+                db_session,
+                tenant_id=tid_a,
+                output_root=tmp_path,
+                scene_detector=_FakeSceneDetector(duration=9.0),
+                asr_provider=FakeAsrTranscriptionProvider(),
+                visual_provider=FakeVisualUnderstandingProvider(),
+            ).execute_decompose(job.id)
+            == "decomposed"
+        )
+        await svc.freeze_contract(
+            job_id=job.id,
+            product_id=prod_id,
+            selected_fact_ids=[fact_id],
+            primary_mechanism="proof-demonstration",
+            selected_component="proof_device",
+        )
+
+    # M-8: tenant B repo calls MUST NOT read tenant A contract or artifacts.
+    repo_b = ViralReplicationRepository(db_session, tenant_id=tid_b)
+    assert await repo_b.get_contract(job.id) is None
+    assert await repo_b.list_artifacts(job.id) == []
+    assert await repo_b.get_latest_artifact(job.id, "decomposition_map") is None
+
+
+@pytest.mark.asyncio
+async def test_dead_letter_redacts_exception_message_for_viral_replication_job(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """Coordinator #4: worker_dead_letters.error_detail must not carry raw exception message."""
+    import asyncio
+    import os
+    import subprocess
+
+    from sqlalchemy.engine import make_url
+    from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+    from sqlalchemy.pool import NullPool
+
+    from app.adapters.db.video_project_models import WorkerDeadLetterRecord
+    from app.worker.tasks import _execute_bounded_task
+
+    canary = "绝对禁止进入死信表的参考视频原文金丝雀"
+    base_url = os.environ["TEST_DATABASE_URL"]
+    parsed = make_url(base_url)
+    dl_db_name = f"rem_test_b7_dl_{uuid4().hex[:8]}"
+    admin_url = parsed.set(database="postgres")
+    dl_url = parsed.set(database=dl_db_name).render_as_string(hide_password=False)
+    repo_root = Path(__file__).resolve().parents[5]
+    admin_engine = create_async_engine(admin_url, isolation_level="AUTOCOMMIT")
+    try:
+        async with admin_engine.connect() as conn:
+            await conn.execute(text(f'CREATE DATABASE "{dl_db_name}"'))
+        proc = await asyncio.to_thread(
+            subprocess.run,
+            [
+                "python",
+                "-m",
+                "alembic",
+                "-c",
+                str(repo_root / "apps" / "api" / "alembic.ini"),
+                "upgrade",
+                "head",
+            ],
+            cwd=repo_root,
+            env={**os.environ, "REM_DATABASE_URL": dl_url},
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert proc.returncode == 0, f"alembic upgrade failed:\n{proc.stderr}\n{proc.stdout}"
+
+        monkeypatch.setattr(settings, "database_url", dl_url)
+        monkeypatch.setattr(settings, "viral_replication_enabled", True)
+        monkeypatch.setattr(settings, "video_project_output_dir", str(tmp_path))
+
+        tid = uuid4()
+        uid = uuid4()
+        jid = uuid4()
+        now = datetime.now(UTC)
+        engine = create_async_engine(dl_url, poolclass=NullPool)
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        try:
+            async with factory() as s, s.begin():
+                await s.execute(
+                    text(
+                        "INSERT INTO tenants (id, name, kind, created_at, updated_at) "
+                        "VALUES (:id, 'DL-Redact', 'personal', :now, :now)"
+                    ),
+                    {"id": tid, "now": now},
+                )
+                await s.execute(
+                    text(
+                        "INSERT INTO direct_uploads ("
+                        "id, tenant_id, object_key, filename, declared_content_type, "
+                        "declared_size_bytes, max_size_bytes, purpose, storage_backend, "
+                        "signature_nonce, status, actual_size_bytes, verified_mime_type, "
+                        "sha256, expires_at, verified_at, created_at, updated_at"
+                        ") VALUES ("
+                        ":id, :tid, :key, 'ref.mp4', 'video/mp4', 128, 2048, "
+                        "'reference_video', 'local', 'dl-nonce', 'verified', 128, 'video/mp4', "
+                        ":sha, :exp, :now, :now, :now)"
+                    ),
+                    {
+                        "id": uid,
+                        "tid": tid,
+                        "key": f"tenants/{tid}/uploads/{uid}/ref.mp4",
+                        "sha": "e" * 64,
+                        "exp": now + timedelta(minutes=15),
+                        "now": now,
+                    },
+                )
+                await s.execute(
+                    text(
+                        "INSERT INTO viral_replication_jobs ("
+                        "id, tenant_id, reference_upload_id, reference_sha256, status, "
+                        "target_duration_seconds, aspect_ratio, language, sell_price_card_version, "
+                        "idempotency_key, created_at, updated_at"
+                        ") VALUES ("
+                        ":id, :tid, :uid, :sha, 'decomposing', 15, '9:16', 'zh-CN', "
+                        "'sell-provisional-v2', 'dl-idem', :now, :now)"
+                    ),
+                    {"id": jid, "tid": tid, "uid": uid, "sha": "e" * 64, "now": now},
+                )
+
+            class _FakeTask:
+                max_retries = 0
+                request = type("Req", (), {"retries": 0, "id": "celery-dl-1"})()
+
+            async def _boom() -> str:
+                raise RuntimeError(f"provider failed echoing {canary}")
+
+            await asyncio.to_thread(
+                _execute_bounded_task,
+                _FakeTask(),
+                task_name="app.worker.tasks.run_viral_replication_decompose",
+                entity_type="viral_replication_job",
+                entity_id=jid,
+                tenant_id=str(tid),
+                runner=_boom,
+            )
+
+            async with factory() as s:
+                dl_row = await s.scalar(
+                    select(WorkerDeadLetterRecord).where(WorkerDeadLetterRecord.entity_id == jid)
+                )
+                assert dl_row is not None
+                assert dl_row.error_detail == "RuntimeError"
+                assert canary not in dl_row.error_detail
+                vr_row = await s.scalar(
+                    select(ViralReplicationJobRecord).where(ViralReplicationJobRecord.id == jid)
+                )
+                assert vr_row is not None
+                assert vr_row.status == "reconciling"
+                assert vr_row.error_detail == "RuntimeError"
+                assert canary not in (vr_row.error_detail or "")
+        finally:
+            await engine.dispose()
+    finally:
+        async with admin_engine.connect() as conn:
+            await conn.execute(text(f'DROP DATABASE IF EXISTS "{dl_db_name}" WITH (FORCE)'))
+        await admin_engine.dispose()

@@ -78,8 +78,22 @@ class AsrTranscriptionPort(Protocol):
     async def transcribe(self, request: AsrTranscriptionRequest) -> AsrTranscriptionResult: ...
 
 
+VisualBeatLabel = Literal[
+    "opening_hook",
+    "pain_point",
+    "demonstration_beat",
+    "proof_reveal",
+    "experience_cue",
+    "closing_cta",
+    "continuous_fallback",
+    "structural_segment",
+]
+
+
 @dataclass(frozen=True, slots=True)
 class VisualBeat:
+    """Structured visual beat without any free-text summary fields."""
+
     start_seconds: float
     end_seconds: float
     dimension: Literal[
@@ -95,17 +109,28 @@ class VisualBeat:
         "claim_candidate",
         "unknown",
     ]
-    summary: str
+    beat_label: VisualBeatLabel
     availability: AvailabilityState
 
 
 @dataclass(frozen=True, slots=True)
+class OcrTextSegment:
+    """Transient on-screen OCR/subtitle text converted to HMAC hashes at the port boundary."""
+
+    start_seconds: float
+    end_seconds: float
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
 class VisualClaimCandidate:
+    """Structured claim candidate; stores only an irreversible hash, never raw text."""
+
     claim_id: str
     start_seconds: float
     end_seconds: float
     claim_type: str
-    normalized_hint: str
+    claim_hash: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -122,6 +147,7 @@ class VisualUnderstandingResult:
     beats: tuple[VisualBeat, ...]
     claim_candidates: tuple[VisualClaimCandidate, ...]
     unknowns: tuple[str, ...]
+    ocr_segments: tuple[OcrTextSegment, ...] = ()
     provider: str = "fake-visual"
     model: str = "fake-visual-v1"
 

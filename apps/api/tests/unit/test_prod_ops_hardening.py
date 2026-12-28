@@ -126,3 +126,13 @@ def test_alert_rules_and_ops_scripts_exist_in_repo() -> None:
     ]
     missing = [rel for rel in required_paths if not (REPO_ROOT / rel).is_file()]
     assert missing == [], f"Missing required M3-5 ops/observability files: {missing}"
+
+
+def test_prod_compose_reconciler_mounts_outputs_data_for_purge() -> None:
+    compose = yaml.safe_load(PROD_COMPOSE.read_text(encoding="utf-8"))
+    rec_cfg = compose["services"]["reconciler"]
+    volumes = rec_cfg.get("volumes") or []
+    assert any("outputs-data:/workspace/outputs" in str(v) for v in volumes), (
+        "reconciler must mount outputs-data:/workspace/outputs to purge expired reference videos"
+    )
+    assert rec_cfg.get("read_only") is True

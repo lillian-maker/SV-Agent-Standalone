@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
@@ -38,6 +38,7 @@ from app.domain.viral_replication.fact_mapping import (
     map_reference_claims_to_facts,
     validate_selected_fact_ids_confirmed,
 )
+from app.domain.viral_replication.originality import resolve_fingerprint_hmac_key
 from app.domain.viral_replication.rights import (
     RightsDeclarationError,
     parse_persisted_rights_declaration,
@@ -76,6 +77,16 @@ class ViralReplicationCreateProjectResult:
     storyboard_version_id: UUID
     status: str
     script_gate_required: bool = True
+
+
+@dataclass(frozen=True, slots=True)
+class ViralReplicationReconcileResult:
+    job_id: UUID
+    status: str
+    decision: Literal["confirm_charged", "confirm_not_charged"]
+    reservation_id: UUID | None
+    stage: str | None
+    error_code: str
 
 
 def _ensure_enabled() -> None:
@@ -341,7 +352,7 @@ class ViralReplicationService:
         res_id = job.decompose_reservation_id or uuid4()
         idem_key = job.decompose_idempotency_key or f"vr:decompose:{job.id}"
         ledger = PointsLedgerService(self._session, tenant_id=self._tenant_id)
-        _entry, quote = await ledger.reserve_viral_replication_stage(
+        entry, quote = await ledger.reserve_viral_replication_stage(
             reservation_id=res_id,
             idempotency_key=idem_key,
             stage="decompose",
@@ -351,8 +362,9 @@ class ViralReplicationService:
             estimated_cost_cny=Decimal(0),
             sell_price_card_version=job.sell_price_card_version,
         )
-        job.decompose_reservation_id = res_id
-        job.decompose_idempotency_key = idem_key
+        # M-2: always persist the ledger entry's authoritative reservation_id on idempotent replay.
+        job.decompose_reservation_id = entry.reservation_id
+        job.decompose_idempotency_key = entry.idempotency_key
         job.decompose_credits = quote.credits
         job.status = "decomposing"
         job.error_code = None
@@ -442,10 +454,12 @@ class ViralReplicationService:
 
         claim_candidates = list((job.source_fingerprints or {}).get("claim_candidates") or ())
         selected_fact_map = {fid: all_facts[fid] for fid in validated_selected}
+        hmac_key = resolve_fingerprint_hmac_key(settings.identity_hash_key)
         mapping = map_reference_claims_to_facts(
             claim_candidates=claim_candidates,
             selected_facts=selected_fact_map,
             excluded_fact_ids=validated_excluded,
+            hmac_key=hmac_key,
         )
 
         rb_rec = await self._repo.get_latest_artifact(job.id, "reference_bundle")
@@ -573,7 +587,7 @@ class ViralReplicationService:
         res_id = job.adapt_reservation_id or uuid4()
         idem_key = job.adapt_idempotency_key or f"vr:adapt:{job.id}"
         ledger = PointsLedgerService(self._session, tenant_id=self._tenant_id)
-        _entry, quote = await ledger.reserve_viral_replication_stage(
+        entry, quote = await ledger.reserve_viral_replication_stage(
             reservation_id=res_id,
             idempotency_key=idem_key,
             stage="adapt",
@@ -583,8 +597,9 @@ class ViralReplicationService:
             estimated_cost_cny=Decimal(0),
             sell_price_card_version=job.sell_price_card_version,
         )
-        job.adapt_reservation_id = res_id
-        job.adapt_idempotency_key = idem_key
+        # M-2: always persist the ledger entry's authoritative reservation_id on idempotent replay.
+        job.adapt_reservation_id = entry.reservation_id
+        job.adapt_idempotency_key = entry.idempotency_key
         job.adapt_credits = quote.credits
         job.status = "adapting"
         job.error_code = None
@@ -691,4 +706,85 @@ class ViralReplicationService:
             storyboard_version_id=storyboard.id,
             status="awaiting_approval",
             script_gate_required=True,
+        )
+
+    async def reconcile_reconciling_job(
+        self,
+        *,
+        job_id: UUID,
+        decision: Literal["confirm_charged", "confirm_not_charged"],
+        operator: str,
+        note: str,
+    ) -> ViralReplicationReconcileResult:
+        """Operator reconciliation for a viral replication job stuck in 'reconciling'."""
+        cleaned_operator = operator.strip()
+        cleaned_note = note.strip()[:300]
+        if not cleaned_operator:
+            raise ViralReplicationError("INVALID_REQUEST", 422, "operator must not be empty.")
+        if not cleaned_note:
+            raise ViralReplicationError("INVALID_REQUEST", 422, "note must not be empty.")
+
+        job = await self._repo.get_job(job_id, for_update=True)
+        if job is None:
+            raise ViralReplicationError(
+                "VIRAL_REPLICATION_NOT_FOUND",
+                404,
+                "Viral replication job not found.",
+            )
+        if job.status != "reconciling":
+            raise ViralReplicationError(
+                "VIRAL_REPLICATION_STATE_INVALID",
+                409,
+                f"Job status '{job.status}' is not reconciling.",
+            )
+
+        ledger = PointsLedgerService(self._session, tenant_id=self._tenant_id)
+        target_res_id: UUID | None = None
+        target_stage: str | None = None
+        for stage_name, cand_res_id in (
+            ("adapt", job.adapt_reservation_id),
+            ("decompose", job.decompose_reservation_id),
+        ):
+            if cand_res_id is None:
+                continue
+            reserve_row = await ledger.repository.get_reserve_entry(cand_res_id)
+            terminal_row = await ledger.repository.get_terminal_entry(cand_res_id)
+            if reserve_row is not None and terminal_row is None:
+                target_res_id = cand_res_id
+                target_stage = stage_name
+                break
+
+        meta = {"operator": cleaned_operator, "note": cleaned_note}
+        if decision == "confirm_charged":
+            err_code = "VIRAL_REPLICATION_RECONCILED_CHARGED"
+            if target_res_id is not None:
+                await ledger.settle(
+                    reservation_id=target_res_id,
+                    actual_units={"stage": target_stage or "decompose"},
+                    outcome="reconciled_charged",
+                    reason_code=err_code,
+                    metadata=meta,
+                )
+        else:
+            err_code = "VIRAL_REPLICATION_RECONCILED_NOT_CHARGED"
+            if target_res_id is not None:
+                await ledger.release(
+                    reservation_id=target_res_id,
+                    outcome="released",
+                    reason_code=err_code,
+                    metadata=meta,
+                )
+
+        job.status = "failed"
+        job.error_code = err_code
+        job.error_detail = f"Reconciled ({decision}) by {cleaned_operator}."
+        job.updated_at = datetime.now(UTC)
+        await self._session.flush()
+        return ViralReplicationReconcileResult(
+            job_id=job.id,
+            status=job.status,
+            decision=decision,
+            reservation_id=target_res_id,
+            stage=target_stage,
+            error_code=err_code,
         )

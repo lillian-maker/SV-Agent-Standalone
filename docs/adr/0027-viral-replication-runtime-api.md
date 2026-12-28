@@ -15,18 +15,22 @@
 3. **参考视频保留期、清除范围与下载收紧**：
    - 仅支持用户直传（禁抓第三方链接）；`direct_uploads` complete 基础校验不含病毒或内容安全扫描。
    - 新增配置 `REM_REFERENCE_VIDEO_RETENTION_DAYS=7`、`REM_REFERENCE_VIDEO_PURGE_MAX_DEFER_HOURS=24`、`REM_REFERENCE_VIDEO_MAX_DURATION_SECONDS=180`、`REM_REFERENCE_VIDEO_ALLOW_INLINE_PREVIEW=false`。
-   - 到期清除不仅删除视频字节（置 `status='purged'`），也不留存转写/OCR 原文案全文；拆解结果仅存防照搬所需的最小指纹（归一化 n-gram 哈希集合、句段哈希、时间区间、抽帧 dHash 与音频指纹），清除后防照搬检查仍可执行。
+   - **开关关闭时仍生效**：出于隐私与版权最小化原则，即使 `REM_VIRAL_REPLICATION_ENABLED=false`，`reference_video` 的到期清除与默认 `403 UPLOAD_DOWNLOAD_RESTRICTED` 下载限制仍持续生效。
+   - 到期清除采用两阶段事务（`verified -> purging -> purged`，`reconciler` 挂载 `outputs-data` 并注入 `DualWriteObjectStore` 先删 COS 再删本地缓存，任务行加锁使用 `skip_locked`）：删除失败时回退为 `verified` 等待下轮重试并递增告警指标 `sv_agent_reference_video_purge_failures_total`；同时清理 `source_fingerprints` 中可能残留的原文字段。
+   - 不留存转写/OCR 原文案全文；拆解结果仅存防照搬所需的最小指纹（使用服务端密钥 `identity_hash_key` 计算的 HMAC-SHA256 n-gram 哈希集合、句段哈希、时间区间、抽帧 dHash 与音频指纹），清除后防照搬检查仍可执行。视觉端口 `VisualBeat` 仅允许枚举 `beat_label`，`VisualClaimCandidate` 仅允许 `claim_hash`，不得传入/保存自由文本。
    - 若到期时关联任务处于 `decomposing`，顺延至终态（最长顺延 24 小时，超时照删并置失败、释放预扣）。清理严格限定 `purpose='reference_video'`。
-   - `GET /api/v1/uploads/{id}/file` 对 `reference_video` 默认返 `403 UPLOAD_DOWNLOAD_RESTRICTED`；打开预览开关后仅限同租户 `Content-Disposition: inline` + `Cache-Control: no-store`。
+   - `GET /api/v1/uploads/{id}/file` 对 `reference_video` 默认返 `403 UPLOAD_DOWNLOAD_RESTRICTED`（豁免拦截 `409 ARTIFACT_WAIVED_NOT_DELIVERABLE` 优先）；打开预览开关后仅限同租户 `Content-Disposition: inline` + `Cache-Control: no-store`。
 4. **防照搬集中阈值（`domain/viral_replication/originality.py`，零新增第三方依赖）**：
-   - 文本：`TEXT_CJK_NGRAM_SIZE=4`、`TEXT_EN_NGRAM_SIZE=3`、`MAX_TEXT_NGRAM_OVERLAP_RATIO=0.15`、`MAX_CONSECUTIVE_CJK_NGRAM_HITS=5`（等价连续 8 汉字）、`MAX_CONSECUTIVE_EN_NGRAM_HITS=3`（等价连续 5 英文词）。
-   - 视觉：`MIN_FRAME_DHASH_HAMMING_DISTANCE=10`（基于 FFmpeg 9×8 灰度流计算的 64-bit dHash）。
-   - 音频：`MAX_AUDIO_FINGERPRINT_SIMILARITY=0.85`（基于 FFmpeg 8kHz 单声道 PCM 的确定性本地能量包络指纹相似度）。
-   - 日志严禁输出转写、OCR 或原文案任何片段，仅记长度、sha256、时间区间与数量。
-5. **本地切分 + 新端口 + 异步执行**：
+   - 文本（**当前生效**）：同时覆盖 ASR 口播转写与视觉 OCR/字幕文本，在端口边界内立即转为带密钥的 HMAC-SHA256 n-gram 哈希，套用前与清除参考视频后均生效。阈值：`TEXT_CJK_NGRAM_SIZE=4`、`TEXT_EN_NGRAM_SIZE=3`、`MAX_TEXT_NGRAM_OVERLAP_RATIO=0.15`、`MAX_CONSECUTIVE_CJK_NGRAM_HITS=5`（等价连续 8 汉字）、`MAX_CONSECUTIVE_EN_NGRAM_HITS=3`（等价连续 5 英文词）。
+   - 视觉（**尚未生效，留给出片完整性门禁 / 后续波次**）：`MIN_FRAME_DHASH_HAMMING_DISTANCE=10`（基于 FFmpeg 9×8 灰度流计算的 64-bit dHash）。当前仅提取并保存参考视频指纹，出片后比对将在后续波次接入出片完整性门禁。
+   - 音频（**尚未生效，留给出片完整性门禁 / 后续波次**）：`MAX_AUDIO_FINGERPRINT_SIMILARITY=0.85`（基于 FFmpeg 8kHz 单声道 PCM 的确定性本地能量包络指纹相似度）。当前仅提取并保存参考视频指纹，出片后比对将在后续波次接入出片完整性门禁。
+   - 日志与死信（`worker_dead_letters`）严禁输出转写、OCR、异常消息原文或原文案任何片段；死信仅记录异常类名。
+5. **本地切分 + 新端口 + 异步执行 + 对账处置**：
    - 新增 `SceneCutDetectorPort`（默认本地免费 FFmpeg `select='gt(scene,0.35)',showinfo`，已知切点合成视频精度 `±0.25s`）、`AsrTranscriptionPort` 与 `VisualUnderstandingPort`（开发期仅用确定性假供应商）。
-   - 拆解与套用走 Outbox + Celery 异步执行（重启后由 `worker/reconciler.py` 自动恢复），无口播/无切分点按部分成功降级处理（`not_present` / 单段 `[0, duration]`）。
-6. **计价与防超卖**：在 `sell_price_cards.json` 保留 `sell-provisional-v1` 原值与默认不变，追加 `sell-provisional-v2`（`provisional: true`）：`viral_replication_decompose_credits=60`、`viral_replication_adapt_credits=120`（两档独立预扣/结算/释放幂等键，复用 `PointsLedgerService` 含 MCP 在途占用校验，待负责人拍板正式价）。
+   - 拆解与套用走 Outbox + Celery 异步执行（重启后由 `worker/reconciler.py` 自动恢复；`dead_letter_due` 使用数据库 `now()` 且仅对租约已到期的 `leased` 事件判定死信）。执行器严格白名单放行 `decomposing`/`adapting` 并在调用供应商前确认本阶段预扣存在且未终结。
+   - 确定未调用供应商的已知失败（`StepBlocked` 付费开关关闭、冻结后卖点被驳回、`StoryboardNotReadyError`、`StoryboardIdempotencyConflictError`）在执行器内直接释放预扣并置 `failed`。
+   - 对进入 `reconciling` 的任务，提供运维对账子命令：`python -m app.worker.reconciler resolve-viral-replication-reconciling --tenant-id <id> --job-id <id> --decision confirm_charged|confirm_not_charged --operator <op> --note <note>`。`confirm_charged` 按预扣结算并置 `failed`（`VIRAL_REPLICATION_RECONCILED_CHARGED`）；`confirm_not_charged` 释放预扣并置 `failed`（`VIRAL_REPLICATION_RECONCILED_NOT_CHARGED`）。
+6. **计价与防超卖**：在 `sell_price_cards.json` 保留 `sell-provisional-v1` 原值与默认不变，追加 `sell-provisional-v2`（`provisional: true`）：`viral_replication_decompose_credits=60`、`viral_replication_adapt_credits=120`（两档独立预扣/结算/释放幂等键，复用 `PointsLedgerService` 含 MCP 在途占用校验，待负责人拍板正式价）。**M-3 说明**：当前假供应商路径将 `estimated_cost_cny` 写死为 `0`，**接入真实供应商前必须接上真实成本报价与 D-75 成本上限校验**。
 7. **卖点红线与 B2 产线衔接**：仅允许绑定 `confirmed`/`locked` 卖点；无对应卖点标 `unsupported`（“无法支持”）且不进入口播/字幕；引用 `proposed`/`rejected` 返 `422 FACT_UNCONFIRMED`。套用生成真实 `ScriptVersion` + `StoryboardVersion` 草稿；B7 自有建项入口强校验 `StoryboardReviewService.approval_state == "approved"`，且**不传 `skip_script_gate=true`**（项目仍停在脚本闸门）。
 8. **开关与 MCP**：新增 `REM_VIRAL_REPLICATION_ENABLED=false`（驱动元数据开关 `reference_video_intent`、`viral_replication`）。关闭时 `intents` 仍返 `422 INTENT_KIND_NOT_ENABLED`，新接口统一返 `422 VIRAL_REPLICATION_NOT_ENABLED`。W3 不经 MCP 开放爆款复刻（不改灵魂仓与 `contracts-pin.json`）。
 

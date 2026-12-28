@@ -3369,6 +3369,30 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         seller_message="异步派发超过最大等待时长，任务已终止并释放预扣。",
         category="job",
     ),
+    "VIRAL_REPLICATION_RECONCILED_CHARGED": ErrorCodeMapping(
+        internal_code="VIRAL_REPLICATION_RECONCILED_CHARGED",
+        soul_code="RUN_NOT_RETRYABLE",
+        is_gap=False,
+        default_http_status=409,
+        seller_message="人工核查确认本次复刻调用已实际计费，预扣已结算。",
+        category="rate_budget",
+    ),
+    "VIRAL_REPLICATION_RECONCILED_NOT_CHARGED": ErrorCodeMapping(
+        internal_code="VIRAL_REPLICATION_RECONCILED_NOT_CHARGED",
+        soul_code="RUN_NOT_RETRYABLE",
+        is_gap=False,
+        default_http_status=409,
+        seller_message="人工核查确认本次复刻调用未计费，预扣已释放。",
+        category="rate_budget",
+    ),
+    "STORYBOARD_CONFLICT": ErrorCodeMapping(
+        internal_code="STORYBOARD_CONFLICT",
+        soul_code="RUN_NOT_RETRYABLE",
+        is_gap=False,
+        default_http_status=409,
+        seller_message="分镜草稿生成发生幂等冲突，请重试或刷新任务状态。",
+        category="studio",
+    ),
 }
 
 GAP_ERROR_CODES: frozenset[str] = frozenset(

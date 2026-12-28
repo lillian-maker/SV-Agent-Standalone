@@ -32,13 +32,20 @@ from app.adapters.providers.fake_viral_providers import (
 from app.adapters.storage.object_store import DualWriteObjectStore
 from app.application.paid_calls_guard import ensure_paid_calls_enabled
 from app.application.points_ledger import PointsLedgerService
-from app.application.storyboard_reviews import StoryboardReviewService
+from app.application.storyboard_reviews import (
+    StoryboardIdempotencyConflictError,
+    StoryboardNotReadyError,
+    StoryboardReviewService,
+)
+from app.application.video_projects import StepBlocked
 from app.domain.common.canonical import canonical_digest
+from app.domain.products.entities import FactStatus
 from app.domain.scripts.validation import validate_script
 from app.domain.viral_replication.contract_builder import build_decomposition_artifacts
 from app.domain.viral_replication.originality import (
     build_text_fingerprints,
     check_text_originality,
+    resolve_fingerprint_hmac_key,
 )
 from app.domain.viral_replication.script_adapter import (
     AdaptationValidationError,
@@ -49,12 +56,25 @@ from app.ports.viral_replication import (
     AsrTranscriptionRequest,
     SceneCutDetectorError,
     SceneCutDetectorPort,
+    VisualBeatLabel,
     VisualUnderstandingPort,
     VisualUnderstandingRequest,
 )
 from app.settings import settings
 
 LOGGER = logging.getLogger(__name__)
+
+# Fixed server-owned observation strings per VisualBeatLabel (never accepts provider free text).
+_BEAT_OBSERVATION_BY_LABEL: dict[VisualBeatLabel, str] = {
+    "opening_hook": "Opening hook timing slot observed locally.",
+    "pain_point": "Pain tension timing slot observed locally.",
+    "demonstration_beat": "Demonstration beat timing slot observed locally.",
+    "proof_reveal": "Proof reveal timing slot observed locally.",
+    "experience_cue": "Experience cue timing slot observed locally.",
+    "closing_cta": "Closing call-to-action slot observed locally.",
+    "continuous_fallback": "Single continuous shot fallback; internal beat transitions unknown.",
+    "structural_segment": "Structural segment timing slot observed locally.",
+}
 
 
 class ViralReplicationExecutor:
@@ -96,15 +116,32 @@ class ViralReplicationExecutor:
         job = await self._repo.get_job(job_id, for_update=True)
         if job is None:
             return "missing"
-        if job.status in {"decomposed", "contract_frozen", "adapting", "adapted", "cancelled"}:
+        # Strict allowlist: never re-run terminal, failed, or reconciling jobs.
+        if job.status != "decomposing":
             return job.status
 
-        await ensure_paid_calls_enabled("text")
+        now = datetime.now(UTC)
         ledger = PointsLedgerService(self._session, tenant_id=self._tenant_id)
+        try:
+            await ensure_paid_calls_enabled("text")
+        except StepBlocked as exc:
+            if job.decompose_reservation_id is not None:
+                await ledger.release(
+                    reservation_id=job.decompose_reservation_id,
+                    outcome="released",
+                    reason_code=exc.code,
+                )
+            job.status = "failed"
+            job.error_code = exc.code
+            job.error_detail = "Paid external provider calls are disabled."
+            job.updated_at = now
+            await self._session.flush()
+            return "failed"
+
         if job.decompose_reservation_id is None:
             res_id = uuid4()
             idem_key = f"vr:decompose:{job.id}"
-            _entry, quote = await ledger.reserve_viral_replication_stage(
+            entry, quote = await ledger.reserve_viral_replication_stage(
                 reservation_id=res_id,
                 idempotency_key=idem_key,
                 stage="decompose",
@@ -114,21 +151,30 @@ class ViralReplicationExecutor:
                 estimated_cost_cny=Decimal(0),
                 sell_price_card_version=job.sell_price_card_version,
             )
-            job.decompose_reservation_id = res_id
-            job.decompose_idempotency_key = idem_key
+            # M-2: store authoritative reservation_id returned by the ledger.
+            job.decompose_reservation_id = entry.reservation_id
+            job.decompose_idempotency_key = entry.idempotency_key
             job.decompose_credits = quote.credits
             await self._session.flush()
 
         assert job.decompose_reservation_id is not None
         res_id = job.decompose_reservation_id
+        reserve_row = await ledger.repository.get_reserve_entry(res_id)
+        terminal_row = await ledger.repository.get_terminal_entry(res_id)
+        if reserve_row is None or terminal_row is not None:
+            LOGGER.warning(
+                "skipping decompose execution: reservation missing or already terminal job_id=%s",
+                job.id,
+            )
+            return job.status
+
         upload = await self._session.scalar(
             select(DirectUploadRecord).where(
                 DirectUploadRecord.tenant_id == self._tenant_id,
                 DirectUploadRecord.id == job.reference_upload_id,
             )
         )
-        now = datetime.now(UTC)
-        if upload is None or upload.status == "purged" or upload.purged_at is not None:
+        if upload is None or upload.status != "verified" or upload.purged_at is not None:
             await ledger.release(
                 reservation_id=res_id,
                 outcome="released",
@@ -221,20 +267,24 @@ class ViralReplicationExecutor:
             await self._session.flush()
             return "reconciling"
 
-        # Convert raw transcript segments into irreversible anti-copy hashes IMMEDIATELY.
-        # Raw transcript text is NEVER logged and NEVER persisted.
-        text_fps = build_text_fingerprints(
-            [(seg.start_seconds, seg.end_seconds, seg.text) for seg in asr_res.segments]
-        )
+        # Convert raw ASR transcript AND visual OCR/subtitle segments into keyed HMAC
+        # anti-copy hashes IMMEDIATELY at the port boundary. Raw text is NEVER logged/persisted.
+        hmac_key = resolve_fingerprint_hmac_key(settings.identity_hash_key)
+        combined_text_segments = [
+            *[(seg.start_seconds, seg.end_seconds, seg.text) for seg in asr_res.segments],
+            *[(ocr.start_seconds, ocr.end_seconds, ocr.text) for ocr in visual_res.ocr_segments],
+        ]
+        text_fps = build_text_fingerprints(combined_text_segments, hmac_key=hmac_key)
         LOGGER.info(
             "viral decomposition completed job_id=%s ref_sha=%s duration_s=%.2f cut_count=%d "
-            "transcript_availability=%s segment_count=%d total_char_count=%d frame_hashes=%d",
+            "transcript_availability=%s asr_segments=%d ocr_segments=%d total_char_count=%d frame_hashes=%d",
             job.id,
             job.reference_sha256,
             scene_result.duration_seconds,
             len(scene_result.cuts),
             asr_res.availability,
-            text_fps["segment_count"],
+            len(asr_res.segments),
+            len(visual_res.ocr_segments),
             text_fps["total_char_count"],
             len(scene_result.frame_dhashes),
         )
@@ -245,7 +295,7 @@ class ViralReplicationExecutor:
                 "start_seconds": beat.start_seconds,
                 "end_seconds": beat.end_seconds,
                 "dimension": beat.dimension,
-                "observation": beat.summary,
+                "observation": _BEAT_OBSERVATION_BY_LABEL[beat.beat_label],
                 "availability": beat.availability,
                 "source_refs": [src_ref_id],
             }
@@ -325,7 +375,7 @@ class ViralReplicationExecutor:
                     "start_seconds": c.start_seconds,
                     "end_seconds": c.end_seconds,
                     "claim_type": c.claim_type,
-                    "normalized_hint": c.normalized_hint,
+                    "claim_hash": c.claim_hash,
                 }
                 for c in visual_res.claim_candidates
             ],
@@ -348,18 +398,47 @@ class ViralReplicationExecutor:
         job = await self._repo.get_job(job_id, for_update=True)
         if job is None:
             return "missing"
-        if job.status in {"adapted", "cancelled"}:
+        # Strict allowlist: never re-run terminal, failed, or reconciling jobs.
+        if job.status != "adapting":
             return job.status
+
+        now = datetime.now(UTC)
+        ledger = PointsLedgerService(self._session, tenant_id=self._tenant_id)
         contract = await self._repo.get_contract(job.id)
         if contract is None or job.snapshot_id is None:
+            if job.adapt_reservation_id is not None:
+                await ledger.release(
+                    reservation_id=job.adapt_reservation_id,
+                    outcome="released",
+                    reason_code="REPLICATION_CONTRACT_NOT_FROZEN",
+                )
+            job.status = "failed"
+            job.error_code = "REPLICATION_CONTRACT_NOT_FROZEN"
+            job.error_detail = "Replication contract is missing for adaptation."
+            job.updated_at = now
+            await self._session.flush()
             return "contract_missing"
 
-        await ensure_paid_calls_enabled("text")
-        ledger = PointsLedgerService(self._session, tenant_id=self._tenant_id)
+        try:
+            await ensure_paid_calls_enabled("text")
+        except StepBlocked as exc:
+            if job.adapt_reservation_id is not None:
+                await ledger.release(
+                    reservation_id=job.adapt_reservation_id,
+                    outcome="released",
+                    reason_code=exc.code,
+                )
+            job.status = "failed"
+            job.error_code = exc.code
+            job.error_detail = "Paid external provider calls are disabled."
+            job.updated_at = now
+            await self._session.flush()
+            return "failed"
+
         if job.adapt_reservation_id is None:
             res_id = uuid4()
             idem_key = f"vr:adapt:{job.id}"
-            _entry, quote = await ledger.reserve_viral_replication_stage(
+            entry, quote = await ledger.reserve_viral_replication_stage(
                 reservation_id=res_id,
                 idempotency_key=idem_key,
                 stage="adapt",
@@ -369,26 +448,54 @@ class ViralReplicationExecutor:
                 estimated_cost_cny=Decimal(0),
                 sell_price_card_version=job.sell_price_card_version,
             )
-            job.adapt_reservation_id = res_id
-            job.adapt_idempotency_key = idem_key
+            # M-2: store authoritative reservation_id returned by the ledger.
+            job.adapt_reservation_id = entry.reservation_id
+            job.adapt_idempotency_key = entry.idempotency_key
             job.adapt_credits = quote.credits
             await self._session.flush()
 
         assert job.adapt_reservation_id is not None
         res_id = job.adapt_reservation_id
-        now = datetime.now(UTC)
+        reserve_row = await ledger.repository.get_reserve_entry(res_id)
+        terminal_row = await ledger.repository.get_terminal_entry(res_id)
+        if reserve_row is None or terminal_row is not None:
+            LOGGER.warning(
+                "skipping adapt execution: reservation missing or already terminal job_id=%s",
+                job.id,
+            )
+            return job.status
 
         all_facts = {f.id: f for f in await self._products.list_facts(job.snapshot_id)}
         selected_ids = [UUID(x) for x in contract.selected_fact_ids]
         excluded_ids = [UUID(x) for x in contract.excluded_fact_ids]
+        unconfirmed_after_freeze = [
+            fid
+            for fid in selected_ids
+            if fid not in all_facts
+            or all_facts[fid].status not in {FactStatus.CONFIRMED, FactStatus.LOCKED}
+        ]
+        if unconfirmed_after_freeze:
+            await ledger.release(
+                reservation_id=res_id,
+                outcome="released",
+                reason_code="FACT_UNCONFIRMED",
+            )
+            job.status = "failed"
+            job.error_code = "FACT_UNCONFIRMED"
+            job.error_detail = "One or more selected facts are no longer confirmed."
+            job.updated_at = now
+            await self._session.flush()
+            return "failed"
+
         selected_facts = [all_facts[fid] for fid in selected_ids if fid in all_facts]
         excluded_facts = [all_facts[fid] for fid in excluded_ids if fid in all_facts]
 
         # Originality check runs FIRST (and works even AFTER reference video purge)
         # so plagiarized copy always surfaces ORIGINALITY_COPY_DETECTED rather than pacing errors.
+        hmac_key = resolve_fingerprint_hmac_key(settings.identity_hash_key)
         text_fps = (job.source_fingerprints or {}).get("text") or {}
         selected_texts = [f.claim for f in selected_facts if f.claim.strip()]
-        pre_orig = check_text_originality(selected_texts, text_fps)
+        pre_orig = check_text_originality(selected_texts, text_fps, hmac_key=hmac_key)
         if not pre_orig.passed:
             await ledger.release(
                 reservation_id=res_id,
@@ -432,7 +539,7 @@ class ViralReplicationExecutor:
             for txt in (shot.voiceover, shot.caption)
             if txt.strip()
         ]
-        orig_result = check_text_originality(candidate_texts, text_fps)
+        orig_result = check_text_originality(candidate_texts, text_fps, hmac_key=hmac_key)
         if not orig_result.passed:
             await ledger.release(
                 reservation_id=res_id,
@@ -494,11 +601,29 @@ class ViralReplicationExecutor:
         self._session.add(ver)
         await self._session.flush()
 
-        stored_sb = await StoryboardReviewService(self._session).create(
-            script_id=gen.id,
-            version_id=ver.id,
-            operation_key=f"vr:adapt:{job.id}",
-        )
+        try:
+            stored_sb = await StoryboardReviewService(self._session).create(
+                script_id=gen.id,
+                version_id=ver.id,
+                operation_key=f"vr:adapt:{job.id}",
+            )
+        except (StoryboardNotReadyError, StoryboardIdempotencyConflictError) as exc:
+            err_code = (
+                "STORYBOARD_NOT_READY"
+                if isinstance(exc, StoryboardNotReadyError)
+                else "STORYBOARD_CONFLICT"
+            )
+            await ledger.release(
+                reservation_id=res_id,
+                outcome="released",
+                reason_code=err_code,
+            )
+            job.status = "failed"
+            job.error_code = err_code
+            job.error_detail = f"Storyboard creation failed: {type(exc).__name__}"
+            job.updated_at = now
+            await self._session.flush()
+            return "failed"
 
         job.originality_report = orig_result.to_dict()
         job.script_generation_id = gen.id

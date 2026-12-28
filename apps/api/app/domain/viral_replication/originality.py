@@ -9,6 +9,7 @@ Zero third-party dependencies (stdlib only).
 from __future__ import annotations
 
 import hashlib
+import hmac
 import math
 import re
 import struct
@@ -30,8 +31,27 @@ _CJK_CHAR_RE = re.compile(r"[\u3400-\u9fff]")
 _EN_WORD_RE = re.compile(r"[a-z0-9]+")
 
 
-def _short_hash(token: str) -> str:
-    return hashlib.sha256(token.encode("utf-8")).hexdigest()[:_HASH_PREFIX_LEN]
+_DEFAULT_LOCAL_HMAC_KEY = b"sv-agent-viral-replication-local-v1"
+
+
+def resolve_fingerprint_hmac_key(secret: object | None) -> bytes:
+    """Resolve bytes HMAC key from settings.identity_hash_key (fallback for local tests)."""
+    if secret is None:
+        return _DEFAULT_LOCAL_HMAC_KEY
+    raw = secret.get_secret_value() if hasattr(secret, "get_secret_value") else str(secret)
+    cleaned = str(raw).strip()
+    return cleaned.encode("utf-8") if cleaned else _DEFAULT_LOCAL_HMAC_KEY
+
+
+def _short_hash(token: str, *, hmac_key: bytes | None = None) -> str:
+    key = hmac_key if hmac_key is not None else _DEFAULT_LOCAL_HMAC_KEY
+    return hmac.new(key, token.encode("utf-8"), hashlib.sha256).hexdigest()[:_HASH_PREFIX_LEN]
+
+
+def hash_claim_token(claim: str, *, hmac_key: bytes | None = None) -> str:
+    """Compute a keyed HMAC-SHA256 prefix for a normalized claim string."""
+    norm = _normalize_cjk_stream(claim) + " " + " ".join(_normalize_en_tokens(claim))
+    return _short_hash(f"claim:{norm.strip()}", hmac_key=hmac_key)
 
 
 def _normalize_cjk_stream(text: str) -> str:
@@ -42,22 +62,22 @@ def _normalize_en_tokens(text: str) -> list[str]:
     return _EN_WORD_RE.findall(text.casefold())
 
 
-def _extract_cjk_ngram_hashes(text: str) -> list[str]:
+def _extract_cjk_ngram_hashes(text: str, *, hmac_key: bytes | None = None) -> list[str]:
     stream = _normalize_cjk_stream(text)
     if len(stream) < TEXT_CJK_NGRAM_SIZE:
         return []
     return [
-        _short_hash(f"zh:{stream[idx:idx + TEXT_CJK_NGRAM_SIZE]}")
+        _short_hash(f"zh:{stream[idx:idx + TEXT_CJK_NGRAM_SIZE]}", hmac_key=hmac_key)
         for idx in range(len(stream) - TEXT_CJK_NGRAM_SIZE + 1)
     ]
 
 
-def _extract_en_ngram_hashes(text: str) -> list[str]:
+def _extract_en_ngram_hashes(text: str, *, hmac_key: bytes | None = None) -> list[str]:
     tokens = _normalize_en_tokens(text)
     if len(tokens) < TEXT_EN_NGRAM_SIZE:
         return []
     return [
-        _short_hash(f"en:{' '.join(tokens[idx:idx + TEXT_EN_NGRAM_SIZE])}")
+        _short_hash(f"en:{' '.join(tokens[idx:idx + TEXT_EN_NGRAM_SIZE])}", hmac_key=hmac_key)
         for idx in range(len(tokens) - TEXT_EN_NGRAM_SIZE + 1)
     ]
 
@@ -97,10 +117,12 @@ class OriginalityCheckResult:
 
 def build_text_fingerprints(
     segments: Sequence[tuple[float, float, str]],
+    *,
+    hmac_key: bytes | None = None,
 ) -> dict[str, Any]:
-    """Convert raw transcript/OCR timed segments into irreversible minimal fingerprints.
+    """Convert raw transcript/OCR timed segments into irreversible keyed HMAC fingerprints.
 
-    Output contains ZERO raw text — only n-gram hashes, segment hashes, lengths, and time spans.
+    Output contains ZERO raw text — only HMAC n-gram hashes, segment hashes, lengths, and time spans.
     """
     cjk_hashes: set[str] = set()
     en_hashes: set[str] = set()
@@ -112,8 +134,8 @@ def build_text_fingerprints(
         if not text:
             continue
         total_chars += len(text)
-        seg_cjk = _extract_cjk_ngram_hashes(text)
-        seg_en = _extract_en_ngram_hashes(text)
+        seg_cjk = _extract_cjk_ngram_hashes(text, hmac_key=hmac_key)
+        seg_en = _extract_en_ngram_hashes(text, hmac_key=hmac_key)
         cjk_hashes.update(seg_cjk)
         en_hashes.update(seg_en)
         norm_full = _normalize_cjk_stream(text) + " ".join(_normalize_en_tokens(text))
@@ -122,11 +144,14 @@ def build_text_fingerprints(
                 "start_seconds": round(float(start), 3),
                 "end_seconds": round(float(end), 3),
                 "char_count": len(text),
-                "segment_hash": _short_hash(f"seg:{norm_full}") if norm_full else None,
+                "segment_hash": _short_hash(f"seg:{norm_full}", hmac_key=hmac_key)
+                if norm_full
+                else None,
             }
         )
 
     return {
+        "hash_scheme": "hmac-sha256",
         "cjk_ngram_size": TEXT_CJK_NGRAM_SIZE,
         "en_ngram_size": TEXT_EN_NGRAM_SIZE,
         "cjk_ngram_hashes": sorted(cjk_hashes),
@@ -152,6 +177,8 @@ def _max_consecutive_hits(hashes: Sequence[str], ref_set: set[str]) -> int:
 def check_text_originality(
     candidate_texts: Sequence[str],
     reference_text_fingerprints: Mapping[str, Any],
+    *,
+    hmac_key: bytes | None = None,
 ) -> OriginalityCheckResult:
     """Verify adapted copy does not plagiarize reference transcript/OCR hashes."""
     ref_cjk = {str(x) for x in (reference_text_fingerprints.get("cjk_ngram_hashes") or ())}
@@ -174,8 +201,8 @@ def check_text_originality(
     max_consec_en = 0
 
     for text in candidate_texts:
-        cjk_seq = _extract_cjk_ngram_hashes(text)
-        en_seq = _extract_en_ngram_hashes(text)
+        cjk_seq = _extract_cjk_ngram_hashes(text, hmac_key=hmac_key)
+        en_seq = _extract_en_ngram_hashes(text, hmac_key=hmac_key)
         cand_cjk_all.update(cjk_seq)
         cand_en_all.update(en_seq)
         max_consec_cjk = max(max_consec_cjk, _max_consecutive_hits(cjk_seq, ref_cjk))

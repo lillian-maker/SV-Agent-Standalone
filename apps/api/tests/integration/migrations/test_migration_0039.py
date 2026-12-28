@@ -65,6 +65,7 @@ async def test_migration_0039_round_trip_preserves_verified_uploads_and_triggers
                     ),
                     {"id": tenant_id, "now": now},
                 )
+                img_upload_id = uuid4()
                 await conn.execute(
                     text(
                         "INSERT INTO direct_uploads ("
@@ -86,6 +87,27 @@ async def test_migration_0039_round_trip_preserves_verified_uploads_and_triggers
                         "now": now,
                     },
                 )
+                await conn.execute(
+                    text(
+                        "INSERT INTO direct_uploads ("
+                        "id, tenant_id, object_key, filename, declared_content_type, "
+                        "declared_size_bytes, max_size_bytes, purpose, storage_backend, "
+                        "signature_nonce, status, actual_size_bytes, verified_mime_type, "
+                        "sha256, expires_at, verified_at, created_at, updated_at"
+                        ") VALUES ("
+                        ":id, :tid, :key, 'prod.png', 'image/png', 512, 2048, "
+                        "'product_image', 'local', 'nonce2', 'verified', 512, 'image/png', "
+                        ":sha, :exp, :now, :now, :now)"
+                    ),
+                    {
+                        "id": img_upload_id,
+                        "tid": tenant_id,
+                        "key": f"tenants/{tenant_id}/uploads/{img_upload_id}/prod.png",
+                        "sha": "d" * 64,
+                        "exp": now + timedelta(minutes=15),
+                        "now": now,
+                    },
+                )
         finally:
             await engine.dispose()
 
@@ -99,6 +121,17 @@ async def test_migration_0039_round_trip_preserves_verified_uploads_and_triggers
                     {"id": upload_id},
                 )
                 assert status_row == "verified"
+                ref_purge_after = await conn.scalar(
+                    text("SELECT purge_after FROM direct_uploads WHERE id = :id"),
+                    {"id": upload_id},
+                )
+                img_purge_after = await conn.scalar(
+                    text("SELECT purge_after FROM direct_uploads WHERE id = :id"),
+                    {"id": img_upload_id},
+                )
+                assert ref_purge_after is not None
+                assert abs((ref_purge_after - (now + timedelta(days=7))).total_seconds()) < 1.0
+                assert img_purge_after is None
 
                 # Insert job, contract, and artifact rows.
                 job_id = uuid4()

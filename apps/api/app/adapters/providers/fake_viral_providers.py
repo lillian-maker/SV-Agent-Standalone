@@ -8,8 +8,10 @@ from typing import Literal
 from app.ports.viral_replication import (
     AsrTranscriptionRequest,
     AsrTranscriptionResult,
+    OcrTextSegment,
     TranscriptSegment,
     VisualBeat,
+    VisualBeatLabel,
     VisualClaimCandidate,
     VisualUnderstandingRequest,
     VisualUnderstandingResult,
@@ -66,8 +68,10 @@ class FakeVisualUnderstandingProvider:
     def __init__(
         self,
         fixtures_by_sha256: Mapping[str, VisualUnderstandingResult] | None = None,
+        ocr_fixtures_by_sha256: Mapping[str, list[OcrTextSegment]] | None = None,
     ) -> None:
         self._fixtures = dict(fixtures_by_sha256 or {})
+        self._ocr_fixtures = dict(ocr_fixtures_by_sha256 or {})
 
     async def analyze(
         self, request: VisualUnderstandingRequest
@@ -86,28 +90,29 @@ class FakeVisualUnderstandingProvider:
                     start_seconds=0.0,
                     end_seconds=round(request.duration_seconds, 3),
                     dimension="unknown",
-                    summary="Single continuous shot fallback; exact internal beat transitions unknown.",
+                    beat_label="continuous_fallback",
                     availability="unknown",
                 )
             )
         else:
             for idx, cut in enumerate(cuts):
                 dim: Literal["hook", "cta", "proof_device"]
+                label: VisualBeatLabel
                 if idx == 0:
                     dim = "hook"
-                    summary = "Opening hook shot rhythm."
+                    label = "opening_hook"
                 elif idx == len(cuts) - 1:
                     dim = "cta"
-                    summary = "Closing call-to-action slot rhythm."
+                    label = "closing_cta"
                 else:
                     dim = "proof_device"
-                    summary = "Mid-video demonstration pacing."
+                    label = "demonstration_beat"
                 beats.append(
                     VisualBeat(
                         start_seconds=cut.start_seconds,
                         end_seconds=cut.end_seconds,
                         dimension=dim,
-                        summary=summary,
+                        beat_label=label,
                         availability="observed",
                     )
                 )
@@ -123,19 +128,21 @@ class FakeVisualUnderstandingProvider:
                 start_seconds=0.0,
                 end_seconds=cuts[0].end_seconds if cuts else round(request.duration_seconds, 3),
                 claim_type="feature",
-                normalized_hint="",
+                claim_hash=None,
             ),
             VisualClaimCandidate(
                 claim_id="claim-02",
                 start_seconds=mid_start,
                 end_seconds=mid_end,
                 claim_type="unsupported_external_claim",
-                normalized_hint="",
+                claim_hash=None,
             ),
         )
+        ocr_segs = tuple(self._ocr_fixtures.get(request.reference_sha256.lower()) or ())
         return VisualUnderstandingResult(
             primary_mechanism="proof-demonstration",
             beats=tuple(beats),
             claim_candidates=claims,
             unknowns=tuple(unknowns),
+            ocr_segments=ocr_segs,
         )

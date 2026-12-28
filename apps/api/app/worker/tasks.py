@@ -791,7 +791,11 @@ def _execute_bounded_task(
                         celery_task_id=celery_task_id,
                         retries=retries,
                         error_code=exhausted_code,
-                        error_detail=f"{type(exc).__name__}: {exc}",
+                        error_detail=(
+                            type(exc).__name__
+                            if entity_type == "viral_replication_job"
+                            else f"{type(exc).__name__}: {exc}"
+                        ),
                     )
                 )
                 return None
@@ -817,7 +821,11 @@ def _execute_bounded_task(
                     celery_task_id=celery_task_id,
                     retries=retries,
                     error_code=failed_code,
-                    error_detail=f"{type(exc).__name__}: {exc}",
+                    error_detail=(
+                        type(exc).__name__
+                        if entity_type == "viral_replication_job"
+                        else f"{type(exc).__name__}: {exc}"
+                    ),
                 )
             )
             return None

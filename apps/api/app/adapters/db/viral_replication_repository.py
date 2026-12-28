@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import and_, desc, or_, select, tuple_
+from sqlalchemy import and_, desc, func, or_, select, tuple_
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db.tenant_guard import SYSTEM_QUERY_EXECUTION_OPTION
@@ -83,7 +83,14 @@ class ViralReplicationRepository:
     async def get_contract(self, job_id: UUID) -> ViralReplicationContractRecord | None:
         return await self._session.scalar(
             select(ViralReplicationContractRecord)
-            .where(ViralReplicationContractRecord.job_id == job_id)
+            .join(
+                ViralReplicationJobRecord,
+                ViralReplicationContractRecord.job_id == ViralReplicationJobRecord.id,
+            )
+            .where(
+                ViralReplicationJobRecord.tenant_id == self._tenant_id,
+                ViralReplicationContractRecord.job_id == job_id,
+            )
             .execution_options(populate_existing=True)
         )
 
@@ -123,7 +130,14 @@ class ViralReplicationRepository:
         return list(
             await self._session.scalars(
                 select(ViralReplicationArtifactRecord)
-                .where(ViralReplicationArtifactRecord.job_id == job_id)
+                .join(
+                    ViralReplicationJobRecord,
+                    ViralReplicationArtifactRecord.job_id == ViralReplicationJobRecord.id,
+                )
+                .where(
+                    ViralReplicationJobRecord.tenant_id == self._tenant_id,
+                    ViralReplicationArtifactRecord.job_id == job_id,
+                )
                 .order_by(
                     ViralReplicationArtifactRecord.created_at.asc(),
                     ViralReplicationArtifactRecord.version.asc(),
@@ -136,7 +150,12 @@ class ViralReplicationRepository:
     ) -> ViralReplicationArtifactRecord | None:
         return await self._session.scalar(
             select(ViralReplicationArtifactRecord)
+            .join(
+                ViralReplicationJobRecord,
+                ViralReplicationArtifactRecord.job_id == ViralReplicationJobRecord.id,
+            )
             .where(
+                ViralReplicationJobRecord.tenant_id == self._tenant_id,
                 ViralReplicationArtifactRecord.job_id == job_id,
                 ViralReplicationArtifactRecord.artifact_type == artifact_type,
             )
@@ -200,6 +219,11 @@ class ViralReplicationOutboxRepository:
             return stmt.where(ViralReplicationOutboxEventRecord.tenant_id == self._tenant_id)
         return stmt
 
+    async def _database_now(self) -> datetime:
+        current = await self._session.scalar(select(func.now()))
+        assert isinstance(current, datetime)
+        return current
+
     async def claim_due(
         self,
         *,
@@ -207,7 +231,7 @@ class ViralReplicationOutboxRepository:
         job_id: UUID | None = None,
         now: datetime | None = None,
     ) -> ViralReplicationOutboxEventRecord | None:
-        current = now or datetime.now(UTC)
+        current = await self._database_now() if now is None else now
         stmt = self._base_stmt().where(
             or_(
                 and_(
@@ -241,7 +265,7 @@ class ViralReplicationOutboxRepository:
     async def mark_published(
         self, *, event_id: UUID, lease_token: str, now: datetime | None = None
     ) -> bool:
-        current = now or datetime.now(UTC)
+        current = await self._database_now() if now is None else now
         event = await self._session.scalar(
             self._base_stmt()
             .where(
@@ -270,7 +294,7 @@ class ViralReplicationOutboxRepository:
         backoff_seconds: int = 5,
         now: datetime | None = None,
     ) -> bool:
-        current = now or datetime.now(UTC)
+        current = await self._database_now() if now is None else now
         event = await self._session.scalar(
             self._base_stmt()
             .where(
@@ -299,10 +323,17 @@ class ViralReplicationOutboxRepository:
         job_id: UUID | None = None,
         now: datetime | None = None,
     ) -> ViralReplicationOutboxEventRecord | None:
-        current = now or datetime.now(UTC)
+        current = await self._database_now() if now is None else now
         age_cutoff = current - timedelta(seconds=max(1, max_delivery_age_seconds))
+        eligible = or_(
+            ViralReplicationOutboxEventRecord.delivery_state == "pending",
+            and_(
+                ViralReplicationOutboxEventRecord.delivery_state == "leased",
+                ViralReplicationOutboxEventRecord.lease_expires_at <= current,
+            ),
+        )
         stmt = self._base_stmt().where(
-            ViralReplicationOutboxEventRecord.delivery_state.in_(("pending", "leased")),
+            eligible,
             or_(
                 ViralReplicationOutboxEventRecord.delivery_attempt_count >= max_delivery_attempts,
                 ViralReplicationOutboxEventRecord.created_at <= age_cutoff,

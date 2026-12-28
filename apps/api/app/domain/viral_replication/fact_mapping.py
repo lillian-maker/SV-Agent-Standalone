@@ -9,6 +9,7 @@ from uuid import UUID
 
 from app.domain.products.entities import FactStatus, ProductFact
 from app.domain.scripts.validation import normalize_claim
+from app.domain.viral_replication.originality import hash_claim_token
 
 
 class UnconfirmedFactBindingError(ValueError):
@@ -87,11 +88,12 @@ def map_reference_claims_to_facts(
     claim_candidates: Sequence[Mapping[str, Any]],
     selected_facts: Mapping[UUID, ProductFact],
     excluded_fact_ids: Sequence[UUID] = (),
+    hmac_key: bytes | None = None,
 ) -> FactMappingResult:
     """Map reference claim candidates to confirmed/locked seller facts without fabrication.
 
-    Any reference claim that does not match a confirmed/locked seller fact is marked
-    ``disposition="unsupported"`` ("无法支持") and excluded from downstream script copy.
+    Never binds unrelated facts by claim_type alone. A candidate matches only by exact
+    keyed claim_hash or normalized claim text; otherwise it is marked ``unsupported``.
     """
     excluded_set = set(excluded_fact_ids)
     eligible_facts = [
@@ -102,6 +104,11 @@ def map_reference_claims_to_facts(
     norm_to_fact: dict[str, ProductFact] = {
         normalize_claim(fact.claim): fact for fact in eligible_facts if normalize_claim(fact.claim)
     }
+    hash_to_fact: dict[str, ProductFact] = {
+        hash_claim_token(fact.claim, hmac_key=hmac_key): fact
+        for fact in eligible_facts
+        if normalize_claim(fact.claim)
+    }
 
     entries: list[MappedClaimEntry] = []
     bound_ids: list[UUID] = []
@@ -111,17 +118,14 @@ def map_reference_claims_to_facts(
         claim_id = str(candidate.get("claim_id") or f"claim-{idx:02d}")
         start_s = float(candidate.get("start_seconds") or 0.0)
         end_s = float(candidate.get("end_seconds") or max(start_s + 0.5, 0.5))
-        cand_type = str(candidate.get("claim_type") or "").strip().lower()
+        cand_hash = str(candidate.get("claim_hash") or "").strip().lower()
         cand_norm = normalize_claim(str(candidate.get("normalized_hint") or ""))
 
         matched: ProductFact | None = None
-        if cand_norm and cand_norm in norm_to_fact:
+        if cand_hash and cand_hash in hash_to_fact:
+            matched = hash_to_fact[cand_hash]
+        elif cand_norm and cand_norm in norm_to_fact:
             matched = norm_to_fact[cand_norm]
-        elif cand_type:
-            for fact in eligible_facts:
-                if fact.claim_type.lower() == cand_type and fact.id not in bound_ids:
-                    matched = fact
-                    break
 
         if matched is not None:
             if matched.id not in bound_ids:

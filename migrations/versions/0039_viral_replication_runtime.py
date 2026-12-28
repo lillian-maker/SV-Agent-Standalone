@@ -35,12 +35,22 @@ def upgrade() -> None:
     op.create_check_constraint(
         "ck_direct_uploads_status",
         "direct_uploads",
-        "status IN ('initiated', 'uploaded', 'verified', 'rejected', 'expired', 'purged')",
+        "status IN ('initiated', 'uploaded', 'verified', 'rejected', 'expired', 'purging', 'purged')",
     )
     op.create_index(
         "ix_direct_uploads_purge_due",
         "direct_uploads",
         ["purpose", "status", "purge_after"],
+    )
+    # Backfill retention deadline for pre-0039 verified reference_video uploads (data-only).
+    op.execute(
+        """
+        UPDATE direct_uploads
+        SET purge_after = COALESCE(verified_at, created_at) + INTERVAL '7 days'
+        WHERE purpose = 'reference_video'
+          AND status = 'verified'
+          AND purge_after IS NULL
+        """
     )
 
     # 2. Direct tenant table: viral_replication_jobs
@@ -361,7 +371,7 @@ def downgrade() -> None:
 
     op.drop_index("ix_direct_uploads_purge_due", table_name="direct_uploads")
     op.drop_constraint("ck_direct_uploads_status", "direct_uploads", type_="check")
-    op.execute("UPDATE direct_uploads SET status = 'expired' WHERE status = 'purged'")
+    op.execute("UPDATE direct_uploads SET status = 'expired' WHERE status IN ('purging', 'purged')")
     op.create_check_constraint(
         "ck_direct_uploads_status",
         "direct_uploads",

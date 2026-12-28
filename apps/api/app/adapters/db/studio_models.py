@@ -38,7 +38,7 @@ class DirectUploadRecord(Base):
             name="ck_direct_uploads_backend",
         ),
         CheckConstraint(
-            "status IN ('initiated', 'uploaded', 'verified', 'rejected', 'expired', 'purged')",
+            "status IN ('initiated', 'uploaded', 'verified', 'rejected', 'expired', 'purging', 'purged')",
             name="ck_direct_uploads_status",
         ),
         CheckConstraint(
