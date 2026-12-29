@@ -19,6 +19,8 @@ from typing import Any
 REPO_ROOT = Path(__file__).resolve().parents[2]
 API_DIR = REPO_ROOT / "apps" / "api"
 DEFAULT_OUT = REPO_ROOT / "apps" / "web" / "src" / "api" / "generated" / "openapi.ts"
+STUDIO_OUT = REPO_ROOT / "apps" / "studio" / "src" / "api" / "generated" / "openapi.ts"
+DEFAULT_OUTS: tuple[Path, ...] = (DEFAULT_OUT, STUDIO_OUT)
 
 _IDENT_RE = re.compile(r"^[A-Za-z_$][A-Za-z0-9_$]*$")
 _REF_PREFIX = "#/components/schemas/"
@@ -308,50 +310,64 @@ def render_openapi_typescript(schema: Mapping[str, Any]) -> str:
     return "\n".join(out)
 
 
+def check_or_write_many(
+    *,
+    out_paths: Sequence[Path],
+    check: bool,
+    schema: Mapping[str, Any] | None = None,
+) -> int:
+    resolved_schema = export_openapi_schema() if schema is None else schema
+    rendered = render_openapi_typescript(resolved_schema)
+    rc = 0
+    for out_path in out_paths:
+        if check:
+            if not out_path.exists():
+                print(
+                    f"[openapi-types] FAIL: missing generated file: {out_path}\n"
+                    "Regenerate with: uv run --project apps/api python -m tools.ci.generate_openapi_types",
+                    file=sys.stderr,
+                )
+                rc = 1
+                continue
+            current = out_path.read_text(encoding="utf-8")
+            if current == rendered:
+                print(f"[openapi-types] PASS: {out_path} is up to date.")
+                continue
+            diff = list(
+                difflib.unified_diff(
+                    current.splitlines(),
+                    rendered.splitlines(),
+                    fromfile=str(out_path),
+                    tofile="expected (from current FastAPI OpenAPI)",
+                    lineterm="",
+                )
+            )
+            preview = "\n".join(diff[:120])
+            suffix = (
+                f"\n... ({len(diff) - 120} more diff lines)" if len(diff) > 120 else ""
+            )
+            print(
+                "[openapi-types] FAIL: OpenAPI TypeScript declarations are out of date.\n"
+                f"{preview}{suffix}\n"
+                "Regenerate with: uv run --project apps/api python -m tools.ci.generate_openapi_types",
+                file=sys.stderr,
+            )
+            rc = 1
+            continue
+
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        out_path.write_text(rendered, encoding="utf-8")
+        print(f"[openapi-types] WROTE {out_path} ({len(rendered.splitlines())} lines)")
+    return rc
+
+
 def check_or_write(
     *,
     out_path: Path,
     check: bool,
     schema: Mapping[str, Any] | None = None,
 ) -> int:
-    resolved_schema = export_openapi_schema() if schema is None else schema
-    rendered = render_openapi_typescript(resolved_schema)
-
-    if check:
-        if not out_path.exists():
-            print(
-                f"[openapi-types] FAIL: missing generated file: {out_path}\n"
-                "Regenerate with: uv run --project apps/api python -m tools.ci.generate_openapi_types",
-                file=sys.stderr,
-            )
-            return 1
-        current = out_path.read_text(encoding="utf-8")
-        if current == rendered:
-            print(f"[openapi-types] PASS: {out_path} is up to date.")
-            return 0
-        diff = list(
-            difflib.unified_diff(
-                current.splitlines(),
-                rendered.splitlines(),
-                fromfile=str(out_path),
-                tofile="expected (from current FastAPI OpenAPI)",
-                lineterm="",
-            )
-        )
-        preview = "\n".join(diff[:120])
-        suffix = f"\n... ({len(diff) - 120} more diff lines)" if len(diff) > 120 else ""
-        print(
-            "[openapi-types] FAIL: OpenAPI TypeScript declarations are out of date.\n"
-            f"{preview}{suffix}\n"
-            "Regenerate with: uv run --project apps/api python -m tools.ci.generate_openapi_types",
-            file=sys.stderr,
-        )
-        return 1
-
-    out_path.parent.mkdir(parents=True, exist_ok=True)
-    out_path.write_text(rendered, encoding="utf-8")
-    print(f"[openapi-types] WROTE {out_path} ({len(rendered.splitlines())} lines)")
-    return 0
+    return check_or_write_many(out_paths=(out_path,), check=check, schema=schema)
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -360,17 +376,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     )
     parser.add_argument(
         "--out",
+        action="append",
         type=Path,
-        default=DEFAULT_OUT,
-        help="Output path for generated TypeScript declarations.",
+        default=None,
+        help=(
+            "Output path for generated TypeScript declarations. "
+            "Repeat to target multiple frontends; defaults to both apps/web and apps/studio."
+        ),
     )
     parser.add_argument(
         "--check",
         action="store_true",
-        help="Fail with a unified diff if the committed file does not match the current schema.",
+        help="Fail with a unified diff if any committed file does not match the current schema.",
     )
     args = parser.parse_args(argv)
-    return check_or_write(out_path=args.out, check=args.check)
+    targets: Sequence[Path] = args.out if args.out else DEFAULT_OUTS
+    return check_or_write_many(out_paths=targets, check=args.check)
 
 
 if __name__ == "__main__":
