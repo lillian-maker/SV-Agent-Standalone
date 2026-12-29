@@ -13,6 +13,7 @@ from sqlalchemy.pool import NullPool
 
 from app.adapters.db.points_ledger_models import PointsLedgerEntryRecord
 from app.adapters.db.tenant_guard import tenant_scope
+from app.adapters.db.video_project_models import VideoProjectSubmitAttemptRecord
 from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.adapters.db.video_shot_repository import VideoShotRepository
 from app.adapters.providers.fake_avatar import FakeAvatarProvider
@@ -358,5 +359,188 @@ async def test_avatar_shot_charges_v3_never_included_and_revoked_worker_blocks(t
             has_product_holding_stub=True,
         )
         assert UNKNOWN_PRODUCT_HOLDING_STUB in unknowns
+    finally:
+        await engine.dispose()
+
+
+class _AlwaysCancelledCheck:
+    async def is_cancelled(self, project_id: object, *, shot_id: object | None = None) -> bool:
+        return True
+
+
+async def test_avatar_shot_cancelled_after_reserve_rejects_and_releases_without_provider_call(
+    tmp_path: Path,
+) -> None:
+    """R1-2(1): cancelling avatar shot after reserve MUST reject attempt, release credits, 0 provider calls."""
+    engine = create_async_engine(_db_url(), poolclass=NullPool)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        async with factory() as s, s.begin():
+            av = await upsert_platform_talent_asset(
+                s,
+                asset_code=f"av-cncl-{uuid4().hex[:6]}",
+                subject_type="avatar_likeness",
+                source_kind="platform_stock_licensed",
+                provider_catalog_ref="fake-host-01",
+                display_label="Host Cancel",
+                supported_locales=["zh-CN", "en-US"],
+                allowed_shot_kinds=["avatar_talking_head"],
+                allowed_regions=["CN", "US"],
+                rights_status="authorized",
+                review_status="approved",
+                actor_age_verified_adult=True,
+                actor_id="ops",
+            )
+        tid, pid, _sid, vid = await _seed_tenant_and_project(
+            factory, shot_kind=ShotKind.AVATAR_TALKING_HEAD, avatar_id=av.id
+        )
+        fake_avatar = FakeAvatarProvider()
+        with tenant_scope(tid):
+            executor = VideoShotExecutor(
+                session_factory=factory,
+                video_provider=object(),  # type: ignore[arg-type]
+                intake=object(),  # type: ignore[arg-type]
+                probe=object(),  # type: ignore[arg-type]
+                assembler=object(),  # type: ignore[arg-type]
+                journal=DbVideoProjectStepJournal(factory, tenant_id=tid),
+                output_root=tmp_path,
+                tenant_id=tid,
+                avatar_provider=fake_avatar,
+                cancellation_check=_AlwaysCancelledCheck(),  # type: ignore[arg-type]
+            )
+            async with factory() as s:
+                proj = await VideoProjectRepository(s, tenant_id=tid).get(pid)
+                ver = await VideoShotRepository(s, tenant_id=tid).get_shot_version(vid)
+                shot = await VideoShotRepository(s, tenant_id=tid).get_shot(pid, ver.shot_id)  # type: ignore[union-attr]
+            assert proj and ver and shot
+            res = await executor._execute_avatar_shot(
+                project=proj,
+                shot=shot,
+                version=ver,
+                resolution="720p",
+                aspect_ratio="9:16",
+                limits=BudgetLimits(max_credits=10000),
+                shot_dir=tmp_path / "shot-cancel",
+                tenant_id=tid,
+            )
+            assert res == {"cancelled": True}
+            assert len(fake_avatar.submit_calls) == 0
+            async with factory() as s:
+                attempts = list(
+                    (
+                        await s.scalars(
+                            select(VideoProjectSubmitAttemptRecord).where(
+                                VideoProjectSubmitAttemptRecord.project_id == pid,
+                                VideoProjectSubmitAttemptRecord.operation == "avatar_video",
+                            )
+                        )
+                    ).all()
+                )
+                entries = list(
+                    (
+                        await s.scalars(
+                            select(PointsLedgerEntryRecord).where(
+                                PointsLedgerEntryRecord.project_id == pid,
+                                PointsLedgerEntryRecord.operation == "avatar_video",
+                            )
+                        )
+                    ).all()
+                )
+            assert len(attempts) == 1
+            assert attempts[0].status == "rejected_not_charged"
+            assert attempts[0].error_code == "PROJECT_CANCELLED"
+            by_type = {e.entry_type: e for e in entries}
+            assert set(by_type) == {"reserve", "release"}
+            assert by_type["release"].outcome == "rejected_not_accepted"
+            assert by_type["release"].reason_code == "PROJECT_CANCELLED"
+    finally:
+        await engine.dispose()
+
+
+async def test_lip_sync_cancelled_after_reserve_rejects_and_releases_without_provider_call(
+    tmp_path: Path,
+) -> None:
+    """R1-2(2): cancelling lip-sync after reserve MUST reject attempt, release credits, 0 provider calls."""
+    engine = create_async_engine(_db_url(), poolclass=NullPool)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        async with factory() as s, s.begin():
+            av = await upsert_platform_talent_asset(
+                s,
+                asset_code=f"av-ls-cncl-{uuid4().hex[:6]}",
+                subject_type="avatar_likeness",
+                source_kind="platform_stock_licensed",
+                provider_catalog_ref="fake-host-02",
+                display_label="Host LS Cancel",
+                supported_locales=["zh-CN", "en-US"],
+                allowed_shot_kinds=["avatar_talking_head"],
+                allowed_regions=["CN", "US"],
+                rights_status="authorized",
+                review_status="approved",
+                actor_age_verified_adult=True,
+                actor_id="ops",
+            )
+        tid, pid, _sid, vid = await _seed_tenant_and_project(
+            factory, shot_kind=ShotKind.AVATAR_TALKING_HEAD, avatar_id=av.id
+        )
+        fake_avatar = FakeAvatarProvider()
+        with tenant_scope(tid):
+            executor = VideoShotExecutor(
+                session_factory=factory,
+                video_provider=object(),  # type: ignore[arg-type]
+                intake=object(),  # type: ignore[arg-type]
+                probe=object(),  # type: ignore[arg-type]
+                assembler=object(),  # type: ignore[arg-type]
+                journal=DbVideoProjectStepJournal(factory, tenant_id=tid),
+                output_root=tmp_path,
+                tenant_id=tid,
+                avatar_provider=fake_avatar,
+                cancellation_check=_AlwaysCancelledCheck(),  # type: ignore[arg-type]
+            )
+            async with factory() as s:
+                proj = await VideoProjectRepository(s, tenant_id=tid).get(pid)
+                ver = await VideoShotRepository(s, tenant_id=tid).get_shot_version(vid)
+            assert proj and ver
+            res = await executor._execute_shot_lip_sync(
+                project=proj,
+                version=ver,
+                clip_storage_path="clip.mp4",
+                clip_sha256="a" * 64,
+                audio_storage_path="tts.mp3",
+                audio_sha256="b" * 64,
+                limits=BudgetLimits(max_credits=10000),
+                shot_dir=tmp_path / "shot-ls-cancel",
+                tenant_id=tid,
+            )
+            assert res == {"cancelled": True}
+            assert len(fake_avatar.lipsync_calls) == 0
+            async with factory() as s:
+                attempts = list(
+                    (
+                        await s.scalars(
+                            select(VideoProjectSubmitAttemptRecord).where(
+                                VideoProjectSubmitAttemptRecord.project_id == pid,
+                                VideoProjectSubmitAttemptRecord.operation == "lip_sync",
+                            )
+                        )
+                    ).all()
+                )
+                entries = list(
+                    (
+                        await s.scalars(
+                            select(PointsLedgerEntryRecord).where(
+                                PointsLedgerEntryRecord.project_id == pid,
+                                PointsLedgerEntryRecord.operation == "lip_sync",
+                            )
+                        )
+                    ).all()
+                )
+            assert len(attempts) == 1
+            assert attempts[0].status == "rejected_not_charged"
+            assert attempts[0].error_code == "PROJECT_CANCELLED"
+            by_type = {e.entry_type: e for e in entries}
+            assert set(by_type) == {"reserve", "release"}
+            assert by_type["release"].outcome == "rejected_not_accepted"
+            assert by_type["release"].reason_code == "PROJECT_CANCELLED"
     finally:
         await engine.dispose()

@@ -669,6 +669,12 @@ class VideoShotExecutor:
                         shot_dir=shot_dir,
                         tenant_id=tenant_id,
                     )
+                    if ls_res.get("cancelled"):
+                        return await self._mark_version_cancelled(
+                            project_id,
+                            version,
+                            tenant_id=tenant_id,
+                        )
                     lip_sync_storage_path = str(ls_res["storage_path"])
                     lip_sync_sha256 = str(ls_res["sha256"])
                     clip_storage_path = lip_sync_storage_path
@@ -1320,6 +1326,21 @@ class VideoShotExecutor:
             raise StepBlocked(exc.code, str(exc)) from exc
         attempt_id = resv.attempt_id
 
+        # R1-2: check cancellation right before paid avatar submit (mirrors video path).
+        if resv.kind != "resume" and await self.cancellation_check.is_cancelled(
+            project.id, shot_id=version.shot_id
+        ):
+            if attempt_id is not None:
+                await self.journal.mark_submit_rejected(
+                    attempt_id,
+                    project_id=project.id,
+                    step_key=StepKey.SEEDANCE_CLIPS.value,
+                    operation="avatar_video",
+                    error_code="PROJECT_CANCELLED",
+                    error_detail="Cancelled before paid avatar submit.",
+                )
+            return {"cancelled": True}
+
         try:
             await ensure_paid_calls_enabled("avatar_video")
         except StepBlocked as exc:
@@ -1484,6 +1505,21 @@ class VideoShotExecutor:
             raise StepBlocked(exc.code, str(exc)) from exc
         attempt_id = resv.attempt_id
 
+        # R1-2: check cancellation right before paid lip-sync submit (mirrors video path).
+        if resv.kind != "resume" and await self.cancellation_check.is_cancelled(
+            project.id, shot_id=version.shot_id
+        ):
+            if attempt_id is not None:
+                await self.journal.mark_submit_rejected(
+                    attempt_id,
+                    project_id=project.id,
+                    step_key=StepKey.SEEDANCE_CLIPS.value,
+                    operation="lip_sync",
+                    error_code="PROJECT_CANCELLED",
+                    error_detail="Cancelled before paid lip-sync submit.",
+                )
+            return {"cancelled": True}
+
         try:
             await ensure_paid_calls_enabled("lip_sync")
         except StepBlocked as exc:
@@ -1559,6 +1595,7 @@ class VideoShotExecutor:
             else {}
         ) or {}
         return {
+            "cancelled": False,
             "storage_path": rel_path,
             "sha256": out_sha,
             "credits_settled": int(settled_receipt.get("credits") or 0),

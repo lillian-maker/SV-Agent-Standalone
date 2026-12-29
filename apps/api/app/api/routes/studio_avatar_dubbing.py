@@ -46,6 +46,7 @@ from app.domain.video.locales import (
 )
 from app.ports.points_ledger import InsufficientCreditsError
 from app.ports.tenant_quota import QuotaExceededError
+from app.ports.translation_provider import TranslationProviderError
 from app.settings import settings
 
 router = APIRouter(tags=["studio_avatar_dubbing"])
@@ -201,6 +202,8 @@ def _map_b9_error(exc: Exception) -> ApiProblem:
         return ApiProblem(status=429, code=exc.code, title=exc.code, detail=str(exc))
     if isinstance(exc, CostCapExceeded):
         return ApiProblem(status=422, code=exc.code, title=exc.code, detail=str(exc))
+    if isinstance(exc, TranslationProviderError):
+        return ApiProblem(status=502, code=exc.code, title=exc.code, detail=str(exc))
     raise exc
 
 
@@ -303,58 +306,65 @@ async def generate_product_fact_translations(
             bucket_key=BUCKET_STUDIO_HIGH_COST,
             limit=settings.studio_high_cost_rate_limit_per_minute,
         )
-        route_key = f"POST:/api/v1/products/{product_id}/fact-translations/generate"
-        req_body = payload.model_dump(mode="json")
-        cached = await lookup_idempotency_record(
-            session,
-            tenant_id=account_context.tenant_id,
-            operation=route_key,
-            idempotency_key=idempotency_key,
-            request_payload=req_body,
-        )
-        if cached is not None:
-            _st, body = cached
-            return FactTranslationListOutput(**body)
-
-        translation_provider = build_translation_provider(settings)
+        route_key = "b9_fact_translations_generate"
+        req_body = {"product_id": str(product_id), **payload.model_dump(mode="json")}
+        # Tx 0: idempotency lookup & snapshot lookup commit BEFORE multi-tx service call.
         async with session.begin():
-            latest_snap = await ProductRepository(session).get_latest_snapshot(product_id)
-            if latest_snap is None:
-                raise MultilingualDubbingError(
-                    "PRODUCT_NOT_FOUND", 404, f"Product {product_id} has no fact snapshot."
-                )
-            items, credits_charged = await MultilingualDubbingService(
-                session, tenant_id=account_context.tenant_id
-            ).generate_fact_translations(
-                product_id=product_id,
-                snapshot_id=latest_snap.id,
-                target_locale=payload.target_locale,
-                translation_provider=translation_provider,
-                idempotency_key=idempotency_key,
-                actor_id=account_context.user_id or "studio",
-                fact_ids=payload.fact_ids,
-                market_code=payload.target_region,
-                project_id=payload.project_id,
-            )
-            card = get_default_sell_price_card_registry().get_card(
-                settings.avatar_dubbing_sell_price_card_version
-            )
-            out = FactTranslationListOutput(
-                items=[_item_to_out(item) for item in items],
-                price_card_version=card.version,
-                provisional=card.provisional,
-                credits_charged=credits_charged,
-            )
-            await store_idempotency_record(
+            cached = await lookup_idempotency_record(
                 session,
                 tenant_id=account_context.tenant_id,
                 operation=route_key,
                 idempotency_key=idempotency_key,
                 request_payload=req_body,
-                response_status=201,
-                response_body=out.model_dump(mode="json"),
             )
-        return out
+            latest_snap = (
+                None
+                if cached is not None
+                else await ProductRepository(session).get_latest_snapshot(product_id)
+            )
+        if cached is not None:
+            st, body = cached
+            if st >= 400:
+                code = str(body.get("code") or "REQUEST_FAILED")
+                raise ApiProblem(
+                    status=st,
+                    code=code,
+                    title=str(body.get("title") or code),
+                    detail=str(body.get("detail") or ""),
+                )
+            return FactTranslationListOutput(**body)
+
+        if latest_snap is None:
+            raise MultilingualDubbingError(
+                "PRODUCT_NOT_FOUND", 404, f"Product {product_id} has no fact snapshot."
+            )
+
+        translation_provider = build_translation_provider(settings)
+        # Service manages separate committed transactions:
+        # Tx 1 (reserve_sell) -> provider call -> Tx 2 (settle OR failed_after_accept release).
+        items, credits_charged = await MultilingualDubbingService(
+            session, tenant_id=account_context.tenant_id
+        ).generate_fact_translations(
+            product_id=product_id,
+            snapshot_id=latest_snap.id,
+            target_locale=payload.target_locale,
+            translation_provider=translation_provider,
+            idempotency_key=idempotency_key,
+            actor_id=account_context.user_id or "studio",
+            fact_ids=payload.fact_ids,
+            market_code=payload.target_region,
+            project_id=payload.project_id,
+            idempotency_store=(route_key, req_body),
+        )
+        card = get_default_sell_price_card_registry().get_card(
+            settings.avatar_dubbing_sell_price_card_version
+        )
+        return FactTranslationListOutput(
+            items=[_item_to_out(item) for item in items],
+            price_card_version=card.version,
+            provisional=card.provisional,
+            credits_charged=credits_charged,
+        )
     except Exception as exc:
         raise _map_b9_error(exc) from exc
 
@@ -373,22 +383,24 @@ async def confirm_product_fact_translation(
 ) -> FactTranslationItemOutput:
     _require_feature_enabled()
     try:
-        route_key = (
-            f"POST:/api/v1/products/{product_id}/fact-translations/{translation_id}/confirm"
-        )
-        req_body = payload.model_dump(mode="json")
-        cached = await lookup_idempotency_record(
-            session,
-            tenant_id=account_context.tenant_id,
-            operation=route_key,
-            idempotency_key=idempotency_key,
-            request_payload=req_body,
-        )
-        if cached is not None:
-            _st, body = cached
-            return FactTranslationItemOutput(**body)
-
+        route_key = "b9_fact_translation_confirm"
+        req_body = {
+            "product_id": str(product_id),
+            "translation_id": str(translation_id),
+            **payload.model_dump(mode="json"),
+        }
         async with session.begin():
+            cached = await lookup_idempotency_record(
+                session,
+                tenant_id=account_context.tenant_id,
+                operation=route_key,
+                idempotency_key=idempotency_key,
+                request_payload=req_body,
+            )
+            if cached is not None:
+                _st, body = cached
+                return FactTranslationItemOutput(**body)
+
             item = await MultilingualDubbingService(
                 session, tenant_id=account_context.tenant_id
             ).confirm_fact_translation(
@@ -434,20 +446,20 @@ async def derive_project_locales(
             bucket_key=BUCKET_STUDIO_HIGH_COST,
             limit=settings.studio_high_cost_rate_limit_per_minute,
         )
-        route_key = f"POST:/api/v1/studio/video-projects/{project_id}/derive-locales"
-        req_body = payload.model_dump(mode="json")
-        cached = await lookup_idempotency_record(
-            session,
-            tenant_id=account_context.tenant_id,
-            operation=route_key,
-            idempotency_key=idempotency_key,
-            request_payload=req_body,
-        )
-        if cached is not None:
-            _st, body = cached
-            return DeriveLocalesOutput(**body)
-
+        route_key = "b9_derive_locales"
+        req_body = {"project_id": str(project_id), **payload.model_dump(mode="json")}
         async with session.begin():
+            cached = await lookup_idempotency_record(
+                session,
+                tenant_id=account_context.tenant_id,
+                operation=route_key,
+                idempotency_key=idempotency_key,
+                request_payload=req_body,
+            )
+            if cached is not None:
+                _st, body = cached
+                return DeriveLocalesOutput(**body)
+
             derived = await MultilingualDubbingService(
                 session, tenant_id=account_context.tenant_id
             ).derive_multilingual_project(

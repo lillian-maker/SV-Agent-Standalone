@@ -255,6 +255,11 @@ export interface components {
       message: string;
       path?: string | null;
     };
+    ConfirmFactTranslationInput: {
+      decision: "confirm" | "reject" | "lock";
+      target_region?: string | null;
+      translated_claim?: string | null;
+    };
     CreationIntentInput: {
       aspect_ratio: "9:16" | "16:9" | "1:1";
       fast_mode?: boolean;
@@ -411,6 +416,31 @@ export interface components {
       provisional: boolean;
       source_project_id: string;
       total_estimated_credits: number;
+    };
+    DeriveLocalesInput: {
+      acknowledge_disclosure_responsibility?: boolean;
+      avatar_asset_id?: string | null;
+      avatar_owner_scope?: "platform" | "tenant" | null;
+      derivation_mode?: "dub_only" | "dub_and_lipsync";
+      target_locale: string;
+      target_region: string;
+      visible_badge?: boolean | null;
+      voice_asset_id: string;
+      voice_owner_scope?: "platform" | "tenant";
+    };
+    DeriveLocalesOutput: {
+      ai_disclosure: Record<string, unknown>;
+      derivation_kind: string;
+      derivation_mode: "dub_only" | "dub_and_lipsync";
+      estimated_credits: number;
+      parent_project_id: string;
+      price_card_version: string;
+      project_id: string;
+      provisional: boolean;
+      source_locale: string;
+      status: string;
+      target_locale: string;
+      target_region: string;
     };
     DeriveVersionInput: {
       fact_bindings: Array<components["schemas"]["FactBindingInput"]>;
@@ -605,6 +635,26 @@ export interface components {
       selected_fact_ids?: Array<string>;
       snapshot_digest?: string | null;
     };
+    FactTranslationItemOutput: {
+      confirmed_at?: string | null;
+      confirmed_by?: string | null;
+      created_at: string;
+      fact_id: string;
+      id: string;
+      locale: string;
+      origin: "machine_draft" | "human_entered" | "human_edited";
+      snapshot_id: string;
+      source_claim_sha256: string;
+      status: "proposed" | "confirmed" | "rejected" | "locked";
+      translated_claim: string;
+      version: number;
+    };
+    FactTranslationListOutput: {
+      credits_charged?: number | null;
+      items: Array<components["schemas"]["FactTranslationItemOutput"]>;
+      price_card_version: string;
+      provisional: boolean;
+    };
     FieldPolicyDefinition: {
       fact_bound: Array<string>;
       server_owned: Array<string>;
@@ -618,6 +668,12 @@ export interface components {
       gate_key: "script" | "keyframes" | "clips" | "final";
       status: "pending" | "awaiting_decision" | "approved" | "revise" | "rejected";
       updated_at: string | null;
+    };
+    GenerateFactTranslationsInput: {
+      fact_ids?: Array<string> | null;
+      project_id?: string | null;
+      target_locale: string;
+      target_region?: string | null;
     };
     GoalTrack: "product_replication" | "brand_voice_social_resonance";
     GovernanceSignoffInput: {
@@ -1012,7 +1068,7 @@ export interface components {
       error_detail: string | null;
       legacy_attempt_sequence: number | null;
       model: string | null;
-      operation: "video" | "image" | "tts" | "text";
+      operation: "video" | "image" | "tts" | "text" | "avatar_video" | "lip_sync" | "dubbing_tts" | "translation";
       provider: string | null;
       status: string;
       step_key: string;
@@ -1270,7 +1326,7 @@ export interface components {
       has_external_task_id: boolean;
       id: string;
       legacy_attempt_sequence: number | null;
-      operation: "video" | "image" | "tts" | "text";
+      operation: "video" | "image" | "tts" | "text" | "avatar_video" | "lip_sync" | "dubbing_tts" | "translation";
       operator: string;
       project_id: string;
       resolution: "attach_task_id" | "confirm_not_charged" | "confirm_charged";
@@ -1499,12 +1555,20 @@ export interface components {
       unverified_providers: Array<string>;
     };
     ShotCreateRequest: {
+      avatar_asset_id?: string | null;
+      avatar_owner_scope?: "platform" | "tenant" | null;
       bound_fact_ids?: Array<string>;
       caption_text?: string;
       duration_seconds: number;
+      lip_sync_enabled?: boolean;
+      locale?: string;
       position?: number | null;
+      shot_kind?: "standard_gen" | "avatar_talking_head" | "product_holding_live";
+      target_region?: string | null;
       transition_type?: "none" | "fade" | "dissolve" | "wipe_left" | "slide_left";
       visual_prompt: string;
+      voice_asset_id?: string | null;
+      voice_owner_scope?: "platform" | "tenant" | null;
       voiceover_text?: string;
     };
     ShotDispatchOutput: {
@@ -1545,11 +1609,19 @@ export interface components {
       reason?: string | null;
     };
     ShotUpdateRequest: {
+      avatar_asset_id?: string | null;
+      avatar_owner_scope?: "platform" | "tenant" | null;
       bound_fact_ids?: Array<string> | null;
       caption_text?: string | null;
       duration_seconds?: number | null;
+      lip_sync_enabled?: boolean | null;
+      locale?: string | null;
+      shot_kind?: "standard_gen" | "avatar_talking_head" | "product_holding_live" | null;
+      target_region?: string | null;
       transition_type?: "none" | "fade" | "dissolve" | "wipe_left" | "slide_left" | null;
       visual_prompt?: string | null;
+      voice_asset_id?: string | null;
+      voice_owner_scope?: "platform" | "tenant" | null;
       voiceover_text?: string | null;
     };
     ShotVersionOutput: {
@@ -1797,6 +1869,26 @@ export interface components {
       id: string;
       label: string;
       language: string;
+    };
+    TalentAssetItemOutput: {
+      ai_disclosure_required: boolean;
+      allowed_regions: Array<string>;
+      allowed_shot_kinds: Array<string>;
+      asset_code: string;
+      consent_policy_version: string;
+      display_label: string;
+      id: string;
+      owner_scope: "platform";
+      review_status: "pending" | "approved" | "rejected";
+      rights_expires_at?: string | null;
+      rights_status: string;
+      subject_type: "avatar_likeness" | "voice";
+      supported_locales: Array<string>;
+    };
+    TalentAssetListOutput: {
+      items: Array<components["schemas"]["TalentAssetItemOutput"]>;
+      supported_locales: Array<string>;
+      tenant_upload_enabled: boolean;
     };
     TargetPlatform: "amazon" | "shopify" | "tiktok_shop" | "meta_ads" | "tiktok_ads" | "google_ads" | "youtube" | "instagram" | "reddit" | "tiktok" | "other";
     TaskInboxItemOutput: {
@@ -2265,6 +2357,7 @@ export type BudgetOverrideOutput = components["schemas"]["BudgetOverrideOutput"]
 export type CandidateProjection = components["schemas"]["CandidateProjection"];
 export type ComparisonFact = components["schemas"]["ComparisonFact"];
 export type ComparisonFinding = components["schemas"]["ComparisonFinding"];
+export type ConfirmFactTranslationInput = components["schemas"]["ConfirmFactTranslationInput"];
 export type CreationIntentInput = components["schemas"]["CreationIntentInput"];
 export type CreationIntentOutput = components["schemas"]["CreationIntentOutput"];
 export type CreativeComparisonProjection = components["schemas"]["CreativeComparisonProjection"];
@@ -2284,6 +2377,8 @@ export type DeliveryContextPointersOutput = components["schemas"]["DeliveryConte
 export type DeliveryEnvelopeOutput = components["schemas"]["DeliveryEnvelopeOutput"];
 export type DeriveAspectRatiosInput = components["schemas"]["DeriveAspectRatiosInput"];
 export type DeriveAspectRatiosOutput = components["schemas"]["DeriveAspectRatiosOutput"];
+export type DeriveLocalesInput = components["schemas"]["DeriveLocalesInput"];
+export type DeriveLocalesOutput = components["schemas"]["DeriveLocalesOutput"];
 export type DeriveVersionInput = components["schemas"]["DeriveVersionInput"];
 export type DerivedProjectSummaryOutput = components["schemas"]["DerivedProjectSummaryOutput"];
 export type EcosystemContextPointersModel = components["schemas"]["EcosystemContextPointersModel"];
@@ -2316,10 +2411,13 @@ export type FactInput = components["schemas"]["FactInput"];
 export type FactStatus = components["schemas"]["FactStatus"];
 export type FactStatusInput = components["schemas"]["FactStatusInput"];
 export type FactTraceabilityOutput = components["schemas"]["FactTraceabilityOutput"];
+export type FactTranslationItemOutput = components["schemas"]["FactTranslationItemOutput"];
+export type FactTranslationListOutput = components["schemas"]["FactTranslationListOutput"];
 export type FieldPolicyDefinition = components["schemas"]["FieldPolicyDefinition"];
 export type FindingSeverity = components["schemas"]["FindingSeverity"];
 export type GateDecisionInput = components["schemas"]["GateDecisionInput"];
 export type GateStateSummary = components["schemas"]["GateStateSummary"];
+export type GenerateFactTranslationsInput = components["schemas"]["GenerateFactTranslationsInput"];
 export type GoalTrack = components["schemas"]["GoalTrack"];
 export type GovernanceSignoffInput = components["schemas"]["GovernanceSignoffInput"];
 export type GovernanceSignoffOutput = components["schemas"]["GovernanceSignoffOutput"];
@@ -2467,6 +2565,8 @@ export type StudioProjectPage = components["schemas"]["StudioProjectPage"];
 export type StudioProjectSummary = components["schemas"]["StudioProjectSummary"];
 export type StudioUploadLimitsOutput = components["schemas"]["StudioUploadLimitsOutput"];
 export type StudioVoiceItem = components["schemas"]["StudioVoiceItem"];
+export type TalentAssetItemOutput = components["schemas"]["TalentAssetItemOutput"];
+export type TalentAssetListOutput = components["schemas"]["TalentAssetListOutput"];
 export type TargetPlatform = components["schemas"]["TargetPlatform"];
 export type TaskInboxItemOutput = components["schemas"]["TaskInboxItemOutput"];
 export type TaskInboxLane = components["schemas"]["TaskInboxLane"];
@@ -3426,6 +3526,89 @@ export interface paths {
       };
     };
   };
+  "/api/v1/products/{product_id}/fact-translations": {
+    get: {
+      parameters: {
+        path: {
+          product_id: string;
+        };
+        query: {
+          locale?: string | null;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["FactTranslationListOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/products/{product_id}/fact-translations/generate": {
+    post: {
+      parameters: {
+        header: {
+          "Idempotency-Key": string;
+        };
+        path: {
+          product_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["GenerateFactTranslationsInput"];
+        };
+      };
+      responses: {
+        "201": {
+          content: {
+            "application/json": components["schemas"]["FactTranslationListOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/products/{product_id}/fact-translations/{translation_id}/confirm": {
+    post: {
+      parameters: {
+        header: {
+          "Idempotency-Key": string;
+        };
+        path: {
+          product_id: string;
+          translation_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["ConfirmFactTranslationInput"];
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["FactTranslationItemOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
   "/api/v1/products/{product_id}/facts": {
     post: {
       parameters: {
@@ -4333,6 +4516,30 @@ export interface paths {
       };
     };
   };
+  "/api/v1/studio/talent-assets": {
+    get: {
+      parameters: {
+        query: {
+          locale?: string | null;
+          region?: string | null;
+          shot_kind?: "standard_gen" | "avatar_talking_head" | "product_holding_live" | null;
+          subject_type?: "avatar_likeness" | "voice" | null;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["TalentAssetListOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
   "/api/v1/studio/video-projects": {
     get: {
       parameters: {
@@ -4422,6 +4629,35 @@ export interface paths {
         "201": {
           content: {
             "application/json": components["schemas"]["DeriveAspectRatiosOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/studio/video-projects/{project_id}/derive-locales": {
+    post: {
+      parameters: {
+        header: {
+          "Idempotency-Key": string;
+        };
+        path: {
+          project_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["DeriveLocalesInput"];
+        };
+      };
+      responses: {
+        "201": {
+          content: {
+            "application/json": components["schemas"]["DeriveLocalesOutput"];
           };
         };
         "422": {

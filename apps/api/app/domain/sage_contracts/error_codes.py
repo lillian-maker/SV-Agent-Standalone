@@ -3329,6 +3329,14 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         seller_message="目标语言卖点译文尚未经过人工确认，请先确认后再生成配音或字幕。",
         category="validation",
     ),
+    "TRANSLATION_MARKET_PROHIBITED": ErrorCodeMapping(
+        internal_code="TRANSLATION_MARKET_PROHIBITED",
+        soul_code=None,
+        is_gap=True,
+        default_http_status=422,
+        seller_message="生成的译文命中目标市场禁用词规则，未保存译文且未向您扣除点数。",
+        category="compliance",
+    ),
     "DERIVE_LOCALE_SAME_AS_SOURCE": ErrorCodeMapping(
         internal_code="DERIVE_LOCALE_SAME_AS_SOURCE",
         soul_code=None,
