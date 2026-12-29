@@ -853,3 +853,24 @@ rtk node "$SOUL_CONTRACTS_ROOT/scripts/generate-evidence-bundle.mjs" \
   - `npm --prefix apps/web run typecheck:test` checks tests and configs (`tsconfig.test.json`).
   - `npm --prefix apps/web run check:bundle` enforces entry JS/CSS raw and gzip budgets against `apps/web/dist/index.html`.
 - **D-77 acceptance ledger**: templates and runbooks live under `docs/governance/acceptance/`. Validate templates with `uv run --project apps/api python -m tools.ci.check_acceptance_ledger --check-template` and signed releases with `--strict --expected-sha256 <sha>`.
+
+## Studio frontend gates
+
+The new seller-facing web app `apps/studio` (`ADR 0025` / `AD-8`) uses Node `22.12–22.x`, React 19, Vite, TypeScript strict mode, Tailwind CSS v4, shadcn/ui engineering wiring, TanStack Query, and react-router, communicating strictly with same-origin `/api/v1` via `HttpOnly` session cookies and CSRF tokens (zero `Authorization` headers, zero `/api/desktop/v1` or `/mcp/v1` calls, zero tokens in browser storage).
+
+```bash
+rtk uv run --project apps/api python -m tools.ci.generate_openapi_types --check
+rtk npm --prefix apps/studio ci
+rtk npm --prefix apps/studio run lint
+rtk npm --prefix apps/studio run typecheck
+rtk npm --prefix apps/studio test -- --run
+rtk npm --prefix apps/studio run build
+rtk npm --prefix apps/studio run check:bundle
+rtk npm --prefix apps/studio run e2e
+```
+
+- **Dual-target OpenAPI types**: `tools.ci.generate_openapi_types` generates and drift-checks both `apps/web/src/api/generated/openapi.ts` and `apps/studio/src/api/generated/openapi.ts` offline from the FastAPI schema.
+- **Guards in `lint`**: `studio-i18n/no-literal-jsx-text` rejects hardcoded visible JSX text and user-facing attributes (`aria-label`, `placeholder`, `title`, `alt`); restricted-global/property/syntax rules block direct browser storage access, `fetch` outside `src/api/` (and SSE hook), and `/api/desktop/v1` or `/mcp/v1` literals.
+- **Mocks**: dev and tests load W0-2/B7/B8 synthetic fixtures directly from `docs/product/studio/mocks/` without duplication; toggle to a real backend with `VITE_USE_MOCKS=false`.
+- **Bundle budget**: `apps/studio/scripts/check-bundle-budget.mjs` enforces the AD-8 baseline ceiling aligned with `apps/web` (`340 kB` raw / `110 kB` gzip entry JS; `75 kB` raw / `14 kB` gzip entry CSS) so the skeleton and subsequent pages stay bounded.
+- **E2E isolation**: `npm --prefix apps/studio run e2e` serves `apps/studio/dist` with the W0-2 mock API middleware on `127.0.0.1:15175` (override via `STUDIO_E2E_PORT` or `STUDIO_E2E_BASE_URL`), asserts zero forbidden requests or `Authorization` headers, scans `localStorage`/`sessionStorage`/`IndexedDB`/`document.cookie` for tokens, and runs `axe-core` accessibility checks.

@@ -42,9 +42,10 @@ SV-Agent/
 ## SV-Agent 当前局部结构
 
 - API application implementation 已收拢到 `apps/api/app/application/sv_agent/`，调用方从明确 submodule 导入。
-- Web browser-local state 在 `apps/web/src/features/sv-agent/state/`，feature styles 在 `apps/web/src/features/sv-agent/styles/`。
-- 五个 page implementation 仍保留在 `apps/web/src/routes/`；只有共享层稳定并建立删除 ticket 后才继续移动。
-- Domain、migration、Momcozy asset tools 与 Web feature 各有短 scoped `AGENTS.md`，它们只增加局部规则。
+- **新产品前端 `apps/studio/`**（`ADR 0025` / `AD-8`）：面向卖家的网页工作台（`/api/v1` 同源 Cookie 会话 + CSRF），独立维护数据层、i18n、W0-2 假数据加载器与（后续任务 B 的）单一设计令牌系统；局部约束见 `apps/studio/AGENTS.md`。
+- **内部运营台 `apps/web/`**：已冻结为 `/ops/` 内部调试与运营台，不新增卖家产品页面；feature styles 在 `apps/web/src/features/sv-agent/styles/`。
+- Web browser-local state 在 `apps/web/src/features/sv-agent/state/`，五个 page implementation 仍保留在 `apps/web/src/routes/`；只有共享层稳定并建立删除 ticket 后才继续移动。
+- Domain、migration、Momcozy asset tools、Studio frontend 与 Web feature 各有短 scoped `AGENTS.md`，它们只增加局部规则。
 
 ## Agent 进入路径
 
