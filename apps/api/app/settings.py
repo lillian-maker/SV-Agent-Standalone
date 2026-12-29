@@ -258,6 +258,22 @@ class Settings(BaseSettings):
     reference_video_max_duration_seconds: int = Field(default=180, ge=10, le=600)
     reference_video_allow_inline_preview: bool = False
     reference_video_purge_max_defer_hours: int = Field(default=24, ge=1, le=72)
+    # Avatar licensing & multilingual dubbing (B9 / AD-12 / ADR 0029).
+    studio_feature_avatar_dubbing: bool = False
+    avatar_dubbing_sell_price_card_version: str = "sell-provisional-v3"
+    avatar_tenant_upload_enabled: bool = False
+    dubbing_supported_locales: str = "zh-CN,en-US"
+    avatar_provider: Literal["fake"] = "fake"
+    translation_provider: Literal["fake"] = "fake"
+    dubbing_tts_provider: Literal["fake"] = "fake"
+
+    def parsed_dubbing_supported_locales(self) -> tuple[str, ...]:
+        items: list[str] = []
+        for raw in self.dubbing_supported_locales.split(","):
+            cleaned = raw.strip()
+            if cleaned and cleaned not in items:
+                items.append(cleaned)
+        return tuple(items)
 
     @model_validator(mode="after")
     def _validate_celery_time_limits(self) -> "Settings":

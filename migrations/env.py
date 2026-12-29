@@ -2,6 +2,7 @@ from logging.config import fileConfig
 
 from alembic import context
 from app.adapters.db import (  # noqa: F401
+    avatar_dubbing_models,
     batch_quota_models,
     delivery_envelope_models,
     governance_models,

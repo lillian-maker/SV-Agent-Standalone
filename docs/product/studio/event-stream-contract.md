@@ -90,3 +90,11 @@
 | 续传与心跳 | 与项目事件流一致：支持 `Last-Event-ID` 与 `?after_sequence=`；15s 心跳校验会话活性与租户绑定；300s 优雅重连 |
 | 事件类型 | `batch.created`、`batch.variant_status_changed`、`batch.paused_insufficient_credits`、`batch.resumed`、`batch.cancelling`、`batch.cancelled`、`batch.completed`、`batch.partial_completed`、`batch.failed` |
 | 脱敏红线 | 与项目事件流一致，严禁包含供应商名、模型名、成本价或私有存储路径 |
+
+## 7. 数字人与多语言可选载荷字段（B9 / AD-12）
+
+- 保持既有 17 种封闭事件类型不变，不新增事件类型。
+- `shot.*` 与 `assembly.*` 事件 `payload` 允许可选携带：
+  - `shot_kind`（`standard_gen` / `avatar_talking_head` / `product_holding_live`）
+  - `locale`（BCP-47，如 `zh-CN`、`en-US`）
+- 脱敏红线新增禁用键：`provider_catalog_ref`（严禁泄露内部供应商形象/音色目录引用）。

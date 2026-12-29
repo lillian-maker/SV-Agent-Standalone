@@ -783,6 +783,216 @@ class McpService:
         )
         return McpServiceOutcome(payload=payload, http_status=st, action=action)
 
+    async def _check_b9_mcp_gates(
+        self,
+        req_id: Any,
+        *,
+        workflow: str,
+        inputs: dict[str, Any],
+        principal: McpPrincipal,
+        session: AsyncSession,
+        action: str,
+    ) -> McpServiceOutcome | None:
+        """Fail-closed B9 rights/feature/region/locale/AI-disclosure gate for MCP quote & run."""
+        if workflow not in {"avatar-product-direct", "multilingual-dubbing"}:
+            return None
+        if not self._cfg.studio_feature_avatar_dubbing:
+            payload, st = _jsonrpc_error(
+                req_id,
+                -32004,
+                "Avatar and multilingual dubbing feature is not enabled.",
+                sage_code="AVATAR_DUBBING_NOT_ENABLED",
+                http_status=404,
+            )
+            return McpServiceOutcome(
+                payload=payload,
+                http_status=st,
+                action=action,
+                workflow_slug=workflow,
+                result_label="refused",
+                error_code="AVATAR_DUBBING_NOT_ENABLED",
+            )
+        from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
+
+        from app.application.multilingual_dubbing import MultilingualDubbingService
+        from app.application.talent_rights import TalentRightsService
+        from app.domain.video.avatar_rights import (
+            AiDisclosureError,
+            TalentLicenseError,
+            resolve_ai_disclosure_policy,
+        )
+        from app.domain.video.locales import (
+            LocaleNotSupportedError,
+            TargetRegionInvalidError,
+            TargetRegionRequiredError,
+            normalize_locale_bcp47,
+            validate_supported_dubbing_locale,
+            validate_target_region,
+        )
+
+        def _err(code: str, msg: str, status: int) -> McpServiceOutcome:
+            payload, st = _jsonrpc_error(req_id, -32602, msg, sage_code=code, http_status=status)
+            return McpServiceOutcome(
+                payload=payload,
+                http_status=st,
+                action=action,
+                workflow_slug=workflow,
+                result_label="refused",
+                error_code=code,
+            )
+
+        try:
+            region = validate_target_region(inputs.get("target_region"), required=True)
+            assert region is not None
+            raw_locale = (
+                inputs.get("target_locale")
+                if workflow == "multilingual-dubbing"
+                else inputs.get("locale") or "zh-CN"
+            )
+            norm_locale = validate_supported_dubbing_locale(
+                str(raw_locale) if raw_locale is not None else None
+            )
+            visible_badge = inputs.get("visible_ai_badge")
+            if visible_badge is not None and not isinstance(visible_badge, bool):
+                visible_badge = None
+            resolve_ai_disclosure_policy(
+                target_region=region,
+                locale=norm_locale,
+                visible_badge=visible_badge,
+                acknowledge_disclosure_responsibility=inputs.get(
+                    "acknowledge_disclosure_responsibility"
+                )
+                is True,
+            )
+        except (
+            LocaleNotSupportedError,
+            TargetRegionRequiredError,
+            TargetRegionInvalidError,
+        ) as exc:
+            return _err(exc.code, str(exc), 422)
+        except AiDisclosureError as exc:
+            return _err(exc.code, str(exc), exc.http_status)
+
+        bind = session.get_bind()
+        audit_factory = (
+            async_sessionmaker(bind, expire_on_commit=False)
+            if isinstance(bind, AsyncEngine)
+            else None
+        )
+        rights_svc = TalentRightsService(
+            session,
+            tenant_id=principal.tenant_id,
+            audit_session_factory=audit_factory,
+        )
+
+        def _parse_opt_uuid(val: object) -> UUID | None:
+            if val is None or str(val).strip() == "":
+                return None
+            return UUID(str(val))
+
+        if workflow == "avatar-product-direct":
+            try:
+                avatar_id = _parse_opt_uuid(inputs.get("avatar_asset_id"))
+            except (TypeError, ValueError):
+                return _err("TALENT_LICENSE_NOT_FOUND", "Invalid avatar_asset_id UUID.", 422)
+            try:
+                await rights_svc.assert_authorized(
+                    asset_id=avatar_id,
+                    owner_scope=str(inputs.get("avatar_owner_scope") or "platform"),
+                    expected_subject_type="avatar_likeness",
+                    target_region=region,
+                    locale=norm_locale,
+                    shot_kind=str(inputs.get("shot_kind") or "avatar_talking_head"),
+                    actor_id=principal.actor_id,
+                    actor_channel="mcp",
+                    action=f"mcp_{action}_avatar_rights_check",
+                )
+                if inputs.get("voice_asset_id") is not None:
+                    voice_id = _parse_opt_uuid(inputs.get("voice_asset_id"))
+                    await rights_svc.assert_authorized(
+                        asset_id=voice_id,
+                        owner_scope=str(inputs.get("voice_owner_scope") or "platform"),
+                        expected_subject_type="voice",
+                        target_region=region,
+                        locale=norm_locale,
+                        shot_kind=str(inputs.get("shot_kind") or "avatar_talking_head"),
+                        actor_id=principal.actor_id,
+                        actor_channel="mcp",
+                        action=f"mcp_{action}_voice_rights_check",
+                    )
+            except (TalentLicenseError, ValueError) as exc:
+                code = getattr(exc, "code", "TALENT_LICENSE_NOT_FOUND")
+                http_st = getattr(exc, "http_status", 422)
+                return _err(str(code), str(exc), int(http_st))
+        else:
+            raw_pid = inputs.get("project_id")
+            try:
+                src_pid = UUID(str(raw_pid))
+            except (TypeError, ValueError):
+                return _err("INPUT_INVALID", "inputs.project_id must be a valid UUID.", 400)
+            src_proj = await VideoProjectRepository(session, tenant_id=principal.tenant_id).get(src_pid)
+            if src_proj is None:
+                return _err("NOT_FOUND", SOUL_SELLER_MESSAGES["NOT_FOUND"], 404)
+            src_locale = normalize_locale_bcp47(
+                str(src_proj.brief.get("language") or "zh-CN")
+                if isinstance(src_proj.brief, dict)
+                else "zh-CN"
+            )
+            if norm_locale == src_locale:
+                return _err(
+                    "DERIVE_LOCALE_SAME_AS_SOURCE",
+                    f"Target locale {norm_locale} must differ from source locale {src_locale}.",
+                    422,
+                )
+            if inputs.get("voice_asset_id") is not None:
+                try:
+                    voice_id = _parse_opt_uuid(inputs.get("voice_asset_id"))
+                    await rights_svc.assert_authorized(
+                        asset_id=voice_id,
+                        owner_scope=str(inputs.get("voice_owner_scope") or "platform"),
+                        expected_subject_type="voice",
+                        target_region=region,
+                        locale=norm_locale,
+                        shot_kind=(
+                            "avatar_talking_head"
+                            if inputs.get("derivation_mode") == "dub_and_lipsync"
+                            else "standard_gen"
+                        ),
+                        actor_id=principal.actor_id,
+                        actor_channel="mcp",
+                        action=f"mcp_{action}_voice_rights_check",
+                    )
+                except (TalentLicenseError, ValueError) as exc:
+                    code = getattr(exc, "code", "TALENT_LICENSE_NOT_FOUND")
+                    http_st = getattr(exc, "http_status", 422)
+                    return _err(str(code), str(exc), int(http_st))
+            if (
+                src_proj.fact_binding_mode is FactBindingMode.BOUND
+                and src_proj.fact_snapshot_id is not None
+                and src_proj.selected_fact_ids
+            ):
+                from app.adapters.db.repositories import ProductRepository
+
+                all_facts = await ProductRepository(session).list_facts(src_proj.fact_snapshot_id)
+                sel_set = set(src_proj.selected_fact_ids)
+                sel_facts = [f for f in all_facts if f.id in sel_set]
+                if sel_facts:
+                    confirmed_map = await MultilingualDubbingService(
+                        session, tenant_id=principal.tenant_id
+                    ).get_confirmed_translations_map(
+                        snapshot_id=src_proj.fact_snapshot_id,
+                        facts=sel_facts,
+                        locale=norm_locale,
+                    )
+                    missing = [f for f in sel_facts if f.id not in confirmed_map]
+                    if missing:
+                        return _err(
+                            "FACT_TRANSLATION_UNCONFIRMED",
+                            f"Human-confirmed translations required for locale {norm_locale}.",
+                            422,
+                        )
+        return None
+
     async def _validate_workflow_inputs(
         self,
         req_id: Any,
@@ -1175,6 +1385,17 @@ class McpService:
                     error_code="NOT_FOUND",
                 )
 
+        b9_outcome = await self._check_b9_mcp_gates(
+            req_id,
+            workflow=workflow,
+            inputs=inputs,
+            principal=principal,
+            session=session,
+            action=action,
+        )
+        if b9_outcome is not None:
+            return b9_outcome
+
         _, invalid_outcome = await self._validate_workflow_inputs(
             req_id,
             workflow=workflow,
@@ -1187,7 +1408,12 @@ class McpService:
         if invalid_outcome is not None:
             return invalid_outcome
 
-        sell_quote = quote_workflow_from_sell_card(workflow)
+        b9_ver = (
+            self._cfg.avatar_dubbing_sell_price_card_version
+            if workflow in {"avatar-product-direct", "multilingual-dubbing"}
+            else None
+        )
+        sell_quote = quote_workflow_from_sell_card(workflow, version=b9_ver)
         estimated_credits = int(sell_quote.credits)
         credit_ceiling = estimated_credits
         provisional = bool(sell_quote.provisional)
@@ -1408,6 +1634,19 @@ class McpService:
                 result_label="refused",
                 error_code="IDEMPOTENCY_CONFLICT",
             )
+
+        # Re-check B9 rights, feature flag, region/locale, and AI disclosure BEFORE holding credits or enqueueing outbox.
+        b9_run_outcome = await self._check_b9_mcp_gates(
+            req_id,
+            workflow=quote.workflow_slug,
+            inputs=dict(quote.inputs_json or {}),
+            principal=principal,
+            session=session,
+            action="run",
+        )
+        if b9_run_outcome is not None:
+            await idem_repo.release_pending(session, tenant_id=principal.tenant_id, record_id=claimed_id)
+            return b9_run_outcome
 
         # Enforce single-run cap (both stored flag and live calling key cap).
         exceeds_cap = quote.exceeds_single_run_cap or (

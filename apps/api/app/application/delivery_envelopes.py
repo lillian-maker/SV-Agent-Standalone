@@ -203,10 +203,36 @@ class DeliveryEnvelopeService:
         provider_names = await self._collect_provider_names(project, review)
         has_user_claims = await self._has_user_asserted_claims(project)
         has_human_review = review.human_review is not None
+        from app.adapters.db.video_shot_repository import VideoShotRepository
+        from app.domain.video.shots import ShotKind
+
+        project_shots = await VideoShotRepository(
+            self._session, tenant_id=self._tenant_id
+        ).list_shots(project_id)
+        brief = project.brief if isinstance(project.brief, dict) else {}
+        ai_disclosure = (
+            dict(brief["ai_disclosure"])
+            if isinstance(brief.get("ai_disclosure"), dict)
+            else None
+        )
+        has_lip_sync = any(s.lip_sync_enabled for s in project_shots)
+        has_product_holding_stub = any(
+            s.shot_kind is ShotKind.PRODUCT_HOLDING_LIVE for s in project_shots
+        )
+        has_multilingual_dub = brief.get("derivation_kind") == "multilingual_dub" or any(
+            s.locale != "zh-CN" for s in project_shots
+        )
+        opted_out_visible_badge = bool(
+            ai_disclosure and ai_disclosure.get("user_opted_out_visible_badge") is True
+        )
         known_unknowns = build_known_unknowns(
             provider_names=provider_names,
             has_human_review=has_human_review,
             has_user_asserted_or_unverified_claims=has_user_claims,
+            has_unverified_visual_lip_sync=has_lip_sync,
+            has_unverified_multilingual_naturalness=has_multilingual_dub,
+            has_product_holding_stub=has_product_holding_stub,
+            user_opted_out_visible_ai_badge=opted_out_visible_badge,
         )
         evidence_refs = build_evidence_refs(
             project_id=project_id,
@@ -244,6 +270,7 @@ class DeliveryEnvelopeService:
                     acceptance_status=acceptance_status,
                     context_pointers=ctx.to_dict(),
                     assembly_storage_path=safe_storage_rel,
+                    ai_disclosure=ai_disclosure,
                     created_at=datetime.now(UTC),
                 )
         except IntegrityError:

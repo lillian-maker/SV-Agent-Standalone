@@ -35,6 +35,7 @@ def _to_entity(record: VideoDeliveryEnvelopeRecord, *, tenant_id: UUID) -> Deliv
         acceptance_status=record.acceptance_status,  # type: ignore[arg-type]
         context_pointers=ctx,
         created_at=record.created_at,
+        ai_disclosure=dict(record.ai_disclosure) if isinstance(record.ai_disclosure, dict) else None,
     )
 
 
@@ -101,6 +102,7 @@ class DeliveryEnvelopeRepository:
         context_pointers: dict[str, Any],
         assembly_storage_path: str,
         created_at: datetime,
+        ai_disclosure: dict[str, Any] | None = None,
     ) -> DeliveryEnvelope:
         record = VideoDeliveryEnvelopeRecord(
             id=uuid4(),
@@ -118,6 +120,7 @@ class DeliveryEnvelopeRepository:
             acceptance_status=acceptance_status,
             context_pointers=dict(context_pointers),
             assembly_storage_path=assembly_storage_path,
+            ai_disclosure=dict(ai_disclosure) if ai_disclosure is not None else None,
             created_at=created_at,
         )
         self._session.add(record)

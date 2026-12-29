@@ -32,7 +32,16 @@ PAID_CALLS_DISABLED_CODE = "PAID_CALLS_DISABLED"
 _FALSY_TOKENS: frozenset[str] = frozenset({"0", "false", "off", "no", "disabled"})
 _TRUTHY_TOKENS: frozenset[str] = frozenset({"1", "true", "on", "yes", "enabled"})
 
-PaidOperation = Literal["text", "image", "video", "tts"]
+PaidOperation = Literal[
+    "text",
+    "image",
+    "video",
+    "tts",
+    "avatar_video",
+    "lip_sync",
+    "dubbing_tts",
+    "translation",
+]
 
 
 def _read_redis_override_sync() -> str | None:

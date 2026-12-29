@@ -1269,8 +1269,22 @@ async def _run_video_project_step(
                     operator_base_limits=settings.video_project_budget_limits(),
                 )
             if shot_version_id is not None:
+                from app.adapters.providers.b9_factory import (
+                    build_avatar_provider,
+                    build_dubbing_tts_provider,
+                )
                 from app.application.video_shot_executor import VideoShotExecutor
 
+                avatar_provider = (
+                    build_avatar_provider(settings)
+                    if settings.studio_feature_avatar_dubbing
+                    else None
+                )
+                dubbing_tts_provider = (
+                    build_dubbing_tts_provider(settings)
+                    if settings.studio_feature_avatar_dubbing
+                    else None
+                )
                 await VideoShotExecutor(
                     session_factory=factory,
                     video_provider=video_provider,
@@ -1297,6 +1311,8 @@ async def _run_video_project_step(
                     requeue_on_poll_pending=True,
                     tenant_id=get_active_tenant_id(),
                     fact_loader=_load_project_facts,  # type: ignore[arg-type]
+                    avatar_provider=avatar_provider,
+                    dubbing_tts_provider=dubbing_tts_provider,
                 ).execute_shot_version(project_id, shot_version_id)
             elif (
                 project.current_step is not None

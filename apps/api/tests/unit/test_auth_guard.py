@@ -288,7 +288,7 @@ async def test_all_registered_routes_plus_dynamic_probe_reject_unauthenticated_r
     assert exempt_seen == 9
     # 147 declared routes in ROUTE_AUTH_POLICIES + 2 /mcp/v1 + 1 /mcp/v1/deliverables/{download_token}
     # + 1 /metrics + 1 PUT /api/v1/uploads/{upload_id}/content + 1 dynamic probe = 153.
-    assert checked == 153
+    assert checked == 158
 
 
 @pytest.mark.parametrize(

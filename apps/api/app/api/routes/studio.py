@@ -494,6 +494,16 @@ class ShotCreateRequest(BaseModel):
     duration_seconds: int = Field(ge=1, le=15)
     transition_type: TransitionLiteral = "none"
     bound_fact_ids: list[UUID] = Field(default_factory=list)
+    shot_kind: Literal["standard_gen", "avatar_talking_head", "product_holding_live"] = (
+        "standard_gen"
+    )
+    avatar_asset_id: UUID | None = None
+    avatar_owner_scope: Literal["platform", "tenant"] | None = None
+    voice_asset_id: UUID | None = None
+    voice_owner_scope: Literal["platform", "tenant"] | None = None
+    locale: str = Field(default="zh-CN", max_length=16)
+    target_region: str | None = Field(default=None, max_length=16)
+    lip_sync_enabled: bool = False
 
 
 class ShotUpdateRequest(BaseModel):
@@ -505,6 +515,14 @@ class ShotUpdateRequest(BaseModel):
     duration_seconds: int | None = Field(default=None, ge=1, le=15)
     transition_type: TransitionLiteral | None = None
     bound_fact_ids: list[UUID] | None = None
+    shot_kind: Literal["standard_gen", "avatar_talking_head", "product_holding_live"] | None = None
+    avatar_asset_id: UUID | None = None
+    avatar_owner_scope: Literal["platform", "tenant"] | None = None
+    voice_asset_id: UUID | None = None
+    voice_owner_scope: Literal["platform", "tenant"] | None = None
+    locale: str | None = Field(default=None, max_length=16)
+    target_region: str | None = Field(default=None, max_length=16)
+    lip_sync_enabled: bool | None = None
 
 
 class ShotOrderInput(BaseModel):
@@ -1663,23 +1681,44 @@ async def create_project_shot(
             limit=settings.studio_write_rate_limit_per_minute,
         )
         async with session.begin():
-            shot = await VideoShotService(session, tenant_id=account_context.tenant_id).create_shot(
-                project_id,
-                ServiceShotCreateInput(
-                    visual_prompt=payload.visual_prompt,
-                    voiceover_text=payload.voiceover_text,
-                    caption_text=payload.caption_text,
-                    duration_seconds=payload.duration_seconds,
-                    transition_type=TransitionType(payload.transition_type),
-                    transition_duration_seconds=(
-                        0.4
-                        if TransitionType(payload.transition_type) is not TransitionType.NONE
-                        else 0.0
-                    ),
-                    bound_fact_ids=tuple(payload.bound_fact_ids),
-                    position=payload.position,
-                ),
+            from app.domain.video.avatar_rights import AiDisclosureError, TalentLicenseError
+            from app.domain.video.locales import (
+                LocaleNotSupportedError,
+                TargetRegionInvalidError,
+                TargetRegionRequiredError,
             )
+            from app.domain.video.shots import ShotKind
+
+            try:
+                shot = await VideoShotService(session, tenant_id=account_context.tenant_id).create_shot(
+                    project_id,
+                    ServiceShotCreateInput(
+                        visual_prompt=payload.visual_prompt,
+                        voiceover_text=payload.voiceover_text,
+                        caption_text=payload.caption_text,
+                        duration_seconds=payload.duration_seconds,
+                        transition_type=TransitionType(payload.transition_type),
+                        transition_duration_seconds=(
+                            0.4
+                            if TransitionType(payload.transition_type) is not TransitionType.NONE
+                            else 0.0
+                        ),
+                        bound_fact_ids=tuple(payload.bound_fact_ids),
+                        position=payload.position,
+                        shot_kind=ShotKind(payload.shot_kind),
+                        avatar_asset_id=payload.avatar_asset_id,
+                        avatar_owner_scope=payload.avatar_owner_scope,
+                        voice_asset_id=payload.voice_asset_id,
+                        voice_owner_scope=payload.voice_owner_scope,
+                        locale=payload.locale,
+                        target_region=payload.target_region,
+                        lip_sync_enabled=payload.lip_sync_enabled,
+                    ),
+                )
+            except (TalentLicenseError, AiDisclosureError) as exc:
+                raise ApiProblem(status=exc.http_status, code=exc.code, title=exc.code, detail=str(exc)) from exc
+            except (LocaleNotSupportedError, TargetRegionRequiredError, TargetRegionInvalidError) as exc:
+                raise ApiProblem(status=422, code=exc.code, title=exc.code, detail=str(exc)) from exc
     except RateLimitExceededError as exc:
         raise _raise_rate_limit(exc) from exc
     except (ShotDomainError, VideoProjectNotFound, InvalidVideoProjectTransition) as exc:
@@ -1831,35 +1870,56 @@ async def update_project_shot(
             limit=settings.studio_write_rate_limit_per_minute,
         )
         async with session.begin():
-            shot = await VideoShotService(session, tenant_id=account_context.tenant_id).update_shot(
-                project_id,
-                shot_id,
-                ServiceShotUpdateInput(
-                    visual_prompt=payload.visual_prompt,
-                    voiceover_text=payload.voiceover_text,
-                    caption_text=payload.caption_text,
-                    duration_seconds=payload.duration_seconds,
-                    transition_type=(
-                        TransitionType(payload.transition_type)
-                        if payload.transition_type is not None
-                        else None
-                    ),
-                    transition_duration_seconds=(
-                        (
-                            0.4
-                            if TransitionType(payload.transition_type) is not TransitionType.NONE
-                            else 0.0
-                        )
-                        if payload.transition_type is not None
-                        else None
-                    ),
-                    bound_fact_ids=(
-                        tuple(payload.bound_fact_ids)
-                        if payload.bound_fact_ids is not None
-                        else None
-                    ),
-                ),
+            from app.domain.video.avatar_rights import AiDisclosureError, TalentLicenseError
+            from app.domain.video.locales import (
+                LocaleNotSupportedError,
+                TargetRegionInvalidError,
+                TargetRegionRequiredError,
             )
+            from app.domain.video.shots import ShotKind
+
+            try:
+                shot = await VideoShotService(session, tenant_id=account_context.tenant_id).update_shot(
+                    project_id,
+                    shot_id,
+                    ServiceShotUpdateInput(
+                        visual_prompt=payload.visual_prompt,
+                        voiceover_text=payload.voiceover_text,
+                        caption_text=payload.caption_text,
+                        duration_seconds=payload.duration_seconds,
+                        transition_type=(
+                            TransitionType(payload.transition_type)
+                            if payload.transition_type is not None
+                            else None
+                        ),
+                        transition_duration_seconds=(
+                            (
+                                0.4
+                                if TransitionType(payload.transition_type) is not TransitionType.NONE
+                                else 0.0
+                            )
+                            if payload.transition_type is not None
+                            else None
+                        ),
+                        bound_fact_ids=(
+                            tuple(payload.bound_fact_ids)
+                            if payload.bound_fact_ids is not None
+                            else None
+                        ),
+                        shot_kind=ShotKind(payload.shot_kind) if payload.shot_kind is not None else None,
+                        avatar_asset_id=payload.avatar_asset_id,
+                        avatar_owner_scope=payload.avatar_owner_scope,
+                        voice_asset_id=payload.voice_asset_id,
+                        voice_owner_scope=payload.voice_owner_scope,
+                        locale=payload.locale,
+                        target_region=payload.target_region,
+                        lip_sync_enabled=payload.lip_sync_enabled,
+                    ),
+                )
+            except (TalentLicenseError, AiDisclosureError) as exc:
+                raise ApiProblem(status=exc.http_status, code=exc.code, title=exc.code, detail=str(exc)) from exc
+            except (LocaleNotSupportedError, TargetRegionRequiredError, TargetRegionInvalidError) as exc:
+                raise ApiProblem(status=422, code=exc.code, title=exc.code, detail=str(exc)) from exc
     except RateLimitExceededError as exc:
         raise _raise_rate_limit(exc) from exc
     except (ShotDomainError, VideoProjectNotFound, InvalidVideoProjectTransition) as exc:
@@ -2568,7 +2628,29 @@ async def estimate_credits(
 
 
 @router.get("/api/v1/studio/metadata", response_model=StudioMetadataOutput)
-async def get_studio_metadata() -> StudioMetadataOutput:
+async def get_studio_metadata(
+    session: SessionDependency,
+    account_context: AccountContextDependency,
+) -> StudioMetadataOutput:
+    if settings.studio_feature_avatar_dubbing:
+        from app.application.talent_rights import TalentRightsService
+
+        authorized_voices = await TalentRightsService(
+            session, tenant_id=account_context.tenant_id
+        ).list_authorized_platform_assets(subject_type="voice")
+        voice_items = [
+            StudioVoiceItem(
+                id=str(v.id),
+                label=v.display_label,
+                language=v.supported_locales[0] if v.supported_locales else "zh-CN",
+            )
+            for v in authorized_voices
+        ]
+    else:
+        voice_items = [
+            StudioVoiceItem(id="voice-warm-zh-1", label="温暖女声", language="zh-CN"),
+            StudioVoiceItem(id="voice-clear-en-1", label="Clear Studio Voice", language="en-US"),
+        ]
     return StudioMetadataOutput(
         durations_seconds=[15, 30],
         aspect_ratios=["9:16", "16:9", "1:1"],
@@ -2583,10 +2665,7 @@ async def get_studio_metadata() -> StudioMetadataOutput:
             StudioOptionItem(key="wipe_left", label="向左擦除"),
             StudioOptionItem(key="slide_left", label="向左滑动"),
         ],
-        voices=[
-            StudioVoiceItem(id="voice-warm-zh-1", label="温暖女声", language="zh-CN"),
-            StudioVoiceItem(id="voice-clear-en-1", label="Clear Studio Voice", language="en-US"),
-        ],
+        voices=voice_items,
         upload_limits=StudioUploadLimitsOutput(
             image_max_bytes=settings.studio_upload_image_max_bytes,
             video_max_bytes=settings.studio_upload_video_max_bytes,
@@ -2598,7 +2677,7 @@ async def get_studio_metadata() -> StudioMetadataOutput:
             viral_replication=settings.viral_replication_enabled,
             batch_variants=settings.studio_feature_batch_variants,
             multi_aspect_ratio=settings.studio_feature_multi_aspect_ratio,
-            avatar_dubbing=False,
+            avatar_dubbing=settings.studio_feature_avatar_dubbing,
             ticket_auth=settings.web_ticket_auth_enabled,
         ),
         links=StudioLinksOutput(

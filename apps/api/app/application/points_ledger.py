@@ -1699,6 +1699,28 @@ class PointsLedgerService:
                 aspect_ratio=aspect_ratio,
                 version=version,
             )
+        if operation == "avatar_video":
+            secs = max(1, int(Decimal(str(units.get("seconds", 1)))))
+            tier = self._sell_registry.quality_tier_for_resolution(resolution)
+            return self._sell_registry.quote_avatar_video(
+                provider_duration_seconds=secs,
+                quality_tier=tier,
+                aspect_ratio=aspect_ratio,
+                version=version,
+            )
+        if operation == "lip_sync":
+            secs = max(1, int(Decimal(str(units.get("seconds", 1)))))
+            return self._sell_registry.quote_lip_sync(
+                provider_duration_seconds=secs,
+                version=version,
+            )
+        if operation == "dubbing_tts":
+            return self._sell_registry.quote_dubbing_tts(version=version)
+        if operation == "translation":
+            return self._sell_registry.quote_translation(
+                target_locale=str(units.get("target_locale") or "en-US"),
+                version=version,
+            )
         # Text / image operations inside a video project are covered by storyboard/video pricing.
         card = self._sell_registry.get_card(version)
         return SellQuote(

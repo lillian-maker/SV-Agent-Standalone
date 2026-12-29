@@ -249,3 +249,39 @@ def test_included_operation_max_cost_cny_per_project_provisional_and_validation(
             version="sell-test-cap-v1",
         )
     assert exc_info.value.code == "COST_CAP_EXCEEDED"
+
+
+def test_b9_sell_provisional_v3_quotes_and_never_included() -> None:
+    """B9 / Q-M1: sell-provisional-v3 appends Scheme A placeholder prices without altering v1/v2."""
+    from app.domain.billing.sell_price_card import SellPriceSpecNotFound
+
+    reg = get_default_sell_price_card_registry()
+    assert reg.default_version == "sell-provisional-v1"
+    v3 = reg.get_card("sell-provisional-v3")
+    assert v3.provisional is True
+
+    av_std = reg.quote_avatar_video(
+        provider_duration_seconds=5, quality_tier="standard", aspect_ratio="9:16", version="sell-provisional-v3"
+    )
+    assert av_std.credits == 200 and not av_std.spec_key.endswith(":included")
+    av_hi = reg.quote_avatar_video(
+        provider_duration_seconds=5, quality_tier="high", aspect_ratio="9:16", version="sell-provisional-v3"
+    )
+    assert av_hi.credits == 325 and not av_hi.spec_key.endswith(":included")
+    ls = reg.quote_lip_sync(provider_duration_seconds=4, version="sell-provisional-v3")
+    assert ls.credits == 80 and not ls.spec_key.endswith(":included")
+    dub = reg.quote_dubbing_tts(version="sell-provisional-v3")
+    assert dub.credits == 8 and not dub.spec_key.endswith(":included")
+    tr = reg.quote_translation(target_locale="en-US", version="sell-provisional-v3")
+    assert tr.credits == 15 and not tr.spec_key.endswith(":included")
+    assert reg.quote_mcp_workflow(workflow="avatar-product-direct", version="sell-provisional-v3").credits == 720
+    assert reg.quote_mcp_workflow(workflow="multilingual-dubbing", version="sell-provisional-v3").credits == 120
+
+    # v1 and v2 fail closed for B9 operations instead of silently falling to :included.
+    for old_ver in ("sell-provisional-v1", "sell-provisional-v2"):
+        with pytest.raises(SellPriceSpecNotFound):
+            reg.quote_avatar_video(
+                provider_duration_seconds=5, quality_tier="standard", aspect_ratio="9:16", version=old_ver
+            )
+        with pytest.raises(SellPriceSpecNotFound):
+            reg.quote_translation(target_locale="en-US", version=old_ver)

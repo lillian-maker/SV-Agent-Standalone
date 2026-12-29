@@ -46,6 +46,12 @@ class TransitionType(StrEnum):
     SLIDE_LEFT = "slide_left"
 
 
+class ShotKind(StrEnum):
+    STANDARD_GEN = "standard_gen"
+    AVATAR_TALKING_HEAD = "avatar_talking_head"
+    PRODUCT_HOLDING_LIVE = "product_holding_live"
+
+
 class StudioProjectStatus(StrEnum):
     DRAFT = "draft"
     RUNNING = "running"
@@ -154,6 +160,14 @@ class VideoShot:
     tts_storage_path: str | None = None
     credits_settled: int = 0
     is_legacy_single_clip: bool = False
+    shot_kind: ShotKind = ShotKind.STANDARD_GEN
+    avatar_asset_id: UUID | None = None
+    avatar_owner_scope: str | None = None
+    voice_asset_id: UUID | None = None
+    voice_owner_scope: str | None = None
+    locale: str = "zh-CN"
+    target_region: str | None = None
+    lip_sync_enabled: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -197,6 +211,16 @@ class VideoShotVersion:
     shared_artifact_id: UUID | None = None
     is_shared_consumer: bool = False
     crop_anchor: str | None = None
+    shot_kind: ShotKind = ShotKind.STANDARD_GEN
+    avatar_asset_id: UUID | None = None
+    avatar_owner_scope: str | None = None
+    voice_asset_id: UUID | None = None
+    voice_owner_scope: str | None = None
+    locale: str = "zh-CN"
+    target_region: str | None = None
+    lip_sync_enabled: bool = False
+    lip_sync_storage_path: str | None = None
+    lip_sync_sha256: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

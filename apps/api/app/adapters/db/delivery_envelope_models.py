@@ -73,4 +73,5 @@ class VideoDeliveryEnvelopeRecord(Base):
         JSONB, nullable=False, server_default=text("'{}'::jsonb")
     )
     assembly_storage_path: Mapped[str] = mapped_column(Text, nullable=False)
+    ai_disclosure: Mapped[dict[str, Any] | None] = mapped_column(JSONB, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

@@ -71,7 +71,8 @@
 - [ADR 0025 — Studio frontend app and design system (Proposed)](adr/0025-studio-frontend-app-and-design-system.md)：AD-8 新建 `apps/studio`（Node 22 / React 19 / Tailwind v4）、单一令牌文件与无令牌 Cookie 数据层（W0-2 草案 → F1）。
 - [ADR 0027 — Viral replication runtime API (Accepted)](adr/0027-viral-replication-runtime-api.md)：AD-10 爆款复刻运行时 API、防照搬门禁、参考视频 7 天保留期、`sell-provisional-v2` 占位价与 B2 分镜闸门衔接（B7 已实施）。
 - [ADR 0028 — Batch variants, multi-aspect-ratio derivation, and tenant quotas (Accepted)](adr/0028-batch-variants-aspect-ratios-and-tenant-quotas.md)：AD-11 批量多版本与共享产物单 Owner 记账、一键多尺寸派生、预扣层统一租户配额与公平调度（B8 已实施）。
-- Roadmap reserved ADRs: `0026`（AD-9 → F5）、`0029`（AD-12 → B9），详见 [产品规格](product/studio/product-spec.md)。
+- [ADR 0029 — Avatar licensing and multilingual dubbing (Accepted)](adr/0029-avatar-licensing-and-multilingual-dubbing.md)：AD-12 数字人肖像/声音授权体系、行业字段预留、只追加已确认卖点译文、按地区 AI 标识与 `sell-provisional-v3`（B9 已实施）。
+- Roadmap reserved ADRs: `0026`（AD-9 → F5），详见 [产品规格](product/studio/product-spec.md)。
 - [Implemented decisions](decisions/)：P0/P1/P2 已实施合同与回归边界，保留原日期。
 
 ## Research and evidence

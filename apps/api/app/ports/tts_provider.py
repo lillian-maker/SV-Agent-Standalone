@@ -1,8 +1,9 @@
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 
 from pydantic import BaseModel, ConfigDict, Field
 
 SubmitOutcome = Literal["not_accepted", "unknown"]
+DEFAULT_TTS_LANGUAGE = "zh-CN"
 
 
 class TtsRequest(BaseModel):
@@ -13,6 +14,18 @@ class TtsRequest(BaseModel):
     voice: str = "female-shaonv"
     response_format: Literal["mp3", "wav", "opus"] = "mp3"
     speed: float = Field(default=1.0, ge=0.5, le=2.0)
+    language: str = DEFAULT_TTS_LANGUAGE
+
+    def digest_payload(self) -> dict[str, Any]:
+        """Serialize request for per-shot idempotency digest without drifting c76600d hashes.
+
+        Correction #2: omit 'language' when equal to default 'zh-CN' so legacy zh-CN
+        per-shot digests remain byte-for-byte identical to c76600d.
+        """
+        data = self.model_dump(mode="json")
+        if data.get("language") == DEFAULT_TTS_LANGUAGE:
+            data.pop("language", None)
+        return data
 
 
 class TtsResult(BaseModel):

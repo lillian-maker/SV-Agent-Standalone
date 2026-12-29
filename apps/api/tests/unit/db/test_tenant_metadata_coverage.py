@@ -47,6 +47,9 @@ GOVERNANCE_TABLES: frozenset[str] = frozenset(
         # Append-only MCP invocation audit journal (B6 / D-72 / D-86 #9); nullable tenant_id
         # allows auditing rejected unauthenticated calls before tenant resolution.
         "mcp_audit_events",
+        # B9 / ADR 0029 global platform-licensed avatar/voice catalog & append-only audit trail.
+        "platform_licensed_talent_assets",
+        "talent_license_audit_events",
     }
 )
 
@@ -85,6 +88,7 @@ EXPECTED_INHERITED_TABLES: frozenset[str] = frozenset(
         "video_batch_stream_events",
         "viral_replication_artifacts",
         "viral_replication_contracts",
+        "product_fact_translations",
     }
 )
 
@@ -116,11 +120,11 @@ def _inherits_tenant_via_restrict_fks(table_name: str) -> bool:
 def test_metadata_covers_all_53_orm_tables_with_tenant_ownership() -> None:
     all_tables = frozenset(Base.metadata.tables.keys())
     expected_all = GOVERNANCE_TABLES | DIRECT_TENANT_BUSINESS_TABLES | EXPECTED_INHERITED_TABLES
-    assert len(GOVERNANCE_TABLES) == 13
-    assert len(DIRECT_TENANT_BUSINESS_TABLES) == 34
-    assert len(EXPECTED_INHERITED_TABLES) == 33
-    # 80 ORM tables + alembic_version = 81 database tables.
-    assert len(all_tables) == 80
+    assert len(GOVERNANCE_TABLES) == 15
+    assert len(DIRECT_TENANT_BUSINESS_TABLES) == 35
+    assert len(EXPECTED_INHERITED_TABLES) == 34
+    # 84 ORM tables + alembic_version = 85 database tables.
+    assert len(all_tables) == 84
     assert all_tables == expected_all
 
 

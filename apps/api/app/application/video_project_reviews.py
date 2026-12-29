@@ -452,6 +452,105 @@ class VideoProjectReviewService:
             if isinstance(raw_fade_windows, list)
             else ()
         )
+        # B9 conditional checks: ONLY enabled when project actually uses avatar/dubbing/lip-sync.
+        brief = project.brief if isinstance(project.brief, dict) else {}
+        has_b9_avatar_or_voice = any(
+            s.shot_kind.value != "standard_gen"
+            or s.avatar_asset_id is not None
+            or s.voice_asset_id is not None
+            for s in shots
+        )
+        has_lip_sync = any(bool(s.lip_sync_enabled) for s in shots)
+        is_multilingual_dub = brief.get("derivation_kind") == "multilingual_dub" or any(
+            s.locale != "zh-CN" for s in shots
+        )
+        lip_sync_av_delta: float | None = None
+        lip_sync_overlap: float | None = None
+        lip_sync_offset: float | None = None
+        if has_lip_sync:
+            vo_dur = _number(data.get("voiceover_duration_seconds"))
+            if duration is not None and vo_dur is not None:
+                lip_sync_av_delta = round(abs(duration - vo_dur), 3)
+            raw_ls = data.get("lip_sync_metrics")
+            if isinstance(raw_ls, dict):
+                lip_sync_overlap = _number(raw_ls.get("transcript_overlap"))
+                lip_sync_offset = _number(raw_ls.get("timing_offset_seconds"))
+                if _number(raw_ls.get("av_delta_seconds")) is not None:
+                    lip_sync_av_delta = _number(raw_ls.get("av_delta_seconds"))
+            else:
+                lip_sync_overlap = 1.0 if data.get("has_subtitles") is True else 0.0
+                lip_sync_offset = 0.0 if lip_sync_av_delta is not None else None
+
+        translation_fact_valid: bool | None = None
+        translation_unconfirmed_count = 0
+        if is_multilingual_dub and project.fact_binding_mode.value == "bound" and project.fact_snapshot_id is not None:
+            from app.adapters.db.repositories import ProductRepository
+            from app.application.multilingual_dubbing import MultilingualDubbingService
+
+            target_loc = str(brief.get("language") or "en-US")
+            all_facts = await ProductRepository(self._session).list_facts(project.fact_snapshot_id)
+            sel_set = set(project.selected_fact_ids)
+            sel_facts = [f for f in all_facts if f.id in sel_set]
+            if sel_facts:
+                confirmed_map = await MultilingualDubbingService(
+                    self._session, tenant_id=resolve_session_tenant(self._session)
+                ).get_confirmed_translations_map(
+                    snapshot_id=project.fact_snapshot_id,
+                    facts=sel_facts,
+                    locale=target_loc,
+                )
+                translation_unconfirmed_count = sum(1 for f in sel_facts if f.id not in confirmed_map)
+                translation_fact_valid = translation_unconfirmed_count == 0
+
+        talent_rights_valid: bool | None = None
+        talent_rights_invalid_count = 0
+        if has_b9_avatar_or_voice:
+            from app.application.talent_rights import TalentRightsService
+            from app.domain.video.avatar_rights import (
+                TalentLicenseError,
+                evaluate_talent_rights,
+            )
+
+            rights_svc = TalentRightsService(
+                self._session, tenant_id=resolve_session_tenant(self._session)
+            )
+            for s in shots:
+                if s.avatar_asset_id is not None or s.shot_kind.value != "standard_gen":
+                    try:
+                        asset = (
+                            await rights_svc.get_asset(
+                                s.avatar_asset_id,
+                                owner_scope="tenant" if s.avatar_owner_scope == "tenant" else "platform",
+                            )
+                            if s.avatar_asset_id is not None
+                            else None
+                        )
+                        evaluate_talent_rights(
+                            asset,
+                            expected_subject_type="avatar_likeness",
+                            target_region=s.target_region or brief.get("target_region"),
+                            locale=s.locale or "zh-CN",
+                            shot_kind=s.shot_kind.value,
+                        )
+                    except (TalentLicenseError, ValueError):
+                        talent_rights_invalid_count += 1
+                if s.voice_asset_id is not None:
+                    try:
+                        v_asset = await rights_svc.get_asset(
+                            s.voice_asset_id,
+                            owner_scope="tenant" if s.voice_owner_scope == "tenant" else "platform",
+                        )
+                        evaluate_talent_rights(
+                            v_asset,
+                            expected_subject_type="voice",
+                            target_region=s.target_region or brief.get("target_region"),
+                            locale=s.locale or "zh-CN",
+                            shot_kind=s.shot_kind.value,
+                        )
+                    except (TalentLicenseError, ValueError):
+                        talent_rights_invalid_count += 1
+            talent_rights_valid = talent_rights_invalid_count == 0
+
         facts = ReviewFacts(
             target_duration_seconds=float(
                 project.target_duration_seconds or target_video_duration(project)
@@ -487,6 +586,16 @@ class VideoProjectReviewService:
             or bool(str(project.brief.get("voiceover") or "").strip()),
             black_intervals=black_intervals,
             fade_transition_windows=fade_windows,
+            lip_sync_checked=has_lip_sync,
+            lip_sync_av_delta_seconds=lip_sync_av_delta,
+            lip_sync_transcript_overlap=lip_sync_overlap,
+            lip_sync_timing_offset_seconds=lip_sync_offset,
+            translation_fact_checked=is_multilingual_dub and translation_fact_valid is not None,
+            translation_fact_valid=translation_fact_valid,
+            translation_unconfirmed_count=translation_unconfirmed_count,
+            talent_rights_checked=has_b9_avatar_or_voice,
+            talent_rights_valid=talent_rights_valid,
+            talent_rights_invalid_count=talent_rights_invalid_count,
         )
         evaluation = evaluate_review(
             facts,

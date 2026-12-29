@@ -5,7 +5,12 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import Any
 
-from app.domain.billing.sell_price_card import SellQuote, get_default_sell_price_card_registry
+from app.domain.billing.price_card import PriceCardError
+from app.domain.billing.sell_price_card import (
+    SellPriceSpecNotFound,
+    SellQuote,
+    get_default_sell_price_card_registry,
+)
 from app.domain.video.scenes import SceneKey
 
 IDEMPOTENCY_WINDOW = timedelta(hours=24)
@@ -199,43 +204,141 @@ def _build_workflow_catalog() -> tuple[dict[str, Any], ...]:
         "appeal_rules": "支持补充确认事实后重新校验。",
         "appeal_rules_en": "Re-validate after confirming product facts in Web Studio.",
     },
+    {
+        "slug": "avatar-product-direct",
+        "scene": "product_direct",
+        "scene_key": SceneKey.S1_PRODUCT_DIRECT,
+        "name_zh": "数字人商品直出短视频",
+        "name_en": "Avatar Product Direct Short Video",
+        "result_unit": "video_project",
+        "unit_credits": 720,
+        "status": "active",
+        "available": False,
+        "provisional": True,
+        "inputs": {
+            "required": ["product_id", "product_name", "selling_points", "avatar_asset_id", "target_region"],
+            "optional": ["voice_asset_id", "locale", "visible_ai_badge", "acknowledge_disclosure_responsibility", "context_pointers"],
+        },
+        "deliverables": ["final.mp4", "delivery.sagepack", "review.json"],
+        "large_media_note": "Requires approved platform-licensed avatar asset; tenant uploads disabled.",
+        "non_charging_rules": ["授权校验失败在报价与预扣前阻断，零扣费并落审计。"],
+        "non_charging_rules_en": ["Unauthorized avatar/voice assets are blocked prior to quoting and charging with audit trail."],
+        "appeal_rules": "交付后 72 小时（3 天）内可发起申诉。",
+        "appeal_rules_en": "Appeals may be filed within 72 hours (3 days) of delivery.",
+    },
+    {
+        "slug": "multilingual-dubbing",
+        "scene": "product_direct",
+        "scene_key": SceneKey.S1_PRODUCT_DIRECT,
+        "name_zh": "多语言配音派生视频",
+        "name_en": "Multilingual Dubbing Derived Video",
+        "result_unit": "video_project",
+        "unit_credits": 120,
+        "status": "active",
+        "available": False,
+        "provisional": True,
+        "inputs": {
+            "required": ["project_id", "target_locale", "target_region"],
+            "optional": ["voice_asset_id", "derivation_mode", "visible_ai_badge", "acknowledge_disclosure_responsibility", "context_pointers"],
+        },
+        "deliverables": ["final.mp4", "delivery.sagepack", "review.json"],
+        "large_media_note": "First batch supports zh-CN and en-US only; fact translations must be human-confirmed.",
+        "non_charging_rules": ["译文未经人工确认或音色未获授权时阻断，零扣费。"],
+        "non_charging_rules_en": ["Blocked at 0 credits when translations lack human confirmation or voice license is invalid."],
+        "appeal_rules": "交付后 72 小时（3 天）内可发起申诉。",
+        "appeal_rules_en": "Appeals may be filed within 72 hours (3 days) of delivery.",
+    },
     )
+    from app.settings import settings
+
     registry = get_default_sell_price_card_registry()
+    b9_slugs = {"avatar-product-direct", "multilingual-dubbing"}
     resolved: list[dict[str, Any]] = []
     for entry in items:
         item = dict(entry)
-        sq = registry.quote_mcp_workflow(workflow=str(item["slug"]))
+        ver = settings.avatar_dubbing_sell_price_card_version if item["slug"] in b9_slugs else None
+        if item["slug"] in b9_slugs and not settings.studio_feature_avatar_dubbing:
+            try:
+                sq = registry.quote_mcp_workflow(workflow=str(item["slug"]), version=ver)
+                item["unit_credits"] = sq.credits
+                item["price_card_version"] = sq.version
+                item["provisional"] = sq.provisional
+            except (PriceCardError, SellPriceSpecNotFound):
+                # Dynamic override catalogs without v3 must not break disabled B9 catalog listing.
+                item["price_card_version"] = ver or registry.default_version
+            item["available"] = False
+            resolved.append(item)
+            continue
+        sq = registry.quote_mcp_workflow(workflow=str(item["slug"]), version=ver)
         item["unit_credits"] = sq.credits
         item["price_card_version"] = sq.version
         item["provisional"] = sq.provisional
+        if item["slug"] in b9_slugs:
+            item["available"] = bool(settings.studio_feature_avatar_dubbing)
         resolved.append(item)
     return tuple(resolved)
 
 
 def list_workflow_catalog(*, version: str | None = None) -> tuple[dict[str, Any], ...]:
     """Build workflow catalog resolved against current SellPriceCardRegistry settings."""
+    from app.settings import settings
+
     registry = get_default_sell_price_card_registry(version_override=version)
+    b9_slugs = {"avatar-product-direct", "multilingual-dubbing"}
     resolved: list[dict[str, Any]] = []
     for entry in WORKFLOW_CATALOG:
         item = dict(entry)
-        sq = registry.quote_mcp_workflow(workflow=str(item["slug"]), version=version)
+        ver = (
+            version
+            if version is not None
+            else (
+                settings.avatar_dubbing_sell_price_card_version
+                if item["slug"] in b9_slugs
+                else None
+            )
+        )
+        if item["slug"] in b9_slugs and not settings.studio_feature_avatar_dubbing:
+            try:
+                sq = registry.quote_mcp_workflow(workflow=str(item["slug"]), version=ver)
+                item["unit_credits"] = sq.credits
+                item["price_card_version"] = sq.version
+                item["provisional"] = sq.provisional
+            except (PriceCardError, SellPriceSpecNotFound):
+                # Dynamic override catalogs without v3 must not break disabled B9 catalog listing.
+                item["price_card_version"] = ver or registry.default_version
+            item["available"] = False
+            resolved.append(item)
+            continue
+        sq = registry.quote_mcp_workflow(workflow=str(item["slug"]), version=ver)
         item["unit_credits"] = sq.credits
         item["price_card_version"] = sq.version
         item["provisional"] = sq.provisional
+        if item["slug"] in b9_slugs:
+            item["available"] = bool(settings.studio_feature_avatar_dubbing)
         resolved.append(item)
     return tuple(resolved)
 
 
 def get_workflow_by_slug(slug: str, *, version: str | None = None) -> dict[str, Any] | None:
     """Look up a single workflow entry hydrated with current SellPriceCardRegistry quote."""
+    from app.settings import settings
+
     base = WORKFLOW_BY_SLUG.get(slug)
     if base is None:
         return None
-    sq = quote_workflow_from_sell_card(slug, version=version)
+    b9_slugs = {"avatar-product-direct", "multilingual-dubbing"}
+    ver = (
+        version
+        if version is not None
+        else (settings.avatar_dubbing_sell_price_card_version if slug in b9_slugs else None)
+    )
+    sq = quote_workflow_from_sell_card(slug, version=ver)
     item = dict(base)
     item["unit_credits"] = sq.credits
     item["price_card_version"] = sq.version
     item["provisional"] = sq.provisional
+    if slug in b9_slugs:
+        item["available"] = bool(settings.studio_feature_avatar_dubbing)
     return item
 
 

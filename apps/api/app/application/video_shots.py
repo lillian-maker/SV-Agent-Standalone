@@ -46,6 +46,7 @@ from app.domain.video.shots import (
     LegacyProjectReadOnlyError,
     ShotConcurrencyLimitError,
     ShotDurationInvalidError,
+    ShotKind,
     ShotLimitExceededError,
     ShotNotFoundError,
     ShotOrderInvalidError,
@@ -108,6 +109,14 @@ class ShotCreateInput:
     bound_fact_ids: tuple[UUID, ...] = ()
     position: int | None = None
     source_storyboard_shot_index: int | None = None
+    shot_kind: ShotKind = ShotKind.STANDARD_GEN
+    avatar_asset_id: UUID | None = None
+    avatar_owner_scope: str | None = None
+    voice_asset_id: UUID | None = None
+    voice_owner_scope: str | None = None
+    locale: str = "zh-CN"
+    target_region: str | None = None
+    lip_sync_enabled: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -119,6 +128,69 @@ class ShotUpdateInput:
     transition_type: TransitionType | None = None
     transition_duration_seconds: float | None = None
     bound_fact_ids: tuple[UUID, ...] | None = None
+    shot_kind: ShotKind | None = None
+    avatar_asset_id: UUID | None = None
+    avatar_owner_scope: str | None = None
+    voice_asset_id: UUID | None = None
+    voice_owner_scope: str | None = None
+    locale: str | None = None
+    target_region: str | None = None
+    lip_sync_enabled: bool | None = None
+
+
+def compute_shot_version_input_digest(
+    *,
+    shot_id: UUID,
+    version: int,
+    visual_prompt: str,
+    voiceover_text: str,
+    caption_text: str,
+    duration_seconds: int,
+    bound_fact_ids: Sequence[UUID],
+    model: str | None,
+    resolution: str | None,
+    aspect_ratio: str | None,
+    seed: int | None,
+    shot_kind: ShotKind = ShotKind.STANDARD_GEN,
+    avatar_asset_id: UUID | None = None,
+    avatar_owner_scope: str | None = None,
+    voice_asset_id: UUID | None = None,
+    voice_owner_scope: str | None = None,
+    locale: str = "zh-CN",
+    target_region: str | None = None,
+    lip_sync_enabled: bool = False,
+) -> str:
+    """Compute shot version input digest preserving c76600d golden bytes for standard_gen zh-CN."""
+    payload: dict[str, Any] = {
+        "shot_id": str(shot_id),
+        "version": version,
+        "visual_prompt": visual_prompt,
+        "voiceover_text": voiceover_text,
+        "caption_text": caption_text,
+        "duration_seconds": duration_seconds,
+        "bound_fact_ids": [str(f) for f in bound_fact_ids],
+        "model": model,
+        "resolution": resolution,
+        "aspect_ratio": aspect_ratio,
+        "seed": seed,
+    }
+    if (
+        shot_kind is not ShotKind.STANDARD_GEN
+        or avatar_asset_id is not None
+        or voice_asset_id is not None
+        or locale != "zh-CN"
+        or target_region is not None
+        or lip_sync_enabled
+    ):
+        payload["shot_kind"] = shot_kind.value
+        payload["avatar_asset_id"] = str(avatar_asset_id) if avatar_asset_id else None
+        payload["avatar_owner_scope"] = avatar_owner_scope
+        payload["voice_asset_id"] = str(voice_asset_id) if voice_asset_id else None
+        payload["voice_owner_scope"] = voice_owner_scope
+        payload["locale"] = locale
+        payload["target_region"] = target_region
+        payload["lip_sync_enabled"] = bool(lip_sync_enabled)
+    return canonical_digest(payload)
 
 
 @dataclass(frozen=True, slots=True)
@@ -502,6 +574,17 @@ class VideoShotService:
         )
         if data.bound_fact_ids:
             await self._verify_shot_fact_ids(project, data.bound_fact_ids)
+        eff_region = await self._validate_b9_shot_fields(
+            project,
+            shot_kind=data.shot_kind,
+            avatar_asset_id=data.avatar_asset_id,
+            avatar_owner_scope=data.avatar_owner_scope,
+            voice_asset_id=data.voice_asset_id,
+            voice_owner_scope=data.voice_owner_scope,
+            locale=data.locale,
+            target_region=data.target_region,
+            action="shot_create_rights_check",
+        )
         now = datetime.now(UTC)
         pos = len(existing) + 1
         shot = VideoShot(
@@ -522,6 +605,14 @@ class VideoShotService:
             invalidated_downstream=False,
             created_at=now,
             updated_at=now,
+            shot_kind=data.shot_kind,
+            avatar_asset_id=data.avatar_asset_id,
+            avatar_owner_scope=data.avatar_owner_scope,
+            voice_asset_id=data.voice_asset_id,
+            voice_owner_scope=data.voice_owner_scope,
+            locale=data.locale,
+            target_region=eff_region,
+            lip_sync_enabled=data.lip_sync_enabled,
         )
         await self._shots.add_shot(shot)
         await self._projects.update_stale_flags(
@@ -605,6 +696,67 @@ class VideoShotService:
             values["caption_text"] = data.caption_text.strip()
         if data.bound_fact_ids is not None:
             values["bound_fact_ids"] = [str(fid) for fid in data.bound_fact_ids]
+        b9_touched = any(
+            v is not None
+            for v in (
+                data.shot_kind,
+                data.avatar_asset_id,
+                data.avatar_owner_scope,
+                data.voice_asset_id,
+                data.voice_owner_scope,
+                data.locale,
+                data.target_region,
+                data.lip_sync_enabled,
+            )
+        )
+        if b9_touched:
+            eff_kind = data.shot_kind if data.shot_kind is not None else shot.shot_kind
+            eff_avatar_id = (
+                data.avatar_asset_id if data.avatar_asset_id is not None else shot.avatar_asset_id
+            )
+            eff_avatar_scope = (
+                data.avatar_owner_scope
+                if data.avatar_owner_scope is not None
+                else shot.avatar_owner_scope
+            )
+            eff_voice_id = (
+                data.voice_asset_id if data.voice_asset_id is not None else shot.voice_asset_id
+            )
+            eff_voice_scope = (
+                data.voice_owner_scope
+                if data.voice_owner_scope is not None
+                else shot.voice_owner_scope
+            )
+            eff_locale = data.locale if data.locale is not None else shot.locale
+            eff_region_in = (
+                data.target_region if data.target_region is not None else shot.target_region
+            )
+            eff_lip_sync = (
+                data.lip_sync_enabled if data.lip_sync_enabled is not None else shot.lip_sync_enabled
+            )
+            eff_region = await self._validate_b9_shot_fields(
+                project,
+                shot_kind=eff_kind,
+                avatar_asset_id=eff_avatar_id,
+                avatar_owner_scope=eff_avatar_scope,
+                voice_asset_id=eff_voice_id,
+                voice_owner_scope=eff_voice_scope,
+                locale=eff_locale,
+                target_region=eff_region_in,
+                action="shot_update_rights_check",
+            )
+            values.update(
+                {
+                    "shot_kind": eff_kind.value,
+                    "avatar_asset_id": eff_avatar_id,
+                    "avatar_owner_scope": eff_avatar_scope,
+                    "voice_asset_id": eff_voice_id,
+                    "voice_owner_scope": eff_voice_scope,
+                    "locale": eff_locale,
+                    "target_region": eff_region,
+                    "lip_sync_enabled": eff_lip_sync,
+                }
+            )
         mark_stale = shot.current_version_id is not None or data.duration_seconds is not None
         if mark_stale:
             values["invalidated_downstream"] = True
@@ -764,10 +916,26 @@ class VideoShotService:
             await verify_bound_facts_for_update(self._session, project)
         if shot.bound_fact_ids:
             await self._verify_shot_fact_ids(project, shot.bound_fact_ids)
+        if (
+            shot.shot_kind is not ShotKind.STANDARD_GEN
+            or shot.avatar_asset_id is not None
+            or shot.voice_asset_id is not None
+        ):
+            await self._validate_b9_shot_fields(
+                project,
+                shot_kind=shot.shot_kind,
+                avatar_asset_id=shot.avatar_asset_id,
+                avatar_owner_scope=shot.avatar_owner_scope,
+                voice_asset_id=shot.voice_asset_id,
+                voice_owner_scope=shot.voice_owner_scope,
+                locale=shot.locale,
+                target_region=shot.target_region,
+                action="shot_dispatch_rights_check",
+            )
         validate_shot_voiceover_duration(
             shot.voiceover_text,
             duration_seconds=shot.duration_seconds,
-            language=str(project.brief.get("language") or "zh-CN"),
+            language=shot.locale if shot.locale != "zh-CN" else str(project.brief.get("language") or "zh-CN"),
             speed=_safe_float(project.brief.get("tts_speed"), 1.0),
         )
 
@@ -775,20 +943,26 @@ class VideoShotService:
         next_version = previous_version + 1
         is_regen = previous_version >= 1
         now = datetime.now(UTC)
-        digest = canonical_digest(
-            {
-                "shot_id": str(shot.id),
-                "version": next_version,
-                "visual_prompt": shot.visual_prompt,
-                "voiceover_text": shot.voiceover_text,
-                "caption_text": shot.caption_text,
-                "duration_seconds": shot.duration_seconds,
-                "bound_fact_ids": [str(f) for f in shot.bound_fact_ids],
-                "model": model,
-                "resolution": resolution,
-                "aspect_ratio": aspect_ratio,
-                "seed": seed,
-            }
+        digest = compute_shot_version_input_digest(
+            shot_id=shot.id,
+            version=next_version,
+            visual_prompt=shot.visual_prompt,
+            voiceover_text=shot.voiceover_text,
+            caption_text=shot.caption_text,
+            duration_seconds=shot.duration_seconds,
+            bound_fact_ids=shot.bound_fact_ids,
+            model=model,
+            resolution=resolution,
+            aspect_ratio=aspect_ratio,
+            seed=seed,
+            shot_kind=shot.shot_kind,
+            avatar_asset_id=shot.avatar_asset_id,
+            avatar_owner_scope=shot.avatar_owner_scope,
+            voice_asset_id=shot.voice_asset_id,
+            voice_owner_scope=shot.voice_owner_scope,
+            locale=shot.locale,
+            target_region=shot.target_region,
+            lip_sync_enabled=shot.lip_sync_enabled,
         )
         version_id = uuid4()
         version = VideoShotVersion(
@@ -833,6 +1007,14 @@ class VideoShotService:
             regenerate_reason=regenerate_reason[:500] if regenerate_reason else None,
             created_at=now,
             updated_at=now,
+            shot_kind=shot.shot_kind,
+            avatar_asset_id=shot.avatar_asset_id,
+            avatar_owner_scope=shot.avatar_owner_scope,
+            voice_asset_id=shot.voice_asset_id,
+            voice_owner_scope=shot.voice_owner_scope,
+            locale=shot.locale,
+            target_region=shot.target_region,
+            lip_sync_enabled=shot.lip_sync_enabled,
         )
         await self._shots.create_shot_version(version)
         updated_shot = await self._shots.update_shot(
@@ -879,6 +1061,8 @@ class VideoShotService:
                     shot_id=shot.id,
                     version=next_version,
                     credits_reserved=None,
+                    shot_kind=shot.shot_kind.value if shot.shot_kind is not ShotKind.STANDARD_GEN else None,
+                    locale=shot.locale if shot.locale != "zh-CN" else None,
                 ),
                 occurred_at=now,
             )
@@ -1094,6 +1278,70 @@ class VideoShotService:
                 raise FactNotConfirmedError(
                     f"Fact {fid} is not confirmed or locked for this project snapshot."
                 )
+
+    async def _validate_b9_shot_fields(
+        self,
+        project: VideoProject,
+        *,
+        shot_kind: ShotKind,
+        avatar_asset_id: UUID | None,
+        avatar_owner_scope: str | None,
+        voice_asset_id: UUID | None,
+        voice_owner_scope: str | None,
+        locale: str,
+        target_region: str | None,
+        action: str,
+    ) -> str | None:
+        from app.application.talent_rights import TalentRightsService
+        from app.domain.video.locales import (
+            validate_supported_dubbing_locale,
+            validate_target_region,
+        )
+
+        needs_talent = (
+            shot_kind is not ShotKind.STANDARD_GEN
+            or avatar_asset_id is not None
+            or voice_asset_id is not None
+        )
+        if not needs_talent and locale == "zh-CN" and target_region is None:
+            return None
+
+        norm_locale = validate_supported_dubbing_locale(locale)
+        eff_region = target_region or (
+            str(project.brief.get("target_region"))
+            if isinstance(project.brief, dict) and project.brief.get("target_region")
+            else None
+        )
+        if not needs_talent:
+            return validate_target_region(eff_region, required=False)
+
+        validated_region = validate_target_region(eff_region, required=True)
+        rights_svc = TalentRightsService(self._session, tenant_id=self._projects._tenant_id)
+        if shot_kind is not ShotKind.STANDARD_GEN or avatar_asset_id is not None:
+            await rights_svc.assert_authorized(
+                asset_id=avatar_asset_id,
+                owner_scope=avatar_owner_scope or "platform",
+                expected_subject_type="avatar_likeness",
+                target_region=validated_region,
+                locale=norm_locale,
+                shot_kind=shot_kind.value,
+                actor_id=project.created_by_user_id or "studio",
+                actor_channel="studio",
+                action=action,
+            )
+        if voice_asset_id is not None:
+            await rights_svc.assert_authorized(
+                asset_id=voice_asset_id,
+                owner_scope=voice_owner_scope or "platform",
+                expected_subject_type="voice",
+                target_region=validated_region,
+                locale=norm_locale,
+                shot_kind=shot_kind.value,
+                actor_id=project.created_by_user_id or "studio",
+                actor_channel="studio",
+                action=action,
+            )
+        return validated_region
 
 
 def _effective_target_duration(project: VideoProject) -> int:

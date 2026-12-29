@@ -252,6 +252,21 @@ async def run_once() -> None:
                     "failed_deletes": ref_purge.failed_deletes,
                 },
             )
+        try:
+            from app.application.talent_rights import reconcile_expiring_talent_assets
+
+            expired_talents = await reconcile_expiring_talent_assets(factory)
+            if expired_talents:
+                LOGGER.info(
+                    "expired talent assets reconciled count=%s",
+                    expired_talents,
+                    extra={
+                        "event": "talent_assets_expired",
+                        "expired_count": expired_talents,
+                    },
+                )
+        except Exception:
+            LOGGER.exception("talent license expiry reconciliation failed")
     finally:
         await engine.dispose()
 
@@ -438,6 +453,72 @@ def parse_args() -> argparse.Namespace:
     set_quota.add_argument("--operator", required=True)
     set_quota.add_argument("--reason", default="")
     set_quota.add_argument("--json", dest="as_json", action="store_true")
+
+    up_plat = commands.add_parser("upsert-platform-talent")
+    up_plat.add_argument("--asset-code", required=True)
+    up_plat.add_argument("--subject-type", choices=["avatar_likeness", "voice"], required=True)
+    up_plat.add_argument(
+        "--source-kind",
+        choices=["platform_stock_licensed", "vendor_consented_actor"],
+        default="platform_stock_licensed",
+    )
+    up_plat.add_argument("--provider-catalog-ref", required=True)
+    up_plat.add_argument("--display-label", required=True)
+    up_plat.add_argument("--locales", default="zh-CN,en-US")
+    up_plat.add_argument("--shot-kinds", default="avatar_talking_head,product_holding_live")
+    up_plat.add_argument("--allowed-regions", default="CN,US")
+    up_plat.add_argument("--excluded-regions", default="")
+    up_plat.add_argument("--rights-status", default="unverified")
+    up_plat.add_argument("--review-status", choices=["pending", "approved", "rejected"], default="pending")
+    up_plat.add_argument(
+        "--consent-method",
+        choices=["subject_live_recording", "vendor_hosted_consent", "written_and_oral"],
+        default="vendor_hosted_consent",
+    )
+    up_plat.add_argument("--consent-proof-ref", default=None)
+    up_plat.add_argument("--adult-verified", action="store_true")
+    up_plat.add_argument("--operator", required=True)
+    up_plat.add_argument("--json", dest="as_json", action="store_true")
+
+    up_ten = commands.add_parser("upsert-tenant-talent")
+    up_ten.add_argument("--tenant-id", type=UUID, required=True)
+    up_ten.add_argument("--asset-code", required=True)
+    up_ten.add_argument("--subject-type", choices=["avatar_likeness", "voice"], required=True)
+    up_ten.add_argument("--provider-catalog-ref", required=True)
+    up_ten.add_argument("--display-label", required=True)
+    up_ten.add_argument("--locales", default="zh-CN,en-US")
+    up_ten.add_argument("--shot-kinds", default="avatar_talking_head")
+    up_ten.add_argument("--allowed-regions", default="CN,US")
+    up_ten.add_argument("--excluded-regions", default="")
+    up_ten.add_argument("--rights-status", default="unverified")
+    up_ten.add_argument("--review-status", choices=["pending", "approved", "rejected"], default="pending")
+    up_ten.add_argument(
+        "--consent-method",
+        choices=["subject_live_recording", "vendor_hosted_consent", "written_and_oral"],
+        default="subject_live_recording",
+    )
+    up_ten.add_argument("--consent-proof-ref", default=None)
+    up_ten.add_argument("--adult-verified", action="store_true")
+    up_ten.add_argument("--operator", required=True)
+    up_ten.add_argument("--json", dest="as_json", action="store_true")
+
+    rev_tal = commands.add_parser("review-talent-asset")
+    rev_tal.add_argument("--owner-scope", choices=["platform", "tenant"], required=True)
+    rev_tal.add_argument("--asset-id", type=UUID, required=True)
+    rev_tal.add_argument("--tenant-id", type=UUID, default=None)
+    rev_tal.add_argument("--review-status", choices=["pending", "approved", "rejected"], default=None)
+    rev_tal.add_argument("--rights-status", default=None)
+    rev_tal.add_argument("--operator", required=True)
+    rev_tal.add_argument("--reason", default="")
+    rev_tal.add_argument("--json", dest="as_json", action="store_true")
+
+    rvk_tal = commands.add_parser("revoke-talent-asset")
+    rvk_tal.add_argument("--owner-scope", choices=["platform", "tenant"], required=True)
+    rvk_tal.add_argument("--asset-id", type=UUID, required=True)
+    rvk_tal.add_argument("--tenant-id", type=UUID, default=None)
+    rvk_tal.add_argument("--operator", required=True)
+    rvk_tal.add_argument("--reason", default="")
+    rvk_tal.add_argument("--json", dest="as_json", action="store_true")
     return parser.parse_args()
 
 
@@ -818,6 +899,106 @@ async def resolve_viral_replication_reconciling_cli(
         await engine.dispose()
 
 
+async def _talent_governance_cli(args: argparse.Namespace) -> int:
+    from app.application.talent_rights import (
+        review_or_revoke_talent_asset,
+        upsert_platform_talent_asset,
+        upsert_tenant_talent_asset,
+    )
+    from app.domain.video.avatar_rights import TalentLicenseError
+
+    def _csv(raw: str) -> list[str]:
+        return [item.strip() for item in (raw or "").split(",") if item.strip()]
+
+    engine = create_async_engine(settings.database_url, poolclass=NullPool)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        try:
+            if args.command == "upsert-platform-talent":
+                async with factory() as session, session.begin():
+                    view = await upsert_platform_talent_asset(
+                        session,
+                        asset_code=args.asset_code,
+                        subject_type=args.subject_type,
+                        source_kind=args.source_kind,
+                        provider_catalog_ref=args.provider_catalog_ref,
+                        display_label=args.display_label,
+                        supported_locales=_csv(args.locales),
+                        allowed_shot_kinds=_csv(args.shot_kinds),
+                        allowed_regions=_csv(args.allowed_regions),
+                        excluded_regions=_csv(args.excluded_regions),
+                        rights_status=args.rights_status,
+                        review_status=args.review_status,
+                        consent_method=args.consent_method,
+                        consent_proof_ref=args.consent_proof_ref,
+                        actor_age_verified_adult=bool(args.adult_verified),
+                        actor_id=args.operator,
+                        actor_channel="ops_cli",
+                    )
+            elif args.command == "upsert-tenant-talent":
+                with tenant_scope(args.tenant_id):
+                    async with factory() as session, session.begin():
+                        view = await upsert_tenant_talent_asset(
+                            session,
+                            tenant_id=args.tenant_id,
+                            asset_code=args.asset_code,
+                            subject_type=args.subject_type,
+                            provider_catalog_ref=args.provider_catalog_ref,
+                            display_label=args.display_label,
+                            supported_locales=_csv(args.locales),
+                            allowed_shot_kinds=_csv(args.shot_kinds),
+                            allowed_regions=_csv(args.allowed_regions),
+                            excluded_regions=_csv(args.excluded_regions),
+                            rights_status=args.rights_status,
+                            review_status=args.review_status,
+                            consent_method=args.consent_method,
+                            consent_proof_ref=args.consent_proof_ref,
+                            actor_age_verified_adult=bool(args.adult_verified),
+                            actor_id=args.operator,
+                            actor_channel="ops_cli",
+                        )
+            elif args.command == "review-talent-asset":
+                async with factory() as session, session.begin():
+                    view = await review_or_revoke_talent_asset(
+                        session,
+                        owner_scope=args.owner_scope,
+                        asset_id=args.asset_id,
+                        tenant_id=args.tenant_id,
+                        review_status=args.review_status,
+                        rights_status=args.rights_status,
+                        actor_id=args.operator,
+                        actor_channel="ops_cli",
+                        reason=args.reason,
+                    )
+            else:
+                async with factory() as session, session.begin():
+                    view = await review_or_revoke_talent_asset(
+                        session,
+                        owner_scope=args.owner_scope,
+                        asset_id=args.asset_id,
+                        tenant_id=args.tenant_id,
+                        rights_status="revoked",
+                        actor_id=args.operator,
+                        actor_channel="ops_cli",
+                        reason=args.reason,
+                    )
+        except (TalentLicenseError, ValueError) as exc:
+            err = {"ok": False, "code": getattr(exc, "code", "INVALID_REQUEST"), "detail": str(exc)}
+            if args.as_json:
+                print(json.dumps(err, ensure_ascii=False, indent=2))
+            else:
+                LOGGER.error("%s failed: %s", args.command, exc)
+            return 1
+        payload = {"ok": True, **view.to_seller_public_dict()}
+        if args.as_json:
+            print(json.dumps(payload, ensure_ascii=False, indent=2))
+        else:
+            LOGGER.info("%s succeeded id=%s code=%s", args.command, view.id, view.asset_code)
+        return 0
+    finally:
+        await engine.dispose()
+
+
 if __name__ == "__main__":
     configure_logging(component="reconciler")
     args = parse_args()
@@ -918,5 +1099,7 @@ if __name__ == "__main__":
                 )
             )
         )
+    elif args.command in {"upsert-platform-talent", "upsert-tenant-talent", "review-talent-asset", "revoke-talent-asset"}:
+        raise SystemExit(asyncio.run(_talent_governance_cli(args)))
     else:
         asyncio.run(run_forever())

@@ -26,6 +26,16 @@ _PROHIBITED_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("CLAIM_COMPETITOR", re.compile(r"\bworse than\b|竞品都不如|碾压竞品", re.IGNORECASE)),
 )
 
+# Correction #3: country-code-only (ISO-3166-1 alpha-2) minimal synthetic examples (NO EU).
+MARKET_PROHIBITED_RULES: dict[str, tuple[tuple[str, re.Pattern[str]], ...]] = {
+    "CN": (
+        ("CLAIM_MARKET_CN_ABSOLUTE", re.compile(r"国家级|最高级|第一品牌|绝对有效", re.IGNORECASE)),
+    ),
+    "US": (
+        ("CLAIM_MARKET_US_FDA", re.compile(r"\bFDA\s+approved\b|\bclinically\s+proven\s+cure\b", re.IGNORECASE)),
+    ),
+}
+
 
 def _finding(rule_id: str, path: str, message: str, evidence: str | None = None) -> ValidationFinding:
     return ValidationFinding(rule_id=rule_id, path=path, message=message, evidence=evidence)
@@ -199,10 +209,16 @@ def validate_excluded_text(
 
 def validate_prohibited_text(
     fields: Sequence[tuple[str, str]],
+    *,
+    market_code: str | None = None,
 ) -> list[ValidationFinding]:
+    rules = list(_PROHIBITED_RULES)
+    if market_code:
+        region_key = market_code.strip().upper()
+        rules.extend(MARKET_PROHIBITED_RULES.get(region_key, ()))
     findings: list[ValidationFinding] = []
     for path, text in fields:
-        for rule_id, pattern in _PROHIBITED_RULES:
+        for rule_id, pattern in rules:
             match = pattern.search(text)
             if match:
                 findings.append(

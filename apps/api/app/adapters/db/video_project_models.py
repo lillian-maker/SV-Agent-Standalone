@@ -321,7 +321,8 @@ class VideoProjectSubmitAttemptRecord(Base):
     __tablename__ = "video_project_submit_attempts"
     __table_args__ = (
         CheckConstraint(
-            "operation IN ('video', 'image', 'tts', 'text')",
+            "operation IN ('video', 'image', 'tts', 'text', "
+            "'avatar_video', 'lip_sync', 'dubbing_tts', 'translation')",
             name="ck_vpsa_operation",
         ),
         CheckConstraint(
@@ -426,7 +427,8 @@ class VideoProjectReconciliationRecord(Base):
     __tablename__ = "video_project_reconciliations"
     __table_args__ = (
         CheckConstraint(
-            "operation IN ('video', 'image', 'tts', 'text')",
+            "operation IN ('video', 'image', 'tts', 'text', "
+            "'avatar_video', 'lip_sync', 'dubbing_tts', 'translation')",
             name="ck_vpr_operation",
         ),
         CheckConstraint(
