@@ -23,6 +23,7 @@ from app.domain.billing.price_card import (
 
 DEFAULT_SELL_PRICE_CARD_VERSION = "sell-provisional-v1"
 DEFAULT_B8_SELL_PRICE_CARD_VERSION = "sell-provisional-v2"
+DEFAULT_INCLUDED_OPERATION_MAX_COST_CNY_PER_PROJECT = Decimal("9.00")
 _DEFAULT_CATALOG_PATH = Path(__file__).with_name("sell_price_cards.json")
 _ZERO = Decimal(0)
 
@@ -71,6 +72,9 @@ class SellPriceCard:
     allowed_aspect_ratios: frozenset[str]
     mcp_workflow_credits: dict[str, int]
     max_variable_cost_per_credit_cny: Decimal = DEFAULT_MAX_COST_PER_CREDIT_CNY
+    included_operation_max_cost_cny_per_project: Decimal = (
+        DEFAULT_INCLUDED_OPERATION_MAX_COST_CNY_PER_PROJECT
+    )
     aspect_reframe_credits_per_export: int | None = None
     viral_replication_decompose_credits: int | None = None
     viral_replication_adapt_credits: int | None = None
@@ -82,6 +86,20 @@ class SellPriceCard:
             raise PriceCardError("video_credits_per_request_second must not be empty.")
         if not self.allowed_aspect_ratios:
             raise PriceCardError("allowed_aspect_ratios must not be empty.")
+        if (
+            not self.max_variable_cost_per_credit_cny.is_finite()
+            or self.max_variable_cost_per_credit_cny <= _ZERO
+        ):
+            raise PriceCardError(
+                "max_variable_cost_per_credit_cny must be a positive finite decimal."
+            )
+        if (
+            not self.included_operation_max_cost_cny_per_project.is_finite()
+            or self.included_operation_max_cost_cny_per_project <= _ZERO
+        ):
+            raise PriceCardError(
+                "included_operation_max_cost_cny_per_project must be a positive finite decimal."
+            )
 
 
 @dataclass(frozen=True, slots=True)
@@ -136,6 +154,13 @@ def parse_sell_price_card(payload: Mapping[str, Any]) -> SellPriceCard:
         max_variable_cost_per_credit_cny=_parse_decimal(
             payload.get("max_variable_cost_per_credit_cny", str(DEFAULT_MAX_COST_PER_CREDIT_CNY)),
             "max_variable_cost_per_credit_cny",
+        ),
+        included_operation_max_cost_cny_per_project=_parse_decimal(
+            payload.get(
+                "included_operation_max_cost_cny_per_project",
+                str(DEFAULT_INCLUDED_OPERATION_MAX_COST_CNY_PER_PROJECT),
+            ),
+            "included_operation_max_cost_cny_per_project",
         ),
         aspect_reframe_credits_per_export=aspect_reframe_credits,
         viral_replication_decompose_credits=(
@@ -368,6 +393,22 @@ class SellPriceCardRegistry:
                 f"Estimated cost ¥{estimated_cost_cny} exceeds D-75 cap "
                 f"¥{max_allowed} ({sell_credits} credits × ¥{card.max_variable_cost_per_credit_cny})."
             )
+
+    def assert_included_cost_within_cap(
+        self,
+        *,
+        projected_project_included_cost_cny: Decimal,
+        version: str | None = None,
+    ) -> Decimal:
+        """Enforce D-75 per-project cumulative cost cap for ':included' sell operations."""
+        card = self.get_card(version)
+        cap = card.included_operation_max_cost_cny_per_project
+        if projected_project_included_cost_cny > cap:
+            raise CostCapExceeded(
+                f"Projected included operation cost ¥{projected_project_included_cost_cny} "
+                f"exceeds per-project D-75 cap ¥{cap} (version {card.version})."
+            )
+        return cap
 
     def quality_tier_for_resolution(self, resolution: str | None) -> str:
         norm = (resolution or "").strip().lower()

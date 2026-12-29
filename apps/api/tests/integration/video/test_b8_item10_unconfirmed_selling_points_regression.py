@@ -4,12 +4,10 @@ Retains all 4 repro cases from design-gate verification (now passing as regressi
 plus 1 end-to-end happy path: idea_text (3 claims) -> confirm 2 -> run to final MP4/SRT
 verifying ONLY the 2 confirmed claims appear and the 3rd unconfirmed claim does not.
 
-NOTE on `sell_price_card_version=None`:
-On c336891, `points_ledger.py:1498-1505` quotes `text`/`image` operations as 0 sell credits
-(`text:included`), which triggers B4's D-75 guard `COST_CAP_EXCEEDED` in `reserve_sell`.
-Per coordinator approval, B8 does NOT fix that out-of-scope billing bug; instead these
-regression tests clear `sell_price_card_version` ONLY to isolate and prove that fact-gate
-and selling-points filtering work even after the out-of-scope `COST_CAP_EXCEEDED` bug is fixed.
+NOTE on `sell_price_card_version`:
+These regression tests run with the default sell price card (`sell-provisional-v1` / non-None)
+now that W3-FIX1 replaces the per-call zero-credit D-75 rejection on `:included` operations
+with a per-project cumulative included cost cap (`included_operation_max_cost_cny_per_project`).
 """
 
 from __future__ import annotations
@@ -24,11 +22,9 @@ from uuid import UUID
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.adapters.db.points_ledger_repository import PointsLedgerRepository
-from app.adapters.db.video_project_models import VideoProjectRecord
 from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.application.video_project_executor import (
     VideoProjectStepExecutor,
@@ -401,7 +397,7 @@ async def test_legacy_unversioned_exempt_project_blocks_unconfirmed_selling_poin
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Path,
 ) -> None:
-    """Regression #1b: clears sell_price_card_version to isolate fact_gate from B4's text=0 COST_CAP_EXCEEDED."""
+    """Regression #1b: default sell-priced project blocks unconfirmed/rejected claims via FACT_NOT_CONFIRMED."""
     app, _provider, sid, csrf = await _login_web_client(db_session, monkeypatch)
     cookies = {WEB_SESSION_COOKIE_NAME: sid}
     proposed_claim = "UNCONFIRMED_CLAIM_99_ALLERGY_FREE"
@@ -444,19 +440,11 @@ async def test_legacy_unversioned_exempt_project_blocks_unconfirmed_selling_poin
         assert r_proj.status_code == 201, r_proj.text
         project_id = UUID(r_proj.json()["id"])
 
-    # Clear sell_price_card_version ONLY to bypass out-of-scope B4 text=0 COST_CAP_EXCEEDED bug
-    # (COST_CAP 修复后移除) and prove that unconfirmed/rejected claims are blocked by FACT_NOT_CONFIRMED.
-    await db_session.execute(
-        update(VideoProjectRecord)
-        .where(VideoProjectRecord.id == project_id)
-        .values(sell_price_card_version=None)
-    )
-    await db_session.commit()
-
     project = await VideoProjectRepository(
         db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID
     ).get(project_id)
     assert project is not None
+    assert project.sell_price_card_version is not None
 
     res = await _run_scripts_tts_assemble_and_collect_leaks(
         db_session=db_session,
@@ -636,18 +624,11 @@ async def test_idea_text_confirm_two_of_three_claims_runs_to_final_only_confirme
                 assert r_ok.status_code == 200
                 confirmed_ids.append(f["id"])
 
-    # Clear sell_price_card_version ONLY to bypass out-of-scope B4 text=0 COST_CAP_EXCEEDED bug (COST_CAP 修复后移除).
-    await db_session.execute(
-        update(VideoProjectRecord)
-        .where(VideoProjectRecord.id == project_id)
-        .values(sell_price_card_version=None)
-    )
-    await db_session.commit()
-
     project = await VideoProjectRepository(
         db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID
     ).get(project_id)
     assert project is not None
+    assert project.sell_price_card_version is not None
 
     res = await _run_scripts_tts_assemble_and_collect_leaks(
         db_session=db_session,

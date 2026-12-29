@@ -21,6 +21,7 @@ from app.domain.billing.price_card import (
     PriceCardModelUnpriced,
     PriceCardRegistry,
 )
+from app.domain.billing.sell_price_card import SellPriceCardRegistry
 from app.domain.video.budget import (
     BudgetExceeded,
     BudgetLimits,
@@ -192,11 +193,13 @@ class DbVideoProjectStepJournal:
         tenant_id: UUID | None = None,
         price_card_registry: PriceCardRegistry | None = None,
         price_card_version: str | None = None,
+        sell_price_card_registry: SellPriceCardRegistry | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._tenant_id = tenant_id
         self._price_card_registry = price_card_registry
         self._price_card_version = price_card_version
+        self._sell_price_card_registry = sell_price_card_registry
 
     async def usage(self, project_id: UUID) -> ProjectUsage:
         async with self._session_factory() as session:
@@ -879,6 +882,7 @@ class DbVideoProjectStepJournal:
                 tenant_id=self._tenant_id,
                 registry=self._price_card_registry,
                 price_card_version=self._price_card_version,
+                sell_registry=self._sell_price_card_registry,
             ).release(
                 reservation_id=attempt_id,
                 outcome="rejected_not_accepted",
@@ -911,6 +915,7 @@ class DbVideoProjectStepJournal:
                 tenant_id=self._tenant_id,
                 registry=self._price_card_registry,
                 price_card_version=self._price_card_version,
+                sell_registry=self._sell_price_card_registry,
             ).settle(
                 reservation_id=attempt_id,
                 actual_units=actual_units,
@@ -949,6 +954,7 @@ class DbVideoProjectStepJournal:
                 tenant_id=self._tenant_id,
                 registry=self._price_card_registry,
                 price_card_version=self._price_card_version,
+                sell_registry=self._sell_price_card_registry,
             )
             if settle_instead_of_release:
                 settled = await ledger.settle(
@@ -1051,6 +1057,7 @@ class DbVideoProjectStepJournal:
                     tenant_id=self._tenant_id,
                     registry=self._price_card_registry,
                     price_card_version=self._price_card_version,
+                    sell_registry=self._sell_price_card_registry,
                     sell_price_card_version=sell_version,
                 )
                 entry, _quote, _sq = await sell_ledger.reserve_sell(

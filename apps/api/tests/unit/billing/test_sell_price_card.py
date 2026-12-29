@@ -179,3 +179,73 @@ def test_mcp_catalog_reads_sell_price_card_and_builds_confirmation_url() -> None
     assert above["requires_user_confirmation"] is True
     assert isinstance(above["confirmation_url"], str)
     assert above["confirmation_url"].startswith("https://video.sagegogo.com/")
+
+
+def test_included_operation_max_cost_cny_per_project_provisional_and_validation() -> None:
+    """W3-FIX1: v1 & v2 explicitly declare provisional per-project included cap and validate strictly."""
+    import json
+    from pathlib import Path
+
+    from app.domain.billing.price_card import PriceCardError
+
+    catalog_path = Path(__file__).resolve().parents[3] / "app" / "domain" / "billing" / "sell_price_cards.json"
+    raw_catalog = json.loads(catalog_path.read_text(encoding="utf-8"))
+    raw_by_version = {entry["version"]: entry for entry in raw_catalog["cards"]}
+    assert "sell-provisional-v1" in raw_by_version
+    assert "sell-provisional-v2" in raw_by_version
+    for ver in ("sell-provisional-v1", "sell-provisional-v2"):
+        assert "included_operation_max_cost_cny_per_project" in raw_by_version[ver]
+        assert raw_by_version[ver]["provisional"] is True
+
+    reg = get_default_sell_price_card_registry()
+    for ver in ("sell-provisional-v1", "sell-provisional-v2"):
+        card = reg.get_card(ver)
+        assert card.provisional is True
+        assert card.included_operation_max_cost_cny_per_project == Decimal("9.00")
+
+    base_payload = {
+        "version": "sell-test-cap-v1",
+        "effective_from": "2026-12-28T00:00:00Z",
+        "provisional": True,
+        "max_variable_cost_per_credit_cny": "0.025",
+        "storyboard_credits": 150,
+        "tts_assembly_credits_per_shot": 4,
+        "video_credits_per_request_second": {"standard": 25, "high": 45},
+        "allowed_aspect_ratios": ["9:16", "16:9", "1:1"],
+        "mcp_workflow_credits": {},
+    }
+    for bad_value in (None, 0, "0", "-1", "-0.01", 1.5, True, "NaN", "Infinity", "not-a-number"):
+        with pytest.raises(PriceCardError):
+            parse_sell_price_card({**base_payload, "included_operation_max_cost_cny_per_project": bad_value})
+
+    for bad_decimal in (Decimal(0), Decimal("-0.01"), Decimal("NaN")):
+        with pytest.raises(PriceCardError):
+            SellPriceCard(
+                version="sell-bad-dc",
+                effective_from=reg.get_card("sell-provisional-v1").effective_from,
+                provisional=True,
+                storyboard_credits=150,
+                tts_assembly_credits_per_shot=4,
+                video_credits_per_request_second={"standard": 25},
+                allowed_aspect_ratios=frozenset({"9:16"}),
+                mcp_workflow_credits={},
+                included_operation_max_cost_cny_per_project=bad_decimal,
+            )
+
+    small_card = parse_sell_price_card(
+        {**base_payload, "included_operation_max_cost_cny_per_project": "0.25"}
+    )
+    small_reg = reg.with_card(small_card)
+    assert (
+        small_reg.assert_included_cost_within_cap(
+            projected_project_included_cost_cny=Decimal("0.250000"),
+            version="sell-test-cap-v1",
+        )
+        == Decimal("0.25")
+    )
+    with pytest.raises(CostCapExceeded) as exc_info:
+        small_reg.assert_included_cost_within_cap(
+            projected_project_included_cost_cny=Decimal("0.250001"),
+            version="sell-test-cap-v1",
+        )
+    assert exc_info.value.code == "COST_CAP_EXCEEDED"

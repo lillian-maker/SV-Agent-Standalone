@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
   "unit": "1 credit = ¥0.1 (Sage commercial catalog purchase-2026-12)",
-  "notice": "PROVISIONAL PLACEHOLDER SELL PRICE CARDS. Real commercial prices must be approved by the Project Owner via B4-pricing-owner.md / questions/B8.md. Never mutate historical versions; append new versions only.",
+  "notice": "PROVISIONAL PLACEHOLDER SELL PRICE CARDS (including included_operation_max_cost_cny_per_project, provisional=true). Real commercial prices and included-operation cost caps must be approved by the Project Owner via B4-pricing-owner.md / questions/B8.md. Never mutate historical versions; append new versions only.",
   "default_version": "sell-provisional-v1",
   "cards": [
     {
@@ -9,6 +9,7 @@
       "effective_from": "2026-12-28T00:00:00Z",
       "provisional": true,
       "max_variable_cost_per_credit_cny": "0.025",
+      "included_operation_max_cost_cny_per_project": "9.00",
       "storyboard_credits": 150,
       "tts_assembly_credits_per_shot": 4,
       "video_credits_per_request_second": {
@@ -36,6 +37,7 @@
       "effective_from": "2026-12-28T00:00:00Z",
       "provisional": true,
       "max_variable_cost_per_credit_cny": "0.025",
+      "included_operation_max_cost_cny_per_project": "9.00",
       "storyboard_credits": 150,
       "tts_assembly_credits_per_shot": 4,
       "aspect_reframe_credits_per_export": 20,

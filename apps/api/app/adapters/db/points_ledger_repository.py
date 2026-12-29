@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
 
-from sqlalchemy import String, func, select
+from sqlalchemy import String, and_, case, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -75,6 +75,67 @@ class PointsLedgerRepository:
                 TenantPointsAccountRecord.tenant_id == self._tenant_id
             )
         )
+
+    async def lock_video_project(self, project_id: UUID) -> bool:
+        """Acquire FOR UPDATE row lock on video_projects scoped to this tenant.
+
+        Follows the fixed lock order (tenant_points_accounts -> video_projects -> shots).
+        Re-entrant when the caller already holds the lock inside the same transaction.
+        """
+        locked_id = await self._session.scalar(
+            select(VideoProjectRecord.id)
+            .where(
+                VideoProjectRecord.id == project_id,
+                VideoProjectRecord.tenant_id == self._tenant_id,
+            )
+            .with_for_update()
+        )
+        return locked_id is not None
+
+    async def get_project_included_cost_cny(
+        self,
+        project_id: UUID,
+        *,
+        exclude_reservation_id: UUID | None = None,
+    ) -> Decimal:
+        """Sum cumulative estimated/settled CNY cost of ':included' sell reserves for one project.
+
+        - Released reservations are excluded (contribute 0).
+        - Settled reservations contribute their settled estimated_cost_cny.
+        - Open reservations contribute their reserved estimated_cost_cny.
+        """
+        ple = PointsLedgerEntryRecord.__table__
+        ple_term = ple.alias("ple_inc_term")
+        effective_cost = case(
+            (ple_term.c.entry_type == "release", _ZERO),
+            (ple_term.c.entry_type == "settle", ple_term.c.estimated_cost_cny),
+            else_=ple.c.estimated_cost_cny,
+        )
+        conditions = [
+            ple.c.tenant_id == self._tenant_id,
+            ple.c.project_id == project_id,
+            ple.c.entry_type == "reserve",
+            ple.c.pricing_kind == "sell",
+            ple.c.metadata["spec_key"].astext.like("%:included"),
+        ]
+        if exclude_reservation_id is not None:
+            conditions.append(ple.c.reservation_id != exclude_reservation_id)
+        stmt = (
+            select(func.coalesce(func.sum(effective_cost), _ZERO))
+            .select_from(
+                ple.outerjoin(
+                    ple_term,
+                    and_(
+                        ple_term.c.tenant_id == ple.c.tenant_id,
+                        ple_term.c.reservation_id == ple.c.reservation_id,
+                        ple_term.c.entry_type.in_(("settle", "release")),
+                    ),
+                )
+            )
+            .where(*conditions)
+        )
+        raw = await self._session.scalar(stmt)
+        return Decimal(str(raw or 0)).quantize(Decimal("0.000001"))
 
     async def set_tenant_synthetic_credit_limit(
         self,
