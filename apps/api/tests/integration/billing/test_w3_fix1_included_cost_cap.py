@@ -854,11 +854,14 @@ async def test_legacy_run_next_rate_limited_returns_429_retry_after_and_zero_sid
     from app.api.routes import video_projects as video_project_routes
     from app.main import create_app
     from tests.helpers.local_oidc import LocalTestOidcIssuer
+    from tests.helpers.rate_limit_clock import pin_studio_rate_limit_clock
     from tests.integration.api.conftest import (
         TEST_IDENTITY_HASH_KEY,
         TEST_RESOURCE_TICKET_SECRET,
         seed_bearer_identity,
     )
+
+    pin_studio_rate_limit_clock(monkeypatch)
 
     tid = uuid4()
     billing_id = uuid4()

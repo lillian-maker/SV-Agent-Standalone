@@ -36,6 +36,7 @@ from app.domain.video.stream_events import EVENT_SHOT_PROGRESS, EVENT_SHOT_UPDAT
 from app.main import create_app
 from app.settings import settings
 from tests.helpers.local_oidc import LocalTestWebOidcProvider
+from tests.helpers.rate_limit_clock import pin_studio_rate_limit_clock
 from tests.integration.api.conftest import (
     TEST_IDENTITY_HASH_KEY,
     TEST_RESOURCE_TICKET_SECRET,
@@ -635,6 +636,7 @@ async def test_direct_uploads_negative_vectors_verified_gate_and_rate_limit(
     monkeypatch.setattr(settings, "video_project_output_dir", str(tmp_path))
     monkeypatch.setattr(settings, "studio_upload_image_max_bytes", 200)
     monkeypatch.setattr(settings, "studio_high_cost_rate_limit_per_minute", 4)
+    pin_studio_rate_limit_clock(monkeypatch)
     app, factory, engine, provider = await _setup_committed_app(monkeypatch)
     try:
         _tid, _bid, _sub, sid, csrf = await _seed_and_login_tenant(
@@ -792,6 +794,7 @@ async def test_cross_tenant_404_isolation_and_rate_limit_isolation(
 ) -> None:
     """Req #5 & Acceptance #8: Tenant B gets 404 on Tenant A resources & unaffected by A's 429."""
     monkeypatch.setattr(settings, "studio_write_rate_limit_per_minute", 2)
+    pin_studio_rate_limit_clock(monkeypatch)
     app, factory, engine, provider = await _setup_committed_app(monkeypatch)
     try:
         _tid_a, _ba, _suba, sid_a, csrf_a = await _seed_and_login_tenant(
@@ -1090,6 +1093,7 @@ async def test_rate_limit_persists_across_failed_404_and_422_requests(
     """Rework #1: failed 404/422 requests commit rate-limit counts and trigger 429 + Retry-After."""
     monkeypatch.setattr(settings, "studio_write_rate_limit_per_minute", 3)
     monkeypatch.setattr(settings, "studio_high_cost_rate_limit_per_minute", 2)
+    pin_studio_rate_limit_clock(monkeypatch)
     app, factory, engine, provider = await _setup_committed_app(monkeypatch)
     try:
         tid, _bid, _sub, sid, csrf = await _seed_and_login_tenant(
@@ -1135,6 +1139,64 @@ async def test_rate_limit_persists_across_failed_404_and_422_requests(
                 )
                 intent_statuses.append(r_i.status_code)
             assert intent_statuses == [422, 422, 429]
+    finally:
+        await engine.dispose()
+
+
+async def test_fixed_window_rate_limit_pinned_at_minute_boundary_59_9_deterministically_429(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """W3-FIX1b regression: pinning clock at xx:xx:59.9 prevents minute-boundary flakes across real sleep."""
+    pinned_at = datetime(2026, 12, 29, 9, 18, 59, 900_000, tzinfo=UTC)
+    pin_studio_rate_limit_clock(monkeypatch, pinned_at)
+    monkeypatch.setattr(settings, "studio_write_rate_limit_per_minute", 2)
+    app, factory, engine, provider = await _setup_committed_app(monkeypatch)
+    try:
+        tid, _bid, _sub, sid, csrf = await _seed_and_login_tenant(
+            app, factory, provider, label="bnd59"
+        )
+        async with AsyncClient(transport=ASGITransport(app=app), base_url=HTTPS_ORIGIN) as client:
+            client.cookies.set(WEB_SESSION_COOKIE_NAME, sid)
+            p = await client.post(
+                "/api/v1/studio/video-projects",
+                headers=_csrf(csrf, idem="bnd-59-proj"),
+                json={"title": "Boundary", "target_duration_seconds": 15, "aspect_ratio": "9:16"},
+            )
+            assert p.status_code == 201
+            pid = p.json()["id"]
+
+            # Real wall-clock delay > 0.1s would cross xx:xx:00 if clock were unpinned.
+            await asyncio.sleep(0.15)
+
+            sh = await client.post(
+                f"/api/v1/video-projects/{pid}/shots",
+                headers=_csrf(csrf),
+                json={"visual_prompt": "B1", "duration_seconds": 5},
+            )
+            assert sh.status_code == 201
+
+            rl = await client.post(
+                f"/api/v1/video-projects/{pid}/shots",
+                headers=_csrf(csrf),
+                json={"visual_prompt": "B2", "duration_seconds": 5},
+            )
+            assert rl.status_code == 429
+            assert int(rl.headers["retry-after"]) == 1
+
+            async with factory() as s:
+                bind_session_tenant(s, tid)
+                rows = (
+                    await s.execute(
+                        text(
+                            "SELECT window_start, count FROM tenant_rate_limit_windows "
+                            "WHERE tenant_id = :tid AND bucket_key = 'studio_write'"
+                        ),
+                        {"tid": tid},
+                    )
+                ).all()
+                assert len(rows) == 1
+                assert rows[0][0] == datetime(2026, 12, 29, 9, 18, 0, tzinfo=UTC)
+                assert rows[0][1] == 2
     finally:
         await engine.dispose()
 

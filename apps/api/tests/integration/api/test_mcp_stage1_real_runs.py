@@ -53,6 +53,7 @@ from app.domain.video.scenes import StepKey
 from app.main import create_app
 from app.settings import settings
 from tests.helpers.local_oidc import LocalTestOidcIssuer
+from tests.helpers.rate_limit_clock import pin_studio_rate_limit_clock
 from tests.integration.api.conftest import TEST_IDENTITY_HASH_KEY, seed_bearer_identity
 
 _MIN_PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
@@ -801,6 +802,7 @@ async def test_stage1_concurrent_run_accept_appeal_cli_and_rate_limits(
     monkeypatch.setattr(settings, "mcp_key_rate_limit_per_minute", 50)
     monkeypatch.setattr(settings, "mcp_quote_ttl_seconds", 60)
     monkeypatch.setattr(settings, "video_project_output_dir", str(tmp_path))
+    pin_studio_rate_limit_clock(monkeypatch)
 
     oidc = LocalTestOidcIssuer()
     tenant_id = uuid4()
