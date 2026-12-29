@@ -13,6 +13,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from app.adapters.db.tenant_guard import bind_session_tenant
 from app.adapters.db.video_project_repository import VideoProjectRepository
@@ -40,18 +41,31 @@ def _run_alembic(db_url: str, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def _derive_db_url(base_url: str, db_name: str) -> str:
+    prefix, _old = base_url.rsplit("/", 1)
+    return f"{prefix}/{db_name}"
+
+
 async def test_migration_0034_round_trip_triggers_and_legacy_readonly() -> None:
-    mig_url = os.environ.get("TEST_DATABASE_URL") or os.environ.get("REM_DATABASE_URL")
-    assert mig_url, "TEST_DATABASE_URL is required"
+    base_url = os.environ.get("TEST_DATABASE_URL") or os.environ.get("REM_DATABASE_URL")
+    assert base_url, "TEST_DATABASE_URL is required"
+    mig_db = f"rem_test_mig_0034_{uuid4().hex[:8]}"
+    admin_url = _derive_db_url(base_url, "postgres")
+    mig_url = _derive_db_url(base_url, mig_db)
 
-    _run_alembic(mig_url, "upgrade", BASE_REVISION)
-    _run_alembic(mig_url, "upgrade", TARGET_REVISION)
-    _run_alembic(mig_url, "downgrade", BASE_REVISION)
-    _run_alembic(mig_url, "upgrade", TARGET_REVISION)
-
-    engine = create_async_engine(mig_url)
-    factory = async_sessionmaker(engine, expire_on_commit=False)
+    admin_engine = create_async_engine(admin_url, isolation_level="AUTOCOMMIT", poolclass=NullPool)
+    engine = None
     try:
+        async with admin_engine.connect() as conn:
+            await conn.execute(text(f'CREATE DATABASE "{mig_db}"'))
+
+        _run_alembic(mig_url, "upgrade", BASE_REVISION)
+        _run_alembic(mig_url, "upgrade", TARGET_REVISION)
+        _run_alembic(mig_url, "downgrade", BASE_REVISION)
+        _run_alembic(mig_url, "upgrade", TARGET_REVISION)
+
+        engine = create_async_engine(mig_url, poolclass=NullPool)
+        factory = async_sessionmaker(engine, expire_on_commit=False)
         async with factory() as session, session.begin():
             triggers = set(
                 (
@@ -147,5 +161,14 @@ async def test_migration_0034_round_trip_triggers_and_legacy_readonly() -> None:
                     )
             await session.rollback()
     finally:
-        await engine.dispose()
-        _run_alembic(mig_url, "upgrade", "head")
+        if engine is not None:
+            await engine.dispose()
+        async with admin_engine.connect() as conn:
+            await conn.execute(
+                text(
+                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                    f"WHERE datname = '{mig_db}' AND pid <> pg_backend_pid()"
+                )
+            )
+            await conn.execute(text(f'DROP DATABASE IF EXISTS "{mig_db}" WITH (FORCE)'))
+        await admin_engine.dispose()
