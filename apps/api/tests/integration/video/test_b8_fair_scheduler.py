@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db.points_ledger_repository import PointsLedgerRepository
@@ -205,7 +205,7 @@ async def test_bidirectional_anti_starvation_interactive_and_batch(
                     VideoProjectOutboxEventRecord.tenant_id == tenant_a,
                     VideoProjectOutboxEventRecord.delivery_state == "pending",
                 )
-                .values(available_at=datetime.now(UTC) - timedelta(seconds=1))
+                .values(available_at=text("statement_timestamp() - interval '1 second'"))
             )
         r5 = await publish_pending_video_project_outbox(
             db_session, _recording_dispatch, limit=1, lease_seconds=60, system_mode=True

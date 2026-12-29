@@ -1,8 +1,8 @@
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import text, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -372,7 +372,7 @@ async def test_outbox_lease_fences_an_expired_publisher(
         await db_session.execute(
             update(OutboxEventRecord)
             .where(OutboxEventRecord.id == first.id)
-            .values(lease_expires_at=datetime.now(UTC) - timedelta(seconds=1))
+            .values(lease_expires_at=text("statement_timestamp() - interval '1 second'"))
         )
         second = await outbox.claim_due(lease_seconds=30, job_id=queued.id)
         assert second is not None and second.lease_token is not None
@@ -404,7 +404,7 @@ async def test_reconciler_never_republishes_a_running_job(
             update(OutboxEventRecord)
             .where(OutboxEventRecord.job_id == queued.id)
             .values(
-                lease_expires_at=datetime.now(UTC) - timedelta(seconds=1),
+                lease_expires_at=text("statement_timestamp() - interval '1 second'"),
             )
         )
         assert await OutboxRepository(db_session).claim_due(lease_seconds=30) is None

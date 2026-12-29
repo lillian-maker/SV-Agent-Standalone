@@ -735,10 +735,10 @@ async def test_cross_tenant_404_mcp_in_flight_hold_and_outbox_recovery(
         await db_session.execute(
             text(
                 "UPDATE viral_replication_outbox_events "
-                "SET delivery_state = 'pending', next_attempt_at = :due, lease_expires_at = NULL "
-                "WHERE job_id = :jid"
+                "SET delivery_state = 'pending', next_attempt_at = now() - interval '1 second', "
+                "lease_expires_at = NULL WHERE job_id = :jid"
             ),
-            {"due": datetime.now(UTC) - timedelta(seconds=1), "jid": job_id},
+            {"jid": job_id},
         )
         await db_session.flush()
         dispatched: list[tuple[str, UUID, UUID]] = []
@@ -1164,19 +1164,14 @@ async def test_executor_blocks_failed_and_reconciling_redelivery_and_leased_outb
 
         # (c) Leased outbox event whose lease has NOT expired must NOT be dead-lettered.
         outbox_repo = ViralReplicationOutboxRepository(db_session, system_mode=True)
-        now = datetime.now(UTC)
         await db_session.execute(
             text(
                 "UPDATE viral_replication_outbox_events "
                 "SET delivery_state = 'leased', delivery_attempt_count = 99, "
-                "lease_token = 'tok-live', lease_expires_at = :future, "
-                "created_at = :old WHERE job_id = :jid"
+                "lease_token = 'tok-live', lease_expires_at = now() + interval '5 minutes', "
+                "created_at = now() - interval '1 day' WHERE job_id = :jid"
             ),
-            {
-                "future": now + timedelta(minutes=5),
-                "old": now - timedelta(days=1),
-                "jid": job_rec.id,
-            },
+            {"jid": job_rec.id},
         )
         await db_session.flush()
         assert (
@@ -1191,9 +1186,9 @@ async def test_executor_blocks_failed_and_reconciling_redelivery_and_leased_outb
         await db_session.execute(
             text(
                 "UPDATE viral_replication_outbox_events "
-                "SET lease_expires_at = :past WHERE job_id = :jid"
+                "SET lease_expires_at = now() - interval '10 seconds' WHERE job_id = :jid"
             ),
-            {"past": now - timedelta(seconds=10), "jid": job_rec.id},
+            {"jid": job_rec.id},
         )
         await db_session.flush()
         dead = await outbox_repo.dead_letter_due(
