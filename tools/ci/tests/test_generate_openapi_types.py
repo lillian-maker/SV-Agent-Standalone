@@ -18,7 +18,10 @@ from pydantic import SecretStr
 
 from tools.ci.generate_openapi_types import (
     DEFAULT_OUT,
+    DEFAULT_OUTS,
+    STUDIO_OUT,
     check_or_write,
+    check_or_write_many,
     export_openapi_schema,
     render_openapi_typescript,
 )
@@ -186,17 +189,50 @@ class GenerateOpenApiTypesTests(unittest.TestCase):
             )
 
     def test_committed_generated_file_has_zero_any_or_assertions(self) -> None:
-        if not DEFAULT_OUT.exists():
-            self.fail(f"Expected generated OpenAPI types at {DEFAULT_OUT}")
-        text = DEFAULT_OUT.read_text(encoding="utf-8")
-        # Ignore comment header when checking for TypeScript keywords.
-        body = "\n".join(
-            line
-            for line in text.splitlines()
-            if not line.lstrip().startswith(("*", "/*"))
-        )
-        self.assertIsNone(re.search(r":\s*any\b|<any>|any\[\]|\bas\s+", body))
-        self.assertEqual(check_or_write(out_path=DEFAULT_OUT, check=True), 0)
+        self.assertEqual(DEFAULT_OUTS, (DEFAULT_OUT, STUDIO_OUT))
+        for target in DEFAULT_OUTS:
+            with self.subTest(target=str(target)):
+                if not target.exists():
+                    self.fail(f"Expected generated OpenAPI types at {target}")
+                text = target.read_text(encoding="utf-8")
+                # Ignore comment header when checking for TypeScript keywords.
+                body = "\n".join(
+                    line
+                    for line in text.splitlines()
+                    if not line.lstrip().startswith(("*", "/*"))
+                )
+                self.assertIsNone(re.search(r":\s*any\b|<any>|any\[\]|\bas\s+", body))
+                self.assertEqual(check_or_write(out_path=target, check=True), 0)
+
+    def test_check_or_write_many_covers_both_targets_and_detects_studio_drift(
+        self,
+    ) -> None:
+        schema = export_openapi_schema()
+        with tempfile.TemporaryDirectory() as tmp:
+            web_out = Path(tmp) / "web" / "openapi.ts"
+            studio_out = Path(tmp) / "studio" / "openapi.ts"
+            self.assertEqual(
+                check_or_write_many(
+                    out_paths=(web_out, studio_out), check=False, schema=schema
+                ),
+                0,
+            )
+            self.assertEqual(
+                check_or_write_many(
+                    out_paths=(web_out, studio_out), check=True, schema=schema
+                ),
+                0,
+            )
+            studio_out.write_text(
+                studio_out.read_text(encoding="utf-8") + "// tampered\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(
+                check_or_write_many(
+                    out_paths=(web_out, studio_out), check=True, schema=schema
+                ),
+                1,
+            )
 
 
 if __name__ == "__main__":

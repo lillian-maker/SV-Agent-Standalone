@@ -156,6 +156,23 @@ jobs:
             --summary-file "$GITHUB_STEP_SUMMARY"
           npm --prefix apps/web run build
           npm --prefix apps/web run check:bundle
+      - name: Studio frontend dependencies
+        run: npm --prefix apps/studio ci
+      - name: Studio frontend lint, split typecheck, unit tests, build, and bundle budget
+        run: |
+          npm --prefix apps/studio run lint
+          npm --prefix apps/studio run typecheck:app
+          npm --prefix apps/studio run typecheck:test
+          mkdir -p apps/studio/test-results
+          npm --prefix apps/studio test -- --run --no-allowOnly --reporter=default --reporter=json --outputFile.json=test-results/studio-report.json
+          uv run --project apps/api python -m tools.ci.check_zero_skips \
+            --suite frontend \
+            --format vitest-json \
+            --report apps/studio/test-results/studio-report.json \
+            --allowlist tools/ci/allowed_skips.json \
+            --summary-file "$GITHUB_STEP_SUMMARY"
+          npm --prefix apps/studio run build
+          npm --prefix apps/studio run check:bundle
       - name: Sage Epoch 1.4 consumer contract gates and pr-quick gate-result
         run: |
           uv run --project apps/api python -m tools.ci.generate_contracts_pin --soul-root "$SOUL_CONTRACTS_ROOT" --check
@@ -445,6 +462,25 @@ jobs:
             --summary-file "$GITHUB_STEP_SUMMARY"
           npm --prefix apps/web run build
           npm --prefix apps/web run check:bundle
+      - name: Studio frontend dependencies and npm audit (blocking high+)
+        run: |
+          npm --prefix apps/studio ci
+          npm --prefix apps/studio audit --audit-level=high
+      - name: Studio frontend checks and bundle budget
+        run: |
+          npm --prefix apps/studio run lint
+          npm --prefix apps/studio run typecheck:app
+          npm --prefix apps/studio run typecheck:test
+          mkdir -p apps/studio/test-results
+          npm --prefix apps/studio test -- --run --no-allowOnly --reporter=default --reporter=json --outputFile.json=test-results/studio-report.json
+          uv run --project apps/api python -m tools.ci.check_zero_skips \
+            --suite frontend \
+            --format vitest-json \
+            --report apps/studio/test-results/studio-report.json \
+            --allowlist tools/ci/allowed_skips.json \
+            --summary-file "$GITHUB_STEP_SUMMARY"
+          npm --prefix apps/studio run build
+          npm --prefix apps/studio run check:bundle
       - name: Sage Epoch 1.4 consumer contract gates
         run: |
           uv run --project apps/api python -m tools.ci.generate_contracts_pin --soul-root "$SOUL_CONTRACTS_ROOT" --check
@@ -554,6 +590,17 @@ jobs:
           echo "E2E 3-run passed counts: ${counts[*]}"
           test "${counts[0]}" = "${counts[1]}"
           test "${counts[1]}" = "${counts[2]}"
+      - name: Studio browser E2E
+        run: |
+          mkdir -p apps/studio/test-results
+          npm --prefix apps/studio exec -- playwright install chromium
+          npm --prefix apps/studio run e2e
+          uv run --project apps/api python -m tools.ci.check_zero_skips \
+            --suite e2e \
+            --format playwright-json \
+            --report apps/studio/test-results/e2e-report.json \
+            --allowlist tools/ci/allowed_skips.json \
+            --summary-file "$GITHUB_STEP_SUMMARY"
       - name: Emit main-full gate-result and evidence bundle
         if: always()
         run: |
