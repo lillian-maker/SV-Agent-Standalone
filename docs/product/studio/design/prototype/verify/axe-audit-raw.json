@@ -1,0 +1,288 @@
+{
+  "audited_at": "2026-12-30T16:17:15.709Z",
+  "target": "docs/product/studio/design/prototype/index.html",
+  "viewports": [
+    "1440x900",
+    "1024x768"
+  ],
+  "blocked_external_requests": [],
+  "console_errors": [],
+  "page_errors": [],
+  "total_runs": 33,
+  "summary": {
+    "overflow_failures": 0,
+    "wcag_aa_violation_runs": 0,
+    "total_wcag_aa_violations": 0,
+    "native_checkbox_total": 0,
+    "native_select_total": 0,
+    "blocked_external_count": 0,
+    "console_error_count": 0,
+    "page_error_count": 0
+  },
+  "results": [
+    {
+      "viewport": "1440x900",
+      "scenario": "17-workspace-final-video",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1440x900",
+      "scenario": "01-login",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1440x900",
+      "scenario": "02-create",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1440x900",
+      "scenario": "03-products-facts",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1440x900",
+      "scenario": "04-projects",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1440x900",
+      "scenario": "05-workspace-normal",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1440x900",
+      "scenario": "06-workspace-generating",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1440x900",
+      "scenario": "07-workspace-partial-fail",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1440x900",
+      "scenario": "08-workspace-cancelled",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1440x900",
+      "scenario": "09-workspace-reconciling",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1440x900",
+      "scenario": "10-workspace-empty",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1440x900",
+      "scenario": "11-workspace-error",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1440x900",
+      "scenario": "12-workspace-forbidden",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1440x900",
+      "scenario": "13-assets",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1440x900",
+      "scenario": "14-billing",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1440x900",
+      "scenario": "15-account",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1440x900",
+      "scenario": "16-create-en",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1024x768",
+      "scenario": "01-login",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1024x768",
+      "scenario": "02-create",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1024x768",
+      "scenario": "03-products-facts",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1024x768",
+      "scenario": "04-projects",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1024x768",
+      "scenario": "05-workspace-normal",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1024x768",
+      "scenario": "06-workspace-generating",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1024x768",
+      "scenario": "07-workspace-partial-fail",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1024x768",
+      "scenario": "08-workspace-cancelled",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1024x768",
+      "scenario": "09-workspace-reconciling",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1024x768",
+      "scenario": "10-workspace-empty",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1024x768",
+      "scenario": "11-workspace-error",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1024x768",
+      "scenario": "12-workspace-forbidden",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1024x768",
+      "scenario": "13-assets",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1024x768",
+      "scenario": "14-billing",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1024x768",
+      "scenario": "15-account",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1024x768",
+      "scenario": "16-create-en",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    }
+  ]
+}
