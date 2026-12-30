@@ -1972,6 +1972,170 @@ paths:
               schema: { $ref: "#/components/schemas/TenantQuotaStatusOutput" }
         "401": { $ref: "#/components/responses/Problem401" }
 
+  /api/v1/studio/talent-assets:
+    get:
+      operationId: list_studio_talent_assets
+      tags: [studio_metadata]
+      summary: List authorized and approved platform-licensed avatar and voice assets
+      x-sv-status: "new"
+      x-sv-owner-session: "B9"
+      x-sv-auth: "web_session"
+      x-sv-idempotency: "safe_read"
+      parameters:
+        - name: subject_type
+          in: query
+          required: false
+          description: Filter by subject type (avatar_likeness or voice)
+          schema: { type: string, enum: [avatar_likeness, voice] }
+        - name: locale
+          in: query
+          required: false
+          description: Filter by supported BCP-47 locale
+          schema: { type: string, maxLength: 16 }
+        - name: region
+          in: query
+          required: false
+          description: Filter by ISO-3166-1 alpha-2 target region
+          schema: { type: string, maxLength: 16 }
+        - name: shot_kind
+          in: query
+          required: false
+          description: Filter by allowed shot kind
+          schema: { type: string, enum: [standard_gen, avatar_talking_head, product_holding_live] }
+      responses:
+        "200":
+          description: Authorized platform talent assets (zero internal provider refs)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TalentAssetListOutput" }
+        "401": { $ref: "#/components/responses/Problem401" }
+        "422": { $ref: "#/components/responses/Problem422" }
+
+  /api/v1/products/{product_id}/fact-translations:
+    get:
+      operationId: list_product_fact_translations
+      tags: [products_facts]
+      summary: List append-only product fact translations for a product
+      x-sv-status: "new"
+      x-sv-owner-session: "B9"
+      x-sv-auth: "web_session"
+      x-sv-idempotency: "safe_read"
+      parameters:
+        - name: product_id
+          in: path
+          required: true
+          description: Product UUID
+          schema: { type: string, format: uuid }
+        - name: locale
+          in: query
+          required: false
+          description: Optional BCP-47 target locale filter
+          schema: { type: string, maxLength: 16 }
+      responses:
+        "200":
+          description: Fact translation entries
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FactTranslationListOutput" }
+        "401": { $ref: "#/components/responses/Problem401" }
+        "404": { $ref: "#/components/responses/Problem404" }
+        "422": { $ref: "#/components/responses/Problem422" }
+
+  /api/v1/products/{product_id}/fact-translations/generate:
+    post:
+      operationId: generate_product_fact_translations
+      tags: [products_facts]
+      summary: Generate machine-draft fact translations (status=proposed, requires human confirm)
+      x-sv-status: "new"
+      x-sv-owner-session: "B9"
+      x-sv-auth: "web_session"
+      x-sv-idempotency: "idempotency_key_header"
+      parameters:
+        - name: product_id
+          in: path
+          required: true
+          description: Product UUID
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/GenerateFactTranslationsInput" }
+      responses:
+        "201":
+          description: Machine-draft translations created in proposed status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FactTranslationListOutput" }
+        "401": { $ref: "#/components/responses/Problem401" }
+        "404": { $ref: "#/components/responses/Problem404" }
+        "409": { $ref: "#/components/responses/Problem409" }
+        "422": { $ref: "#/components/responses/Problem422" }
+        "429": { $ref: "#/components/responses/Problem429" }
+
+  /api/v1/products/{product_id}/fact-translations/{translation_id}/confirm:
+    post:
+      operationId: confirm_product_fact_translation
+      tags: [products_facts]
+      summary: Confirm, edit, or reject a proposed fact translation (append-only new version)
+      x-sv-status: "new"
+      x-sv-owner-session: "B9"
+      x-sv-auth: "web_session"
+      x-sv-idempotency: "idempotency_key_header"
+      parameters:
+        - name: product_id
+          in: path
+          required: true
+          description: Product UUID
+          schema: { type: string, format: uuid }
+        - name: translation_id
+          in: path
+          required: true
+          description: Translation UUID
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ConfirmFactTranslationInput" }
+      responses:
+        "200":
+          description: Appended translation version with updated status
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/FactTranslationItemOutput" }
+        "401": { $ref: "#/components/responses/Problem401" }
+        "404": { $ref: "#/components/responses/Problem404" }
+        "422": { $ref: "#/components/responses/Problem422" }
+
+  /api/v1/studio/video-projects/{project_id}/derive-locales:
+    post:
+      operationId: derive_project_locales
+      tags: [video_projects]
+      summary: Derive multilingual child projects from a completed source video project
+      x-sv-status: "new"
+      x-sv-owner-session: "B9"
+      x-sv-auth: "web_session"
+      x-sv-idempotency: "idempotency_key_header"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/DeriveLocalesInput" }
+      responses:
+        "201":
+          description: Multilingual child project derived
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeriveLocalesOutput" }
+        "401": { $ref: "#/components/responses/Problem401" }
+        "404": { $ref: "#/components/responses/Problem404" }
+        "409": { $ref: "#/components/responses/Problem409" }
+        "422": { $ref: "#/components/responses/Problem422" }
+        "429": { $ref: "#/components/responses/Problem429" }
+
 components:
   parameters:
     ProjectId:
@@ -3321,3 +3485,132 @@ components:
         max_concurrent_shots: { type: integer, minimum: 1, description: "Max concurrent shots" }
         active_concurrent_shots: { type: integer, minimum: 0, description: "Active concurrent shots" }
         policy_source: { type: string, description: "Effective policy source (default/tenant_override)" }
+
+    TalentAssetItemOutput:
+      type: object
+      additionalProperties: false
+      required: [id, owner_scope, asset_code, subject_type, display_label, supported_locales, allowed_shot_kinds, allowed_regions, rights_status, review_status, ai_disclosure_required, consent_policy_version]
+      properties:
+        id: { type: string, format: uuid, description: "Talent asset UUID" }
+        owner_scope: { type: string, enum: [platform], description: "Asset ownership scope" }
+        asset_code: { type: string, description: "Stable seller-safe business code" }
+        subject_type: { type: string, enum: [avatar_likeness, voice], description: "Likeness or voice subject type" }
+        display_label: { type: string, description: "Display name" }
+        supported_locales:
+          type: array
+          description: "Supported BCP-47 locales"
+          items: { type: string }
+        allowed_shot_kinds:
+          type: array
+          description: "Allowed shot kinds"
+          items: { type: string }
+        allowed_regions:
+          type: array
+          description: "Allowed ISO-3166-1 alpha-2 regions or GLOBAL"
+          items: { type: string }
+        rights_status: { type: string, description: "Effective rights status" }
+        review_status: { type: string, enum: [pending, approved, rejected], description: "Compliance review status" }
+        rights_expires_at: { type: [string, "null"], format: date-time, description: "Expiration timestamp if bounded" }
+        ai_disclosure_required: { type: boolean, description: "Whether AI disclosure is required" }
+        consent_policy_version: { type: string, description: "Bound rights policy version" }
+
+    TalentAssetListOutput:
+      type: object
+      additionalProperties: false
+      required: [items, supported_locales, tenant_upload_enabled]
+      properties:
+        items:
+          type: array
+          description: "Authorized platform talent assets"
+          items: { $ref: "#/components/schemas/TalentAssetItemOutput" }
+        supported_locales:
+          type: array
+          description: "Enabled BCP-47 locales"
+          items: { type: string }
+        tenant_upload_enabled: { type: boolean, description: "Whether tenant self-upload is enabled" }
+
+    GenerateFactTranslationsInput:
+      type: object
+      additionalProperties: false
+      required: [target_locale]
+      properties:
+        target_locale: { type: string, description: "Target BCP-47 locale (e.g. en-US)" }
+        target_region: { type: [string, "null"], description: "Optional ISO-3166-1 alpha-2 region" }
+        project_id: { type: [string, "null"], format: uuid, description: "Optional owning video project UUID" }
+        fact_ids:
+          type: array
+          description: "Optional subset of confirmed/locked fact UUIDs"
+          items: { type: string, format: uuid }
+
+    ConfirmFactTranslationInput:
+      type: object
+      additionalProperties: false
+      required: [decision]
+      properties:
+        decision: { type: string, enum: [confirm, reject, lock], description: "Human review decision" }
+        translated_claim: { type: [string, "null"], description: "Optional human-edited claim text" }
+        target_region: { type: [string, "null"], description: "Optional ISO-3166-1 alpha-2 region for prohibited-term check" }
+
+    FactTranslationItemOutput:
+      type: object
+      additionalProperties: false
+      required: [id, fact_id, snapshot_id, locale, version, source_claim_sha256, translated_claim, status, origin, created_at]
+      properties:
+        id: { type: string, format: uuid, description: "Translation row UUID" }
+        fact_id: { type: string, format: uuid, description: "Source product fact UUID" }
+        snapshot_id: { type: string, format: uuid, description: "Product snapshot UUID" }
+        locale: { type: string, description: "Target BCP-47 locale" }
+        version: { type: integer, minimum: 1, description: "Append-only version number" }
+        source_claim_sha256: { type: string, description: "SHA-256 of source claim text" }
+        translated_claim: { type: string, description: "Localized claim text" }
+        status: { type: string, enum: [proposed, confirmed, rejected, locked], description: "Fact status" }
+        origin: { type: string, enum: [machine_draft, human_entered, human_edited], description: "Translation origin" }
+        confirmed_by: { type: [string, "null"], description: "Confirmer actor ID" }
+        confirmed_at: { type: [string, "null"], format: date-time, description: "Confirmation timestamp" }
+        created_at: { type: string, format: date-time, description: "Creation timestamp" }
+
+    FactTranslationListOutput:
+      type: object
+      additionalProperties: false
+      required: [items, price_card_version, provisional]
+      properties:
+        items:
+          type: array
+          description: "Fact translation items"
+          items: { $ref: "#/components/schemas/FactTranslationItemOutput" }
+        price_card_version: { type: string, description: "Sell price card version" }
+        provisional: { type: boolean, description: "Provisional pricing flag" }
+        credits_charged: { type: integer, minimum: 0, description: "Credits charged for translation draft generation" }
+
+    DeriveLocalesInput:
+      type: object
+      additionalProperties: false
+      required: [target_locale, target_region, voice_asset_id]
+      properties:
+        target_locale: { type: string, description: "Target BCP-47 locale (must differ from source)" }
+        target_region: { type: string, description: "Required ISO-3166-1 alpha-2 region or GLOBAL" }
+        derivation_mode: { type: string, enum: [dub_only, dub_and_lipsync], default: dub_only, description: "Dubbing mode" }
+        voice_asset_id: { type: string, format: uuid, description: "Authorized voice asset UUID" }
+        voice_owner_scope: { type: string, enum: [platform, tenant], default: platform, description: "Voice ownership scope" }
+        avatar_asset_id: { type: [string, "null"], format: uuid, description: "Optional authorized avatar asset UUID" }
+        avatar_owner_scope: { type: [string, "null"], enum: [platform, tenant, null], description: "Optional avatar ownership scope" }
+        visible_badge: { type: [boolean, "null"], description: "Whether to burn visible AI badge (mandatory for CN)" }
+        acknowledge_disclosure_responsibility: { type: boolean, default: false, description: "Required true when opting out of visible AI badge outside CN" }
+
+    DeriveLocalesOutput:
+      type: object
+      additionalProperties: false
+      required: [project_id, parent_project_id, source_locale, target_locale, target_region, derivation_kind, derivation_mode, status, estimated_credits, price_card_version, provisional, ai_disclosure]
+      properties:
+        project_id: { type: string, format: uuid, description: "Derived child project UUID" }
+        parent_project_id: { type: string, format: uuid, description: "Source project UUID" }
+        source_locale: { type: string, description: "Normalized source BCP-47 locale" }
+        target_locale: { type: string, description: "Target BCP-47 locale" }
+        target_region: { type: string, description: "Target ISO-3166-1 alpha-2 region or GLOBAL" }
+        derivation_kind: { type: string, description: "Always multilingual_dub" }
+        derivation_mode: { type: string, enum: [dub_only, dub_and_lipsync], description: "Dubbing mode" }
+        status: { type: string, description: "Initial project status" }
+        estimated_credits: { type: integer, minimum: 0, description: "Estimated credits" }
+        price_card_version: { type: string, description: "Locked sell price card version" }
+        provisional: { type: boolean, description: "Provisional pricing flag" }
+        ai_disclosure: { type: object, description: "Applied AI disclosure policy snapshot" }

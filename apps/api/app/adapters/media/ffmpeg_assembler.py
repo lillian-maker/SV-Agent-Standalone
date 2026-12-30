@@ -11,6 +11,7 @@ from app.ports.media_assembly import (
     MediaAssemblyError,
     MediaAssemblyRequest,
     MediaAssemblyResult,
+    TimedAudioTrack,
 )
 from app.ports.media_intake import DownloadedMedia, MediaProbe, MediaProbeError
 
@@ -32,19 +33,29 @@ class SubtitleFontMissingError(MediaAssemblyError):
     """Raised when the required Chinese subtitle font is unavailable via fontconfig."""
 
 
-def verify_chinese_subtitle_font_sync(
-    font_name: str = DEFAULT_SUBTITLE_FONT_NAME,
+def verify_subtitle_font_for_locale_sync(
+    locale: str = "zh-CN",
+    font_name: str | None = None,
     *,
     fc_list_path: str = "fc-list",
     timeout_seconds: float = 5.0,
 ) -> str:
-    """Assert that `font_name` is installed and covers Chinese glyphs via `fc-list :lang=zh`."""
-    cleaned = font_name.strip()
+    """Assert that a font covering `locale` is installed via fontconfig `fc-list :lang=<tag>`."""
+    from app.domain.video.locales import LocaleNotSupportedError, subtitle_font_spec_for_locale
+
+    try:
+        spec_font, lang_tag = subtitle_font_spec_for_locale(locale)
+    except LocaleNotSupportedError as exc:
+        err = SubtitleFontMissingError(str(exc))
+        err.code = "LOCALE_NOT_SUPPORTED"
+        raise err from exc
+
+    cleaned = (font_name or spec_font).strip()
     if not cleaned or any(ch in _UNSAFE_FONT_NAME_CHARS for ch in cleaned):
         raise MediaAssemblyError(f"Invalid subtitle font name: {font_name!r}")
     try:
         proc = subprocess.run(
-            [fc_list_path, ":lang=zh", "family"],
+            [fc_list_path, f":lang={lang_tag}", "family"],
             capture_output=True,
             text=True,
             timeout=timeout_seconds,
@@ -52,20 +63,20 @@ def verify_chinese_subtitle_font_sync(
         )
     except FileNotFoundError as exc:
         raise SubtitleFontMissingError(
-            "fontconfig tool 'fc-list' is not installed; cannot verify Chinese subtitle font."
+            f"fontconfig tool 'fc-list' is not installed; cannot verify subtitle font for {locale}."
         ) from exc
     except subprocess.TimeoutExpired as exc:
         raise SubtitleFontMissingError(
-            "Timed out while verifying Chinese subtitle fonts via fc-list."
+            f"Timed out while verifying subtitle fonts for {locale} via fc-list."
         ) from exc
     if proc.returncode != 0:
         raise SubtitleFontMissingError(
-            f"fc-list exited with status {proc.returncode}; cannot verify Chinese subtitle font."
+            f"fc-list exited with status {proc.returncode}; cannot verify subtitle font for {locale}."
         )
     raw_output = proc.stdout.strip()
     if not raw_output:
         raise SubtitleFontMissingError(
-            "No Chinese fonts found via 'fc-list :lang=zh'."
+            f"No fonts found via 'fc-list :lang={lang_tag}' for locale {locale}."
         )
     families: set[str] = set()
     for line in raw_output.splitlines():
@@ -75,9 +86,24 @@ def verify_chinese_subtitle_font_sync(
                 families.add(item)
     if cleaned.lower() not in families:
         raise SubtitleFontMissingError(
-            f"Required Chinese subtitle font '{cleaned}' not found via fc-list :lang=zh."
+            f"Required subtitle font '{cleaned}' not found via fc-list :lang={lang_tag}."
         )
     return cleaned
+
+
+def verify_chinese_subtitle_font_sync(
+    font_name: str = DEFAULT_SUBTITLE_FONT_NAME,
+    *,
+    fc_list_path: str = "fc-list",
+    timeout_seconds: float = 5.0,
+) -> str:
+    """Assert that `font_name` is installed and covers Chinese glyphs via `fc-list :lang=zh`."""
+    return verify_subtitle_font_for_locale_sync(
+        "zh-CN",
+        font_name,
+        fc_list_path=fc_list_path,
+        timeout_seconds=timeout_seconds,
+    )
 
 
 def _assert_safe_path(path: Path) -> Path:
@@ -105,26 +131,32 @@ class FfmpegMediaAssembler(MediaAssembler):
         self.subtitle_font_name = subtitle_font_name.strip()
         self.fc_list_path = fc_list_path
         self._filters: str | None = None
-        self._subtitle_font_verified = False
+        self._verified_subtitle_fonts: dict[str, str] = {}
 
-    async def _ensure_subtitle_font(self) -> str:
-        if not self._subtitle_font_verified:
-            import asyncio
+    async def _ensure_subtitle_font(self, locale: str = "zh-CN") -> str:
+        from app.domain.video.locales import normalize_locale_bcp47
 
-            await asyncio.to_thread(
-                verify_chinese_subtitle_font_sync,
-                self.subtitle_font_name,
-                fc_list_path=self.fc_list_path,
-                timeout_seconds=self.filter_check_timeout_seconds,
-            )
-            self._subtitle_font_verified = True
-        return self.subtitle_font_name
+        norm_locale = normalize_locale_bcp47(locale)
+        cached = self._verified_subtitle_fonts.get(norm_locale)
+        if cached is not None:
+            return cached
+        import asyncio
+
+        verified = await asyncio.to_thread(
+            verify_subtitle_font_for_locale_sync,
+            norm_locale,
+            self.subtitle_font_name,
+            fc_list_path=self.fc_list_path,
+            timeout_seconds=self.filter_check_timeout_seconds,
+        )
+        self._verified_subtitle_fonts[norm_locale] = verified
+        return verified
 
     async def compose(self, request: MediaAssemblyRequest) -> MediaAssemblyResult:
         self._validate(request)
         if request.subtitles_path is not None:
-            # Fail closed before normalizing or writing any output file if Chinese font is missing.
-            await self._ensure_subtitle_font()
+            # Fail closed before normalizing or writing any output file if required font is missing.
+            await self._ensure_subtitle_font(request.subtitle_locale)
         output_path = _assert_safe_path(request.output_path)
         output_path.parent.mkdir(parents=True, exist_ok=True)
         work_dir = Path(tempfile.mkdtemp(prefix=".compose-", dir=output_path.parent))
@@ -135,7 +167,12 @@ class FfmpegMediaAssembler(MediaAssembler):
                 await self._concat_with_transitions(request, normalized, silent)
             else:
                 await self._concat(normalized, work_dir / "concat.txt", silent)
-            merged_voiceover = await self._prepare_voiceover(request, work_dir)
+            preserved_tracks = await self._extract_preserved_clip_audio(request, work_dir)
+            merged_voiceover = await self._prepare_voiceover(
+                request,
+                work_dir,
+                extra_tracks=preserved_tracks,
+            )
             await self._add_audio_and_subtitles(
                 request,
                 silent,
@@ -371,18 +408,86 @@ class FfmpegMediaAssembler(MediaAssembler):
         )
         await self._run(args)
 
+    async def _extract_preserved_clip_audio(
+        self,
+        request: MediaAssemblyRequest,
+        work_dir: Path,
+    ) -> list[TimedAudioTrack]:
+        """Extract audio streams from avatar/lip-sync clips listed in preserve_clip_audio_indices."""
+        if not request.preserve_clip_audio_indices:
+            return []
+        preserved = set(request.preserve_clip_audio_indices)
+        tracks: list[TimedAudioTrack] = []
+        cursor = 0.0
+        for idx, clip in enumerate(request.clips):
+            dur: float | None = None
+            if request.clip_durations:
+                dur = float(request.clip_durations[idx])
+            else:
+                dur = await self._probe_duration(clip)
+            if idx in preserved:
+                probe_info = None
+                try:
+                    probe_info = await self.probe.probe(
+                        DownloadedMedia(
+                            path=clip,
+                            sha256="",
+                            size_bytes=0,
+                            mime_type="video/mp4",
+                        )
+                    )
+                except MediaProbeError:
+                    probe_info = None
+                if probe_info is not None and probe_info.has_audio:
+                    wav_out = work_dir / f"preserved-audio-{idx}.wav"
+                    cmd = [
+                        "-y",
+                        "-loglevel",
+                        "error",
+                        "-protocol_whitelist",
+                        "file",
+                        "-i",
+                        str(_assert_safe_path(clip)),
+                        "-vn",
+                        "-ar",
+                        "48000",
+                        "-ac",
+                        "2",
+                    ]
+                    if dur is not None and dur > 0:
+                        cmd.extend(["-t", f"{dur:.3f}"])
+                    cmd.extend(["-c:a", "pcm_s16le", "--", str(wav_out)])
+                    await self._run(cmd)
+                    tracks.append(
+                        TimedAudioTrack(
+                            path=wav_out,
+                            start_seconds=round(cursor, 3),
+                            duration_seconds=dur,
+                            volume=1.0,
+                        )
+                    )
+            step_dur = dur if dur is not None and dur > 0 else 0.0
+            overlap = 0.0
+            if idx < len(request.transitions) and request.transitions[idx].transition_type != "none":
+                overlap = float(request.transitions[idx].duration_seconds)
+            cursor += max(0.0, step_dur - overlap)
+        return tracks
+
     async def _prepare_voiceover(
         self,
         request: MediaAssemblyRequest,
         work_dir: Path,
+        *,
+        extra_tracks: list[TimedAudioTrack] | None = None,
     ) -> Path | None:
-        if not request.shot_audio_tracks:
+        all_tracks = [*request.shot_audio_tracks, *(extra_tracks or [])]
+        if not all_tracks:
             return request.voiceover_path
         merged_path = work_dir / "merged-voiceover.wav"
         args = ["-y", "-loglevel", "error"]
         filter_parts: list[str] = []
         labels: list[str] = []
-        for index, track in enumerate(request.shot_audio_tracks):
+        for index, track in enumerate(all_tracks):
             args.extend(
                 ["-protocol_whitelist", "file", "-i", str(_assert_safe_path(track.path))]
             )
@@ -472,7 +577,7 @@ class FfmpegMediaAssembler(MediaAssembler):
             music_index = input_index
             input_index += 1
 
-        video_filter = ""
+        video_filters: list[str] = []
         if request.subtitles_path is not None:
             if not await self._supports_filter("subtitles"):
                 raise MediaAssemblyError(
@@ -483,12 +588,30 @@ class FfmpegMediaAssembler(MediaAssembler):
                 raise MediaAssemblyError(
                     f"Unsupported subtitle format: {suffix or '(none)'}"
                 )
-            font_name = await self._ensure_subtitle_font()
+            font_name = await self._ensure_subtitle_font(request.subtitle_locale)
             subtitle_name = f"subs{suffix}"
             shutil.copyfile(request.subtitles_path, work_dir / subtitle_name)
-            video_filter = (
+            video_filters.append(
                 f"subtitles=filename={subtitle_name}:force_style='FontName={font_name}'"
             )
+
+        if request.ai_disclosure_badge_text:
+            badge_text = request.ai_disclosure_badge_text.strip()
+            if badge_text:
+                if not await self._supports_filter("drawtext"):
+                    raise MediaAssemblyError(
+                        "This ffmpeg build does not include the drawtext filter required for AI disclosure badge."
+                    )
+                font_name = await self._ensure_subtitle_font(request.subtitle_locale)
+                badge_file = work_dir / "ai_badge.txt"
+                badge_file.write_text(badge_text, encoding="utf-8")
+                safe_font = font_name.replace("'", "")
+                video_filters.append(
+                    f"drawtext=textfile=ai_badge.txt:font='{safe_font}':"
+                    "fontsize=20:fontcolor=white:box=1:boxcolor=black@0.55:"
+                    "boxborderw=8:x=w-tw-16:y=16"
+                )
+        video_filter = ",".join(video_filters)
 
         if vo_index is not None or music_index is not None:
             try:
@@ -586,6 +709,11 @@ class FfmpegMediaAssembler(MediaAssembler):
             args.extend(["-c:v", "libx264", "-preset", "veryfast", "-pix_fmt", "yuv420p"])
         else:
             args.extend(["-c:v", "copy"])
+        if request.ai_disclosure_metadata:
+            for meta_key, meta_val in sorted(request.ai_disclosure_metadata.items()):
+                clean_key = str(meta_key).strip()
+                if clean_key and all(ch.isalnum() or ch in "_-" for ch in clean_key):
+                    args.extend(["-metadata", f"{clean_key}={meta_val}"])
         args.extend(["-movflags", "+faststart", "--", str(output_path)])
         await self._run(args, cwd=work_dir)
 

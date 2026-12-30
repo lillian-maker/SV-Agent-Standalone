@@ -13,6 +13,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine
+from sqlalchemy.pool import NullPool
 
 REPO_ROOT = Path(__file__).resolve().parents[5]
 API_DIR = REPO_ROOT / "apps" / "api"
@@ -33,18 +34,31 @@ def _run_alembic(db_url: str, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def _derive_db_url(base_url: str, db_name: str) -> str:
+    prefix, _old = base_url.rsplit("/", 1)
+    return f"{prefix}/{db_name}"
+
+
 async def test_migration_0031_roundtrip_constraints_and_immutable_triggers() -> None:
-    db_url = os.environ.get("TEST_DATABASE_URL") or os.environ.get("REM_DATABASE_URL")
-    assert db_url, "TEST_DATABASE_URL is required"
+    base_url = os.environ.get("TEST_DATABASE_URL") or os.environ.get("REM_DATABASE_URL")
+    assert base_url, "TEST_DATABASE_URL is required"
+    mig_db = f"rem_test_mig_0031_{uuid4().hex[:8]}"
+    admin_url = _derive_db_url(base_url, "postgres")
+    db_url = _derive_db_url(base_url, mig_db)
 
-    _run_alembic(db_url, "upgrade", "0029_tighten_sv_task_head_guard")
-    _run_alembic(db_url, "upgrade", PREV_REVISION)
-    _run_alembic(db_url, "upgrade", THIS_REVISION)
-    _run_alembic(db_url, "downgrade", PREV_REVISION)
-    _run_alembic(db_url, "upgrade", THIS_REVISION)
-
-    engine: AsyncEngine = create_async_engine(db_url)
+    admin_engine = create_async_engine(admin_url, isolation_level="AUTOCOMMIT", poolclass=NullPool)
+    engine: AsyncEngine | None = None
     try:
+        async with admin_engine.connect() as conn:
+            await conn.execute(text(f'CREATE DATABASE "{mig_db}"'))
+
+        _run_alembic(db_url, "upgrade", "0029_tighten_sv_task_head_guard")
+        _run_alembic(db_url, "upgrade", PREV_REVISION)
+        _run_alembic(db_url, "upgrade", THIS_REVISION)
+        _run_alembic(db_url, "downgrade", PREV_REVISION)
+        _run_alembic(db_url, "upgrade", THIS_REVISION)
+
+        engine = create_async_engine(db_url, poolclass=NullPool)
         tenant_id = uuid4()
         project_id = uuid4()
         asset_id = uuid4()
@@ -178,8 +192,18 @@ async def test_migration_0031_roundtrip_constraints_and_immutable_triggers() -> 
                 },
             )
 
-        # Clean up via downgrade + upgrade so shared test DB stays pristine.
+        # Verify clean downgrade + upgrade to head on the isolated database.
         _run_alembic(db_url, "downgrade", PREV_REVISION)
         _run_alembic(db_url, "upgrade", "head")
     finally:
-        await engine.dispose()
+        if engine is not None:
+            await engine.dispose()
+        async with admin_engine.connect() as conn:
+            await conn.execute(
+                text(
+                    "SELECT pg_terminate_backend(pid) FROM pg_stat_activity "
+                    f"WHERE datname = '{mig_db}' AND pid <> pg_backend_pid()"
+                )
+            )
+            await conn.execute(text(f'DROP DATABASE IF EXISTS "{mig_db}" WITH (FORCE)'))
+        await admin_engine.dispose()

@@ -12,7 +12,20 @@ from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 from pathlib import Path
 from typing import Any, Literal
 
-BillingOperation = Literal["text", "image", "video", "tts"]
+BillingOperation = Literal[
+    "text",
+    "image",
+    "video",
+    "tts",
+    "avatar_video",
+    "lip_sync",
+    "dubbing_tts",
+    "translation",
+]
+_TOKEN_PRICED_OPERATIONS: frozenset[str] = frozenset({"text", "translation"})
+_ALLOWED_BILLING_OPERATIONS: frozenset[str] = frozenset(
+    {"text", "image", "video", "tts", "avatar_video", "lip_sync", "dubbing_tts", "translation"}
+)
 BillingCurrency = Literal["CNY", "USD"]
 
 DEFAULT_FX_USD_CNY = Decimal("7.30")
@@ -58,13 +71,16 @@ class PriceCardRule:
     def __post_init__(self) -> None:
         if not self.model.strip():
             raise PriceCardError("Price card rule model must be non-empty.")
-        if self.operation == "text":
+        if self.operation in _TOKEN_PRICED_OPERATIONS:
             if self.input_unit_price is None or self.output_unit_price is None:
                 raise PriceCardError(
-                    f"Text rule for {self.model} requires input_unit_price and output_unit_price."
+                    f"{self.operation.capitalize()} rule for {self.model} requires "
+                    "input_unit_price and output_unit_price."
                 )
             if self.input_unit_price < _ZERO or self.output_unit_price < _ZERO:
-                raise PriceCardError(f"Text rule prices for {self.model} must be non-negative.")
+                raise PriceCardError(
+                    f"{self.operation.capitalize()} rule prices for {self.model} must be non-negative."
+                )
         else:
             if self.unit_price is None or self.unit_price < _ZERO:
                 raise PriceCardError(
@@ -165,7 +181,7 @@ def parse_price_card(payload: Mapping[str, Any]) -> PriceCard:
         if not isinstance(raw, Mapping):
             raise PriceCardError("Each price card rule must be an object.")
         op = raw.get("operation")
-        if op not in {"text", "image", "video", "tts"}:
+        if op not in _ALLOWED_BILLING_OPERATIONS:
             raise PriceCardError(f"Unsupported operation in price card: {op!r}")
         currency = raw.get("currency", "CNY")
         if currency not in {"CNY", "USD"}:
@@ -446,7 +462,7 @@ class PriceCardRegistry:
         rule: PriceCardRule,
         units: Mapping[str, Any],
     ) -> tuple[Decimal, Decimal]:
-        if operation == "video":
+        if operation in {"video", "avatar_video", "lip_sync"}:
             seconds = max(_ZERO, _to_decimal(units.get("seconds", 0), "units.seconds"))
             assert rule.unit_price is not None
             return seconds * rule.unit_price, seconds
@@ -454,7 +470,7 @@ class PriceCardRegistry:
             images = max(_ZERO, _to_decimal(units.get("images", 0), "units.images"))
             assert rule.unit_price is not None
             return images * rule.unit_price, images
-        if operation == "tts":
+        if operation in {"tts", "dubbing_tts"}:
             chars = max(_ZERO, _to_decimal(units.get("characters", 0), "units.characters"))
             assert rule.unit_price is not None
             thousands = chars / _ONE_THOUSAND

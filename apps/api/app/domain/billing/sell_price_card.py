@@ -23,6 +23,7 @@ from app.domain.billing.price_card import (
 
 DEFAULT_SELL_PRICE_CARD_VERSION = "sell-provisional-v1"
 DEFAULT_B8_SELL_PRICE_CARD_VERSION = "sell-provisional-v2"
+DEFAULT_B9_SELL_PRICE_CARD_VERSION = "sell-provisional-v3"
 DEFAULT_INCLUDED_OPERATION_MAX_COST_CNY_PER_PROJECT = Decimal("9.00")
 _DEFAULT_CATALOG_PATH = Path(__file__).with_name("sell_price_cards.json")
 _ZERO = Decimal(0)
@@ -78,6 +79,10 @@ class SellPriceCard:
     aspect_reframe_credits_per_export: int | None = None
     viral_replication_decompose_credits: int | None = None
     viral_replication_adapt_credits: int | None = None
+    avatar_video_credits_per_request_second: dict[str, int] | None = None
+    lip_sync_credits_per_request_second: int | None = None
+    dubbing_tts_credits_per_shot: int | None = None
+    translation_credits_per_project_locale: int | None = None
 
     def __post_init__(self) -> None:
         if not self.version.strip():
@@ -140,6 +145,19 @@ def parse_sell_price_card(payload: Mapping[str, Any]) -> SellPriceCard:
         if raw_reframe is not None
         else None
     )
+    raw_avatar_tiers = payload.get("avatar_video_credits_per_request_second")
+    avatar_tiers: dict[str, int] | None = None
+    if raw_avatar_tiers is not None:
+        if not isinstance(raw_avatar_tiers, Mapping) or not raw_avatar_tiers:
+            raise PriceCardError(
+                "avatar_video_credits_per_request_second must be a non-empty object."
+            )
+        avatar_tiers = {
+            str(k).strip().lower(): _parse_int(
+                v, f"avatar_video_credits_per_request_second.{k}"
+            )
+            for k, v in raw_avatar_tiers.items()
+        }
     return SellPriceCard(
         version=str(payload.get("version") or "").strip(),
         effective_from=_parse_iso_dt(payload.get("effective_from")),
@@ -177,6 +195,31 @@ def parse_sell_price_card(payload: Mapping[str, Any]) -> SellPriceCard:
                 "viral_replication_adapt_credits",
             )
             if payload.get("viral_replication_adapt_credits") is not None
+            else None
+        ),
+        avatar_video_credits_per_request_second=avatar_tiers,
+        lip_sync_credits_per_request_second=(
+            _parse_int(
+                payload["lip_sync_credits_per_request_second"],
+                "lip_sync_credits_per_request_second",
+            )
+            if payload.get("lip_sync_credits_per_request_second") is not None
+            else None
+        ),
+        dubbing_tts_credits_per_shot=(
+            _parse_int(
+                payload["dubbing_tts_credits_per_shot"],
+                "dubbing_tts_credits_per_shot",
+            )
+            if payload.get("dubbing_tts_credits_per_shot") is not None
+            else None
+        ),
+        translation_credits_per_project_locale=(
+            _parse_int(
+                payload["translation_credits_per_project_locale"],
+                "translation_credits_per_project_locale",
+            )
+            if payload.get("translation_credits_per_project_locale") is not None
             else None
         ),
     )
@@ -318,6 +361,98 @@ class SellPriceCardRegistry:
             provisional=card.provisional,
             spec_key=f"aspect_reframe:{ratio}",
             credits=credits,
+        )
+
+    def quote_avatar_video(
+        self,
+        *,
+        provider_duration_seconds: int,
+        quality_tier: str = "standard",
+        aspect_ratio: str = "9:16",
+        version: str | None = None,
+    ) -> SellQuote:
+        card = self.get_card(version)
+        if isinstance(provider_duration_seconds, bool) or provider_duration_seconds < 1:
+            raise SellPriceSpecNotFound(
+                f"Invalid provider duration: {provider_duration_seconds!r}."
+            )
+        if not card.avatar_video_credits_per_request_second:
+            raise SellPriceSpecNotFound(
+                f"avatar_video_credits_per_request_second is not priced in sell price card {card.version}."
+            )
+        tier_key = quality_tier.strip().lower()
+        per_sec = card.avatar_video_credits_per_request_second.get(tier_key)
+        if per_sec is None:
+            raise SellPriceSpecNotFound(
+                f"Avatar quality tier {quality_tier!r} is not present in sell price card {card.version}."
+            )
+        ratio = aspect_ratio.strip()
+        if ratio not in card.allowed_aspect_ratios:
+            raise SellPriceSpecNotFound(
+                f"Aspect ratio {aspect_ratio!r} is not supported in sell price card {card.version}."
+            )
+        credits = int(provider_duration_seconds) * int(per_sec)
+        return SellQuote(
+            version=card.version,
+            provisional=card.provisional,
+            spec_key=f"avatar_video:{tier_key}:{int(provider_duration_seconds)}s:{ratio}",
+            credits=credits,
+            video_credits=credits,
+        )
+
+    def quote_lip_sync(
+        self,
+        *,
+        provider_duration_seconds: int,
+        version: str | None = None,
+    ) -> SellQuote:
+        card = self.get_card(version)
+        if isinstance(provider_duration_seconds, bool) or provider_duration_seconds < 1:
+            raise SellPriceSpecNotFound(
+                f"Invalid provider duration: {provider_duration_seconds!r}."
+            )
+        if card.lip_sync_credits_per_request_second is None:
+            raise SellPriceSpecNotFound(
+                f"lip_sync_credits_per_request_second is not priced in sell price card {card.version}."
+            )
+        credits = int(provider_duration_seconds) * int(card.lip_sync_credits_per_request_second)
+        return SellQuote(
+            version=card.version,
+            provisional=card.provisional,
+            spec_key=f"lip_sync:{int(provider_duration_seconds)}s",
+            credits=credits,
+        )
+
+    def quote_dubbing_tts(self, *, version: str | None = None) -> SellQuote:
+        card = self.get_card(version)
+        if card.dubbing_tts_credits_per_shot is None:
+            raise SellPriceSpecNotFound(
+                f"dubbing_tts_credits_per_shot is not priced in sell price card {card.version}."
+            )
+        return SellQuote(
+            version=card.version,
+            provisional=card.provisional,
+            spec_key="dubbing_tts:shot",
+            credits=int(card.dubbing_tts_credits_per_shot),
+            tts_assembly_credits=int(card.dubbing_tts_credits_per_shot),
+        )
+
+    def quote_translation(
+        self,
+        *,
+        target_locale: str = "en-US",
+        version: str | None = None,
+    ) -> SellQuote:
+        card = self.get_card(version)
+        if card.translation_credits_per_project_locale is None:
+            raise SellPriceSpecNotFound(
+                f"translation_credits_per_project_locale is not priced in sell price card {card.version}."
+            )
+        return SellQuote(
+            version=card.version,
+            provisional=card.provisional,
+            spec_key=f"translation:{target_locale.strip()}",
+            credits=int(card.translation_credits_per_project_locale),
         )
 
     def quote_video_project(

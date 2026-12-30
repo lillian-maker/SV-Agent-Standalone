@@ -63,6 +63,8 @@ class AsrTranscriptionRequest:
     language: str
     has_audio: bool
     cut_boundaries: tuple[tuple[float, float], ...]
+    audio_sha256: str | None = None
+    audio_path: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

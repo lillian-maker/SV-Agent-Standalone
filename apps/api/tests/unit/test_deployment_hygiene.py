@@ -202,6 +202,13 @@ def test_frame_ancestors_defaults_to_none_in_deployment_configs() -> None:
     assert "frame-ancestors 'none';" in reverse_proxy
 
 
+def test_prod_compose_keeps_b9_avatar_dubbing_and_tenant_upload_disabled() -> None:
+    compose_data = yaml.safe_load(PROD_COMPOSE.read_text(encoding="utf-8"))
+    api_env = compose_data["x-api-environment"]
+    assert str(api_env.get("REM_STUDIO_FEATURE_AVATAR_DUBBING")).lower() == "false"
+    assert str(api_env.get("REM_AVATAR_TENANT_UPLOAD_ENABLED")).lower() == "false"
+
+
 def test_ops_docs_contain_no_environment_metadata() -> None:
     forbidden_patterns = [
         r"video\.luteos\.com",

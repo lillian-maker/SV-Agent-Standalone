@@ -1,0 +1,196 @@
+{
+  "samples": [
+    {
+      "id": "talent-assets-list-ok",
+      "method": "GET",
+      "path": "/api/v1/studio/talent-assets",
+      "status": 200,
+      "content_type": "application/json",
+      "response": {
+        "items": [
+          {
+            "id": "66666666-6666-4666-8666-666666666601",
+            "owner_scope": "platform",
+            "asset_code": "avatar-studio-cn-01",
+            "subject_type": "avatar_likeness",
+            "display_label": "Studio Presenter (Licensed)",
+            "supported_locales": ["zh-CN", "en-US"],
+            "allowed_shot_kinds": ["avatar_talking_head", "product_holding_live"],
+            "allowed_regions": ["CN", "US"],
+            "rights_status": "authorized",
+            "review_status": "approved",
+            "rights_expires_at": "2027-12-31T00:00:00Z",
+            "ai_disclosure_required": true,
+            "consent_policy_version": "avatar-rights-v1"
+          }
+        ],
+        "supported_locales": ["zh-CN", "en-US"],
+        "tenant_upload_enabled": false
+      }
+    },
+    {
+      "id": "talent-assets-list-err",
+      "method": "GET",
+      "path": "/api/v1/studio/talent-assets",
+      "status": 401,
+      "content_type": "application/problem+json",
+      "response": {
+        "type": "/problems/web-session-required",
+        "title": "Authentication required",
+        "status": 401,
+        "detail": "A valid session is required.",
+        "code": "WEB_SESSION_REQUIRED",
+        "request_id": "req-b9-6001"
+      }
+    },
+    {
+      "id": "fact-translations-list-ok",
+      "method": "GET",
+      "path": "/api/v1/products/{product_id}/fact-translations",
+      "status": 200,
+      "content_type": "application/json",
+      "response": {
+        "items": [],
+        "price_card_version": "sell-provisional-v3",
+        "provisional": true,
+        "credits_charged": 0
+      }
+    },
+    {
+      "id": "fact-translations-list-err",
+      "method": "GET",
+      "path": "/api/v1/products/{product_id}/fact-translations",
+      "status": 404,
+      "content_type": "application/problem+json",
+      "response": {
+        "type": "/problems/not-found",
+        "title": "Not found",
+        "status": 404,
+        "detail": "Product not found.",
+        "code": "NOT_FOUND",
+        "request_id": "req-b9-6002"
+      }
+    },
+    {
+      "id": "fact-translations-generate-ok",
+      "method": "POST",
+      "path": "/api/v1/products/{product_id}/fact-translations/generate",
+      "status": 201,
+      "content_type": "application/json",
+      "response": {
+        "items": [
+          {
+            "id": "77777777-7777-4777-8777-777777777701",
+            "fact_id": "33333333-3333-4333-8333-333333333301",
+            "snapshot_id": "44444444-4444-4444-8444-444444444401",
+            "locale": "en-US",
+            "version": 1,
+            "source_claim_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "translated_claim": "Gentle comfort for sensitive skin",
+            "status": "proposed",
+            "origin": "machine_draft",
+            "confirmed_by": null,
+            "confirmed_at": null,
+            "created_at": "2026-12-29T12:00:00Z"
+          }
+        ],
+        "price_card_version": "sell-provisional-v3",
+        "provisional": true,
+        "credits_charged": 15
+      }
+    },
+    {
+      "id": "fact-translations-generate-err",
+      "method": "POST",
+      "path": "/api/v1/products/{product_id}/fact-translations/generate",
+      "status": 422,
+      "content_type": "application/problem+json",
+      "response": {
+        "type": "/problems/locale-not-supported",
+        "title": "Locale not supported",
+        "status": 422,
+        "detail": "Target locale is not in REM_DUBBING_SUPPORTED_LOCALES.",
+        "code": "LOCALE_NOT_SUPPORTED",
+        "request_id": "req-b9-6003"
+      }
+    },
+    {
+      "id": "fact-translations-confirm-ok",
+      "method": "POST",
+      "path": "/api/v1/products/{product_id}/fact-translations/{translation_id}/confirm",
+      "status": 200,
+      "content_type": "application/json",
+      "response": {
+        "id": "77777777-7777-4777-8777-777777777702",
+        "fact_id": "33333333-3333-4333-8333-333333333301",
+        "snapshot_id": "44444444-4444-4444-8444-444444444401",
+        "locale": "en-US",
+        "version": 2,
+        "source_claim_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "translated_claim": "Gentle comfort for sensitive skin",
+        "status": "confirmed",
+        "origin": "human_entered",
+        "confirmed_by": "user-demo-01",
+        "confirmed_at": "2026-12-29T12:05:00Z",
+        "created_at": "2026-12-29T12:05:00Z"
+      }
+    },
+    {
+      "id": "fact-translations-confirm-err",
+      "method": "POST",
+      "path": "/api/v1/products/{product_id}/fact-translations/{translation_id}/confirm",
+      "status": 404,
+      "content_type": "application/problem+json",
+      "response": {
+        "type": "/problems/not-found",
+        "title": "Not found",
+        "status": 404,
+        "detail": "Translation not found.",
+        "code": "NOT_FOUND",
+        "request_id": "req-b9-6004"
+      }
+    },
+    {
+      "id": "derive-locales-ok",
+      "method": "POST",
+      "path": "/api/v1/studio/video-projects/{project_id}/derive-locales",
+      "status": 201,
+      "content_type": "application/json",
+      "response": {
+        "project_id": "88888888-8888-4888-8888-888888888801",
+        "parent_project_id": "11111111-1111-4111-8111-111111111101",
+        "source_locale": "zh-CN",
+        "target_locale": "en-US",
+        "target_region": "US",
+        "derivation_kind": "multilingual_dub",
+        "derivation_mode": "dub_only",
+        "status": "draft",
+        "estimated_credits": 55,
+        "price_card_version": "sell-provisional-v3",
+        "provisional": true,
+        "ai_disclosure": {
+          "implicit_metadata_applied": true,
+          "visible_badge_applied": true,
+          "badge_text": "AI-generated",
+          "policy_version": "avatar-rights-v1",
+          "user_opted_out_visible_badge": false
+        }
+      }
+    },
+    {
+      "id": "derive-locales-err",
+      "method": "POST",
+      "path": "/api/v1/studio/video-projects/{project_id}/derive-locales",
+      "status": 422,
+      "content_type": "application/problem+json",
+      "response": {
+        "type": "/problems/talent-license-region-required",
+        "title": "Target region required",
+        "status": 422,
+        "detail": "target_region is required when referencing licensed avatar or voice assets.",
+        "code": "TALENT_LICENSE_REGION_REQUIRED",
+        "request_id": "req-b9-6005"
+      }
+    }
+  ]
+}

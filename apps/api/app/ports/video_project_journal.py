@@ -14,13 +14,26 @@ PROVIDER_RECEIPT_EVENT_TYPES = (
     "video.project.tts_submit_attempted",
     "video.project.tts_completed",
     "video.project.text_submit_attempted",
+    "video.project.avatar_video_submit_attempted",
+    "video.project.lip_sync_submit_attempted",
+    "video.project.dubbing_tts_submit_attempted",
+    "video.project.translation_submit_attempted",
     "video.project.provider_completed",
     "video.project.submit_rejected",
     "video.project.submit_reconciled",
     "video.project.storage_degraded",
 )
 
-SubmitOperation = Literal["video", "image", "tts", "text"]
+SubmitOperation = Literal[
+    "video",
+    "image",
+    "tts",
+    "text",
+    "avatar_video",
+    "lip_sync",
+    "dubbing_tts",
+    "translation",
+]
 
 
 class JournalSubmitBlocked(Exception):
@@ -77,6 +90,14 @@ class TtsSubmitReservation:
 class TextSubmitReservation:
     kind: Literal["proceed"] = "proceed"
     attempt_id: UUID | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class B9SubmitReservation:
+    kind: Literal["proceed", "resume"] = "proceed"
+    attempt_id: UUID | None = None
+    external_task_id: str | None = None
+    credits_reserved: int | None = None
 
 
 class VideoProjectStepJournal(Protocol):
@@ -264,6 +285,24 @@ class VideoProjectStepJournal(Protocol):
         shot_id: UUID | None = None,
         shot_version_id: UUID | None = None,
     ) -> TextSubmitReservation: ...
+
+    async def reserve_b9_submit(
+        self,
+        project_id: UUID,
+        step_key: str,
+        *,
+        operation: SubmitOperation,
+        input_digest: str,
+        idempotency_key: str,
+        provider: str,
+        model: str,
+        units: dict[str, Any],
+        limits: BudgetLimits,
+        resolution: str | None = None,
+        lease_token: UUID | None = None,
+        shot_id: UUID | None = None,
+        shot_version_id: UUID | None = None,
+    ) -> B9SubmitReservation: ...
 
     async def mark_submit_succeeded(
         self,

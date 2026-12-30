@@ -8,7 +8,8 @@
     "endpoints/03-shots-and-gates.json",
     "endpoints/04-assets-uploads-credits-metadata.json",
     "endpoints/05-viral-replication.json",
-    "endpoints/05-batches-aspect-quotas.json"
+    "endpoints/05-batches-aspect-quotas.json",
+    "endpoints/06-avatar-dubbing.json"
   ],
   "event_sequence_file": "events/project-lifecycle-events.json"
 }

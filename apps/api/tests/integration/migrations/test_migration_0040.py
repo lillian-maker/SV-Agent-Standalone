@@ -173,9 +173,11 @@ async def test_migration_0040_roundtrip_existing_sse_rows_and_append_only_trigge
         finally:
             await eng.dispose()
 
-        # Round-trip downgrade 0039 -> 0038 -> 0039 when no aspect_reframe ledger rows exist.
+        # Round-trip downgrade 0040 -> 0039 -> 0040 when no aspect_reframe ledger rows exist,
+        # then advance to head before `alembic check` (later revisions such as 0041 follow 0040).
         _run_alembic(mig_url, "downgrade", PREV_REVISION)
         _run_alembic(mig_url, "upgrade", HEAD_REVISION)
+        _run_alembic(mig_url, "upgrade", "head")
         _run_alembic(mig_url, "check")
     finally:
         async with admin_engine.connect() as conn:

@@ -367,6 +367,23 @@ ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
     ("GET", "/api/v1/studio/quotas"): RouteAuthPolicy(
         None, "required_fail_closed", allowed_channels=_WEB_ONLY
     ),
+    # --- Studio B9 Avatar & Multilingual Dubbing (5 web-only routes, ADR 0029) ---
+    ("GET", "/api/v1/studio/talent-assets"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("GET", "/api/v1/products/{product_id}/fact-translations"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("POST", "/api/v1/products/{product_id}/fact-translations/generate"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    (
+        "POST",
+        "/api/v1/products/{product_id}/fact-translations/{translation_id}/confirm",
+    ): RouteAuthPolicy(None, "required_fail_closed", allowed_channels=_WEB_ONLY),
+    ("POST", "/api/v1/studio/video-projects/{project_id}/derive-locales"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
     # --- Seller-facing Credits API (3 web-only routes, B4 / AD-6) ---
     ("GET", "/api/v1/credits/balance"): RouteAuthPolicy(
         None, "required_fail_closed", allowed_channels=_WEB_ONLY

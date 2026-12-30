@@ -42,6 +42,17 @@ class ReviewFacts:
     has_voiceover_text: bool = False
     black_intervals: tuple[tuple[float, float], ...] = ()
     fade_transition_windows: tuple[tuple[float, float], ...] = ()
+    # B9 conditional checks (opt-in; default None skips check for legacy projects).
+    lip_sync_checked: bool = False
+    lip_sync_av_delta_seconds: float | None = None
+    lip_sync_transcript_overlap: float | None = None
+    lip_sync_timing_offset_seconds: float | None = None
+    translation_fact_checked: bool = False
+    translation_fact_valid: bool | None = None
+    translation_unconfirmed_count: int = 0
+    talent_rights_checked: bool = False
+    talent_rights_valid: bool | None = None
+    talent_rights_invalid_count: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -344,6 +355,80 @@ def evaluate_review(
                 detail=(
                     "Bound video projects must keep all bound facts confirmed/locked "
                     "and trace product claims to their source fact IDs."
+                ),
+            )
+        )
+    if facts.lip_sync_checked:
+        delta_ok = (
+            facts.lip_sync_av_delta_seconds is not None
+            and facts.lip_sync_av_delta_seconds <= 0.35
+        )
+        overlap_ok = (
+            facts.lip_sync_transcript_overlap is not None
+            and facts.lip_sync_transcript_overlap >= 0.80
+        )
+        offset_ok = (
+            facts.lip_sync_timing_offset_seconds is not None
+            and facts.lip_sync_timing_offset_seconds <= 0.50
+        )
+        checks.append(
+            _check(
+                key="lip_sync_alignment",
+                label="口型与配音时间轴对齐",
+                passed=delta_ok and overlap_ok and offset_ok,
+                observed={
+                    "av_delta_seconds": facts.lip_sync_av_delta_seconds,
+                    "transcript_overlap": facts.lip_sync_transcript_overlap,
+                    "timing_offset_seconds": facts.lip_sync_timing_offset_seconds,
+                },
+                threshold={
+                    "max_av_delta_seconds": 0.35,
+                    "min_transcript_overlap": 0.80,
+                    "max_timing_offset_seconds": 0.50,
+                },
+                detail=(
+                    "Verifies audio/video duration delta and ASR transcript alignment "
+                    "against localized subtitles. Visual pixel-level lip sync stays in known_unknowns."
+                ),
+            )
+        )
+    if facts.translation_fact_checked:
+        checks.append(
+            _check(
+                key="translation_fact_consistency",
+                label="翻译卖点一致性",
+                passed=(
+                    facts.translation_fact_valid is True
+                    and facts.translation_unconfirmed_count == 0
+                ),
+                observed={
+                    "valid": facts.translation_fact_valid,
+                    "unconfirmed_count": facts.translation_unconfirmed_count,
+                },
+                threshold={"valid": True, "unconfirmed_count": 0},
+                detail=(
+                    "Localized voiceover and captions must exactly match human-confirmed "
+                    "product_fact_translations with no market-prohibited claims."
+                ),
+            )
+        )
+    if facts.talent_rights_checked:
+        checks.append(
+            _check(
+                key="talent_rights_valid",
+                label="肖像与声音授权有效",
+                passed=(
+                    facts.talent_rights_valid is True
+                    and facts.talent_rights_invalid_count == 0
+                ),
+                observed={
+                    "valid": facts.talent_rights_valid,
+                    "invalid_count": facts.talent_rights_invalid_count,
+                },
+                threshold={"valid": True, "invalid_count": 0},
+                detail=(
+                    "All referenced avatar likeness and voice licenses must remain "
+                    "approved, authorized, unexpired, and valid for target_region and locale."
                 ),
             )
         )

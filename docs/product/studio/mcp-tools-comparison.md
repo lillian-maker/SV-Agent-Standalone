@@ -76,3 +76,14 @@
   2. B7 严禁修改灵魂仓与 11 个 MCP 工具注册表（`contracts-pin.json` 锁死 Epoch `1.4`）。
   3. 爆款复刻需用户逐条勾选权利声明（`vr-rights-v1`，绑定 `reference_upload_id` 与 `reference_sha256`）并经网页端分镜批准闸门后进入生产。
 - **后续路径**：待后续波次与 Store / 灵魂仓协商跨通道上传或“引用网页端已验证 `reference_upload_id` + 权利声明确认”协议后另立设计评估。
+
+---
+
+## 五、W4 / B9 结论：数字人与多语言通过扩展工作流 slug 暴露（AD-12）
+
+- **11 个 MCP 工具 `input_schema` 与灵魂仓 `contracts-pin.json` 零修改**（保持 Epoch `1.4`）。
+- 新增两个工作流 slug 至 `adapters/mcp/workflows.py`（售价读取 `sell-provisional-v3`，`provisional: true`）：
+  - `avatar-product-direct`（`720` 点占位）：`inputs` 需 `product_id`、`avatar_asset_id`、`voice_asset_id`、`target_region`（ISO-3166-1 alpha-2 / `GLOBAL`）；
+  - `multilingual-dubbing`（`120` 点占位）：`inputs` 需 `source_project_id`、`target_locale`、`target_region`、`voice_asset_id`。
+- `sage_quote` 与 `sage_run` 在创建报价、预扣和写入 outbox 之前强制调用 `TalentRightsService.assert_authorized(...)`；未授权、未审批（`review_status != approved`）、已过期、地区缺失/不符、主体类型或范围不符一律拒绝，零副作用并写入 1 条 `talent_license_audit_events` 审计记录。
+- 本期不经 MCP 开放自定义肖像/声音上传、声音克隆或授权管理接口。

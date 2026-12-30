@@ -22,6 +22,7 @@ ALLOWED_PAID_CALL_FILES: frozenset[str] = frozenset(
         "apps/api/app/application/video_project_executor.py",
         "apps/api/app/application/video_shot_executor.py",
         "apps/api/app/application/viral_replication_executor.py",
+        "apps/api/app/application/multilingual_dubbing.py",
         "apps/api/app/application/video_poll_service.py",
         "apps/api/app/application/script_ledger_provider.py",
         "apps/api/app/application/generations.py",
@@ -208,3 +209,31 @@ def test_reserve_sell_guards_included_ops_with_project_lock_and_cumulative_cap()
     assert "get_project_included_cost_cny" in called_attrs
     assert "assert_included_cost_within_cap" in called_attrs
     assert "assert_cost_within_cap" in called_attrs
+
+
+def test_multilingual_dubbing_reserves_and_guards_before_translation_provider() -> None:
+    """B9: translation calls must be preceded by ensure_paid_calls_enabled and reserve_sell."""
+    md_path = APP_ROOT / "application" / "multilingual_dubbing.py"
+    tree = ast.parse(md_path.read_text(encoding="utf-8"), filename=str(md_path))
+    fn = next(
+        n
+        for n in ast.walk(tree)
+        if isinstance(n, ast.AsyncFunctionDef) and n.name == "generate_fact_translations"
+    )
+    provider_lines: list[int] = []
+    reserve_lines: list[int] = []
+    guard_lines: list[int] = []
+    for child in ast.walk(fn):
+        if not isinstance(child, ast.Call):
+            continue
+        if isinstance(child.func, ast.Attribute):
+            if child.func.attr == "translate":
+                provider_lines.append(child.lineno)
+            if child.func.attr == "reserve_sell":
+                reserve_lines.append(child.lineno)
+        elif isinstance(child.func, ast.Name) and child.func.id == "ensure_paid_calls_enabled":
+            guard_lines.append(child.lineno)
+    assert provider_lines, "Expected translation_provider.translate call"
+    first_call = min(provider_lines)
+    assert guard_lines and min(guard_lines) < first_call
+    assert reserve_lines and min(reserve_lines) < first_call

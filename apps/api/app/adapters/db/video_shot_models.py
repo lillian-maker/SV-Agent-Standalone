@@ -30,6 +30,8 @@ from app.adapters.db.base import Base
 
 _SHOT_STATUSES = "'pending', 'generating', 'succeeded', 'failed', 'cancelled', 'reconciling'"
 _TRANSITIONS = "'none', 'fade', 'dissolve', 'wipe_left', 'slide_left'"
+_SHOT_KINDS = "'standard_gen', 'avatar_talking_head', 'product_holding_live'"
+_OWNER_SCOPES = "'platform', 'tenant'"
 
 
 class VideoProjectShotRecord(Base):
@@ -56,6 +58,15 @@ class VideoProjectShotRecord(Base):
         CheckConstraint(
             "current_version_number >= 0",
             name="ck_vps_current_version_number",
+        ),
+        CheckConstraint(f"shot_kind IN ({_SHOT_KINDS})", name="ck_vps_shot_kind"),
+        CheckConstraint(
+            f"avatar_owner_scope IS NULL OR avatar_owner_scope IN ({_OWNER_SCOPES})",
+            name="ck_vps_avatar_owner_scope",
+        ),
+        CheckConstraint(
+            f"voice_owner_scope IS NULL OR voice_owner_scope IN ({_OWNER_SCOPES})",
+            name="ck_vps_voice_owner_scope",
         ),
         Index("ix_vps_project_position", "project_id", "position"),
         Index(
@@ -107,6 +118,20 @@ class VideoProjectShotRecord(Base):
     invalidated_downstream: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("false")
     )
+    shot_kind: Mapped[str] = mapped_column(
+        String(32), nullable=False, server_default=text("'standard_gen'")
+    )
+    avatar_asset_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
+    avatar_owner_scope: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    voice_asset_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
+    voice_owner_scope: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    locale: Mapped[str] = mapped_column(
+        String(16), nullable=False, server_default=text("'zh-CN'")
+    )
+    target_region: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    lip_sync_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
     archived_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -147,6 +172,15 @@ class VideoProjectShotVersionRecord(Base):
         CheckConstraint(
             "credits_reserved >= 0 AND credits_settled >= 0 AND credits_released >= 0",
             name="ck_vpsv_credits_non_negative",
+        ),
+        CheckConstraint(f"shot_kind IN ({_SHOT_KINDS})", name="ck_vpsv_shot_kind"),
+        CheckConstraint(
+            f"avatar_owner_scope IS NULL OR avatar_owner_scope IN ({_OWNER_SCOPES})",
+            name="ck_vpsv_avatar_owner_scope",
+        ),
+        CheckConstraint(
+            f"voice_owner_scope IS NULL OR voice_owner_scope IN ({_OWNER_SCOPES})",
+            name="ck_vpsv_voice_owner_scope",
         ),
         Index("ix_vpsv_project_status", "project_id", "status"),
         Index(
@@ -224,6 +258,22 @@ class VideoProjectShotVersionRecord(Base):
         Boolean, nullable=False, server_default=text("false")
     )
     crop_anchor: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    shot_kind: Mapped[str] = mapped_column(
+        String(32), nullable=False, server_default=text("'standard_gen'")
+    )
+    avatar_asset_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
+    avatar_owner_scope: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    voice_asset_id: Mapped[UUID | None] = mapped_column(PGUUID(as_uuid=True), nullable=True)
+    voice_owner_scope: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    locale: Mapped[str] = mapped_column(
+        String(16), nullable=False, server_default=text("'zh-CN'")
+    )
+    target_region: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    lip_sync_enabled: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
+    lip_sync_storage_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    lip_sync_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
     execution_lease_token: Mapped[UUID | None] = mapped_column(
         PGUUID(as_uuid=True), nullable=True
     )

@@ -552,6 +552,7 @@ class PointsLedgerService:
         outcome: str,
         reason_code: str | None = None,
         reconciliation_id: UUID | None = None,
+        actual_units: Mapping[str, Any] | None = None,
         metadata: dict[str, Any] | None = None,
     ) -> PointsLedgerEntryRecord | None:
         reserve_entry = await self._repo.get_reserve_entry(reservation_id)
@@ -560,6 +561,37 @@ class PointsLedgerService:
         existing_terminal = await self._repo.get_terminal_entry(reservation_id)
         if existing_terminal is not None:
             return existing_terminal
+
+        effective_units = (
+            dict(actual_units)
+            if actual_units is not None
+            else dict(reserve_entry.units or {})
+        )
+        effective_cost_cny = Decimal(str(reserve_entry.estimated_cost_cny))
+        effective_cost_per_credit = Decimal(str(reserve_entry.cost_per_credit_cny))
+        if actual_units is not None:
+            effective_resolution = (
+                reserve_entry.entry_metadata.get("resolution")
+                if isinstance(reserve_entry.entry_metadata, dict)
+                and isinstance(reserve_entry.entry_metadata.get("resolution"), str)
+                else None
+            )
+            cost_quote = self._registry.quote(
+                operation=reserve_entry.operation,  # type: ignore[arg-type]
+                model=reserve_entry.model,
+                units=effective_units,
+                resolution=effective_resolution,
+                version=reserve_entry.price_card_version,
+                enforce_cost_cap=False,
+            )
+            effective_cost_cny = cost_quote.estimated_cost_cny
+            effective_cost_per_credit = (
+                (effective_cost_cny / Decimal(reserve_entry.credits)).quantize(
+                    Decimal("0.000001")
+                )
+                if reserve_entry.credits > 0
+                else Decimal("0.000000")
+            )
 
         record = await self._repo.append_entry(
             entry_id=uuid4(),
@@ -574,9 +606,9 @@ class PointsLedgerService:
             pricing_mode=reserve_entry.pricing_mode,
             live_charge_applied=False,
             credits=reserve_entry.credits,
-            estimated_cost_cny=Decimal(str(reserve_entry.estimated_cost_cny)),
-            cost_per_credit_cny=Decimal(str(reserve_entry.cost_per_credit_cny)),
-            units=dict(reserve_entry.units or {}),
+            estimated_cost_cny=effective_cost_cny,
+            cost_per_credit_cny=effective_cost_per_credit,
+            units=effective_units,
             outcome=outcome,
             reason_code=reason_code,
             billing_account_id=reserve_entry.billing_account_id,
@@ -1697,6 +1729,28 @@ class PointsLedgerService:
         if operation == "aspect_reframe":
             return self._sell_registry.quote_aspect_reframe(
                 aspect_ratio=aspect_ratio,
+                version=version,
+            )
+        if operation == "avatar_video":
+            secs = max(1, int(Decimal(str(units.get("seconds", 1)))))
+            tier = self._sell_registry.quality_tier_for_resolution(resolution)
+            return self._sell_registry.quote_avatar_video(
+                provider_duration_seconds=secs,
+                quality_tier=tier,
+                aspect_ratio=aspect_ratio,
+                version=version,
+            )
+        if operation == "lip_sync":
+            secs = max(1, int(Decimal(str(units.get("seconds", 1)))))
+            return self._sell_registry.quote_lip_sync(
+                provider_duration_seconds=secs,
+                version=version,
+            )
+        if operation == "dubbing_tts":
+            return self._sell_registry.quote_dubbing_tts(version=version)
+        if operation == "translation":
+            return self._sell_registry.quote_translation(
+                target_locale=str(units.get("target_locale") or "en-US"),
                 version=version,
             )
         # Text / image operations inside a video project are covered by storyboard/video pricing.

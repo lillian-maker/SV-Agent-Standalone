@@ -4,6 +4,7 @@ import shotsAndGates from "../../../../docs/product/studio/mocks/endpoints/03-sh
 import assetsUploadsCreditsMetadata from "../../../../docs/product/studio/mocks/endpoints/04-assets-uploads-credits-metadata.json";
 import batchesAspectQuotas from "../../../../docs/product/studio/mocks/endpoints/05-batches-aspect-quotas.json";
 import viralReplication from "../../../../docs/product/studio/mocks/endpoints/05-viral-replication.json";
+import avatarDubbing from "../../../../docs/product/studio/mocks/endpoints/06-avatar-dubbing.json";
 import lifecycleEvents from "../../../../docs/product/studio/mocks/events/project-lifecycle-events.json";
 import manifest from "../../../../docs/product/studio/mocks/manifest.json";
 
@@ -42,6 +43,7 @@ export const LOADED_ENDPOINT_FILES: Record<string, { samples: MockSample[] }> = 
   "endpoints/04-assets-uploads-credits-metadata.json": assetsUploadsCreditsMetadata,
   "endpoints/05-viral-replication.json": viralReplication,
   "endpoints/05-batches-aspect-quotas.json": batchesAspectQuotas,
+  "endpoints/06-avatar-dubbing.json": avatarDubbing,
 };
 
 export const ALL_MOCK_SAMPLES: MockSample[] = manifest.endpoint_files.flatMap((rel) => {

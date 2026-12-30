@@ -34,6 +34,7 @@ from app.ports.image_provider import ImageSubmission
 from app.ports.tenant_quota import QuotaExceededError
 from app.ports.video_project_journal import (
     PROVIDER_RECEIPT_EVENT_TYPES,
+    B9SubmitReservation,
     ImageSubmitReservation,
     JournalSubmitBlocked,
     SubmitOperation,
@@ -51,6 +52,10 @@ _IMAGE_SUBMITTED = "video.project.image_submitted"
 _TTS_ATTEMPTED = "video.project.tts_submit_attempted"
 _TTS_COMPLETED = "video.project.tts_completed"
 _TEXT_ATTEMPTED = "video.project.text_submit_attempted"
+_AVATAR_VIDEO_ATTEMPTED = "video.project.avatar_video_submit_attempted"
+_LIP_SYNC_ATTEMPTED = "video.project.lip_sync_submit_attempted"
+_DUBBING_TTS_ATTEMPTED = "video.project.dubbing_tts_submit_attempted"
+_TRANSLATION_ATTEMPTED = "video.project.translation_submit_attempted"
 _PROVIDER_COMPLETED = "video.project.provider_completed"
 _SUBMIT_REJECTED = "video.project.submit_rejected"
 _STORAGE_DEGRADED = "video.project.storage_degraded"
@@ -60,6 +65,10 @@ _EVENT_BY_OP: dict[SubmitOperation, str] = {
     "image": _IMAGE_ATTEMPTED,
     "tts": _TTS_ATTEMPTED,
     "text": _TEXT_ATTEMPTED,
+    "avatar_video": _AVATAR_VIDEO_ATTEMPTED,
+    "lip_sync": _LIP_SYNC_ATTEMPTED,
+    "dubbing_tts": _DUBBING_TTS_ATTEMPTED,
+    "translation": _TRANSLATION_ATTEMPTED,
 }
 _OP_BY_EVENT: dict[str, SubmitOperation] = {v: k for k, v in _EVENT_BY_OP.items()}
 
@@ -846,6 +855,117 @@ class DbVideoProjectStepJournal:
                 "Another text LLM attempt with the same input is already active or unreconciled.",
             ) from exc
 
+    async def reserve_b9_submit(
+        self,
+        project_id: UUID,
+        step_key: str,
+        *,
+        operation: SubmitOperation,
+        input_digest: str,
+        idempotency_key: str,
+        provider: str,
+        model: str,
+        units: dict[str, Any],
+        limits: BudgetLimits,
+        resolution: str | None = None,
+        lease_token: UUID | None = None,
+        shot_id: UUID | None = None,
+        shot_version_id: UUID | None = None,
+    ) -> B9SubmitReservation:
+        """Reserve a B9 paid operation (avatar_video / lip_sync / dubbing_tts / translation).
+
+        Uses the exact fixed lock order: tenant_points_accounts -> video_projects -> video_project_shots.
+        Always checks unreconciled attempts and locks sell_price_card_version (defaulting to v3 for B9).
+        """
+        if operation not in {"avatar_video", "lip_sync", "dubbing_tts", "translation"}:
+            raise ValueError(f"Unsupported B9 operation: {operation}")
+        try:
+            async with self._session_factory() as session, session.begin():
+                await PointsLedgerRepository(session, tenant_id=self._tenant_id).lock_tenant_account()
+                await self._lock_and_verify_lease(session, project_id, lease_token)
+                await self._lock_shot_if_present(session, project_id, shot_id, shot_version_id)
+                submit_repo = VideoProjectSubmitRepository(session)
+                accepted = await submit_repo.find_accepted_attempt(
+                    project_id, step_key, operation, shot_version_id=shot_version_id
+                )
+                if accepted is not None and accepted.external_task_id:
+                    reserve_entry = await PointsLedgerRepository(
+                        session, tenant_id=self._tenant_id
+                    ).get_reserve_by_attempt(accepted.id)
+                    return B9SubmitReservation(
+                        kind="resume",
+                        attempt_id=accepted.id,
+                        external_task_id=accepted.external_task_id,
+                        credits_reserved=(
+                            int(reserve_entry.credits) if reserve_entry is not None else None
+                        ),
+                    )
+                if await self._step_has_unreconciled(
+                    session,
+                    project_id,
+                    step_key,
+                    operation,
+                    input_digest=input_digest,
+                    shot_version_id=shot_version_id,
+                ):
+                    raise JournalSubmitBlocked(
+                        f"{operation.upper()}_SUBMIT_UNRECONCILED",
+                        f"A previous {operation} submit may have reached the provider. "
+                        "Reconcile before retrying.",
+                    )
+                attempt_id = uuid4()
+                await submit_repo.add_attempt(
+                    attempt_id=attempt_id,
+                    project_id=project_id,
+                    step_key=step_key,
+                    operation=operation,
+                    input_digest=input_digest,
+                    idempotency_key=idempotency_key,
+                    provider=provider,
+                    model=model,
+                    shot_id=shot_id,
+                    shot_version_id=shot_version_id,
+                )
+                reserved_credits = await self._reserve_ledger_in_session(
+                    session,
+                    attempt_id=attempt_id,
+                    project_id=project_id,
+                    step_key=step_key,
+                    operation=operation,
+                    idempotency_key=idempotency_key,
+                    provider=provider,
+                    model=model,
+                    units=units,
+                    resolution=resolution,
+                    limits=limits,
+                )
+                event_payload: dict[str, Any] = {
+                    "step": step_key,
+                    "attempt_id": str(attempt_id),
+                    "input_digest": input_digest,
+                    "provider": provider,
+                    "model": model,
+                    "operation": operation,
+                }
+                if shot_version_id is not None:
+                    event_payload["shot_id"] = str(shot_id)
+                    event_payload["shot_version_id"] = str(shot_version_id)
+                await VideoProjectRepository(session).append_event(
+                    project_id,
+                    _EVENT_BY_OP[operation],
+                    event_payload,
+                )
+                return B9SubmitReservation(
+                    kind="proceed",
+                    attempt_id=attempt_id,
+                    credits_reserved=reserved_credits,
+                )
+        except IntegrityError as exc:
+            raise JournalSubmitBlocked(
+                f"{operation.upper()}_SUBMIT_UNRECONCILED",
+                f"Another {operation} submit attempt is already active or unreconciled.",
+            ) from exc
+
     async def mark_submit_accepted(
         self,
         attempt_id: UUID,
@@ -1038,6 +1158,10 @@ class DbVideoProjectStepJournal:
             session, tenant_id=self._tenant_id
         ).get(project_id)
         sell_version = project_row.sell_price_card_version if project_row is not None else None
+        if not sell_version and operation in {"avatar_video", "lip_sync", "dubbing_tts", "translation"}:
+            from app.settings import settings
+
+            sell_version = settings.avatar_dubbing_sell_price_card_version
         try:
             # Scope ledger idempotency key per attempt so legitimate retries after
             # pre-acceptance rejection or confirm_not_charged get a fresh reserve entry,

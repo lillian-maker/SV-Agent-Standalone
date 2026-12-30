@@ -66,6 +66,7 @@ _FORBIDDEN_KEYS: frozenset[str] = frozenset(
         "object_key",
         "signed_url",
         "tenant_id",
+        "provider_catalog_ref",
     }
 )
 
@@ -156,6 +157,8 @@ def build_shot_generation_started_payload(
     version: int,
     credits_reserved: int | None = None,
     provisional: bool = True,
+    shot_kind: str | None = None,
+    locale: str | None = None,
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "shot_id": str(shot_id),
@@ -164,6 +167,10 @@ def build_shot_generation_started_payload(
     }
     if credits_reserved is not None:
         payload["credits_reserved"] = int(credits_reserved)
+    if shot_kind is not None:
+        payload["shot_kind"] = shot_kind
+    if locale is not None:
+        payload["locale"] = locale
     assert_sanitized_event_payload(EVENT_SHOT_GENERATION_STARTED, payload)
     return payload
 
@@ -287,12 +294,15 @@ def build_assembly_started_payload(
     shot_count: int,
     target_duration_seconds: int,
     transition_type: str,
+    locale: str | None = None,
 ) -> dict[str, Any]:
-    payload = {
+    payload: dict[str, Any] = {
         "shot_count": int(shot_count),
         "target_duration_seconds": int(target_duration_seconds),
         "transition_type": transition_type,
     }
+    if locale is not None:
+        payload["locale"] = locale
     assert_sanitized_event_payload(EVENT_ASSEMBLY_STARTED, payload)
     return payload
 

@@ -24,6 +24,10 @@ DELIVERY_PRODUCER_ROLE_LABEL = "视觉视频与素材生产"
 UNKNOWN_FAKE_PROVIDER = "只用假供应商生成，尚未经过真实音视频供应商验证"
 UNKNOWN_NO_HUMAN_REVIEW = "未经人工复核，当前仅基于自动化技术评审产出"
 UNKNOWN_USER_ASSERTED_CLAIMS = "卖点来源是用户声明而非可信连接器"
+UNKNOWN_UNVERIFIED_VISUAL_LIP_SYNC = "当前自动评审仅核验音画时长与转写时间轴对齐，尚未验证视觉唇形像素级同步质量"
+UNKNOWN_UNVERIFIED_MULTILINGUAL_NATURALNESS = "目标语言配音与译文尚未经过母语者自然度与文化适配人工复核"
+UNKNOWN_PRODUCT_HOLDING_STUB = "真人手持商品镜头当前仅以占位假实现闭环，真实物理交互保真度待验证"
+UNKNOWN_USER_OPTED_OUT_VISIBLE_AI_BADGE = "用户已确认自行承担披露义务并关闭画面显式 AI 标识角标（隐式元数据仍保留）"
 
 _FAKE_PROVIDER_TOKENS: tuple[str, ...] = ("fake", "deterministic", "mock", "stub", "local_test")
 _DEFAULT_HASH_CHUNK_BYTES = 1024 * 1024
@@ -49,10 +53,11 @@ class DeliveryEnvelope:
     acceptance_status: AcceptanceStatus
     context_pointers: EcosystemContextPointers
     created_at: datetime
+    ai_disclosure: dict[str, Any] | None = None
 
     def to_public_dict(self) -> dict[str, Any]:
         ts = self.created_at.astimezone(UTC) if self.created_at.tzinfo else self.created_at.replace(tzinfo=UTC)
-        return {
+        payload: dict[str, Any] = {
             "artifact_id": self.artifact_id,
             "source_project_id": str(self.source_project_id),
             "case_id": self.case_id,
@@ -68,6 +73,9 @@ class DeliveryEnvelope:
             "context_pointers": self.context_pointers.to_dict(),
             "created_at": ts.strftime("%Y-%m-%dT%H:%M:%SZ"),
         }
+        if self.ai_disclosure is not None:
+            payload["ai_disclosure"] = dict(self.ai_disclosure)
+        return payload
 
 
 def compute_file_sha256_streaming(
@@ -100,6 +108,10 @@ def build_known_unknowns(
     provider_names: Sequence[str],
     has_human_review: bool,
     has_user_asserted_or_unverified_claims: bool,
+    has_unverified_visual_lip_sync: bool = False,
+    has_unverified_multilingual_naturalness: bool = False,
+    has_product_holding_stub: bool = False,
+    user_opted_out_visible_ai_badge: bool = False,
 ) -> tuple[str, ...]:
     """Compute ``known_unknowns`` strictly from factual project evidence (no constants)."""
     items: list[str] = []
@@ -109,6 +121,14 @@ def build_known_unknowns(
         items.append(UNKNOWN_NO_HUMAN_REVIEW)
     if has_user_asserted_or_unverified_claims:
         items.append(UNKNOWN_USER_ASSERTED_CLAIMS)
+    if has_unverified_visual_lip_sync:
+        items.append(UNKNOWN_UNVERIFIED_VISUAL_LIP_SYNC)
+    if has_unverified_multilingual_naturalness:
+        items.append(UNKNOWN_UNVERIFIED_MULTILINGUAL_NATURALNESS)
+    if has_product_holding_stub:
+        items.append(UNKNOWN_PRODUCT_HOLDING_STUB)
+    if user_opted_out_visible_ai_badge:
+        items.append(UNKNOWN_USER_OPTED_OUT_VISIBLE_AI_BADGE)
     return tuple(items)
 
 

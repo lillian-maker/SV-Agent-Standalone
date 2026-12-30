@@ -35,7 +35,7 @@ from app.application.video_stream_events import DbCancellationCheck, DbStreamEve
 from app.domain.common.canonical import canonical_digest
 from app.domain.video.budget import BudgetLimits
 from app.domain.video.consistency import resolve_provider_duration, resolve_shot_video_request
-from app.domain.video.contracts import video_model, video_route
+from app.domain.video.contracts import VideoTaskState, video_model, video_route
 from app.domain.video.fact_gate import (
     FactSnapshotBundle,
     validate_subtitle_cues,
@@ -70,6 +70,12 @@ from app.domain.video.stream_events import (
     build_shot_progress_payload,
     build_shot_reconcile_required_payload,
     build_shot_succeeded_payload,
+)
+from app.ports.avatar_provider import (
+    AvatarGenerationRequest,
+    AvatarProvider,
+    AvatarProviderError,
+    LipSyncRequest,
 )
 from app.ports.image_provider import ImageTaskProvider
 from app.ports.media_assembly import (
@@ -131,12 +137,16 @@ class VideoShotExecutor:
         pricing_quote_port: PricingQuotePort | None = None,
         credential_resolver_port: CredentialResolverPort | None = None,
         fact_loader: Callable[[VideoProject], Awaitable[FactSnapshotBundle | None]] | None = None,
+        avatar_provider: AvatarProvider | None = None,
+        dubbing_tts_provider: TtsProvider | None = None,
     ) -> None:
         self.session_factory = session_factory
         self.video_provider = video_provider
         self.image_task_provider = image_task_provider
         self.image_model = image_model
         self.tts_provider = tts_provider
+        self.avatar_provider = avatar_provider
+        self.dubbing_tts_provider = dubbing_tts_provider
         self.tts_model = tts_model
         self.default_voice_id = default_voice_id
         self.intake = intake
@@ -390,18 +400,63 @@ class VideoShotExecutor:
                         return await self._revert_version_to_pending(
                             project_id, version, tenant_id=eff_tid
                         )
-                    # Reconcile/resume path is allowed even after cancel; reserve checks cancel first.
-                    res = await self._execute_shot_video(
-                        project=project,
-                        shot=shot,
-                        version=version,
-                        model_id=model_id,
-                        resolution=resolution,
-                        aspect_ratio=aspect_ratio,
-                        limits=limits,
-                        shot_dir=shot_dir,
-                        tenant_id=tenant_id,
+                    reusable_clips = (
+                        project.brief.get("reusable_source_clips")
+                        if isinstance(project.brief, dict)
+                        and project.brief.get("derivation_kind") == "multilingual_dub"
+                        and project.brief.get("derivation_mode") == "dub_only"
+                        else None
                     )
+                    reused_entry = (
+                        reusable_clips.get(str(shot.position))
+                        if isinstance(reusable_clips, dict)
+                        and version.shot_kind.value == "standard_gen"
+                        else None
+                    )
+                    res: dict[str, Any] | None
+                    if isinstance(reused_entry, dict) and reused_entry.get("clip_storage_path"):
+                        reused_rel = str(reused_entry["clip_storage_path"])
+                        reused_file = (self.output_root / reused_rel).resolve()
+                        reused_sha = (
+                            hashlib.sha256(reused_file.read_bytes()).hexdigest()
+                            if reused_file.is_file()
+                            else str(reused_entry.get("clip_sha256") or "")
+                        )
+                        res = {
+                            "cancelled": False,
+                            "storage_path": reused_rel,
+                            "sha256": reused_sha,
+                            "duration_seconds": float(
+                                reused_entry.get("duration_seconds") or version.duration_seconds
+                            ),
+                            "provider_duration_seconds": int(version.duration_seconds),
+                            "credits_settled": 0,
+                            "reservation_id": None,
+                        }
+                    elif version.shot_kind.value in {"avatar_talking_head", "product_holding_live"}:
+                        res = await self._execute_avatar_shot(
+                            project=project,
+                            shot=shot,
+                            version=version,
+                            resolution=resolution,
+                            aspect_ratio=aspect_ratio,
+                            limits=limits,
+                            shot_dir=shot_dir,
+                            tenant_id=tenant_id,
+                        )
+                    else:
+                        # Reconcile/resume path is allowed even after cancel; reserve checks cancel first.
+                        res = await self._execute_shot_video(
+                            project=project,
+                            shot=shot,
+                            version=version,
+                            model_id=model_id,
+                            resolution=resolution,
+                            aspect_ratio=aspect_ratio,
+                            limits=limits,
+                            shot_dir=shot_dir,
+                            tenant_id=tenant_id,
+                        )
                     if res is None:
                         # Deferred poll re-enqueued on outbox.
                         async with self.session_factory() as session:
@@ -594,6 +649,38 @@ class VideoShotExecutor:
                         ),
                     )
 
+                lip_sync_storage_path: str | None = version.lip_sync_storage_path
+                lip_sync_sha256: str | None = version.lip_sync_sha256
+                if (
+                    version.lip_sync_enabled
+                    and clip_storage_path is not None
+                    and tts_storage_path is not None
+                    and lip_sync_storage_path is None
+                    and self.avatar_provider is not None
+                ):
+                    ls_res = await self._execute_shot_lip_sync(
+                        project=project,
+                        version=version,
+                        clip_storage_path=clip_storage_path,
+                        clip_sha256=clip_sha256 or "",
+                        audio_storage_path=tts_storage_path,
+                        audio_sha256=tts_sha256 or "",
+                        limits=limits,
+                        shot_dir=shot_dir,
+                        tenant_id=tenant_id,
+                    )
+                    if ls_res.get("cancelled"):
+                        return await self._mark_version_cancelled(
+                            project_id,
+                            version,
+                            tenant_id=tenant_id,
+                        )
+                    lip_sync_storage_path = str(ls_res["storage_path"])
+                    lip_sync_sha256 = str(ls_res["sha256"])
+                    clip_storage_path = lip_sync_storage_path
+                    clip_sha256 = lip_sync_sha256
+                    total_settled += int(ls_res.get("credits_settled") or 0)
+
                 _active_cr, settled_cr, released_cr = await self._ledger_credit_totals(
                     project_id, version.id, tenant_id=tenant_id
                 )
@@ -616,6 +703,8 @@ class VideoShotExecutor:
                             "tts_storage_path": tts_storage_path,
                             "tts_sha256": tts_sha256,
                             "tts_duration_seconds": tts_duration,
+                            "lip_sync_storage_path": lip_sync_storage_path,
+                            "lip_sync_sha256": lip_sync_sha256,
                             "credits_settled": effective_settled,
                             "credits_released": effective_released,
                             "finished_at": now,
@@ -1155,6 +1244,364 @@ class VideoShotExecutor:
             "reservation_id": attempt_id,
         }
 
+    async def _execute_avatar_shot(
+        self,
+        *,
+        project: VideoProject,
+        shot: VideoShot,
+        version: VideoShotVersion,
+        resolution: str,
+        aspect_ratio: str,
+        limits: BudgetLimits,
+        shot_dir: Path,
+        tenant_id: UUID | None = None,
+    ) -> dict[str, Any]:
+        """Execute avatar_talking_head or product_holding_live shot with worker rights re-check."""
+        from app.application.talent_rights import TalentRightsService
+        from app.domain.video.avatar_rights import TalentLicenseError
+
+        eff_tid = tenant_id or self.tenant_id
+        if self.avatar_provider is None:
+            raise StepBlocked(
+                "AVATAR_DUBBING_NOT_ENABLED",
+                "No avatar provider is configured on this executor.",
+            )
+        if eff_tid is None:
+            raise StepBlocked("TENANT_REQUIRED", "tenant_id is required for avatar shots.")
+        async with self.session_factory() as s_rights, s_rights.begin():
+            rights_svc = TalentRightsService(
+                s_rights,
+                tenant_id=eff_tid,
+                audit_session_factory=self.session_factory,
+            )
+            try:
+                asset = await rights_svc.assert_authorized(
+                    asset_id=version.avatar_asset_id,
+                    owner_scope=version.avatar_owner_scope or "platform",
+                    expected_subject_type="avatar_likeness",
+                    target_region=version.target_region
+                    or (
+                        str(project.brief.get("target_region"))
+                        if isinstance(project.brief, dict) and project.brief.get("target_region")
+                        else None
+                    ),
+                    locale=version.locale or "zh-CN",
+                    shot_kind=version.shot_kind.value,
+                    actor_id="worker",
+                    actor_channel="worker",
+                    action="worker_avatar_rights_recheck",
+                )
+            except TalentLicenseError as exc:
+                raise StepBlocked(exc.code, str(exc)) from exc
+
+        model_name = "fake-avatar-v1"
+        shot_mode: Literal["avatar_talking_head", "product_holding_live"] = (
+            "product_holding_live"
+            if version.shot_kind.value == "product_holding_live"
+            else "avatar_talking_head"
+        )
+        idem_key = _short_idempotency_key(
+            project.id,
+            f"avatar:{version.shot_id}:v{version.version_number}",
+            version.input_digest,
+        )
+        provider_label = getattr(self.avatar_provider, "provider_label", "fake-avatar")
+        attempt_id: UUID | None = None
+        try:
+            resv = await self.journal.reserve_b9_submit(
+                project.id,
+                StepKey.SEEDANCE_CLIPS.value,
+                operation="avatar_video",
+                input_digest=version.input_digest,
+                idempotency_key=idem_key,
+                provider=provider_label,
+                model=model_name,
+                units={"seconds": max(1, version.duration_seconds)},
+                resolution=resolution,
+                limits=limits,
+                shot_id=version.shot_id,
+                shot_version_id=version.id,
+            )
+        except JournalSubmitBlocked as exc:
+            raise StepBlocked(exc.code, str(exc)) from exc
+        attempt_id = resv.attempt_id
+
+        # R1-2: check cancellation right before paid avatar submit (mirrors video path).
+        if resv.kind != "resume" and await self.cancellation_check.is_cancelled(
+            project.id, shot_id=version.shot_id
+        ):
+            if attempt_id is not None:
+                await self.journal.mark_submit_rejected(
+                    attempt_id,
+                    project_id=project.id,
+                    step_key=StepKey.SEEDANCE_CLIPS.value,
+                    operation="avatar_video",
+                    error_code="PROJECT_CANCELLED",
+                    error_detail="Cancelled before paid avatar submit.",
+                )
+            return {"cancelled": True}
+
+        try:
+            await ensure_paid_calls_enabled("avatar_video")
+        except StepBlocked as exc:
+            if attempt_id is not None:
+                await self.journal.mark_submit_rejected(
+                    attempt_id,
+                    project_id=project.id,
+                    step_key=StepKey.SEEDANCE_CLIPS.value,
+                    operation="avatar_video",
+                    error_code=exc.code,
+                    error_detail=str(exc),
+                )
+            raise
+        req = AvatarGenerationRequest(
+            model=model_name,
+            avatar_ref=asset.provider_catalog_ref,
+            shot_kind=shot_mode,
+            script_text=version.voiceover_snapshot or version.prompt_snapshot,
+            locale=version.locale or "zh-CN",
+            lip_sync_enabled=bool(version.lip_sync_enabled),
+            resolution=resolution,
+            aspect_ratio=aspect_ratio,
+            duration_seconds=max(1, version.duration_seconds),
+            idempotency_key=idem_key,
+        )
+        try:
+            submission = await self.avatar_provider.submit(req)
+        except AvatarProviderError as exc:
+            if attempt_id is not None:
+                if exc.submit_outcome == "not_accepted":
+                    await self.journal.mark_submit_rejected(
+                        attempt_id,
+                        project_id=project.id,
+                        step_key=StepKey.SEEDANCE_CLIPS.value,
+                        operation="avatar_video",
+                        error_code=exc.code,
+                        error_detail=str(exc),
+                    )
+                else:
+                    await self.journal.mark_submit_unreconciled(
+                        attempt_id, error_code=exc.code, error_detail=str(exc)
+                    )
+            raise StepExecutionFailed(exc.code, str(exc)) from exc
+
+        if attempt_id is not None:
+            await self.journal.mark_submit_accepted(
+                attempt_id, external_task_id=submission.task_id
+            )
+        task_result = await self.avatar_provider.get_status(submission)
+        if task_result.state is not VideoTaskState.SUCCEEDED or not task_result.video_bytes:
+            if attempt_id is not None:
+                await self.journal.mark_submit_failed_after_accept(
+                    attempt_id,
+                    error_code=task_result.error_code or "AVATAR_PROVIDER_ERROR",
+                    error_detail=task_result.error_message or "Avatar clip generation failed.",
+                )
+            raise StepExecutionFailed(
+                task_result.error_code or "AVATAR_PROVIDER_ERROR",
+                task_result.error_message or "Avatar clip generation failed.",
+            )
+
+        shot_dir.mkdir(parents=True, exist_ok=True)
+        clip_path = shot_dir / f"avatar-v{version.version_number}.mp4"
+        clip_path.write_bytes(task_result.video_bytes)
+        clip_sha = hashlib.sha256(task_result.video_bytes).hexdigest()
+        rel_path = str(clip_path.relative_to(self.output_root))
+        settled_receipt = (
+            await self.journal.mark_submit_succeeded(
+                attempt_id,
+                actual_units={"seconds": max(1, version.duration_seconds)},
+                resolution=resolution,
+            )
+            if attempt_id is not None
+            else {}
+        ) or {}
+        return {
+            "cancelled": False,
+            "storage_path": rel_path,
+            "sha256": clip_sha,
+            "duration_seconds": float(task_result.duration_seconds or version.duration_seconds),
+            "provider_duration_seconds": int(version.duration_seconds),
+            "credits_settled": int(settled_receipt.get("credits") or 0),
+            "reservation_id": attempt_id,
+        }
+
+    async def _execute_shot_lip_sync(
+        self,
+        *,
+        project: VideoProject,
+        version: VideoShotVersion,
+        clip_storage_path: str,
+        clip_sha256: str,
+        audio_storage_path: str,
+        audio_sha256: str,
+        limits: BudgetLimits,
+        shot_dir: Path,
+        tenant_id: UUID | None = None,
+    ) -> dict[str, Any]:
+        """Run optional lip-sync after dubbing TTS with worker rights re-check and lip_sync billing."""
+        from app.application.talent_rights import TalentRightsService
+        from app.domain.video.avatar_rights import TalentLicenseError
+
+        eff_tid = tenant_id or self.tenant_id
+        if self.avatar_provider is None:
+            raise StepBlocked(
+                "AVATAR_DUBBING_NOT_ENABLED",
+                "No avatar provider is configured for lip-sync.",
+            )
+        if eff_tid is None:
+            raise StepBlocked("TENANT_REQUIRED", "tenant_id is required for lip-sync.")
+        if version.avatar_asset_id is not None:
+            async with self.session_factory() as s_rights, s_rights.begin():
+                try:
+                    await TalentRightsService(
+                        s_rights,
+                        tenant_id=eff_tid,
+                        audit_session_factory=self.session_factory,
+                    ).assert_authorized(
+                        asset_id=version.avatar_asset_id,
+                        owner_scope=version.avatar_owner_scope or "platform",
+                        expected_subject_type="avatar_likeness",
+                        target_region=version.target_region
+                        or (
+                            str(project.brief.get("target_region"))
+                            if isinstance(project.brief, dict) and project.brief.get("target_region")
+                            else None
+                        ),
+                        locale=version.locale or "zh-CN",
+                        shot_kind=version.shot_kind.value,
+                        actor_id="worker",
+                        actor_channel="worker",
+                        action="worker_lipsync_rights_recheck",
+                    )
+                except TalentLicenseError as exc:
+                    raise StepBlocked(exc.code, str(exc)) from exc
+
+        model_name = "fake-lipsync-v1"
+        idem_key = _short_idempotency_key(
+            project.id,
+            f"lipsync:{version.shot_id}:v{version.version_number}",
+            f"{clip_sha256}:{audio_sha256}:{version.locale}",
+        )
+        provider_label = getattr(self.avatar_provider, "provider_label", "fake-avatar")
+        attempt_id: UUID | None = None
+        try:
+            resv = await self.journal.reserve_b9_submit(
+                project.id,
+                StepKey.SEEDANCE_CLIPS.value,
+                operation="lip_sync",
+                input_digest=hashlib.sha256(
+                    f"{clip_sha256}:{audio_sha256}:{version.locale}".encode()
+                ).hexdigest(),
+                idempotency_key=idem_key,
+                provider=provider_label,
+                model=model_name,
+                units={"seconds": max(1, version.duration_seconds)},
+                limits=limits,
+                shot_id=version.shot_id,
+                shot_version_id=version.id,
+            )
+        except JournalSubmitBlocked as exc:
+            raise StepBlocked(exc.code, str(exc)) from exc
+        attempt_id = resv.attempt_id
+
+        # R1-2: check cancellation right before paid lip-sync submit (mirrors video path).
+        if resv.kind != "resume" and await self.cancellation_check.is_cancelled(
+            project.id, shot_id=version.shot_id
+        ):
+            if attempt_id is not None:
+                await self.journal.mark_submit_rejected(
+                    attempt_id,
+                    project_id=project.id,
+                    step_key=StepKey.SEEDANCE_CLIPS.value,
+                    operation="lip_sync",
+                    error_code="PROJECT_CANCELLED",
+                    error_detail="Cancelled before paid lip-sync submit.",
+                )
+            return {"cancelled": True}
+
+        try:
+            await ensure_paid_calls_enabled("lip_sync")
+        except StepBlocked as exc:
+            if attempt_id is not None:
+                await self.journal.mark_submit_rejected(
+                    attempt_id,
+                    project_id=project.id,
+                    step_key=StepKey.SEEDANCE_CLIPS.value,
+                    operation="lip_sync",
+                    error_code=exc.code,
+                    error_detail=str(exc),
+                )
+            raise
+
+        try:
+            submission = await self.avatar_provider.submit_lip_sync(
+                LipSyncRequest(
+                    model=model_name,
+                    source_video_path=clip_storage_path,
+                    source_video_sha256=clip_sha256 or "0" * 64,
+                    audio_path=audio_storage_path,
+                    audio_sha256=audio_sha256 or "0" * 64,
+                    locale=version.locale or "en-US",
+                    duration_seconds=max(1, version.duration_seconds),
+                    idempotency_key=idem_key,
+                )
+            )
+        except AvatarProviderError as exc:
+            if attempt_id is not None:
+                if exc.submit_outcome == "not_accepted":
+                    await self.journal.mark_submit_rejected(
+                        attempt_id,
+                        project_id=project.id,
+                        step_key=StepKey.SEEDANCE_CLIPS.value,
+                        operation="lip_sync",
+                        error_code=exc.code,
+                        error_detail=str(exc),
+                    )
+                else:
+                    await self.journal.mark_submit_unreconciled(
+                        attempt_id, error_code=exc.code, error_detail=str(exc)
+                    )
+            raise StepExecutionFailed(exc.code, str(exc)) from exc
+
+        if attempt_id is not None:
+            await self.journal.mark_submit_accepted(
+                attempt_id, external_task_id=submission.task_id
+            )
+        result = await self.avatar_provider.get_lip_sync_status(submission)
+        if result.state is not VideoTaskState.SUCCEEDED or not result.video_bytes:
+            if attempt_id is not None:
+                await self.journal.mark_submit_failed_after_accept(
+                    attempt_id,
+                    error_code=result.error_code or "AVATAR_PROVIDER_ERROR",
+                    error_detail=result.error_message or "Lip-sync generation failed.",
+                )
+            raise StepExecutionFailed(
+                result.error_code or "AVATAR_PROVIDER_ERROR",
+                result.error_message or "Lip-sync generation failed.",
+            )
+
+        shot_dir.mkdir(parents=True, exist_ok=True)
+        out_path = shot_dir / f"lipsync-v{version.version_number}.mp4"
+        out_path.write_bytes(result.video_bytes)
+        out_sha = hashlib.sha256(result.video_bytes).hexdigest()
+        rel_path = str(out_path.relative_to(self.output_root))
+        settled_receipt = (
+            await self.journal.mark_submit_succeeded(
+                attempt_id,
+                actual_units={"seconds": max(1, version.duration_seconds)},
+            )
+            if attempt_id is not None
+            else {}
+        ) or {}
+        return {
+            "cancelled": False,
+            "storage_path": rel_path,
+            "sha256": out_sha,
+            "credits_settled": int(settled_receipt.get("credits") or 0),
+            "reservation_id": attempt_id,
+        }
+
     async def _execute_shot_tts(
         self,
         *,
@@ -1164,19 +1611,66 @@ class VideoShotExecutor:
         shot_dir: Path,
         tenant_id: UUID | None = None,
     ) -> dict[str, Any]:
-        assert self.tts_provider is not None
-        voice_id = str(project.brief.get("voice_id") or self.default_voice_id).strip()
+        eff_locale = version.locale or "zh-CN"
+        use_dubbing = eff_locale != "zh-CN" or version.voice_asset_id is not None
+        active_tts = (
+            self.dubbing_tts_provider
+            if (use_dubbing and self.dubbing_tts_provider is not None)
+            else self.tts_provider
+        )
+        if active_tts is None:
+            raise StepBlocked("TTS_PROVIDER_REQUIRED", "No TTS provider configured.")
+        if use_dubbing:
+            if version.voice_asset_id is None:
+                raise StepBlocked(
+                    "TALENT_LICENSE_NOT_FOUND",
+                    "Licensed voice_asset_id is required for dubbing shots (no MPS voice fallback).",
+                )
+            from app.application.talent_rights import TalentRightsService
+            from app.domain.video.avatar_rights import TalentLicenseError
+
+            eff_tid = tenant_id or self.tenant_id
+            if eff_tid is None:
+                raise StepBlocked("TENANT_REQUIRED", "tenant_id is required for voice assets.")
+            async with self.session_factory() as s_vr, s_vr.begin():
+                try:
+                    voice_asset = await TalentRightsService(
+                        s_vr,
+                        tenant_id=eff_tid,
+                        audit_session_factory=self.session_factory,
+                    ).assert_authorized(
+                        asset_id=version.voice_asset_id,
+                        owner_scope=version.voice_owner_scope or "platform",
+                        expected_subject_type="voice",
+                        target_region=version.target_region
+                        or (
+                            str(project.brief.get("target_region"))
+                            if isinstance(project.brief, dict) and project.brief.get("target_region")
+                            else None
+                        ),
+                        locale=eff_locale,
+                        shot_kind=version.shot_kind.value,
+                        actor_id="worker",
+                        actor_channel="worker",
+                        action="worker_voice_rights_recheck",
+                    )
+                except TalentLicenseError as exc:
+                    raise StepBlocked(exc.code, str(exc)) from exc
+            voice_id = voice_asset.provider_catalog_ref
+        else:
+            voice_id = str(project.brief.get("voice_id") or self.default_voice_id).strip()
         if not voice_id:
             raise StepBlocked("TTS_VOICE_REQUIRED", "Set brief.voice_id or REM_TENCENT_MPS_VOICE_ID.")
         fmt_raw = str(project.brief.get("tts_format") or "mp3").lower()
         response_format = cast(Literal["mp3", "wav", "opus"], fmt_raw if fmt_raw in {"mp3", "wav", "opus"} else "mp3")
         speed = float(project.brief.get("tts_speed") or 1.0)
         request = TtsRequest(
-            model=self.tts_model,
+            model="fake-dubbing-tts-v1" if use_dubbing and self.dubbing_tts_provider is not None else self.tts_model,
             text=version.voiceover_snapshot,
             voice=voice_id,
             response_format=response_format,
             speed=speed,
+            language=eff_locale,
         )
         if project.fact_binding_mode is FactBindingMode.BOUND and self.fact_loader is not None:
             bundle = await self.fact_loader(project)
@@ -1192,56 +1686,87 @@ class VideoShotExecutor:
                         "Fact gate blocked shot voiceover before TTS.",
                         output={"fact_gate": tts_gate.to_dict()},
                     )
-        input_digest = canonical_digest(request.model_dump(mode="json"))
+        # Correction #2: per-shot digest uses request.digest_payload() so zh-CN default
+        # omits "language" and matches c76600d golden bytes; kept separate from B8 shared digest.
+        input_digest = canonical_digest(request.digest_payload())
         idem_key = _short_idempotency_key(project.id, f"tts:{version.shot_id}:v{version.version_number}", input_digest)
-        provider_label = getattr(self.tts_provider, "provider_label", DEFAULT_TTS_PROVIDER)
-        try:
-            reservation = await self.journal.reserve_tts_submit(
-                project.id,
-                StepKey.TTS_AUDIO.value,
-                input_digest=input_digest,
-                idempotency_key=idem_key,
-                provider=provider_label,
-                model=self.tts_model,
-                tts_characters=len(request.text),
-                limits=limits,
-                shot_id=version.shot_id,
-                shot_version_id=version.id,
-            )
-        except JournalSubmitBlocked as exc:
-            raise StepBlocked(exc.code, str(exc)) from exc
-        if reservation.kind == "cached" and isinstance(reservation.receipt, dict):
-            return {
-                "storage_path": reservation.receipt.get("storage_path", ""),
-                "sha256": reservation.receipt.get("sha256", ""),
-                "duration_seconds": reservation.receipt.get("duration_seconds", 0.0),
-                "credits_settled": 0,
-                "reservation_id": None,
-            }
-        attempt_id = reservation.attempt_id
-        if reservation.credits_reserved is not None:
-            async with self.session_factory() as session, session.begin():
-                await VideoShotRepository(
-                    session, tenant_id=tenant_id or self.tenant_id
-                ).update_shot_version(
-                    version.id,
-                    values={"credits_reserved": int(reservation.credits_reserved)},
+        provider_label = getattr(active_tts, "provider_label", DEFAULT_TTS_PROVIDER)
+        tts_op: Literal["tts", "dubbing_tts"] = "dubbing_tts" if use_dubbing else "tts"
+        attempt_id: UUID | None = None
+        if use_dubbing:
+            try:
+                b9_resv = await self.journal.reserve_b9_submit(
+                    project.id,
+                    StepKey.TTS_AUDIO.value,
+                    operation="dubbing_tts",
+                    input_digest=input_digest,
+                    idempotency_key=idem_key,
+                    provider=provider_label,
+                    model=request.model,
+                    units={"characters": len(request.text)},
+                    limits=limits,
+                    shot_id=version.shot_id,
+                    shot_version_id=version.id,
                 )
+            except JournalSubmitBlocked as exc:
+                raise StepBlocked(exc.code, str(exc)) from exc
+            attempt_id = b9_resv.attempt_id
+            if b9_resv.credits_reserved is not None:
+                async with self.session_factory() as session, session.begin():
+                    await VideoShotRepository(
+                        session, tenant_id=tenant_id or self.tenant_id
+                    ).update_shot_version(
+                        version.id,
+                        values={"credits_reserved": int(b9_resv.credits_reserved)},
+                    )
+        else:
+            try:
+                reservation = await self.journal.reserve_tts_submit(
+                    project.id,
+                    StepKey.TTS_AUDIO.value,
+                    input_digest=input_digest,
+                    idempotency_key=idem_key,
+                    provider=provider_label,
+                    model=request.model,
+                    tts_characters=len(request.text),
+                    limits=limits,
+                    shot_id=version.shot_id,
+                    shot_version_id=version.id,
+                )
+            except JournalSubmitBlocked as exc:
+                raise StepBlocked(exc.code, str(exc)) from exc
+            if reservation.kind == "cached" and isinstance(reservation.receipt, dict):
+                return {
+                    "storage_path": reservation.receipt.get("storage_path", ""),
+                    "sha256": reservation.receipt.get("sha256", ""),
+                    "duration_seconds": reservation.receipt.get("duration_seconds", 0.0),
+                    "credits_settled": 0,
+                    "reservation_id": None,
+                }
+            attempt_id = reservation.attempt_id
+            if reservation.credits_reserved is not None:
+                async with self.session_factory() as session, session.begin():
+                    await VideoShotRepository(
+                        session, tenant_id=tenant_id or self.tenant_id
+                    ).update_shot_version(
+                        version.id,
+                        values={"credits_reserved": int(reservation.credits_reserved)},
+                    )
         try:
-            await ensure_paid_calls_enabled("tts")
+            await ensure_paid_calls_enabled(tts_op)
         except StepBlocked as exc:
             if attempt_id is not None:
                 await self.journal.mark_submit_rejected(
                     attempt_id,
                     project_id=project.id,
                     step_key=StepKey.TTS_AUDIO.value,
-                    operation="tts",
+                    operation=tts_op,
                     error_code=exc.code,
                     error_detail=str(exc),
                 )
             raise
         try:
-            tts_result = await self.tts_provider.synthesize(request)
+            tts_result = await active_tts.synthesize(request)
         except TtsProviderError as exc:
             if getattr(exc, "submit_outcome", "unknown") == "not_accepted":
                 if attempt_id is not None:
@@ -1461,6 +1986,28 @@ class VideoShotExecutor:
                 transition_type=first_transition,
             ),
         )
+        brief = project.brief if isinstance(project.brief, dict) else {}
+        subtitle_locale = str(brief.get("language") or "zh-CN")
+        ai_disc = brief.get("ai_disclosure") if isinstance(brief.get("ai_disclosure"), dict) else None
+        ai_meta: dict[str, str] | None = None
+        ai_badge: str | None = None
+        if ai_disc is not None:
+            ai_meta = {
+                "ai_generated": "true",
+                "comment": (
+                    f"ai_generated=true;disclosure_policy={ai_disc.get('policy_version', 'avatar-rights-v1')};"
+                    f"target_region={ai_disc.get('target_region', '')};locale={subtitle_locale};"
+                    f"visible_badge={str(bool(ai_disc.get('visible_badge_applied'))).lower()}"
+                ),
+            }
+            if ai_disc.get("visible_badge_applied") and ai_disc.get("badge_text"):
+                ai_badge = str(ai_disc["badge_text"])
+        preserve_audio_idx = tuple(
+            idx
+            for idx, s in enumerate(ordered)
+            if s.shot_kind.value in {"avatar_talking_head", "product_holding_live"}
+            and not s.tts_storage_path
+        )
         try:
             assembled = await self.assembler.compose(
                 MediaAssemblyRequest(
@@ -1477,6 +2024,10 @@ class VideoShotExecutor:
                     subtitles_path=subtitle_path,
                     fit_mode=fit_mode,  # type: ignore[arg-type]
                     crop_anchor=crop_anchor,  # type: ignore[arg-type]
+                    subtitle_locale=subtitle_locale,
+                    ai_disclosure_metadata=ai_meta,
+                    ai_disclosure_badge_text=ai_badge,
+                    preserve_clip_audio_indices=preserve_audio_idx,
                 )
             )
         except MediaAssemblyError as exc:

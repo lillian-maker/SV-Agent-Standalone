@@ -53,7 +53,12 @@
         {"operation": "text", "model": "deepseek-v4-flash", "currency": "CNY", "unit": "1k_tokens", "input_unit_price": "0.002000", "output_unit_price": "0.004000"},
         {"operation": "text", "model": "deepseek-chat", "currency": "CNY", "unit": "1k_tokens", "input_unit_price": "0.002000", "output_unit_price": "0.004000"},
         {"operation": "text", "model": "gpt-4o-mini", "currency": "USD", "unit": "1k_tokens", "input_unit_price": "0.000150", "output_unit_price": "0.000600"},
-        {"operation": "text", "model": "fake-text", "currency": "CNY", "unit": "1k_tokens", "input_unit_price": "0.002000", "output_unit_price": "0.004000"}
+        {"operation": "text", "model": "fake-text", "currency": "CNY", "unit": "1k_tokens", "input_unit_price": "0.002000", "output_unit_price": "0.004000"},
+        {"operation": "avatar_video", "model": "fake-avatar-v1", "resolution": "720p", "currency": "CNY", "unit": "second", "unit_price": "0.100000"},
+        {"operation": "avatar_video", "model": "fake-avatar-v1", "resolution": "1080p", "currency": "CNY", "unit": "second", "unit_price": "0.160000"},
+        {"operation": "lip_sync", "model": "fake-lipsync-v1", "currency": "CNY", "unit": "second", "unit_price": "0.050000"},
+        {"operation": "dubbing_tts", "model": "fake-dubbing-tts-v1", "currency": "CNY", "unit": "1k_chars", "unit_price": "0.200000"},
+        {"operation": "translation", "model": "fake-translation-v1", "currency": "CNY", "unit": "1k_tokens", "input_unit_price": "0.002000", "output_unit_price": "0.004000"}
       ]
     },
     {
@@ -85,7 +90,12 @@
         {"operation": "tts", "model": "tts-l1-v3", "currency": "CNY", "unit": "1k_chars", "unit_price": "0.260000"},
         {"operation": "text", "model": "gpt-5.5", "currency": "USD", "unit": "1k_tokens", "input_unit_price": "0.002500", "output_unit_price": "0.010000"},
         {"operation": "text", "model": "deepseek-v4-flash", "currency": "CNY", "unit": "1k_tokens", "input_unit_price": "0.002500", "output_unit_price": "0.005000"},
-        {"operation": "text", "model": "fake-text", "currency": "CNY", "unit": "1k_tokens", "input_unit_price": "0.002500", "output_unit_price": "0.005000"}
+        {"operation": "text", "model": "fake-text", "currency": "CNY", "unit": "1k_tokens", "input_unit_price": "0.002500", "output_unit_price": "0.005000"},
+        {"operation": "avatar_video", "model": "fake-avatar-v1", "resolution": "720p", "currency": "CNY", "unit": "second", "unit_price": "0.100000"},
+        {"operation": "avatar_video", "model": "fake-avatar-v1", "resolution": "1080p", "currency": "CNY", "unit": "second", "unit_price": "0.160000"},
+        {"operation": "lip_sync", "model": "fake-lipsync-v1", "currency": "CNY", "unit": "second", "unit_price": "0.050000"},
+        {"operation": "dubbing_tts", "model": "fake-dubbing-tts-v1", "currency": "CNY", "unit": "1k_chars", "unit_price": "0.200000"},
+        {"operation": "translation", "model": "fake-translation-v1", "currency": "CNY", "unit": "1k_tokens", "input_unit_price": "0.002000", "output_unit_price": "0.004000"}
       ]
     }
   ]

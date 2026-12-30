@@ -37,6 +37,10 @@ class MediaAssemblyRequest:
     music_fade_out_seconds: float = 1.0
     fit_mode: Literal["pad", "crop"] = "pad"
     crop_anchor: Literal["center", "top", "bottom"] = "center"
+    subtitle_locale: str = "zh-CN"
+    ai_disclosure_metadata: dict[str, str] | None = None
+    ai_disclosure_badge_text: str | None = None
+    preserve_clip_audio_indices: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
