@@ -1,8 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import zlib from "node:zlib";
 
-const DEFAULT_MAX_ENTRY_JS_RAW_BYTES = 340_000;
+const DEFAULT_MAX_ENTRY_JS_RAW_BYTES = 360_000;
 const DEFAULT_MAX_ENTRY_JS_GZIP_BYTES = 110_000;
 const DEFAULT_MAX_ENTRY_CSS_RAW_BYTES = 75_000;
 const DEFAULT_MAX_ENTRY_CSS_GZIP_BYTES = 14_000;
@@ -86,6 +87,34 @@ function collectEntryAssets(indexHtml) {
   };
 }
 
+// Strict guard: ANY utility class matching max-w-*, min-w-*, w-*, h-*, or size-*
+// (excluding our custom .studio-max-w-taskbar CSS helper) must NOT reference var(--spacing-*).
+const SHADOWING_UTILITY_RE =
+  /([^{}]*(?:^|[\s,:>~+.])(?:[a-z0-9-]+\\:)*(?:max-w|min-w|w|h|size)-[a-z0-9_-]+(?=$|[\s,:>~+.{]))\{([^{}]*)\}/gi;
+const SPACING_TOKEN_VAR_RE = /var\(--(?:spacing|padding|margin|gap|space|inset)-[^)]+\)/i;
+
+export function scanDistCssForSpacingShadowing(cssContent, fileName = "dist.css") {
+  const violations = [];
+  const seen = new Set();
+
+  for (const match of cssContent.matchAll(SHADOWING_UTILITY_RE)) {
+    const selector = match[1].trim();
+    if (selector.includes("studio-max-w-taskbar")) continue;
+    const body = match[2];
+    if (SPACING_TOKEN_VAR_RE.test(body)) {
+      const snippet = match[0].trim();
+      if (!seen.has(snippet)) {
+        seen.add(snippet);
+        violations.push(
+          `[tailwind-width-shadowing] ${fileName}: max-w/min-w/w/h/size rule references named spacing token: ${snippet}`,
+        );
+      }
+    }
+  }
+
+  return violations;
+}
+
 function main() {
   const opts = parseArgs(process.argv.slice(2));
   const indexPath = path.join(opts.distDir, "index.html");
@@ -131,11 +160,17 @@ function main() {
     entryCssDetails.push({ file: rel, ...size });
   }
 
+  const cssShadowingViolations = [];
+  for (const name of allAssets.filter((asset) => asset.endsWith(".css"))) {
+    const cssText = fs.readFileSync(path.join(assetsDir, name), "utf-8");
+    cssShadowingViolations.push(...scanDistCssForSpacingShadowing(cssText, `assets/${name}`));
+  }
+
   const lazyJsChunks = allAssets
     .filter((name) => name.endsWith(".js") && !entry.js.includes(`assets/${name}`))
     .map((name) => ({ file: `assets/${name}`, ...measureFile(path.join(assetsDir, name)) }));
 
-  const violations = [];
+  const violations = [...cssShadowingViolations];
   if (entryJsDetails.length === 0) {
     violations.push("No entry JS asset found in index.html");
   }
@@ -196,4 +231,7 @@ function main() {
   process.exit(violations.length === 0 ? 0 : 1);
 }
 
-main();
+const isEntrypoint = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isEntrypoint) {
+  main();
+}

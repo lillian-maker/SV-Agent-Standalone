@@ -3,6 +3,8 @@ const FN_COLOR_RE = /\b(?:rgba?|hsla?|oklch|oklab|lch|lab|color-mix)\s*\(/i;
 const TW_DEFAULT_PALETTE_RE =
   /(?:^|[\s'"`:])(?:[a-z0-9-]+:)*(?:bg|text|border|ring|outline|fill|stroke|divide|from|via|to)-(?:red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose|slate|gray|zinc|neutral|stone|black|white)(?:-\d+)?(?:\/\d+)?\b/;
 const TW_ARBITRARY_RE = /(?:^|[\s'"`:])(?:[a-z0-9-]+:)*-?[a-z][a-z0-9-]*-\[[^\]]+\]/;
+const TW_AMBIGUOUS_SIZE_SCALE_RE =
+  /(?:^|[\s'"`:])(?:[a-z0-9-]+:)*(?:w|h|size|min-h|max-h)-(?:3xs|2xs|xs|sm|md|lg|xl|2xl|3xl|4xl|5xl|6xl|7xl)\b/;
 
 const NAMED_COLORS = new Set([
   "aliceblue", "antiquewhite", "aqua", "aquamarine", "azure", "beige", "bisque", "black",
@@ -318,6 +320,39 @@ const noNativeFormControlsRule = {
   },
 };
 
+const noAmbiguousSizeScaleRule = {
+  meta: {
+    type: "problem",
+    docs: {
+      description:
+        "Disallow ambiguous named size scales (xs..7xl) on w-/h-/size-/min-h-/max-h-; use numeric scales (e.g. size-4, h-4 w-4, h-5, h-6) or explicit semantic dimension tokens. max-w-/min-w- remain allowed for container widths.",
+    },
+    schema: [],
+    messages: {
+      ambiguousSize:
+        "Ambiguous size scale class '{{value}}' is forbidden; use numeric scale (e.g. size-4, h-4 w-4, h-5, h-6) or a semantic dimension token. max-w-/min-w- remain allowed for container widths.",
+    },
+  },
+  create(context) {
+    function inspect(node, raw) {
+      if (typeof raw !== "string" || !raw.includes("-")) return;
+      if (!isInClassContext(node)) return;
+      const match = raw.match(TW_AMBIGUOUS_SIZE_SCALE_RE);
+      if (match) {
+        context.report({ node, messageId: "ambiguousSize", data: { value: match[0].trim() } });
+      }
+    }
+    return {
+      Literal(node) {
+        if (typeof node.value === "string") inspect(node, node.value);
+      },
+      TemplateElement(node) {
+        inspect(node, node.value.raw ?? "");
+      },
+    };
+  },
+};
+
 export const studioDesignPlugin = {
   meta: {
     name: "studio-design",
@@ -328,6 +363,7 @@ export const studioDesignPlugin = {
     "no-tailwind-arbitrary-values": noTailwindArbitraryValuesRule,
     "no-inline-visual-style": noInlineVisualStyleRule,
     "no-native-form-controls": noNativeFormControlsRule,
+    "no-ambiguous-size-scale": noAmbiguousSizeScaleRule,
   },
 };
 

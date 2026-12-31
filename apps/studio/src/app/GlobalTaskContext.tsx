@@ -11,9 +11,14 @@ import {
 
 function deriveStatusFromEvent(event: ProjectStreamEvent, current: GlobalTaskStatus): GlobalTaskStatus {
   if (event.event_type === "project.completed") return "completed";
-  if (event.event_type === "project.failed" || event.event_type === "shot.failed") return "failed";
-  if (event.event_type === "project.pending_reconciliation") return "pending_reconciliation";
-  if (event.event_type === "project.cancelled") return "failed";
+  if (
+    event.event_type === "shot.failed" ||
+    event.event_type === "assembly.failed" ||
+    event.event_type === "project.cancelled"
+  ) {
+    return "failed";
+  }
+  if (event.event_type === "shot.reconcile_required") return "pending_reconciliation";
   return current;
 }
 
@@ -66,9 +71,13 @@ export function GlobalTaskProvider({ children }: { children: ReactNode }) {
         if (item.projectId !== event.project_id) return item;
         const nextStatus = deriveStatusFromEvent(event, item.status);
         const progressVal =
-          typeof event.payload.progress === "number" ? event.payload.progress : item.progress;
+          typeof event.payload.progress_percent === "number"
+            ? event.payload.progress_percent
+            : item.progress;
         const summaryVal =
-          typeof event.payload.message === "string" ? event.payload.message : item.summary;
+          typeof event.payload.user_message === "string" && event.payload.user_message.length > 0
+            ? event.payload.user_message
+            : item.summary;
         return {
           ...item,
           status: nextStatus,

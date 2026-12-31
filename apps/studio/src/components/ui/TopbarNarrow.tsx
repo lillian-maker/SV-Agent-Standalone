@@ -33,6 +33,7 @@ export function TopbarNarrow({
 
   return (
     <header
+      data-testid={preview ? undefined : "studio-topbar-narrow"}
       className={cn(
         "flex h-topbar-height-narrow w-full items-center justify-between gap-sm border-b border-border bg-surface px-lg",
         preview ? "rounded-xl border" : "sticky top-0 studio-z-sticky",
@@ -66,7 +67,7 @@ export function TopbarNarrow({
                   )
                 }
               >
-                <Icon className="h-lg w-lg shrink-0" strokeWidth={1.6} aria-hidden="true" />
+                <Icon className="h-4 w-4 shrink-0" strokeWidth={1.6} aria-hidden="true" />
                 <span>{item.label}</span>
               </NavLink>
             );

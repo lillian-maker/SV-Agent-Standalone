@@ -106,36 +106,71 @@
 
   /* Spacing — source/DESIGN.md §5 */
   --spacing: 4px;
-  --spacing-xs: 4px;
-  --spacing-sm: 8px;
-  --spacing-md: 14px;
-  --spacing-lg: 16px;
-  --spacing-xl: 20px;
-  --spacing-2xl: 24px;
-  --spacing-rail-width: 68px;
-  --spacing-topbar-height-narrow: 56px;
-  --spacing-filter-bar-height: 50px;
-  --spacing-page-padding: 20px;
-  --spacing-card-padding: 20px;
-  --spacing-card-gap: 16px;
-  --spacing-top-card-height: 214px;
-  --spacing-bar-height: 5px;
-  --spacing-touch-target: 36px;
+  /*
+   * Named spacing keys (xs..2xl) and component/layout dimensions are scoped to Tailwind v4
+   * semantic namespaces (--width/--height/--size/--padding/--margin/--gap/--space/--inset)
+   * instead of --spacing-* inside @theme so max-w/min-w keep --container-* widths and
+   * zero max-w/min-w/w/h/size rules reference var(--spacing-*). Direct var(--spacing-*) refs live in :root.
+   */
+  --padding-xs: 4px;
+  --margin-xs: 4px;
+  --gap-xs: 4px;
+  --space-xs: 4px;
+  --inset-xs: 4px;
+  --padding-sm: 8px;
+  --margin-sm: 8px;
+  --gap-sm: 8px;
+  --space-sm: 8px;
+  --inset-sm: 8px;
+  --padding-md: 14px;
+  --margin-md: 14px;
+  --gap-md: 14px;
+  --space-md: 14px;
+  --inset-md: 14px;
+  --padding-lg: 16px;
+  --margin-lg: 16px;
+  --gap-lg: 16px;
+  --space-lg: 16px;
+  --inset-lg: 16px;
+  --padding-xl: 20px;
+  --margin-xl: 20px;
+  --gap-xl: 20px;
+  --space-xl: 20px;
+  --inset-xl: 20px;
+  --padding-2xl: 24px;
+  --margin-2xl: 24px;
+  --gap-2xl: 24px;
+  --space-2xl: 24px;
+  --inset-2xl: 24px;
 
-  /* Component dimensions — source/DESIGN.md §4 components */
-  --spacing-btn-height: 36px;
-  --spacing-segment-height: 28px;
-  --spacing-segment-pad: 3px;
-  --spacing-select-height: 32px;
-  --spacing-select-popover-pad: 6px;
-  --spacing-checkbox-size: 16px;
-  --spacing-badge-height: 20px;
-  --spacing-well-py: 12px;
-  --spacing-well-px: 14px;
-  --spacing-tooltip-py: 8px;
-  --spacing-tooltip-px: 10px;
+  /* Layout & component dimensions — source/DESIGN.md §4 & §5 */
+  --width-rail-width: 68px;
+  --width-checkbox-size: 16px;
+  --width-select-height: 32px;
+  --width-touch-target: 36px;
+  --height-topbar-height-narrow: 56px;
+  --height-filter-bar-height: 50px;
+  --height-top-card-height: 214px;
+  --height-bar-height: 5px;
+  --height-touch-target: 36px;
+  --height-btn-height: 36px;
+  --height-segment-height: 28px;
+  --height-select-height: 32px;
+  --height-checkbox-size: 16px;
+  --height-badge-height: 20px;
   /* Select popover max-height — source/DESIGN.md §7 */
-  --spacing-select-max-h: 256px;
+  --height-select-max-h: 256px;
+  --size-checkbox-size: 16px;
+  --size-touch-target: 36px;
+  --padding-page-padding: 20px;
+  --padding-card-padding: 20px;
+  --padding-segment-pad: 3px;
+  --padding-select-popover-pad: 6px;
+  --padding-well-py: 12px;
+  --padding-well-px: 14px;
+  --padding-tooltip-py: 8px;
+  --padding-tooltip-px: 10px;
+  --gap-card-gap: 16px;
 
   /* Shadows — source/DESIGN.md §4 */
   --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.025), 0 10px 26px -14px rgba(15, 23, 42, 0.08);
@@ -146,6 +181,14 @@
 }
 
 :root {
+  /* Named spacing tokens for direct CSS var(--spacing-*) lookups (not exposed to @theme width lookup). */
+  --spacing-xs: 4px;
+  --spacing-sm: 8px;
+  --spacing-md: 14px;
+  --spacing-lg: 16px;
+  --spacing-xl: 20px;
+  --spacing-2xl: 24px;
+  --spacing-select-max-h: 256px;
   /* 出处：F0 G-16 补充（协调人 2026-12-30 批准，非 DESIGN.md 原文） */
   --z-sticky: 20;
   --z-drawer: 40;

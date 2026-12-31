@@ -138,12 +138,24 @@ test("dev component showcase passes dual-viewport redlines and full keyboard ope
   await page.keyboard.press("Escape");
   await expect(page.getByRole("tooltip")).toHaveCount(0);
 
-  // 6. ConfirmDialog: Enter opens, Tab traps focus inside, Escape closes and restores focus
+  // 6. ConfirmDialog: Enter opens, card width >= 320px at both viewports, Tab traps focus inside, Escape closes and restores focus
   const openDialogBtn = page.getByTestId("showcase-dialog").getByRole("button", { name: "打开常规确认弹窗" });
   await openDialogBtn.focus();
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog");
   await expect(dialog).toBeVisible();
+  await expect
+    .poll(async () => Math.round((await dialog.boundingBox())?.width ?? 0), {
+      message: "ConfirmDialog@1440 width must be >= 320px",
+    })
+    .toBeGreaterThanOrEqual(320);
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect
+    .poll(async () => Math.round((await dialog.boundingBox())?.width ?? 0), {
+      message: "ConfirmDialog@1024 width must be >= 320px",
+    })
+    .toBeGreaterThanOrEqual(320);
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.keyboard.press("Tab");
   const activeInDialog = await page.evaluate(() =>
     Boolean(document.activeElement?.closest('[role="dialog"]')),

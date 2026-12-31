@@ -72,7 +72,7 @@ export function SessionExpiredPage() {
         </span>
         <h1 className="m-0 text-page-title text-on-surface">{t("errors.sessionExpiredTitle")}</h1>
         <p role="status" className="m-0 flex items-center gap-xs text-body-sm text-on-surface-body">
-          <AlertCircle className="h-lg w-lg shrink-0 text-risk" aria-hidden="true" />
+          <AlertCircle className="h-4 w-4 shrink-0 text-risk" aria-hidden="true" />
           <span>{t("errors.sessionExpiredDescription")}</span>
         </p>
         <PrimaryButton asChild>

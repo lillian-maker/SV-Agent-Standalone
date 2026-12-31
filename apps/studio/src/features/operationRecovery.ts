@@ -3,15 +3,22 @@ import {
   ApiResponseParseError,
   ApiTransportError,
   isAbortError,
-} from "../api/client";
+} from "../api/http";
 import { PRODUCT_IDENTITY } from "../config/productIdentity";
 
 export type RecoverableOperationKind = "product_import" | "script_generation";
 
 type OperationState = "submitting" | "unknown" | "recovering" | "accepted";
 
+export interface RecoverySessionScope {
+  tenant_id: string;
+  user_id: string;
+}
+
 export interface OperationRecord {
   schema_version: 1;
+  tenant_id: string;
+  user_id: string;
   idempotency_key: string;
   kind: RecoverableOperationKind;
   request: {
@@ -27,13 +34,60 @@ export interface OperationRecord {
   updated_at: string;
 }
 
-const STORAGE_KEY = `${PRODUCT_IDENTITY.slug}.studio.operation-recovery.v1`;
+export const STUDIO_RECOVERY_KEY_PREFIX = "sv-studio.";
+const LEGACY_RECOVERY_KEY_PREFIX = `${PRODUCT_IDENTITY.slug}.studio.`;
+const STORAGE_KEY = `${STUDIO_RECOVERY_KEY_PREFIX}operation-recovery.v1`;
 const MAX_RECORDS = 20;
 const STORAGE_PROBE_KEY = "__sv_studio_storage_probe__";
 
 let storageDegraded = false;
+let activeRecoveryScope: RecoverySessionScope | null = null;
 const storageListeners = new Set<() => void>();
 const memoryStorageFallback = new Map<string, string>();
+
+function isValidScope(scope: RecoverySessionScope | null | undefined): scope is RecoverySessionScope {
+  return Boolean(
+    scope &&
+      typeof scope.tenant_id === "string" &&
+      scope.tenant_id.length > 0 &&
+      typeof scope.user_id === "string" &&
+      scope.user_id.length > 0,
+  );
+}
+
+function resolveScope(scope?: RecoverySessionScope | null): RecoverySessionScope | null {
+  const candidate = scope !== undefined ? scope : activeRecoveryScope;
+  return isValidScope(candidate) ? candidate : null;
+}
+
+export function setActiveRecoveryScope(scope: RecoverySessionScope | null): void {
+  const next = isValidScope(scope)
+    ? { tenant_id: scope.tenant_id, user_id: scope.user_id }
+    : null;
+  if (activeRecoveryScope === null && next === null) return;
+  if (
+    activeRecoveryScope !== null &&
+    next !== null &&
+    activeRecoveryScope.tenant_id === next.tenant_id &&
+    activeRecoveryScope.user_id === next.user_id
+  ) {
+    return;
+  }
+  activeRecoveryScope = next;
+}
+
+export function getActiveRecoveryScope(): RecoverySessionScope | null {
+  return activeRecoveryScope;
+}
+
+export function matchesRecoveryScope(
+  record: { tenant_id?: unknown; user_id?: unknown } | null | undefined,
+  scope?: RecoverySessionScope | null,
+): boolean {
+  const effective = resolveScope(scope);
+  if (!effective || !record) return false;
+  return record.tenant_id === effective.tenant_id && record.user_id === effective.user_id;
+}
 
 function markStorageDegraded() {
   if (storageDegraded) return;
@@ -57,6 +111,7 @@ export function subscribeStorageDegraded(listener: () => void): () => void {
 
 export function resetStorageDegradedForTests(): void {
   storageDegraded = false;
+  activeRecoveryScope = null;
   storageListeners.clear();
   memoryStorageFallback.clear();
 }
@@ -135,6 +190,88 @@ export function safeSessionRemoveItem(key: string): boolean {
   }
 }
 
+function isStudioRecoveryKey(key: string): boolean {
+  return key.startsWith(STUDIO_RECOVERY_KEY_PREFIX) || key.startsWith(LEGACY_RECOVERY_KEY_PREFIX);
+}
+
+/**
+ * Remove all `sv-studio.*` (and legacy `<slug>.studio.*`) recovery keys from sessionStorage
+ * and the in-memory fallback. Called automatically during logout.
+ */
+export function clearStudioRecoveryStorage(): void {
+  for (const key of [...memoryStorageFallback.keys()]) {
+    if (isStudioRecoveryKey(key)) {
+      memoryStorageFallback.delete(key);
+    }
+  }
+  const store = getSafeSessionStorage();
+  if (!store) return;
+  try {
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < store.length; i += 1) {
+      const key = store.key(i);
+      if (key && isStudioRecoveryKey(key)) {
+        keysToRemove.push(key);
+      }
+    }
+    for (const key of keysToRemove) {
+      store.removeItem(key);
+    }
+  } catch {
+    markStorageDegraded();
+  }
+}
+
+/**
+ * Shared session-scoped writer for recovery modules (e.g. F2a `intentRecovery`).
+ * Attaches `tenant_id` and `user_id` and fails closed when unauthenticated.
+ */
+export function writeScopedRecoveryRecord<T extends Record<string, unknown>>(
+  key: string,
+  payload: T,
+  scope?: RecoverySessionScope | null,
+): boolean {
+  const effective = resolveScope(scope);
+  if (!effective) return false;
+  const scoped: T & RecoverySessionScope = {
+    ...payload,
+    tenant_id: effective.tenant_id,
+    user_id: effective.user_id,
+  };
+  return safeSessionSetItem(key, JSON.stringify(scoped));
+}
+
+/**
+ * Shared session-scoped reader for recovery modules (e.g. F2a `intentRecovery`).
+ * Discards and removes any record whose `tenant_id`/`user_id` does not match the current session.
+ */
+export function readScopedRecoveryRecord<T extends Record<string, unknown>>(
+  key: string,
+  scope?: RecoverySessionScope | null,
+): (T & RecoverySessionScope) | null {
+  const effective = resolveScope(scope);
+  // While session is loading or unauthenticated, fail closed without deleting persisted records.
+  if (!effective) return null;
+  const raw = safeSessionGetItem(key);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as unknown;
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+      safeSessionRemoveItem(key);
+      return null;
+    }
+    const record = parsed as Record<string, unknown>;
+    if (!matchesRecoveryScope(record, effective)) {
+      safeSessionRemoveItem(key);
+      return null;
+    }
+    return record as T & RecoverySessionScope;
+  } catch {
+    safeSessionRemoveItem(key);
+    return null;
+  }
+}
+
 function stableJson(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
   if (value && typeof value === "object") {
@@ -153,14 +290,31 @@ function fingerprint(value: unknown): string {
   return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
-function readRecords(): OperationRecord[] {
+function readRecords(scope?: RecoverySessionScope | null): OperationRecord[] {
+  const effective = resolveScope(scope);
+  // While session is loading or unauthenticated, fail closed without deleting persisted records.
+  if (!effective) return [];
   const value = safeSessionGetItem(STORAGE_KEY);
   if (!value) return [];
   try {
-    const records = JSON.parse(value) as unknown;
-    if (!Array.isArray(records)) return [];
-    return records.filter(isOperationRecord);
+    const parsed = JSON.parse(value) as unknown;
+    if (!Array.isArray(parsed)) {
+      safeSessionRemoveItem(STORAGE_KEY);
+      return [];
+    }
+    const matched = parsed.filter(
+      (item): item is OperationRecord => isOperationRecord(item) && matchesRecoveryScope(item, effective),
+    );
+    if (matched.length !== parsed.length) {
+      if (matched.length === 0) {
+        safeSessionRemoveItem(STORAGE_KEY);
+      } else {
+        writeRecords(matched);
+      }
+    }
+    return matched;
   } catch {
+    safeSessionRemoveItem(STORAGE_KEY);
     return [];
   }
 }
@@ -169,6 +323,10 @@ function isOperationRecord(value: unknown): value is OperationRecord {
   if (!value || typeof value !== "object") return false;
   const record = value as Partial<OperationRecord>;
   return record.schema_version === 1
+    && typeof record.tenant_id === "string"
+    && record.tenant_id.length > 0
+    && typeof record.user_id === "string"
+    && record.user_id.length > 0
     && typeof record.idempotency_key === "string"
     && (record.kind === "product_import" || record.kind === "script_generation")
     && typeof record.request?.route === "string"
@@ -195,8 +353,12 @@ function writeRecords(records: OperationRecord[]) {
   safeSessionSetItem(STORAGE_KEY, JSON.stringify(evictOverflow(records)));
 }
 
-function updateRecord(idempotencyKey: string, change: (record: OperationRecord) => OperationRecord) {
-  const records = readRecords();
+function updateRecord(
+  idempotencyKey: string,
+  change: (record: OperationRecord) => OperationRecord,
+  scope?: RecoverySessionScope | null,
+) {
+  const records = readRecords(scope);
   const index = records.findIndex((record) => record.idempotency_key === idempotencyKey);
   if (index < 0) return null;
   const next = change(records[index]);
@@ -205,11 +367,21 @@ function updateRecord(idempotencyKey: string, change: (record: OperationRecord) 
   return next;
 }
 
-export function beginOperation(kind: RecoverableOperationKind, request: OperationRecord["request"]): OperationRecord {
+export function beginOperation(
+  kind: RecoverableOperationKind,
+  request: OperationRecord["request"],
+  scope?: RecoverySessionScope | null,
+): OperationRecord {
+  const effective = resolveScope(scope);
+  if (!effective) {
+    throw new Error("Cannot record recoverable operation without an authenticated tenant/user scope.");
+  }
   const digest = fingerprint(request);
   const now = new Date().toISOString();
   const record: OperationRecord = {
     schema_version: 1,
+    tenant_id: effective.tenant_id,
+    user_id: effective.user_id,
     idempotency_key: generateClientId(),
     kind,
     request: JSON.parse(JSON.stringify(request)) as OperationRecord["request"],
@@ -221,20 +393,21 @@ export function beginOperation(kind: RecoverableOperationKind, request: Operatio
     created_at: now,
     updated_at: now,
   };
-  writeRecords([...readRecords(), record]);
+  writeRecords([...readRecords(effective), record]);
   return record;
 }
 
-export function readOperationRecords(): readonly OperationRecord[] {
-  return readRecords();
+export function readOperationRecords(scope?: RecoverySessionScope | null): readonly OperationRecord[] {
+  return readRecords(scope);
 }
 
 export function findUnknownOperation(
   kind: RecoverableOperationKind,
   route: string,
   digest?: string,
+  scope?: RecoverySessionScope | null,
 ): OperationRecord | null {
-  return readRecords()
+  return readRecords(scope)
     .reverse()
     .find((record) => record.kind === kind
       && record.request.route === route
@@ -250,33 +423,53 @@ export function isUnknownOperationFailure(error: unknown): boolean {
   return false;
 }
 
-export function markOperationUnknown(idempotencyKey: string) {
-  return updateRecord(idempotencyKey, (record) => ({
-    ...record,
-    state: "unknown",
-    updated_at: new Date().toISOString(),
-  }));
+export function markOperationUnknown(idempotencyKey: string, scope?: RecoverySessionScope | null) {
+  return updateRecord(
+    idempotencyKey,
+    (record) => ({
+      ...record,
+      state: "unknown",
+      updated_at: new Date().toISOString(),
+    }),
+    scope,
+  );
 }
 
-export function markOperationRecovering(idempotencyKey: string) {
-  return updateRecord(idempotencyKey, (record) => ({
-    ...record,
-    state: "recovering",
-    updated_at: new Date().toISOString(),
-  }));
+export function markOperationRecovering(idempotencyKey: string, scope?: RecoverySessionScope | null) {
+  return updateRecord(
+    idempotencyKey,
+    (record) => ({
+      ...record,
+      state: "recovering",
+      updated_at: new Date().toISOString(),
+    }),
+    scope,
+  );
 }
 
-export function markOperationAccepted(idempotencyKey: string, jobPath: string) {
-  return updateRecord(idempotencyKey, (record) => ({
-    ...record,
-    job_path: jobPath,
-    state: "accepted",
-    updated_at: new Date().toISOString(),
-  }));
+export function markOperationAccepted(
+  idempotencyKey: string,
+  jobPath: string,
+  scope?: RecoverySessionScope | null,
+) {
+  return updateRecord(
+    idempotencyKey,
+    (record) => ({
+      ...record,
+      job_path: jobPath,
+      state: "accepted",
+      updated_at: new Date().toISOString(),
+    }),
+    scope,
+  );
 }
 
-export function recordJobObservation(jobPath: string, state: string) {
-  const records = readRecords();
+export function recordJobObservation(
+  jobPath: string,
+  state: string,
+  scope?: RecoverySessionScope | null,
+) {
+  const records = readRecords(scope);
   const now = new Date().toISOString();
   let changed = false;
   const next = records.map((record) => {

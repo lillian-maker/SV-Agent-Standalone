@@ -334,7 +334,7 @@ export function AssetDetailDrawer({ assetId, tenantId, m, onClose }: AssetDetail
               onClick={onClose}
               className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-sm border-0 bg-transparent text-on-surface-body cursor-pointer hover:bg-surface-soft hover:text-on-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
             >
-              <X className="h-lg w-lg" aria-hidden="true" />
+              <X className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
 
@@ -346,7 +346,7 @@ export function AssetDetailDrawer({ assetId, tenantId, m, onClose }: AssetDetail
               className="flex flex-col gap-sm rounded-lg border border-risk-line bg-risk-soft p-md text-body-sm text-risk"
             >
               <span className="inline-flex items-center gap-sm">
-                <AlertCircle className="h-lg w-lg shrink-0" aria-hidden="true" />
+                <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>{isNotFound ? m.detailNotFound : m.detailError}</span>
               </span>
               {!isNotFound ? (
@@ -440,7 +440,7 @@ export function AssetDetailDrawer({ assetId, tenantId, m, onClose }: AssetDetail
                 <section className="flex flex-col gap-sm border-t border-border pt-md">
                   <div className="flex flex-wrap items-center justify-between gap-sm">
                     <h3 className="m-0 inline-flex items-center gap-xs text-section-title text-on-surface">
-                      <ShieldCheck className="h-lg w-lg text-primary" aria-hidden="true" />
+                      <ShieldCheck className="h-4 w-4 text-primary" aria-hidden="true" />
                       <span>{m.deliveryTitle}</span>
                     </h3>
                     {envelope ? (

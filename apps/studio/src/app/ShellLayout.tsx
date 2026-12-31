@@ -243,7 +243,7 @@ export function ShellLayout() {
                   onClick={() => setMenuOpen(false)}
                   className="studio-transition-fast inline-flex h-select-height items-center gap-sm rounded-sm px-sm text-label-sm text-on-surface-body no-underline hover:bg-surface-soft hover:text-on-surface"
                 >
-                  <UserRound className="h-lg w-lg shrink-0" aria-hidden="true" />
+                  <UserRound className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>{t("common.navAccount")}</span>
                 </Link>
                 <Link
@@ -251,7 +251,7 @@ export function ShellLayout() {
                   onClick={() => setMenuOpen(false)}
                   className="studio-transition-fast inline-flex h-select-height items-center gap-sm rounded-sm px-sm text-label-sm text-on-surface-body no-underline hover:bg-surface-soft hover:text-on-surface"
                 >
-                  <FolderOpen className="h-lg w-lg shrink-0" aria-hidden="true" />
+                  <FolderOpen className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>{t("common.navProjectsFull")}</span>
                 </Link>
                 <button
@@ -259,7 +259,7 @@ export function ShellLayout() {
                   onClick={() => setLocale(locale === "zh-CN" ? "en-US" : "zh-CN")}
                   className="studio-transition-fast inline-flex h-select-height w-full items-center gap-sm rounded-sm border-0 bg-transparent px-sm text-left text-label-sm text-on-surface-body cursor-pointer hover:bg-surface-soft hover:text-on-surface"
                 >
-                  <Globe className="h-lg w-lg shrink-0" aria-hidden="true" />
+                  <Globe className="h-4 w-4 shrink-0" aria-hidden="true" />
                   <span>{locale === "zh-CN" ? t("common.localeEn") : t("common.localeZh")}</span>
                 </button>
               </div>

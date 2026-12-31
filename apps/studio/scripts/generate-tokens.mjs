@@ -21,6 +21,8 @@ const G16_PROVENANCE_COMMENT =
   "/* 出处：F0 G-16 补充（协调人 2026-12-30 批准，非 DESIGN.md 原文） */";
 
 // Approved F0 G-16 additions (not in source/DESIGN.md yaml).
+const NAMED_SPACING_SCALE = new Set(["xs", "sm", "md", "lg", "xl", "2xl"]);
+
 const G16_Z_INDEX = {
   sticky: "20",
   drawer: "40",
@@ -102,30 +104,55 @@ export function buildTokensCss(tokens) {
   // Spacing
   lines.push("  /* Spacing — source/DESIGN.md §5 */");
   lines.push(`  --spacing: ${tokens.spacing.unit.value};`);
+  lines.push("  /*");
+  lines.push("   * Named spacing keys (xs..2xl) and component/layout dimensions are scoped to Tailwind v4");
+  lines.push("   * semantic namespaces (--width/--height/--size/--padding/--margin/--gap/--space/--inset)");
+  lines.push("   * instead of --spacing-* inside @theme so max-w/min-w keep --container-* widths and");
+  lines.push("   * zero max-w/min-w/w/h/size rules reference var(--spacing-*). Direct var(--spacing-*) refs live in :root.");
+  lines.push("   */");
   for (const [key, entry] of Object.entries(tokens.spacing)) {
-    if (key === "unit") continue;
-    lines.push(`  --spacing-${key}: ${entry.value};`);
+    if (!NAMED_SPACING_SCALE.has(key)) continue;
+    lines.push(`  --padding-${key}: ${entry.value};`);
+    lines.push(`  --margin-${key}: ${entry.value};`);
+    lines.push(`  --gap-${key}: ${entry.value};`);
+    lines.push(`  --space-${key}: ${entry.value};`);
+    lines.push(`  --inset-${key}: ${entry.value};`);
   }
 
-  // Component dimensions derived verbatim from tokens.json components.*
+  // Layout & component dimensions — source/DESIGN.md §4 & §5
   lines.push("");
-  lines.push("  /* Component dimensions — source/DESIGN.md §4 components */");
+  lines.push("  /* Layout & component dimensions — source/DESIGN.md §4 & §5 */");
+  const sp = tokens.spacing;
   const comps = tokens.components;
   const wellPad = parsePaddingParts(comps["surface-well"].padding);
   const tooltipPad = parsePaddingParts(comps["tooltip-glass"].padding);
-  lines.push(`  --spacing-btn-height: ${comps["button-primary"].height};`);
-  lines.push(`  --spacing-segment-height: ${comps["segment-active"].height};`);
-  lines.push(`  --spacing-segment-pad: ${comps["segment-track"].padding};`);
-  lines.push(`  --spacing-select-height: ${comps["select-trigger"].height};`);
-  lines.push(`  --spacing-select-popover-pad: ${comps["select-popover"].padding};`);
-  lines.push(`  --spacing-checkbox-size: ${comps["checkbox-custom"].width};`);
-  lines.push(`  --spacing-badge-height: ${comps["badge-neutral"].height};`);
-  lines.push(`  --spacing-well-py: ${wellPad[0]};`);
-  lines.push(`  --spacing-well-px: ${wellPad[1]};`);
-  lines.push(`  --spacing-tooltip-py: ${tooltipPad[0]};`);
-  lines.push(`  --spacing-tooltip-px: ${tooltipPad[1]};`);
+  lines.push(`  --width-rail-width: ${sp["rail-width"].value};`);
+  lines.push(`  --width-checkbox-size: ${comps["checkbox-custom"].width};`);
+  lines.push(`  --width-select-height: ${comps["select-trigger"].height};`);
+  lines.push(`  --width-touch-target: ${sp["touch-target"].value};`);
+  lines.push(`  --height-topbar-height-narrow: ${sp["topbar-height-narrow"].value};`);
+  lines.push(`  --height-filter-bar-height: ${sp["filter-bar-height"].value};`);
+  lines.push(`  --height-top-card-height: ${sp["top-card-height"].value};`);
+  lines.push(`  --height-bar-height: ${sp["bar-height"].value};`);
+  lines.push(`  --height-touch-target: ${sp["touch-target"].value};`);
+  lines.push(`  --height-btn-height: ${comps["button-primary"].height};`);
+  lines.push(`  --height-segment-height: ${comps["segment-active"].height};`);
+  lines.push(`  --height-select-height: ${comps["select-trigger"].height};`);
+  lines.push(`  --height-checkbox-size: ${comps["checkbox-custom"].width};`);
+  lines.push(`  --height-badge-height: ${comps["badge-neutral"].height};`);
   lines.push("  /* Select popover max-height — source/DESIGN.md §7 */");
-  lines.push(`  --spacing-select-max-h: ${DESIGN_SECTION7_DIMENSIONS["select-max-h"]};`);
+  lines.push(`  --height-select-max-h: ${DESIGN_SECTION7_DIMENSIONS["select-max-h"]};`);
+  lines.push(`  --size-checkbox-size: ${comps["checkbox-custom"].width};`);
+  lines.push(`  --size-touch-target: ${sp["touch-target"].value};`);
+  lines.push(`  --padding-page-padding: ${sp["page-padding"].value};`);
+  lines.push(`  --padding-card-padding: ${sp["card-padding"].value};`);
+  lines.push(`  --padding-segment-pad: ${comps["segment-track"].padding};`);
+  lines.push(`  --padding-select-popover-pad: ${comps["select-popover"].padding};`);
+  lines.push(`  --padding-well-py: ${wellPad[0]};`);
+  lines.push(`  --padding-well-px: ${wellPad[1]};`);
+  lines.push(`  --padding-tooltip-py: ${tooltipPad[0]};`);
+  lines.push(`  --padding-tooltip-px: ${tooltipPad[1]};`);
+  lines.push(`  --gap-card-gap: ${sp["card-gap"].value};`);
   lines.push("");
 
   // Shadows
@@ -143,6 +170,12 @@ export function buildTokensCss(tokens) {
 
   // G-16 supplement in :root so reduced-motion overrides propagate cleanly everywhere.
   lines.push(":root {");
+  lines.push("  /* Named spacing tokens for direct CSS var(--spacing-*) lookups (not exposed to @theme width lookup). */");
+  for (const [key, entry] of Object.entries(tokens.spacing)) {
+    if (!NAMED_SPACING_SCALE.has(key)) continue;
+    lines.push(`  --spacing-${key}: ${entry.value};`);
+  }
+  lines.push(`  --spacing-select-max-h: ${DESIGN_SECTION7_DIMENSIONS["select-max-h"]};`);
   lines.push(`  ${G16_PROVENANCE_COMMENT}`);
   for (const [key, val] of Object.entries(G16_Z_INDEX)) {
     lines.push(`  --z-${key}: ${val};`);

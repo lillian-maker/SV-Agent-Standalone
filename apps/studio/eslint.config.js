@@ -83,6 +83,7 @@ export default tseslint.config(
       "studio-design/no-tailwind-arbitrary-values": "error",
       "studio-design/no-inline-visual-style": "error",
       "studio-design/no-native-form-controls": "error",
+      "studio-design/no-ambiguous-size-scale": "error",
     },
   },
   {
