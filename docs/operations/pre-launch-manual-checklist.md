@@ -50,10 +50,10 @@
 - [ ] 确认生产环境 `REM_MCP_ALLOWED_ORIGINS` 默认保持为空（拒绝任何浏览器 `Origin` 请求及 `OPTIONS` 预检，返回 `403` 且无 `Access-Control-Allow-*` 头）。
 - [ ] 如确有受控浏览器客户端需要跨域调用 MCP 源，仅在评审批准后追加精确 origin（禁止使用通配符 `*`）。
 
-## 9. F1 新前端切换与占位页替换
+## 9. 新前端镜像打包与上线复核
 
-- [ ] F1（`apps/studio`）通过全部验收后，将构建产物 `apps/studio/dist` 挂载或打包至 `web` 容器的 `/usr/share/nginx/html/`，替换 `infra/studio-placeholder/index.html`。
-- [ ] 切换后验证 `/` 正常加载新前端、`/ops/` 旧调试台与 `/embed/*` 重定向不受影响、SSE 事件流无缓冲逐条到达。
+- [x] `apps/web/Dockerfile` 已在独立 `studio-build` 阶段以 `VITE_USE_MOCKS=false` 构建 `apps/studio/dist` 并打入 `/usr/share/nginx/html/`（不再包含 `infra/studio-placeholder/index.html`）。
+- [ ] 部署前运行 `apps/web/scripts/verify-web-image.sh <image-tag>`，确认 `/`、`/assets`、`/assets/`、`/projects/<id>`、`/products/<id>`、`/billing`、`/account` 均返回 `200` 与 `index.html`（`no-store`），`/_studio/*` 返回长缓存，缺失静态文件返回 `404`，镜像内零 `.map` 与零 mock/MSW 标记，且 `/ops/`、`/embed/*`、SSE 行为正常。
 
 ## 10. 已知局限与上线前核查
 

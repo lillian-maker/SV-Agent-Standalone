@@ -12,6 +12,7 @@ export function OfflineBanner() {
   return (
     <div
       role="alert"
+      data-testid="offline-banner"
       className="flex items-center gap-sm rounded-lg border border-risk-line bg-risk-soft px-md py-sm text-label-sm text-risk"
     >
       <WifiOff className="h-4 w-4 shrink-0" aria-hidden="true" />

@@ -10,7 +10,7 @@ test("lazy route chunk 404 renders friendly retryable ErrorBoundary and recovers
   await expect(page.getByTestId("create-page")).toBeVisible();
 
   let intercepted = false;
-  await page.route("**/assets/BillingPage-*.js", async (route) => {
+  await page.route("**/_studio/BillingPage-*.js", async (route) => {
     intercepted = true;
     await route.fulfill({
       status: 404,
@@ -27,7 +27,7 @@ test("lazy route chunk 404 renders friendly retryable ErrorBoundary and recovers
   await expect(alert).toBeVisible();
   await expect(alert.getByRole("heading", { name: "页面渲染出现问题" })).toBeVisible();
 
-  await page.unroute("**/assets/BillingPage-*.js");
+  await page.unroute("**/_studio/BillingPage-*.js");
   await alert.getByRole("button", { name: "重试" }).click();
   await expect(page).toHaveURL(/\/billing$/);
   await expect(page.getByRole("heading", { level: 1, name: "用量与点数" })).toBeVisible();

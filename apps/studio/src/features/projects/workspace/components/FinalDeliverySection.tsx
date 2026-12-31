@@ -10,6 +10,7 @@ import {
 import { useState } from "react";
 import { Link } from "react-router-dom";
 
+import { ApiProblem, probeAuthorizedResource } from "../../../../api/http";
 import { SecondaryButton, PrimaryButton } from "../../../../components/ui/Button";
 import { Card } from "../../../../components/ui/Card";
 import { StatusBadge } from "../../../../components/ui/StatusBadge";
@@ -58,15 +59,19 @@ export function FinalDeliverySection({
   const passedCount = checks.filter((c) => c.status === "pass").length;
   const totalCount = checks.length;
   const isReviewFailed = review?.verdict === "fail";
+  const isDeliveryBlocked = isReviewFailed || envelope?.acceptance_status === "rejected";
+  const blockedNoticeId = isDeliveryBlocked ? `final-blocked-reason-${project.id}` : undefined;
 
   const triggerAuthorizedDownload = async (
     resourcePath: string,
     filename: string,
     setBusy: (busy: boolean) => void,
   ) => {
+    if (isDeliveryBlocked) return;
     setBusy(true);
     try {
       const { url } = await workspaceApi.authorizeResourcePath(resourcePath);
+      await probeAuthorizedResource(url);
       const anchor = document.createElement("a");
       anchor.href = url;
       anchor.download = filename;
@@ -74,8 +79,15 @@ export function FinalDeliverySection({
       anchor.click();
       anchor.remove();
       onNotify(m.actionSuccessDownloadStarted, "info");
-    } catch {
-      onNotify(m.failAssetRightsHeadline, "risk");
+    } catch (err) {
+      if (
+        err instanceof ApiProblem &&
+        (err.problem.status === 409 || err.problem.code === "ARTIFACT_WAIVED_NOT_DELIVERABLE")
+      ) {
+        onNotify(m.failWaivedArtifactHeadline, "risk");
+      } else {
+        onNotify(m.failAssetRightsHeadline, "risk");
+      }
     } finally {
       setBusy(false);
     }
@@ -131,7 +143,9 @@ export function FinalDeliverySection({
             <PrimaryButton
               size="sm"
               loading={downloadingVideo}
-              disabled={downloadingVideo}
+              disabled={downloadingVideo || isDeliveryBlocked}
+              aria-describedby={blockedNoticeId}
+              title={isDeliveryBlocked ? m.finalDownloadBlockedNotice : undefined}
               onClick={() => {
                 void triggerAuthorizedDownload(
                   videoDownloadPath,
@@ -150,7 +164,9 @@ export function FinalDeliverySection({
             <SecondaryButton
               size="sm"
               loading={downloadingBundle}
-              disabled={downloadingBundle}
+              disabled={downloadingBundle || isDeliveryBlocked}
+              aria-describedby={blockedNoticeId}
+              title={isDeliveryBlocked ? m.finalDownloadBlockedNotice : undefined}
               onClick={() => {
                 void triggerAuthorizedDownload(
                   bundleDownloadPath,
@@ -185,12 +201,13 @@ export function FinalDeliverySection({
         </div>
       </div>
 
-      {isReviewFailed ? (
+      {isDeliveryBlocked ? (
         <div
+          id={blockedNoticeId}
           role="alert"
           className="rounded-lg border border-risk-line bg-risk-soft px-md py-sm text-body-sm text-risk"
         >
-          {m.finalReviewFailNotice}
+          {isReviewFailed ? m.finalReviewFailNotice : m.finalDownloadBlockedNotice}
         </div>
       ) : null}
 

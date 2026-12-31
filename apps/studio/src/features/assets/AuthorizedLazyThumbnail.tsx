@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { NeutralBadge } from "../../components/ui/Badge";
 import { cn } from "../../lib/utils";
+import { normalizeAssetKind } from "./assetKind";
 import { authorizeThumbnailUrl } from "./assetsApi";
 
 interface AuthorizedLazyThumbnailProps {
@@ -18,13 +19,14 @@ interface AuthorizedLazyThumbnailProps {
 }
 
 function AssetKindIcon({ kind }: { kind: string }) {
-  if (kind === "final_video" || kind === "clip") {
+  const normalized = normalizeAssetKind(kind);
+  if (normalized === "final_video" || normalized === "video_clip") {
     return <Film className="h-6 w-6 text-primary" aria-hidden="true" />;
   }
-  if (kind === "voiceover_audio") {
+  if (normalized === "voiceover_audio") {
     return <Mic className="h-6 w-6 text-primary" aria-hidden="true" />;
   }
-  if (kind === "subtitle") {
+  if (normalized === "subtitle_track") {
     return <FileText className="h-6 w-6 text-primary" aria-hidden="true" />;
   }
   return <ImageIcon className="h-6 w-6 text-primary" aria-hidden="true" />;

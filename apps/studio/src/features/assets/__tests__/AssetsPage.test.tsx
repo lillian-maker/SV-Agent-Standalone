@@ -287,4 +287,211 @@ describe("AssetsPage", () => {
     expect(cardTexts).not.toContain("Images");
     expect(cardTexts).toContain("Voiceover");
   });
+
+  it("disables download and reuse buttons with visible reasons when flags are false, and shows friendly 409 errors (F-ACC-013)", async () => {
+    const waivedItem = {
+      ...makeAsset(91),
+      id: "66666666-6666-4666-8666-000000000091",
+      title: "免扣冻结成片",
+      asset_kind: "final_video",
+      downloadable: false,
+      reusable: false,
+    };
+    const reuseOnlyBlocked = {
+      ...makeAsset(92),
+      id: "66666666-6666-4666-8666-000000000092",
+      title: "仅禁复用资产",
+      asset_kind: "video_clip",
+      downloadable: true,
+      reusable: false,
+    };
+    const downloadBlocked409 = {
+      ...makeAsset(93),
+      id: "66666666-6666-4666-8666-000000000093",
+      title: "后端409拦截资产",
+      asset_kind: "final_video",
+      downloadable: true,
+      reusable: true,
+    };
+
+    server.use(
+      http.get("/api/v1/studio/media-assets", () =>
+        HttpResponse.json({
+          items: [waivedItem, reuseOnlyBlocked, downloadBlocked409],
+          next_cursor: null,
+          has_more: false,
+        }),
+      ),
+      http.get("/api/v1/studio/media-assets/:assetId", ({ params }) => {
+        const match = [waivedItem, reuseOnlyBlocked, downloadBlocked409].find(
+          (i) => i.id === params.assetId,
+        );
+        return HttpResponse.json({
+          ...(match ?? waivedItem),
+          content_hash: "a".repeat(64),
+          known_unknowns: [],
+        });
+      }),
+      http.post("/api/v1/auth/resource-tickets", async ({ request }) => {
+        const body = (await request.json()) as { resource_path: string };
+        return HttpResponse.json({ resource_path: body.resource_path, expires_in_seconds: 120 });
+      }),
+      http.get("/api/v1/media-assets/:assetId/file", () =>
+        HttpResponse.json(
+          {
+            type: "/problems/artifact-waived",
+            title: "Not deliverable",
+            status: 409,
+            detail: "Waived",
+            code: "ARTIFACT_WAIVED_NOT_DELIVERABLE",
+            request_id: "req-409-dl",
+          },
+          { status: 409, headers: { "Content-Type": "application/problem+json" } },
+        ),
+      ),
+      http.post("/api/v1/studio/media-assets/:assetId/reuse", () =>
+        HttpResponse.json(
+          {
+            type: "/problems/artifact-waived",
+            title: "Not deliverable",
+            status: 409,
+            detail: "Waived",
+            code: "ARTIFACT_WAIVED_NOT_DELIVERABLE",
+            request_id: "req-409-reuse",
+          },
+          { status: 409, headers: { "Content-Type": "application/problem+json" } },
+        ),
+      ),
+    );
+
+    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    const user = userEvent.setup();
+    renderAssets(["/assets"], "zh-CN");
+
+    const cards = await screen.findAllByTestId("asset-card");
+    expect(cards).toHaveLength(3);
+
+    // Card 0: both disabled + reason visible on card
+    expect(within(cards[0]).getByRole("button", { name: "下载" })).toBeDisabled();
+    expect(within(cards[0]).getByRole("button", { name: "复用到新项目" })).toBeDisabled();
+    expect(cards[0].textContent).toMatch(/免扣|冻结|未通过交付校验/);
+
+    // Card 1: only reuse disabled + reason visible
+    expect(within(cards[1]).getByRole("button", { name: "下载" })).not.toBeDisabled();
+    expect(within(cards[1]).getByRole("button", { name: "复用到新项目" })).toBeDisabled();
+    expect(within(cards[1]).getByText(/暂不支持复用到新项目/)).toBeInTheDocument();
+
+    // Open drawer for waived card -> buttons disabled
+    await user.click(within(cards[0]).getByRole("button", { name: "免扣冻结成片" }));
+    const drawer = await screen.findByRole("dialog", { name: "资产详情" });
+    expect(within(drawer).getByRole("button", { name: "下载" })).toBeDisabled();
+    expect(within(drawer).getByRole("button", { name: "复用到新项目" })).toBeDisabled();
+    await user.keyboard("{Escape}");
+
+    // Card 2: enabled locally, backend returns 409 -> friendly alert and no anchor click
+    await user.click(within(cards[2]).getByRole("button", { name: "下载" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(/未通过交付校验|免扣|冻结/);
+    expect(anchorClick).not.toHaveBeenCalled();
+
+    // Reuse dialog 409 shows friendly error
+    await user.click(within(cards[2]).getByRole("button", { name: "复用到新项目" }));
+    const reuseDialog = await screen.findByRole("dialog", { name: "基于此资产创建新项目" });
+    await user.click(within(reuseDialog).getByRole("button", { name: "创建并进入项目" }));
+    expect(await within(reuseDialog).findByRole("alert")).toHaveTextContent(/未通过交付校验/);
+
+    anchorClick.mockRestore();
+  });
+
+  it("maps all backend asset_kind values accurately (never falling back to '全部') and loads more cards past 24 (INFO-05)", async () => {
+    const kinds = [
+      "final_video",
+      "video_clip",
+      "keyframe_image",
+      "thumbnail_image",
+      "voiceover_audio",
+      "subtitle_track",
+      "mystery_kind",
+    ];
+    const kindItems = kinds.map((kind, i) => ({
+      ...makeAsset(i + 1),
+      id: `66666666-6666-4666-8666-${String(i + 200).padStart(12, "0")}`,
+      title: `类型测试-${kind}`,
+      asset_kind: kind,
+    }));
+    const seenKindQueries: Array<string | null> = [];
+
+    server.use(
+      http.get("/api/v1/studio/media-assets", ({ request }) => {
+        const url = new URL(request.url);
+        seenKindQueries.push(url.searchParams.get("asset_kind"));
+        const cursor = url.searchParams.get("cursor");
+        if (cursor === "page-2") {
+          return HttpResponse.json({
+            items: Array.from({ length: 24 }, (_, i) => makeAsset(25 + i)),
+            next_cursor: "page-3",
+            has_more: true,
+          });
+        }
+        if (cursor === "page-3") {
+          return HttpResponse.json({
+            items: Array.from({ length: 24 }, (_, i) => makeAsset(49 + i)),
+            next_cursor: null,
+            has_more: false,
+          });
+        }
+        return HttpResponse.json({
+          items: Array.from({ length: 24 }, (_, i) =>
+            i < kindItems.length ? kindItems[i] : makeAsset(i + 1),
+          ),
+          next_cursor: "page-2",
+          has_more: true,
+        });
+      }),
+      http.get("/api/v1/studio/media-assets/:assetId", ({ params }) => {
+        const found = kindItems.find((i) => i.id === params.assetId) ?? makeAsset(1);
+        return HttpResponse.json({ ...found, content_hash: "b".repeat(64), known_unknowns: [] });
+      }),
+    );
+
+    const user = userEvent.setup();
+    renderAssets(["/assets"], "zh-CN");
+
+    expect(await screen.findByText("类型测试-final_video")).toBeInTheDocument();
+    const cards = screen.getAllByTestId("asset-card");
+    expect(cards).toHaveLength(24);
+    expect(cards[0]).toHaveTextContent("成片");
+    expect(cards[1]).toHaveTextContent("片段");
+    expect(cards[2]).toHaveTextContent("图片");
+    expect(cards[3]).toHaveTextContent("图片");
+    expect(cards[4]).toHaveTextContent("配音");
+    expect(cards[5]).toHaveTextContent("字幕");
+    expect(cards[6]).not.toHaveTextContent("全部");
+
+    // Drawer badge for final_video & mystery_kind never displays "全部"
+    await user.click(within(cards[0]).getByRole("button", { name: "类型测试-final_video" }));
+    const drawer = await screen.findByRole("dialog", { name: "资产详情" });
+    expect(within(drawer).getByText("成片")).toBeInTheDocument();
+    expect(within(drawer).queryByText("全部")).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
+
+    await user.click(within(cards[6]).getByRole("button", { name: "类型测试-mystery_kind" }));
+    const drawer2 = await screen.findByRole("dialog", { name: "资产详情" });
+    expect(within(drawer2).queryByText("全部")).not.toBeInTheDocument();
+    await user.keyboard("{Escape}");
+
+    // Clicking "加载更多" increases DOM cards from 24 -> 48
+    await user.click(screen.getByRole("button", { name: "加载更多" }));
+    await waitFor(() => expect(screen.getByText("演示资产 25")).toBeInTheDocument());
+    expect(screen.getAllByTestId("asset-card").length).toBeGreaterThan(24);
+    expect(screen.getByText(/已加载 48 项资产/)).toBeInTheDocument();
+
+    // Clicking "加载更多" again loads 72 total (virtualization keeps DOM bounded)
+    await user.click(screen.getByRole("button", { name: "加载更多" }));
+    await waitFor(() => expect(screen.getByText(/已加载 72 项资产/)).toBeInTheDocument());
+
+    // Clicking "片段" tab sends canonical backend enum value "video_clip"
+    await user.click(screen.getByRole("tab", { name: "片段" }));
+    await waitFor(() => expect(seenKindQueries).toContain("video_clip"));
+  });
 });

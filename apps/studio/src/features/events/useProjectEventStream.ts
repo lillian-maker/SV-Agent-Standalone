@@ -9,6 +9,7 @@ import {
   notifyUnauthorized,
   parseProblemFromResponse,
 } from "../../api/http";
+import { reportNetworkOffline, reportNetworkOnline } from "../../api/networkStatus";
 import type { ProjectStreamEvent } from "../../api/types";
 import { useDocumentHidden } from "../polling/useVisibilityPolling";
 
@@ -106,7 +107,8 @@ export function useProjectEventStream({
 }: UseProjectEventStreamOptions): UseProjectEventStreamResult {
   const queryClient = useQueryClient();
   const hidden = useDocumentHidden();
-  const streamKey = `${projectId ?? ""}:${initialSequence}`;
+  // Key state ONLY by projectId so refreshed latest_event_sequence never aborts/reconnects the stream (F-ACC-007).
+  const streamKey = projectId ?? "";
 
   interface StreamState {
     key: string;
@@ -124,23 +126,33 @@ export function useProjectEventStream({
     errorCode: null,
   });
 
-  const activeStreamKeyRef = useRef(streamKey);
+  const initialSequenceRef = useRef(initialSequence);
+  const initializedProjectRef = useRef<string | null>(null);
   const lastSeqRef = useRef(initialSequence);
   const seenSeqsRef = useRef<Set<number>>(new Set());
   const onEventRef = useRef(onEvent);
+
+  useEffect(() => {
+    initialSequenceRef.current = initialSequence;
+  }, [initialSequence]);
 
   useEffect(() => {
     onEventRef.current = onEvent;
   }, [onEvent]);
 
   useEffect(() => {
-    if (!enabled || !projectId || hidden) {
+    if (!projectId) {
+      initializedProjectRef.current = null;
+      return;
+    }
+    if (!enabled || hidden) {
       return;
     }
 
-    if (activeStreamKeyRef.current !== streamKey) {
-      activeStreamKeyRef.current = streamKey;
-      lastSeqRef.current = initialSequence;
+    if (initializedProjectRef.current !== projectId) {
+      initializedProjectRef.current = projectId;
+      const startSeq = initialSequenceRef.current;
+      lastSeqRef.current = startSeq;
       seenSeqsRef.current = new Set();
     }
 
@@ -159,7 +171,7 @@ export function useProjectEventStream({
                 key: streamKey,
                 status: "idle",
                 events: [],
-                lastSequence: initialSequence,
+                lastSequence: lastSeqRef.current,
                 errorCode: null,
               };
         return updater(base);
@@ -246,6 +258,7 @@ export function useProjectEventStream({
           headers,
           signal: controller.signal,
         });
+        reportNetworkOnline();
 
         if (response.status === 401) {
           const problem = await parseProblemFromResponse(response, controller.signal);
@@ -308,6 +321,7 @@ export function useProjectEventStream({
         if (disposed || isAbortError(error) || controller.signal.aborted) {
           return;
         }
+        reportNetworkOffline();
         scheduleReconnect();
       }
     };
@@ -319,7 +333,7 @@ export function useProjectEventStream({
       if (reconnectTimer !== null) clearTimeout(reconnectTimer);
       activeController?.abort();
     };
-  }, [projectId, initialSequence, streamKey, enabled, hidden, queryClient, baseReconnectMs, maxReconnectMs]);
+  }, [projectId, streamKey, enabled, hidden, queryClient, baseReconnectMs, maxReconnectMs]);
 
   const active = state.key === streamKey;
   const effectiveStatus: EventStreamStatus =

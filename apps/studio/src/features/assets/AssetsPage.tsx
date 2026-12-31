@@ -37,25 +37,29 @@ import { useAuth } from "../auth/useAuth";
 import { formatIsoDate } from "../billing/formatters";
 import { pluralEn } from "../shared/pluralize";
 import { AssetDetailDrawer } from "./AssetDetailDrawer";
+import { getAssetKindBadge } from "./assetKind";
 import {
   assetsApi,
   downloadAssetWithTicket,
+  isAssetBlockedError,
   type ReuseAssetPayload,
 } from "./assetsApi";
 import { AuthorizedLazyThumbnail } from "./AuthorizedLazyThumbnail";
 import { getAssetsMessages, type AssetsMessages } from "./messages";
 import { ReuseAssetDialog } from "./ReuseAssetDialog";
 
-type AssetKindFilter = "all" | "final_video" | "clip" | "keyframe_image" | "voiceover_audio";
+type AssetKindFilter = "all" | "final_video" | "video_clip" | "keyframe_image" | "voiceover_audio";
 
 const VALID_KINDS = new Set<AssetKindFilter>([
   "all",
   "final_video",
-  "clip",
+  "video_clip",
   "keyframe_image",
   "voiceover_audio",
 ]);
-const VIRTUAL_THRESHOLD = 24;
+// Start virtualizing after 2 full pages (48 items) so clicking "Load more" from page 1
+// visibly increases rendered cards (24 -> 48) while 1,000-asset lists stay virtualized.
+const VIRTUAL_THRESHOLD = 48;
 const ESTIMATED_ROW_HEIGHT = 440;
 const OVERSCAN_ROWS = 2;
 
@@ -82,14 +86,7 @@ function useGridColumns(): number {
 }
 
 function getKindBadge(kind: string, m: AssetsMessages): { label: string; isFinal: boolean } {
-  if (kind === "final_video") return { label: m.badgeFinalVideo, isFinal: true };
-  if (kind === "clip") return { label: m.badgeClip, isFinal: false };
-  if (kind === "keyframe_image" || kind === "thumbnail_image") {
-    return { label: m.badgeImage, isFinal: false };
-  }
-  if (kind === "voiceover_audio") return { label: m.badgeVoiceover, isFinal: false };
-  if (kind === "subtitle") return { label: m.badgeSubtitle, isFinal: false };
-  return { label: m.kindAll, isFinal: false };
+  return getAssetKindBadge(kind, m);
 }
 
 function formatDurationBadge(seconds: number | null): string | null {
@@ -111,7 +108,8 @@ export function AssetsPage() {
   const tenantId = activeTenantId ?? "";
 
   const [searchParams, setSearchParams] = useSearchParams();
-  const rawKind = searchParams.get("kind") ?? "all";
+  const rawKindParam = searchParams.get("kind") ?? "all";
+  const rawKind = rawKindParam === "clip" ? "video_clip" : rawKindParam;
   const kindFilter: AssetKindFilter = VALID_KINDS.has(rawKind as AssetKindFilter)
     ? (rawKind as AssetKindFilter)
     : "all";
@@ -190,6 +188,10 @@ export function AssetsPage() {
       if (kindFilter !== "all") {
         if (kindFilter === "keyframe_image") {
           if (item.asset_kind !== "keyframe_image" && item.asset_kind !== "thumbnail_image") {
+            return false;
+          }
+        } else if (kindFilter === "video_clip") {
+          if (item.asset_kind !== "video_clip" && item.asset_kind !== "clip") {
             return false;
           }
         } else if (item.asset_kind !== kindFilter) {
@@ -303,8 +305,8 @@ export function AssetsPage() {
     setCardDownloadError(null);
     try {
       await downloadAssetWithTicket(item.id, item.title);
-    } catch {
-      setCardDownloadError(m.downloadError);
+    } catch (err) {
+      setCardDownloadError(isAssetBlockedError(err) ? m.downloadBlockedError : m.downloadError);
     }
   };
 
@@ -369,7 +371,7 @@ export function AssetsPage() {
               options={[
                 { value: "all", label: m.kindAll },
                 { value: "final_video", label: m.kindFinalVideo },
-                { value: "clip", label: m.kindClip },
+                { value: "video_clip", label: m.kindClip },
                 { value: "keyframe_image", label: m.kindImage },
                 { value: "voiceover_audio", label: m.kindVoiceover },
               ]}
@@ -575,6 +577,19 @@ export function AssetsPage() {
                     </div>
                   ) : null}
 
+                  {!item.downloadable || !item.reusable ? (
+                    <p
+                      id={`asset-block-reason-${item.id}`}
+                      className="m-0 text-caption text-on-surface-muted"
+                    >
+                      {!item.downloadable && !item.reusable
+                        ? m.assetDeliveryBlockedNote
+                        : !item.downloadable
+                          ? m.downloadDisabledNote
+                          : m.reuseDisabledNote}
+                    </p>
+                  ) : null}
+
                   <div className="mt-auto flex flex-wrap items-center gap-xs border-t border-border pt-sm">
                     <SecondaryButton
                       size="sm"
@@ -586,6 +601,8 @@ export function AssetsPage() {
                     <SecondaryButton
                       size="sm"
                       disabled={!item.downloadable}
+                      aria-describedby={!item.downloadable ? `asset-block-reason-${item.id}` : undefined}
+                      title={!item.downloadable ? (!item.reusable ? m.assetDeliveryBlockedNote : m.downloadDisabledNote) : undefined}
                       onClick={() => void handleQuickDownload(item)}
                     >
                       <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -594,6 +611,8 @@ export function AssetsPage() {
                     <PrimaryButton
                       size="sm"
                       disabled={!item.reusable}
+                      aria-describedby={!item.reusable ? `asset-block-reason-${item.id}` : undefined}
+                      title={!item.reusable ? (!item.downloadable ? m.assetDeliveryBlockedNote : m.reuseDisabledNote) : undefined}
                       onClick={() => {
                         quickReuseMutation.reset();
                         setQuickReuseAsset(item);

@@ -144,11 +144,12 @@ function main() {
     violations.push(...scanIndexHtml(indexHtmlPath, fs.readFileSync(indexHtmlPath, "utf-8")));
   }
 
-  const distAssetsDir = path.join(studioRoot, "dist/assets");
-  if (fs.existsSync(distAssetsDir)) {
-    for (const name of fs.readdirSync(distAssetsDir).filter((f) => f.endsWith(".css")).sort()) {
-      const cssText = fs.readFileSync(path.join(distAssetsDir, name), "utf-8");
-      violations.push(...scanDistCssForSpacingShadowing(cssText, `dist/assets/${name}`));
+  const distDir = path.join(studioRoot, "dist");
+  if (fs.existsSync(distDir)) {
+    for (const cssFile of walkCssFiles(distDir).sort()) {
+      const cssText = fs.readFileSync(cssFile, "utf-8");
+      const rel = path.relative(studioRoot, cssFile).replaceAll("\\", "/");
+      violations.push(...scanDistCssForSpacingShadowing(cssText, rel));
     }
   }
 

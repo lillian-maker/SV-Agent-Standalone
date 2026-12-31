@@ -47,6 +47,9 @@ export interface FailureMessageBundle {
   failAssetRightsHeadline: string;
   failAssetRightsCreditImpact: string;
   failAssetRightsNextAction: string;
+  failWaivedArtifactHeadline: string;
+  failWaivedArtifactCreditImpact: string;
+  failWaivedArtifactNextAction: string;
   failEnvelopeHeadline: string;
   failEnvelopeCreditImpact: string;
   failEnvelopeNextAction: string;
@@ -305,6 +308,17 @@ export function classifyWorkspaceFailure(
         headline: safeDetail ?? msg.failRunFinishedHeadline,
         creditImpact: msg.failRunFinishedCreditImpact,
         nextAction: msg.failRunFinishedNextAction,
+        retryable: false,
+        requiresFactConfirm: false,
+        requiresBudgetOverride: false,
+        requiresBilling: false,
+      };
+    case "ARTIFACT_WAIVED_NOT_DELIVERABLE":
+      return {
+        code,
+        headline: safeDetail ?? msg.failWaivedArtifactHeadline,
+        creditImpact: msg.failWaivedArtifactCreditImpact,
+        nextAction: msg.failWaivedArtifactNextAction,
         retryable: false,
         requiresFactConfirm: false,
         requiresBudgetOverride: false,

@@ -1,5 +1,5 @@
 import { issueResourceTicket } from "../../api/auth";
-import { apiUrl, encodePathSegment, request } from "../../api/http";
+import { ApiProblem, apiUrl, encodePathSegment, probeAuthorizedResource, request } from "../../api/http";
 import { getAuthorizedMediaUrl } from "../../api/media";
 import type { DeliveryEnvelopeOutput } from "../../api/generated/openapi";
 import type {
@@ -73,6 +73,16 @@ export async function authorizeThumbnailUrl(
   return apiUrl(safePath);
 }
 
+export function isAssetBlockedError(err: unknown): boolean {
+  if (!(err instanceof ApiProblem)) return false;
+  return (
+    err.problem.status === 409 ||
+    err.problem.status === 403 ||
+    err.problem.code === "ARTIFACT_WAIVED_NOT_DELIVERABLE" ||
+    err.problem.code === "MEDIA_ASSET_RIGHTS_BLOCKED"
+  );
+}
+
 export async function downloadAssetWithTicket(
   assetId: string,
   filename: string,
@@ -82,6 +92,9 @@ export async function downloadAssetWithTicket(
     { kind: "media_asset_file", assetId, disposition: "attachment" },
     options,
   );
+  // Precheck with a 1-byte range request so 409 waived/frozen responses show a friendly alert
+  // instead of navigating the browser to raw Problem JSON.
+  await probeAuthorizedResource(url, options?.signal);
   if (typeof document !== "undefined") {
     const anchor = document.createElement("a");
     anchor.href = url;

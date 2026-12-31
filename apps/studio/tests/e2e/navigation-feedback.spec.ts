@@ -9,7 +9,7 @@ test("slow lazy route shows indeterminate progress bar and aria-busy within 600m
   await page.getByRole("link", { name: "使用 Sage 账号登录" }).click();
   await expect(page.getByTestId("create-page")).toBeVisible();
 
-  await page.route("**/assets/BillingPage-*.js", async (route) => {
+  await page.route("**/_studio/BillingPage-*.js", async (route) => {
     await new Promise((resolve) => setTimeout(resolve, 1200));
     if (page.isClosed()) return;
     try {
@@ -39,8 +39,8 @@ test("unauthenticated cold /products/:id does not preload shell or product chunk
   const unexpectedChunks: string[] = [];
   page.on("request", (req) => {
     const url = req.url();
-    if (/\/assets\/(?:ShellLayout|GlobalTaskContext|entry)-[^/]+\.js/.test(url)) {
-      unexpectedChunks.push(url.split("/assets/")[1]);
+    if (/\/_studio\/(?:ShellLayout|GlobalTaskContext|entry)-[^/]+\.js/.test(url)) {
+      unexpectedChunks.push(url.split("/_studio/")[1]);
     }
   });
 

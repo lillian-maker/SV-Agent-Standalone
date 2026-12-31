@@ -9,7 +9,9 @@ import {
   checkLazyChunkBudgets,
   scanDistCssForSpacingShadowing,
   scanDistForMapFiles,
+  scanDistForMockArtifacts,
   scanEntrySourcemapSources,
+  scanSourcemapForMockSources,
 } from "../../../scripts/check-bundle-budget.mjs";
 import studioDesignPlugin from "../../../scripts/eslint-plugin-studio-design.mjs";
 
@@ -171,5 +173,34 @@ describe("bundle budget lazy chunk and entry sourcemap guards", () => {
     } finally {
       fs.rmSync(tmp, { recursive: true, force: true });
     }
+  });
+
+  it("blocks mock middleware and MSW artifacts in production dist and sourcemaps", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "studio-mock-guard-"));
+    try {
+      const assetsDir = path.join(tmp, "_studio");
+      fs.mkdirSync(assetsDir, { recursive: true });
+      fs.writeFileSync(path.join(tmp, "index.html"), '<script type="module" src="/_studio/index.js"></script>');
+      fs.writeFileSync(path.join(assetsDir, "index.js"), "console.log('clean production build');");
+      expect(scanDistForMockArtifacts(tmp)).toEqual([]);
+
+      fs.writeFileSync(path.join(assetsDir, "leak.js"), "const k = 'sv_studio_mock_session'; setupServer();");
+      const violations = scanDistForMockArtifacts(tmp);
+      expect(violations.length).toBeGreaterThanOrEqual(2);
+      expect(violations.join("\n")).toContain("[dist-mock-forbidden]");
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+
+    expect(scanSourcemapForMockSources(["src/api/http.ts"], "_studio/index.js")).toEqual([]);
+    expect(scanSourcemapForMockSources(["../../src/mocks/handlers.ts"], "_studio/chunk.js")[0]).toContain(
+      "[mock-source-forbidden]",
+    );
+    expect(scanSourcemapForMockSources(["node_modules/msw/lib/core/index.mjs"], "_studio/chunk.js")[0]).toContain(
+      "[mock-source-forbidden]",
+    );
+    expect(
+      scanSourcemapForMockSources(["../../docs/product/studio/mocks/manifest.json"], "_studio/chunk.js")[0],
+    ).toContain("[mock-source-forbidden]");
   });
 });

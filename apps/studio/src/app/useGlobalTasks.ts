@@ -10,6 +10,8 @@ export interface TrackProjectInput {
 
 export interface GlobalTaskContextValue {
   tasks: GlobalTaskItem[];
+  trackedProjectId: string | null;
+  getTrackedSequence: (projectId: string) => number;
   trackProject: (input: TrackProjectInput) => void;
   untrackProject: (projectId: string) => void;
   upsertTask: (task: GlobalTaskItem) => void;

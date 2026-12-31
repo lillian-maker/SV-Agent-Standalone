@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { ProjectStreamEvent } from "../api/types";
 import type { GlobalTaskItem, GlobalTaskStatus } from "../components/ui/GlobalTaskBar";
@@ -29,6 +29,12 @@ function deriveStatusFromEvent(event: ProjectStreamEvent, current: GlobalTaskSta
 export function GlobalTaskProvider({ children }: { children: ReactNode }) {
   const [tasks, setTasks] = useState<GlobalTaskItem[]>([]);
   const [tracked, setTracked] = useState<TrackProjectInput | null>(null);
+  const lastSeqByProjectRef = useRef<Map<string, number>>(new Map());
+
+  const getTrackedSequence = useCallback(
+    (projectId: string) => lastSeqByProjectRef.current.get(projectId) ?? 0,
+    [],
+  );
 
   const upsertTask = useCallback((task: GlobalTaskItem) => {
     setTasks((prev) => {
@@ -45,7 +51,10 @@ export function GlobalTaskProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const trackProject = useCallback((input: TrackProjectInput) => {
-    setTracked(input);
+    const existingSeq = lastSeqByProjectRef.current.get(input.projectId) ?? 0;
+    const nextSeq = Math.max(existingSeq, input.initialSequence ?? 0);
+    lastSeqByProjectRef.current.set(input.projectId, nextSeq);
+    setTracked({ ...input, initialSequence: nextSeq });
     setTasks((prev) => {
       if (prev.some((item) => item.id === input.projectId)) return prev;
       return [
@@ -66,6 +75,10 @@ export function GlobalTaskProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const handleStreamEvent = useCallback((event: ProjectStreamEvent) => {
+    const prevSeq = lastSeqByProjectRef.current.get(event.project_id) ?? 0;
+    if (event.sequence > prevSeq) {
+      lastSeqByProjectRef.current.set(event.project_id, event.sequence);
+    }
     setTasks((prev) =>
       prev.map((item) => {
         if (item.projectId !== event.project_id) return item;
@@ -96,8 +109,16 @@ export function GlobalTaskProvider({ children }: { children: ReactNode }) {
   });
 
   const value = useMemo<GlobalTaskContextValue>(
-    () => ({ tasks, trackProject, untrackProject, upsertTask, dismissTask }),
-    [tasks, trackProject, untrackProject, upsertTask, dismissTask],
+    () => ({
+      tasks,
+      trackedProjectId: tracked?.projectId ?? null,
+      getTrackedSequence,
+      trackProject,
+      untrackProject,
+      upsertTask,
+      dismissTask,
+    }),
+    [tasks, tracked?.projectId, getTrackedSequence, trackProject, untrackProject, upsertTask, dismissTask],
   );
 
   return <GlobalTaskContext.Provider value={value}>{children}</GlobalTaskContext.Provider>;

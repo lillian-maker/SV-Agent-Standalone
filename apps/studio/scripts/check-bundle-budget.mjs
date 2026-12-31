@@ -56,16 +56,24 @@ function parseArgs(argv) {
   return opts;
 }
 
-function normalizeAssetRel(rawHref) {
+function normalizeAssetRel(rawHref, basePrefix = "/") {
   const withoutQuery = rawHref.split("?")[0].split("#")[0];
-  const assetsIdx = withoutQuery.indexOf("/assets/");
-  if (assetsIdx !== -1) {
-    return withoutQuery.slice(assetsIdx + 1);
+  const normalizedBase = basePrefix.startsWith("/") ? basePrefix : `/${basePrefix}`;
+  if (normalizedBase !== "/" && withoutQuery.startsWith(normalizedBase)) {
+    return withoutQuery.slice(normalizedBase.length).replace(/^\/+/, "");
   }
   if (withoutQuery.startsWith("./")) {
     return withoutQuery.slice(2);
   }
   return withoutQuery.replace(/^\/+/, "");
+}
+
+function resolveAssetsDirName(entryJsList) {
+  for (const rel of entryJsList) {
+    const dir = path.posix.dirname(rel.replaceAll("\\", "/"));
+    if (dir && dir !== ".") return dir;
+  }
+  return "_studio";
 }
 
 function measureFile(filePath) {
@@ -181,6 +189,60 @@ export function scanDistForMapFiles(distDir) {
   return violations.sort();
 }
 
+const MOCK_ARTIFACT_PATTERNS = [
+  { label: "msw-module", re: /\bmockServiceWorker\b|\bsetupServer\b|\bsetupWorker\b|\bfrom\s+["']msw["']|\/node_modules\/msw\// },
+  { label: "mock-session-cookie", re: /\bsv_studio_mock_session\b/ },
+  { label: "mock-api-middleware", re: /\bcreateMockApiMiddleware\b|\bmock-api-middleware\b/ },
+];
+
+const MOCK_SOURCE_PATTERNS = [
+  /(?:^|\/)src\/mocks\//i,
+  /(?:^|\/)docs\/product\/studio\/mocks\//i,
+  /(?:^|\/)scripts\/mock-api-middleware/i,
+  /(?:^|\/)node_modules\/msw\//i,
+];
+
+export function scanDistForMockArtifacts(distDir) {
+  const violations = [];
+  if (!fs.existsSync(distDir)) return violations;
+  const walk = (dir) => {
+    for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+      } else if (/\.(?:mjs|js|html|css)$/i.test(entry.name)) {
+        const content = fs.readFileSync(full, "utf-8");
+        const rel = path.relative(distDir, full);
+        for (const rule of MOCK_ARTIFACT_PATTERNS) {
+          if (rule.re.test(content)) {
+            violations.push(
+              `[dist-mock-forbidden] ${rel}: matched ${rule.label}; production dist must not contain mock/MSW artifacts`,
+            );
+          }
+        }
+      }
+    }
+  };
+  walk(distDir);
+  return violations.sort();
+}
+
+export function scanSourcemapForMockSources(sources, fileName = "chunk.js") {
+  const violations = [];
+  for (const rawSource of sources) {
+    const normalized = String(rawSource).replaceAll("\\", "/");
+    for (const pattern of MOCK_SOURCE_PATTERNS) {
+      if (pattern.test(normalized)) {
+        violations.push(
+          `[mock-source-forbidden] ${fileName}: production bundle must not include mock/MSW source: ${normalized}`,
+        );
+        break;
+      }
+    }
+  }
+  return violations;
+}
+
 function buildTempSourcemaps(studioRoot) {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "studio-smap-"));
   const res = spawnSync(
@@ -188,7 +250,7 @@ function buildTempSourcemaps(studioRoot) {
     ["vite", "build", "--outDir", tmpDir],
     {
       cwd: studioRoot,
-      env: { ...process.env, STUDIO_BUILD_SOURCEMAP: "hidden" },
+      env: { ...process.env, VITE_USE_MOCKS: "false", STUDIO_BUILD_SOURCEMAP: "hidden" },
       encoding: "utf-8",
       stdio: "pipe",
     },
@@ -212,7 +274,8 @@ function main() {
 
   const indexHtml = fs.readFileSync(indexPath, "utf-8");
   const entry = collectEntryAssets(indexHtml);
-  const assetsDir = path.join(opts.distDir, "assets");
+  const assetsDirName = resolveAssetsDirName(entry.js);
+  const assetsDir = path.join(opts.distDir, assetsDirName);
   const allAssets = fs.existsSync(assetsDir)
     ? fs.readdirSync(assetsDir).filter((name) => name.endsWith(".js") || name.endsWith(".css")).sort()
     : [];
@@ -250,14 +313,15 @@ function main() {
   const cssShadowingViolations = [];
   for (const name of allAssets.filter((asset) => asset.endsWith(".css"))) {
     const cssText = fs.readFileSync(path.join(assetsDir, name), "utf-8");
-    cssShadowingViolations.push(...scanDistCssForSpacingShadowing(cssText, `assets/${name}`));
+    cssShadowingViolations.push(...scanDistCssForSpacingShadowing(cssText, `${assetsDirName}/${name}`));
   }
 
   const lazyJsChunks = allAssets
-    .filter((name) => name.endsWith(".js") && !entry.js.includes(`assets/${name}`))
-    .map((name) => ({ file: `assets/${name}`, ...measureFile(path.join(assetsDir, name)) }));
+    .filter((name) => name.endsWith(".js") && !entry.js.includes(`${assetsDirName}/${name}`))
+    .map((name) => ({ file: `${assetsDirName}/${name}`, ...measureFile(path.join(assetsDir, name)) }));
 
   const distMapViolations = scanDistForMapFiles(opts.distDir);
+  const distMockViolations = scanDistForMockArtifacts(opts.distDir);
   const lazyChunkViolations = checkLazyChunkBudgets(lazyJsChunks, opts.maxLazyJsGzip);
   const entrySourceViolations = [];
   const defaultDistDir = path.resolve(import.meta.dirname, "..", "dist");
@@ -290,6 +354,18 @@ function main() {
         const map = JSON.parse(fs.readFileSync(mapPath, "utf-8"));
         const sources = Array.isArray(map.sources) ? map.sources : [];
         entrySourceViolations.push(...scanEntrySourcemapSources(sources, rel));
+        entrySourceViolations.push(...scanSourcemapForMockSources(sources, rel));
+      }
+      // Also verify zero mock/MSW sources appear in any lazy chunk sourcemap.
+      const smapAssetsDir = path.join(smapDir, assetsDirName);
+      if (fs.existsSync(smapAssetsDir)) {
+        for (const name of fs.readdirSync(smapAssetsDir).filter((f) => f.endsWith(".js.map")).sort()) {
+          const map = JSON.parse(fs.readFileSync(path.join(smapAssetsDir, name), "utf-8"));
+          const sources = Array.isArray(map.sources) ? map.sources : [];
+          entrySourceViolations.push(
+            ...scanSourcemapForMockSources(sources, `${assetsDirName}/${name.slice(0, -4)}`),
+          );
+        }
       }
     }
   } finally {
@@ -300,6 +376,7 @@ function main() {
 
   const violations = [
     ...distMapViolations,
+    ...distMockViolations,
     ...cssShadowingViolations,
     ...lazyChunkViolations,
     ...entrySourceViolations,

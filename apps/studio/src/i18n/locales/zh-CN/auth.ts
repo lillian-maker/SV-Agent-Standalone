@@ -9,4 +9,15 @@ export const zhAuth = {
   sessionExpiredNotice: "登录已过期，请重新登录。",
   logoutLocalOnlyNotice:
     "本机已退出并清除本地缓存，但未能通知服务端结束会话；如需确保其他会话失效，请重新登录后再次退出。",
+  authErrorOidcUpstreamUnavailable: "登录服务暂时不可用，请稍后重试；账号与点数未受影响。",
+  authErrorOidcStateMismatch: "登录会话已过期或不匹配，请重新发起登录。",
+  authErrorOidcNonceMismatch: "登录安全校验未通过，请重新发起登录。",
+  authErrorOidcCodeExchangeFailed: "未能完成登录验证，请重新登录；账号与点数未受影响。",
+  authErrorOidcTokenInvalid: "登录凭证无效或已过期，请重新登录。",
+  authErrorRateLimited: "登录请求过于频繁，请稍后再试。",
+  authErrorRateLimiterUnavailable: "系统暂时无法处理登录请求，请稍后重试。",
+  authErrorWebAuthDisabled: "当前环境暂未开启网页登录，请联系管理员。",
+  authErrorHttpsRequired: "登录需要使用安全连接（HTTPS），请通过正式地址访问。",
+  authErrorAccessDenied: "登录已取消或被拒绝，请重试。",
+  authErrorGeneric: "登录未能完成，请重试；账号与点数未受影响。",
 };

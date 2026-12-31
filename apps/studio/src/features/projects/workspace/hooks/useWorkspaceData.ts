@@ -118,7 +118,13 @@ export function useWorkspaceData(projectId: string) {
   const queryClient = useQueryClient();
   const hidden = useDocumentHidden();
   const msg = useWorkspaceMessages();
-  const { trackProject, untrackProject, upsertTask } = useGlobalTasks();
+  const {
+    trackProject,
+    untrackProject,
+    upsertTask,
+    trackedProjectId,
+    getTrackedSequence,
+  } = useGlobalTasks();
 
   const [shotProgress, setShotProgress] = useState<Record<string, number>>({});
   const [cancelSummary, setCancelSummary] = useState<ProjectCancelSummary | null>(null);
@@ -323,8 +329,12 @@ export function useWorkspaceData(projectId: string) {
 
   const stream = useProjectEventStream({
     projectId,
-    initialSequence: project?.latest_event_sequence ?? 0,
-    enabled: Boolean(project && !isTerminal),
+    initialSequence: Math.max(
+      project?.latest_event_sequence ?? 0,
+      getTrackedSequence(projectId),
+    ),
+    // Wait until GlobalTaskProvider releases tracking for this project so two streams never overlap (F-ACC-007).
+    enabled: Boolean(project && !isTerminal && trackedProjectId !== projectId),
     onEvent: handleStreamEvent,
   });
 
