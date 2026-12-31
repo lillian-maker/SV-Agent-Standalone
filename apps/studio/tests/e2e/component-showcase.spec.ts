@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 
 const require = createRequire(import.meta.url);
 const axeSource: string = require("axe-core").source;

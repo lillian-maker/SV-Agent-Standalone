@@ -91,6 +91,37 @@ describe("Status pages, ErrorBoundary, offline banner, and global task store", (
     }
   });
 
+  it("resets ErrorBoundary automatically when resetKey changes and omits <main> when contained", () => {
+    const flag = { shouldThrow: true };
+    const origError = console.error;
+    console.error = () => {};
+
+    try {
+      const { container, rerender } = render(
+        <I18nProvider>
+          <ErrorBoundary resetKey="/billing" contained>
+            <ThrowOnce flag={flag} />
+          </ErrorBoundary>
+        </I18nProvider>,
+      );
+      expect(screen.getByRole("alert")).toBeVisible();
+      expect(container.querySelector("main")).toBeNull();
+
+      flag.shouldThrow = false;
+      rerender(
+        <I18nProvider>
+          <ErrorBoundary resetKey="/products" contained>
+            <ThrowOnce flag={flag} />
+          </ErrorBoundary>
+        </I18nProvider>,
+      );
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+      expect(screen.getByText("ok")).toBeVisible();
+    } finally {
+      console.error = origError;
+    }
+  });
+
   it("shows accessible OfflineBanner when browser goes offline and hides on reconnect", async () => {
     const origOnLine = Object.getOwnPropertyDescriptor(window.navigator, "onLine");
     Object.defineProperty(window.navigator, "onLine", { configurable: true, value: false });

@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 
 const require = createRequire(import.meta.url);
 const axeSource: string = require("axe-core").source;
@@ -103,6 +103,7 @@ test("F3 dual-viewport redlines (zh-CN & en-US), URL filters, drawer, delivery i
   expectAuthProbes = false;
 
   // 1. Assets page dual viewport + URL filter back/forward + drawer + delivery info
+  await expect(page.getByRole("heading", { level: 1, name: "资产库" })).toBeVisible();
   await expect(page.getByText("Northwind 随行杯 15秒成片")).toBeVisible();
   await assertRedlines(page, "assets-zh-1440");
 
@@ -128,6 +129,7 @@ test("F3 dual-viewport redlines (zh-CN & en-US), URL filters, drawer, delivery i
 
   // 2. Billing page dual viewport + thousand separators + 503 check
   await page.goto("/billing");
+  await expect(page.getByRole("heading", { level: 1, name: "用量与点数" })).toBeVisible();
   await expect(page.getByText("2,480").first()).toBeVisible();
   await expect(page.getByRole("link", { name: /套餐与充值管理/ })).toBeVisible();
   await assertRedlines(page, "billing-zh-1440");
@@ -174,6 +176,7 @@ test("F3 dual-viewport redlines (zh-CN & en-US), URL filters, drawer, delivery i
 
   // 4. Switch to English via Account page and verify all 4 routes at both viewports
   await page.goto("/account");
+  await expect(page.getByRole("heading", { name: "账户" })).toBeVisible();
   await page.getByRole("tab", { name: "English" }).click();
   await expect(page.getByRole("heading", { name: "Account" })).toBeVisible();
   await assertRedlines(page, "account-en-1440");
@@ -203,6 +206,7 @@ test("F3 dual-viewport redlines (zh-CN & en-US), URL filters, drawer, delivery i
   // 5. Switch workspace & sign out -> back button must not reveal previous content
   await page.getByRole("button", { name: /Open account menu/ }).click();
   await page.getByRole("link", { name: "Account" }).click();
+  await expect(page.getByRole("heading", { name: "Account" })).toBeVisible();
   await page.getByRole("button", { name: "Switch to workspace" }).click();
   await expect(page.getByText("Active").first()).toBeVisible();
   await assertCleanBrowserStorage(page);
@@ -210,10 +214,12 @@ test("F3 dual-viewport redlines (zh-CN & en-US), URL filters, drawer, delivery i
   expectAuthProbes = true;
   await page.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(page).toHaveURL(/\/login(?:\?|$)/);
+  await expect(page.locator("main section").first()).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(/\/login/);
   await page.goto("/assets");
   await expect(page).toHaveURL(/\/login\?return_to=%2Fassets/);
+  await expect(page.locator("main section").first()).toBeVisible();
 
   expect(forbiddenRequests).toEqual([]);
   expect(authHeaderRequests).toEqual([]);
@@ -268,7 +274,9 @@ test("F3 1,000-asset virtualization scroll benchmark and zero offscreen thumbnai
 
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/assets");
+  await expect(page.getByRole("link", { name: "使用 Sage 账号登录" })).toBeVisible();
   await page.getByRole("link", { name: "使用 Sage 账号登录" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "资产库" })).toBeVisible();
   await expect(page.getByText("性能测试资产 1", { exact: true })).toBeVisible();
   await page.waitForTimeout(300);
 

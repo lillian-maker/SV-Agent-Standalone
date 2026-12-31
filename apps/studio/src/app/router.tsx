@@ -97,7 +97,7 @@ export function StudioRoutes() {
   }
 
   return (
-    <ErrorBoundary>
+    <ErrorBoundary resetKey={pathname}>
       <Suspense fallback={<RouteFallbackSkeleton />}>
         <Routes>
           {DevComponentShowcase ? (
