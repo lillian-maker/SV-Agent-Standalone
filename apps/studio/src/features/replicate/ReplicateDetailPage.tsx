@@ -622,7 +622,10 @@ function ReplicateDetailContent() {
               navigate(`/projects/${encodeURIComponent(job.video_project_id)}`);
             }
           }}
-          onError={(code) => setActionErrorCode(code)}
+          onError={(code, retry) => {
+            setActionErrorCode(code);
+            setRetryAfterSeconds(retry);
+          }}
         />
       ) : null}
     </div>

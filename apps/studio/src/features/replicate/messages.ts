@@ -155,6 +155,10 @@ const zh = {
   errNotFrozen: "请先冻结合同，再发起套用",
   errFactUnconfirmed: "所选卖点包含未确认或已驳回条目，请前往商品页确认后再试",
   errStoryboardNotApproved: "请先批准分镜草稿，再创建视频项目",
+  errStoryboardStale: "分镜关联的卖点或脚本已发生变化，当前审批已过期，请刷新后重新核对",
+  errStoryboardNotFound: "未找到对应的分镜草稿，请刷新页面后重试",
+  errIdempotencyConflict: "同一请求键已被用于不同操作参数，请刷新页面后重试",
+  errRateLimited: "操作过于频繁，请稍后再试，本次未扣点",
   errUploadType: "不支持的视频格式，请选择 MP4、MOV 或 WebM 文件",
   errUploadSize: "视频文件超出大小上限，请压缩或裁剪后重试",
   errUploadGeneric: "参考视频上传失败，请重试",
@@ -341,6 +345,10 @@ const en: typeof zh = {
   errNotFrozen: "Lock the remake contract before starting adaptation",
   errFactUnconfirmed: "Selected facts include unconfirmed or rejected items. Confirm them on the product page first",
   errStoryboardNotApproved: "Approve the storyboard draft before creating a video project",
+  errStoryboardStale: "The linked facts or script changed and this storyboard approval is stale. Refresh and review again",
+  errStoryboardNotFound: "The requested storyboard draft was not found. Refresh and try again",
+  errIdempotencyConflict: "This idempotency key was already used with different input. Refresh and retry",
+  errRateLimited: "Too many requests. Please wait a moment and try again; no credits were charged",
   errUploadType: "Unsupported video format. Choose an MP4, MOV, or WebM file",
   errUploadSize: "Video file exceeds the size limit. Trim or compress it and try again",
   errUploadGeneric: "Reference video upload failed. Please try again",
@@ -483,6 +491,16 @@ export function localizeReplicateError(code: string | null | undefined, m: Repli
       return m.errFactUnconfirmed;
     case "STORYBOARD_NOT_APPROVED":
       return m.errStoryboardNotApproved;
+    case "STORYBOARD_APPROVAL_STALE":
+      return m.errStoryboardStale;
+    case "STORYBOARD_NOT_FOUND":
+      return m.errStoryboardNotFound;
+    case "IDEMPOTENCY_CONFLICT":
+      return m.errIdempotencyConflict;
+    case "RATE_LIMITED":
+    case "STUDIO_RATE_LIMITED":
+    case "TOO_MANY_REQUESTS":
+      return m.errRateLimited;
     case "UPLOAD_PRECHECK_TYPE":
       return m.errUploadType;
     case "UPLOAD_PRECHECK_SIZE":

@@ -26,6 +26,7 @@ import type {
   StudioProjectDetailOutput,
   VideoProjectReviewOutput,
 } from "../../shared/types";
+import { getAspectMessages } from "../aspectMessages";
 import { interpolate, useWorkspaceMessages } from "../workspaceMessages";
 import { AuthorizedWorkspacePlayer } from "./AuthorizedWorkspacePlayer";
 
@@ -203,7 +204,7 @@ export function FinalDeliverySection({
               onClick={onOpenMultiAspect}
               data-testid="btn-open-multi-aspect"
             >
-              <span>{locale === "en-US" ? "Generate aspect ratios" : "生成多尺寸"}</span>
+              <span>{getAspectMessages(locale).openDrawerButton}</span>
             </SecondaryButton>
           ) : null}
 

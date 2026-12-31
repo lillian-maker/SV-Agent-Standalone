@@ -59,16 +59,25 @@ function parseSseFrames(buffer: string): { frames: ParsedSseFrame[]; rest: strin
   return { frames, rest };
 }
 
+export const BATCH_STREAM_INVALIDATE_DELAY_MS = 600;
+
 /**
- * Single batch-level SSE subscription with after_sequence resume and server-state self-healing.
+ * Single batch-level SSE subscription with after_sequence resume, trailing-throttled invalidation,
+ * and server-state self-healing.
  * Never open per-variant project streams (tenant SSE limit defaults to 5).
  */
 export function useBatchEventStream(params: {
   batchId: string | null | undefined;
   initialSequence?: number;
   enabled?: boolean;
+  invalidateDelayMs?: number;
 }) {
-  const { batchId, initialSequence = 0, enabled = true } = params;
+  const {
+    batchId,
+    initialSequence = 0,
+    enabled = true,
+    invalidateDelayMs = BATCH_STREAM_INVALIDATE_DELAY_MS,
+  } = params;
   const queryClient = useQueryClient();
   const [status, setStatus] = useState<BatchStreamStatus>("idle");
   const [lastSequence, setLastSequence] = useState(initialSequence);
@@ -93,11 +102,30 @@ export function useBatchEventStream(params: {
     let disposed = false;
     let controller: AbortController | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let invalidateTimer: ReturnType<typeof setTimeout> | null = null;
     let attempt = 0;
     let serverRetryMs: number | null = null;
 
-    const healFromServer = () => {
+    const clearInvalidateTimer = () => {
+      if (invalidateTimer !== null) {
+        clearTimeout(invalidateTimer);
+        invalidateTimer = null;
+      }
+    };
+
+    const flushInvalidateNow = () => {
+      clearInvalidateTimer();
       void queryClient.invalidateQueries({ queryKey: ["studio", "batch", batchId] });
+    };
+
+    const scheduleInvalidate = () => {
+      if (disposed || invalidateTimer !== null) return;
+      invalidateTimer = setTimeout(() => {
+        invalidateTimer = null;
+        if (!disposed) {
+          void queryClient.invalidateQueries({ queryKey: ["studio", "batch", batchId] });
+        }
+      }, invalidateDelayMs);
     };
 
     const scheduleReconnect = (delayOverride?: number) => {
@@ -123,13 +151,15 @@ export function useBatchEventStream(params: {
         lastSeqRef.current = seq;
         setLastSequence(seq);
       }
-      healFromServer();
 
       const evType = typeof parsed.event_type === "string" ? parsed.event_type : frame.event ?? "";
       if (TERMINAL_BATCH_EVENTS.has(evType)) {
         disposed = true;
+        flushInvalidateNow();
         setStatus("closed");
         controller?.abort();
+      } else {
+        scheduleInvalidate();
       }
     };
 
@@ -170,7 +200,7 @@ export function useBatchEventStream(params: {
 
         if (attempt > 1) {
           // Self-heal state whenever a reconnect succeeds.
-          healFromServer();
+          flushInvalidateNow();
         }
         attempt = 0;
         setStatus("connected");
@@ -195,7 +225,7 @@ export function useBatchEventStream(params: {
       } catch (err) {
         if (disposed || isAbortError(err) || controller?.signal.aborted) return;
         reportNetworkOffline();
-        healFromServer();
+        flushInvalidateNow();
         scheduleReconnect();
       }
     };
@@ -205,9 +235,10 @@ export function useBatchEventStream(params: {
     return () => {
       disposed = true;
       if (timer !== null) clearTimeout(timer);
+      clearInvalidateTimer();
       controller?.abort();
     };
-  }, [batchId, enabled, queryClient]);
+  }, [batchId, enabled, invalidateDelayMs, queryClient]);
 
   return {
     status: !enabled || !batchId ? "idle" : status,

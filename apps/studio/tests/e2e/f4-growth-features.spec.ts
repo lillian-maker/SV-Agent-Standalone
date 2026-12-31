@@ -18,6 +18,66 @@ const ALL_FLAGS_ON = {
   ticket_auth: false,
 };
 
+const REQUIRED_IDEMPOTENT_POST_RULES: Array<{ label: string; pattern: RegExp }> = [
+  { label: "POST /api/v1/viral-replications", pattern: /^\/api\/v1\/viral-replications$/ },
+  {
+    label: "POST /api/v1/viral-replications/{id}/decompose",
+    pattern: /^\/api\/v1\/viral-replications\/[^/]+\/decompose$/,
+  },
+  {
+    label: "POST /api/v1/viral-replications/{id}/contract/freeze",
+    pattern: /^\/api\/v1\/viral-replications\/[^/]+\/contract\/freeze$/,
+  },
+  {
+    label: "POST /api/v1/viral-replications/{id}/adapt",
+    pattern: /^\/api\/v1\/viral-replications\/[^/]+\/adapt$/,
+  },
+  {
+    label: "POST /api/v1/viral-replications/{id}/create-project",
+    pattern: /^\/api\/v1\/viral-replications\/[^/]+\/create-project$/,
+  },
+  {
+    label: "POST /api/v1/storyboards/{id}/approval-events",
+    pattern: /^\/api\/v1\/storyboards\/[^/]+\/approval-events$/,
+  },
+  { label: "POST /api/v1/studio/batches", pattern: /^\/api\/v1\/studio\/batches$/ },
+  {
+    label: "POST /api/v1/studio/video-projects/{id}/derive-aspect-ratios",
+    pattern: /^\/api\/v1\/studio\/video-projects\/[^/]+\/derive-aspect-ratios$/,
+  },
+];
+
+function installIdempotencyKeyAuditor(page: Page) {
+  const seenLabels = new Set<string>();
+  const missingKeys: string[] = [];
+  page.on("request", (req) => {
+    if (req.method().toUpperCase() !== "POST") return;
+    let pathname = "";
+    try {
+      pathname = new URL(req.url()).pathname;
+    } catch {
+      return;
+    }
+    const rule = REQUIRED_IDEMPOTENT_POST_RULES.find((r) => r.pattern.test(pathname));
+    if (!rule) return;
+    seenLabels.add(rule.label);
+    const key = req.headers()["idempotency-key"];
+    if (!key || !key.trim()) {
+      missingKeys.push(`${rule.label} (${pathname})`);
+    }
+  });
+  return {
+    assertAllObservedWithKeys(expectedLabels: string[]) {
+      expect(missingKeys, "Idempotent POST requests missing Idempotency-Key").toEqual([]);
+      for (const label of expectedLabels) {
+        expect(seenLabels.has(label), `Expected idempotent POST not observed: ${label}`).toBe(
+          true,
+        );
+      }
+    },
+  };
+}
+
 async function login(page: Page, targetPath = "/create") {
   await page.goto(targetPath);
   const loginLink = page.getByRole("link", { name: "使用 Sage 账号登录" });
@@ -175,6 +235,7 @@ test.describe("F4 growth capabilities E2E", () => {
     page.on("console", (msg) => {
       if (msg.type() === "error") consoleErrors.push(msg.text());
     });
+    const idemAuditor = installIdempotencyKeyAuditor(page);
 
     await mockMetadataFlags(page);
 
@@ -398,12 +459,21 @@ test.describe("F4 growth capabilities E2E", () => {
     await page.getByTestId("vr-create-project-btn").click();
     await expect(page.getByTestId("project-workspace-page")).toBeVisible();
 
+    idemAuditor.assertAllObservedWithKeys([
+      "POST /api/v1/viral-replications",
+      "POST /api/v1/viral-replications/{id}/decompose",
+      "POST /api/v1/viral-replications/{id}/contract/freeze",
+      "POST /api/v1/viral-replications/{id}/adapt",
+      "POST /api/v1/viral-replications/{id}/create-project",
+      "POST /api/v1/storyboards/{id}/approval-events",
+    ]);
     expect(consoleErrors.filter((e) => !e.includes("401") && !e.includes("403"))).toEqual([]);
   });
 
   test("batch variants flow: estimate, single SSE, 100-variant scroll, compare, paused resume, partial & cancel", async ({
     page,
   }) => {
+    const idemAuditor = installIdempotencyKeyAuditor(page);
     await mockMetadataFlags(page);
     let batchSseCount = 0;
     let projectSseCount = 0;
@@ -543,11 +613,13 @@ test.describe("F4 growth capabilities E2E", () => {
     await expect(page.getByRole("dialog", { name: "确认取消整个批次" })).toBeVisible();
     await page.getByRole("dialog").getByRole("button", { name: "取消整批" }).click();
     await expect(page.getByTestId("batch-status-badge")).toContainText("已取消");
+    idemAuditor.assertAllObservedWithKeys(["POST /api/v1/studio/batches"]);
   });
 
   test("multi-aspect drawer, quota card, and feature flags disabled return 404", async ({
     page,
   }) => {
+    const idemAuditor = installIdempotencyKeyAuditor(page);
     await mockMetadataFlags(page);
     await page.route("**/api/v1/studio/quotas", async (route) => {
       await route.fulfill({
@@ -647,11 +719,15 @@ test.describe("F4 growth capabilities E2E", () => {
     await expect(page.getByRole("heading", { name: /404/ })).toBeVisible();
     await page.goto("/billing");
     await expect(page.getByTestId("billing-quotas-card")).toHaveCount(0);
+    idemAuditor.assertAllObservedWithKeys([
+      "POST /api/v1/studio/video-projects/{id}/derive-aspect-ratios",
+    ]);
   });
 
   test("covers replication error codes, purged banner, batch paused/resume/partial, and quota alert", async ({
     page,
   }) => {
+    const idemAuditor = installIdempotencyKeyAuditor(page);
     await mockMetadataFlags(page);
 
     let decomposeCode = "REFERENCE_RIGHTS_REQUIRED";
@@ -742,5 +818,6 @@ test.describe("F4 growth capabilities E2E", () => {
 
     await page.getByTestId("batch-resume-btn").click();
     await expect(page.getByTestId("batch-partial-banner")).toBeVisible();
+    idemAuditor.assertAllObservedWithKeys(["POST /api/v1/viral-replications/{id}/decompose"]);
   });
 });

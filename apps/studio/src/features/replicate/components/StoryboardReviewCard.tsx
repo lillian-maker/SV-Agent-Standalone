@@ -1,12 +1,14 @@
 import { useQuery } from "@tanstack/react-query";
 import { Check, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
+import { ApiProblem } from "../../../api/http";
 import { PrimaryButton, SecondaryButton } from "../../../components/ui/Button";
 import { Card, CardContent, CardHeader, CardTitle } from "../../../components/ui/Card";
 import { ConfirmDialog } from "../../../components/ui/ConfirmDialog";
 import { StatusBadge } from "../../../components/ui/StatusBadge";
 import { SurfaceWell } from "../../../components/ui/SurfaceWell";
+import { generateClientId } from "../../operationRecovery";
 import { replicateApi } from "../api";
 import type { ReplicateMessages } from "../messages";
 
@@ -18,7 +20,7 @@ export interface StoryboardReviewCardProps {
   creatingProject: boolean;
   hasProject: boolean;
   onOpenProject: () => void;
-  onError: (code: string) => void;
+  onError: (code: string, retryAfterSeconds?: number) => void;
 }
 
 /**
@@ -36,6 +38,11 @@ export function StoryboardReviewCard({
 }: StoryboardReviewCardProps) {
   const [confirmDecision, setConfirmDecision] = useState<"approved" | "rejected" | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const approvalKeyRef = useRef<{ decision: "approved" | "rejected"; key: string } | null>(null);
+
+  useEffect(() => {
+    approvalKeyRef.current = null;
+  }, [storyboardId]);
 
   const previewQuery = useQuery({
     queryKey: ["studio", "replicate-storyboard", storyboardId],
@@ -56,12 +63,26 @@ export function StoryboardReviewCard({
   const handleConfirmDecision = async (decision: "approved" | "rejected") => {
     if (submitting) return;
     setSubmitting(true);
+    const key =
+      approvalKeyRef.current?.decision === decision
+        ? approvalKeyRef.current.key
+        : generateClientId();
+    approvalKeyRef.current = { decision, key };
     try {
-      await replicateApi.submitStoryboardApproval(storyboardId, { decision });
+      await replicateApi.submitStoryboardApproval(
+        storyboardId,
+        { decision },
+        { idempotencyKey: key },
+      );
+      approvalKeyRef.current = null;
       await approvalQuery.refetch();
       onApprovalChanged();
-    } catch {
-      onError("GENERIC");
+    } catch (err) {
+      if (err instanceof ApiProblem) {
+        onError(err.problem.code, err.problem.retry_after_seconds);
+      } else {
+        onError("GENERIC");
+      }
     } finally {
       setSubmitting(false);
     }

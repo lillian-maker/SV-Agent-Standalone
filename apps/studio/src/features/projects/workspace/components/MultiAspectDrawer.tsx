@@ -26,6 +26,11 @@ import {
   type CropAnchor,
   type DeriveMode,
 } from "../aspectApi";
+import {
+  formatAspectMessage,
+  getAspectMessages,
+  localizeAspectError,
+} from "../aspectMessages";
 import { AuthorizedWorkspacePlayer } from "./AuthorizedWorkspacePlayer";
 
 const ALL_RATIOS: AspectRatioValue[] = ["9:16", "16:9", "1:1"];
@@ -46,7 +51,7 @@ export function MultiAspectDrawer({
   onNotify,
 }: MultiAspectDrawerProps) {
   const { locale } = useI18n();
-  const isZh = locale === "zh-CN";
+  const m = getAspectMessages(locale);
   const numFmt = new Intl.NumberFormat(locale);
   const titleId = useId();
   const drawerRef = useRef<HTMLDivElement>(null);
@@ -176,7 +181,7 @@ export function MultiAspectDrawer({
       const merged = [...new Set([...addedIds, ...childIds])];
       writeDerivedChildIds(sourceProject.id, merged);
       setChildIds(merged);
-      onNotify?.(isZh ? "已开始多尺寸派生" : "Aspect ratio derivation started", "info");
+      onNotify?.(m.notifyStarted, "info");
     } catch (err) {
       if (err instanceof ApiProblem) {
         setErrorCode(err.problem.code);
@@ -223,30 +228,13 @@ export function MultiAspectDrawer({
     }
   };
 
-  const errorText = (code: string): string => {
-    if (code === "ASPECT_SOURCE_NOT_READY") {
-      return isZh ? "源成片尚未就绪，无法派生多尺寸" : "Source video is not ready for derivation";
-    }
-    if (code === "SOURCE_CLIPS_UNAVAILABLE") {
-      return isZh ? "缺少原始无字幕镜头片段，无法执行裁切重排" : "Raw shot clips are unavailable for reframing";
-    }
-    if (code === "ARTIFACT_WAIVED_NOT_DELIVERABLE") {
-      return isZh ? "成片已豁免或冻结，不可派生或下载" : "Artifact is waived or frozen and cannot be derived or downloaded";
-    }
-    if (code === "INSUFFICIENT_CREDITS") {
-      return isZh ? "可用点数不足，本次未扣点" : "Insufficient available credits; no credits charged";
-    }
-    return isZh ? "派生操作失败，请稍后重试" : "Derivation failed. Please try again";
-  };
-
   const availableCredits = balanceQuery.data?.available_credits;
-  const confirmDescription = isZh
-    ? availableCredits != null
-      ? `提交后立即开始派生，按服务端价格扣点，提交后显示精确点数（当前可用 ${numFmt.format(availableCredits)} 点）`
-      : "提交后立即开始派生，按服务端价格扣点，提交后显示精确点数"
-    : availableCredits != null
-      ? `Derivation starts immediately and charges server pricing; exact credits appear after submitting (available ${numFmt.format(availableCredits)} credits)`
-      : "Derivation starts immediately and charges server pricing; exact credits appear after submitting";
+  const confirmDescription =
+    availableCredits != null
+      ? formatAspectMessage(m.confirmDescWithBalance, {
+          credits: numFmt.format(availableCredits),
+        })
+      : m.confirmDescBase;
 
   if (!open || typeof document === "undefined") return null;
 
@@ -263,11 +251,11 @@ export function MultiAspectDrawer({
       >
         <div className="flex items-center justify-between gap-sm">
           <h2 id={titleId} className="m-0 text-card-title text-on-surface">
-            {isZh ? "生成多尺寸版本" : "Derive aspect ratios"}
+            {m.drawerTitle}
           </h2>
           <button
             type="button"
-            aria-label={isZh ? "关闭多尺寸抽屉" : "Close aspect ratio drawer"}
+            aria-label={m.closeDrawerAria}
             onClick={onClose}
             className="inline-flex h-8 w-8 items-center justify-center rounded-sm border-0 bg-transparent text-on-surface-body cursor-pointer hover:bg-surface-soft"
           >
@@ -277,7 +265,7 @@ export function MultiAspectDrawer({
 
         <SurfaceWell className="flex flex-col gap-sm">
           <strong className="text-label font-semibold text-on-surface">
-            {isZh ? "选择 1 到 2 个目标尺寸" : "Select 1 to 2 target aspect ratios"}
+            {m.selectRatiosTitle}
           </strong>
           <div className="flex flex-wrap gap-md">
             {candidateRatios.map((ratio) => (
@@ -299,18 +287,18 @@ export function MultiAspectDrawer({
 
         <div className="flex flex-col gap-xs">
           <span className="text-label-sm font-medium text-on-surface">
-            {isZh ? "派生模式" : "Derivation mode"}
+            {m.modeLabel}
           </span>
           <SegmentedControl<DeriveMode>
-            ariaLabel={isZh ? "派生模式" : "Derivation mode"}
+            ariaLabel={m.modeLabel}
             value={mode}
             onChange={(next) => {
               setMode(next);
               deriveKeyRef.current = null;
             }}
             options={[
-              { value: "crop_reframe", label: isZh ? "智能裁切重排" : "Smart reframe" },
-              { value: "regenerate", label: isZh ? "重生成" : "Regenerate" },
+              { value: "crop_reframe", label: m.modeCropReframe },
+              { value: "regenerate", label: m.modeRegenerate },
             ]}
           />
         </div>
@@ -318,16 +306,16 @@ export function MultiAspectDrawer({
         {mode === "crop_reframe" ? (
           <div className="flex flex-col gap-xs">
             <span className="text-label-sm font-medium text-on-surface">
-              {isZh ? "裁切锚点" : "Crop anchor"}
+              {m.anchorLabel}
             </span>
             <SegmentedControl<CropAnchor>
-              ariaLabel={isZh ? "裁切锚点" : "Crop anchor"}
+              ariaLabel={m.anchorLabel}
               value={anchor}
               onChange={setAnchor}
               options={[
-                { value: "center", label: isZh ? "居中" : "Center" },
-                { value: "top", label: isZh ? "靠上" : "Top" },
-                { value: "bottom", label: isZh ? "靠下" : "Bottom" },
+                { value: "center", label: m.anchorCenter },
+                { value: "top", label: m.anchorTop },
+                { value: "bottom", label: m.anchorBottom },
               ]}
             />
           </div>
@@ -337,36 +325,34 @@ export function MultiAspectDrawer({
           {mode === "crop_reframe" ? (
             <>
               <span className="text-body-sm text-on-surface-body">
-                {isZh
-                  ? "按服务端暂定价计费，提交后显示精确预估"
-                  : "Charged at server provisional rate; exact estimate shown after submitting"}
+                {m.cropEstimateNote}
               </span>
               {availableCredits != null ? (
                 <span className="text-caption text-on-surface-muted">
-                  {isZh
-                    ? `当前可用 ${numFmt.format(availableCredits)} 点`
-                    : `Available ${numFmt.format(availableCredits)} credits`}
+                  {formatAspectMessage(m.availableBalance, {
+                    credits: numFmt.format(availableCredits),
+                  })}
                 </span>
               ) : null}
             </>
           ) : regenEstimateQuery.isLoading ? (
             <span className="text-body-sm text-on-surface-body">
-              {isZh ? "正在计算重生成预估" : "Calculating estimate"}
+              {m.calculatingEstimate}
             </span>
           ) : regenEstimateQuery.data ? (
             <div className="flex flex-wrap items-center gap-sm">
               <span className="text-body-sm text-on-surface">
-                {isZh
-                  ? `预计 ${numFmt.format(regenEstimateQuery.data.total)} 点`
-                  : `Estimated ${numFmt.format(regenEstimateQuery.data.total)} credits`}
+                {formatAspectMessage(m.estimatedCredits, {
+                  credits: numFmt.format(regenEstimateQuery.data.total),
+                })}
               </span>
               {regenEstimateQuery.data.provisional ? (
-                <StatusBadge variant="provisional">{isZh ? "暂定" : "Provisional"}</StatusBadge>
+                <StatusBadge variant="provisional">{m.provisionalBadge}</StatusBadge>
               ) : null}
             </div>
           ) : (
             <span className="text-body-sm text-on-surface-body">
-              {isZh ? "暂无法获取重生成预估" : "Unable to load estimate right now"}
+              {m.estimateUnavailable}
             </span>
           )}
         </SurfaceWell>
@@ -379,7 +365,7 @@ export function MultiAspectDrawer({
             className="flex items-start gap-sm rounded-lg border border-risk-line bg-risk-soft px-md py-sm text-body-sm text-risk"
           >
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-risk" aria-hidden="true" />
-            <span>{errorText(errorCode)}</span>
+            <span>{localizeAspectError(errorCode, m)}</span>
           </div>
         ) : null}
 
@@ -389,28 +375,26 @@ export function MultiAspectDrawer({
           onClick={handlePrimarySubmit}
           data-testid="aspect-derive-submit-btn"
         >
-          <span>{isZh ? "开始派生" : "Start derivation"}</span>
+          <span>{m.startButton}</span>
         </PrimaryButton>
 
         {lastTotalEstimated != null ? (
           <SurfaceWell data-testid="aspect-last-estimated">
             <span className="text-body-sm text-on-surface">
-              {isZh
-                ? `本次派生总预估 ${numFmt.format(lastTotalEstimated)} 点`
-                : `Total estimated for this derivation: ${numFmt.format(lastTotalEstimated)} credits`}
+              {formatAspectMessage(m.lastEstimatedTotal, {
+                credits: numFmt.format(lastTotalEstimated),
+              })}
             </span>
           </SurfaceWell>
         ) : null}
 
         <div className="flex flex-col gap-sm">
           <strong className="text-section-title text-on-surface">
-            {isZh ? "已派生的尺寸版本" : "Derived versions"}
+            {m.derivedHeading}
           </strong>
           {childIds.length === 0 ? (
             <span className="text-body-sm text-on-surface-body">
-              {isZh
-                ? "选择 1 到 2 个目标尺寸即可生成适配不同画幅的新版本"
-                : "Select 1 to 2 target ratios to generate new versions"}
+              {m.derivedEmpty}
             </span>
           ) : (
             childIds.map((cid) => {
@@ -430,16 +414,10 @@ export function MultiAspectDrawer({
                     </span>
                     <StatusBadge variant={done ? "success" : failed ? "risk" : "provisional"}>
                       {done
-                        ? isZh
-                          ? "已完成"
-                          : "Completed"
+                        ? m.statusCompleted
                         : failed
-                          ? isZh
-                            ? "失败"
-                            : "Failed"
-                          : isZh
-                            ? "处理中"
-                            : "Processing"}
+                          ? m.statusFailed
+                          : m.statusProcessing}
                     </StatusBadge>
                   </div>
 
@@ -464,14 +442,14 @@ export function MultiAspectDrawer({
                         data-testid={`aspect-download-${cid}`}
                       >
                         <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>{isZh ? "下载成片" : "Download video"}</span>
+                        <span>{m.downloadButton}</span>
                       </SecondaryButton>
                     ) : null}
                     <Link
                       to={`/projects/${encodeURIComponent(cid)}`}
                       className="inline-flex items-center gap-xs text-label-sm font-medium text-primary no-underline hover:underline"
                     >
-                      <span>{isZh ? "打开子项目" : "Open child project"}</span>
+                      <span>{m.openChildLink}</span>
                       <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                     </Link>
                   </div>
@@ -485,9 +463,9 @@ export function MultiAspectDrawer({
       <ConfirmDialog
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
-        title={isZh ? "确认开始智能裁切派生" : "Confirm smart reframe derivation"}
+        title={m.confirmTitle}
         description={confirmDescription}
-        confirmLabel={isZh ? "确认派生" : "Confirm and derive"}
+        confirmLabel={m.confirmButton}
         onConfirm={() => {
           void executeDerive();
         }}

@@ -4,8 +4,10 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
+import { ApiProblem } from "../../../api/http";
 import { I18nProvider } from "../../../i18n/I18nContext";
 import { ReplicateDetailPage } from "../ReplicateDetailPage";
+import { replicateApi } from "../api";
 import { CreateReferencePanel } from "../components/CreateReferencePanel";
 import { StoryboardReviewCard } from "../components/StoryboardReviewCard";
 import { getReplicateMessages } from "../messages";
@@ -195,7 +197,193 @@ describe("replicate feature", () => {
 
     await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "批准分镜" }));
     await waitFor(() => {
-      expect(mockSubmitApproval).toHaveBeenCalledWith("sb-1", { decision: "approved" });
+      expect(mockSubmitApproval).toHaveBeenCalledWith(
+        "sb-1",
+        { decision: "approved" },
+        { idempotencyKey: expect.stringMatching(/\S+/) },
+      );
+    });
+  });
+
+  it("reuses idempotencyKey on approval retry, clears after success, and switches key on decision change", async () => {
+    const user = userEvent.setup();
+    const onError = vi.fn();
+    mockGetStoryboard.mockResolvedValue({
+      shots: [
+        {
+          index: 1,
+          start_seconds: 0,
+          end_seconds: 3,
+          visual: "Shot 1",
+          voiceover: "",
+          caption: "",
+          action: "",
+          phase_key: "hook",
+          supported_fact_ids: [],
+          acceptance_shot: "",
+        },
+      ],
+    });
+    mockGetApproval.mockResolvedValue({ status: "unreviewed" });
+    mockSubmitApproval
+      .mockRejectedValueOnce(
+        new ApiProblem({
+          type: "about:blank",
+          title: "Stale",
+          status: 409,
+          detail: "Stale storyboard",
+          code: "STORYBOARD_APPROVAL_STALE",
+          request_id: "r-stale",
+        }),
+      )
+      .mockResolvedValueOnce({ id: "ev-1", decision: "approved" })
+      .mockResolvedValueOnce({ id: "ev-2", decision: "rejected" });
+
+    renderWithClient(
+      <StoryboardReviewCard
+        storyboardId="sb-retry"
+        m={getReplicateMessages("zh-CN")}
+        onApprovalChanged={vi.fn()}
+        onCreateProject={vi.fn()}
+        creatingProject={false}
+        hasProject={false}
+        onOpenProject={vi.fn()}
+        onError={onError}
+      />,
+    );
+
+    // First approve attempt fails -> surfaces STORYBOARD_APPROVAL_STALE
+    await user.click(screen.getByTestId("vr-storyboard-approve-btn"));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "批准分镜" }));
+    await waitFor(() => {
+      expect(onError).toHaveBeenCalledWith("STORYBOARD_APPROVAL_STALE", undefined);
+    });
+    const firstKey = mockSubmitApproval.mock.calls[0]?.[2]?.idempotencyKey;
+    expect(firstKey).toBeTruthy();
+
+    // Retry same decision -> MUST reuse exact same key
+    await user.click(screen.getByTestId("vr-storyboard-approve-btn"));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "批准分镜" }));
+    await waitFor(() => {
+      expect(mockSubmitApproval).toHaveBeenCalledTimes(2);
+    });
+    const retryKey = mockSubmitApproval.mock.calls[1]?.[2]?.idempotencyKey;
+    expect(retryKey).toBe(firstKey);
+
+    // Success cleared key -> switching decision generates a brand new key
+    await user.click(screen.getByTestId("vr-storyboard-reject-btn"));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "驳回分镜" }));
+    await waitFor(() => {
+      expect(mockSubmitApproval).toHaveBeenCalledTimes(3);
+    });
+    const rejectKey = mockSubmitApproval.mock.calls[2]?.[2]?.idempotencyKey;
+    expect(rejectKey).toBeTruthy();
+    expect(rejectKey).not.toBe(firstKey);
+  });
+
+  it("sends Idempotency-Key HTTP header in replicateApi.submitStoryboardApproval", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+      if (url.includes("/csrf")) {
+        return new Response(JSON.stringify({ csrf_token: "csrf-test-token" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
+      return new Response(JSON.stringify({ id: "ev-http", storyboard_id: "sb-http", decision: "approved" }), {
+        status: 201,
+        headers: { "Content-Type": "application/json" },
+      });
+    });
+
+    try {
+      const actualMod = await vi.importActual<typeof import("../api")>("../api");
+      await actualMod.replicateApi.submitStoryboardApproval(
+        "sb-http",
+        { decision: "approved" },
+        { idempotencyKey: "idem-sb-123" },
+      );
+      const postCall = fetchSpy.mock.calls.find(([input, init]) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        return url.includes("/api/v1/storyboards/sb-http/approval-events") && init?.method === "POST";
+      });
+      expect(postCall).toBeTruthy();
+      const headers = new Headers(postCall?.[1]?.headers);
+      expect(headers.get("Idempotency-Key")).toBe("idem-sb-123");
+      expect(replicateApi.submitStoryboardApproval).toBeDefined();
+    } finally {
+      fetchSpy.mockRestore();
+    }
+  });
+
+  it("surfaces stale storyboard copy and quota alert in ReplicateDetailPage when approval fails", async () => {
+    const user = userEvent.setup();
+    mockGetMetadata.mockResolvedValue({
+      feature_flags: { reference_video_intent: true, viral_replication: true },
+    });
+    mockGetJob.mockResolvedValue({
+      job_id: "job-1",
+      status: "adapted",
+      reference_upload_id: "up-1",
+      reference_sha256: "a".repeat(64),
+      reference_duration_seconds: 12,
+      reference_purged: false,
+      product_id: "prod-1",
+      target_duration_seconds: 15,
+      aspect_ratio: "9:16",
+      language: "zh-CN",
+      sell_price_card_version: "sell-provisional-v2",
+      provisional: true,
+      has_rights_declaration: true,
+      storyboard_version_id: "sb-err",
+      video_project_id: null,
+      decomposition_summary: null,
+      pattern_hypothesis: null,
+      fact_mapping_summary: null,
+      originality_report: { passed: true },
+      created_at: "2026-12-30T00:00:00Z",
+      updated_at: "2026-12-30T00:05:00Z",
+    });
+    mockProbe.mockResolvedValue(undefined);
+    mockGetStoryboard.mockResolvedValue({ shots: [] });
+    mockGetApproval.mockResolvedValue({ status: "unreviewed" });
+    mockSubmitApproval
+      .mockRejectedValueOnce(
+        new ApiProblem({
+          type: "about:blank",
+          title: "Stale",
+          status: 409,
+          detail: "stale",
+          code: "STORYBOARD_APPROVAL_STALE",
+          request_id: "r1",
+        }),
+      )
+      .mockRejectedValueOnce(
+        new ApiProblem({
+          type: "about:blank",
+          title: "Daily quota",
+          status: 429,
+          detail: "limit",
+          code: "QUOTA_DAILY_CREDITS_EXCEEDED",
+          request_id: "r2",
+        }),
+      );
+
+    renderWithClient(<ReplicateDetailPage />);
+
+    await waitFor(() => {
+      expect(screen.getByTestId("vr-storyboard-approve-btn")).toBeInTheDocument();
+    });
+    await user.click(screen.getByTestId("vr-storyboard-approve-btn"));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "批准分镜" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("vr-action-error")).toHaveTextContent("当前审批已过期");
+    });
+
+    await user.click(screen.getByTestId("vr-storyboard-approve-btn"));
+    await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "批准分镜" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("quota-exceeded-alert")).toHaveTextContent("已达到今日点数上限");
     });
   });
 
