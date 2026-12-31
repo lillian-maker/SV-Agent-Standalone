@@ -93,7 +93,7 @@ export function GlobalTaskBar({
       return;
     }
     if (newlyFailed.length > 0) {
-      const titles = newlyFailed.map((task) => task.title).join("、");
+      const titles = newlyFailed.map((task) => task.title).join(t("common.listSeparator"));
       liveRegionRef.current.textContent = t("common.taskBarFailedAnnouncement").replace(
         "{title}",
         titles,

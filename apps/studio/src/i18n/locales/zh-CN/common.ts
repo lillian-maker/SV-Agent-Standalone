@@ -75,6 +75,7 @@ export const zhCommon = {
   taskBarPillRunning: "生成中",
   taskBarPillCompleted: "已完成",
   taskBarFailedAnnouncement: "后台任务失败：{title}",
+  listSeparator: "、",
   tableSortAsc: "升序排列",
   tableSortDesc: "降序排列",
   tableEmptyTitle: "暂无记录",

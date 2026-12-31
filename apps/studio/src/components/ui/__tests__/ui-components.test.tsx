@@ -387,4 +387,67 @@ describe("design system UI components", () => {
     expect(screen.getByRole("button", { name: /1 failed.*Tumbler Video/ })).toBeVisible();
     expect(screen.getByRole("status")).toHaveTextContent("Background task failed: Tumbler Video");
   });
+
+  it("joins multiple newly failed task titles using locale-specific listSeparator", () => {
+    const zhRender = render(
+      <I18nProvider initialLocale="zh-CN">
+        <MemoryRouter>
+          <GlobalTaskBar
+            inlinePreview
+            defaultCollapsed
+            tasks={[
+              { id: "t1", projectId: "p1", title: "任务甲", summary: "运行中", status: "running" },
+              { id: "t2", projectId: "p2", title: "任务乙", summary: "运行中", status: "running" },
+            ]}
+          />
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    zhRender.rerender(
+      <I18nProvider initialLocale="zh-CN">
+        <MemoryRouter>
+          <GlobalTaskBar
+            inlinePreview
+            defaultCollapsed
+            tasks={[
+              { id: "t1", projectId: "p1", title: "任务甲", summary: "失败", status: "failed" },
+              { id: "t2", projectId: "p2", title: "任务乙", summary: "失败", status: "failed" },
+            ]}
+          />
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(/^后台任务失败：任务甲、任务乙$/);
+    zhRender.unmount();
+
+    const enRender = render(
+      <I18nProvider initialLocale="en-US">
+        <MemoryRouter>
+          <GlobalTaskBar
+            inlinePreview
+            defaultCollapsed
+            tasks={[
+              { id: "t1", projectId: "p1", title: "Task A", summary: "Running", status: "running" },
+              { id: "t2", projectId: "p2", title: "Task B", summary: "Running", status: "running" },
+            ]}
+          />
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    enRender.rerender(
+      <I18nProvider initialLocale="en-US">
+        <MemoryRouter>
+          <GlobalTaskBar
+            inlinePreview
+            defaultCollapsed
+            tasks={[
+              { id: "t1", projectId: "p1", title: "Task A", summary: "Failed", status: "failed" },
+              { id: "t2", projectId: "p2", title: "Task B", summary: "Failed", status: "failed" },
+            ]}
+          />
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    expect(screen.getByRole("status")).toHaveTextContent(/^Background task failed: Task A, Task B$/);
+  });
 });

@@ -75,6 +75,7 @@ export const enCommon = {
   taskBarPillRunning: "Generating",
   taskBarPillCompleted: "Completed",
   taskBarFailedAnnouncement: "Background task failed: {title}",
+  listSeparator: ", ",
   tableSortAsc: "Sorted ascending",
   tableSortDesc: "Sorted descending",
   tableEmptyTitle: "No records yet",
