@@ -13,6 +13,7 @@ from typing import Any, Literal
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db.points_ledger_models import (
@@ -78,6 +79,23 @@ class FrozenWaiverStateError(Exception):
 
 class FrozenWaiverConflictError(Exception):
     code = "WAIVER_ALREADY_RESOLVED"
+
+
+class LedgerIdempotencyConflictError(Exception):
+    """Raised when reserve_sell sees an existing reserve with the same idempotency key and a different reservation_id."""
+
+    code = "IDEMPOTENCY_CONFLICT"
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        existing_reservation_id: UUID,
+        existing_entry_id: UUID,
+    ) -> None:
+        super().__init__(message)
+        self.existing_reservation_id = existing_reservation_id
+        self.existing_entry_id = existing_entry_id
 
 
 _MAX_ASSET_LINEAGE_DEPTH = 16
@@ -331,6 +349,76 @@ class PointsLedgerService:
         await self._report_safe(record)
         return record, quote
 
+    def _terminal_to_quote(self, existing_terminal: PointsLedgerEntryRecord) -> PricingQuote:
+        return PricingQuote(
+            price_card_version=existing_terminal.price_card_version,
+            pricing_mode=("live" if existing_terminal.pricing_mode == "live" else "synthetic"),
+            cost_basis="synthetic_price_card",
+            operation=existing_terminal.operation,  # type: ignore[arg-type]
+            model=existing_terminal.model,
+            resolution=(
+                existing_terminal.entry_metadata.get("resolution")
+                if isinstance(existing_terminal.entry_metadata, dict)
+                else None
+            ),
+            units=dict(existing_terminal.units or {}),
+            credits=existing_terminal.credits,
+            estimated_cost_cny=Decimal(str(existing_terminal.estimated_cost_cny)),
+            cost_per_credit_cny=Decimal(str(existing_terminal.cost_per_credit_cny)),
+            usage_estimated=bool(
+                isinstance(existing_terminal.entry_metadata, dict)
+                and existing_terminal.entry_metadata.get("usage_estimated")
+            ),
+            cost_cap_breach_post_hoc=bool(
+                isinstance(existing_terminal.entry_metadata, dict)
+                and existing_terminal.entry_metadata.get("cost_cap_breach_post_hoc")
+            ),
+        )
+
+    def _existing_reserve_sell_result(
+        self,
+        existing: PointsLedgerEntryRecord,
+        *,
+        reservation_id: UUID,
+        sell_quote: SellQuote,
+    ) -> tuple[PointsLedgerEntryRecord, PricingQuote, SellQuote]:
+        if existing.reservation_id != reservation_id:
+            raise LedgerIdempotencyConflictError(
+                "A ledger reservation with this Idempotency-Key already exists.",
+                existing_reservation_id=existing.reservation_id,
+                existing_entry_id=existing.id,
+            )
+        raw_basis = (
+            existing.entry_metadata.get("cost_basis")
+            if isinstance(existing.entry_metadata, dict)
+            else None
+        )
+        cost_basis: Literal["synthetic_price_card", "deterministic_exempt"] = (
+            "deterministic_exempt"
+            if raw_basis == "deterministic_exempt"
+            else "synthetic_price_card"
+        )
+        wrapped_quote = PricingQuote(
+            price_card_version=existing.price_card_version,
+            pricing_mode=("live" if existing.pricing_mode == "live" else "synthetic"),
+            cost_basis=cost_basis,
+            operation=existing.operation,  # type: ignore[arg-type]
+            model=existing.model,
+            resolution=(
+                existing.entry_metadata.get("resolution")
+                if isinstance(existing.entry_metadata, dict)
+                else None
+            ),
+            units=dict(existing.units or {}),
+            credits=existing.credits,
+            estimated_cost_cny=Decimal(str(existing.estimated_cost_cny)),
+            cost_per_credit_cny=Decimal(str(existing.cost_per_credit_cny)),
+            currency="CNY",
+            cost_cap_breach_post_hoc=False,
+            usage_estimated=False,
+        )
+        return existing, wrapped_quote, sell_quote
+
     async def settle(
         self,
         *,
@@ -343,38 +431,25 @@ class PointsLedgerService:
         usage_estimated: bool = False,
         metadata: dict[str, Any] | None = None,
     ) -> tuple[PointsLedgerEntryRecord, PricingQuote] | None:
-        reserve_entry = await self._repo.get_reserve_entry(reservation_id)
+        peek_reserve = await self._repo.get_reserve_entry(reservation_id)
+        if peek_reserve is None:
+            return None
+        # Fixed lock order: video_projects (when :included cost cap will lock it)
+        # MUST be acquired BEFORE locking the points_ledger_entries reserve row.
+        if (
+            peek_reserve.pricing_kind == "sell"
+            and peek_reserve.sell_price_card_version
+            and peek_reserve.project_id is not None
+            and isinstance(peek_reserve.entry_metadata, dict)
+            and str(peek_reserve.entry_metadata.get("spec_key", "")).endswith(":included")
+        ):
+            await self._repo.lock_video_project(peek_reserve.project_id)
+        reserve_entry = await self._repo.get_reserve_entry_for_update(reservation_id)
         if reserve_entry is None:
             return None
         existing_terminal = await self._repo.get_terminal_entry(reservation_id)
         if existing_terminal is not None:
-            quote = PricingQuote(
-                price_card_version=existing_terminal.price_card_version,
-                pricing_mode=(
-                    "live" if existing_terminal.pricing_mode == "live" else "synthetic"
-                ),
-                cost_basis="synthetic_price_card",
-                operation=existing_terminal.operation,  # type: ignore[arg-type]
-                model=existing_terminal.model,
-                resolution=(
-                    existing_terminal.entry_metadata.get("resolution")
-                    if isinstance(existing_terminal.entry_metadata, dict)
-                    else None
-                ),
-                units=dict(existing_terminal.units or {}),
-                credits=existing_terminal.credits,
-                estimated_cost_cny=Decimal(str(existing_terminal.estimated_cost_cny)),
-                cost_per_credit_cny=Decimal(str(existing_terminal.cost_per_credit_cny)),
-                usage_estimated=bool(
-                    isinstance(existing_terminal.entry_metadata, dict)
-                    and existing_terminal.entry_metadata.get("usage_estimated")
-                ),
-                cost_cap_breach_post_hoc=bool(
-                    isinstance(existing_terminal.entry_metadata, dict)
-                    and existing_terminal.entry_metadata.get("cost_cap_breach_post_hoc")
-                ),
-            )
-            return existing_terminal, quote
+            return existing_terminal, self._terminal_to_quote(existing_terminal)
 
         effective_units = dict(actual_units) if actual_units is not None else dict(reserve_entry.units or {})
         effective_resolution = resolution
@@ -503,45 +578,52 @@ class PointsLedgerService:
                 quote.cost_per_credit_cny,
             )
 
-        record = await self._repo.append_entry(
-            entry_id=uuid4(),
-            reservation_id=reservation_id,
-            idempotency_key=reserve_entry.idempotency_key,
-            entry_type="settle",
-            scope_type=reserve_entry.scope_type,  # type: ignore[arg-type]
-            operation=reserve_entry.operation,  # type: ignore[arg-type]
-            provider=reserve_entry.provider,
-            model=reserve_entry.model,
-            price_card_version=quote.price_card_version,
-            pricing_mode=quote.pricing_mode,
-            live_charge_applied=False,
-            credits=quote.credits,
-            estimated_cost_cny=quote.estimated_cost_cny,
-            cost_per_credit_cny=quote.cost_per_credit_cny,
-            units=effective_units,
-            outcome=outcome,
-            reason_code=reason_code,
-            billing_account_id=reserve_entry.billing_account_id,
-            project_id=reserve_entry.project_id,
-            job_id=reserve_entry.job_id,
-            step_key=reserve_entry.step_key,
-            attempt_id=reserve_entry.attempt_id,
-            reconciliation_id=reconciliation_id,
-            reporting_mode=self._reporter.reporting_mode,
-            metadata={
-                "resolution": quote.resolution,
-                "cost_basis": quote.cost_basis,
-                "usage_estimated": quote.usage_estimated,
-                "cost_cap_breach_post_hoc": quote.cost_cap_breach_post_hoc,
-                **extra_settle_meta,
-                **(metadata or {}),
-            },
-            pricing_kind=reserve_entry.pricing_kind,
-            sell_price_card_version=reserve_entry.sell_price_card_version,
-            provisional=bool(reserve_entry.provisional),
-            external_reservation_id=reserve_entry.external_reservation_id,
-            external_sync_status=reserve_entry.external_sync_status,
-        )
+        try:
+            async with self._session.begin_nested():
+                record = await self._repo.append_entry(
+                    entry_id=uuid4(),
+                    reservation_id=reservation_id,
+                    idempotency_key=reserve_entry.idempotency_key,
+                    entry_type="settle",
+                    scope_type=reserve_entry.scope_type,  # type: ignore[arg-type]
+                    operation=reserve_entry.operation,  # type: ignore[arg-type]
+                    provider=reserve_entry.provider,
+                    model=reserve_entry.model,
+                    price_card_version=quote.price_card_version,
+                    pricing_mode=quote.pricing_mode,
+                    live_charge_applied=False,
+                    credits=quote.credits,
+                    estimated_cost_cny=quote.estimated_cost_cny,
+                    cost_per_credit_cny=quote.cost_per_credit_cny,
+                    units=effective_units,
+                    outcome=outcome,
+                    reason_code=reason_code,
+                    billing_account_id=reserve_entry.billing_account_id,
+                    project_id=reserve_entry.project_id,
+                    job_id=reserve_entry.job_id,
+                    step_key=reserve_entry.step_key,
+                    attempt_id=reserve_entry.attempt_id,
+                    reconciliation_id=reconciliation_id,
+                    reporting_mode=self._reporter.reporting_mode,
+                    metadata={
+                        "resolution": quote.resolution,
+                        "cost_basis": quote.cost_basis,
+                        "usage_estimated": quote.usage_estimated,
+                        "cost_cap_breach_post_hoc": quote.cost_cap_breach_post_hoc,
+                        **extra_settle_meta,
+                        **(metadata or {}),
+                    },
+                    pricing_kind=reserve_entry.pricing_kind,
+                    sell_price_card_version=reserve_entry.sell_price_card_version,
+                    provisional=bool(reserve_entry.provisional),
+                    external_reservation_id=reserve_entry.external_reservation_id,
+                    external_sync_status=reserve_entry.external_sync_status,
+                )
+        except IntegrityError:
+            existing_terminal = await self._repo.get_terminal_entry(reservation_id)
+            if existing_terminal is not None:
+                return existing_terminal, self._terminal_to_quote(existing_terminal)
+            raise
         await self._report_safe(record)
         return record, quote
 
@@ -555,7 +637,7 @@ class PointsLedgerService:
         actual_units: Mapping[str, Any] | None = None,
         metadata: dict[str, Any] | None = None,
     ) -> PointsLedgerEntryRecord | None:
-        reserve_entry = await self._repo.get_reserve_entry(reservation_id)
+        reserve_entry = await self._repo.get_reserve_entry_for_update(reservation_id)
         if reserve_entry is None:
             return None
         existing_terminal = await self._repo.get_terminal_entry(reservation_id)
@@ -593,41 +675,48 @@ class PointsLedgerService:
                 else Decimal("0.000000")
             )
 
-        record = await self._repo.append_entry(
-            entry_id=uuid4(),
-            reservation_id=reservation_id,
-            idempotency_key=reserve_entry.idempotency_key,
-            entry_type="release",
-            scope_type=reserve_entry.scope_type,  # type: ignore[arg-type]
-            operation=reserve_entry.operation,  # type: ignore[arg-type]
-            provider=reserve_entry.provider,
-            model=reserve_entry.model,
-            price_card_version=reserve_entry.price_card_version,
-            pricing_mode=reserve_entry.pricing_mode,
-            live_charge_applied=False,
-            credits=reserve_entry.credits,
-            estimated_cost_cny=effective_cost_cny,
-            cost_per_credit_cny=effective_cost_per_credit,
-            units=effective_units,
-            outcome=outcome,
-            reason_code=reason_code,
-            billing_account_id=reserve_entry.billing_account_id,
-            project_id=reserve_entry.project_id,
-            job_id=reserve_entry.job_id,
-            step_key=reserve_entry.step_key,
-            attempt_id=reserve_entry.attempt_id,
-            reconciliation_id=reconciliation_id,
-            reporting_mode=self._reporter.reporting_mode,
-            metadata={
-                **(reserve_entry.entry_metadata or {}),
-                **(metadata or {}),
-            },
-            pricing_kind=reserve_entry.pricing_kind,
-            sell_price_card_version=reserve_entry.sell_price_card_version,
-            provisional=bool(reserve_entry.provisional),
-            external_reservation_id=reserve_entry.external_reservation_id,
-            external_sync_status=reserve_entry.external_sync_status,
-        )
+        try:
+            async with self._session.begin_nested():
+                record = await self._repo.append_entry(
+                    entry_id=uuid4(),
+                    reservation_id=reservation_id,
+                    idempotency_key=reserve_entry.idempotency_key,
+                    entry_type="release",
+                    scope_type=reserve_entry.scope_type,  # type: ignore[arg-type]
+                    operation=reserve_entry.operation,  # type: ignore[arg-type]
+                    provider=reserve_entry.provider,
+                    model=reserve_entry.model,
+                    price_card_version=reserve_entry.price_card_version,
+                    pricing_mode=reserve_entry.pricing_mode,
+                    live_charge_applied=False,
+                    credits=reserve_entry.credits,
+                    estimated_cost_cny=effective_cost_cny,
+                    cost_per_credit_cny=effective_cost_per_credit,
+                    units=effective_units,
+                    outcome=outcome,
+                    reason_code=reason_code,
+                    billing_account_id=reserve_entry.billing_account_id,
+                    project_id=reserve_entry.project_id,
+                    job_id=reserve_entry.job_id,
+                    step_key=reserve_entry.step_key,
+                    attempt_id=reserve_entry.attempt_id,
+                    reconciliation_id=reconciliation_id,
+                    reporting_mode=self._reporter.reporting_mode,
+                    metadata={
+                        **(reserve_entry.entry_metadata or {}),
+                        **(metadata or {}),
+                    },
+                    pricing_kind=reserve_entry.pricing_kind,
+                    sell_price_card_version=reserve_entry.sell_price_card_version,
+                    provisional=bool(reserve_entry.provisional),
+                    external_reservation_id=reserve_entry.external_reservation_id,
+                    external_sync_status=reserve_entry.external_sync_status,
+                )
+        except IntegrityError:
+            existing_terminal = await self._repo.get_terminal_entry(reservation_id)
+            if existing_terminal is not None:
+                return existing_terminal
+            raise
         await self._report_safe(record)
         return record
 
@@ -711,6 +800,17 @@ class PointsLedgerService:
         billing_account_id = await self._resolve_billing_account_id()
         if lock_tenant:
             await self._repo.lock_tenant_account(billing_account_id=billing_account_id)
+
+        existing_reserve = await self._repo.get_by_idempotency(
+            idempotency_key=idempotency_key,
+            entry_type="reserve",
+        )
+        if existing_reserve is not None:
+            return self._existing_reserve_sell_result(
+                existing_reserve,
+                reservation_id=reservation_id,
+                sell_quote=sell_quote,
+            )
 
         included_cap_cny: Decimal | None = None
         projected_included_cost: Decimal | None = None
@@ -797,35 +897,49 @@ class PointsLedgerService:
         if credential_source:
             entry_meta["credential_source"] = credential_source
 
-        record = await self._repo.append_entry(
-            entry_id=uuid4(),
-            reservation_id=reservation_id,
-            idempotency_key=idempotency_key,
-            entry_type="reserve",
-            scope_type=scope_type,
-            operation=operation,
-            provider=provider,
-            model=model,
-            price_card_version=cost_quote.price_card_version,
-            pricing_mode=cost_quote.pricing_mode,
-            live_charge_applied=False,
-            credits=sell_quote.credits,
-            estimated_cost_cny=cost_quote.estimated_cost_cny,
-            cost_per_credit_cny=cost_per_credit,
-            units=dict(units),
-            outcome="reserved",
-            billing_account_id=billing_account_id,
-            project_id=project_id,
-            job_id=job_id,
-            step_key=step_key,
-            attempt_id=attempt_id,
-            reporting_mode=self._reporter.reporting_mode,
-            metadata=entry_meta,
-            pricing_kind="sell",
-            sell_price_card_version=sell_quote.version,
-            provisional=sell_quote.provisional,
-            external_sync_status="local_only",
-        )
+        try:
+            async with self._session.begin_nested():
+                record = await self._repo.append_entry(
+                    entry_id=uuid4(),
+                    reservation_id=reservation_id,
+                    idempotency_key=idempotency_key,
+                    entry_type="reserve",
+                    scope_type=scope_type,
+                    operation=operation,
+                    provider=provider,
+                    model=model,
+                    price_card_version=cost_quote.price_card_version,
+                    pricing_mode=cost_quote.pricing_mode,
+                    live_charge_applied=False,
+                    credits=sell_quote.credits,
+                    estimated_cost_cny=cost_quote.estimated_cost_cny,
+                    cost_per_credit_cny=cost_per_credit,
+                    units=dict(units),
+                    outcome="reserved",
+                    billing_account_id=billing_account_id,
+                    project_id=project_id,
+                    job_id=job_id,
+                    step_key=step_key,
+                    attempt_id=attempt_id,
+                    reporting_mode=self._reporter.reporting_mode,
+                    metadata=entry_meta,
+                    pricing_kind="sell",
+                    sell_price_card_version=sell_quote.version,
+                    provisional=sell_quote.provisional,
+                    external_sync_status="local_only",
+                )
+        except IntegrityError:
+            existing_reserve = await self._repo.get_by_idempotency(
+                idempotency_key=idempotency_key,
+                entry_type="reserve",
+            )
+            if existing_reserve is not None:
+                return self._existing_reserve_sell_result(
+                    existing_reserve,
+                    reservation_id=reservation_id,
+                    sell_quote=sell_quote,
+                )
+            raise
         await self._report_safe(record)
         wrapped_quote = PricingQuote(
             price_card_version=cost_quote.price_card_version,

@@ -36,13 +36,48 @@
             "title": "Northwind 随行杯 15秒成片",
             "asset_kind": "final_video",
             "source_project_id": "22222222-2222-4222-8222-222222222201",
+            "source_project_title": "Northwind 便携恒温随行杯 15秒竖版",
             "duration_seconds": 15,
             "mime_type": "video/mp4",
             "file_url": "/api/v1/media-assets/66666666-6666-4666-8666-666666666601/file",
+            "thumbnail_url": "/api/v1/media-assets/66666666-6666-4666-8666-666666666601/file?rendition=proxy_thumbnail",
+            "aspect_ratio": "9:16",
             "downloadable": true,
             "reusable": true,
             "tags": ["随行杯", "竖版", "15秒"],
             "created_at": "2026-12-27T08:03:00Z"
+          },
+          {
+            "id": "66666666-6666-4666-8666-666666666602",
+            "title": "Northwind 随行杯 办公桌关键帧",
+            "asset_kind": "keyframe_image",
+            "source_project_id": "22222222-2222-4222-8222-222222222201",
+            "source_project_title": "Northwind 便携恒温随行杯 15秒竖版",
+            "duration_seconds": null,
+            "mime_type": "image/png",
+            "file_url": "/api/v1/media-assets/66666666-6666-4666-8666-666666666602/file",
+            "thumbnail_url": "/api/v1/media-assets/66666666-6666-4666-8666-666666666602/file",
+            "aspect_ratio": "9:16",
+            "downloadable": true,
+            "reusable": true,
+            "tags": ["随行杯", "关键帧"],
+            "created_at": "2026-12-27T08:01:00Z"
+          },
+          {
+            "id": "66666666-6666-4666-8666-666666666603",
+            "title": "Northwind 随行杯 温柔女声旁白",
+            "asset_kind": "voiceover_audio",
+            "source_project_id": "22222222-2222-4222-8222-222222222201",
+            "source_project_title": "Northwind 便携恒温随行杯 15秒竖版",
+            "duration_seconds": 14.2,
+            "mime_type": "audio/mpeg",
+            "file_url": "/api/v1/media-assets/66666666-6666-4666-8666-666666666603/file",
+            "thumbnail_url": null,
+            "aspect_ratio": null,
+            "downloadable": true,
+            "reusable": false,
+            "tags": ["随行杯", "配音"],
+            "created_at": "2026-12-27T08:02:00Z"
           }
         ],
         "next_cursor": null,
@@ -103,9 +138,12 @@
         "title": "Northwind 随行杯 15秒成片",
         "asset_kind": "final_video",
         "source_project_id": "22222222-2222-4222-8222-222222222201",
+        "source_project_title": "Northwind 便携恒温随行杯 15秒竖版",
         "duration_seconds": 15,
         "mime_type": "video/mp4",
         "file_url": "/api/v1/media-assets/66666666-6666-4666-8666-666666666601/file",
+        "thumbnail_url": "/api/v1/media-assets/66666666-6666-4666-8666-666666666601/file?rendition=proxy_thumbnail",
+        "aspect_ratio": "9:16",
         "downloadable": true,
         "reusable": true,
         "tags": ["随行杯", "竖版"],
@@ -170,6 +208,10 @@
         "target_duration_seconds": 15,
         "aspect_ratio": "9:16",
         "storyboard_id": null,
+        "product_id": null,
+        "product_title": null,
+        "fast_mode": true,
+        "is_archived": false,
         "is_legacy_single_clip": false,
         "gates": [
           { "gate_key": "script", "status": "pending", "updated_at": null }
@@ -426,8 +468,33 @@
         ],
         "price_card_version": "sell-provisional-v1",
         "provisional": true,
-        "available_credits": null,
-        "sufficient_balance": null
+        "available_credits": 2480,
+        "sufficient_balance": true
+      }
+    },
+    {
+      "id": "credits-estimate-insufficient-ok",
+      "method": "POST",
+      "path": "/api/v1/credits/estimate",
+      "status": 200,
+      "content_type": "application/json",
+      "request": {
+        "target_duration_seconds": 30,
+        "aspect_ratio": "9:16",
+        "shot_count": 6,
+        "quality_tier": "high",
+        "include_voiceover": true
+      },
+      "response": {
+        "estimated_credits": 1220,
+        "breakdown": [
+          { "item_key": "shots", "label": "6 个高清镜头生成", "credits": 1200 },
+          { "item_key": "assembly_voiceover", "label": "合成与配音字幕", "credits": 20 }
+        ],
+        "price_card_version": "sell-provisional-v1",
+        "provisional": true,
+        "available_credits": 400,
+        "sufficient_balance": false
       }
     },
     {
@@ -459,6 +526,32 @@
       "content_type": "application/json",
       "response": {
         "items": [
+          {
+            "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa03",
+            "sequence": 3,
+            "project_id": "22222222-2222-4222-8222-222222222201",
+            "project_title": "Northwind 便携恒温随行杯 15秒竖版",
+            "entry_type": "settle",
+            "status_label": "生成完成，已结算点数",
+            "credits": 520,
+            "price_card_version": "sell-provisional-v1",
+            "provisional": true,
+            "reason_code": null,
+            "created_at": "2026-12-27T08:03:00Z"
+          },
+          {
+            "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa02",
+            "sequence": 2,
+            "project_id": "22222222-2222-4222-8222-222222222203",
+            "project_title": "Northwind 随行杯 快速草稿 30秒",
+            "entry_type": "reserve",
+            "status_label": "任务执行中，已预扣点数",
+            "credits": 200,
+            "price_card_version": "sell-provisional-v1",
+            "provisional": true,
+            "reason_code": null,
+            "created_at": "2026-12-27T08:02:10Z"
+          },
           {
             "id": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01",
             "sequence": 1,

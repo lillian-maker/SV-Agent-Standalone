@@ -2,26 +2,44 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from uuid import UUID
 
-from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy import and_, or_, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.adapters.db.points_ledger_models import PointsLedgerEntryRecord
 from app.adapters.db.points_ledger_repository import PointsLedgerRepository
-from app.adapters.db.tenant_guard import resolve_session_tenant
+from app.adapters.db.tenant_guard import (
+    SYSTEM_QUERY_EXECUTION_OPTION,
+    resolve_session_tenant,
+    tenant_scope,
+)
 from app.adapters.db.video_project_models import (
     VideoProjectEventRecord,
     VideoProjectRecord,
 )
+from app.application.points_ledger import PointsLedgerService
 from app.domain.billing.ledger import DailyReconciliationReport, LedgerDiscrepancy
 from app.domain.billing.price_card import (
     PriceCardError,
     PriceCardRegistry,
     get_default_price_card_registry,
 )
+from app.settings import settings
+
+STANDALONE_RESERVATION_TIMEOUT_REASON = "STANDALONE_RESERVATION_TIMEOUT"
+
+
+@dataclass(frozen=True, slots=True)
+class StandaloneReconciliationResult:
+    scanned: int
+    released_count: int
+    already_terminal_count: int
+    released_reservation_ids: tuple[UUID, ...]
+    estimated_cost_cny_total: Decimal
 
 _ATTEMPT_EVENT_TYPES = (
     "video.project.video_submit_attempted",
@@ -47,6 +65,74 @@ class PointsLedgerReconciliationService:
         self._repo = PointsLedgerRepository(session, tenant_id=self._tenant_id)
         self._registry = registry or get_default_price_card_registry()
         self._dangling_threshold_seconds = dangling_threshold_seconds
+
+    async def reconcile_timed_out_standalone_reservations(
+        self,
+        *,
+        timeout_seconds: int | None = None,
+        now: datetime | None = None,
+    ) -> StandaloneReconciliationResult:
+        """Release timed-out standalone translation/script_generation reserves safely (commit-free).
+
+        Uses row-level locking on the reserve row (shared with settle/release) so a late settle
+        and timeout release can NEVER both succeed for the same reservation. Preserves the
+        estimated provider cost on the release entry flagged for manual cost review.
+        """
+        current = now or datetime.now(UTC)
+        threshold = (
+            settings.standalone_reservation_timeout_seconds
+            if timeout_seconds is None
+            else int(timeout_seconds)
+        )
+        cutoff = current - timedelta(seconds=threshold)
+        candidates = await self._repo.list_open_standalone_reserves_before(cutoff=cutoff)
+        ledger = PointsLedgerService(
+            self._session,
+            tenant_id=self._tenant_id,
+            registry=self._registry,
+        )
+        released_ids: list[UUID] = []
+        already_terminal = 0
+        cost_total = Decimal("0.000000")
+        for cand in candidates:
+            locked = await self._repo.get_reserve_entry_for_update(cand.reservation_id)
+            if locked is None:
+                continue
+            existing_terminal = await self._repo.get_terminal_entry(cand.reservation_id)
+            if existing_terminal is not None:
+                already_terminal += 1
+                continue
+            age_seconds = max(0, int((current - locked.created_at).total_seconds()))
+            term = await ledger.release(
+                reservation_id=locked.reservation_id,
+                outcome="failed_after_accept",
+                reason_code=STANDALONE_RESERVATION_TIMEOUT_REASON,
+                metadata={
+                    "manual_cost_review_required": True,
+                    "cost_review_status": "pending_manual_review",
+                    "estimated_cost_cny": str(locked.estimated_cost_cny),
+                    "reconciled_by": "standalone_reservation_timeout",
+                    "timeout_seconds": threshold,
+                    "age_seconds": age_seconds,
+                },
+            )
+            if term is None:
+                continue
+            if (
+                term.entry_type == "release"
+                and term.reason_code == STANDALONE_RESERVATION_TIMEOUT_REASON
+            ):
+                released_ids.append(locked.reservation_id)
+                cost_total += Decimal(str(term.estimated_cost_cny)).quantize(Decimal("0.000001"))
+            else:
+                already_terminal += 1
+        return StandaloneReconciliationResult(
+            scanned=len(candidates),
+            released_count=len(released_ids),
+            already_terminal_count=already_terminal,
+            released_reservation_ids=tuple(released_ids),
+            estimated_cost_cny_total=cost_total.quantize(Decimal("0.000001")),
+        )
 
     async def run(
         self,
@@ -124,6 +210,10 @@ class PointsLedgerReconciliationService:
                             ).credits
                         elif terminal.operation == "tts":
                             expected_credits = sell_reg.quote_shot_tts_assembly(
+                                version=terminal.sell_price_card_version
+                            ).credits
+                        elif terminal.operation == "translation":
+                            expected_credits = sell_reg.quote_translation(
                                 version=terminal.sell_price_card_version
                             ).credits
                         else:
@@ -245,6 +335,35 @@ class PointsLedgerReconciliationService:
                             metadata=meta,
                         )
                     )
+            if (
+                terminal is not None
+                and terminal.entry_type == "release"
+                and isinstance(terminal.entry_metadata, dict)
+                and terminal.entry_metadata.get("manual_cost_review_required") is True
+                and terminal.entry_metadata.get("cost_review_status") == "pending_manual_review"
+            ):
+                discrepancies.append(
+                    LedgerDiscrepancy(
+                        kind="dangling_reservation",
+                        reservation_id=reservation_id,
+                        project_id=terminal.project_id,
+                        job_id=terminal.job_id,
+                        step_key=terminal.step_key,
+                        operation=terminal.operation,
+                        detail=(
+                            f"Standalone reservation {reservation_id} timed out and was released "
+                            f"to seller (estimated cost ¥{terminal.estimated_cost_cny} pending "
+                            "manual review)."
+                        ),
+                        metadata={
+                            "manual_cost_review_required": True,
+                            "cost_review_status": "pending_manual_review",
+                            "estimated_cost_cny": str(terminal.estimated_cost_cny),
+                            "credits_released": int(terminal.credits),
+                            "reason_code": terminal.reason_code,
+                        },
+                    )
+                )
 
         # 2. Event stream <-> ledger mismatch for video_project reserve entries
         attempt_events_query = (
@@ -355,3 +474,78 @@ class PointsLedgerReconciliationService:
             total_reservations_checked=len(by_reservation),
             discrepancies=tuple(discrepancies),
         )
+
+
+async def reconcile_timed_out_standalone_reservations(
+    session_factory: async_sessionmaker[AsyncSession],
+    *,
+    timeout_seconds: int | None = None,
+    now: datetime | None = None,
+) -> StandaloneReconciliationResult:
+    """Cross-tenant scan releasing timed-out standalone translation/script_generation reserves."""
+    current = now or datetime.now(UTC)
+    threshold = (
+        settings.standalone_reservation_timeout_seconds
+        if timeout_seconds is None
+        else int(timeout_seconds)
+    )
+    cutoff = current - timedelta(seconds=threshold)
+    terminal_alias = PointsLedgerEntryRecord.__table__.alias("ple_standalone_scan_term")
+
+    async with session_factory() as s_scan:
+        tenant_ids = list(
+            (
+                await s_scan.scalars(
+                    select(PointsLedgerEntryRecord.tenant_id)
+                    .distinct()
+                    .where(
+                        PointsLedgerEntryRecord.entry_type == "reserve",
+                        PointsLedgerEntryRecord.attempt_id.is_(None),
+                        PointsLedgerEntryRecord.created_at <= cutoff,
+                        or_(
+                            PointsLedgerEntryRecord.operation == "translation",
+                            and_(
+                                PointsLedgerEntryRecord.scope_type == "script_generation",
+                                PointsLedgerEntryRecord.operation == "text",
+                            ),
+                        ),
+                        ~select(terminal_alias.c.id)
+                        .where(
+                            terminal_alias.c.tenant_id == PointsLedgerEntryRecord.tenant_id,
+                            terminal_alias.c.reservation_id
+                            == PointsLedgerEntryRecord.reservation_id,
+                            terminal_alias.c.entry_type.in_(("settle", "release")),
+                        )
+                        .exists(),
+                    )
+                    .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
+                )
+            ).all()
+        )
+
+    scanned_total = 0
+    released_total = 0
+    already_terminal_total = 0
+    released_ids: list[UUID] = []
+    cost_total = Decimal("0.000000")
+    for tid in tenant_ids:
+        with tenant_scope(tid):
+            async with session_factory() as session, session.begin():
+                res = await PointsLedgerReconciliationService(
+                    session, tenant_id=tid
+                ).reconcile_timed_out_standalone_reservations(
+                    timeout_seconds=threshold,
+                    now=current,
+                )
+                scanned_total += res.scanned
+                released_total += res.released_count
+                already_terminal_total += res.already_terminal_count
+                released_ids.extend(res.released_reservation_ids)
+                cost_total += res.estimated_cost_cny_total
+    return StandaloneReconciliationResult(
+        scanned=scanned_total,
+        released_count=released_total,
+        already_terminal_count=already_terminal_total,
+        released_reservation_ids=tuple(released_ids),
+        estimated_cost_cny_total=cost_total.quantize(Decimal("0.000001")),
+    )

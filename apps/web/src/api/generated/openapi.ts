@@ -621,6 +621,10 @@ export interface components {
       evidence_excerpt: string;
       value?: Record<string, unknown>;
     };
+    FactReferencedProjectItem: {
+      project_id: string;
+      title: string;
+    };
     FactStatus: "proposed" | "confirmed" | "rejected" | "locked";
     FactStatusInput: {
       status: components["schemas"]["FactStatus"];
@@ -1554,6 +1558,11 @@ export interface components {
       scene_key: string;
       unverified_providers: Array<string>;
     };
+    ShotBoundFactItem: {
+      claim: string;
+      fact_id: string;
+      status: string;
+    };
     ShotCreateRequest: {
       avatar_asset_id?: string | null;
       avatar_owner_scope?: "platform" | "tenant" | null;
@@ -1590,6 +1599,7 @@ export interface components {
     };
     ShotOutput: {
       bound_fact_ids: Array<string>;
+      bound_facts?: Array<components["schemas"]["ShotBoundFactItem"]>;
       caption_text: string;
       clip_url: string | null;
       credits_used: number;
@@ -1598,6 +1608,8 @@ export interface components {
       id: string;
       invalidated_downstream: boolean;
       keyframe_url: string | null;
+      latest_error_code?: string | null;
+      latest_user_message?: string | null;
       position: number;
       status: string;
       transition_type: "none" | "fade" | "dissolve" | "wipe_left" | "slide_left";
@@ -1734,6 +1746,7 @@ export interface components {
       evidence_kind: string;
       id: string;
       referenced_project_count?: number;
+      referenced_projects?: Array<components["schemas"]["FactReferencedProjectItem"]>;
       status: string;
       updated_at: string;
     };
@@ -1752,6 +1765,7 @@ export interface components {
       terms_url: string | null;
     };
     StudioMediaAssetDetail: {
+      aspect_ratio?: string | null;
       asset_kind: string;
       content_hash: string | null;
       created_at: string;
@@ -1763,10 +1777,13 @@ export interface components {
       mime_type: string;
       reusable: boolean;
       source_project_id: string;
+      source_project_title?: string | null;
       tags: Array<string>;
+      thumbnail_url?: string | null;
       title: string;
     };
     StudioMediaAssetItem: {
+      aspect_ratio?: string | null;
       asset_kind: string;
       created_at: string;
       downloadable: boolean;
@@ -1776,7 +1793,9 @@ export interface components {
       mime_type: string;
       reusable: boolean;
       source_project_id: string;
+      source_project_title?: string | null;
       tags: Array<string>;
+      thumbnail_url?: string | null;
       title: string;
     };
     StudioMediaAssetPage: {
@@ -1829,11 +1848,15 @@ export interface components {
       credits_settled: number;
       delivery_envelope_ready: boolean;
       error_code?: string | null;
+      fast_mode?: boolean;
       final_video_url: string | null;
       gates: Array<components["schemas"]["GateStateSummary"]>;
       id: string;
+      is_archived?: boolean;
       is_legacy_single_clip: boolean;
       latest_event_sequence: number;
+      product_id?: string | null;
+      product_title?: string | null;
       provisional: boolean;
       status: string;
       storyboard_id: string | null;
@@ -1850,7 +1873,10 @@ export interface components {
       aspect_ratio: string;
       completed_shot_count: number;
       credits_used: number;
+      fast_mode?: boolean;
       id: string;
+      is_archived?: boolean;
+      product_title?: string | null;
       provisional: boolean;
       shot_count: number;
       status: string;
@@ -2408,6 +2434,7 @@ export type FactBindingInput = components["schemas"]["FactBindingInput"];
 export type FactClaimEvidenceOutput = components["schemas"]["FactClaimEvidenceOutput"];
 export type FactGateClaimOutput = components["schemas"]["FactGateClaimOutput"];
 export type FactInput = components["schemas"]["FactInput"];
+export type FactReferencedProjectItem = components["schemas"]["FactReferencedProjectItem"];
 export type FactStatus = components["schemas"]["FactStatus"];
 export type FactStatusInput = components["schemas"]["FactStatusInput"];
 export type FactTraceabilityOutput = components["schemas"]["FactTraceabilityOutput"];
@@ -2528,6 +2555,7 @@ export type SessionInfoOutput = components["schemas"]["SessionInfoOutput"];
 export type SetupWizardOutput = components["schemas"]["SetupWizardOutput"];
 export type SetupWizardRequirementOutput = components["schemas"]["SetupWizardRequirementOutput"];
 export type SetupWizardSceneReadinessOutput = components["schemas"]["SetupWizardSceneReadinessOutput"];
+export type ShotBoundFactItem = components["schemas"]["ShotBoundFactItem"];
 export type ShotCreateRequest = components["schemas"]["ShotCreateRequest"];
 export type ShotDispatchOutput = components["schemas"]["ShotDispatchOutput"];
 export type ShotListOutput = components["schemas"]["ShotListOutput"];

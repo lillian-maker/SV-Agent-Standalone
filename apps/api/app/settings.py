@@ -266,6 +266,9 @@ class Settings(BaseSettings):
     avatar_provider: Literal["fake"] = "fake"
     translation_provider: Literal["fake"] = "fake"
     dubbing_tts_provider: Literal["fake"] = "fake"
+    # Provisional timeout (seconds) before reconciler releases dangling standalone
+    # translation / script_generation reserves after a mid-call process crash (W4-FIX1).
+    standalone_reservation_timeout_seconds: int = Field(default=1800, ge=60, le=86_400)
 
     def parsed_dubbing_supported_locales(self) -> tuple[str, ...]:
         items: list[str] = []

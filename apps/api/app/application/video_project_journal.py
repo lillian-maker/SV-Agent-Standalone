@@ -1236,6 +1236,7 @@ class DbVideoProjectStepJournal:
                 "PRICE_SPEC_NOT_FOUND",
                 "CREDITS_LEDGER_UNAVAILABLE",
                 "LEDGER_RESERVE_UNKNOWN",
+                "IDEMPOTENCY_CONFLICT",
             }:
                 raise JournalSubmitBlocked(str(code), str(exc)) from exc
             raise
