@@ -1769,6 +1769,7 @@ export interface components {
       asset_kind: string;
       content_hash: string | null;
       created_at: string;
+      download_block_reason?: string | null;
       downloadable: boolean;
       duration_seconds: number | null;
       file_url: string;
@@ -1776,6 +1777,7 @@ export interface components {
       known_unknowns: Array<string>;
       mime_type: string;
       reusable: boolean;
+      reuse_block_reason?: string | null;
       source_project_id: string;
       source_project_title?: string | null;
       tags: Array<string>;
@@ -1786,12 +1788,14 @@ export interface components {
       aspect_ratio?: string | null;
       asset_kind: string;
       created_at: string;
+      download_block_reason?: string | null;
       downloadable: boolean;
       duration_seconds: number | null;
       file_url: string;
       id: string;
       mime_type: string;
       reusable: boolean;
+      reuse_block_reason?: string | null;
       source_project_id: string;
       source_project_title?: string | null;
       tags: Array<string>;
@@ -2282,7 +2286,7 @@ export interface components {
     VideoProjectSkipInput: {
       reason: string;
     };
-    VideoProjectStatus: "draft" | "running" | "awaiting_approval" | "completed" | "failed";
+    VideoProjectStatus: "draft" | "running" | "awaiting_approval" | "completed" | "failed" | "cancelled";
     VideoProjectStepOutput: {
       error_code: string | null;
       error_message: string | null;

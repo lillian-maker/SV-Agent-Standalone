@@ -627,3 +627,28 @@ def test_web_nginx_studio_routing_and_cache_policy() -> None:
     assert '~^/_studio/ "public, max-age=31536000, immutable";' in cache_map
     assert '~^/ops/assets/ "public, max-age=31536000, immutable";' in cache_map
 
+
+def test_secondary_proxies_preserve_trusted_forwarded_proto() -> None:
+    """F-ACC-R1-001: secondary proxies must never blindly overwrite X-Forwarded-Proto with $scheme."""
+    targets = (
+        (WEB_NGINX_CONF, "$sage_forwarded_proto", "/etc/nginx/conf.d/proto-trust.inc"),
+        (MCP_NGINX_CONF, "$mcp_forwarded_proto", "/etc/nginx/conf.d/mcp-proto-trust.inc"),
+        (_REPO_ROOT / "infra" / "nginx-root-cutover.conf", "$sage_forwarded_proto", None),
+    )
+    for path, expected_var, include_file in targets:
+        raw = _strip_comments(path.read_text(encoding="utf-8"))
+        assert "X-Forwarded-Proto $scheme;" not in raw, (
+            f"{path.name} still hardcodes X-Forwarded-Proto $scheme;"
+        )
+        assert "X-Forwarded-Proto $http_x_forwarded_proto;" not in raw, (
+            f"{path.name} unconditionally trusts client X-Forwarded-Proto"
+        )
+        assert f"X-Forwarded-Proto {expected_var};" in raw, (
+            f"{path.name} must forward {expected_var}"
+        )
+        if include_file is not None:
+            assert f"include {include_file};" in raw, (
+                f"{path.name} must include {include_file}"
+            )
+
+

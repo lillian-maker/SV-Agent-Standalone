@@ -11,6 +11,7 @@ import {
 } from "../../api/http";
 import type { StudioSession } from "../../api/types";
 import { clearStudioRecoveryStorage, setActiveRecoveryScope } from "../operationRecovery";
+import { preloadLoginPage } from "./preloadLoginPage";
 import { AuthContext, SESSION_QUERY_KEY, type AuthContextValue } from "./useAuth";
 
 const EXPIRED_CODES = new Set(["WEB_SESSION_EXPIRED", "WEB_SESSION_REVOKED"]);
@@ -113,6 +114,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (allDevices = false) => {
       loggingOutRef.current = true;
       setIsLoggingOut(true);
+      const loginChunkReady = preloadLoginPage().catch(() => undefined);
       let serverLogoutFailed = false;
       try {
         await authApi.logout(allDevices);
@@ -126,9 +128,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         clearStudioRecoveryStorage();
         await queryClient.cancelQueries();
         queryClient.clear();
-        navigate(serverLogoutFailed ? "/login?reason=logout_local_only" : "/login", {
-          replace: true,
-        });
+        await loginChunkReady;
+        const target = serverLogoutFailed ? "/login?reason=logout_local_only" : "/login";
+        navigate(target, { replace: true });
       }
     },
     [navigate, queryClient],

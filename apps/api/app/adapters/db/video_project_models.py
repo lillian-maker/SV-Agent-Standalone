@@ -27,7 +27,7 @@ _SCENE_KEYS = (
     "'product_direct', 'brand_campaign', 'influencer_remix', "
     "'live_shoot_to_video', 'brand_vlog', 'fast_mode'"
 )
-_STATUSES = "'draft', 'running', 'awaiting_approval', 'completed', 'failed'"
+_STATUSES = "'draft', 'running', 'awaiting_approval', 'completed', 'failed', 'cancelled'"
 
 
 class VideoProjectRecord(Base):

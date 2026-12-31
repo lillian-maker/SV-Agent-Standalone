@@ -57,10 +57,8 @@ from app.domain.video.media_assets import (
     MediaAssetStorageStatus,
     MediaAssetUnavailableError,
     MediaAssetValidationError,
-    check_asset_downloadable,
-    check_asset_reusable,
-    default_reuse_role_for_kind,
     effective_rights_status,
+    resolve_media_asset_availability,
 )
 from app.domain.video.scenes import SceneKey
 from app.settings import settings
@@ -150,29 +148,21 @@ def _item_output(
         record.rights_expires_at,
         now=current,
     )
-    downloadable, download_block = check_asset_downloadable(
-        storage_status=record.storage_status,
-        review_verdict=record.review_verdict,
-        rights_status=record.rights_status,
-        rights_expires_at=record.rights_expires_at,
-        now=current,
-    )
-    default_role = default_reuse_role_for_kind(record.asset_kind)
-    reusable, reuse_block = check_asset_reusable(
+    availability = resolve_media_asset_availability(
         asset_kind=record.asset_kind,
         storage_status=record.storage_status,
         review_verdict=record.review_verdict,
         rights_status=record.rights_status,
         rights_expires_at=record.rights_expires_at,
         archived_at=record.archived_at,
-        role=default_role,
         now=current,
+        waiver_blocked=waiver_blocked,
     )
-    if waiver_blocked:
-        downloadable = False
-        download_block = download_block or "ARTIFACT_WAIVED_NOT_DELIVERABLE"
-        reusable = False
-        reuse_block = reuse_block or "ARTIFACT_WAIVED_NOT_DELIVERABLE"
+    downloadable = availability.downloadable
+    download_block = availability.download_block_reason
+    reusable = availability.reusable
+    reuse_block = availability.reuse_block_reason
+    default_role = availability.default_reuse_role
     return MediaAssetItemOutput(
         id=record.id,
         asset_kind=MediaAssetKind(record.asset_kind),

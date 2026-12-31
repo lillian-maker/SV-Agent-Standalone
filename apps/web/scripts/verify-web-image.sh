@@ -172,4 +172,69 @@ if [[ -n "${MARKER_HITS}" ]]; then
 fi
 echo "[PASS] IMAGE zero placeholder and zero mock/MSW markers in Studio bundle"
 
+# Verify trusted/untrusted X-Forwarded-Proto forwarding against an isolated echo upstream (F-ACC-R1-001).
+PROTO_NET="ffixr1-verify-net-$$"
+PROTO_API="ffixr1-verify-api-$$"
+PROTO_WEB_TRUSTED="ffixr1-verify-web-t-$$"
+PROTO_WEB_UNTRUSTED="ffixr1-verify-web-u-$$"
+PROTO_WEB_EMPTY="ffixr1-verify-web-e-$$"
+cleanup_proto() {
+  docker rm -f "${PROTO_WEB_TRUSTED}" "${PROTO_WEB_UNTRUSTED}" "${PROTO_WEB_EMPTY}" "${PROTO_API}" >/dev/null 2>&1 || true
+  docker network rm "${PROTO_NET}" >/dev/null 2>&1 || true
+  cleanup
+}
+trap cleanup_proto EXIT
+
+docker network create "${PROTO_NET}" >/dev/null
+docker run -d --name "${PROTO_API}" --network "${PROTO_NET}" --network-alias sv-agent-api \
+  python:3.12-alpine python3 -c '
+import http.server, json
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        proto = self.headers.get("X-Forwarded-Proto", "")
+        body = json.dumps({"x_forwarded_proto": proto}).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def log_message(self, *_a): pass
+http.server.HTTPServer(("0.0.0.0", 8000), H).serve_forever()
+' >/dev/null
+
+check_proto_case() {
+  local cname="$1"
+  local cidrs_env="$2"
+  local send_proto="$3"
+  local expected_proto="$4"
+  local label="$5"
+  local port="$((PORT + 1))"
+  if [[ "${cidrs_env}" == "__DEFAULT__" ]]; then
+    docker run -d --name "${cname}" --network "${PROTO_NET}" -p "127.0.0.1:${port}:8080" "${IMAGE_TAG}" >/dev/null
+  else
+    docker run -d --name "${cname}" --network "${PROTO_NET}" -e "REM_WEB_TRUSTED_PROTO_CIDRS=${cidrs_env}" -p "127.0.0.1:${port}:8080" "${IMAGE_TAG}" >/dev/null
+  fi
+  local ok=0
+  for _ in $(seq 1 30); do
+    if curl -fsS -o /dev/null "http://127.0.0.1:${port}/"; then ok=1; break; fi
+    sleep 0.5
+  done
+  if [[ "${ok}" -ne 1 ]]; then
+    echo "[verify-web-image] FAIL: ${cname} did not become ready" >&2
+    exit 1
+  fi
+  local resp
+  resp="$(curl -fsS -H "X-Forwarded-Proto: ${send_proto}" "http://127.0.0.1:${port}/api/v1/auth/login")"
+  if ! printf '%s' "${resp}" | grep -q "\"x_forwarded_proto\": \"${expected_proto}\""; then
+    echo "[verify-web-image] FAIL: ${label} expected x_forwarded_proto=${expected_proto}, got: ${resp}" >&2
+    exit 1
+  fi
+  echo "[PASS] X-Forwarded-Proto ${label} -> API saw ${expected_proto}"
+  docker rm -f "${cname}" >/dev/null 2>&1 || true
+}
+
+check_proto_case "${PROTO_WEB_TRUSTED}" "__DEFAULT__" "https" "https" "trusted peer sends https"
+check_proto_case "${PROTO_WEB_UNTRUSTED}" "198.51.100.1/32" "https" "http" "untrusted peer spoofs https"
+check_proto_case "${PROTO_WEB_EMPTY}" "" "https" "http" "empty REM_WEB_TRUSTED_PROTO_CIDRS rejects spoofed https"
+
 echo "[verify-web-image] ALL CHECKS PASSED"

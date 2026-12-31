@@ -54,6 +54,10 @@ PROD_API_ENV_EXEMPTIONS: dict[str, str] = {
         "Nginx set_real_ip_from CIDRs consumed by apps/web/25-ops-acl.sh; "
         "not read by the API/worker process."
     ),
+    "REM_WEB_TRUSTED_PROTO_CIDRS": (
+        "Nginx trusted upstream X-Forwarded-Proto CIDRs consumed by apps/web/25-ops-acl.sh; "
+        "not read by the API/worker process."
+    ),
     "REM_WEB_OPS_ALLOWED_CIDRS": (
         "Nginx /ops/ internal CIDR allowlist consumed by apps/web/25-ops-acl.sh; "
         "not read by the API/worker process."
@@ -69,6 +73,10 @@ PROD_API_ENV_EXEMPTIONS: dict[str, str] = {
     "REM_MCP_ALLOWED_ORIGINS": (
         "Browser Origin allowlist consumed by infra/25-mcp-origins.sh on the MCP gateway "
         "(default empty denies all browser origins); not read by the API/worker process."
+    ),
+    "REM_MCP_TRUSTED_PROTO_CIDRS": (
+        "Nginx trusted upstream X-Forwarded-Proto CIDRs consumed by infra/25-mcp-origins.sh; "
+        "not read by the API/worker process."
     ),
     "VITE_BASE_PATH": (
         "Frontend Vite build-time argument (web.build.args); not read by the API/worker process."

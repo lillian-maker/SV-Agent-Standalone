@@ -28,6 +28,7 @@ RUN npm run build
 FROM nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
 ENV REM_WEB_FRAME_ANCESTORS="'none'"
 ENV REM_WEB_TRUSTED_PROXY_CIDRS=""
+ENV REM_WEB_TRUSTED_PROTO_CIDRS="127.0.0.1/32,::1/128,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16"
 ENV REM_WEB_OPS_ALLOWED_CIDRS="127.0.0.1/32,::1/128"
 ENV NGINX_ENVSUBST_FILTER="^REM_WEB_FRAME_ANCESTORS$"
 RUN sed -i 's|^user\s\+nginx;|# user nginx;|' /etc/nginx/nginx.conf \
@@ -43,7 +44,7 @@ COPY --from=build --chown=nginx:nginx /workspace/apps/web/dist /usr/share/nginx/
 RUN chmod +x /docker-entrypoint.d/25-ops-acl.sh /docker-entrypoint.d/30-embed-config.sh \
  && /docker-entrypoint.d/25-ops-acl.sh \
  && envsubst '${REM_WEB_FRAME_ANCESTORS}' < /etc/nginx/templates/default.conf.template > /etc/nginx/conf.d/default.conf \
- && chown nginx:nginx /etc/nginx/conf.d/default.conf /etc/nginx/conf.d/ops-realip.inc /etc/nginx/conf.d/ops-allow.inc
+ && chown nginx:nginx /etc/nginx/conf.d/default.conf /etc/nginx/conf.d/ops-realip.inc /etc/nginx/conf.d/proto-trust.inc /etc/nginx/conf.d/ops-allow.inc
 USER nginx
 EXPOSE 8080
 HEALTHCHECK --interval=5s --timeout=3s --retries=20 CMD wget -q -O - http://127.0.0.1:8080/ >/dev/null || exit 1

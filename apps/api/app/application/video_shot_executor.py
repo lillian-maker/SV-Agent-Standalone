@@ -17,7 +17,7 @@ from app.adapters.db.video_project_outbox_repository import VideoProjectOutboxRe
 from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.adapters.db.video_shot_repository import VideoShotRepository
 from app.adapters.storage.tenant_paths import tenant_project_relative_prefix
-from app.application.outbox import VIDEO_PROJECT_TASK_NAME
+from app.application.outbox import VIDEO_PROJECT_TASK_NAME, close_open_shot_version_attempts
 from app.application.paid_calls_guard import ensure_paid_calls_enabled
 from app.application.video_poll_service import (
     VideoPollFailed,
@@ -38,6 +38,7 @@ from app.domain.video.consistency import resolve_provider_duration, resolve_shot
 from app.domain.video.contracts import VideoTaskState, video_model, video_route
 from app.domain.video.fact_gate import (
     FactSnapshotBundle,
+    build_shot_upstream_claims_from_snapshot_shot,
     validate_subtitle_cues,
     validate_voiceover_for_tts,
 )
@@ -287,6 +288,37 @@ class VideoShotExecutor:
                 resolution = version.resolution or default_res
                 aspect_ratio = version.aspect_ratio or default_ar
 
+                # If a reused paid clip path was inherited on retry but its file is missing,
+                # drop it so Stage 1 regenerates cleanly instead of failing assembly.
+                if clip_storage_path is not None:
+                    clip_candidate = (self.output_root / clip_storage_path).resolve()
+                    if not clip_candidate.is_file():
+                        if self.object_store is not None:
+                            materialized = await self.object_store.materialize(clip_storage_path)
+                            if materialized is None or not Path(materialized).is_file():
+                                clip_storage_path = None
+                                clip_sha256 = None
+                                clip_duration = None
+                                provider_duration = None
+                        else:
+                            clip_storage_path = None
+                            clip_sha256 = None
+                            clip_duration = None
+                            provider_duration = None
+
+                # F-ACC-R1-003: Run all zero-cost preflight checks (fact gate, TTS provider/voice,
+                # avatar/voice licensing) BEFORE acquiring slots or reserving any paid credits.
+                await self._run_zero_cost_preflight(
+                    project=project,
+                    shot=shot,
+                    version=version,
+                    needs_video=clip_storage_path is None,
+                    needs_tts=(
+                        bool(version.voiceover_snapshot.strip()) and tts_storage_path is None
+                    ),
+                    tenant_id=eff_tid,
+                )
+
                 # Item #4: resolve shared video_clip BEFORE transitioning pending -> generating
                 # so waiting consumer shots stay PENDING and consume 0 concurrent shot slots.
                 if clip_storage_path is None and version.shared_artifact_id is not None:
@@ -476,6 +508,24 @@ class VideoShotExecutor:
                     provider_duration = int(res["provider_duration_seconds"])
                     settled_clip_credits = int(res.get("credits_settled") or 0)
                     total_settled += settled_clip_credits
+                    # F-ACC-R1-003: persist paid video clip immediately so subsequent TTS/lip-sync
+                    # failure or crash never loses the already-paid clip and retry can reuse it.
+                    async with self.session_factory() as s_clip, s_clip.begin():
+                        await VideoShotRepository(
+                            s_clip, tenant_id=eff_tid
+                        ).update_shot_version(
+                            version.id,
+                            values={
+                                "model": model_id,
+                                "resolution": resolution,
+                                "aspect_ratio": aspect_ratio,
+                                "requested_provider_duration_seconds": provider_duration,
+                                "clip_storage_path": clip_storage_path,
+                                "clip_sha256": clip_sha256,
+                                "clip_duration_seconds": clip_duration,
+                                "credits_settled": max(total_settled, version.credits_settled),
+                            },
+                        )
                     if version.shared_artifact_id is not None:
                         from app.application.video_batches import complete_shared_artifact
 
@@ -614,6 +664,7 @@ class VideoShotExecutor:
                     if tts_storage_path is None:
                         tts_res = await self._execute_shot_tts(
                             project=project,
+                            shot=shot,
                             version=version,
                             limits=limits,
                             shot_dir=shot_dir,
@@ -783,12 +834,41 @@ class VideoShotExecutor:
                 is_reconcile = (
                     exc.code.endswith("_SUBMIT_UNRECONCILED") or exc.code == "VIDEO_POLL_TIMEOUT"
                 )
-                target_status = ShotStatus.RECONCILING if is_reconcile else ShotStatus.FAILED
-                active_cr, settled_cr, released_cr = await self._ledger_credit_totals(
-                    project_id, version.id, tenant_id=tenant_id
-                )
                 now = datetime.now(UTC)
+                preserved_clip_updates: dict[str, Any] = {}
+                if clip_storage_path is not None:
+                    preserved_clip_updates["clip_storage_path"] = clip_storage_path
+                    preserved_clip_updates["clip_sha256"] = clip_sha256
+                    preserved_clip_updates["clip_duration_seconds"] = clip_duration
+                    preserved_clip_updates["requested_provider_duration_seconds"] = provider_duration
+                if tts_storage_path is not None:
+                    preserved_clip_updates["tts_storage_path"] = tts_storage_path
+                    preserved_clip_updates["tts_sha256"] = tts_sha256
+                    preserved_clip_updates["tts_duration_seconds"] = tts_duration
+
                 async with self.session_factory() as session, session.begin():
+                    eff_close_tid = eff_tid or self.tenant_id
+                    if eff_close_tid is not None:
+                        closure = await close_open_shot_version_attempts(
+                            session,
+                            tenant_id=eff_close_tid,
+                            project_id=project_id,
+                            shot_version_id=version.id,
+                            error_code=exc.code,
+                            error_detail=str(exc),
+                            release_source="shot_failure",
+                            now=now,
+                        )
+                        active_cr = closure.active_credits
+                        settled_cr = closure.settled_credits
+                        released_cr = closure.released_credits
+                        if closure.requires_reconcile:
+                            is_reconcile = True
+                    else:
+                        active_cr, settled_cr, released_cr = await PointsLedgerRepository(
+                            session, tenant_id=tenant_id or self.tenant_id
+                        ).get_shot_version_credit_totals(project_id, version.id)
+                    target_status = ShotStatus.RECONCILING if is_reconcile else ShotStatus.FAILED
                     s_repo = VideoShotRepository(session, tenant_id=tenant_id or self.tenant_id)
                     updated_ver = await s_repo.update_shot_version(
                         version.id,
@@ -799,6 +879,7 @@ class VideoShotExecutor:
                             "credits_settled": settled_cr,
                             "credits_released": released_cr,
                             "finished_at": None if is_reconcile else now,
+                            **preserved_clip_updates,
                         },
                         updated_at=now,
                     )
@@ -1608,10 +1689,240 @@ class VideoShotExecutor:
             "reservation_id": attempt_id,
         }
 
+    async def _load_shot_fact_context(
+        self,
+        *,
+        project: VideoProject,
+        shot: VideoShot,
+        version: VideoShotVersion,
+        tenant_id: UUID | None = None,
+    ) -> tuple[FactSnapshotBundle | None, list[dict[str, str]]]:
+        """Load the shot's FactSnapshotBundle (including confirmed translations) and approved upstream_claims.
+
+        Sources upstream_claims strictly from the approved storyboard/script snapshot (or
+        explicit shot bound_fact_ids_snapshot for legacy bound multi-shot projects); never
+        infers claims from voiceover text.
+        """
+        if project.fact_binding_mode is not FactBindingMode.BOUND or self.fact_loader is None:
+            return None, []
+        bundle = await self.fact_loader(project)
+        if bundle is None:
+            return None, []
+
+        eff_tid = tenant_id or self.tenant_id
+        eff_locale = (version.locale or "").strip() or bundle.locale
+        if eff_locale.lower() != bundle.source_locale.strip().lower() and eff_tid is not None:
+            from app.application.multilingual_dubbing import MultilingualDubbingService
+
+            async with self.session_factory() as s_tx:
+                confirmed_map = await MultilingualDubbingService(
+                    s_tx,
+                    tenant_id=eff_tid,
+                ).get_confirmed_translations_map(
+                    snapshot_id=bundle.snapshot.id,
+                    facts=list(bundle.selected_facts.values()),
+                    locale=eff_locale,
+                )
+            bundle = FactSnapshotBundle(
+                product_id=bundle.product_id,
+                snapshot=bundle.snapshot,
+                selected_facts=bundle.selected_facts,
+                excluded_facts=bundle.excluded_facts,
+                all_snapshot_facts=bundle.all_snapshot_facts,
+                locale=eff_locale,
+                source_locale=bundle.source_locale,
+                confirmed_translations=confirmed_map,
+                market_code=version.target_region or bundle.market_code,
+            )
+
+        upstream_claims: list[dict[str, str]] = []
+        if eff_tid is not None and project.source_storyboard_version_id is not None:
+            from app.adapters.db.repositories import ScriptRepository
+
+            async with self.session_factory() as s_sb:
+                scripts_repo = ScriptRepository(s_sb, tenant_id=eff_tid)
+                storyboard = await scripts_repo.get_storyboard(
+                    project.source_storyboard_version_id
+                )
+                if storyboard is not None and storyboard.snapshot_id == project.fact_snapshot_id:
+                    latest_approval = await scripts_repo.get_latest_approval_event(storyboard.id)
+                    if latest_approval is not None and latest_approval.decision == "approved":
+                        raw_draft = storyboard.draft if isinstance(storyboard.draft, dict) else {}
+                        raw_shots = raw_draft.get("shots")
+                        if isinstance(raw_shots, list):
+                            target_idx = shot.source_storyboard_shot_index
+                            matched_shot: dict[str, Any] | None = None
+                            if target_idx is not None:
+                                for item in raw_shots:
+                                    if isinstance(item, dict) and item.get("index") == target_idx:
+                                        matched_shot = item
+                                        break
+                                if matched_shot is None and 1 <= target_idx <= len(raw_shots):
+                                    cand = raw_shots[target_idx - 1]
+                                    if isinstance(cand, dict):
+                                        matched_shot = cand
+                            if matched_shot is not None:
+                                upstream_claims = build_shot_upstream_claims_from_snapshot_shot(
+                                    matched_shot, bundle=bundle
+                                )
+        elif eff_tid is not None and project.source_script_version_id is not None:
+            from app.adapters.db.repositories import ScriptRepository
+
+            async with self.session_factory() as s_sv:
+                script_ver = await ScriptRepository(s_sv, tenant_id=eff_tid).get_version(
+                    project.source_script_version_id
+                )
+                if script_ver is not None and isinstance(script_ver.draft, dict):
+                    raw_shots = script_ver.draft.get("shots")
+                    target_idx = shot.source_storyboard_shot_index
+                    if isinstance(raw_shots, list) and target_idx is not None and 1 <= target_idx <= len(raw_shots):
+                        cand = raw_shots[target_idx - 1]
+                        if isinstance(cand, dict):
+                            upstream_claims = build_shot_upstream_claims_from_snapshot_shot(
+                                cand, bundle=bundle
+                            )
+
+        # Fallback ONLY for explicit shot-level bound_fact_ids_snapshot (never parsed from text).
+        if not upstream_claims and version.bound_fact_ids_snapshot:
+            upstream_claims = build_shot_upstream_claims_from_snapshot_shot(
+                {"supported_fact_ids": [str(fid) for fid in version.bound_fact_ids_snapshot]},
+                bundle=bundle,
+            )
+        # For non-storyboard legacy bound projects with explicit upstream step claims.
+        if not upstream_claims and project.source_storyboard_version_id is None:
+            from app.application.video_project_executor import _prior_script_fact_claims
+
+            upstream_claims = [
+                {"fact_id": str(c["fact_id"]), "claim_text": str(c["claim_text"])}
+                for c in _prior_script_fact_claims(project)
+                if isinstance(c.get("fact_id"), str) and isinstance(c.get("claim_text"), str)
+            ]
+
+        return bundle, upstream_claims
+
+    async def _run_zero_cost_preflight(
+        self,
+        *,
+        project: VideoProject,
+        shot: VideoShot,
+        version: VideoShotVersion,
+        needs_video: bool,
+        needs_tts: bool,
+        tenant_id: UUID | None = None,
+    ) -> None:
+        """Run every check that costs zero credits BEFORE any paid reservation/submission."""
+        eff_tid = tenant_id or self.tenant_id
+        # 1. Avatar shot preflight
+        if needs_video and version.shot_kind.value in {"avatar_talking_head", "product_holding_live"}:
+            if self.avatar_provider is None:
+                raise StepBlocked(
+                    "AVATAR_DUBBING_NOT_ENABLED",
+                    "No avatar provider is configured on this executor.",
+                )
+            if eff_tid is None:
+                raise StepBlocked("TENANT_REQUIRED", "tenant_id is required for avatar shots.")
+            from app.application.talent_rights import TalentRightsService
+            from app.domain.video.avatar_rights import TalentLicenseError
+
+            async with self.session_factory() as s_rights, s_rights.begin():
+                try:
+                    await TalentRightsService(
+                        s_rights,
+                        tenant_id=eff_tid,
+                        audit_session_factory=self.session_factory,
+                    ).assert_authorized(
+                        asset_id=version.avatar_asset_id,
+                        owner_scope=version.avatar_owner_scope or "platform",
+                        expected_subject_type="avatar_likeness",
+                        target_region=version.target_region
+                        or (
+                            str(project.brief.get("target_region"))
+                            if isinstance(project.brief, dict) and project.brief.get("target_region")
+                            else None
+                        ),
+                        locale=version.locale or "zh-CN",
+                        shot_kind=version.shot_kind.value,
+                        actor_id="worker",
+                        actor_channel="worker",
+                        action="worker_avatar_rights_recheck",
+                    )
+                except TalentLicenseError as exc:
+                    raise StepBlocked(exc.code, str(exc)) from exc
+
+        # 2. TTS preflight (provider, dubbing voice rights / voice_id, and bound fact gate)
+        if needs_tts and self.tts_provider is not None:
+            eff_locale = version.locale or "zh-CN"
+            use_dubbing = eff_locale != "zh-CN" or version.voice_asset_id is not None
+            active_tts = (
+                self.dubbing_tts_provider
+                if (use_dubbing and self.dubbing_tts_provider is not None)
+                else self.tts_provider
+            )
+            if active_tts is None:
+                raise StepBlocked("TTS_PROVIDER_REQUIRED", "No TTS provider configured.")
+            if use_dubbing:
+                if version.voice_asset_id is None:
+                    raise StepBlocked(
+                        "TALENT_LICENSE_NOT_FOUND",
+                        "Licensed voice_asset_id is required for dubbing shots (no MPS voice fallback).",
+                    )
+                if eff_tid is None:
+                    raise StepBlocked("TENANT_REQUIRED", "tenant_id is required for voice assets.")
+                from app.application.talent_rights import TalentRightsService
+                from app.domain.video.avatar_rights import TalentLicenseError
+
+                async with self.session_factory() as s_vr, s_vr.begin():
+                    try:
+                        await TalentRightsService(
+                            s_vr,
+                            tenant_id=eff_tid,
+                            audit_session_factory=self.session_factory,
+                        ).assert_authorized(
+                            asset_id=version.voice_asset_id,
+                            owner_scope=version.voice_owner_scope or "platform",
+                            expected_subject_type="voice",
+                            target_region=version.target_region
+                            or (
+                                str(project.brief.get("target_region"))
+                                if isinstance(project.brief, dict) and project.brief.get("target_region")
+                                else None
+                            ),
+                            locale=eff_locale,
+                            shot_kind=version.shot_kind.value,
+                            actor_id="worker",
+                            actor_channel="worker",
+                            action="worker_voice_rights_recheck",
+                        )
+                    except TalentLicenseError as exc:
+                        raise StepBlocked(exc.code, str(exc)) from exc
+            else:
+                voice_id = str(project.brief.get("voice_id") or self.default_voice_id).strip()
+                if not voice_id:
+                    raise StepBlocked(
+                        "TTS_VOICE_REQUIRED", "Set brief.voice_id or REM_TENCENT_MPS_VOICE_ID."
+                    )
+
+            bundle, upstream_claims = await self._load_shot_fact_context(
+                project=project, shot=shot, version=version, tenant_id=eff_tid
+            )
+            if bundle is not None:
+                tts_gate = validate_voiceover_for_tts(
+                    voiceover_text=version.voiceover_snapshot,
+                    upstream_claims=upstream_claims,
+                    bundle=bundle,
+                )
+                if not tts_gate.passed:
+                    raise StepBlocked(
+                        "FACT_GATE_BLOCKED",
+                        "Fact gate blocked shot voiceover before TTS.",
+                        output={"fact_gate": tts_gate.to_dict()},
+                    )
+
     async def _execute_shot_tts(
         self,
         *,
         project: VideoProject,
+        shot: VideoShot | None = None,
         version: VideoShotVersion,
         limits: BudgetLimits,
         shot_dir: Path,
@@ -1679,11 +1990,23 @@ class VideoShotExecutor:
             language=eff_locale,
         )
         if project.fact_binding_mode is FactBindingMode.BOUND and self.fact_loader is not None:
-            bundle = await self.fact_loader(project)
+            resolved_shot = shot
+            if resolved_shot is None:
+                async with self.session_factory() as s_sh:
+                    resolved_shot = await VideoShotRepository(
+                        s_sh, tenant_id=tenant_id or self.tenant_id
+                    ).get_shot(project.id, version.shot_id, include_archived=True)
+            if resolved_shot is not None:
+                bundle, upstream_claims = await self._load_shot_fact_context(
+                    project=project, shot=resolved_shot, version=version, tenant_id=tenant_id
+                )
+            else:
+                bundle = await self.fact_loader(project)
+                upstream_claims = []
             if bundle is not None:
                 tts_gate = validate_voiceover_for_tts(
                     voiceover_text=version.voiceover_snapshot,
-                    upstream_claims=[],
+                    upstream_claims=upstream_claims,
                     bundle=bundle,
                 )
                 if not tts_gate.passed:
@@ -2140,20 +2463,44 @@ class VideoShotExecutor:
         tenant_id: UUID | None = None,
         clip_updates: dict[str, Any] | None = None,
     ) -> VideoShotVersion:
-        _active_cr, settled_cr, released_cr = await self._ledger_credit_totals(
-            project_id, version.id, tenant_id=tenant_id
-        )
         now = datetime.now(UTC)
+        eff_close_tid = tenant_id or self.tenant_id
         values: dict[str, Any] = {
-            "status": ShotStatus.CANCELLED.value,
-            "credits_settled": settled_cr,
-            "credits_released": released_cr,
             "finished_at": now,
         }
         if clip_updates:
             values.update(clip_updates)
-            values["credits_settled"] = max(settled_cr, int(clip_updates.get("credits_settled") or 0))
         async with self.session_factory() as session, session.begin():
+            requires_reconcile = False
+            if eff_close_tid is not None:
+                closure = await close_open_shot_version_attempts(
+                    session,
+                    tenant_id=eff_close_tid,
+                    project_id=project_id,
+                    shot_version_id=version.id,
+                    error_code="PROJECT_CANCELLED",
+                    error_detail="Cancelled during shot execution.",
+                    release_source="shot_cancel",
+                    now=now,
+                )
+                active_cr = closure.active_credits
+                settled_cr = closure.settled_credits
+                released_cr = closure.released_credits
+                requires_reconcile = closure.requires_reconcile
+            else:
+                active_cr, settled_cr, released_cr = await PointsLedgerRepository(
+                    session, tenant_id=tenant_id or self.tenant_id
+                ).get_shot_version_credit_totals(project_id, version.id)
+            target_status = ShotStatus.RECONCILING if requires_reconcile else ShotStatus.CANCELLED
+            values["status"] = target_status.value
+            values["credits_settled"] = (
+                max(settled_cr, int(clip_updates.get("credits_settled") or 0))
+                if clip_updates
+                else settled_cr
+            )
+            values["credits_released"] = released_cr
+            if requires_reconcile:
+                values["finished_at"] = None
             s_repo = VideoShotRepository(session, tenant_id=tenant_id or self.tenant_id)
             updated = await s_repo.update_shot_version(version.id, values=values, updated_at=now)
             cur_shot = await s_repo.get_shot(project_id, version.shot_id, include_archived=True)
@@ -2161,18 +2508,30 @@ class VideoShotExecutor:
                 await s_repo.update_shot(
                     project_id,
                     version.shot_id,
-                    values={"status": ShotStatus.CANCELLED.value},
+                    values={"status": target_status.value},
                     updated_at=now,
                 )
-        await self.stream_event_writer.append(
-            project_id,
-            EVENT_SHOT_CANCELLED,
-            build_shot_cancelled_payload(
-                shot_id=version.shot_id,
-                version=version.version_number,
-                credits_released=released_cr if released_cr > 0 else None,
-            ),
-        )
+        if requires_reconcile:
+            await self.stream_event_writer.append(
+                project_id,
+                EVENT_SHOT_RECONCILE_REQUIRED,
+                build_shot_reconcile_required_payload(
+                    shot_id=version.shot_id,
+                    version=version.version_number,
+                    credits_frozen=active_cr if active_cr > 0 else None,
+                    reason_code="PROJECT_CANCELLED",
+                ),
+            )
+        else:
+            await self.stream_event_writer.append(
+                project_id,
+                EVENT_SHOT_CANCELLED,
+                build_shot_cancelled_payload(
+                    shot_id=version.shot_id,
+                    version=version.version_number,
+                    credits_released=released_cr if released_cr > 0 else None,
+                ),
+            )
         await self._maybe_finalize_project_cancel(project_id, tenant_id=tenant_id)
         return updated or version
 
@@ -2369,8 +2728,18 @@ class VideoShotExecutor:
             p_repo = VideoProjectRepository(asm_session, tenant_id=eff_tid)
             cur_proj = await p_repo.get_for_update(project_id)
             if cur_proj is not None and cur_proj.status is VideoProjectStatus.RUNNING:
+                assemble_step = cur_proj.current_step
                 completed_proj = cur_proj.complete_current_step(assemble_output)
                 await p_repo.save(completed_proj)
+                if assemble_step is not None:
+                    from app.application.media_assets import MediaAssetService
+
+                    await MediaAssetService(
+                        asm_session,
+                        output_root=self.output_root,
+                        object_store=self.object_store,
+                        tenant_id=eff_tid,
+                    ).register_from_step_output(completed_proj, assemble_step, assemble_output)
                 while (
                     completed_proj.status is VideoProjectStatus.RUNNING
                     and completed_proj.current_step is not None

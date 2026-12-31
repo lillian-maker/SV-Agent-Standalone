@@ -1429,8 +1429,18 @@ async def _run_video_project_step(
                     p_repo = VideoProjectRepository(asm_session)
                     cur_proj = await p_repo.get_for_update(project_id)
                     if cur_proj is not None and cur_proj.status is VideoProjectStatus.RUNNING:
+                        assemble_step = cur_proj.current_step
                         updated_proj = cur_proj.complete_current_step(assemble_output)
                         await p_repo.save(updated_proj)
+                        # ADR 0017 §3: register final artifact in media_assets atomically on step completion.
+                        if assemble_step is not None:
+                            from app.application.media_assets import MediaAssetService
+
+                            await MediaAssetService(
+                                asm_session,
+                                output_root=output_root,
+                                object_store=object_store,
+                            ).register_from_step_output(updated_proj, assemble_step, assemble_output)
                         from app.adapters.media.ffmpeg_contact_sheet import FfmpegContactSheet
                         from app.application.delivery_envelopes import DeliveryEnvelopeService
                         from app.application.video_project_reviews import VideoProjectReviewService
