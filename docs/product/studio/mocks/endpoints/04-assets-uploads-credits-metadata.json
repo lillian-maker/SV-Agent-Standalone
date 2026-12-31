@@ -514,11 +514,11 @@
         ]
       },
       "response": {
-        "estimated_credits": 304,
+        "estimated_credits": 308,
         "breakdown": [
           { "item_key": "avatar_talking_head_shots", "label": "1 个数字人口播镜头", "credits": 200 },
           { "item_key": "lip_sync", "label": "1 个口型同步", "credits": 100 },
-          { "item_key": "assembly_voiceover", "label": "合成与配音字幕", "credits": 4 }
+          { "item_key": "dubbing_tts", "label": "多语言配音合成", "credits": 8 }
         ],
         "price_card_version": "sell-provisional-v3",
         "provisional": true,

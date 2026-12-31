@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any, Literal
@@ -509,6 +510,34 @@ class PointsLedgerRepository:
             is_legacy_unpriced=False,
             latest_price_card_version=latest_version,
         )
+
+    async def get_settled_credits_by_project_ids(
+        self,
+        project_ids: Sequence[UUID],
+    ) -> dict[UUID, int]:
+        """Batch-aggregate settled credits per project_id scoped strictly to tenant."""
+        unique_ids = list(dict.fromkeys(project_ids))
+        if not unique_ids:
+            return {}
+        rows = (
+            await self._session.execute(
+                select(
+                    PointsLedgerEntryRecord.project_id,
+                    func.coalesce(func.sum(PointsLedgerEntryRecord.credits), 0),
+                )
+                .where(
+                    PointsLedgerEntryRecord.tenant_id == self._tenant_id,
+                    PointsLedgerEntryRecord.project_id.in_(unique_ids),
+                    PointsLedgerEntryRecord.entry_type == "settle",
+                )
+                .group_by(PointsLedgerEntryRecord.project_id)
+            )
+        ).all()
+        return {
+            project_id: int(total or 0)
+            for project_id, total in rows
+            if project_id is not None
+        }
 
     async def list_project_entries(
         self,

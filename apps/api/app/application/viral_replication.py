@@ -454,7 +454,7 @@ class ViralReplicationService:
 
         claim_candidates = list((job.source_fingerprints or {}).get("claim_candidates") or ())
         selected_fact_map = {fid: all_facts[fid] for fid in validated_selected}
-        hmac_key = resolve_fingerprint_hmac_key(settings.identity_hash_key)
+        hmac_key = resolve_fingerprint_hmac_key(settings)
         mapping = map_reference_claims_to_facts(
             claim_candidates=claim_candidates,
             selected_facts=selected_fact_map,
