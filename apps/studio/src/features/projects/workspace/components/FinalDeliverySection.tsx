@@ -7,7 +7,7 @@ import {
   FileCheck2,
   Info,
 } from "lucide-react";
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { ApiProblem, probeAuthorizedResource } from "../../../../api/http";
@@ -29,6 +29,10 @@ import type {
 import { getAspectMessages } from "../aspectMessages";
 import { interpolate, useWorkspaceMessages } from "../workspaceMessages";
 import { AuthorizedWorkspacePlayer } from "./AuthorizedWorkspacePlayer";
+import type { AiDisclosureOutput } from "../../../talent/api";
+
+const LazyAiDisclosureControl = lazy(() => import("../../../talent/components/AiDisclosureControl"));
+const LazyLocaleDeriveLink = lazy(() => import("../../../talent/components/LocaleDeriveLink"));
 
 export interface FinalDeliverySectionProps {
   project: StudioProjectDetailOutput;
@@ -39,6 +43,7 @@ export interface FinalDeliverySectionProps {
   onNotify: (message: string, variant?: "info" | "risk") => void;
   showMultiAspectButton?: boolean;
   onOpenMultiAspect?: () => void;
+  showAvatarFeatures?: boolean;
 }
 
 /**
@@ -54,11 +59,15 @@ export function FinalDeliverySection({
   onNotify,
   showMultiAspectButton = false,
   onOpenMultiAspect,
+  showAvatarFeatures = false,
 }: FinalDeliverySectionProps) {
   const { locale } = useI18n();
   const m = useWorkspaceMessages();
   const [downloadingVideo, setDownloadingVideo] = useState(false);
   const [downloadingBundle, setDownloadingBundle] = useState(false);
+  const initialDisclosure = project.ai_disclosure ?? null;
+  const [disclosureOverride, setDisclosureOverride] = useState<AiDisclosureOutput | null>(null);
+  const activeDisclosure = disclosureOverride ?? initialDisclosure;
 
   const checks = review?.checks ?? [];
   const passedCount = checks.filter((c) => c.status === "pass").length;
@@ -208,6 +217,12 @@ export function FinalDeliverySection({
             </SecondaryButton>
           ) : null}
 
+          {showAvatarFeatures ? (
+            <Suspense fallback={null}>
+              <LazyLocaleDeriveLink projectId={project.id} disabled={isDeliveryBlocked} />
+            </Suspense>
+          ) : null}
+
           <Link
             to="/assets"
             data-testid="link-open-assets"
@@ -330,6 +345,22 @@ export function FinalDeliverySection({
                 })}
               </span>
             </SurfaceWell>
+          ) : null}
+
+          {showAvatarFeatures && activeDisclosure ? (
+            <Suspense fallback={null}>
+              <LazyAiDisclosureControl
+                projectId={project.id}
+                targetRegion={activeDisclosure.target_region}
+                visibleBadge={activeDisclosure.visible_badge_applied}
+                badgeText={activeDisclosure.badge_text}
+                policyInfo={activeDisclosure}
+                showNextAssemblyNotice
+                onChange={(_next, updated) => {
+                  if (updated) setDisclosureOverride(updated);
+                }}
+              />
+            </Suspense>
           ) : null}
         </div>
       </div>

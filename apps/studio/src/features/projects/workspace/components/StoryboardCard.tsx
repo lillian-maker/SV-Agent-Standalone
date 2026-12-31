@@ -7,7 +7,7 @@ import {
   RefreshCw,
   SlidersHorizontal,
 } from "lucide-react";
-import { memo, useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { lazy, memo, Suspense, useEffect, useRef, useState, type KeyboardEvent } from "react";
 
 import { PrimaryButton, SecondaryButton } from "../../../../components/ui/Button";
 import { CustomCheckbox } from "../../../../components/ui/CustomCheckbox";
@@ -24,6 +24,9 @@ import { formatCreditsUnit } from "../../../shared/pluralize";
 import type { ShotOutput } from "../../shared/types";
 import { interpolate, useWorkspaceMessages, type WorkspaceMessages } from "../workspaceMessages";
 import { AuthorizedWorkspacePlayer } from "./AuthorizedWorkspacePlayer";
+import type { ShotB9Fields } from "../../../talent/api";
+
+const LazyShotKindBadge = lazy(() => import("../../../talent/components/ShotKindBadge"));
 
 function shotStatusLabel(status: string, m: WorkspaceMessages): string {
   switch (status) {
@@ -58,6 +61,7 @@ export interface StoryboardCardProps {
   progressPercent?: number;
   estimatedCredits?: number | null;
   provisional?: boolean;
+  showAvatarFeatures?: boolean;
   onToggleSelect: (shotId: string, checked: boolean) => void;
   onOpenDetail: (shotId: string, triggerEl: HTMLElement | null) => void;
   onGenerate: (shotId: string) => void;
@@ -84,6 +88,7 @@ function StoryboardCardInner({
   progressPercent,
   estimatedCredits,
   provisional = true,
+  showAvatarFeatures = false,
   onToggleSelect,
   onOpenDetail,
   onGenerate,
@@ -190,9 +195,16 @@ function StoryboardCardInner({
           </span>
         </div>
 
-        <StatusBadge variant={getShotStatusVariant(shot.status)} showIcon={false}>
-          {shotStatusLabel(shot.status, m)}
-        </StatusBadge>
+        <div className="flex items-center gap-xs">
+          {showAvatarFeatures ? (
+            <Suspense fallback={null}>
+              <LazyShotKindBadge shotKind={(shot as ShotOutput & ShotB9Fields).shot_kind} />
+            </Suspense>
+          ) : null}
+          <StatusBadge variant={getShotStatusVariant(shot.status)} showIcon={false}>
+            {shotStatusLabel(shot.status, m)}
+          </StatusBadge>
+        </div>
       </div>
 
       {/* Keyframe preview area (lazy-loaded only when intersecting viewport) */}

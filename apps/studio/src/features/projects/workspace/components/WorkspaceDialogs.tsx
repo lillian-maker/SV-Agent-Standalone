@@ -1,5 +1,5 @@
 import { X } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { PrimaryButton, SecondaryButton } from "../../../../components/ui/Button";
@@ -25,6 +25,9 @@ import type {
   TransitionType,
 } from "../../shared/types";
 import { interpolate, useWorkspaceMessages } from "../workspaceMessages";
+import type { ShotB9Fields } from "../../../talent/api";
+
+const LazyShotTalentSection = lazy(() => import("../../../talent/components/ShotTalentSection"));
 
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -337,6 +340,17 @@ export function AddShotDialog({
   const [durationText, setDurationText] = useState("3");
   const [transitionType, setTransitionType] = useState<TransitionType>("fade");
   const [error, setError] = useState<string | null>(null);
+  const showAvatarFeatures = Boolean(metadata?.feature_flags?.avatar_dubbing);
+  const [talentFields, setTalentFields] = useState<ShotB9Fields>({
+    shot_kind: "standard_gen",
+    locale: "zh-CN",
+    target_region: null,
+    avatar_asset_id: null,
+    avatar_owner_scope: null,
+    voice_asset_id: null,
+    voice_owner_scope: null,
+    lip_sync_enabled: false,
+  });
 
   const transitions = metadata?.transitions ?? [];
 
@@ -364,6 +378,12 @@ export function AddShotDialog({
           caption_text: captionText.trim(),
           duration_seconds: dur,
           transition_type: transitionType,
+          ...(showAvatarFeatures
+            ? {
+                ...talentFields,
+                locale: talentFields.locale ?? undefined,
+              }
+            : {}),
         });
         setVisualPrompt("");
         setVoiceoverText("");
@@ -421,6 +441,15 @@ export function AddShotDialog({
             </div>
           ) : null}
         </div>
+        {showAvatarFeatures ? (
+          <Suspense fallback={null}>
+            <LazyShotTalentSection
+              value={talentFields}
+              durationSeconds={Number(durationText) > 0 ? Number(durationText) : 3}
+              onChange={setTalentFields}
+            />
+          </Suspense>
+        ) : null}
       </div>
     </WorkspaceConfirmDialog>
   );

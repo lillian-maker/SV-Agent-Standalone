@@ -112,6 +112,7 @@ export function createMockApiMiddleware() {
   const dynamicProjects = new Map();
   const dynamicShots = new Map();
   const dynamicStoryboardJobs = new Map();
+  const dynamicDerivedByParent = new Map();
   const promotedByDraft = new Map();
   const usedTicketDigests = new Set();
 
@@ -836,6 +837,256 @@ export function createMockApiMiddleware() {
         });
         return;
       }
+    }
+
+    if (method === "POST" && pathname === "/api/v1/credits/estimate") {
+      const session = requireSession(req, res);
+      if (!session || !requireCsrf(req, res, session)) return;
+      const body = await readJsonBody(req).catch(() => ({}));
+      const scope = body.scope ?? "project";
+      const shotSpecs = Array.isArray(body.shot_specs) ? body.shot_specs : null;
+      if (scope === "shots") {
+        if (!shotSpecs || shotSpecs.length === 0) {
+          sendProblem(res, 422, {
+            type: "/problems/request-validation",
+            title: "Request validation failed",
+            status: 422,
+            detail: "shot_specs is required when scope=shots.",
+            code: "REQUEST_VALIDATION_FAILED",
+            request_id: "req-mock-est-shots-422",
+          });
+          return;
+        }
+        const sample = byId.get("credits-estimate-single-shot-ok") ?? byId.get("credits-estimate-ok");
+        sendJson(res, 200, sample.response);
+        return;
+      }
+      if (shotSpecs && shotSpecs.length > 0) {
+        const total = shotSpecs.reduce((sum, item) => sum + Number(item?.duration_seconds ?? 0), 0);
+        const target = Number(body.target_duration_seconds);
+        if (Number.isFinite(target) && total !== target) {
+          sendProblem(res, 422, {
+            type: "/problems/request-validation",
+            title: "Request validation failed",
+            status: 422,
+            detail: "Sum of shot_specs durations must equal target_duration_seconds when scope=project.",
+            code: "REQUEST_VALIDATION_FAILED",
+            request_id: "req-mock-est-sum-422",
+          });
+          return;
+        }
+      }
+      const sample = byId.get("credits-estimate-ok");
+      sendJson(res, sample.status, sample.response);
+      return;
+    }
+
+    const deriveLocalesMatch = pathname.match(
+      /^\/api\/v1\/studio\/video-projects\/([^/]+)\/derive-locales$/,
+    );
+    if (method === "POST" && deriveLocalesMatch) {
+      const session = requireSession(req, res);
+      if (!session || !requireCsrf(req, res, session)) return;
+      const pid = decodeURIComponent(deriveLocalesMatch[1]);
+      const body = await readJsonBody(req).catch(() => ({}));
+      const normRegion =
+        typeof body.target_region === "string" ? body.target_region.trim().toUpperCase() : "";
+      if (normRegion && !["CN", "US"].includes(normRegion)) {
+        const errSample = byId.get("derive-locales-region-not-enabled-err");
+        sendProblem(res, errSample.status, errSample.response);
+        return;
+      }
+      const base = byId.get("derive-locales-ok").response;
+      const targetRegion = normRegion || base.target_region || "US";
+      const targetLocale = body.target_locale || base.target_locale || "en-US";
+      const visibleBadge = targetRegion === "CN" ? true : body.visible_badge !== false;
+      const aiDisclosure = {
+        required: true,
+        implicit_metadata_applied: true,
+        visible_badge_applied: visibleBadge,
+        badge_text: visibleBadge ? (targetLocale === "zh-CN" ? "AI 生成" : "AI-generated") : null,
+        policy_version: "avatar-rights-v1",
+        target_region: targetRegion,
+        locale: targetLocale,
+        user_opted_out_visible_badge: !visibleBadge,
+      };
+      if (body.dry_run === true) {
+        sendJson(res, 200, {
+          ...base,
+          project_id: null,
+          parent_project_id: pid,
+          target_locale: targetLocale,
+          target_region: targetRegion,
+          derivation_mode: body.derivation_mode || base.derivation_mode || "dub_only",
+          voice_asset_id: body.voice_asset_id ?? base.voice_asset_id ?? null,
+          avatar_asset_id: body.avatar_asset_id ?? null,
+          status: "dry_run",
+          dry_run: true,
+          ai_disclosure: aiDisclosure,
+        });
+        return;
+      }
+      const idemKey = req.headers["idempotency-key"];
+      if (!idemKey || typeof idemKey !== "string" || !idemKey.trim()) {
+        sendProblem(res, 422, {
+          type: "/problems/request-validation",
+          title: "Request validation failed",
+          status: 422,
+          detail: "The request body or parameters are invalid.",
+          code: "REQUEST_VALIDATION_FAILED",
+          request_id: "req-mock-idem-422",
+        });
+        return;
+      }
+      const childId = base.project_id || "88888888-8888-4888-8888-888888888801";
+      const now = new Date().toISOString();
+      const existing = dynamicDerivedByParent.get(pid) ?? [];
+      if (!existing.some((item) => item.id === childId)) {
+        existing.unshift({
+          id: childId,
+          title: `Derived Project [${targetLocale}]`,
+          status: "completed",
+          target_duration_seconds: 15,
+          aspect_ratio: "9:16",
+          derivation_kind: "multilingual_dub",
+          parent_project_id: pid,
+          shot_count: 1,
+          credits_settled: base.estimated_credits,
+          provisional: true,
+          error_code: null,
+          created_at: now,
+          updated_at: now,
+        });
+        dynamicDerivedByParent.set(pid, existing);
+      }
+      sendJson(res, 201, {
+        ...base,
+        project_id: childId,
+        parent_project_id: pid,
+        target_locale: targetLocale,
+        target_region: targetRegion,
+        derivation_mode: body.derivation_mode || base.derivation_mode || "dub_only",
+        voice_asset_id: body.voice_asset_id ?? base.voice_asset_id ?? null,
+        avatar_asset_id: body.avatar_asset_id ?? null,
+        status: "completed",
+        dry_run: false,
+        ai_disclosure: aiDisclosure,
+      });
+      return;
+    }
+
+    const deriveAspectMatch = pathname.match(
+      /^\/api\/v1\/studio\/video-projects\/([^/]+)\/derive-aspect-ratios$/,
+    );
+    if (method === "POST" && deriveAspectMatch) {
+      const session = requireSession(req, res);
+      if (!session || !requireCsrf(req, res, session)) return;
+      const pid = decodeURIComponent(deriveAspectMatch[1]);
+      const body = await readJsonBody(req).catch(() => ({}));
+      const ratios =
+        Array.isArray(body.target_aspect_ratios) && body.target_aspect_ratios.length > 0
+          ? body.target_aspect_ratios
+          : ["16:9", "1:1"];
+      const mode = body.mode || "crop_reframe";
+      const dims = {
+        "16:9": { w: 1280, h: 720 },
+        "1:1": { w: 720, h: 720 },
+        "9:16": { w: 720, h: 1280 },
+      };
+      const base = byId.get("derive-aspect-ratios-ok").response;
+      const perExport = 20;
+      const total = perExport * ratios.length;
+      if (body.dry_run === true) {
+        sendJson(res, 200, {
+          source_project_id: pid,
+          derived: ratios.map((ratio) => ({
+            project_id: null,
+            parent_project_id: pid,
+            aspect_ratio: ratio,
+            mode,
+            status: "dry_run",
+            estimated_credits: perExport,
+            width: dims[ratio]?.w ?? 1280,
+            height: dims[ratio]?.h ?? 720,
+          })),
+          total_estimated_credits: total,
+          price_card_version: base.price_card_version,
+          provisional: true,
+          dry_run: true,
+        });
+        return;
+      }
+      const idemKey = req.headers["idempotency-key"];
+      if (!idemKey || typeof idemKey !== "string" || !idemKey.trim()) {
+        sendProblem(res, 400, {
+          type: "/problems/invalid_request",
+          title: "Idempotency-Key required",
+          status: 400,
+          detail: "Idempotency-Key header is required for this operation.",
+          code: "INVALID_REQUEST",
+          request_id: "req-mock-idem-400",
+        });
+        return;
+      }
+      sendJson(res, 201, {
+        source_project_id: pid,
+        derived: ratios.map((ratio, idx) => ({
+          project_id: `11111111-1111-4111-8111-11111111120${idx + 1}`,
+          parent_project_id: pid,
+          aspect_ratio: ratio,
+          mode,
+          status: "completed",
+          estimated_credits: perExport,
+          width: dims[ratio]?.w ?? 1280,
+          height: dims[ratio]?.h ?? 720,
+        })),
+        total_estimated_credits: total,
+        price_card_version: base.price_card_version,
+        provisional: true,
+        dry_run: false,
+      });
+      return;
+    }
+
+    const aiDisclosureMatch = pathname.match(
+      /^\/api\/v1\/studio\/video-projects\/([^/]+)\/ai-disclosure$/,
+    );
+    if (method === "PUT" && aiDisclosureMatch) {
+      const session = requireSession(req, res);
+      if (!session || !requireCsrf(req, res, session)) return;
+      const body = await readJsonBody(req).catch(() => ({}));
+      const visible = body.visible_badge !== false;
+      if (!visible && body.acknowledge_disclosure_responsibility !== true) {
+        sendProblem(res, 422, {
+          type: "/problems/ai-disclosure-ack-required",
+          title: "Disclosure acknowledgement required",
+          status: 422,
+          detail: "Acknowledge disclosure responsibility before disabling visible badge.",
+          code: "AI_DISCLOSURE_ACK_REQUIRED",
+          request_id: "req-mock-disclosure-ack",
+        });
+        return;
+      }
+      sendJson(res, 200, {
+        required: true,
+        implicit_metadata_applied: true,
+        visible_badge_applied: visible,
+        badge_text: visible ? "AI-generated" : null,
+        target_region: "US",
+        locale: "en-US",
+        policy_version: "avatar-rights-v1",
+        user_opted_out_visible_badge: !visible,
+      });
+      return;
+    }
+
+    if (method === "GET" && pathname === "/api/v1/studio/video-projects" && searchParams.has("parent_project_id")) {
+      const session = requireSession(req, res);
+      if (!session) return;
+      const parentId = searchParams.get("parent_project_id") ?? "";
+      const items = dynamicDerivedByParent.get(parentId) ?? [];
+      sendJson(res, 200, { items, next_cursor: null, has_more: false });
+      return;
     }
 
     const projDetailMatch = pathname.match(/^\/api\/v1\/studio\/video-projects\/([^/]+)$/);

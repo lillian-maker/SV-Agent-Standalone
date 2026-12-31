@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SV Studio · F6 数字人与多语言原型</title>
+  <link rel="stylesheet" href="f6-avatar-multilingual.css" />
+</head>
+<body>
+  <div class="f6-shell">
+    <aside class="f6-rail" aria-label="Primary navigation">
+      <div class="f6-brand" title="SV Studio">SV</div>
+      <nav class="f6-nav" aria-label="F6 prototype modules">
+        <button type="button" class="f6-nav-item" data-nav="talent" aria-current="page">
+          <span class="f6-nav-icon" aria-hidden="true">◎</span>
+          <span class="f6-nav-label" data-i18n="navTalent">数字人</span>
+        </button>
+        <button type="button" class="f6-nav-item" data-nav="translations">
+          <span class="f6-nav-icon" aria-hidden="true">⇄</span>
+          <span class="f6-nav-label" data-i18n="navTranslations">翻译</span>
+        </button>
+        <button type="button" class="f6-nav-item" data-nav="locales">
+          <span class="f6-nav-icon" aria-hidden="true">⊕</span>
+          <span class="f6-nav-label" data-i18n="navLocales">派生</span>
+        </button>
+        <button type="button" class="f6-nav-item" data-nav="disclosure">
+          <span class="f6-nav-icon" aria-hidden="true">◈</span>
+          <span class="f6-nav-label" data-i18n="navDisclosure">标识</span>
+        </button>
+      </nav>
+    </aside>
+
+    <div class="f6-body">
+      <header class="f6-topbar">
+        <div class="f6-topbar-left">
+          <span class="f6-topbar-title" data-i18n="protoTitle">SV Studio · F6 数字人与多语言原型</span>
+          <span class="f6-badge f6-badge-neutral" data-i18n="protoTag">离线合成夹具</span>
+        </div>
+        <div class="f6-topbar-right">
+          <div class="f6-segment" role="group" aria-label="Language switch">
+            <button type="button" class="f6-seg-btn is-active" data-lang="zh-CN">中文</button>
+            <button type="button" class="f6-seg-btn" data-lang="en-US">EN</button>
+          </div>
+        </div>
+      </header>
+
+      <div class="f6-scene-bar" role="region" aria-label="Scenario switcher">
+        <span class="f6-scene-label" data-i18n="sceneLabel">场景状态</span>
+        <div class="f6-scene-list" id="f6-scene-list"></div>
+      </div>
+
+      <main id="main-content" class="f6-main" tabindex="-1"></main>
+    </div>
+  </div>
+
+  <div id="f6-dialog-root"></div>
+
+  <script src="f6-avatar-multilingual-data.js"></script>
+  <script src="f6-avatar-multilingual.js"></script>
+</body>
+</html>

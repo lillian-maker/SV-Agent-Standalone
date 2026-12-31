@@ -31,6 +31,7 @@ import {
   mapDraftStoryboardErrorCode,
   useDraftStoryboardFlow,
 } from "./hooks/useDraftStoryboardFlow";
+import { isB9ErrorCode, mapB9Error } from "../../talent/errorMap";
 import { useWorkspaceData } from "./hooks/useWorkspaceData";
 import { interpolate, useWorkspaceMessages } from "./workspaceMessages";
 import { readWorkspaceUiState, writeWorkspaceUiState } from "./workspaceStateStorage";
@@ -116,6 +117,20 @@ export function ProjectWorkspacePage() {
         return;
       }
       setQuotaError(null);
+      if (isB9ErrorCode(code)) {
+        const mapped = mapB9Error(
+          code,
+          locale,
+          err instanceof ApiProblem ? err.problem.retry_after_seconds : undefined,
+        );
+        setNotice({
+          text: `${mapped.headline} ${mapped.action}`,
+          tone: "risk",
+          linkTo: code === "INSUFFICIENT_CREDITS" ? "/billing" : undefined,
+          linkLabel: code === "INSUFFICIENT_CREDITS" ? m.goBillingLink : undefined,
+        });
+        return;
+      }
       const failure = classifyWorkspaceFailure(code, detail, m, locale);
       setNotice({
         text: `${failure.headline} · ${failure.creditImpact} ${failure.nextAction}`,
@@ -558,6 +573,7 @@ export function ProjectWorkspacePage() {
           onToggleSelect={handleToggleSelect}
           onToggleSelectAll={handleToggleSelectAll}
           onOpenDetail={handleOpenDetail}
+          showAvatarFeatures={Boolean(data.metadata?.feature_flags?.avatar_dubbing)}
           onGenerateShot={handleGenerateShot}
           onRegenerateShot={handleRegenerateShotFromCard}
           onCancelShot={handleCancelShot}
@@ -626,6 +642,7 @@ export function ProjectWorkspacePage() {
           onNotify={(text, tone = "info") => setNotice({ text, tone })}
           showMultiAspectButton={Boolean(data.metadata?.feature_flags?.multi_aspect_ratio)}
           onOpenMultiAspect={() => setMultiAspectOpen(true)}
+          showAvatarFeatures={Boolean(data.metadata?.feature_flags?.avatar_dubbing)}
         />
       ) : null}
 

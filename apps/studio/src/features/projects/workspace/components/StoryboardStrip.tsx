@@ -32,6 +32,7 @@ export interface StoryboardStripProps {
   onOpenBatchDelete: () => void;
   emptyDescription?: string;
   emptyActionSlot?: ReactNode;
+  showAvatarFeatures?: boolean;
 }
 
 export function StoryboardStrip({
@@ -56,6 +57,7 @@ export function StoryboardStrip({
   onOpenBatchDelete,
   emptyDescription,
   emptyActionSlot,
+  showAvatarFeatures = false,
 }: StoryboardStripProps) {
   const m = useWorkspaceMessages();
   const dragSourceRef = useRef<string | null>(null);
@@ -167,6 +169,7 @@ export function StoryboardStrip({
             isLegacyReadOnly={isLegacyReadOnly}
             isSubmitting={Boolean(submittingShotIds[shot.id])}
             progressPercent={shotProgress[shot.id]}
+            showAvatarFeatures={showAvatarFeatures}
             onToggleSelect={onToggleSelect}
             onOpenDetail={onOpenDetail}
             onGenerate={onGenerateShot}
