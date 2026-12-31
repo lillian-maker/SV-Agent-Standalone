@@ -36,6 +36,7 @@ def test_alert_rules_cover_all_dependencies_and_fire_within_one_minute() -> None
         "SvAgentPaidCallsKillSwitchActive",
         "SvAgentHighHttp5xxRate",
         "SvAgentOutboxDeadLettersIncreasing",
+        "SvAgentReconcilerStale",
         "SvAgentWorkerTaskFailures",
     }
     assert expected_alerts <= set(by_name)
@@ -62,4 +63,7 @@ def test_alert_rules_cover_all_dependencies_and_fire_within_one_minute() -> None
         "SvAgentDiskNotWritable",
         "SvAgentObjectStoreDown",
         "SvAgentPaidCallsKillSwitchActive",
+        "SvAgentOutboxDeadLettersIncreasing",
+        "SvAgentReconcilerStale",
+        "SvAgentWorkerTaskFailures",
     } <= tested_alerts

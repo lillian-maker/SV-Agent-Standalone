@@ -191,7 +191,7 @@ describe("Q5-B mock handlers Idempotency-Key guard", () => {
     expect(mismatchRes.status).toBe(422);
     expect(((await mismatchRes.json()) as { code: string }).code).toBe("REQUEST_VALIDATION_FAILED");
 
-    // credits/estimate: scope="shots" -> 200 with single-shot quote (304)
+    // credits/estimate: scope="shots" -> 200 with single-shot quote (308)
     const scopedRes = await fetch("/api/v1/credits/estimate", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-CSRF-Token": csrf },
@@ -204,7 +204,7 @@ describe("Q5-B mock handlers Idempotency-Key guard", () => {
       }),
     });
     expect(scopedRes.status).toBe(200);
-    expect(((await scopedRes.json()) as { estimated_credits: number }).estimated_credits).toBe(304);
+    expect(((await scopedRes.json()) as { estimated_credits: number }).estimated_credits).toBe(308);
 
     const keyedRes = await fetch(
       "/api/v1/products/33333333-3333-4333-8333-333333333301/fact-translations/generate",

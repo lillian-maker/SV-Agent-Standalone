@@ -114,3 +114,77 @@ tests:
             exp_annotations:
               summary: "Global paid-call kill switch is active"
               description: "REM_PAID_CALLS_ENABLED (or Redis override) has blocked paid provider submissions for 30s."
+
+  # Outbox dead-letter gauge: fires on increase (from 0 or existing stock), ignores steady stock & decrease.
+  - interval: 15s
+    input_series:
+      - series: 'sv_agent_outbox_dead_letters_current{case="from_zero"}'
+        values: '0 0 0 0 1 1 1 1 1'
+      - series: 'sv_agent_outbox_dead_letters_current{case="from_stock"}'
+        values: '5 5 5 5 6 6 6 6 6'
+      - series: 'sv_agent_outbox_dead_letters_current{case="steady_stock"}'
+        values: '5 5 5 5 5 5 5 5 5'
+      - series: 'sv_agent_outbox_dead_letters_current{case="decrease"}'
+        values: '5 5 5 5 4 4 4 4 4'
+      - series: 'sv_agent_worker_tasks_total{task_name="t_inc",outcome="failure"}'
+        values: '0 0 0 0 1 1 1 1 1'
+      - series: 'sv_agent_worker_tasks_total{task_name="t_steady",outcome="failure"}'
+        values: '2 2 2 2 2 2 2 2 2'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: SvAgentOutboxDeadLettersIncreasing
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: reconciler
+              case: from_zero
+            exp_annotations:
+              summary: "Outbox dead-letter count increased"
+              description: "One or more outbox messages moved to dead-letter state."
+          - exp_labels:
+              severity: warning
+              component: reconciler
+              case: from_stock
+            exp_annotations:
+              summary: "Outbox dead-letter count increased"
+              description: "One or more outbox messages moved to dead-letter state."
+
+      - eval_time: 2m
+        alertname: SvAgentWorkerTaskFailures
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: worker
+              task_name: t_inc
+              outcome: failure
+            exp_annotations:
+              summary: "Celery worker task failures detected"
+              description: "One or more Celery worker tasks failed in the last 5m."
+
+  # Reconciler heartbeat age: fires when stale (>60s) or missing (<0), quiet when healthy.
+  - interval: 15s
+    input_series:
+      - series: 'sv_agent_reconciler_last_heartbeat_age_seconds{env="stale"}'
+        values: '65 80 95 110 125'
+      - series: 'sv_agent_reconciler_last_heartbeat_age_seconds{env="missing"}'
+        values: '-1 -1 -1 -1 -1'
+      - series: 'sv_agent_reconciler_last_heartbeat_age_seconds{env="healthy"}'
+        values: '5 10 5 10 5'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: SvAgentReconcilerStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: reconciler
+              env: stale
+            exp_annotations:
+              summary: "Outbox reconciler heartbeat is stale or missing"
+              description: "Reconciler heartbeat age has exceeded 60s (or has never been observed) for at least 30s."
+          - exp_labels:
+              severity: warning
+              component: reconciler
+              env: missing
+            exp_annotations:
+              summary: "Outbox reconciler heartbeat is stale or missing"
+              description: "Reconciler heartbeat age has exceeded 60s (or has never been observed) for at least 30s."

@@ -267,3 +267,36 @@ def test_text_fingerprints_use_keyed_hmac_sha256() -> None:
     assert check_text_originality(
         ["纯钛双层保温轻便防腐蚀"], fp_k1, hmac_key=b"key-two-secret"
     ).passed
+
+
+def test_resolve_fingerprint_hmac_key_reuses_identity_hash_key_and_fails_closed_in_prod() -> None:
+    from pydantic import SecretStr
+
+    from app.domain.identity.hashing import resolve_identity_hash_key
+    from app.domain.viral_replication.originality import resolve_fingerprint_hmac_key
+    from app.settings import Settings
+
+    # Production fail-closed when unset or whitespace.
+    prod_missing = Settings(environment="production", identity_hash_key=None)
+    with pytest.raises(RuntimeError, match="REM_IDENTITY_HASH_KEY"):
+        resolve_fingerprint_hmac_key(prod_missing)
+
+    prod_blank = Settings(environment="production", identity_hash_key=SecretStr("   "))
+    with pytest.raises(RuntimeError, match="REM_IDENTITY_HASH_KEY"):
+        resolve_fingerprint_hmac_key(prod_blank)
+
+    # Configured key matches resolve_identity_hash_key identically.
+    prod_ok = Settings(environment="production", identity_hash_key=SecretStr("prod-hmac-key-xyz"))
+    assert resolve_fingerprint_hmac_key(prod_ok) == b"prod-hmac-key-xyz"
+    assert resolve_fingerprint_hmac_key(prod_ok) == resolve_identity_hash_key(prod_ok)
+
+    # Dev/test unset matches ephemeral identity hash key (no hardcoded literal fallback).
+    dev_unset = Settings(environment="development", identity_hash_key=None)
+    dev_key = resolve_fingerprint_hmac_key(dev_unset)
+    assert dev_key == resolve_identity_hash_key(dev_unset)
+    assert dev_key != b"sv-agent-viral-replication-local-v1"
+
+    # In-process fingerprints without explicit key still detect copies.
+    fps = build_text_fingerprints([(0.0, 3.0, "便携随行杯长效保温六小时防漏")])
+    assert not check_text_originality(["便携随行杯长效保温六小时防漏"], fps).passed
+

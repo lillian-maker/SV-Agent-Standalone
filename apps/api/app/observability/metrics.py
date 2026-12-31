@@ -7,7 +7,17 @@ All metrics intentionally enforce low-cardinality operational labels only
 from __future__ import annotations
 
 import threading
+import time
+from collections.abc import Mapping
 from dataclasses import dataclass, field
+
+import redis as redis_client
+
+from app.settings import settings
+
+RECONCILER_HEARTBEAT_REDIS_KEY = "rem:ops:reconciler:last_heartbeat_ts"
+WORKER_TASKS_METRICS_REDIS_KEY = "rem:ops:metrics:worker_tasks"
+_WORKER_TASK_FIELD_SEP = "\x1f"
 
 _HTTP_DURATION_BUCKETS: tuple[float, ...] = (
     0.005,
@@ -61,6 +71,13 @@ class CounterMetric:
         key = tuple(str(labels[n]) for n in self.label_names)
         return self._values.get(key, 0.0)
 
+    def set(self, value: float, **labels: str) -> None:
+        key = tuple(str(labels[n]) for n in self.label_names)
+        self._values[key] = float(value)
+
+    def replace_values(self, mapping: Mapping[tuple[str, ...], float]) -> None:
+        self._values = {k: float(v) for k, v in mapping.items()}
+
     def render(self) -> list[str]:
         lines = [
             f"# HELP {self.name} {self.help_text}",
@@ -91,6 +108,9 @@ class GaugeMetric:
     def get(self, **labels: str) -> float:
         key = tuple(str(labels[n]) for n in self.label_names)
         return self._values.get(key, 0.0)
+
+    def replace_values(self, mapping: Mapping[tuple[str, ...], float]) -> None:
+        self._values = {k: float(v) for k, v in mapping.items()}
 
     def render(self) -> list[str]:
         lines = [
@@ -189,9 +209,13 @@ class MetricsRegistry:
             "Total paid external calls blocked by REM_PAID_CALLS_ENABLED kill switch.",
             ("operation",),
         )
-        self.outbox_dead_letters_total = CounterMetric(
-            "sv_agent_outbox_dead_letters_total",
-            "Total outbox messages moved to dead-letter state.",
+        self.outbox_dead_letters_current = GaugeMetric(
+            "sv_agent_outbox_dead_letters_current",
+            "Current number of outbox rows in dead-letter state across PostgreSQL outbox tables.",
+        )
+        self.reconciler_last_heartbeat_age_seconds = GaugeMetric(
+            "sv_agent_reconciler_last_heartbeat_age_seconds",
+            "Seconds elapsed since the reconciler last completed a pass (-1 if never observed or unreadable).",
         )
         self.worker_tasks_total = CounterMetric(
             "sv_agent_worker_tasks_total",
@@ -231,6 +255,7 @@ class MetricsRegistry:
         )
         self.paid_calls_enabled.set(1.0)
         self.readiness_status.set(1.0)
+        self.reconciler_last_heartbeat_age_seconds.set(-1.0)
 
     def record_http_request(
         self,
@@ -270,15 +295,23 @@ class MetricsRegistry:
         with self._lock:
             self.paid_calls_blocked_total.inc(operation=operation)
 
-    def inc_outbox_dead_letters(self, count: int = 1) -> None:
-        if count <= 0:
-            return
+    def set_outbox_dead_letters_current(self, count: int) -> None:
         with self._lock:
-            self.outbox_dead_letters_total.inc(float(count))
+            self.outbox_dead_letters_current.set(float(max(0, count)))
+
+    def set_reconciler_last_heartbeat_age_seconds(self, age_seconds: float) -> None:
+        with self._lock:
+            self.reconciler_last_heartbeat_age_seconds.set(float(age_seconds))
 
     def inc_worker_task(self, *, task_name: str, outcome: str) -> None:
         with self._lock:
             self.worker_tasks_total.inc(task_name=task_name, outcome=outcome)
+
+    def set_worker_tasks_snapshot(self, counts: Mapping[tuple[str, str], int]) -> None:
+        with self._lock:
+            self.worker_tasks_total.replace_values(
+                {k: float(max(0, v)) for k, v in counts.items()}
+            )
 
     def inc_quota_rejected(self, *, reason: str, channel: str) -> None:
         with self._lock:
@@ -312,7 +345,8 @@ class MetricsRegistry:
                 self.readiness_dependency_up,
                 self.paid_calls_enabled,
                 self.paid_calls_blocked_total,
-                self.outbox_dead_letters_total,
+                self.outbox_dead_letters_current,
+                self.reconciler_last_heartbeat_age_seconds,
                 self.worker_tasks_total,
                 self.quota_rejected_total,
                 self.fair_scheduler_deferred_total,
@@ -332,3 +366,89 @@ METRICS_REGISTRY = MetricsRegistry()
 
 def render_metrics() -> str:
     return METRICS_REGISTRY.render()
+
+
+def record_worker_task_outcome_redis_sync(task_name: str, outcome: str) -> None:
+    """Best-effort cross-process worker outcome publish to Redis (never raises)."""
+    client = redis_client.Redis.from_url(
+        settings.redis_url,
+        socket_connect_timeout=0.2,
+        socket_timeout=0.2,
+        decode_responses=True,
+    )
+    field_key = f"{task_name}{_WORKER_TASK_FIELD_SEP}{outcome}"
+    try:
+        client.hincrby(WORKER_TASKS_METRICS_REDIS_KEY, field_key, 1)
+    except (redis_client.RedisError, OSError, TimeoutError):
+        return
+    finally:
+        client.close()
+
+
+def read_worker_task_outcomes_redis_sync() -> dict[tuple[str, str], int]:
+    """Read cross-process worker task outcome counters from Redis (empty on error)."""
+    try:
+        client = redis_client.Redis.from_url(
+            settings.redis_url,
+            socket_connect_timeout=0.2,
+            socket_timeout=0.2,
+            decode_responses=True,
+        )
+        try:
+            raw: object = client.hgetall(WORKER_TASKS_METRICS_REDIS_KEY)
+        finally:
+            client.close()
+    except (redis_client.RedisError, OSError, TimeoutError):
+        return {}
+    if not isinstance(raw, dict):
+        return {}
+    out: dict[tuple[str, str], int] = {}
+    for field_key, val in raw.items():
+        if _WORKER_TASK_FIELD_SEP not in str(field_key):
+            continue
+        task_name, outcome = str(field_key).split(_WORKER_TASK_FIELD_SEP, 1)
+        try:
+            out[(task_name, outcome)] = max(0, int(val))
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
+def write_reconciler_heartbeat_sync(now_ts: float | None = None) -> None:
+    """Persist the latest completed reconciler pass Unix timestamp in Redis."""
+    ts = float(now_ts) if now_ts is not None else time.time()
+    client = redis_client.Redis.from_url(
+        settings.redis_url,
+        socket_connect_timeout=0.5,
+        socket_timeout=0.5,
+        decode_responses=True,
+    )
+    try:
+        client.set(RECONCILER_HEARTBEAT_REDIS_KEY, str(ts))
+    finally:
+        client.close()
+
+
+def read_reconciler_heartbeat_age_sync(now_ts: float | None = None) -> float:
+    """Return seconds since last reconciler pass, or -1.0 if missing/unreadable."""
+    try:
+        client = redis_client.Redis.from_url(
+            settings.redis_url,
+            socket_connect_timeout=0.2,
+            socket_timeout=0.2,
+            decode_responses=True,
+        )
+        try:
+            raw = client.get(RECONCILER_HEARTBEAT_REDIS_KEY)
+        finally:
+            client.close()
+    except (redis_client.RedisError, OSError, TimeoutError):
+        return -1.0
+    if raw is None:
+        return -1.0
+    try:
+        last_ts = float(str(raw).strip())
+    except ValueError:
+        return -1.0
+    current = float(now_ts) if now_ts is not None else time.time()
+    return max(0.0, current - last_ts)

@@ -153,11 +153,11 @@ describe("F6 talent eligibility filter, error map, ShotTalentSection, and AiDisc
         expect(body.scope).toBe("shots");
         expect(body.shot_specs?.[0]?.shot_kind).toBe("avatar_talking_head");
         return HttpResponse.json({
-          estimated_credits: 304,
+          estimated_credits: 308,
           breakdown: [
             { item_key: "avatar_talking_head_shots", label: "1 个数字人口播镜头", credits: 200 },
             { item_key: "lip_sync", label: "1 个口型同步", credits: 100 },
-            { item_key: "assembly_voiceover", label: "合成与配音字幕", credits: 4 },
+            { item_key: "dubbing_tts", label: "多语言配音合成", credits: 8 },
           ],
           price_card_version: "sell-provisional-v3",
           provisional: true,
@@ -182,7 +182,7 @@ describe("F6 talent eligibility filter, error map, ShotTalentSection, and AiDisc
 
     expect(await screen.findByTestId("talent-avatars-empty")).toHaveTextContent("该地区与语言暂无可用形象");
     expect(await screen.findByTestId("talent-voices-empty")).toHaveTextContent("该地区与语言暂无可用音色");
-    expect(await screen.findByTestId("shot-talent-estimate")).toHaveTextContent("304");
+    expect(await screen.findByTestId("shot-talent-estimate")).toHaveTextContent("308");
     expect(screen.getByTestId("shot-talent-estimate")).toHaveTextContent("暂定");
     expect(container.textContent).not.toContain("sell-provisional-v3");
     expect(container.textContent).not.toContain("待法务审定");

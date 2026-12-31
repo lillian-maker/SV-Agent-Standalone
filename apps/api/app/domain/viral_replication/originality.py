@@ -17,6 +17,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+from app.domain.identity.hashing import resolve_identity_hash_key
+from app.settings import Settings, settings
+
 # Centralized anti-copy thresholds (mirrored verbatim in docs/adr/0027-viral-replication-runtime-api.md).
 TEXT_CJK_NGRAM_SIZE = 4
 TEXT_EN_NGRAM_SIZE = 3
@@ -31,20 +34,13 @@ _CJK_CHAR_RE = re.compile(r"[\u3400-\u9fff]")
 _EN_WORD_RE = re.compile(r"[a-z0-9]+")
 
 
-_DEFAULT_LOCAL_HMAC_KEY = b"sv-agent-viral-replication-local-v1"
-
-
-def resolve_fingerprint_hmac_key(secret: object | None) -> bytes:
-    """Resolve bytes HMAC key from settings.identity_hash_key (fallback for local tests)."""
-    if secret is None:
-        return _DEFAULT_LOCAL_HMAC_KEY
-    raw = secret.get_secret_value() if hasattr(secret, "get_secret_value") else str(secret)
-    cleaned = str(raw).strip()
-    return cleaned.encode("utf-8") if cleaned else _DEFAULT_LOCAL_HMAC_KEY
+def resolve_fingerprint_hmac_key(cfg: Settings | None = None) -> bytes:
+    """Resolve bytes HMAC key using resolve_identity_hash_key (fail-closed in production)."""
+    return resolve_identity_hash_key(cfg if cfg is not None else settings)
 
 
 def _short_hash(token: str, *, hmac_key: bytes | None = None) -> str:
-    key = hmac_key if hmac_key is not None else _DEFAULT_LOCAL_HMAC_KEY
+    key = hmac_key if hmac_key is not None else resolve_fingerprint_hmac_key()
     return hmac.new(key, token.encode("utf-8"), hashlib.sha256).hexdigest()[:_HASH_PREFIX_LEN]
 
 

@@ -436,7 +436,7 @@ test.describe("F6 Avatar & Multilingual E2E", () => {
     await page.getByTestId(`shot-edit-${SHOT_ID}`).click();
     await expect(page.getByTestId("shot-detail-drawer")).toBeVisible();
     await expect(page.getByTestId("shot-talent-section")).toBeVisible();
-    await expect(page.getByTestId("shot-talent-estimate")).toContainText("304");
+    await expect(page.getByTestId("shot-talent-estimate")).toContainText("308");
     await expect(page.getByTestId("shot-talent-estimate")).toContainText("暂定");
     await page.getByTestId("drawer-close-btn").click();
 

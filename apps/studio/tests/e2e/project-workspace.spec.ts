@@ -657,10 +657,15 @@ test("F-ACC-007 single SSE connection completes 3 shots and reveals Assemble but
     });
   });
 
+  const rawChunkDelayMs = Number(process.env.STUDIO_E2E_CHUNK_DELAY_MS ?? "0");
+  const sseAssembleTimeoutMs =
+    Number.isFinite(rawChunkDelayMs) && rawChunkDelayMs > 0
+      ? Math.max(20_000, 10_000 + rawChunkDelayMs * 8)
+      : 15_000;
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/projects/${ssePid}`);
   await page.getByRole("link", { name: "使用 Sage 账号登录" }).click();
-  await expect(page.getByTestId("btn-assemble-video")).toBeVisible();
+  await expect(page.getByTestId("btn-assemble-video")).toBeVisible({ timeout: sseAssembleTimeoutMs });
   expect(sseOpenCount).toBe(1);
 });
 

@@ -109,7 +109,7 @@ groups:
           description: "API 5xx ratio has exceeded 5% for 45s."
 
       - alert: SvAgentOutboxDeadLettersIncreasing
-        expr: increase(sv_agent_outbox_dead_letters_total[5m]) > 0
+        expr: delta(sv_agent_outbox_dead_letters_current[5m]) > 0
         for: 30s
         labels:
           severity: warning
@@ -117,6 +117,16 @@ groups:
         annotations:
           summary: "Outbox dead-letter count increased"
           description: "One or more outbox messages moved to dead-letter state."
+
+      - alert: SvAgentReconcilerStale
+        expr: sv_agent_reconciler_last_heartbeat_age_seconds > 60 or sv_agent_reconciler_last_heartbeat_age_seconds < 0
+        for: 30s
+        labels:
+          severity: warning
+          component: reconciler
+        annotations:
+          summary: "Outbox reconciler heartbeat is stale or missing"
+          description: "Reconciler heartbeat age has exceeded 60s (or has never been observed) for at least 30s."
 
       - alert: SvAgentWorkerTaskFailures
         expr: increase(sv_agent_worker_tasks_total{outcome="failure"}[5m]) > 0
