@@ -7,6 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { scanDistCssForSpacingShadowing } from "./check-bundle-budget.mjs";
 import { verifyTokensCssContent } from "./generate-tokens.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -141,6 +142,14 @@ function main() {
   const indexHtmlPath = path.join(studioRoot, "index.html");
   if (fs.existsSync(indexHtmlPath)) {
     violations.push(...scanIndexHtml(indexHtmlPath, fs.readFileSync(indexHtmlPath, "utf-8")));
+  }
+
+  const distAssetsDir = path.join(studioRoot, "dist/assets");
+  if (fs.existsSync(distAssetsDir)) {
+    for (const name of fs.readdirSync(distAssetsDir).filter((f) => f.endsWith(".css")).sort()) {
+      const cssText = fs.readFileSync(path.join(distAssetsDir, name), "utf-8");
+      violations.push(...scanDistCssForSpacingShadowing(cssText, `dist/assets/${name}`));
+    }
   }
 
   if (violations.length > 0) {

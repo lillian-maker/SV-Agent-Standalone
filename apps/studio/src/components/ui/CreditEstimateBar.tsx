@@ -30,7 +30,8 @@ export function CreditEstimateBar({
   actionSlot,
   className,
 }: CreditEstimateBarProps) {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
+  const fmt = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 });
   const isInsufficient =
     insufficient ?? (availableCredits !== null && availableCredits < estimatedCredits);
 
@@ -43,7 +44,7 @@ export function CreditEstimateBar({
           {t("common.creditEstimatedLabel")}
         </span>
         <span className="text-kpi-md text-on-surface tabular-nums">
-          {estimatedCredits}
+          {fmt.format(estimatedCredits)}
         </span>
         <span className="text-label-sm text-on-surface-body">
           {t("common.creditUnitLabel")}
@@ -61,7 +62,7 @@ export function CreditEstimateBar({
 
         {availableCredits !== null ? (
           <span className="text-caption text-on-surface-muted tabular-nums">
-            {t("common.creditAvailableLabel")} {availableCredits} {t("common.creditUnitLabel")}
+            {t("common.creditAvailableLabel")} {fmt.format(availableCredits)} {t("common.creditUnitLabel")}
           </span>
         ) : (
           <span className="text-caption text-on-surface-muted">

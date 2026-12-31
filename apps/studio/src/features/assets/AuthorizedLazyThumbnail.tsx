@@ -1,0 +1,131 @@
+import { FileText, Film, Image as ImageIcon, Mic } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+
+import { NeutralBadge } from "../../components/ui/Badge";
+import { cn } from "../../lib/utils";
+import { authorizeThumbnailUrl } from "./assetsApi";
+
+interface AuthorizedLazyThumbnailProps {
+  thumbnailUrl?: string | null;
+  assetKind: string;
+  aspectRatio?: string | null;
+  tenantId: string;
+  alt: string;
+  unavailableLabel: string;
+  eager?: boolean;
+  showAspectBadge?: boolean;
+  className?: string;
+}
+
+function AssetKindIcon({ kind }: { kind: string }) {
+  if (kind === "final_video" || kind === "clip") {
+    return <Film className="h-6 w-6 text-primary" aria-hidden="true" />;
+  }
+  if (kind === "voiceover_audio") {
+    return <Mic className="h-6 w-6 text-primary" aria-hidden="true" />;
+  }
+  if (kind === "subtitle") {
+    return <FileText className="h-6 w-6 text-primary" aria-hidden="true" />;
+  }
+  return <ImageIcon className="h-6 w-6 text-primary" aria-hidden="true" />;
+}
+
+export function AuthorizedLazyThumbnail({
+  thumbnailUrl,
+  assetKind,
+  aspectRatio,
+  tenantId,
+  alt,
+  unavailableLabel,
+  eager = false,
+  showAspectBadge = true,
+  className,
+}: AuthorizedLazyThumbnailProps) {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const [inView, setInView] = useState(eager);
+  const [resolved, setResolved] = useState<{ key: string; url: string | null; failed: boolean } | null>(null);
+
+  const requestKey = thumbnailUrl ? `${tenantId}:${thumbnailUrl}` : "";
+
+  useEffect(() => {
+    if (eager || !thumbnailUrl) return;
+    const node = containerRef.current;
+    if (!node) return;
+    if (typeof IntersectionObserver === "undefined") {
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setInView(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "100px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [eager, thumbnailUrl]);
+
+  useEffect(() => {
+    if (!inView || !thumbnailUrl || !requestKey) return;
+    const controller = new AbortController();
+    authorizeThumbnailUrl(thumbnailUrl, tenantId, { signal: controller.signal })
+      .then((url) => {
+        if (!controller.signal.aborted) {
+          setResolved({ key: requestKey, url, failed: false });
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) {
+          setResolved({ key: requestKey, url: null, failed: true });
+        }
+      });
+    return () => controller.abort();
+  }, [inView, thumbnailUrl, tenantId, requestKey]);
+
+  const current = resolved?.key === requestKey ? resolved : null;
+  const ratioClass =
+    aspectRatio === "9:16"
+      ? "studio-video-stage-vertical"
+      : aspectRatio === "1:1"
+        ? "studio-video-stage-square"
+        : "studio-video-stage-landscape";
+
+  return (
+    <div
+      ref={containerRef}
+      className={cn(
+        "relative flex w-full items-center justify-center overflow-hidden rounded-lg bg-surface-soft",
+        ratioClass,
+        className,
+      )}
+    >
+      {current?.url && !current.failed ? (
+        <img
+          src={current.url}
+          alt={alt}
+          loading="lazy"
+          decoding="async"
+          onError={() => setResolved({ key: requestKey, url: null, failed: true })}
+          className="h-full w-full object-cover"
+        />
+      ) : (
+        <div
+          className="flex flex-col items-center justify-center gap-xs p-md text-center"
+          aria-label={unavailableLabel}
+        >
+          <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-surface text-primary">
+            <AssetKindIcon kind={assetKind} />
+          </span>
+        </div>
+      )}
+
+      {showAspectBadge && aspectRatio ? (
+        <span className="pointer-events-none absolute right-sm bottom-sm">
+          <NeutralBadge className="bg-surface text-on-surface">{aspectRatio}</NeutralBadge>
+        </span>
+      ) : null}
+    </div>
+  );
+}
