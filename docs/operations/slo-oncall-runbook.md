@@ -13,6 +13,8 @@
 | Reconciler 心跳 | `≤ 60s` | `sv_agent_reconciler_last_heartbeat_age_seconds` | `> 60s` 或 `< 0` 持续 `30s` → `SvAgentReconcilerStale` |
 | 备份可恢复性 | RPO ≤ `24h`（逻辑）/ ≤ `5m`（PITR）；RTO ≤ `60m` | `infra/ops/backup_databases_to_cos.py` manifest | 人工季演练实测登记 |
 
+> 注：`sv_agent_worker_tasks_total{outcome="failure"}` = Celery 失败信号计数（Redis）+ `worker_dead_letters` 行数（PG），同一次失败可能在两处都计数，数值只作趋势参考，告警只看是否增长。
+
 ## 2. 事故分级与响应时限
 
 | 级别 | 判定条件 | 首次响应 | 更新频率 | 典型场景 |

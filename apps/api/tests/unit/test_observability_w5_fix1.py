@@ -11,6 +11,7 @@ import redis as redis_client
 from httpx import ASGITransport, AsyncClient
 from pydantic import SecretStr
 
+from app.api import metrics as api_metrics
 from app.api.health import build_readiness_probes
 from app.application import paid_calls_guard
 from app.main import create_app
@@ -112,6 +113,11 @@ async def test_metrics_exposes_reconciler_heartbeat_age_and_worker_redis_snapsho
         lambda: {("app.worker.tasks.generate_script", "failure"): 3},
     )
 
+    async def _fake_pg_ok(_session: object) -> tuple[int, dict[str, int]]:
+        return 0, {}
+
+    monkeypatch.setattr(api_metrics, "_refresh_pg_metrics", _fake_pg_ok)
+
     app = create_app()
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         r1 = await client.get("/metrics", headers={"Authorization": f"Bearer {scrape_token}"})
@@ -201,3 +207,103 @@ def test_registry_outbox_dead_letters_current_is_gauge_and_updates_downward() ->
     METRICS_REGISTRY.set_outbox_dead_letters_current(2)
     assert "sv_agent_outbox_dead_letters_current 2" in METRICS_REGISTRY.render()
     METRICS_REGISTRY.set_outbox_dead_letters_current(0)
+
+
+def test_read_worker_task_outcomes_redis_distinguishes_error_from_empty_hash(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _EmptyRedis:
+        def hgetall(self, _key: str) -> dict[str, str]:
+            return {}
+
+        def close(self) -> None:
+            return None
+
+    monkeypatch.setattr(
+        metrics_module.redis_client.Redis,
+        "from_url",
+        staticmethod(lambda *_a, **_kw: _EmptyRedis()),
+    )
+    assert metrics_module.read_worker_task_outcomes_redis_sync() == {}
+
+    def _boom(*_a: object, **_kw: object) -> object:
+        raise OSError("redis unavailable")
+
+    monkeypatch.setattr(metrics_module.redis_client.Redis, "from_url", staticmethod(_boom))
+    assert metrics_module.read_worker_task_outcomes_redis_sync() is None
+
+
+async def test_metrics_worker_counter_never_drops_on_redis_or_pg_failure_or_redis_flush(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    scrape_token = "w5fix1-metrics-scrape-token"
+    task_main = "app.worker.tasks.w5fix1_monotonic_main"
+    task_redis_only = "app.worker.tasks.w5fix1_monotonic_redis_only"
+    monkeypatch.setattr(settings, "metrics_scrape_token", SecretStr(scrape_token))
+    monkeypatch.setattr(settings, "paid_calls_enabled", True)
+    monkeypatch.setattr(paid_calls_guard, "_read_redis_override_sync", lambda: None)
+    monkeypatch.setattr(metrics_module, "read_reconciler_heartbeat_age_sync", lambda: 1.0)
+
+    state: dict[str, object] = {
+        "redis": {(task_main, "failure"): 7, (task_redis_only, "failure"): 2},
+        "pg": (1, {task_main: 3}),
+    }
+
+    monkeypatch.setattr(
+        metrics_module, "read_worker_task_outcomes_redis_sync", lambda: state["redis"]
+    )
+
+    async def _fake_pg(_session: object) -> tuple[int, dict[str, int]] | None:
+        return state["pg"]  # type: ignore[return-value]
+
+    monkeypatch.setattr(api_metrics, "_refresh_pg_metrics", _fake_pg)
+
+    def _get_series(body: str, task_name: str) -> float:
+        prefix = f'sv_agent_worker_tasks_total{{task_name="{task_name}",outcome="failure"}} '
+        for line in body.splitlines():
+            if line.startswith(prefix):
+                return float(line.split(" ", 1)[1].strip())
+        raise AssertionError(f"Missing series {prefix} in:\n{body}")
+
+    app = create_app()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        # 1. Normal scrape: Redis=7 + PG=3 => 10; redis_only=2
+        r1 = await client.get("/metrics", headers={"Authorization": f"Bearer {scrape_token}"})
+        assert r1.status_code == 200
+        assert _get_series(r1.text, task_main) == 10.0
+        assert _get_series(r1.text, task_redis_only) == 2.0
+
+        # 2. Redis transient error (None) while PG=3 => retains 10 & 2
+        state["redis"] = None
+        r2 = await client.get("/metrics", headers={"Authorization": f"Bearer {scrape_token}"})
+        assert r2.status_code == 200
+        assert _get_series(r2.text, task_main) == 10.0
+        assert _get_series(r2.text, task_redis_only) == 2.0
+
+        # 3. Redis recovered => still 10 & 2 (no dip / reset)
+        state["redis"] = {(task_main, "failure"): 7, (task_redis_only, "failure"): 2}
+        r3 = await client.get("/metrics", headers={"Authorization": f"Bearer {scrape_token}"})
+        assert r3.status_code == 200
+        assert _get_series(r3.text, task_main) == 10.0
+        assert _get_series(r3.text, task_redis_only) == 2.0
+
+        # 4. PG transient error (None) while Redis=7 => retains 10 & 2
+        state["pg"] = None
+        r4 = await client.get("/metrics", headers={"Authorization": f"Bearer {scrape_token}"})
+        assert r4.status_code == 200
+        assert _get_series(r4.text, task_main) == 10.0
+        assert _get_series(r4.text, task_redis_only) == 2.0
+
+        # 5. PG recovered => still 10 & 2
+        state["pg"] = (1, {task_main: 3})
+        r5 = await client.get("/metrics", headers={"Authorization": f"Bearer {scrape_token}"})
+        assert r5.status_code == 200
+        assert _get_series(r5.text, task_main) == 10.0
+        assert _get_series(r5.text, task_redis_only) == 2.0
+
+        # 6. Redis flushed ({}) while PG=3 => merged 3 < 10, monotonic max() keeps 10 & 2
+        state["redis"] = {}
+        r6 = await client.get("/metrics", headers={"Authorization": f"Bearer {scrape_token}"})
+        assert r6.status_code == 200
+        assert _get_series(r6.text, task_main) == 10.0
+        assert _get_series(r6.text, task_redis_only) == 2.0

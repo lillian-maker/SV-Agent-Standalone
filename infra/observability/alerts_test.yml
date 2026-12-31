@@ -130,6 +130,9 @@ tests:
         values: '0 0 0 0 1 1 1 1 1'
       - series: 'sv_agent_worker_tasks_total{task_name="t_steady",outcome="failure"}'
         values: '2 2 2 2 2 2 2 2 2'
+      # Retained monotonic value across transient Redis/PG outage: must not alert.
+      - series: 'sv_agent_worker_tasks_total{task_name="t_monotonic_hold",outcome="failure"}'
+        values: '10 10 10 10 10 10 10 10 10'
     alert_rule_test:
       - eval_time: 2m
         alertname: SvAgentOutboxDeadLettersIncreasing

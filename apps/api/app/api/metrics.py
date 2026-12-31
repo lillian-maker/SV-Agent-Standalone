@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hmac
 import logging
+from contextlib import suppress
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -99,6 +100,8 @@ async def _refresh_pg_metrics(session: AsyncSession) -> tuple[int, dict[str, int
                 "error_type": type(exc).__name__,
             },
         )
+        with suppress(SQLAlchemyError, OSError):
+            await session.rollback()
         return None
 
 
@@ -138,17 +141,18 @@ async def prometheus_metrics(
     redis_worker_counts = await asyncio.to_thread(
         metrics_module.read_worker_task_outcomes_redis_sync
     )
-    merged_worker_counts: dict[tuple[str, str], int] = dict(redis_worker_counts)
-
     pg_result = await _refresh_pg_metrics(session)
     if pg_result is not None:
         outbox_dead_total, pg_worker_failures = pg_result
         METRICS_REGISTRY.set_outbox_dead_letters_current(outbox_dead_total)
-        for task_name, pg_count in pg_worker_failures.items():
-            key = (task_name, "failure")
-            merged_worker_counts[key] = merged_worker_counts.get(key, 0) + pg_count
-
-    METRICS_REGISTRY.set_worker_tasks_snapshot(merged_worker_counts)
+        # Only snapshot the worker Counter when BOTH sources succeeded this round;
+        # otherwise retain previous values so transient blips never trigger false resets.
+        if redis_worker_counts is not None:
+            merged_worker_counts: dict[tuple[str, str], int] = dict(redis_worker_counts)
+            for task_name, pg_count in pg_worker_failures.items():
+                key = (task_name, "failure")
+                merged_worker_counts[key] = merged_worker_counts.get(key, 0) + pg_count
+            METRICS_REGISTRY.set_worker_tasks_snapshot(merged_worker_counts)
 
     return PlainTextResponse(
         content=render_metrics(),

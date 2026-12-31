@@ -308,10 +308,14 @@ class MetricsRegistry:
             self.worker_tasks_total.inc(task_name=task_name, outcome=outcome)
 
     def set_worker_tasks_snapshot(self, counts: Mapping[tuple[str, str], int]) -> None:
+        """Merge a cross-process worker task snapshot monotonically (never decreases or drops keys)."""
         with self._lock:
-            self.worker_tasks_total.replace_values(
-                {k: float(max(0, v)) for k, v in counts.items()}
-            )
+            merged: dict[tuple[str, ...], float] = dict(self.worker_tasks_total._values)
+            for key, val in counts.items():
+                candidate = float(max(0, val))
+                prev = merged.get(key, 0.0)
+                merged[key] = max(prev, candidate)
+            self.worker_tasks_total.replace_values(merged)
 
     def inc_quota_rejected(self, *, reason: str, channel: str) -> None:
         with self._lock:
@@ -385,8 +389,8 @@ def record_worker_task_outcome_redis_sync(task_name: str, outcome: str) -> None:
         client.close()
 
 
-def read_worker_task_outcomes_redis_sync() -> dict[tuple[str, str], int]:
-    """Read cross-process worker task outcome counters from Redis (empty on error)."""
+def read_worker_task_outcomes_redis_sync() -> dict[tuple[str, str], int] | None:
+    """Read cross-process worker task outcome counters from Redis (None on error, {} if empty)."""
     try:
         client = redis_client.Redis.from_url(
             settings.redis_url,
@@ -399,9 +403,9 @@ def read_worker_task_outcomes_redis_sync() -> dict[tuple[str, str], int]:
         finally:
             client.close()
     except (redis_client.RedisError, OSError, TimeoutError):
-        return {}
+        return None
     if not isinstance(raw, dict):
-        return {}
+        return None
     out: dict[tuple[str, str], int] = {}
     for field_key, val in raw.items():
         if _WORKER_TASK_FIELD_SEP not in str(field_key):
