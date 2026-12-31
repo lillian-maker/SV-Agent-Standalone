@@ -8,4 +8,11 @@ export const accountRoutes: RouteObject[] = [
       return { Component: mod.AccountPage };
     },
   },
+  {
+    path: "account/about",
+    lazy: async () => {
+      const mod = await import("../system/SystemPage");
+      return { Component: mod.SystemPage };
+    },
+  },
 ];
