@@ -4,8 +4,8 @@ export const projectsRoutes: RouteObject[] = [
   {
     path: "projects",
     lazy: async () => {
-      const mod = await import("./ProjectsPage");
-      return { Component: mod.ProjectsPage };
+      const mod = await import("./list/ProjectListPage");
+      return { Component: mod.ProjectListPage };
     },
   },
   {
