@@ -80,6 +80,189 @@ function csrfInvalidResponse() {
   );
 }
 
+interface IdempotencyRule {
+  pattern: RegExp;
+  status: 400 | 422;
+  code: "INVALID_REQUEST" | "REQUEST_VALIDATION_FAILED";
+  skipWhenDryRun?: boolean;
+}
+
+/**
+ * Authoritative backend-verified Idempotency-Key requirements (Q5 -> B):
+ * - 23 FastAPI required Header(alias="Idempotency-Key", min_length=1, max_length=255)
+ *   routes return 422 REQUEST_VALIDATION_FAILED via problems.py:validation_problem_handler.
+ * - 2 studio_batches routes manually validated via _require_idempotency_key return
+ *   400 INVALID_REQUEST.
+ * - POST /api/v1/video-projects/{id}/shots (create_project_shot) is intentionally omitted
+ *   here until W4-FIX2 makes it optional on the backend.
+ */
+const REQUIRED_IDEMPOTENCY_POST_RULES: IdempotencyRule[] = [
+  { pattern: /^\/api\/v1\/product-imports$/, status: 422, code: "REQUEST_VALIDATION_FAILED" },
+  {
+    pattern: /^\/api\/v1\/products\/[^/]+\/promotion-facts$/,
+    status: 422,
+    code: "REQUEST_VALIDATION_FAILED",
+  },
+  {
+    pattern: /^\/api\/v1\/products\/[^/]+\/script-generations$/,
+    status: 422,
+    code: "REQUEST_VALIDATION_FAILED",
+  },
+  {
+    pattern: /^\/api\/v1\/scripts\/[^/]+\/versions\/[^/]+\/storyboards$/,
+    status: 422,
+    code: "REQUEST_VALIDATION_FAILED",
+  },
+  {
+    pattern: /^\/api\/v1\/storyboards\/[^/]+\/approval-events$/,
+    status: 422,
+    code: "REQUEST_VALIDATION_FAILED",
+  },
+  {
+    pattern: /^\/api\/v1\/scripts\/[^/]+\/versions\/[^/]+\/derive$/,
+    status: 422,
+    code: "REQUEST_VALIDATION_FAILED",
+  },
+  { pattern: /^\/api\/v1\/viral-replications$/, status: 422, code: "REQUEST_VALIDATION_FAILED" },
+  {
+    pattern: /^\/api\/v1\/viral-replications\/[^/]+\/decompose$/,
+    status: 422,
+    code: "REQUEST_VALIDATION_FAILED",
+  },
+  {
+    pattern: /^\/api\/v1\/viral-replications\/[^/]+\/contract\/freeze$/,
+    status: 422,
+    code: "REQUEST_VALIDATION_FAILED",
+  },
+  {
+    pattern: /^\/api\/v1\/viral-replications\/[^/]+\/adapt$/,
+    status: 422,
+    code: "REQUEST_VALIDATION_FAILED",
+  },
+  {
+    pattern: /^\/api\/v1\/viral-replications\/[^/]+\/create-project$/,
+    status: 422,
+    code: "REQUEST_VALIDATION_FAILED",
+  },
+  { pattern: /^\/api\/v1\/studio\/intents$/, status: 422, code: "REQUEST_VALIDATION_FAILED" },
+  {
+    pattern: /^\/api\/v1\/studio\/storyboard-generations$/,
+    status: 422,
+    code: "REQUEST_VALIDATION_FAILED",
+  },
+  {
+    pattern: /^\/api\/v1\/studio\/video-projects$/,
+    status: 422,
+    code: "REQUEST_VALIDATION_FAILED",
+  },
+  {
+    pattern: /^\/api\/v1\/video-projects\/[^/]+\/budget-override$/,
+    status: 422,
+    code: "REQUEST_VALIDATION_FAILED",
+  },
+  {
+    pattern: /^\/api\/v1\/video-projects\/[^/]+\/shots\/generate-all$/,
+    status: 422,
+    code: "REQUEST_VALIDATION_FAILED",
+  },
+  {
+    pattern: /^\/api\/v1\/video-projects\/[^/]+\/shots\/[^/]+\/generate$/,
+    status: 422,
+    code: "REQUEST_VALIDATION_FAILED",
+  },
+  {
+    pattern: /^\/api\/v1\/video-projects\/[^/]+\/shots\/[^/]+\/regenerate$/,
+    status: 422,
+    code: "REQUEST_VALIDATION_FAILED",
+  },
+  {
+    pattern: /^\/api\/v1\/video-projects\/[^/]+\/assemble$/,
+    status: 422,
+    code: "REQUEST_VALIDATION_FAILED",
+  },
+  {
+    pattern: /^\/api\/v1\/studio\/media-assets\/[^/]+\/reuse$/,
+    status: 422,
+    code: "REQUEST_VALIDATION_FAILED",
+  },
+  {
+    pattern: /^\/api\/v1\/products\/[^/]+\/fact-translations\/generate$/,
+    status: 422,
+    code: "REQUEST_VALIDATION_FAILED",
+  },
+  {
+    pattern: /^\/api\/v1\/products\/[^/]+\/fact-translations\/[^/]+\/confirm$/,
+    status: 422,
+    code: "REQUEST_VALIDATION_FAILED",
+  },
+  {
+    pattern: /^\/api\/v1\/studio\/video-projects\/[^/]+\/derive-locales$/,
+    status: 422,
+    code: "REQUEST_VALIDATION_FAILED",
+    skipWhenDryRun: true,
+  },
+  { pattern: /^\/api\/v1\/studio\/batches$/, status: 400, code: "INVALID_REQUEST" },
+  {
+    pattern: /^\/api\/v1\/studio\/video-projects\/[^/]+\/derive-aspect-ratios$/,
+    status: 400,
+    code: "INVALID_REQUEST",
+    skipWhenDryRun: true,
+  },
+];
+
+async function checkRequiredIdempotencyKey(request: Request): Promise<Response | null> {
+  if (request.method.toUpperCase() !== "POST") return null;
+  let pathname = "";
+  try {
+    pathname = new URL(request.url, "http://localhost").pathname;
+  } catch {
+    return null;
+  }
+  const rule = REQUIRED_IDEMPOTENCY_POST_RULES.find((item) => item.pattern.test(pathname));
+  if (!rule) return null;
+  if (rule.skipWhenDryRun) {
+    try {
+      const cloned = (await request.clone().json()) as { dry_run?: boolean };
+      if (cloned?.dry_run === true) return null;
+    } catch {
+      // fall through to key validation
+    }
+  }
+  const key = request.headers.get("Idempotency-Key");
+  if (key && key.trim().length > 0 && key.trim().length <= 255) return null;
+  if (rule.status === 400) {
+    return HttpResponse.json(
+      {
+        type: "/problems/invalid_request",
+        title: "Idempotency-Key required",
+        status: 400,
+        detail: "Idempotency-Key header is required for this operation.",
+        code: "INVALID_REQUEST",
+        request_id: "req-msw-idem-400",
+      },
+      { status: 400, headers: { "Content-Type": "application/problem+json" } },
+    );
+  }
+  return HttpResponse.json(
+    {
+      type: "/problems/request-validation",
+      title: "Request validation failed",
+      status: 422,
+      detail: "The request body or parameters are invalid.",
+      code: "REQUEST_VALIDATION_FAILED",
+      request_id: "req-msw-idem-422",
+      errors: [
+        {
+          type: "missing",
+          loc: ["header", "Idempotency-Key"],
+          msg: "Field required",
+        },
+      ],
+    },
+    { status: 422, headers: { "Content-Type": "application/problem+json" } },
+  );
+}
+
 function toMswPath(openApiPath: string): string {
   return openApiPath.replace(/\{([^}]+)\}/g, ":$1");
 }
@@ -87,12 +270,14 @@ function toMswPath(openApiPath: string): string {
 function buildGenericHandler(sample: MockSample) {
   const method = sample.method.toLowerCase();
   const path = toMswPath(sample.path);
-  const responder = ({ request }: { request: Request }) => {
+  const responder = async ({ request }: { request: Request }) => {
     if (!signedIn) return problemResponse("auth-session-err");
     if (["POST", "PUT", "PATCH", "DELETE"].includes(sample.method.toUpperCase())) {
       if (request.headers.get("X-CSRF-Token") !== currentCsrfToken) {
         return csrfInvalidResponse();
       }
+      const idemError = await checkRequiredIdempotencyKey(request);
+      if (idemError) return idemError;
     }
     if (sample.content_type === "application/json") {
       return HttpResponse.json(sample.response as Record<string, unknown>, {
@@ -359,6 +544,8 @@ export const handlers = [
     if (request.headers.get("X-CSRF-Token") !== currentCsrfToken) {
       return csrfInvalidResponse();
     }
+    const idemError = await checkRequiredIdempotencyKey(request);
+    if (idemError) return idemError;
     const body = (await request.json().catch(() => ({}))) as {
       product_id?: string;
       project_id?: string | null;
@@ -478,6 +665,8 @@ export const handlers = [
     if (request.headers.get("X-CSRF-Token") !== currentCsrfToken) {
       return csrfInvalidResponse();
     }
+    const idemError = await checkRequiredIdempotencyKey(request);
+    if (idemError) return idemError;
     const sbId = String(params.storyboardId ?? "");
     const job = [...mockStoryboardJobs.values()].find((item) => item.storyboard_id === sbId);
     const body = (await request.json().catch(() => ({}))) as { decision?: "approved" | "rejected" };
@@ -513,6 +702,8 @@ export const handlers = [
     if (request.headers.get("X-CSRF-Token") !== currentCsrfToken) {
       return csrfInvalidResponse();
     }
+    const idemError = await checkRequiredIdempotencyKey(request);
+    if (idemError) return idemError;
     const body = (await request.json().catch(() => ({}))) as {
       title?: string;
       storyboard_id?: string | null;
@@ -732,6 +923,39 @@ export const handlers = [
     return new HttpResponse(new Uint8Array([0]), {
       status: isRange ? 206 : 200,
       headers: { "Content-Type": "video/mp4" },
+    });
+  }),
+  http.put("/api/v1/studio/video-projects/:projectId/ai-disclosure", async ({ request }) => {
+    if (!signedIn) return problemResponse("auth-session-err");
+    if (request.headers.get("X-CSRF-Token") !== currentCsrfToken) {
+      return csrfInvalidResponse();
+    }
+    const body = (await request.json().catch(() => ({}))) as {
+      visible_badge?: boolean;
+      acknowledge_disclosure_responsibility?: boolean;
+    };
+    const visible = body.visible_badge !== false;
+    if (!visible && body.acknowledge_disclosure_responsibility !== true) {
+      return HttpResponse.json(
+        {
+          type: "/problems/ai-disclosure-ack-required",
+          title: "Disclosure acknowledgement required",
+          status: 422,
+          detail: "Acknowledge disclosure responsibility before disabling visible badge.",
+          code: "AI_DISCLOSURE_ACK_REQUIRED",
+          request_id: "req-msw-disclosure-ack",
+        },
+        { status: 422, headers: { "Content-Type": "application/problem+json" } },
+      );
+    }
+    return HttpResponse.json({
+      required: true,
+      implicit_metadata_applied: true,
+      visible_badge_applied: visible,
+      badge_text: visible ? "AI 生成" : null,
+      target_region: "US",
+      policy_version: "avatar-rights-v1",
+      user_opted_out_visible_badge: !visible,
     });
   }),
   http.get("/api/v1/video-projects/:projectId/delivery-bundle", ({ request }) => {

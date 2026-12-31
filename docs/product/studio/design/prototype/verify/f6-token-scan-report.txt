@@ -1,0 +1,7 @@
+SV Studio F6 Prototype Token & Redline Scan
+Allowed colors (23): #0F172A, #284A74, #2E5280, #334155, #396397, #4E79A8, #628BB8, #64748B, #96B5D6, #C24838, #C5D7EA, #C6D1DD, #CBD5E1, #E2E8F0, #E88373, #ECEEF2, #EEF4FB, #F3BEB5, #F3F4F6, #F8F9FB, #FCDFD9, #FFF4F2, #FFFFFF
+Allowed shadow/backdrop rgba (3): rgba(15, 23, 42, 0.025) | rgba(15, 23, 42, 0.08) | rgba(15, 23, 42, 0.32)
+Allowed font sizes (12): 10px, 11px, 12.5px, 12px, 13.5px, 13px, 14px, 15px, 18px, 20px, 24px, 28px
+Allowed border radii (8): 0, 0px, 10px, 12px, 16px, 6px, 8px, 9999px
+Scanned files: f6-avatar-multilingual.html, f6-avatar-multilingual.css, f6-avatar-multilingual-data.js, f6-avatar-multilingual.js
+Violations: 0

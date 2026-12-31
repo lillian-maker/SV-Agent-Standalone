@@ -558,6 +558,7 @@ export function ProjectWorkspacePage() {
           onToggleSelect={handleToggleSelect}
           onToggleSelectAll={handleToggleSelectAll}
           onOpenDetail={handleOpenDetail}
+          showAvatarFeatures={Boolean(data.metadata?.feature_flags?.avatar_dubbing)}
           onGenerateShot={handleGenerateShot}
           onRegenerateShot={handleRegenerateShotFromCard}
           onCancelShot={handleCancelShot}
@@ -626,6 +627,7 @@ export function ProjectWorkspacePage() {
           onNotify={(text, tone = "info") => setNotice({ text, tone })}
           showMultiAspectButton={Boolean(data.metadata?.feature_flags?.multi_aspect_ratio)}
           onOpenMultiAspect={() => setMultiAspectOpen(true)}
+          showAvatarFeatures={Boolean(data.metadata?.feature_flags?.avatar_dubbing)}
         />
       ) : null}
 

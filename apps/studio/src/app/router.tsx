@@ -8,6 +8,7 @@ import { preloadLoginPage } from "../features/auth/preloadLoginPage";
 import { batchRoutes } from "../features/batch/routes";
 import { billingRoutes } from "../features/billing/routes";
 import { createRoutes } from "../features/create/routes";
+import { localesRoutes } from "../features/locales/routes";
 import { productsRoutes } from "../features/products/routes";
 import { projectsRoutes } from "../features/projects/routes";
 import { replicateRoutes } from "../features/replicate/routes";
@@ -76,6 +77,7 @@ const AuthenticatedShell = lazy(() =>
 const authenticatedFeatureRoutes = [
   ...createRoutes,
   ...projectsRoutes,
+  ...localesRoutes,
   ...replicateRoutes,
   ...batchRoutes,
   ...productsRoutes,

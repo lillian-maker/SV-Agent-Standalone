@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, ArrowLeft, ArrowRight, Check, Lock, Plus, RefreshCw, Sparkles, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { ApiProblem } from "../../api/client";
@@ -29,6 +29,12 @@ import {
 } from "./api";
 import { SellingPointRow, type StudioFactItem } from "./components/SellingPointRow";
 import { formatProductsDate, useProductsMessages } from "./messages";
+
+const LazyFactTranslationsTab = lazy(() =>
+  import("../locales/components/FactTranslationsTab").then((mod) => ({
+    default: mod.FactTranslationsTab,
+  })),
+);
 
 type FactFilter = "all" | FactStatus;
 
@@ -68,7 +74,7 @@ export function ProductDetailPage() {
   const { productId = "" } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const queryClient = useQueryClient();
   const { locale, t, formatCount } = useProductsMessages();
 
@@ -100,6 +106,15 @@ export function ProductDetailPage() {
   const [generateError, setGenerateError] = useState<string | null>(null);
 
   const detailQueryKey = ["studio", "products", "detail", productId] as const;
+
+  const metadataQuery = useQuery({
+    queryKey: ["studio", "metadata"],
+    queryFn: ({ signal }) => studioApi.getMetadata({ signal }),
+    staleTime: 5 * 60_000,
+  });
+  const avatarEnabled = metadataQuery.data?.feature_flags?.avatar_dubbing === true;
+  const activeTab: "facts" | "translations" =
+    avatarEnabled && searchParams.get("tab") === "translations" ? "translations" : "facts";
 
   const detailQuery = useQuery<StudioProductDetailOutput>({
     queryKey: detailQueryKey,
@@ -572,6 +587,33 @@ export function ProductDetailPage() {
         </div>
       </Card>
 
+      {avatarEnabled ? (
+        <SegmentedControl<"facts" | "translations">
+          ariaLabel={t("detailBackToProducts")}
+          value={activeTab}
+          options={[
+            { value: "facts", label: t("factsListHeading") },
+            { value: "translations", label: t("translationsTabLabel") },
+          ]}
+          onChange={(next) => {
+            const nextParams = new URLSearchParams(searchParams);
+            if (next === "translations") nextParams.set("tab", "translations");
+            else nextParams.delete("tab");
+            setSearchParams(nextParams, { replace: true });
+          }}
+        />
+      ) : null}
+
+      {activeTab === "translations" ? (
+        <Suspense fallback={<SkeletonCard variant="table" />}>
+          <LazyFactTranslationsTab
+            productId={productId}
+            sourceClaimsById={Object.fromEntries(allFacts.map((f) => [f.id, f.claim]))}
+            fromProjectId={fromProjectId}
+          />
+        </Suspense>
+      ) : (
+        <>
       {fastModePaused ? (
         <div
           role="status"
@@ -773,6 +815,8 @@ export function ProductDetailPage() {
           </div>
         </CardContent>
       </Card>
+        </>
+      )}
 
       <ConfirmDialog
         open={Boolean(pendingDialog)}

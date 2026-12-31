@@ -7,7 +7,7 @@ import {
   X,
 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import { ApiProblem } from "../../../../api/http";
@@ -39,6 +39,11 @@ import type {
 } from "../../shared/types";
 import { interpolate, useWorkspaceMessages, type WorkspaceMessages } from "../workspaceMessages";
 import { AuthorizedWorkspacePlayer } from "./AuthorizedWorkspacePlayer";
+import { isB9ErrorCode, mapB9Error } from "../../../talent/errorMap";
+import type { ShotB9Fields } from "../../../talent/w4Fix2Compat";
+
+const LazyShotTalentSection = lazy(() => import("../../../talent/components/ShotTalentSection"));
+const LazyShotKindBadge = lazy(() => import("../../../talent/components/ShotKindBadge"));
 
 function factStatusLabel(status: string, m: WorkspaceMessages): string {
   switch (status) {
@@ -144,6 +149,18 @@ export function ShotDetailDrawer({
   const [regenReason, setRegenReason] = useState("");
   const [savedNotice, setSavedNotice] = useState(false);
   const [previewVersion, setPreviewVersion] = useState<number | null>(null);
+  const showAvatarFeatures = Boolean(metadata?.feature_flags?.avatar_dubbing);
+  const shotB9 = shot as (ShotOutput & ShotB9Fields) | null;
+  const [talentFields, setTalentFields] = useState<ShotB9Fields>(() => ({
+    shot_kind: shotB9?.shot_kind ?? "standard_gen",
+    avatar_asset_id: shotB9?.avatar_asset_id ?? null,
+    avatar_owner_scope: shotB9?.avatar_owner_scope ?? null,
+    voice_asset_id: shotB9?.voice_asset_id ?? null,
+    voice_owner_scope: shotB9?.voice_owner_scope ?? null,
+    locale: shotB9?.locale ?? "zh-CN",
+    target_region: shotB9?.target_region ?? null,
+    lip_sync_enabled: Boolean(shotB9?.lip_sync_enabled),
+  }));
 
   // Focus heading on open, trap Tab focus, and close on Escape.
   useEffect(() => {
@@ -230,17 +247,43 @@ export function ShotDetailDrawer({
           : null;
 
   const serverSaveFailure = saveError
-    ? classifyWorkspaceFailure(
-        saveError instanceof ApiProblem ? saveError.problem.code : "UNKNOWN_ERROR",
-        saveError instanceof ApiProblem ? saveError.problem.detail : null,
-        m,
-        locale,
-      )
+    ? (() => {
+        const errCode = saveError instanceof ApiProblem ? saveError.problem.code : "UNKNOWN_ERROR";
+        const errDetail = saveError instanceof ApiProblem ? saveError.problem.detail : null;
+        if (isB9ErrorCode(errCode)) {
+          const mapped = mapB9Error(errCode, locale);
+          return {
+            code: mapped.code,
+            headline: mapped.headline,
+            creditImpact: "",
+            nextAction: mapped.action,
+            retryable: !mapped.isQuota,
+            requiresFactConfirm: mapped.code === "FACT_TRANSLATION_UNCONFIRMED",
+            requiresBudgetOverride: false,
+            requiresBilling: mapped.code === "INSUFFICIENT_CREDITS",
+          };
+        }
+        return classifyWorkspaceFailure(errCode, errDetail, m, locale);
+      })()
     : null;
 
   const shotFailure =
     shot.status === "failed" || shot.latest_error_code
-      ? classifyWorkspaceFailure(shot.latest_error_code, shot.latest_user_message, m, locale)
+      ? isB9ErrorCode(shot.latest_error_code)
+        ? (() => {
+            const mapped = mapB9Error(shot.latest_error_code, locale);
+            return {
+              code: mapped.code,
+              headline: mapped.headline,
+              creditImpact: "",
+              nextAction: mapped.action,
+              retryable: !mapped.isQuota,
+              requiresFactConfirm: mapped.code === "FACT_TRANSLATION_UNCONFIRMED",
+              requiresBudgetOverride: false,
+              requiresBilling: mapped.code === "INSUFFICIENT_CREDITS",
+            };
+          })()
+        : classifyWorkspaceFailure(shot.latest_error_code, shot.latest_user_message, m, locale)
       : null;
 
   const isReconciling =
@@ -270,6 +313,7 @@ export function ShotDetailDrawer({
         duration_seconds: dur,
         transition_type: draft.transition_type,
         bound_fact_ids: draft.bound_fact_ids,
+        ...(showAvatarFeatures ? talentFields : {}),
       });
       setSavedNotice(true);
     } catch {
@@ -305,6 +349,11 @@ export function ShotDetailDrawer({
             >
               {interpolate(m.drawerTitle, { position: shot.position })}
             </h2>
+            {showAvatarFeatures ? (
+              <Suspense fallback={null}>
+                <LazyShotKindBadge shotKind={talentFields.shot_kind} />
+              </Suspense>
+            ) : null}
             <StatusBadge variant={getShotStatusVariant(shot.status)} showIcon={false}>
               {versionStatusLabel(shot.status, m)}
             </StatusBadge>
@@ -461,6 +510,20 @@ export function ShotDetailDrawer({
               />
             </div>
           </div>
+
+          {showAvatarFeatures ? (
+            <Suspense fallback={null}>
+              <LazyShotTalentSection
+                value={talentFields}
+                durationSeconds={draftWithDuration.duration_seconds}
+                disabled={isLegacyReadOnly || isActive}
+                onChange={(next) => {
+                  setSavedNotice(false);
+                  setTalentFields(next);
+                }}
+              />
+            </Suspense>
+          ) : null}
 
           {/* Pre-save downstream invalidation notice */}
           {invalidationMessage ? (
