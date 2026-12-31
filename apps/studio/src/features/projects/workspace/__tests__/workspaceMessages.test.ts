@@ -100,7 +100,7 @@ describe("workspaceMessages and statusMap guards", () => {
         isRunning: false,
         expectedStatus: "pending_reconciliation",
         zhKeywords: ["1", "个镜头", "核对扣点"],
-        enKeywords: ["1", "shots", "reconciliation"],
+        enKeywords: ["1", "shot awaiting", "reconciliation"],
       },
       {
         name: "failed",
@@ -109,7 +109,7 @@ describe("workspaceMessages and statusMap guards", () => {
         isRunning: false,
         expectedStatus: "failed",
         zhKeywords: ["1", "个镜头", "生成失败", "重试"],
-        enKeywords: ["1", "shots", "failed", "retry"],
+        enKeywords: ["1", "shot failed", "retry it"],
       },
       {
         name: "completed",

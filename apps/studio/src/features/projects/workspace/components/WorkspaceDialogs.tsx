@@ -9,6 +9,12 @@ import { StatusBadge } from "../../../../components/ui/StatusBadge";
 import { SurfaceWell } from "../../../../components/ui/SurfaceWell";
 import { Textarea, TextInput } from "../../../../components/ui/TextField";
 import { useI18n } from "../../../../i18n/useI18n";
+import {
+  localizeKnownUnknowns,
+  localizeProducerRole,
+  localizeTransitionLabel,
+  localizeVoiceLabel,
+} from "../../../shared/backendI18n";
 import type {
   AssembleInput,
   BudgetOverrideInput,
@@ -236,6 +242,7 @@ export function AssembleDialog({
   onOpenChange: (open: boolean) => void;
   onConfirm: (input: AssembleInput) => void;
 }) {
+  const { locale } = useI18n();
   const m = useWorkspaceMessages();
   const transitions = metadata?.transitions ?? [];
   const voices = metadata?.voices ?? [];
@@ -271,7 +278,10 @@ export function AssembleDialog({
             <CustomSelect
               id="assemble-transition"
               ariaLabel={m.assembleTransitionLabel}
-              options={transitions.map((item) => ({ value: item.key, label: item.label }))}
+              options={transitions.map((item) => ({
+                value: item.key,
+                label: localizeTransitionLabel(item, locale),
+              }))}
               value={transitionType}
               onChange={(next) => setTransitionType(next as TransitionType)}
             />
@@ -286,7 +296,10 @@ export function AssembleDialog({
             <CustomSelect
               id="assemble-voice"
               ariaLabel={m.assembleVoiceLabel}
-              options={voices.map((item) => ({ value: item.id, label: item.label }))}
+              options={voices.map((item) => ({
+                value: item.id,
+                label: localizeVoiceLabel(item, locale),
+              }))}
               value={voiceId}
               onChange={setVoiceId}
             />
@@ -316,6 +329,7 @@ export function AddShotDialog({
   onOpenChange: (open: boolean) => void;
   onSubmit: (input: ShotCreateRequest) => void;
 }) {
+  const { locale } = useI18n();
   const m = useWorkspaceMessages();
   const [visualPrompt, setVisualPrompt] = useState("");
   const [voiceoverText, setVoiceoverText] = useState("");
@@ -397,7 +411,10 @@ export function AddShotDialog({
               <CustomSelect
                 id="add-shot-transition"
                 ariaLabel={m.drawerTransitionLabel}
-                options={transitions.map((item) => ({ value: item.key, label: item.label }))}
+                options={transitions.map((item) => ({
+                value: item.key,
+                label: localizeTransitionLabel(item, locale),
+              }))}
                 value={transitionType}
                 onChange={(next) => setTransitionType(next as TransitionType)}
               />
@@ -477,6 +494,7 @@ export function DeliveryInfoDialog({
   envelope: DeliveryEnvelopeOutput | null;
   onOpenChange: (open: boolean) => void;
 }) {
+  const { locale } = useI18n();
   const m = useWorkspaceMessages();
 
   const statusText = envelope
@@ -518,7 +536,9 @@ export function DeliveryInfoDialog({
             </div>
             <div className="flex items-center justify-between gap-sm">
               <span className="text-caption text-on-surface-body">{m.deliveryProducerLabel}</span>
-              <span className="text-body-sm text-on-surface">{envelope.producer_role_label}</span>
+              <span className="text-body-sm text-on-surface">
+                {localizeProducerRole(envelope, locale)}
+              </span>
             </div>
           </SurfaceWell>
 
@@ -539,7 +559,7 @@ export function DeliveryInfoDialog({
               <p className="m-0 text-body-sm text-on-surface-body">{m.deliveryUnknownsEmpty}</p>
             ) : (
               <ul className="m-0 flex list-disc flex-col gap-xs pl-lg text-body-sm text-on-surface-body">
-                {envelope.known_unknowns.map((item) => (
+                {localizeKnownUnknowns(envelope.known_unknowns, locale).map((item) => (
                   <li key={item}>{item}</li>
                 ))}
               </ul>

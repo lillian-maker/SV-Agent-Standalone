@@ -37,6 +37,8 @@ import { Textarea, TextInput } from "../../components/ui/TextField";
 import { isUnknownOperationFailure } from "../operationRecovery";
 import { resolveProjectStatusBadge } from "../projects/list/projectStatusBadge";
 import { MultiImageUploader, type ManagedUploadItem } from "./components/MultiImageUploader";
+import { formatCreditsUnit, pluralEn } from "../shared/pluralize";
+import { localizeEstimateBreakdownLabel } from "../shared/backendI18n";
 import { SafeThumbnail } from "./components/SafeThumbnail";
 import { resolveImageUploadLimits } from "./directUpload";
 import {
@@ -114,7 +116,7 @@ function navigateFromIntent(
 }
 
 function RecentProjectCard({ project }: { project: ProjectSummaryItem }) {
-  const { t, formatCredits } = useCreateMessages();
+  const { locale, t, formatCredits } = useCreateMessages();
   const badge = resolveProjectStatusBadge(project);
 
   return (
@@ -156,6 +158,7 @@ function RecentProjectCard({ project }: { project: ProjectSummaryItem }) {
               {t("recentShotsTemplate", {
                 done: project.completed_shot_count,
                 total: project.shot_count,
+                shotWord: pluralEn(project.shot_count, "shot"),
               })}
             </span>
             {project.fast_mode ? (
@@ -164,7 +167,10 @@ function RecentProjectCard({ project }: { project: ProjectSummaryItem }) {
           </div>
           <div className="flex flex-wrap items-center justify-between gap-xs text-caption text-on-surface-muted tabular-nums">
             <span>
-              {t("recentCreditsTemplate", { n: formatCredits(project.credits_used) })}
+              {t("recentCreditsTemplate", {
+                n: formatCredits(project.credits_used),
+                creditWord: formatCreditsUnit(locale, project.credits_used),
+              })}
               {project.provisional ? ` (${t("recentProvisional")})` : ""}
             </span>
             <span>{formatIsoDate(project.updated_at)}</span>
@@ -176,7 +182,7 @@ function RecentProjectCard({ project }: { project: ProjectSummaryItem }) {
 }
 
 export function CreatePage() {
-  const { t, formatCredits } = useCreateMessages();
+  const { locale, t, formatCredits } = useCreateMessages();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
 
@@ -755,7 +761,7 @@ export function CreatePage() {
                 estimatedCredits={estimate.estimated_credits}
                 provisional={estimate.provisional}
                 availableCredits={availableCredits}
-                unitNote={balanceQuery.data?.unit_note}
+                unitNote={locale === "zh-CN" ? balanceQuery.data?.unit_note : undefined}
                 insufficient={isInsufficient}
                 actionSlot={
                   <PrimaryButton
@@ -779,7 +785,11 @@ export function CreatePage() {
                       </span>
                       {estimate.breakdown.map((item) => (
                         <span key={item.item_key}>
-                          {item.label}: {t("creditUnitTemplate", { value: formatCredits(item.credits) })}
+                          {localizeEstimateBreakdownLabel(item, locale)}:{" "}
+                          {t("creditUnitTemplate", {
+                            value: formatCredits(item.credits),
+                            creditWord: formatCreditsUnit(locale, item.credits),
+                          })}
                         </span>
                       ))}
                     </>

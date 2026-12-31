@@ -87,6 +87,10 @@ describe("SystemPage", () => {
 
     renderSystem("en-US");
     expect(await screen.findByText(/Help center link is not configured/)).toBeInTheDocument();
+    expect(
+      screen.getByText("Structured short-video production workbench backed by verified product facts"),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("商品事实与结构化短视频生产工作台")).not.toBeInTheDocument();
     expect(screen.getAllByText("Not configured").length).toBeGreaterThanOrEqual(2);
     expect(screen.queryByRole("link", { name: /help & feedback/i })).not.toBeInTheDocument();
   });

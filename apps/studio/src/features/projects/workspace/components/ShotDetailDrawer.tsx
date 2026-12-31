@@ -28,6 +28,8 @@ import {
   isFactConfirmed,
   sanitizeSellerText,
 } from "../../shared/statusMap";
+import { localizeTransitionLabel } from "../../../shared/backendI18n";
+import { formatCreditsUnit, localeColon } from "../../../shared/pluralize";
 import type {
   ShotDraftValues,
   ShotOutput,
@@ -195,9 +197,9 @@ export function ShotDetailDrawer({
       : DEFAULT_TRANSITIONS;
     return items.map((item) => ({
       value: item.key,
-      label: item.label,
+      label: localizeTransitionLabel(item, locale),
     }));
-  }, [metadata]);
+  }, [locale, metadata]);
 
   if (!open || !shot || !draft) return null;
 
@@ -230,12 +232,13 @@ export function ShotDetailDrawer({
         saveError instanceof ApiProblem ? saveError.problem.code : "UNKNOWN_ERROR",
         saveError instanceof ApiProblem ? saveError.problem.detail : null,
         m,
+        locale,
       )
     : null;
 
   const shotFailure =
     shot.status === "failed" || shot.latest_error_code
-      ? classifyWorkspaceFailure(shot.latest_error_code, shot.latest_user_message, m)
+      ? classifyWorkspaceFailure(shot.latest_error_code, shot.latest_user_message, m, locale)
       : null;
 
   const isReconciling =
@@ -328,10 +331,10 @@ export function ShotDetailDrawer({
               </div>
               <p className="m-0">{shotFailure.headline}</p>
               <p className="m-0 text-caption">
-                {`${m.drawerFailureCreditLabel}：${shotFailure.creditImpact}`}
+                {`${m.drawerFailureCreditLabel}${localeColon(locale)}${shotFailure.creditImpact}`}
               </p>
               <p className="m-0 text-caption">
-                {`${m.drawerFailureActionLabel}：${shotFailure.nextAction}`}
+                {`${m.drawerFailureActionLabel}${localeColon(locale)}${shotFailure.nextAction}`}
               </p>
             </div>
           ) : null}
@@ -545,7 +548,7 @@ export function ShotDetailDrawer({
                 {versions.map((ver) => {
                   const isPreviewed = previewVersion === ver.version;
                   const safeVerErr = ver.error_code
-                    ? classifyWorkspaceFailure(ver.error_code, null, m).headline
+                    ? classifyWorkspaceFailure(ver.error_code, null, m, locale).headline
                     : null;
                   const cleanDate = sanitizeSellerText(ver.created_at.slice(0, 10)) ?? ver.created_at.slice(0, 10);
 
@@ -572,7 +575,7 @@ export function ShotDetailDrawer({
                           </StatusBadge>
                         </div>
                         <span className="text-caption text-on-surface-body tabular-nums">
-                          {`${formatCredits(locale, ver.credits_charged)} ${m.creditsUnit}`}
+                          {`${formatCredits(locale, ver.credits_charged)} ${formatCreditsUnit(locale, ver.credits_charged)}`}
                         </span>
                       </div>
 
@@ -647,7 +650,7 @@ export function ShotDetailDrawer({
                   <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
                   <span>
                     {singleShotEstimate !== null
-                      ? `${isDoneOrFailed ? m.shotRegenerateButton : m.shotGenerateButton} (${formatCredits(locale, singleShotEstimate)} ${m.creditsUnit}${provisional ? ` · ${m.provisionalBadge}` : ""})`
+                      ? `${isDoneOrFailed ? m.shotRegenerateButton : m.shotGenerateButton} (${formatCredits(locale, singleShotEstimate)} ${formatCreditsUnit(locale, singleShotEstimate)}${provisional ? ` · ${m.provisionalBadge}` : ""})`
                       : isDoneOrFailed
                         ? m.shotRegenerateButton
                         : m.shotGenerateButton}

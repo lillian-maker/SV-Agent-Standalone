@@ -132,7 +132,9 @@ export function SystemLinksPanel({ enabled = true }: { enabled?: boolean }) {
               </SurfaceWell>
               <SurfaceWell className="flex flex-col gap-xs">
                 <dt className="text-caption text-on-surface-muted">{m.aboutDescriptionLabel}</dt>
-                <dd className="m-0 text-on-surface-body">{PRODUCT_IDENTITY.description_zh}</dd>
+                <dd className="m-0 text-on-surface-body">
+                  {locale === "en-US" ? m.aboutDescription : PRODUCT_IDENTITY.description_zh}
+                </dd>
               </SurfaceWell>
             </dl>
           </CardContent>
