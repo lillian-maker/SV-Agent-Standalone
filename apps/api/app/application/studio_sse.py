@@ -6,10 +6,11 @@ import asyncio
 import json
 import logging
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime
 from uuid import UUID
 
+import anyio
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db.tenant_guard import bind_session_tenant
@@ -75,6 +76,45 @@ async def is_web_session_still_valid_for_tenant(
     return record.current_tenant_id == expected_tenant_id
 
 
+async def _wait_or_disconnect(
+    *,
+    wait_time: float,
+    is_disconnected: Callable[[], Awaitable[bool]] | None,
+    pubsub: object | None = None,
+) -> bool:
+    """Sleep / poll Redis for up to wait_time, checking client disconnect promptly (F-ACC-007).
+
+    Returns True if the client disconnected during the wait.
+    """
+    if is_disconnected is None:
+        if pubsub is not None:
+            try:
+                await pubsub.get_message(ignore_subscribe_messages=True, timeout=wait_time)  # type: ignore[attr-defined]
+            except Exception:  # noqa: BLE001
+                await asyncio.sleep(wait_time)
+        else:
+            await asyncio.sleep(wait_time)
+        return False
+
+    deadline = time.monotonic() + wait_time
+    while True:
+        if await is_disconnected():
+            return True
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            return False
+        slice_wait = min(remaining, 0.2)
+        if pubsub is not None:
+            try:
+                msg = await pubsub.get_message(ignore_subscribe_messages=True, timeout=slice_wait)  # type: ignore[attr-defined]
+                if msg is not None:
+                    return await is_disconnected()
+            except Exception:  # noqa: BLE001
+                await asyncio.sleep(slice_wait)
+        else:
+            await asyncio.sleep(slice_wait)
+
+
 async def iter_project_sse_events(
     *,
     session_opener: Callable[[], AsyncSession],
@@ -87,6 +127,7 @@ async def iter_project_sse_events(
     max_lifetime_seconds: float,
     poll_interval_seconds: float,
     redis_url: str | None = None,
+    is_disconnected: Callable[[], Awaitable[bool]] | None = None,
 ) -> AsyncIterator[str]:
     """Stream PG-backed monotonic events with heartbeats, liveness checks, and clean teardown."""
     last_seq = max(0, int(after_sequence))
@@ -115,6 +156,9 @@ async def iter_project_sse_events(
 
     try:
         while True:
+            if is_disconnected is not None and await is_disconnected():
+                return
+
             # 1. Read any newly committed PG events strictly after last_seq.
             async with session_opener() as db_session:
                 bind_session_tenant(db_session, tenant_id)
@@ -172,36 +216,38 @@ async def iter_project_sse_events(
                 max(0.01, heartbeat_seconds - (now_mono - last_heartbeat)),
                 max(0.01, max_lifetime_seconds - (now_mono - started)),
             )
+            if await _wait_or_disconnect(
+                wait_time=wait_time,
+                is_disconnected=is_disconnected,
+                pubsub=pubsub,
+            ):
+                return
+    finally:
+        with anyio.move_on_after(5.0, shield=True):
             if pubsub is not None:
                 try:
-                    await pubsub.get_message(ignore_subscribe_messages=True, timeout=wait_time)
-                except Exception:  # noqa: BLE001
-                    await asyncio.sleep(wait_time)
-            else:
-                await asyncio.sleep(wait_time)
-    finally:
-        if pubsub is not None:
+                    await pubsub.unsubscribe(f"sv:project_events:{project_id}")
+                    await pubsub.close()
+                except Exception:
+                    LOGGER.debug("failed to close SSE Redis pubsub", exc_info=True)
+            if redis_client is not None:
+                try:
+                    await redis_client.aclose()
+                except Exception:
+                    LOGGER.debug("failed to close SSE Redis client", exc_info=True)
             try:
-                await pubsub.unsubscribe(f"sv:project_events:{project_id}")
-                await pubsub.close()
+                async with session_opener() as cleanup_session:
+                    bind_session_tenant(cleanup_session, tenant_id)
+                    await release_sse_connection_lease(
+                        cleanup_session,
+                        lease_id=lease_id,
+                        tenant_id=tenant_id,
+                    )
+                    await cleanup_session.commit()
             except Exception:
-                LOGGER.debug("failed to close SSE Redis pubsub", exc_info=True)
-        if redis_client is not None:
-            try:
-                await redis_client.aclose()
-            except Exception:
-                LOGGER.debug("failed to close SSE Redis client", exc_info=True)
-        try:
-            async with session_opener() as cleanup_session:
-                bind_session_tenant(cleanup_session, tenant_id)
-                await release_sse_connection_lease(
-                    cleanup_session,
-                    lease_id=lease_id,
-                    tenant_id=tenant_id,
+                LOGGER.warning(
+                    "failed to release SSE connection lease %s", lease_id, exc_info=True
                 )
-                await cleanup_session.commit()
-        except Exception:
-            LOGGER.warning("failed to release SSE connection lease %s", lease_id, exc_info=True)
 
 
 def format_batch_sse_frame(
@@ -236,6 +282,7 @@ async def iter_batch_sse_events(
     heartbeat_seconds: float,
     max_lifetime_seconds: float,
     poll_interval_seconds: float,
+    is_disconnected: Callable[[], Awaitable[bool]] | None = None,
 ) -> AsyncIterator[str]:
     """Stream PG-backed monotonic batch SSE events with heartbeat session checks."""
     from sqlalchemy import select
@@ -249,6 +296,8 @@ async def iter_batch_sse_events(
 
     try:
         while True:
+            if is_disconnected is not None and await is_disconnected():
+                return
             async with session_opener() as db_session:
                 bind_session_tenant(db_session, tenant_id)
                 events = list(
@@ -312,18 +361,23 @@ async def iter_batch_sse_events(
                 max(0.01, heartbeat_seconds - (now_mono - last_heartbeat)),
                 max(0.01, max_lifetime_seconds - (now_mono - started)),
             )
-            await asyncio.sleep(wait_time)
+            if await _wait_or_disconnect(
+                wait_time=wait_time,
+                is_disconnected=is_disconnected,
+            ):
+                return
     finally:
-        try:
-            async with session_opener() as cleanup_session:
-                bind_session_tenant(cleanup_session, tenant_id)
-                await release_sse_connection_lease(
-                    cleanup_session,
-                    lease_id=lease_id,
-                    tenant_id=tenant_id,
+        with anyio.move_on_after(5.0, shield=True):
+            try:
+                async with session_opener() as cleanup_session:
+                    bind_session_tenant(cleanup_session, tenant_id)
+                    await release_sse_connection_lease(
+                        cleanup_session,
+                        lease_id=lease_id,
+                        tenant_id=tenant_id,
+                    )
+                    await cleanup_session.commit()
+            except Exception:
+                LOGGER.warning(
+                    "failed to release batch SSE connection lease %s", lease_id, exc_info=True
                 )
-                await cleanup_session.commit()
-        except Exception:
-            LOGGER.warning(
-                "failed to release batch SSE connection lease %s", lease_id, exc_info=True
-            )

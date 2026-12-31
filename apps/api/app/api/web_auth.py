@@ -15,6 +15,7 @@ Routes implemented (7 new operations under `/api/v1/auth/*`):
 from __future__ import annotations
 
 import logging
+import re
 import secrets
 import time
 from datetime import UTC, datetime
@@ -271,6 +272,73 @@ def _no_store(response: Response) -> None:
     response.headers["Cache-Control"] = "no-store"
 
 
+_AUTH_ERROR_CODE_RE = re.compile(r"[^a-z0-9_]+")
+
+
+def _parse_accept_q(accept: str, target: str) -> float | None:
+    for raw_part in accept.split(","):
+        part = raw_part.strip().lower()
+        if not part:
+            continue
+        segs = [s.strip() for s in part.split(";")]
+        if segs[0] != target:
+            continue
+        q = 1.0
+        for param in segs[1:]:
+            if param.startswith("q="):
+                try:
+                    q = float(param[2:])
+                except ValueError:
+                    q = 0.0
+        return q
+    return None
+
+
+def _is_browser_navigation_request(request: Request) -> bool:
+    """Detect browser top-level navigation requests vs programmatic JSON API calls (F-ACC-012)."""
+    if request.headers.get("sec-fetch-mode", "").strip().lower() == "navigate":
+        return True
+    if request.headers.get("sec-fetch-dest", "").strip().lower() == "document":
+        return True
+    accept = request.headers.get("accept", "")
+    if not accept:
+        return False
+    html_q = _parse_accept_q(accept, "text/html")
+    if html_q is None or html_q <= 0.0:
+        return False
+    json_q = _parse_accept_q(accept, "application/json")
+    return json_q is None or html_q >= json_q
+
+
+def _callback_error_response(
+    request: Request,
+    *,
+    status: int,
+    code: str,
+    title: str,
+    detail: str,
+    headers: dict[str, str] | None = None,
+) -> RedirectResponse:
+    if _is_browser_navigation_request(request):
+        safe_code = _AUTH_ERROR_CODE_RE.sub("_", code.strip().lower()).strip("_")
+        if not safe_code:
+            safe_code = "oidc_callback_failed"
+        resp = RedirectResponse(
+            url=f"/login?{urlencode({'auth_error': safe_code})}",
+            status_code=302,
+        )
+        _no_store(resp)
+        _clear_cookie(resp, WEB_OIDC_TX_COOKIE_NAME)
+        return resp
+    raise ApiProblem(
+        status=status,
+        code=code,
+        title=title,
+        detail=detail,
+        headers=headers,
+    )
+
+
 async def _build_session_info(
     session: AsyncSession,
     record: WebSessionRecord,
@@ -469,12 +537,23 @@ async def handle_web_login_callback(
     code: Annotated[str | None, Query(min_length=1)] = None,
     state: Annotated[str | None, Query(min_length=1)] = None,
 ) -> RedirectResponse:
-    _ensure_web_auth_configured()
-    _ensure_https(request)
-    await _enforce_rate_limit(request, "callback")
+    try:
+        _ensure_web_auth_configured()
+        _ensure_https(request)
+        await _enforce_rate_limit(request, "callback")
+    except ApiProblem as exc:
+        return _callback_error_response(
+            request,
+            status=exc.status,
+            code=exc.code,
+            title=exc.title,
+            detail=exc.detail,
+            headers=exc.headers,
+        )
 
     if not code or not state:
-        raise ApiProblem(
+        return _callback_error_response(
+            request,
             status=401,
             code="OIDC_STATE_MISMATCH",
             title="Sign-in verification failed",
@@ -485,7 +564,8 @@ async def handle_web_login_callback(
     tx_raw = request.cookies.get(WEB_OIDC_TX_COOKIE_NAME)
     tx = open_oidc_tx_cookie(session_secrets, tx_raw)
     if tx is None or not secrets.compare_digest(tx.state.encode("utf-8"), state.encode("utf-8")):
-        raise ApiProblem(
+        return _callback_error_response(
+            request,
             status=401,
             code="OIDC_STATE_MISMATCH",
             title="Sign-in verification failed",
@@ -541,12 +621,13 @@ async def handle_web_login_callback(
             else "OIDC_TOKEN_INVALID"
         )
         status = 503 if mapped_code == "OIDC_UPSTREAM_UNAVAILABLE" else 401
-        raise ApiProblem(
+        return _callback_error_response(
+            request,
             status=status,
             code=mapped_code,
             title=exc.title,
             detail=exc.detail,
-        ) from exc
+        )
 
     identity_service = IdentityService(hash_key=hash_key)
     web_service = _web_session_service()
@@ -572,7 +653,14 @@ async def handle_web_login_callback(
                 audit_ctx=audit_ctx,
             )
     except IdentityAuthError as exc:
-        raise _raise_problem(exc) from exc
+        return _callback_error_response(
+            request,
+            status=exc.status,
+            code=exc.code,
+            title=exc.title,
+            detail=exc.detail,
+            headers=exc.headers,
+        )
 
     resp = RedirectResponse(url=tx.return_to, status_code=302)
     _no_store(resp)

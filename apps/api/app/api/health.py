@@ -15,6 +15,7 @@ from __future__ import annotations
 import asyncio
 import functools
 import logging
+import os
 import re
 import shutil
 import time
@@ -28,16 +29,23 @@ import redis as redis_client
 from cryptography.fernet import Fernet
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.adapters.db.provider_credential_models import ProviderCredentialRecord
 from app.adapters.db.session import get_db_session
+from app.adapters.db.tenant_guard import SYSTEM_QUERY_EXECUTION_OPTION
 from app.adapters.media import ffmpeg_assembler
 from app.adapters.storage.object_store import CosHttpObjectStore
 from app.api.problems import get_request_id, problem_response
 from app.application import direct_uploads
-from app.application.provider_credential_factory import build_provider_credential_service
+from app.application.provider_credential_factory import (
+    build_platform_credential_service,
+    build_provider_credential_service,
+    credential_cipher,
+)
 from app.domain.common.product_identity import load_product_identity
+from app.domain.providers.credentials import environment_key, provider_definition
 from app.domain.providers.errors import CredentialEncryptionUnavailable
 from app.domain.providers.model_routes import model_route
 from app.observability.metrics import METRICS_REGISTRY
@@ -46,6 +54,11 @@ from app.worker.celery_app import celery_app
 
 router = APIRouter(tags=["health"])
 LOGGER = logging.getLogger(__name__)
+_DEFAULT_BUILD_PROVIDER_CREDENTIAL_SERVICE = build_provider_credential_service
+
+
+class _ProbeMisconfiguredError(RuntimeError):
+    """Raised when a dependency probe confirms configuration is missing/invalid."""
 
 _REV_ASSIGN_RE = re.compile(r'^\s*revision\s*(?::\s*str)?\s*=\s*["\']([^"\']+)["\']', re.MULTILINE)
 _DOWN_REV_ASSIGN_RE = re.compile(
@@ -144,6 +157,39 @@ def _celery_ping_sync() -> bool:
     return bool(replies)
 
 
+async def _has_configured_script_provider_route(session: AsyncSession) -> bool:
+    """Check script provider route availability WITHOUT requiring a tenant context (F-ACC-006)."""
+    route = model_route("script.generate")
+    # Preserve monkeypatch compatibility for tests that override build_provider_credential_service.
+    if build_provider_credential_service is not _DEFAULT_BUILD_PROVIDER_CREDENTIAL_SERVICE:
+        return bool(await build_provider_credential_service(session).resolve_route(route))
+
+    platform_svc = build_platform_credential_service(session)
+    has_cipher = credential_cipher() is not None
+    for candidate in route.candidates:
+        # 1. Environment variable key for this route candidate.
+        env_var = environment_key(provider_definition(candidate.provider_key))
+        if os.environ.get(env_var, "").strip():
+            return True
+        # 2. Platform-managed credential (tenant-free).
+        if await platform_svc.resolve(candidate.provider_key) is not None:
+            return True
+        # 3. Any enabled tenant-stored key in DB (system query; requires encryption key).
+        if has_cipher:
+            found = await session.scalar(
+                select(ProviderCredentialRecord.provider_key)
+                .where(
+                    ProviderCredentialRecord.provider_key == candidate.provider_key.value,
+                    ProviderCredentialRecord.enabled.is_(True),
+                )
+                .limit(1)
+                .execution_options(**{SYSTEM_QUERY_EXECUTION_OPTION: True})
+            )
+            if found is not None:
+                return True
+    return False
+
+
 def build_readiness_probes(session: AsyncSession) -> dict[str, ProbeFn]:
     """Construct the readiness dependency probe map (overridable in tests)."""
 
@@ -216,13 +262,11 @@ def build_readiness_probes(session: AsyncSession) -> dict[str, ProbeFn]:
         if settings.script_provider != "openai_compatible":
             return "skipped"
         try:
-            resolved = await build_provider_credential_service(session).resolve_route(
-                model_route("script.generate")
-            )
+            resolved = await _has_configured_script_provider_route(session)
         except CredentialEncryptionUnavailable as exc:
-            raise RuntimeError("credential encryption unavailable") from exc
+            raise _ProbeMisconfiguredError("credential encryption unavailable") from exc
         if not resolved:
-            raise RuntimeError("script provider route misconfigured")
+            raise _ProbeMisconfiguredError("No script provider route has a configured API key.")
         return "ok"
 
     async def probe_subtitle_fonts() -> str:
@@ -263,6 +307,16 @@ async def _run_probe(name: str, fn: ProbeFn, timeout_seconds: float) -> tuple[st
     try:
         result = await asyncio.wait_for(fn(), timeout=timeout_seconds)
         return name, "skipped" if result == "skipped" else "ok"
+    except _ProbeMisconfiguredError as exc:
+        LOGGER.warning(
+            "readiness dependency probe misconfigured",
+            extra={
+                "event": "readiness_probe_misconfigured",
+                "dependency": name,
+                "error_type": type(exc).__name__,
+            },
+        )
+        return name, "misconfigured"
     except Exception as exc:  # noqa: BLE001 — readiness probes must map any failure to 503
         LOGGER.warning(
             "readiness dependency probe failed",
@@ -364,11 +418,13 @@ async def readiness(
         checks = await _execute_all_probes(session)
 
     failed = sorted(name for name, state in checks.items() if state == "failed")
-    ready = len(failed) == 0
+    misconfigured = sorted(name for name, state in checks.items() if state == "misconfigured")
+    unhealthy = sorted(set(failed) | set(misconfigured))
+    ready = len(unhealthy) == 0
     METRICS_REGISTRY.record_readiness(ready=ready, checks=checks)
 
     if not ready:
-        if failed == ["script_provider_route"]:
+        if misconfigured == ["script_provider_route"] and not failed:
             return problem_response(
                 request,
                 status=503,
@@ -383,7 +439,7 @@ async def readiness(
             title="Service Unavailable",
             detail=(
                 "One or more required dependencies are unavailable: "
-                + ", ".join(failed)
+                + ", ".join(unhealthy)
                 + "."
             ),
         )

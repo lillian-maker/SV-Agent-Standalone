@@ -65,6 +65,14 @@ DECLARED_FILE_EGRESS_ROUTES: dict[tuple[str, str], DeclaredEgressRoute] = {
         desktop_alias=True,
         gate_file="apps/api/app/api/routes/media_assets.py",
     ),
+    (
+        "GET",
+        "/api/v1/video-projects/{project_id}/shots/{shot_id}/versions/{version_number}/media/{media_kind}",
+    ): DeclaredEgressRoute(
+        gate="assert_shot_version_media_deliverable",
+        desktop_alias=True,
+        gate_file="apps/api/app/api/routes/studio.py",
+    ),
     ("GET", "/mcp/v1/deliverables/{download_token}"): DeclaredEgressRoute(
         gate="assert_project_artifact_deliverable",
         desktop_alias=False,

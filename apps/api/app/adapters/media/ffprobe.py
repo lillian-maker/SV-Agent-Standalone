@@ -20,7 +20,7 @@ class FfprobeMediaProbe:
         self.ffprobe_path = ffprobe_path
         self.timeout_seconds = timeout_seconds
 
-    async def probe(self, media: DownloadedMedia) -> MediaProbeResult:
+    async def _run_ffprobe_json(self, media: DownloadedMedia) -> dict[str, Any]:
         resolved = str(media.path.resolve())
         args = [
             "-v",
@@ -52,6 +52,10 @@ class FfprobeMediaProbe:
             raise MediaProbeError("ffprobe returned non-JSON output.") from exc
         if not isinstance(payload, dict):
             raise MediaProbeError("ffprobe returned an unexpected payload.")
+        return payload
+
+    async def probe(self, media: DownloadedMedia) -> MediaProbeResult:
+        payload = await self._run_ffprobe_json(media)
         streams = payload.get("streams")
         streams = streams if isinstance(streams, list) else []
         video = next(
@@ -76,6 +80,31 @@ class FfprobeMediaProbe:
             height=_integer(video.get("height")),
             video_codec=_text(video.get("codec_name")),
             has_audio=has_audio,
+        )
+
+    async def probe_audio(self, media: DownloadedMedia) -> MediaProbeResult:
+        payload = await self._run_ffprobe_json(media)
+        streams = payload.get("streams")
+        streams = streams if isinstance(streams, list) else []
+        audio = next(
+            (
+                stream
+                for stream in streams
+                if isinstance(stream, dict) and stream.get("codec_type") == "audio"
+            ),
+            None,
+        )
+        if audio is None:
+            raise MediaProbeError("The downloaded file has no audio stream.")
+        fmt = payload.get("format")
+        fmt = fmt if isinstance(fmt, dict) else {}
+        duration = _number(audio.get("duration")) or _number(fmt.get("duration"))
+        return MediaProbeResult(
+            duration_seconds=duration,
+            width=None,
+            height=None,
+            video_codec=None,
+            has_audio=True,
         )
 
 

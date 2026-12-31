@@ -117,6 +117,7 @@ async def stream_project_events(
             max_lifetime_seconds=settings.studio_sse_max_lifetime_seconds,
             poll_interval_seconds=settings.studio_sse_poll_interval_seconds,
             redis_url=settings.redis_url if settings.environment == "production" else None,
+            is_disconnected=request.is_disconnected,
         ):
             if await request.is_disconnected():
                 return

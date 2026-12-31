@@ -515,7 +515,10 @@ async def stream_studio_batch_events(
             heartbeat_seconds=heartbeat_s,
             max_lifetime_seconds=settings.studio_sse_max_lifetime_seconds,
             poll_interval_seconds=0.1,
+            is_disconnected=request.is_disconnected,
         ):
+            if await request.is_disconnected():
+                return
             yield chunk
 
     return StreamingResponse(

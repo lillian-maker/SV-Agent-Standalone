@@ -935,6 +935,19 @@ async def download_project_asset(
             title="Media asset not found",
             detail="The stored media asset is unavailable.",
         )
+    try:
+        await PointsLedgerService(session).assert_project_asset_deliverable(
+            project_id,
+            asset_sha256=asset.sha256,
+            file_path=resolved,
+        )
+    except ArtifactWaivedNotDeliverableError as exc:
+        raise ApiProblem(
+            status=409,
+            code=exc.code,
+            title="Artifact not deliverable",
+            detail=str(exc),
+        ) from exc
     return FileResponse(
         resolved,
         media_type=asset.mime_type,
@@ -1484,6 +1497,17 @@ async def download_project_artifact(
             title="Video project artifact not found",
             detail="The stored project artifact is unavailable.",
         )
+    try:
+        await PointsLedgerService(session).assert_project_artifact_deliverable(
+            project_id, file_path=resolved
+        )
+    except ArtifactWaivedNotDeliverableError as exc:
+        raise ApiProblem(
+            status=409,
+            code=exc.code,
+            title="Artifact not deliverable",
+            detail=str(exc),
+        ) from exc
     return FileResponse(
         resolved,
         media_type="video/mp4",

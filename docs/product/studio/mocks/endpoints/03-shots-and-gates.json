@@ -957,6 +957,29 @@
         "code": "ACCESS_GUARD_MISCONFIGURED",
         "request_id": "req-demo-3019"
       }
+    },
+    {
+      "id": "shot-version-media-ok",
+      "method": "GET",
+      "path": "/api/v1/video-projects/{project_id}/shots/{shot_id}/versions/{version_number}/media/{media_kind}",
+      "status": 200,
+      "content_type": "video/mp4",
+      "response": "<synthetic binary shot media file>"
+    },
+    {
+      "id": "shot-version-media-err",
+      "method": "GET",
+      "path": "/api/v1/video-projects/{project_id}/shots/{shot_id}/versions/{version_number}/media/{media_kind}",
+      "status": 404,
+      "content_type": "application/problem+json",
+      "response": {
+        "type": "/problems/media-asset-not-found",
+        "title": "Shot media not found",
+        "status": 404,
+        "detail": "The requested shot media file was not found.",
+        "code": "MEDIA_ASSET_NOT_FOUND",
+        "request_id": "req-demo-3020"
+      }
     }
   ]
 }

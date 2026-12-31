@@ -303,6 +303,10 @@ ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
     ("GET", "/api/v1/video-projects/{project_id}/shots/{shot_id}/versions"): RouteAuthPolicy(
         None, "required_fail_closed", allowed_channels=_WEB_ONLY
     ),
+    (
+        "GET",
+        "/api/v1/video-projects/{project_id}/shots/{shot_id}/versions/{version_number}/media/{media_kind}",
+    ): RouteAuthPolicy(None, "required_fail_closed", allowed_channels=_WEB_ONLY),
     ("POST", "/api/v1/video-projects/{project_id}/gates/{gate_key}"): RouteAuthPolicy(
         None, "required_fail_closed", allowed_channels=_WEB_ONLY
     ),
