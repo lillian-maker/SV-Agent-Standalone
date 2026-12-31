@@ -1,6 +1,6 @@
 # 上线运行手册（Launch Runbook）
 
-> 基线提交：`a214c6c2c4e01ef0bba1af372f5642692ed3d1f1`（标签 `web-w4` · Alembic head `0042_project_cancelled_status`）
+> 基线提交：`a214c6c2c4e01ef0bba1af372f5642692ed3d1f1`（`web-w4`）· 已合并 PR #39（`a249682c` / `W5-FIX1`）· Alembic head `0042_project_cancelled_status`
 > 本手册是上线与值班的总入口，汇总关键配置、开关、监控告警、故障处置、急停、回滚与备份恢复操作。详细背景与历史演练请点击各节链接，不重复复制。
 > **口径说明**：本文引用的演练数字均来自本地隔离环境演练，不代表生产容量或生产可恢复性已验证。
 
@@ -73,15 +73,16 @@
 | `SvAgentEncryptionKeyInvalid` | critical | `dependency_up{dependency="encryption_key"} == 0` | `30s` | 检查 `REM_CREDENTIAL_ENCRYPTION_KEY` |
 | `SvAgentDiskNotWritable` | critical | `dependency_up{dependency="disk_writable"} == 0` | `30s` | 检查输出卷挂载权限与磁盘空间 |
 | `SvAgentObjectStoreDown` | critical | `dependency_up{dependency="object_store"} == 0` | `30s` | 检查 COS 凭据、网络与桶健康 |
-| `SvAgentPaidCallsKillSwitchActive` | warning | `sv_agent_paid_calls_enabled == 0` | `30s` | 全局付费急停已激活（**注意下方 `V2-OBS-01`**） |
+| `SvAgentPaidCallsKillSwitchActive` | warning | `sv_agent_paid_calls_enabled == 0` | `30s` | 全局付费急停已激活（`V2-OBS-01` 已由 PR #39 修复：`a249682c`） |
 | `SvAgentHighHttp5xxRate` | critical | 1m 5xx 比例 `> 0.05` | `45s` | 查 API JSON 日志 `request_id`/`error_code` |
-| `SvAgentOutboxDeadLettersIncreasing` | warning | `increase(sv_agent_outbox_dead_letters_total[5m]) > 0` | `30s` | Outbox 死信增长（**注意下方 `V2-OBS-02`**） |
-| `SvAgentWorkerTaskFailures` | warning | `increase(sv_agent_worker_tasks_total{outcome="failure"}[5m]) > 0` | `30s` | Worker 任务失败，查任务日志与 `worker_dead_letters` |
+| `SvAgentOutboxDeadLettersIncreasing` | warning | `delta(sv_agent_outbox_dead_letters_current[5m]) > 0` | `30s` | Outbox 死信增长（`V2-OBS-02` 已由 PR #39 修复：`a249682c`） |
+| `SvAgentReconcilerStale` | warning | `sv_agent_reconciler_last_heartbeat_age_seconds > 60 or < 0` | `30s` | Reconciler 心跳超时或缺失，见 [SLO 与值班应急 Runbook](slo-oncall-runbook.md) |
+| `SvAgentWorkerTaskFailures` | warning | `increase(sv_agent_worker_tasks_total{outcome="failure"}[5m]) > 0` | `30s` | Worker 任务失败（Celery Redis 计数 + PG `worker_dead_letters`，仅看趋势增长） |
 
-> **W5-V2 演练发现的观测缺口（未修应用代码，上线前须知）**：
-> - `V2-OBS-01`：`apps/api/app/api/metrics.py` 抓取时仅读 `settings.paid_calls_enabled`，未读 Redis 覆盖键 `rem:ops:paid_calls_enabled`；仅用 `paid_calls_guard disable` 时，须另行核查 `paid_calls_guard status`。
-> - `V2-OBS-02`：`reconciler` 将超限 Outbox 行标为 `video_project_outbox_events.delivery_state='dead'` 并仅更新本进程内存计数，未同步至 API `/metrics`；值班巡检须直接查 PostgreSQL 中 `delivery_state = 'dead'` 与 `worker_dead_letters` 行数。
-> - `V2-OBS-03`：`/health/ready` 未探测 `reconciler` 存活，停掉 `reconciler` 时就绪探针保持 `200`；须单独通过容器状态/心跳日志监控 `reconciler`。
+> **W5-V2 演练发现与修复状态**：
+> - `V2-OBS-01`（**已由 PR #39 修复，`a249682c`**）：原 `a214c6c2` 上 `apps/api/app/api/metrics.py` 抓取时仅读 `settings.paid_calls_enabled`，未读 Redis 覆盖键 `rem:ops:paid_calls_enabled`；现已修复为跨进程读取有效状态。
+> - `V2-OBS-02`（**已由 PR #39 修复，`a249682c`**）：原 `a214c6c2` 上 `reconciler` 死信计数未同步至 API `/metrics`；现已改用 `sv_agent_outbox_dead_letters_current` 并通过 `delta(...[5m]) > 0` 触发 `SvAgentOutboxDeadLettersIncreasing`。
+> - `V2-OBS-03`（**已由 PR #39 修复，`a249682c`**）：`/health/ready` 仍不含 `reconciler`，但已新增 `sv_agent_reconciler_last_heartbeat_age_seconds` 与 `SvAgentReconcilerStale` 告警覆盖。
 
 ## 5. 常见故障处理
 
@@ -93,7 +94,7 @@
 | `429 AUTH_RATE_LIMITED` | `X-Forwarded-Proto` 与 `REM_TRUSTED_PROXY_HOPS` | 确认多层代理未折叠真实客户端 IP 为同一代理 IP |
 | `503 PAID_CALLS_DISABLED` | `python -m app.application.paid_calls_guard status` | 确认是否为人工急停或误设 Redis 覆盖键 |
 | 任务长期停留 `queued` | 查 `video_project_outbox_events` 与 `worker` 日志 | 若为死信，核实无未对账付费提交后执行人工重放：`python -m app.worker.reconciler retry-dead-letter --project-id <uuid> --tenant-id <uuid> --confirm DEAD_LETTER_RETRY` |
-| 列表接口延迟随子项目线性劣化 | `GET /api/v1/studio/video-projects` | 已知 N+1 问题（`FU-W4-03`：50 个子项目约 `226ms` / `c10` 约 `3.2 RPS`），短期控制单页 `limit` 并排期修复 |
+| 列表接口延迟随子项目线性劣化 | `GET /api/v1/studio/video-projects` | 原 `a214c6c2` 存在 N+1 问题（`FU-W4-03`：50 个子项目约 `226ms` / `c10` 约 `3.2 RPS`），**已由 PR #39（`a249682c`）批处理修复** |
 | 过期直传垃圾堆积 | `reconciler` 日志 | 手动执行单批清理：`python -m app.worker.reconciler cleanup-expired-uploads --batch-size 100` |
 
 ## 6. 全局付费急停步骤

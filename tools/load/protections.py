@@ -56,7 +56,7 @@ async def _fetch_metrics(client: httpx.AsyncClient, ctx: LoadContext) -> dict[st
         return {"_error": res.stderr.strip()[:120] or f"rc={res.returncode}"}
     out: dict[str, str] = {}
     for line in res.stdout.splitlines():
-        if line.startswith(("sv_agent_paid_calls_enabled", "sv_agent_outbox_dead_letters_total", "sv_agent_readiness_status", "sv_agent_paid_calls_blocked_total")):
+        if line.startswith(("sv_agent_paid_calls_enabled", "sv_agent_outbox_dead_letters_current", "sv_agent_reconciler_last_heartbeat_age_seconds", "sv_agent_readiness_status", "sv_agent_paid_calls_blocked_total")):
             parts = line.split()
             if len(parts) == 2:
                 out[parts[0]] = parts[1]
@@ -255,8 +255,8 @@ async def check_paid_calls_kill_switch(ctx: LoadContext, client: httpx.AsyncClie
         "metrics_while_disabled": metrics_while_disabled,
         "metrics_after_restore": metrics_after,
         "note": (
-            "Redis override immediately blocks ensure_paid_calls_enabled() with StepBlocked(PAID_CALLS_DISABLED), "
-            "but API /metrics reads settings.paid_calls_enabled instead of Redis override (Defect V2-OBS-01)."
+            "Redis override immediately blocks ensure_paid_calls_enabled() with StepBlocked(PAID_CALLS_DISABLED). "
+            "On a214c6c2 API /metrics ignored Redis override (V2-OBS-01, fixed in PR #39 / a249682c)."
         ),
     }
 
@@ -326,8 +326,9 @@ async def check_outbox_dead_letter(ctx: LoadContext, client: httpx.AsyncClient) 
             "metrics_before": metrics_before,
             "metrics_after": metrics_after,
             "note": (
-                "Reconciler marks video_project_outbox_events.delivery_state='dead' and increments its "
-                "own process counter; API /metrics does not query PG dead-letter count (Defect V2-OBS-02)."
+                "Reconciler marks video_project_outbox_events.delivery_state='dead'. "
+                "On a214c6c2 API /metrics stayed 0 (V2-OBS-02, fixed in PR #39 / a249682c "
+                "via sv_agent_outbox_dead_letters_current)."
             ),
         }
     finally:
