@@ -593,6 +593,9 @@ async def dead_letter_shot_version(
         ),
         occurred_at=now_dl,
     )
+    from app.application.video_shots import VideoShotService
+
+    await VideoShotService(session, tenant_id=tenant_id).advance_queued_shots(project_id)
 
 
 async def publish_pending_video_project_outbox(

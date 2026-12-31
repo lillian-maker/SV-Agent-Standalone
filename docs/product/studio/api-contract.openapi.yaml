@@ -2342,7 +2342,7 @@ components:
 
     ShotStatus:
       type: string
-      enum: [pending, generating, succeeded, failed, cancelled, reconciling]
+      enum: [pending, queued, generating, succeeded, failed, cancelled, reconciling]
 
     GateKey:
       type: string
@@ -2839,7 +2839,8 @@ components:
       required: [project_id, dispatched, total_credits_reserved, provisional]
       properties:
         project_id: { type: string, format: uuid, description: "Project UUID" }
-        dispatched: { type: array, description: "Queued shots", items: { $ref: "#/components/schemas/ShotDispatchOutput" } }
+        dispatched: { type: array, description: "Immediately dispatched shots", items: { $ref: "#/components/schemas/ShotDispatchOutput" } }
+        queued_shot_ids: { type: array, description: "Shot UUIDs queued behind the per-project concurrency cap and auto-dispatched as active shots finish", items: { type: string, format: uuid } }
         total_credits_reserved: { type: [integer, "null"], minimum: 0, description: "Sum of reserved integer credits (null when no ledger entries yet)" }
         provisional: { type: boolean, description: "True if priced with placeholder card" }
 

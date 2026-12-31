@@ -62,6 +62,8 @@ function versionStatusLabel(status: string, m: WorkspaceMessages): string {
       return m.statusFailed;
     case "generating":
       return m.statusGenerating;
+    case "queued":
+      return m.statusQueued;
     case "reconciling":
       return m.statusReconciling;
     case "cancelled":
@@ -244,6 +246,8 @@ export function ShotDetailDrawer({
   const isReconciling =
     shot.status === "reconciling" || shot.status === "pending_reconciliation";
   const isGenerating = shot.status === "generating" || shot.status === "regenerating";
+  const isQueued = shot.status === "queued";
+  const isActive = isGenerating || isQueued;
   const isDoneOrFailed =
     shot.status === "succeeded" ||
     shot.status === "completed" ||
@@ -395,7 +399,7 @@ export function ShotDetailDrawer({
             label={m.drawerVisualLabel}
             placeholder={m.drawerVisualPlaceholder}
             value={draft.visual_prompt}
-            readOnly={isLegacyReadOnly || isGenerating}
+            readOnly={isLegacyReadOnly || isActive}
             onChange={(event) => {
               setSavedNotice(false);
               setDraft((prev) => (prev ? { ...prev, visual_prompt: event.target.value } : prev));
@@ -406,7 +410,7 @@ export function ShotDetailDrawer({
             label={m.drawerVoiceoverLabel}
             placeholder={m.drawerVoiceoverPlaceholder}
             value={draft.voiceover_text}
-            readOnly={isLegacyReadOnly || isGenerating}
+            readOnly={isLegacyReadOnly || isActive}
             onChange={(event) => {
               setSavedNotice(false);
               setDraft((prev) => (prev ? { ...prev, voiceover_text: event.target.value } : prev));
@@ -417,7 +421,7 @@ export function ShotDetailDrawer({
             label={m.drawerCaptionLabel}
             placeholder={m.drawerCaptionPlaceholder}
             value={draft.caption_text}
-            readOnly={isLegacyReadOnly || isGenerating}
+            readOnly={isLegacyReadOnly || isActive}
             onChange={(event) => {
               setSavedNotice(false);
               setDraft((prev) => (prev ? { ...prev, caption_text: event.target.value } : prev));
@@ -430,7 +434,7 @@ export function ShotDetailDrawer({
               inputMode="numeric"
               value={durationText}
               error={durationError ?? undefined}
-              readOnly={isLegacyReadOnly || isGenerating}
+              readOnly={isLegacyReadOnly || isActive}
               onChange={(event) => {
                 setSavedNotice(false);
                 setDurationError(null);
@@ -447,7 +451,7 @@ export function ShotDetailDrawer({
                 ariaLabel={m.drawerTransitionLabel}
                 options={transitionOptions}
                 value={draft.transition_type}
-                disabled={isLegacyReadOnly || isGenerating}
+                disabled={isLegacyReadOnly || isActive}
                 onChange={(next) => {
                   setSavedNotice(false);
                   setDraft((prev) =>
@@ -521,7 +525,7 @@ export function ShotDetailDrawer({
           </SurfaceWell>
 
           {/* Optional regeneration reason */}
-          {!isLegacyReadOnly && !isReconciling && !isGenerating && isDoneOrFailed ? (
+          {!isLegacyReadOnly && !isReconciling && !isActive && isDoneOrFailed ? (
             <TextInput
               label={m.drawerRegenReasonLabel}
               placeholder={m.drawerRegenReasonPlaceholder}
@@ -626,7 +630,7 @@ export function ShotDetailDrawer({
             <SecondaryButton
               size="sm"
               variant="destructive"
-              disabled={isGenerating}
+              disabled={isActive}
               onClick={() => onRequestDelete(shot)}
               data-testid="drawer-delete-btn"
             >
@@ -635,7 +639,7 @@ export function ShotDetailDrawer({
             </SecondaryButton>
 
             <div className="flex flex-wrap items-center gap-sm">
-              {!isReconciling && !isGenerating ? (
+              {!isReconciling && !isActive ? (
                 <SecondaryButton
                   size="sm"
                   loading={isSubmittingRegen}
@@ -661,7 +665,7 @@ export function ShotDetailDrawer({
               <PrimaryButton
                 size="sm"
                 loading={isSaving}
-                disabled={isSaving || isGenerating}
+                disabled={isSaving || isActive}
                 onClick={() => {
                   void handleSave();
                 }}

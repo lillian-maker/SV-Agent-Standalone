@@ -78,6 +78,24 @@
             "reusable": false,
             "tags": ["随行杯", "配音"],
             "created_at": "2026-12-27T08:02:00Z"
+          },
+          {
+            "id": "66666666-6666-4666-8666-666666666604",
+            "title": "Northwind 随行杯 15秒成片（待审核）",
+            "asset_kind": "final_video",
+            "source_project_id": "22222222-2222-4222-8222-222222222201",
+            "source_project_title": "Northwind 便携恒温随行杯 15秒竖版",
+            "duration_seconds": 15,
+            "mime_type": "video/mp4",
+            "file_url": "/api/v1/media-assets/66666666-6666-4666-8666-666666666604/file",
+            "thumbnail_url": "/api/v1/media-assets/66666666-6666-4666-8666-666666666604/file?rendition=proxy_thumbnail",
+            "aspect_ratio": "9:16",
+            "downloadable": false,
+            "download_block_reason": "MEDIA_ASSET_REVIEW_NOT_PASSED",
+            "reusable": false,
+            "reuse_block_reason": "MEDIA_ASSET_REVIEW_NOT_PASSED",
+            "tags": ["随行杯", "待审核"],
+            "created_at": "2026-12-27T08:04:00Z"
           }
         ],
         "next_cursor": null,

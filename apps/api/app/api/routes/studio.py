@@ -104,6 +104,7 @@ from app.application.video_shots import (
     StoryboardNotFoundError,
     StoryboardProjectCreateCommand,
     VideoShotService,
+    active_queued_shot_ids,
 )
 from app.domain.products.entities import FactStatus, ProductFact
 from app.domain.sage_contracts.error_codes import ERROR_CODE_MAPPINGS, SOUL_SELLER_MESSAGES
@@ -596,6 +597,7 @@ class ShotDispatchOutput(BaseModel):
 class BatchShotDispatchOutput(BaseModel):
     project_id: UUID
     dispatched: list[ShotDispatchOutput]
+    queued_shot_ids: list[UUID] = Field(default_factory=list)
     total_credits_reserved: int | None
     provisional: bool
 
@@ -1058,6 +1060,7 @@ def _shot_out(
     bound_facts: Sequence[ShotBoundFactItem] = (),
     keyframe_url: str | None = None,
     clip_url: str | None = None,
+    status_override: str | None = None,
 ) -> ShotOutput:
     return ShotOutput(
         id=shot.id,
@@ -1069,7 +1072,7 @@ def _shot_out(
         transition_type=shot.transition_type.value,  # type: ignore[arg-type]
         bound_fact_ids=list(shot.bound_fact_ids),
         bound_facts=list(bound_facts),
-        status=shot.status.value,
+        status=status_override if status_override is not None else shot.status.value,
         current_version=shot.current_version_number,
         keyframe_url=keyframe_url,
         clip_url=clip_url,
@@ -1086,9 +1089,16 @@ async def _build_shot_outputs(
     *,
     tenant_id: UUID,
     shots: Sequence[VideoShot],
+    queued_shot_ids: set[UUID] | None = None,
 ) -> list[ShotOutput]:
     if not shots:
         return []
+    queued_set = queued_shot_ids
+    if queued_set is None:
+        proj_entity = await VideoProjectRepository(session, tenant_id=tenant_id).get(
+            shots[0].project_id
+        )
+        queued_set = active_queued_shot_ids(proj_entity) if proj_entity is not None else set()
     shot_ids = [s.id for s in shots]
     ver_rows = list(
         await session.scalars(
@@ -1164,6 +1174,21 @@ async def _build_shot_outputs(
             if cl_path and ver_num >= 1
             else None
         )
+        status_override: str | None = None
+        if (
+            shot.id in queued_set
+            and shot.status in (ShotStatus.PENDING, ShotStatus.FAILED, ShotStatus.CANCELLED)
+            and (
+                cur_ver is None
+                or cur_ver.status
+                not in (
+                    ShotStatus.PENDING.value,
+                    ShotStatus.GENERATING.value,
+                    ShotStatus.RECONCILING.value,
+                )
+            )
+        ):
+            status_override = ShotStatus.QUEUED.value
         out.append(
             _shot_out(
                 shot,
@@ -1171,6 +1196,7 @@ async def _build_shot_outputs(
                 bound_facts=bound_items,
                 keyframe_url=kf_url,
                 clip_url=cl_url,
+                status_override=status_override,
             )
         )
     return out
@@ -1283,7 +1309,10 @@ async def _project_detail_out(
         id=project.id,
         title=project.title,
         status=derive_studio_project_status(
-            project, shots, blocked_error_code=blocked_code
+            project,
+            shots,
+            blocked_error_code=blocked_code,
+            has_queued_shots=bool(active_queued_shot_ids(project)),
         ).value,
         target_duration_seconds=td,
         aspect_ratio=ar,
@@ -2469,9 +2498,10 @@ async def generate_all_shots(
                 max_concurrent_projects=eff_quota.max_concurrent_projects,
                 exclude_project_id=project_id,
             )
-            results = await VideoShotService(
+            plan = await VideoShotService(
                 session, tenant_id=account_context.tenant_id
-            ).dispatch_generate_all_shots(project_id)
+            ).dispatch_generate_all_shots_with_queue(project_id)
+            results = plan.dispatched
             dispatched: list[ShotDispatchOutput] = []
             ledger_repo = PointsLedgerRepository(session, tenant_id=account_context.tenant_id)
             reserved_vals: list[int] = []
@@ -2495,6 +2525,7 @@ async def generate_all_shots(
             out = BatchShotDispatchOutput(
                 project_id=project_id,
                 dispatched=dispatched,
+                queued_shot_ids=list(plan.queued_shot_ids),
                 total_credits_reserved=sum(reserved_vals) if reserved_vals else None,
                 provisional=True,
             )

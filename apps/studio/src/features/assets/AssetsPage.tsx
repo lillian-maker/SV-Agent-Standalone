@@ -37,11 +37,12 @@ import { useAuth } from "../auth/useAuth";
 import { formatIsoDate } from "../billing/formatters";
 import { pluralEn } from "../shared/pluralize";
 import { AssetDetailDrawer } from "./AssetDetailDrawer";
+import { resolveAssetBlockCopy, resolveFinalVideoStatusBadge } from "./assetAvailability";
 import { getAssetKindBadge } from "./assetKind";
 import {
   assetsApi,
+  classifyAssetDownloadError,
   downloadAssetWithTicket,
-  isAssetBlockedError,
   type ReuseAssetPayload,
 } from "./assetsApi";
 import { AuthorizedLazyThumbnail } from "./AuthorizedLazyThumbnail";
@@ -306,7 +307,7 @@ export function AssetsPage() {
     try {
       await downloadAssetWithTicket(item.id, item.title);
     } catch (err) {
-      setCardDownloadError(isAssetBlockedError(err) ? m.downloadBlockedError : m.downloadError);
+      setCardDownloadError(classifyAssetDownloadError(err, m));
     }
   };
 
@@ -507,6 +508,8 @@ export function AssetsPage() {
           <div className="grid grid-cols-1 gap-card-gap md:grid-cols-2 xl:grid-cols-3">
             {renderedItems.map((item) => {
               const badge = getKindBadge(item.asset_kind, m);
+              const finalBadge = badge.isFinal ? resolveFinalVideoStatusBadge(item, m) : null;
+              const blockCopy = resolveAssetBlockCopy(item, m);
               const durationText = formatDurationBadge(item.duration_seconds);
               return (
                 <Card
@@ -544,8 +547,17 @@ export function AssetsPage() {
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-xs">
-                    {badge.isFinal ? (
-                      <StatusBadge variant="success">{badge.label}</StatusBadge>
+                    {finalBadge ? (
+                      finalBadge.isPassed ? (
+                        <StatusBadge variant="success">{badge.label}</StatusBadge>
+                      ) : (
+                        <div className="flex flex-wrap items-center gap-xs">
+                          <NeutralBadge>{badge.label}</NeutralBadge>
+                          <StatusBadge variant={finalBadge.variant} showIcon={finalBadge.showIcon}>
+                            {finalBadge.label}
+                          </StatusBadge>
+                        </div>
+                      )
                     ) : (
                       <NeutralBadge>{badge.label}</NeutralBadge>
                     )}
@@ -577,16 +589,12 @@ export function AssetsPage() {
                     </div>
                   ) : null}
 
-                  {!item.downloadable || !item.reusable ? (
+                  {blockCopy.summaryNote ? (
                     <p
                       id={`asset-block-reason-${item.id}`}
                       className="m-0 text-caption text-on-surface-muted"
                     >
-                      {!item.downloadable && !item.reusable
-                        ? m.assetDeliveryBlockedNote
-                        : !item.downloadable
-                          ? m.downloadDisabledNote
-                          : m.reuseDisabledNote}
+                      {blockCopy.summaryNote}
                     </p>
                   ) : null}
 
@@ -602,7 +610,7 @@ export function AssetsPage() {
                       size="sm"
                       disabled={!item.downloadable}
                       aria-describedby={!item.downloadable ? `asset-block-reason-${item.id}` : undefined}
-                      title={!item.downloadable ? (!item.reusable ? m.assetDeliveryBlockedNote : m.downloadDisabledNote) : undefined}
+                      title={blockCopy.downloadTooltip}
                       onClick={() => void handleQuickDownload(item)}
                     >
                       <Download className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -612,7 +620,7 @@ export function AssetsPage() {
                       size="sm"
                       disabled={!item.reusable}
                       aria-describedby={!item.reusable ? `asset-block-reason-${item.id}` : undefined}
-                      title={!item.reusable ? (!item.downloadable ? m.assetDeliveryBlockedNote : m.reuseDisabledNote) : undefined}
+                      title={blockCopy.reuseTooltip}
                       onClick={() => {
                         quickReuseMutation.reset();
                         setQuickReuseAsset(item);

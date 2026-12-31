@@ -124,6 +124,7 @@ function StoryboardCardInner({
   const isReconciling =
     shot.status === "reconciling" || shot.status === "pending_reconciliation";
   const isGenerating = shot.status === "generating" || shot.status === "regenerating";
+  const isQueued = shot.status === "queued";
   const isSucceeded = shot.status === "succeeded" || shot.status === "completed";
   const isCancelled = shot.status === "cancelled";
 
@@ -152,7 +153,7 @@ function StoryboardCardInner({
   return (
     <article
       ref={cardRef}
-      draggable={!isLegacyReadOnly && !isGenerating}
+      draggable={!isLegacyReadOnly && !isGenerating && !isQueued}
       onDragStart={() => onDragStart(shot.id)}
       onDragOver={(event) => {
         if (!isLegacyReadOnly) event.preventDefault();
@@ -314,7 +315,7 @@ function StoryboardCardInner({
             <span>{m.shotEditButton}</span>
           </SecondaryButton>
 
-          {!isLegacyReadOnly && isGenerating ? (
+          {!isLegacyReadOnly && (isGenerating || isQueued) ? (
             <SecondaryButton
               size="sm"
               variant="destructive"
@@ -325,7 +326,7 @@ function StoryboardCardInner({
             </SecondaryButton>
           ) : null}
 
-          {!isLegacyReadOnly && !isGenerating && !isReconciling ? (
+          {!isLegacyReadOnly && !isGenerating && !isQueued && !isReconciling ? (
             isFailed || isSucceeded || isCancelled ? (
               <PrimaryButton
                 size="sm"
@@ -359,7 +360,7 @@ function StoryboardCardInner({
           <div className="flex items-center gap-xs">
             <button
               type="button"
-              disabled={index === 0 || isGenerating}
+              disabled={index === 0 || isGenerating || isQueued}
               aria-label={interpolate(m.shotMovePrevLabel, { position })}
               onClick={() => onMove(shot.id, -1)}
               data-testid={`shot-move-prev-${shot.id}`}
@@ -369,7 +370,7 @@ function StoryboardCardInner({
             </button>
             <button
               type="button"
-              disabled={index >= total - 1 || isGenerating}
+              disabled={index >= total - 1 || isGenerating || isQueued}
               aria-label={interpolate(m.shotMoveNextLabel, { position })}
               onClick={() => onMove(shot.id, 1)}
               data-testid={`shot-move-next-${shot.id}`}

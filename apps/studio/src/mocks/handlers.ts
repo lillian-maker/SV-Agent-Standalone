@@ -696,6 +696,28 @@ export const handlers = [
     const sample = findMockSample("delivery-envelope-ok");
     return HttpResponse.json(sample.response as Record<string, unknown>, { status: sample.status });
   }),
+  http.get("/api/v1/studio/media-assets/:assetId", ({ params }) => {
+    if (!signedIn) return problemResponse("auth-session-err");
+    const assetId = String(params.assetId ?? "");
+    const listSample = findMockSample("studio-assets-list-ok").response as {
+      items?: Array<Record<string, unknown>>;
+    };
+    const detailSample = findMockSample("studio-asset-detail-ok");
+    const detailBase = detailSample.response as Record<string, unknown>;
+    const matched = listSample.items?.find((item) => item.id === assetId);
+    if (matched) {
+      return HttpResponse.json(
+        {
+          ...detailBase,
+          ...matched,
+          download_block_reason: matched.download_block_reason ?? null,
+          reuse_block_reason: matched.reuse_block_reason ?? null,
+        },
+        { status: 200 },
+      );
+    }
+    return HttpResponse.json(detailBase, { status: detailSample.status });
+  }),
   http.get("/api/v1/media-assets/:assetId/file", ({ request }) => {
     if (!signedIn) return problemResponse("auth-session-err");
     const isRange = request.headers.has("Range");

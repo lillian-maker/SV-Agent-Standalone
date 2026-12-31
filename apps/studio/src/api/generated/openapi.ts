@@ -164,6 +164,7 @@ export interface components {
       dispatched: Array<components["schemas"]["ShotDispatchOutput"]>;
       project_id: string;
       provisional: boolean;
+      queued_shot_ids?: Array<string>;
       total_credits_reserved: number | null;
     };
     BatchVariantOutput: {

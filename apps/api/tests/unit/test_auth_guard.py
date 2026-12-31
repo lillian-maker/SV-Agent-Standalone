@@ -290,8 +290,9 @@ async def test_all_registered_routes_plus_dynamic_probe_reject_unauthenticated_r
     # + 1 /metrics + 1 PUT /api/v1/uploads/{upload_id}/content + 1 dynamic probe = 161.
     assert checked == 161
 
-    # OBS-03 strengthening: unauthenticated POST /mcp/v1 and /mcp/v1/ MUST return 401
-    # even when the database dependency raises immediately (auth before DB lookup).
+    # OBS-03 / F-ACC-R2-004 strengthening: unauthenticated POST /mcp/v1, /mcp/v1/, and
+    # GET /mcp/v1/deliverables/{download_token} MUST return 401 even when the database
+    # dependency raises immediately (auth before DB lookup).
     from collections.abc import AsyncIterator
 
     from sqlalchemy.exc import OperationalError
@@ -313,6 +314,11 @@ async def test_all_registered_routes_plus_dynamic_probe_reject_unauthenticated_r
                 assert res_mcp.status_code == 401
                 assert res_mcp.headers.get("content-type") == "application/json"
                 assert res_mcp.json() == {"state": "refused", "code": "desktop-bearer-required"}
+
+            res_deliv = await client.get("/mcp/v1/deliverables/sample-download-token")
+            assert res_deliv.status_code == 401
+            assert res_deliv.headers.get("content-type") == "application/json"
+            assert res_deliv.json() == {"state": "refused", "code": "desktop-bearer-required"}
     finally:
         app.dependency_overrides.pop(get_db_session, None)
 

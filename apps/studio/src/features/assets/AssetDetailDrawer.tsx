@@ -28,11 +28,12 @@ import { SurfaceWell } from "../../components/ui/SurfaceWell";
 import { useI18n } from "../../i18n/useI18n";
 import { formatIsoDate } from "../billing/formatters";
 import { localizeKnownUnknowns } from "../shared/backendI18n";
+import { resolveAssetBlockCopy, resolveFinalVideoStatusBadge } from "./assetAvailability";
 import { getAssetKindBadge, isVideoAssetKind } from "./assetKind";
 import {
   assetsApi,
+  classifyAssetDownloadError,
   downloadAssetWithTicket,
-  isAssetBlockedError,
   type ReuseAssetPayload,
 } from "./assetsApi";
 import { AuthorizedLazyThumbnail } from "./AuthorizedLazyThumbnail";
@@ -264,6 +265,9 @@ export function AssetDetailDrawer({ assetId, tenantId, m, onClose }: AssetDetail
   if (!open || typeof document === "undefined") return null;
 
   const detail = detailQuery.data;
+  const detailFinalBadge =
+    detail && detail.asset_kind === "final_video" ? resolveFinalVideoStatusBadge(detail, m) : null;
+  const detailBlockCopy = detail ? resolveAssetBlockCopy(detail, m) : null;
   const envelope = envelopeQuery.data;
   const fingerprint = envelope?.content_hash ?? detail?.content_hash ?? null;
   const rawKnownUnknowns = Array.from(
@@ -284,7 +288,7 @@ export function AssetDetailDrawer({ assetId, tenantId, m, onClose }: AssetDetail
     try {
       await downloadAssetWithTicket(detail.id, detail.title);
     } catch (err) {
-      setDownloadError(isAssetBlockedError(err) ? m.downloadBlockedError : m.downloadError);
+      setDownloadError(classifyAssetDownloadError(err, m));
     } finally {
       setDownloading(false);
     }
@@ -323,8 +327,17 @@ export function AssetDetailDrawer({ assetId, tenantId, m, onClose }: AssetDetail
               {detail ? (
                 <div className="mt-xs flex flex-wrap items-center gap-xs">
                   <NeutralBadge>{assetKindLabel(detail.asset_kind, m)}</NeutralBadge>
-                  {detail.asset_kind === "final_video" ? (
-                    <StatusBadge variant="success">{m.autoSavedBadge}</StatusBadge>
+                  {detailFinalBadge ? (
+                    detailFinalBadge.isPassed ? (
+                      <StatusBadge variant="success">{m.autoSavedBadge}</StatusBadge>
+                    ) : (
+                      <StatusBadge
+                        variant={detailFinalBadge.variant}
+                        showIcon={detailFinalBadge.showIcon}
+                      >
+                        {detailFinalBadge.label}
+                      </StatusBadge>
+                    )
                   ) : null}
                 </div>
               ) : null}
@@ -453,7 +466,11 @@ export function AssetDetailDrawer({ assetId, tenantId, m, onClose }: AssetDetail
 
                   {detail.asset_kind === "final_video" ? (
                     <p className="m-0 text-caption text-on-surface-muted">
-                      {m.deliveryAutoSavedNote}
+                      {detail.download_block_reason === "MEDIA_ASSET_REVIEW_NOT_PASSED"
+                        ? m.deliveryPendingReviewNote
+                        : detailFinalBadge?.isPassed
+                          ? m.deliveryAutoSavedNote
+                          : detailBlockCopy?.summaryNote ?? m.assetGenericBlockedNote}
                     </p>
                   ) : null}
 
@@ -567,23 +584,16 @@ export function AssetDetailDrawer({ assetId, tenantId, m, onClose }: AssetDetail
                 </div>
               ) : null}
 
-              {!detail.downloadable && !detail.reusable ? (
-                <p className="m-0 text-caption text-on-surface-muted">{m.assetDeliveryBlockedNote}</p>
-              ) : (
-                <>
-                  {!detail.downloadable ? (
-                    <p className="m-0 text-caption text-on-surface-muted">{m.downloadDisabledNote}</p>
-                  ) : null}
-                  {!detail.reusable ? (
-                    <p className="m-0 text-caption text-on-surface-muted">{m.reuseDisabledNote}</p>
-                  ) : null}
-                </>
-              )}
+              {detailBlockCopy?.summaryNote ? (
+                <p className="m-0 text-caption text-on-surface-muted">
+                  {detailBlockCopy.summaryNote}
+                </p>
+              ) : null}
 
               <div className="mt-auto flex flex-wrap items-center gap-sm border-t border-border pt-md">
                 <SecondaryButton
                   disabled={!detail.downloadable || downloading}
-                  title={!detail.downloadable ? (!detail.reusable ? m.assetDeliveryBlockedNote : m.downloadDisabledNote) : undefined}
+                  title={detailBlockCopy?.downloadTooltip}
                   onClick={() => void handleDownload()}
                   className="flex-1"
                 >
@@ -592,7 +602,7 @@ export function AssetDetailDrawer({ assetId, tenantId, m, onClose }: AssetDetail
                 </SecondaryButton>
                 <PrimaryButton
                   disabled={!detail.reusable}
-                  title={!detail.reusable ? (!detail.downloadable ? m.assetDeliveryBlockedNote : m.reuseDisabledNote) : undefined}
+                  title={detailBlockCopy?.reuseTooltip}
                   onClick={() => {
                     reuseMutation.reset();
                     setReuseOpen(true);

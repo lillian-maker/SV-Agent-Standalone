@@ -452,6 +452,10 @@ export function applyStreamEventToProject(
       next.status = "running";
       break;
     }
+    case "shot.queued": {
+      next.status = "running";
+      break;
+    }
     case "shot.succeeded": {
       const settled = readNum(p, "credits_settled");
       if (settled !== undefined) {
@@ -543,12 +547,25 @@ export function applyStreamEventToShots(
 
   switch (event.event_type) {
     case "shot.updated": {
+      if (current.status === "queued") {
+        return { next: shotList, needsRefetch: true };
+      }
       const nextPosition = readNum(p, "position") ?? current.position;
       const nextInvalidated = readBool(p, "invalidated_downstream") ?? current.invalidated_downstream;
       updated = {
         ...current,
         position: nextPosition,
         invalidated_downstream: nextInvalidated,
+        updated_at: event.occurred_at,
+      };
+      break;
+    }
+    case "shot.queued": {
+      updated = {
+        ...current,
+        status: "queued",
+        latest_error_code: null,
+        latest_user_message: null,
         updated_at: event.occurred_at,
       };
       break;

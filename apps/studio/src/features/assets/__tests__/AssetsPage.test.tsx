@@ -295,7 +295,9 @@ describe("AssetsPage", () => {
       title: "免扣冻结成片",
       asset_kind: "final_video",
       downloadable: false,
+      download_block_reason: "ARTIFACT_WAIVED_NOT_DELIVERABLE",
       reusable: false,
+      reuse_block_reason: "ARTIFACT_WAIVED_NOT_DELIVERABLE",
     };
     const reuseOnlyBlocked = {
       ...makeAsset(92),
@@ -493,5 +495,106 @@ describe("AssetsPage", () => {
     // Clicking "片段" tab sends canonical backend enum value "video_clip"
     await user.click(screen.getByRole("tab", { name: "片段" }));
     await waitFor(() => expect(seenKindQueries).toContain("video_clip"));
+  });
+
+  it("distinguishes pending review, waived/frozen, unknown block reasons, and approved final badges in zh-CN & en-US (F-ACC-R2-003)", async () => {
+    const items = [
+      {
+        ...makeAsset(101),
+        id: "66666666-6666-4666-8666-000000000101",
+        title: "待审核付费成片",
+        asset_kind: "final_video",
+        downloadable: false,
+        download_block_reason: "MEDIA_ASSET_REVIEW_NOT_PASSED",
+        reusable: false,
+        reuse_block_reason: "MEDIA_ASSET_REVIEW_NOT_PASSED",
+      },
+      {
+        ...makeAsset(102),
+        id: "66666666-6666-4666-8666-000000000102",
+        title: "免扣冻结测试成片",
+        asset_kind: "final_video",
+        downloadable: false,
+        download_block_reason: "ARTIFACT_WAIVED_NOT_DELIVERABLE",
+        reusable: false,
+        reuse_block_reason: "ARTIFACT_WAIVED_NOT_DELIVERABLE",
+      },
+      {
+        ...makeAsset(103),
+        id: "66666666-6666-4666-8666-000000000103",
+        title: "未知原因拦截成片",
+        asset_kind: "final_video",
+        downloadable: false,
+        download_block_reason: "SOME_INTERNAL_REASON_XYZ",
+        reusable: false,
+        reuse_block_reason: "SOME_INTERNAL_REASON_XYZ",
+      },
+      {
+        ...makeAsset(104),
+        id: "66666666-6666-4666-8666-000000000104",
+        title: "已批准成片",
+        asset_kind: "final_video",
+        downloadable: true,
+        download_block_reason: null,
+        reusable: true,
+        reuse_block_reason: null,
+      },
+    ];
+
+    server.use(
+      http.get("/api/v1/studio/media-assets", () =>
+        HttpResponse.json({ items, next_cursor: null, has_more: false }),
+      ),
+      http.get("/api/v1/studio/media-assets/:assetId", ({ params }) => {
+        const match = items.find((i) => i.id === params.assetId) ?? items[0];
+        return HttpResponse.json({
+          ...match,
+          content_hash: "c".repeat(64),
+          known_unknowns: [],
+        });
+      }),
+    );
+
+    const user = userEvent.setup();
+    const { unmount } = renderAssets(["/assets"], "zh-CN");
+    const cardsZh = await screen.findAllByTestId("asset-card");
+    expect(cardsZh).toHaveLength(4);
+
+    // Pending review card: pending badge & approve hint, NEVER waived/frozen or passed checkmark.
+    expect(cardsZh[0]).toHaveTextContent("待审核");
+    expect(cardsZh[0]).toHaveTextContent(/批准成片/);
+    expect(cardsZh[0]).not.toHaveTextContent(/免扣|冻结/);
+    expect(cardsZh[0].querySelector(".bg-primary-soft svg.lucide-check")).toBeNull();
+
+    // Waived card: waived/frozen copy, blocked risk badge (no checkmark).
+    expect(cardsZh[1]).toHaveTextContent(/免扣或冻结/);
+    expect(cardsZh[1].querySelector("svg.lucide-check")).toBeNull();
+
+    // Unknown reason card: generic copy, NEVER leaks internal code or waived/frozen wording.
+    expect(cardsZh[2]).not.toHaveTextContent("SOME_INTERNAL_REASON_XYZ");
+    expect(cardsZh[2]).not.toHaveTextContent(/免扣|冻结/);
+    expect(cardsZh[2].querySelector("svg.lucide-check")).toBeNull();
+
+    // Approved card: keeps passed checkmark badge.
+    expect(cardsZh[3].querySelector("svg.lucide-check")).not.toBeNull();
+
+    // Open drawer for pending review asset: shows pending review badge & hint (not auto-saved passed badge).
+    await user.click(within(cardsZh[0]).getByRole("button", { name: "待审核付费成片" }));
+    const drawerZh = await screen.findByRole("dialog", { name: "资产详情" });
+    expect(drawerZh).toHaveTextContent("待审核");
+    expect(drawerZh).toHaveTextContent(/批准成片/);
+    expect(drawerZh).not.toHaveTextContent(/免扣|冻结/);
+    expect(drawerZh).not.toHaveTextContent("已自动存入资产库");
+    unmount();
+
+    // en-US verification
+    renderAssets(["/assets"], "en-US");
+    const cardsEn = await screen.findAllByTestId("asset-card");
+    expect(cardsEn[0]).toHaveTextContent("Pending review");
+    expect(cardsEn[0]).toHaveTextContent(/approve the final video/i);
+    expect(cardsEn[0]).not.toHaveTextContent(/waived|frozen/i);
+    expect(cardsEn[1]).toHaveTextContent(/waived or frozen/i);
+    expect(cardsEn[2]).not.toHaveTextContent("SOME_INTERNAL_REASON_XYZ");
+    expect(cardsEn[2]).not.toHaveTextContent(/waived|frozen/i);
   });
 });

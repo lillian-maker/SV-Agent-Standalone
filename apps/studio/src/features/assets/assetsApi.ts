@@ -79,8 +79,32 @@ export function isAssetBlockedError(err: unknown): boolean {
     err.problem.status === 409 ||
     err.problem.status === 403 ||
     err.problem.code === "ARTIFACT_WAIVED_NOT_DELIVERABLE" ||
+    err.problem.code === "MEDIA_ASSET_REVIEW_NOT_PASSED" ||
     err.problem.code === "MEDIA_ASSET_RIGHTS_BLOCKED"
   );
+}
+
+export function classifyAssetDownloadError(
+  err: unknown,
+  m: {
+    downloadBlockedError: string;
+    downloadPendingReviewError: string;
+    downloadGenericBlockedError: string;
+    downloadError: string;
+  },
+): string {
+  if (err instanceof ApiProblem) {
+    if (err.problem.code === "MEDIA_ASSET_REVIEW_NOT_PASSED") {
+      return m.downloadPendingReviewError;
+    }
+    if (err.problem.code === "ARTIFACT_WAIVED_NOT_DELIVERABLE") {
+      return m.downloadBlockedError;
+    }
+    if (isAssetBlockedError(err)) {
+      return m.downloadGenericBlockedError;
+    }
+  }
+  return m.downloadError;
 }
 
 export async function downloadAssetWithTicket(

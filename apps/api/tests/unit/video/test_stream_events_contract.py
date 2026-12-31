@@ -24,6 +24,7 @@ from app.domain.video.stream_events import (
     EVENT_SHOT_FAILED,
     EVENT_SHOT_GENERATION_STARTED,
     EVENT_SHOT_PROGRESS,
+    EVENT_SHOT_QUEUED,
     EVENT_SHOT_RECONCILE_REQUIRED,
     EVENT_SHOT_REGENERATING,
     EVENT_SHOT_SUCCEEDED,
@@ -42,6 +43,7 @@ from app.domain.video.stream_events import (
     build_shot_failed_payload,
     build_shot_generation_started_payload,
     build_shot_progress_payload,
+    build_shot_queued_payload,
     build_shot_reconcile_required_payload,
     build_shot_regenerating_payload,
     build_shot_succeeded_payload,
@@ -67,7 +69,7 @@ def test_all_17_builders_match_contract_doc_and_pass_d04_05() -> None:
     contract_doc = (REPO_ROOT / "docs/product/studio/event-stream-contract.md").read_text(
         encoding="utf-8"
     )
-    assert len(ALL_STREAM_EVENT_TYPES) == 17
+    assert len(ALL_STREAM_EVENT_TYPES) == 18
     for event_type in ALL_STREAM_EVENT_TYPES:
         assert f"`{event_type}`" in contract_doc, f"{event_type} missing in event-stream-contract.md"
 
@@ -93,6 +95,10 @@ def test_all_17_builders_match_contract_doc_and_pass_d04_05() -> None:
         (
             EVENT_SHOT_UPDATED,
             build_shot_updated_payload(shot_id=sid, position=1, invalidated_downstream=True),
+        ),
+        (
+            EVENT_SHOT_QUEUED,
+            build_shot_queued_payload(shot_id=sid, position=4, queue_position=1),
         ),
         (
             EVENT_SHOT_GENERATION_STARTED,
