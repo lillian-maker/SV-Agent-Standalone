@@ -1,15 +1,16 @@
-import { useMemo } from "react";
-import { RouterProvider } from "react-router-dom";
+import { BrowserRouter } from "react-router-dom";
 
 import { Providers } from "./Providers";
-import { createStudioRouter } from "./router";
+import { StudioRoutes } from "./router";
 
 export function App() {
-  const router = useMemo(() => createStudioRouter(), []);
   return (
     <Providers>
-      <RouterProvider router={router} />
+      <BrowserRouter>
+        <StudioRoutes />
+      </BrowserRouter>
     </Providers>
   );
 }
+
 export default App;

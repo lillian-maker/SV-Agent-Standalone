@@ -4,6 +4,7 @@ import { useI18n } from "../i18n/useI18n";
 
 interface ErrorBoundaryState {
   hasError: boolean;
+  isChunkError: boolean;
 }
 
 interface InnerProps {
@@ -12,13 +13,26 @@ interface InnerProps {
   description: string;
   retryLabel: string;
   onReset?: () => void;
+  onChunkRetry?: () => void;
+}
+
+function isChunkLoadError(error: unknown): boolean {
+  const message =
+    error instanceof Error
+      ? `${error.name}: ${error.message}`
+      : typeof error === "string"
+        ? error
+        : "";
+  return /Failed to fetch dynamically imported module|Importing a module script failed|ChunkLoadError|Loading chunk|Unable to preload CSS/i.test(
+    message,
+  );
 }
 
 class ErrorBoundaryInner extends Component<InnerProps, ErrorBoundaryState> {
-  state: ErrorBoundaryState = { hasError: false };
+  state: ErrorBoundaryState = { hasError: false, isChunkError: false };
 
-  static getDerivedStateFromError(): ErrorBoundaryState {
-    return { hasError: true };
+  static getDerivedStateFromError(error: unknown): ErrorBoundaryState {
+    return { hasError: true, isChunkError: isChunkLoadError(error) };
   }
 
   componentDidCatch() {
@@ -26,7 +40,16 @@ class ErrorBoundaryInner extends Component<InnerProps, ErrorBoundaryState> {
   }
 
   private handleReset = () => {
-    this.setState({ hasError: false });
+    const { isChunkError } = this.state;
+    this.setState({ hasError: false, isChunkError: false });
+    if (isChunkError) {
+      if (this.props.onChunkRetry) {
+        this.props.onChunkRetry();
+      } else {
+        globalThis.location?.reload();
+      }
+      return;
+    }
     this.props.onReset?.();
   };
 
@@ -64,9 +87,11 @@ class ErrorBoundaryInner extends Component<InnerProps, ErrorBoundaryState> {
 export function ErrorBoundary({
   children,
   onReset,
+  onChunkRetry,
 }: {
   children: ReactNode;
   onReset?: () => void;
+  onChunkRetry?: () => void;
 }) {
   const { t } = useI18n();
   return (
@@ -75,6 +100,7 @@ export function ErrorBoundary({
       description={t("errors.errorBoundaryDescription")}
       retryLabel={t("common.retry")}
       onReset={onReset}
+      onChunkRetry={onChunkRetry}
     >
       {children}
     </ErrorBoundaryInner>

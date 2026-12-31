@@ -1,3 +1,6 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { Linter } from "eslint";
 import tseslint from "typescript-eslint";
 import { describe, expect, it } from "vitest";
@@ -5,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import {
   checkLazyChunkBudgets,
   scanDistCssForSpacingShadowing,
+  scanDistForMapFiles,
   scanEntrySourcemapSources,
 } from "../../../scripts/check-bundle-budget.mjs";
 import studioDesignPlugin from "../../../scripts/eslint-plugin-studio-design.mjs";
@@ -149,5 +153,23 @@ describe("bundle budget lazy chunk and entry sourcemap guards", () => {
     expect(
       scanEntrySourcemapSources(["../../src/i18n/locales/en-US/common.ts"], "assets/index.js")[0],
     ).toContain("[entry-en-locale]");
+  });
+
+  it("forbids any .map file inside deployable dist/", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "studio-map-guard-"));
+    try {
+      const assetsDir = path.join(tmp, "assets");
+      fs.mkdirSync(assetsDir, { recursive: true });
+      fs.writeFileSync(path.join(assetsDir, "index.js"), "console.log(1);");
+      expect(scanDistForMapFiles(tmp)).toEqual([]);
+
+      fs.writeFileSync(path.join(assetsDir, "index.js.map"), "{}");
+      const violations = scanDistForMapFiles(tmp);
+      expect(violations).toHaveLength(1);
+      expect(violations[0]).toContain("[dist-sourcemap-forbidden]");
+      expect(violations[0]).toContain("index.js.map");
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });

@@ -34,6 +34,11 @@ const server = http.createServer((req, res) => {
   }
 
   const safePath = path.normalize(decodeURIComponent(url.pathname)).replace(/^(\.\.(\/|\\|$))+/, "");
+  if (safePath.toLowerCase().endsWith(".map")) {
+    res.writeHead(404);
+    res.end("Not found");
+    return;
+  }
   let target = path.join(distDir, safePath === "/" ? "index.html" : safePath);
   if (!target.startsWith(distDir) || !fs.existsSync(target) || fs.statSync(target).isDirectory()) {
     target = path.join(distDir, "index.html");

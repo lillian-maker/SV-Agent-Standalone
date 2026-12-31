@@ -1,18 +1,12 @@
-import type { RouteObject } from "react-router-dom";
+import { createLazyRoute, type StudioLazyRoute } from "../../app/routeTypes";
 
-export const projectsRoutes: RouteObject[] = [
-  {
-    path: "projects",
-    lazy: async () => {
-      const mod = await import("./list/ProjectListPage");
-      return { Component: mod.ProjectListPage };
-    },
-  },
-  {
-    path: "projects/:projectId",
-    lazy: async () => {
-      const mod = await import("./workspace/ProjectWorkspacePage");
-      return { Component: mod.ProjectWorkspacePage };
-    },
-  },
+export const projectsRoutes: StudioLazyRoute[] = [
+  createLazyRoute("projects", () =>
+    import("./list/ProjectListPage").then((mod) => ({ default: mod.ProjectListPage })),
+  ),
+  createLazyRoute("projects/:projectId", () =>
+    import("./workspace/ProjectWorkspacePage").then((mod) => ({
+      default: mod.ProjectWorkspacePage,
+    })),
+  ),
 ];

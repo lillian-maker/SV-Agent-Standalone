@@ -1,11 +1,7 @@
-import type { RouteObject } from "react-router-dom";
+import { createLazyRoute, type StudioLazyRoute } from "../../app/routeTypes";
 
-export const assetsRoutes: RouteObject[] = [
-  {
-    path: "assets",
-    lazy: async () => {
-      const mod = await import("./AssetsPage");
-      return { Component: mod.AssetsPage };
-    },
-  },
+export const assetsRoutes: StudioLazyRoute[] = [
+  createLazyRoute("assets", () =>
+    import("./AssetsPage").then((mod) => ({ default: mod.AssetsPage })),
+  ),
 ];

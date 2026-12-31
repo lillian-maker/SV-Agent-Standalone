@@ -33,6 +33,33 @@ export default tseslint.config(
     },
     rules: {
       "react-refresh/only-export-components": ["warn", { allowConstantExport: true }],
+      "no-restricted-imports": [
+        "error",
+        {
+          paths: [
+            "react-router",
+            "react-router-dom",
+          ].map((name) => ({
+            name,
+            importNames: [
+              "useLoaderData",
+              "useActionData",
+              "useFetcher",
+              "useBlocker",
+              "useNavigation",
+              "useRevalidator",
+              "useRouteError",
+              "useMatches",
+              "Await",
+              "ScrollRestoration",
+              "createBrowserRouter",
+              "RouterProvider",
+            ],
+            message:
+              "Data Router APIs are forbidden in apps/studio because createBrowserRouter/RouterProvider pull ~16 kB gzip of unused runtime into the entry chunk. Use BrowserRouter + Routes + React.lazy (see handoffs/F1-BUNDLE.md for alternatives, e.g. beforeunload + in-app ConfirmDialog instead of useBlocker).",
+          })),
+        },
+      ],
       "no-restricted-globals": [
         "error",
         { name: "sessionStorage", message: restrictedStorageMessage },
@@ -138,6 +165,12 @@ export default tseslint.config(
     files: ["src/api/http.ts", "src/api/generated/**"],
     rules: {
       "no-restricted-syntax": "off",
+    },
+  },
+  {
+    files: ["src/**/routes.tsx", "src/app/router.tsx"],
+    rules: {
+      "react-refresh/only-export-components": "off",
     },
   },
   {

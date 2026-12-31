@@ -136,6 +136,7 @@ test("unauthenticated redirect, login round-trip, responsive shell, tenant switc
   for (const label of ["创作", "项目", "商品", "资产库", "用量与点数"]) {
     await expect(nav.getByRole("link", { name: new RegExp(label) })).toBeVisible();
   }
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await assertRedlines(page);
 
   // 4. Verify 56px TopbarNarrow at 1024x768 (zero overflow, zero axe, zero native controls).

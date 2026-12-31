@@ -12,3 +12,5 @@ export declare function scanEntrySourcemapSources(
   sources: string[],
   entryFile?: string,
 ): string[];
+
+export declare function scanDistForMapFiles(distDir: string): string[];
