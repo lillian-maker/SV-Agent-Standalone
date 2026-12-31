@@ -77,6 +77,8 @@ export default defineConfig({
     __PRODUCT_IDENTITY__: JSON.stringify(productIdentity),
   },
   build: {
+    // Underscore-prefixed directory avoids colliding with any SPA route (e.g. /assets library).
+    assetsDir: "_studio",
     // Emit hidden sourcemaps strictly on demand for bundle analysis/checks; default builds emit zero .map files.
     sourcemap: process.env.STUDIO_BUILD_SOURCEMAP === "hidden" ? "hidden" : false,
   },

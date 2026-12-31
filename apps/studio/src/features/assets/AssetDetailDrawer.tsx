@@ -28,9 +28,11 @@ import { SurfaceWell } from "../../components/ui/SurfaceWell";
 import { useI18n } from "../../i18n/useI18n";
 import { formatIsoDate } from "../billing/formatters";
 import { localizeKnownUnknowns } from "../shared/backendI18n";
+import { getAssetKindBadge, isVideoAssetKind } from "./assetKind";
 import {
   assetsApi,
   downloadAssetWithTicket,
+  isAssetBlockedError,
   type ReuseAssetPayload,
 } from "./assetsApi";
 import { AuthorizedLazyThumbnail } from "./AuthorizedLazyThumbnail";
@@ -170,12 +172,7 @@ function mapAcceptanceLabel(status: string, m: AssetsMessages): {
 }
 
 function assetKindLabel(kind: string, m: AssetsMessages): string {
-  if (kind === "final_video") return m.badgeFinalVideo;
-  if (kind === "clip") return m.badgeClip;
-  if (kind === "keyframe_image" || kind === "thumbnail_image") return m.badgeImage;
-  if (kind === "voiceover_audio") return m.badgeVoiceover;
-  if (kind === "subtitle") return m.badgeSubtitle;
-  return m.kindAll;
+  return getAssetKindBadge(kind, m).label;
 }
 
 export function AssetDetailDrawer({ assetId, tenantId, m, onClose }: AssetDetailDrawerProps) {
@@ -286,8 +283,8 @@ export function AssetDetailDrawer({ assetId, tenantId, m, onClose }: AssetDetail
     setDownloading(true);
     try {
       await downloadAssetWithTicket(detail.id, detail.title);
-    } catch {
-      setDownloadError(m.downloadError);
+    } catch (err) {
+      setDownloadError(isAssetBlockedError(err) ? m.downloadBlockedError : m.downloadError);
     } finally {
       setDownloading(false);
     }
@@ -367,7 +364,7 @@ export function AssetDetailDrawer({ assetId, tenantId, m, onClose }: AssetDetail
             </div>
           ) : detail ? (
             <div className="flex flex-col gap-lg">
-              {detail.asset_kind === "final_video" || detail.asset_kind === "clip" ? (
+              {isVideoAssetKind(detail.asset_kind) ? (
                 <AuthorizedVideo
                   resource={{ kind: "media_asset_file", assetId: detail.id }}
                   aspectRatio={
@@ -570,16 +567,23 @@ export function AssetDetailDrawer({ assetId, tenantId, m, onClose }: AssetDetail
                 </div>
               ) : null}
 
-              {!detail.downloadable ? (
-                <p className="m-0 text-caption text-on-surface-muted">{m.downloadDisabledNote}</p>
-              ) : null}
-              {!detail.reusable ? (
-                <p className="m-0 text-caption text-on-surface-muted">{m.reuseDisabledNote}</p>
-              ) : null}
+              {!detail.downloadable && !detail.reusable ? (
+                <p className="m-0 text-caption text-on-surface-muted">{m.assetDeliveryBlockedNote}</p>
+              ) : (
+                <>
+                  {!detail.downloadable ? (
+                    <p className="m-0 text-caption text-on-surface-muted">{m.downloadDisabledNote}</p>
+                  ) : null}
+                  {!detail.reusable ? (
+                    <p className="m-0 text-caption text-on-surface-muted">{m.reuseDisabledNote}</p>
+                  ) : null}
+                </>
+              )}
 
               <div className="mt-auto flex flex-wrap items-center gap-sm border-t border-border pt-md">
                 <SecondaryButton
                   disabled={!detail.downloadable || downloading}
+                  title={!detail.downloadable ? (!detail.reusable ? m.assetDeliveryBlockedNote : m.downloadDisabledNote) : undefined}
                   onClick={() => void handleDownload()}
                   className="flex-1"
                 >
@@ -588,6 +592,7 @@ export function AssetDetailDrawer({ assetId, tenantId, m, onClose }: AssetDetail
                 </SecondaryButton>
                 <PrimaryButton
                   disabled={!detail.reusable}
+                  title={!detail.reusable ? (!detail.downloadable ? m.assetDeliveryBlockedNote : m.reuseDisabledNote) : undefined}
                   onClick={() => {
                     reuseMutation.reset();
                     setReuseOpen(true);

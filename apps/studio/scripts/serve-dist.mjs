@@ -40,7 +40,13 @@ const server = http.createServer((req, res) => {
     return;
   }
   let target = path.join(distDir, safePath === "/" ? "index.html" : safePath);
+  const isStaticAssetRequest = safePath.startsWith("/_studio/") || safePath === "/_studio";
   if (!target.startsWith(distDir) || !fs.existsSync(target) || fs.statSync(target).isDirectory()) {
+    if (isStaticAssetRequest) {
+      res.writeHead(404);
+      res.end("Not found");
+      return;
+    }
     target = path.join(distDir, "index.html");
   }
   const ext = path.extname(target).toLowerCase();

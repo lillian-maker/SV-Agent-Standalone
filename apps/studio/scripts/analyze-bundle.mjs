@@ -66,11 +66,18 @@ function decodeVLQ(segment) {
 
 function normalizeAssetRel(rawHref) {
   const withoutQuery = rawHref.split("?")[0].split("#")[0];
-  const assetsIdx = withoutQuery.indexOf("/assets/");
-  if (assetsIdx !== -1) {
-    return withoutQuery.slice(assetsIdx + 1);
+  if (withoutQuery.startsWith("./")) {
+    return withoutQuery.slice(2);
   }
-  return withoutQuery.replace(/^\.?\//, "");
+  return withoutQuery.replace(/^\/+/, "");
+}
+
+function resolveAssetsDirName(entryJsList) {
+  for (const rel of entryJsList) {
+    const dir = path.posix.dirname(rel.replaceAll("\\", "/"));
+    if (dir && dir !== ".") return dir;
+  }
+  return "_studio";
 }
 
 function collectEntryAssets(indexHtml) {
@@ -231,16 +238,17 @@ function detectDuplicatePackages(modules) {
 }
 
 function collectLazyChunks(distDir, entryJsList) {
-  const assetsDir = path.join(distDir, "assets");
+  const assetsDirName = resolveAssetsDirName(entryJsList);
+  const assetsDir = path.join(distDir, assetsDirName);
   if (!fs.existsSync(assetsDir)) return [];
   const entrySet = new Set(entryJsList);
   return fs
     .readdirSync(assetsDir)
-    .filter((name) => name.endsWith(".js") && !entrySet.has(`assets/${name}`))
+    .filter((name) => name.endsWith(".js") && !entrySet.has(`${assetsDirName}/${name}`))
     .map((name) => {
       const buf = fs.readFileSync(path.join(assetsDir, name));
       return {
-        file: `assets/${name}`,
+        file: `${assetsDirName}/${name}`,
         raw: buf.length,
         gzip: zlib.gzipSync(buf, { level: 9 }).length,
       };

@@ -14,3 +14,10 @@ export declare function scanEntrySourcemapSources(
 ): string[];
 
 export declare function scanDistForMapFiles(distDir: string): string[];
+
+export declare function scanDistForMockArtifacts(distDir: string): string[];
+
+export declare function scanSourcemapForMockSources(
+  sources: string[],
+  fileName?: string,
+): string[];

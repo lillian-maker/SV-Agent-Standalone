@@ -546,3 +546,138 @@ test("30-shot storyboard renders smoothly and never fetches off-screen videos", 
   expect(offscreenMediaRequests).toEqual([]);
   expect(reorderMs).toBeLessThan(2000);
 });
+
+test("F-ACC-007 single SSE connection completes 3 shots and reveals Assemble button without reload", async ({
+  page,
+}) => {
+  const ssePid = "22222222-2222-4222-8222-222222222207";
+  const shots = [0, 1, 2].map((i) => makeShot(i, "generating", 0));
+  const project = {
+    id: ssePid,
+    title: "三镜头 SSE 合成验证",
+    status: "running",
+    target_duration_seconds: 15,
+    aspect_ratio: "9:16",
+    storyboard_id: "44444444-4444-4444-8444-444444444401",
+    product_id: PRODUCT_ID,
+    product_title: "Northwind 便携恒温随行杯",
+    fast_mode: false,
+    is_archived: false,
+    is_legacy_single_clip: false,
+    gates: [
+      { gate_key: "script", status: "approved", updated_at: "2026-12-31T08:00:00Z" },
+      { gate_key: "keyframes", status: "approved", updated_at: "2026-12-31T08:00:00Z" },
+      { gate_key: "clips", status: "pending", updated_at: null },
+      { gate_key: "final", status: "pending", updated_at: null },
+    ],
+    credits_reserved: 300,
+    credits_settled: 0,
+    credits_released: 0,
+    provisional: true,
+    latest_event_sequence: 1,
+    final_video_url: null,
+    delivery_envelope_ready: false,
+    context_pointers: {
+      tenant_id: "11111111-1111-4111-8111-111111111101",
+      scope_id: null,
+      matter_id: null,
+      case_id: null,
+      metric_version: null,
+    },
+    created_at: "2026-12-31T08:00:00Z",
+    updated_at: "2026-12-31T08:00:00Z",
+  };
+  let sseOpenCount = 0;
+
+  await page.route(`**/api/v1/studio/video-projects/${ssePid}`, async (route) => {
+    await route.fulfill({ json: project });
+  });
+  await page.route(`**/api/v1/video-projects/${ssePid}/shots`, async (route) => {
+    await route.fulfill({
+      json: {
+        project_id: ssePid,
+        total_duration_seconds: 9,
+        is_legacy_single_clip: false,
+        items: shots,
+      },
+    });
+  });
+  await page.route(`**/api/v1/video-projects/${ssePid}/events/stream*`, async (route) => {
+    sseOpenCount += 1;
+    if (sseOpenCount > 1) {
+      await route.fulfill({
+        status: 429,
+        contentType: "application/problem+json",
+        body: JSON.stringify({
+          type: "/problems/rate-limited",
+          title: "Too many active streams",
+          status: 429,
+          detail: "Maximum concurrent progress streams (5) reached.",
+          code: "RATE_LIMITED",
+          request_id: "req-e2e-429",
+        }),
+      });
+      return;
+    }
+    let seq = 2;
+    const frames: string[] = [];
+    for (const shot of shots) {
+      const startEvt = {
+        sequence: seq++,
+        event_type: "shot.generation_started",
+        project_id: ssePid,
+        occurred_at: "2026-12-31T08:00:01Z",
+        payload: { shot_id: shot.id, version: 1 },
+      };
+      const progEvt = {
+        sequence: seq++,
+        event_type: "shot.progress",
+        project_id: ssePid,
+        occurred_at: "2026-12-31T08:00:02Z",
+        payload: { shot_id: shot.id, version: 1, stage: "video", progress_percent: 75 },
+      };
+      const okEvt = {
+        sequence: seq++,
+        event_type: "shot.succeeded",
+        project_id: ssePid,
+        occurred_at: "2026-12-31T08:00:03Z",
+        payload: { shot_id: shot.id, version: 1, duration_seconds: 3, credits_settled: 100 },
+      };
+      shot.status = "succeeded";
+      shot.credits_used = 100;
+      project.latest_event_sequence = okEvt.sequence;
+      for (const e of [startEvt, progEvt, okEvt]) {
+        frames.push(`id: ${e.sequence}\nevent: ${e.event_type}\nretry: 5000\ndata: ${JSON.stringify(e)}\n\n`);
+      }
+    }
+    await route.fulfill({
+      status: 200,
+      headers: { "Content-Type": "text/event-stream; charset=utf-8" },
+      body: frames.join(""),
+    });
+  });
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/projects/${ssePid}`);
+  await page.getByRole("link", { name: "使用 Sage 账号登录" }).click();
+  await expect(page.getByTestId("btn-assemble-video")).toBeVisible();
+  expect(sseOpenCount).toBe(1);
+});
+
+test("INFO-01 OfflineBanner appears within 1.5s when network drops and clears on reconnect", async ({
+  page,
+  context,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/assets");
+  await page.getByRole("link", { name: "使用 Sage 账号登录" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "资产库" })).toBeVisible();
+  await expect(page.getByTestId("offline-banner")).toHaveCount(0);
+
+  await context.setOffline(true);
+  await page.getByRole("button", { name: "刷新列表" }).click();
+  await expect(page.getByTestId("offline-banner")).toBeVisible({ timeout: 1500 });
+
+  await context.setOffline(false);
+  await expect(page.getByTestId("offline-banner")).toHaveCount(0, { timeout: 5000 });
+});
