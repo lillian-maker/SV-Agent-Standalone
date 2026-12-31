@@ -632,19 +632,27 @@ class GenerationWorker:
                     operation_key=f"studio-auto:{job_id}",
                 )
                 if locked_draft is not None:
-                    now = datetime.now(UTC)
-                    sb_meta = dict(locked_draft.brief.get("storyboard_generation") or {})
-                    sb_meta["job_id"] = str(job_id)
-                    sb_meta["storyboard_id"] = str(stored_sb.record.id)
-                    sb_meta["updated_at"] = now.isoformat()
-                    updated_brief = {**locked_draft.brief, "storyboard_generation": sb_meta}
-                    updated_draft = dc_replace(
-                        locked_draft,
-                        brief=updated_brief,
-                        revision=locked_draft.revision + 1,
-                        updated_at=now,
+                    raw_meta = (
+                        locked_draft.brief.get("storyboard_generation")
+                        if isinstance(locked_draft.brief, dict)
+                        else None
                     )
-                    await VideoProjectRepository(session).save(updated_draft)
+                    # B2: only update draft pointer when this job is still the latest active job;
+                    # stale older jobs finishing late keep their storyboard version persisted only.
+                    if isinstance(raw_meta, dict) and str(raw_meta.get("job_id") or "") == str(job_id):
+                        now = datetime.now(UTC)
+                        sb_meta = dict(raw_meta)
+                        sb_meta["job_id"] = str(job_id)
+                        sb_meta["storyboard_id"] = str(stored_sb.record.id)
+                        sb_meta["updated_at"] = now.isoformat()
+                        updated_brief = {**locked_draft.brief, "storyboard_generation": sb_meta}
+                        updated_draft = dc_replace(
+                            locked_draft,
+                            brief=updated_brief,
+                            revision=locked_draft.revision + 1,
+                            updated_at=now,
+                        )
+                        await VideoProjectRepository(session).save(updated_draft)
             terminal = JobState.SUCCEEDED if report.acceptable else JobState.VALIDATION_FAILED
             await jobs.save(job.transition_to(terminal))
             return version.id

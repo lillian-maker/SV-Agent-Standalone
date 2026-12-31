@@ -31,6 +31,13 @@ test.describe("FACC-FIX-P one-sentence intent loop", () => {
     await expect(reviewSection).toBeVisible({ timeout: 10_000 });
     await expect(page.getByTestId("storyboard-preview-card-1")).toBeVisible();
 
+    // A5 fidelity assertions on draft review page
+    await expect(page.locator("body")).not.toContainText("undefined");
+    await expect(page.locator("body")).not.toContainText(/连接短暂中断|Connection interrupted/);
+    await expect(page.locator("video")).toHaveCount(0);
+    await expect(page.locator("body")).not.toContainText(/成片预览与技术评审|Final video & Quality check/);
+    await expect(page.locator("body")).toContainText(/已结算 0|Settled 0/);
+
     // Open read-only preview drawer and verify #fact- jump link.
     await page.getByTestId("btn-open-preview-shot-1").click();
     const drawer = page.getByTestId("storyboard-preview-drawer");
@@ -44,6 +51,12 @@ test.describe("FACC-FIX-P one-sentence intent loop", () => {
     await page.getByTestId("btn-approve-storyboard").click();
     await page.waitForURL(/\/projects\/proj-/);
     await expect(page.getByTestId("storyboard-scroll-strip")).toBeVisible({ timeout: 10_000 });
+
+    // A5 fidelity assertions on promoted shot workspace
+    await expect(page.locator("body")).not.toContainText("undefined");
+    await expect(page.locator("body")).not.toContainText(/连接短暂中断|Connection interrupted/);
+    await expect(page.locator("video")).toHaveCount(0);
+    await expect(page.getByTestId("storyboard-scroll-strip")).toContainText("v0");
   });
 
   test("rejecting a bound fact after generation shows stale banner and disables approve", async ({

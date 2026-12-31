@@ -1593,3 +1593,223 @@ async def test_high_cost_rate_limit_blocks_with_429_and_retry_after(
         assert r2.status_code == 429, r2.text
         assert r2.json()["code"] == "STUDIO_RATE_LIMITED"
         assert int(r2.headers["retry-after"]) >= 1
+
+
+async def test_promote_rejects_storyboard_from_other_draft_with_409_and_keeps_draft_unarchived(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """B1: promoting Draft A with Draft B's approved storyboard MUST return 409
+    STORYBOARD_BINDING_MISMATCH and leave Draft A unarchived with no promoted_to_project_id.
+    """
+    app, _oidc, sid, csrf = await _login_web_client(db_session, monkeypatch)
+    cookies = {WEB_SESSION_COOKIE_NAME: sid}
+    factory = async_sessionmaker(
+        db_session.bind,
+        expire_on_commit=False,
+        join_transaction_mode="create_savepoint",
+    )
+    await PointsLedgerRepository(
+        db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID
+    ).set_tenant_synthetic_credit_limit(50_000)
+
+    async def _create_draft_and_approved_sb(
+        client: AsyncClient, tag: str
+    ) -> tuple[UUID, str]:
+        r_intent = await client.post(
+            "/api/v1/studio/intents",
+            cookies=cookies,
+            headers=_csrf_headers(csrf, idempotency_key=f"ffixp-b1-int-{tag}"),
+            json={
+                "intent_kind": "idea_text",
+                "idea_text": f"保温{tag}；防漏{tag}",
+                "target_duration_seconds": 15,
+                "aspect_ratio": "9:16",
+                "fast_mode": False,
+            },
+        )
+        assert r_intent.status_code == 201, r_intent.text
+        pid = r_intent.json()["product_id"]
+        draft_id = UUID(r_intent.json()["project_id"])
+        prod = (await client.get(f"/api/v1/studio/products/{pid}", cookies=cookies)).json()
+        for f in prod["facts"]:
+            await client.patch(
+                f"/api/v1/products/{pid}/facts/{f['id']}",
+                cookies=cookies,
+                headers=_csrf_headers(csrf),
+                json={"status": "confirmed"},
+            )
+        r_gen = await client.post(
+            "/api/v1/studio/storyboard-generations",
+            cookies=cookies,
+            headers=_csrf_headers(csrf, idempotency_key=f"ffixp-b1-gen-{tag}"),
+            json={
+                "product_id": pid,
+                "project_id": str(draft_id),
+                "target_duration_seconds": 15,
+                "aspect_ratio": "9:16",
+            },
+        )
+        assert r_gen.status_code == 202, r_gen.text
+        job_id = UUID(r_gen.json()["job_id"])
+        await _run_guarded_script_worker(
+            factory, job_id=job_id, provider=_ConfirmedFactsScriptProvider()
+        )
+        sb_id = (
+            await client.get(f"/api/v1/studio/storyboard-generations/{job_id}", cookies=cookies)
+        ).json()["storyboard_id"]
+        assert sb_id is not None
+        r_appr = await client.post(
+            f"/api/v1/storyboards/{sb_id}/approval-events",
+            cookies=cookies,
+            headers=_csrf_headers(csrf, idempotency_key=f"ffixp-b1-appr-{tag}"),
+            json={"decision": "approved"},
+        )
+        assert r_appr.status_code == 201, r_appr.text
+        return draft_id, str(sb_id)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url=HTTPS_ORIGIN) as client:
+        draft_a, sb_a = await _create_draft_and_approved_sb(client, "A")
+        _draft_b, sb_b = await _create_draft_and_approved_sb(client, "B")
+
+        # Cross-draft storyboard MUST be rejected with 409 STORYBOARD_BINDING_MISMATCH.
+        r_bad = await client.post(
+            "/api/v1/studio/video-projects",
+            cookies=cookies,
+            headers=_csrf_headers(csrf, idempotency_key="ffixp-b1-bad"),
+            json={
+                "title": "Cross Draft Promote",
+                "storyboard_id": sb_b,
+                "source_draft_project_id": str(draft_a),
+                "target_duration_seconds": 15,
+                "aspect_ratio": "9:16",
+            },
+        )
+        assert r_bad.status_code == 409, r_bad.text
+        assert r_bad.json()["code"] == "STORYBOARD_BINDING_MISMATCH"
+        draft_a_rec = await db_session.get(VideoProjectRecord, draft_a)
+        assert draft_a_rec is not None
+        assert draft_a_rec.archived_at is None
+        assert draft_a_rec.brief.get("promoted_to_project_id") is None
+
+        # Own storyboard still promotes cleanly.
+        r_ok = await client.post(
+            "/api/v1/studio/video-projects",
+            cookies=cookies,
+            headers=_csrf_headers(csrf, idempotency_key="ffixp-b1-ok"),
+            json={
+                "title": "Own Draft Promote",
+                "storyboard_id": sb_a,
+                "source_draft_project_id": str(draft_a),
+                "target_duration_seconds": 15,
+                "aspect_ratio": "9:16",
+            },
+        )
+        assert r_ok.status_code == 201, r_ok.text
+
+
+async def test_stale_older_generation_finishing_late_does_not_overwrite_newer_draft_pointer(
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """B2: if job_1 and job_2 are queued on the same draft and job_2 finishes first,
+    when job_1 finishes late it MUST still persist its own StoryboardVersionRecord but
+    MUST NOT overwrite brief.storyboard_generation.{job_id,storyboard_id}.
+    """
+    app, _oidc, sid, csrf = await _login_web_client(db_session, monkeypatch)
+    cookies = {WEB_SESSION_COOKIE_NAME: sid}
+    factory = async_sessionmaker(
+        db_session.bind,
+        expire_on_commit=False,
+        join_transaction_mode="create_savepoint",
+    )
+    await PointsLedgerRepository(
+        db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID
+    ).set_tenant_synthetic_credit_limit(50_000)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url=HTTPS_ORIGIN) as client:
+        r_intent = await client.post(
+            "/api/v1/studio/intents",
+            cookies=cookies,
+            headers=_csrf_headers(csrf, idempotency_key="ffixp-b2-intent"),
+            json={
+                "intent_kind": "idea_text",
+                "idea_text": "耐用保温；轻巧便携",
+                "target_duration_seconds": 15,
+                "aspect_ratio": "9:16",
+                "fast_mode": False,
+            },
+        )
+        assert r_intent.status_code == 201, r_intent.text
+        pid = r_intent.json()["product_id"]
+        draft_id = UUID(r_intent.json()["project_id"])
+        prod = (await client.get(f"/api/v1/studio/products/{pid}", cookies=cookies)).json()
+        for f in prod["facts"]:
+            await client.patch(
+                f"/api/v1/products/{pid}/facts/{f['id']}",
+                cookies=cookies,
+                headers=_csrf_headers(csrf),
+                json={"status": "confirmed"},
+            )
+
+        r_j1 = await client.post(
+            "/api/v1/studio/storyboard-generations",
+            cookies=cookies,
+            headers=_csrf_headers(csrf, idempotency_key="ffixp-b2-j1"),
+            json={
+                "product_id": pid,
+                "project_id": str(draft_id),
+                "target_duration_seconds": 15,
+                "aspect_ratio": "9:16",
+            },
+        )
+        assert r_j1.status_code == 202, r_j1.text
+        job_1 = UUID(r_j1.json()["job_id"])
+
+        r_j2 = await client.post(
+            "/api/v1/studio/storyboard-generations",
+            cookies=cookies,
+            headers=_csrf_headers(csrf, idempotency_key="ffixp-b2-j2"),
+            json={
+                "product_id": pid,
+                "project_id": str(draft_id),
+                "target_duration_seconds": 15,
+                "aspect_ratio": "9:16",
+            },
+        )
+        assert r_j2.status_code == 202, r_j2.text
+        job_2 = UUID(r_j2.json()["job_id"])
+
+        # Newer job_2 completes FIRST.
+        await _run_guarded_script_worker(
+            factory, job_id=job_2, provider=_ConfirmedFactsScriptProvider()
+        )
+        poll_2 = (
+            await client.get(f"/api/v1/studio/storyboard-generations/{job_2}", cookies=cookies)
+        ).json()
+        assert poll_2["state"] == "succeeded"
+        sb_2 = poll_2["storyboard_id"]
+        assert sb_2 is not None
+
+        draft_after_j2 = (
+            await client.get(f"/api/v1/studio/video-projects/{draft_id}", cookies=cookies)
+        ).json()
+        assert draft_after_j2["latest_storyboard_job_id"] == str(job_2)
+        assert draft_after_j2["latest_storyboard_id"] == str(sb_2)
+
+        # Older job_1 finishes LATE: its own storyboard persists, draft pointer MUST stay on job_2/sb_2.
+        await _run_guarded_script_worker(
+            factory, job_id=job_1, provider=_ConfirmedFactsScriptProvider()
+        )
+        poll_1 = (
+            await client.get(f"/api/v1/studio/storyboard-generations/{job_1}", cookies=cookies)
+        ).json()
+        assert poll_1["state"] == "succeeded"
+        sb_1 = poll_1["storyboard_id"]
+        assert sb_1 is not None and sb_1 != sb_2
+
+        draft_after_j1 = (
+            await client.get(f"/api/v1/studio/video-projects/{draft_id}", cookies=cookies)
+        ).json()
+        assert draft_after_j1["latest_storyboard_job_id"] == str(job_2)
+        assert draft_after_j1["latest_storyboard_id"] == str(sb_2)

@@ -114,6 +114,56 @@ export function createMockApiMiddleware() {
   const dynamicStoryboardJobs = new Map();
   const promotedByDraft = new Map();
 
+  function buildDynamicProjectDetail({
+    id,
+    productId,
+    productTitle,
+    title,
+    storyboardId,
+    latestStoryboardJobId,
+    latestStoryboardId,
+    targetDurationSeconds,
+    aspectRatio,
+    gates,
+    now,
+    baseContextPointers,
+  }) {
+    return {
+      id,
+      title,
+      status: "draft",
+      target_duration_seconds: targetDurationSeconds,
+      aspect_ratio: aspectRatio,
+      storyboard_id: storyboardId,
+      latest_storyboard_job_id: latestStoryboardJobId,
+      latest_storyboard_id: latestStoryboardId,
+      promoted_to_project_id: null,
+      product_id: productId,
+      product_title: productTitle ?? null,
+      fast_mode: false,
+      is_archived: false,
+      is_legacy_single_clip: false,
+      gates,
+      credits_reserved: 0,
+      credits_settled: 0,
+      credits_released: 0,
+      provisional: true,
+      latest_event_sequence: 0,
+      final_video_url: null,
+      delivery_envelope_ready: false,
+      context_pointers: baseContextPointers ?? {
+        tenant_id: tenants[0].tenant_id,
+        scope_id: null,
+        matter_id: null,
+        case_id: null,
+        metric_version: null,
+      },
+      error_code: null,
+      created_at: now,
+      updated_at: now,
+    };
+  }
+
   function getOrSeedProduct(productId) {
     if (!dynamicProducts.has(productId)) {
       const sample = byId.get("product-detail-ok")?.response;
@@ -321,21 +371,35 @@ export function createMockApiMiddleware() {
       return;
     }
 
-    if (method === "GET" && /^\/api\/v1\/video-projects\/[^/]+\/events\/stream$/.test(pathname)) {
+    const sseMatch = pathname.match(/^\/api\/v1\/video-projects\/([^/]+)\/events\/stream$/);
+    if (method === "GET" && sseMatch) {
       const session = requireSession(req, res);
       if (!session) return;
-      const afterQuery = Number(searchParams.get("after_sequence") ?? "0");
-      const lastEventHeader = Number(req.headers["last-event-id"] ?? "0");
-      const after = Math.max(
-        Number.isFinite(afterQuery) ? afterQuery : 0,
-        Number.isFinite(lastEventHeader) ? lastEventHeader : 0,
-      );
+      const sseProjectId = decodeURIComponent(sseMatch[1]);
       res.writeHead(200, {
         "Content-Type": "text/event-stream; charset=utf-8",
         "Cache-Control": "no-cache, no-transform",
         Connection: "keep-alive",
         "X-Accel-Buffering": "no",
       });
+      if (dynamicProjects.has(sseProjectId)) {
+        res.write(": heartbeat\n\n");
+        const hbTimer = setInterval(() => {
+          if (!res.writableEnded) {
+            res.write(": heartbeat\n\n");
+          }
+        }, 15000);
+        const cleanup = () => clearInterval(hbTimer);
+        req.on("close", cleanup);
+        res.on("close", cleanup);
+        return;
+      }
+      const afterQuery = Number(searchParams.get("after_sequence") ?? "0");
+      const lastEventHeader = Number(req.headers["last-event-id"] ?? "0");
+      const after = Math.max(
+        Number.isFinite(afterQuery) ? afterQuery : 0,
+        Number.isFinite(lastEventHeader) ? lastEventHeader : 0,
+      );
       for (const evt of events.events) {
         if (evt.sequence <= after) continue;
         res.write(
@@ -451,22 +515,29 @@ export function createMockApiMiddleware() {
         updated_at: now,
       };
       dynamicStoryboardJobs.set(jobId, job);
-      const baseProj = structuredClone(byId.get("studio-project-detail-ok").response);
-      dynamicProjects.set(projectId, {
-        ...baseProj,
-        id: projectId,
-        product_id: productId,
-        title: `${prod?.title ?? "Product"} Draft`,
-        storyboard_id: null,
-        latest_storyboard_job_id: jobId,
-        latest_storyboard_id: null,
-        promoted_to_project_id: null,
-        status: "draft",
-        shot_count: 0,
-        target_duration_seconds: job.target_duration_seconds,
-        aspect_ratio: job.aspect_ratio,
-        updated_at: now,
-      });
+      const baseCtx = byId.get("studio-project-detail-ok")?.response?.context_pointers;
+      dynamicProjects.set(
+        projectId,
+        buildDynamicProjectDetail({
+          id: projectId,
+          productId,
+          productTitle: prod?.title ?? null,
+          title: prod?.title || "待确认商品视频草稿",
+          storyboardId: null,
+          latestStoryboardJobId: jobId,
+          latestStoryboardId: null,
+          targetDurationSeconds: job.target_duration_seconds,
+          aspectRatio: job.aspect_ratio,
+          gates: [
+            { gate_key: "script", status: "pending", updated_at: null },
+            { gate_key: "keyframes", status: "pending", updated_at: null },
+            { gate_key: "clips", status: "pending", updated_at: null },
+            { gate_key: "final", status: "pending", updated_at: null },
+          ],
+          now,
+          baseContextPointers: baseCtx,
+        }),
+      );
       dynamicShots.set(projectId, []);
       sendJson(
         res,
@@ -605,59 +676,90 @@ export function createMockApiMiddleware() {
             draft.promoted_to_project_id = newProjectId;
             draft.updated_at = new Date().toISOString();
           }
-          const baseProj = structuredClone(byId.get("studio-project-detail-ok").response);
+          const baseCtx = byId.get("studio-project-detail-ok")?.response?.context_pointers;
           const now = new Date().toISOString();
-          const newProj = {
-            ...baseProj,
+          const newProj = buildDynamicProjectDetail({
             id: newProjectId,
-            product_id: job.product_id,
-            title: draft?.title ?? body.title ?? baseProj.title,
-            storyboard_id: job.storyboard_id,
-            latest_storyboard_job_id: null,
-            latest_storyboard_id: null,
-            promoted_to_project_id: null,
-            target_duration_seconds: job.target_duration_seconds,
-            aspect_ratio: job.aspect_ratio,
-            status: "draft",
-            gates: (baseProj.gates ?? []).map((g) =>
-              g.gate_key === "script" ? { ...g, status: "approved" } : { ...g, status: "pending" },
-            ),
-            updated_at: now,
-          };
+            productId: job.product_id,
+            productTitle: draft?.product_title ?? null,
+            title: draft?.title ?? body.title ?? "待确认商品视频草稿",
+            storyboardId: job.storyboard_id,
+            latestStoryboardJobId: null,
+            latestStoryboardId: null,
+            targetDurationSeconds: job.target_duration_seconds,
+            aspectRatio: job.aspect_ratio,
+            gates: [
+              { gate_key: "script", status: "approved", updated_at: now },
+              { gate_key: "keyframes", status: "pending", updated_at: null },
+              { gate_key: "clips", status: "pending", updated_at: null },
+              { gate_key: "final", status: "pending", updated_at: null },
+            ],
+            now,
+            baseContextPointers: draft?.context_pointers ?? baseCtx,
+          });
           dynamicProjects.set(newProjectId, newProj);
           dynamicShots.set(
             newProjectId,
             preview.shots.map((s) => ({
               id: `shot-${crypto.randomUUID()}`,
-              project_id: newProjectId,
               position: s.position,
-              status: "pending",
               visual_prompt: s.visual_prompt,
               voiceover_text: s.voiceover_text,
               caption_text: s.caption_text,
               duration_seconds: s.duration_seconds,
               transition_type: "none",
-              version_number: 1,
-              keyframe_url: null,
-              clip_url: null,
               bound_fact_ids: s.bound_facts.map((f) => f.fact_id),
               bound_facts: s.bound_facts.map((f) => ({
-                id: f.fact_id,
+                fact_id: f.fact_id,
                 claim: f.claim,
                 status: f.status,
               })),
-              credits_reserved: 0,
-              credits_settled: 0,
-              credits_released: 0,
+              status: "pending",
+              current_version: 0,
+              keyframe_url: null,
+              clip_url: null,
+              credits_used: 0,
+              invalidated_downstream: false,
               latest_error_code: null,
               latest_user_message: null,
-              created_at: now,
               updated_at: now,
             })),
           );
           sendJson(res, 201, newProj);
           return;
         }
+      }
+    }
+
+    const projReviewMatch = pathname.match(/^\/api\/v1\/video-projects\/([^/]+)\/review$/);
+    if (method === "GET" && projReviewMatch) {
+      const pid = decodeURIComponent(projReviewMatch[1]);
+      if (dynamicProjects.has(pid)) {
+        sendProblem(res, 404, {
+          type: "/problems/video-project-review-not-found",
+          title: "Review not found",
+          status: 404,
+          detail: "No technical review available yet.",
+          code: "VIDEO_PROJECT_REVIEW_NOT_FOUND",
+          request_id: "req-mock-review-404",
+        });
+        return;
+      }
+    }
+
+    const projEnvMatch = pathname.match(/^\/api\/v1\/video-projects\/([^/]+)\/delivery-envelope$/);
+    if (method === "GET" && projEnvMatch) {
+      const pid = decodeURIComponent(projEnvMatch[1]);
+      if (dynamicProjects.has(pid)) {
+        sendProblem(res, 404, {
+          type: "/problems/delivery-envelope-not-found",
+          title: "Delivery envelope not found",
+          status: 404,
+          detail: "No delivery envelope available yet.",
+          code: "DELIVERY_ENVELOPE_NOT_FOUND",
+          request_id: "req-mock-env-404",
+        });
+        return;
       }
     }
 
@@ -678,6 +780,7 @@ export function createMockApiMiddleware() {
         sendJson(res, 200, {
           project_id: pid,
           total_duration_seconds: items.reduce((sum, item) => sum + item.duration_seconds, 0),
+          is_legacy_single_clip: false,
           items,
         });
         return;

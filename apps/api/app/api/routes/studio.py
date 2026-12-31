@@ -34,6 +34,9 @@ from app.adapters.db.models import (
     ProductFactRecord,
     ProductSnapshotRecord,
     ProductSourceRecord,
+    ScriptGenerationRecord,
+    ScriptVersionRecord,
+    StoryboardVersionRecord,
 )
 from app.adapters.db.points_ledger_repository import PointsLedgerRepository
 from app.adapters.db.session import get_db_session
@@ -1832,6 +1835,44 @@ async def create_studio_video_project(
                             title="Draft already has shots",
                             detail="Cannot promote a draft project that already has shots.",
                         )
+                    # FACC-FIX-P B1: verify storyboard_id belongs to this draft project.
+                    sb_meta = (
+                        draft_to_archive.brief.get("storyboard_generation")
+                        if isinstance(draft_to_archive.brief, dict)
+                        else None
+                    )
+                    meta_sb_id = (
+                        str(sb_meta.get("storyboard_id") or "")
+                        if isinstance(sb_meta, dict)
+                        else ""
+                    )
+                    belongs_to_draft = bool(meta_sb_id) and meta_sb_id == str(payload.storyboard_id)
+                    if not belongs_to_draft:
+                        sb_row = (
+                            await session.execute(
+                                select(StoryboardVersionRecord.id, ScriptGenerationRecord.configuration)
+                                .join(
+                                    ScriptVersionRecord,
+                                    ScriptVersionRecord.id == StoryboardVersionRecord.script_version_id,
+                                )
+                                .join(
+                                    ScriptGenerationRecord,
+                                    ScriptGenerationRecord.id == ScriptVersionRecord.generation_id,
+                                )
+                                .where(StoryboardVersionRecord.id == payload.storyboard_id)
+                            )
+                        ).first()
+                        if sb_row is not None:
+                            gen_cfg = sb_row[1] if isinstance(sb_row[1], dict) else {}
+                            raw_studio = gen_cfg.get("studio")
+                            studio_meta = raw_studio if isinstance(raw_studio, dict) else {}
+                            if str(studio_meta.get("project_id") or "") != str(draft_to_archive.id):
+                                raise ApiProblem(
+                                    status=409,
+                                    code="STORYBOARD_BINDING_MISMATCH",
+                                    title="Storyboard binding mismatch",
+                                    detail="The specified storyboard does not belong to this draft project.",
+                                )
                     # FACC-FIX-P condition #1: inherit all key fields from draft project.
                     effective_title = draft_to_archive.title or payload.title
                     effective_duration = (

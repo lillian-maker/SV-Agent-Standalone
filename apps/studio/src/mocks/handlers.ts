@@ -136,6 +136,9 @@ const handledKeys = new Set([
   "POST /api/v1/storyboards/{storyboard_id}/approval-events",
   "POST /api/v1/studio/video-projects",
   "GET /api/v1/studio/video-projects/{project_id}",
+  "GET /api/v1/video-projects/{project_id}/shots",
+  "GET /api/v1/video-projects/{project_id}/review",
+  "GET /api/v1/video-projects/{project_id}/delivery-envelope",
 ]);
 
 interface MockStoryboardJob {
@@ -157,12 +160,63 @@ interface MockStoryboardJob {
 
 const mockStoryboardJobs = new Map<string, MockStoryboardJob>();
 const mockDynamicProjects = new Map<string, Record<string, unknown>>();
+const mockDynamicShots = new Map<string, Array<Record<string, unknown>>>();
 const mockPromotedByDraft = new Map<string, string>();
 
 export function resetStoryboardMockFlow() {
   mockStoryboardJobs.clear();
   mockDynamicProjects.clear();
+  mockDynamicShots.clear();
   mockPromotedByDraft.clear();
+}
+
+function buildMockDynamicProjectDetail(input: {
+  id: string;
+  productId: string;
+  productTitle: string | null;
+  title: string;
+  storyboardId: string | null;
+  latestStoryboardJobId: string | null;
+  latestStoryboardId: string | null;
+  targetDurationSeconds: 15 | 30;
+  aspectRatio: "9:16" | "16:9" | "1:1";
+  gates: Array<{ gate_key: string; status: string; updated_at: string | null }>;
+  now: string;
+}): Record<string, unknown> {
+  return {
+    id: input.id,
+    title: input.title,
+    status: "draft",
+    target_duration_seconds: input.targetDurationSeconds,
+    aspect_ratio: input.aspectRatio,
+    storyboard_id: input.storyboardId,
+    latest_storyboard_job_id: input.latestStoryboardJobId,
+    latest_storyboard_id: input.latestStoryboardId,
+    promoted_to_project_id: null,
+    product_id: input.productId,
+    product_title: input.productTitle,
+    fast_mode: false,
+    is_archived: false,
+    is_legacy_single_clip: false,
+    gates: input.gates,
+    credits_reserved: 0,
+    credits_settled: 0,
+    credits_released: 0,
+    provisional: true,
+    latest_event_sequence: 0,
+    final_video_url: null,
+    delivery_envelope_ready: false,
+    context_pointers: {
+      tenant_id: activeTenantId,
+      scope_id: null,
+      matter_id: null,
+      case_id: null,
+      metric_version: null,
+    },
+    error_code: null,
+    created_at: input.now,
+    updated_at: input.now,
+  };
 }
 
 function buildMockStoryboardPreview(job: MockStoryboardJob) {
@@ -259,8 +313,24 @@ export const handlers = [
       expires_in_seconds: ok.expires_in_seconds,
     });
   }),
-  http.get("/api/v1/video-projects/:projectId/events/stream", ({ request }) => {
+  http.get("/api/v1/video-projects/:projectId/events/stream", ({ params, request }) => {
     if (!signedIn) return problemResponse("auth-session-err");
+    const projectId = String(params.projectId ?? "");
+    if (mockDynamicProjects.has(projectId)) {
+      const encoder = new TextEncoder();
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(encoder.encode(": heartbeat\n\n"));
+        },
+      });
+      return new HttpResponse(stream, {
+        status: 200,
+        headers: {
+          "Content-Type": "text/event-stream; charset=utf-8",
+          "Cache-Control": "no-cache, no-transform",
+        },
+      });
+    }
     const url = new URL(request.url);
     const afterQuery = Number(url.searchParams.get("after_sequence") ?? "0");
     const lastId = Number(request.headers.get("Last-Event-ID") ?? "0");
@@ -334,19 +404,28 @@ export const handlers = [
       updated_at: now,
     };
     mockStoryboardJobs.set(jobId, job);
-    const baseProj = findMockSample("studio-project-detail-ok").response as Record<string, unknown>;
-    mockDynamicProjects.set(projectId, {
-      ...baseProj,
-      id: projectId,
-      product_id: productId,
-      storyboard_id: null,
-      latest_storyboard_job_id: jobId,
-      latest_storyboard_id: null,
-      promoted_to_project_id: null,
-      status: "draft",
-      shot_count: 0,
-      updated_at: now,
-    });
+    mockDynamicProjects.set(
+      projectId,
+      buildMockDynamicProjectDetail({
+        id: projectId,
+        productId,
+        productTitle: "Product",
+        title: "Product",
+        storyboardId: null,
+        latestStoryboardJobId: jobId,
+        latestStoryboardId: null,
+        targetDurationSeconds: job.target_duration_seconds,
+        aspectRatio: job.aspect_ratio,
+        gates: [
+          { gate_key: "script", status: "pending", updated_at: null },
+          { gate_key: "keyframes", status: "pending", updated_at: null },
+          { gate_key: "clips", status: "pending", updated_at: null },
+          { gate_key: "final", status: "pending", updated_at: null },
+        ],
+        now,
+      }),
+    );
+    mockDynamicShots.set(projectId, []);
     return HttpResponse.json(
       {
         job_id: jobId,
@@ -441,7 +520,6 @@ export const handlers = [
       target_duration_seconds?: number;
       aspect_ratio?: string;
     };
-    const baseProj = findMockSample("studio-project-detail-ok").response as Record<string, unknown>;
     if (body.source_draft_project_id) {
       const existing = mockPromotedByDraft.get(body.source_draft_project_id);
       if (existing) {
@@ -500,17 +578,58 @@ export const handlers = [
           archived_at: new Date().toISOString(),
         });
       }
-      const created = {
-        ...baseProj,
+      const now = new Date().toISOString();
+      const created = buildMockDynamicProjectDetail({
         id: newId,
-        title: body.title ?? (draftRec?.title as string | undefined) ?? baseProj.title,
-        storyboard_id: body.storyboard_id ?? null,
-        promoted_to_project_id: null,
-        latest_storyboard_job_id: null,
-        latest_storyboard_id: null,
-        status: "draft",
-      };
+        productId: job?.product_id ?? String(draftRec?.product_id ?? ""),
+        productTitle: (draftRec?.product_title as string | null | undefined) ?? null,
+        title: body.title ?? (draftRec?.title as string | undefined) ?? "Product",
+        storyboardId: body.storyboard_id ?? null,
+        latestStoryboardJobId: null,
+        latestStoryboardId: null,
+        targetDurationSeconds: job?.target_duration_seconds ?? (body.target_duration_seconds === 30 ? 30 : 15),
+        aspectRatio:
+          job?.aspect_ratio ??
+          (body.aspect_ratio === "16:9" || body.aspect_ratio === "1:1" ? body.aspect_ratio : "9:16"),
+        gates: [
+          { gate_key: "script", status: "approved", updated_at: now },
+          { gate_key: "keyframes", status: "pending", updated_at: null },
+          { gate_key: "clips", status: "pending", updated_at: null },
+          { gate_key: "final", status: "pending", updated_at: null },
+        ],
+        now,
+      });
       mockDynamicProjects.set(newId, created);
+      if (job) {
+        const preview = buildMockStoryboardPreview(job);
+        mockDynamicShots.set(
+          newId,
+          preview.shots.map((s) => ({
+            id: `shot-${newId}-${s.position}`,
+            position: s.position,
+            visual_prompt: s.visual_prompt,
+            voiceover_text: s.voiceover_text,
+            caption_text: s.caption_text,
+            duration_seconds: s.duration_seconds,
+            transition_type: "none",
+            bound_fact_ids: s.bound_facts.map((f) => f.fact_id),
+            bound_facts: s.bound_facts.map((f) => ({
+              fact_id: f.fact_id,
+              claim: f.claim,
+              status: f.status,
+            })),
+            status: "pending",
+            current_version: 0,
+            keyframe_url: null,
+            clip_url: null,
+            credits_used: 0,
+            invalidated_downstream: false,
+            latest_error_code: null,
+            latest_user_message: null,
+            updated_at: now,
+          })),
+        );
+      }
       return HttpResponse.json(created, { status: 201 });
     }
     const sample = findMockSample("studio-project-detail-ok");
@@ -522,6 +641,59 @@ export const handlers = [
     const dynamic = mockDynamicProjects.get(projectId);
     if (dynamic) return HttpResponse.json(dynamic);
     const sample = findMockSample("studio-project-detail-ok");
+    return HttpResponse.json(sample.response as Record<string, unknown>, { status: sample.status });
+  }),
+  http.get("/api/v1/video-projects/:projectId/shots", ({ params }) => {
+    if (!signedIn) return problemResponse("auth-session-err");
+    const projectId = String(params.projectId ?? "");
+    const shots = mockDynamicShots.get(projectId);
+    if (shots) {
+      return HttpResponse.json({
+        project_id: projectId,
+        total_duration_seconds: shots.reduce((sum, s) => sum + Number(s.duration_seconds ?? 0), 0),
+        is_legacy_single_clip: false,
+        items: shots,
+      });
+    }
+    const sample = findMockSample("shots-list-ok");
+    return HttpResponse.json(sample.response as Record<string, unknown>, { status: sample.status });
+  }),
+  http.get("/api/v1/video-projects/:projectId/review", ({ params }) => {
+    if (!signedIn) return problemResponse("auth-session-err");
+    const projectId = String(params.projectId ?? "");
+    if (mockDynamicProjects.has(projectId)) {
+      return HttpResponse.json(
+        {
+          type: "/problems/video-project-review-not-found",
+          title: "Review not found",
+          status: 404,
+          detail: "No technical review available yet.",
+          code: "VIDEO_PROJECT_REVIEW_NOT_FOUND",
+          request_id: "req-msw-review-404",
+        },
+        { status: 404, headers: { "Content-Type": "application/problem+json" } },
+      );
+    }
+    const sample = findMockSample("review-get-ok");
+    return HttpResponse.json(sample.response as Record<string, unknown>, { status: sample.status });
+  }),
+  http.get("/api/v1/video-projects/:projectId/delivery-envelope", ({ params }) => {
+    if (!signedIn) return problemResponse("auth-session-err");
+    const projectId = String(params.projectId ?? "");
+    if (mockDynamicProjects.has(projectId)) {
+      return HttpResponse.json(
+        {
+          type: "/problems/delivery-envelope-not-found",
+          title: "Delivery envelope not found",
+          status: 404,
+          detail: "No delivery envelope available yet.",
+          code: "DELIVERY_ENVELOPE_NOT_FOUND",
+          request_id: "req-msw-env-404",
+        },
+        { status: 404, headers: { "Content-Type": "application/problem+json" } },
+      );
+    }
+    const sample = findMockSample("delivery-envelope-ok");
     return HttpResponse.json(sample.response as Record<string, unknown>, { status: sample.status });
   }),
   http.get("/api/v1/media-assets/:assetId/file", ({ request }) => {
