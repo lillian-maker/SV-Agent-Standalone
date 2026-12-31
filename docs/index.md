@@ -43,6 +43,7 @@
 - [Leak detection](operations/leak-detection.md)：`tools/ops/check_resource_leaks.py` 短时校验与 24 小时人工浸泡验证步骤。
 - [Production architecture](operations/production-architecture.md)：服务器、PostgreSQL、COS、发布、备份与分阶段迁移架构。
 - **Web Studio contracts and product specification (W0-2)**: [Product spec](product/studio/product-spec.md)、[OpenAPI 3.1 draft](product/studio/api-contract.openapi.yaml)、[Event stream contract](product/studio/event-stream-contract.md)、[Delivery & points comparison](product/studio/delivery-envelope-comparison.md)、[MCP tools & D-72 comparison](product/studio/mcp-tools-comparison.md)（合成假数据位于 `docs/product/studio/mocks/`）。
+- **Web Studio product design and offline prototype (F0)**: [Design index](product/studio/design/README.md)、[Token manifest](product/studio/design/tokens.json)、[Spec gaps](product/studio/design/02-spec-gaps.md)、[Information architecture](product/studio/design/03-information-architecture.md)、[Offline clickable prototype](product/studio/design/prototype/index.html)、[Responsive proposal](product/studio/design/08-responsive-proposal.md)、[Contract issues](product/studio/design/09-contract-issues.md)。
 - Scoped Agent guides：进入高风险目录前读取 [SV-Agent domain](../apps/api/app/domain/sv_agent/AGENTS.md)、[migrations](../migrations/AGENTS.md)、[Momcozy asset tools](../tools/momcozy_assets/AGENTS.md)、[Studio frontend](../apps/studio/AGENTS.md) 或 [SV-Agent Web feature](../apps/web/src/features/sv-agent/AGENTS.md)；它们只增加局部规则，根 `AGENTS.md` 仍是全局 authority。
 
 ## Domain language and decisions
