@@ -84,4 +84,14 @@ GET /api/v1/video-projects/{id}/budget
 
 PostgreSQL 集成与并发测试覆盖 `/budget` 对真实事件的汇总、`reserve_*` 原子互斥与 10 并发 worker 防双提。
 
+## 7. 全局付费急停开关（M3-5）
+
+与项目级硬顶（本页 §2）及商业扣费锁 `REM_STORE_WORKFLOW_LIVE_CHARGE_ENABLED`（默认 `false`）物理独立：
+
+- **环境变量基线**：`REM_PAID_CALLS_ENABLED`（默认 `true`）。置为 `false` 时所有新出站付费提交一律被拦截。
+- **运行期 Redis 覆盖键**：`REM_PAID_CALLS_REDIS_KEY`（默认 `rem:ops:paid_calls_enabled`）。可通过 `python -m app.application.paid_calls_guard disable|enable|clear|status` 秒级切换，无需重启容器。
+- **阻断行为**：触发时 `ensure_paid_calls_enabled()` 抛出 `StepBlocked`，稳定错误码为 `PAID_CALLS_DISABLED`（HTTP 映射为 `503`），并在 Redis 不可达时按 `0.2s` 超时回退至环境变量基线。
+- **告警规则**：`SvAgentPaidCallsKillSwitchActive`（`sv_agent_paid_calls_enabled == 0` 持续 `30s`）。
+  > 已知观测缺口（W5-V2 `V2-OBS-01`）：`apps/api/app/api/metrics.py` 当前在 `/metrics` 抓取时只同步环境变量 `settings.paid_calls_enabled`，未读取 Redis 覆盖键；仅运行期改写 Redis 键而无 `provider_settings` 查询时，该告警不会自动触发，运维需结合 `paid_calls_guard status` 复核。
+
 护栏只限制用量，不证明 provider 实际扣费；费用仍以腾讯云账单为准。账单是月度产品汇总，不是项目级归因。

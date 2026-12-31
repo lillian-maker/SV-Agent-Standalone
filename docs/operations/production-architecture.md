@@ -1,7 +1,7 @@
 # 生产架构规划
 
-> 更新日期：2026-12-26  
-> 状态：M1–M3 生产加固核心已落地（COS 双写与 `REM_COS_LEGACY_READ_PREFIXES` 只读回源、多租户与 Desktop Bearer、迁移至 `0032_data_align_mcp_idempotency`、JSON stdout 日志、`/metrics` 与告警规则、`infra/ops/` 备份/对账/回滚脚本、`release-images.yml`、`REM_PAID_CALLS_ENABLED` 急停）。旧粉台四阶段退役见 [`legacy-pink-console-retirement.md`](legacy-pink-console-retirement.md)。本文保留部分早期目标拓扑说明，真实域名、桶名与服务器路径均以占位符 `<PUBLIC_DOMAIN>` / `<EDGE_NETWORK>` / `<OPS_SCRIPTS_DIR>` 代替。
+> 更新日期：2027-01-01（W5-V2 校准当前迁移 head `0042_project_cancelled_status` 与 `apps/studio` + `mcp-gateway` 双源部署形态）
+> 状态：M1–M3 及 W1–W4 架构核心已落地（COS 双写与 `REM_COS_LEGACY_READ_PREFIXES` 只读回源、多租户与 Desktop Bearer + Web 会话/CSRF、统一分镜与多镜头合成、Studio API/SSE/直传、MCP 独立源持久化、迁移至 `0042_project_cancelled_status`、JSON stdout 日志、`/metrics` 与告警规则、`infra/ops/` 备份/对账/回滚脚本、`release-images.yml`、`REM_PAID_CALLS_ENABLED` 急停）。旧粉台四阶段退役见 [`legacy-pink-console-retirement.md`](legacy-pink-console-retirement.md)；上线速查见 [`launch-runbook.md`](launch-runbook.md)。本文保留部分早期目标拓扑说明，真实域名、桶名与服务器路径均以占位符 `<PUBLIC_DOMAIN>` / `<EDGE_NETWORK>` / `<OPS_SCRIPTS_DIR>` 代替。
 
 ## 1. 目标
 
@@ -17,9 +17,9 @@
 
 | 层 | 当前实现 | 主要问题 |
 | --- | --- | --- |
-| Edge | 腾讯云服务器上的共享 nginx，`/` 旧站，`/console/` SV-Agent | 单机；公开访问；上传体限制曾为约 1 MB |
-| Compute | 单台 Docker Compose：api、worker、reconciler、redis、web | worker 与 API 共享 CPU/内存；ffmpeg 可能拖慢 API |
-| PostgreSQL | 托管 PG 的独立 `sv_agent` 库，迁移唯一 head 为 `0032_data_align_mcp_idempotency`（`alembic check` 0 漂移） | 角色、PITR 演练与连接池告警按生产环境持续验证 |
+| Edge | 双源反向代理（`infra/reverse-proxy.example.conf`）：网页源 `web:8080`（`/` 为 `apps/studio/dist`，`/ops/` 为隔离旧调试台），MCP 独立源 `mcp-gateway:8081` | 历史单机过渡形态为 `/` 旧站 + `/console/`；上线需按 [上线前人工事项清单](pre-launch-manual-checklist.md) 绑定双域名与 TLS |
+| Compute | 单台 Docker Compose：`postgres`（可选 `local-db`）、`redis`、`migrate`、`api`、`worker`、`reconciler`、`web`、`mcp-gateway` | worker 与 API 共享 CPU/内存；ffmpeg 可能拖慢 API |
+| PostgreSQL | 托管 PG 的独立 `sv_agent` 库，迁移唯一 head 为 `0042_project_cancelled_status`（`alembic check` 0 漂移） | 角色、PITR 演练与连接池告警按生产环境持续验证 |
 | Object storage | **已实现 COS 双写**（`DualWriteObjectStore` + `REM_COS_LEGACY_READ_PREFIXES` 只读回源），本地卷仅作缓存 | 需专用 CAM 子账号与版本控制/生命周期持续巡检 |
 | COS bucket | 已验证可读写；已有 `media/` 前缀；当前 ACL 仅根账号 FULL_CONTROL，版本控制未开启 | 需要专用 CAM 子账号、独立 `sv-agent/` 前缀、版本控制和生命周期 |
 | Media metadata | `video_project_assets` 和 `assemble_final` 保存本地 `storage_path` | 路径绑定单机；没有 bucket/key 语义 |

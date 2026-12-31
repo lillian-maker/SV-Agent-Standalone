@@ -10,6 +10,7 @@ COMPOSE_FILE="infra/docker-compose.prod.yml"
 COMPOSE_PROJECT="sv-agent-prod"
 EXTRA_PROFILES=()
 HEALTH_URL="http://127.0.0.1:8080/health/ready"
+MCP_HEALTH_URL=""
 TIMEOUT_SECONDS=60
 
 while [[ $# -gt 0 ]]; do
@@ -20,6 +21,7 @@ while [[ $# -gt 0 ]]; do
     --project) COMPOSE_PROJECT="$2"; shift 2 ;;
     --profile) EXTRA_PROFILES+=(--profile "$2"); shift 2 ;;
     --health-url) HEALTH_URL="$2"; shift 2 ;;
+    --mcp-health-url) MCP_HEALTH_URL="$2"; shift 2 ;;
     --timeout) TIMEOUT_SECONDS="$2"; shift 2 ;;
     *) echo "Unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -45,26 +47,47 @@ else
   printf '\nREM_IMAGE_TAG=%s\n' "${TO_TAG}" >> "${TMP_ENV}"
 fi
 
+SERVICES=(api worker reconciler web)
+HAS_MCP=0
+if docker compose -p "${COMPOSE_PROJECT}" --env-file "${TMP_ENV}" \
+  -f "${COMPOSE_FILE}" "${EXTRA_PROFILES[@]}" \
+  config --services 2>/dev/null | grep -qx 'mcp-gateway'; then
+  SERVICES+=(mcp-gateway)
+  HAS_MCP=1
+fi
+
 # Verify target images exist in registry before switching live services.
 docker compose -p "${COMPOSE_PROJECT}" --env-file "${TMP_ENV}" \
   -f "${COMPOSE_FILE}" "${EXTRA_PROFILES[@]}" \
-  pull api worker reconciler web
+  pull "${SERVICES[@]}"
 
 mv "${TMP_ENV}" "${ENV_FILE}"
 
 docker compose -p "${COMPOSE_PROJECT}" --env-file "${ENV_FILE}" \
   -f "${COMPOSE_FILE}" "${EXTRA_PROFILES[@]}" \
-  up -d --no-build --no-deps api worker reconciler web
+  up -d --no-build --no-deps "${SERVICES[@]}"
 
 DEADLINE=$((START_TS + TIMEOUT_SECONDS))
 while true; do
+  API_OK=0
+  MCP_OK=1
   if curl -fsS --max-time 3 "${HEALTH_URL}" >/dev/null 2>&1; then
+    API_OK=1
+  fi
+  if [[ ${HAS_MCP} -eq 1 && -n "${MCP_HEALTH_URL}" ]]; then
+    if curl -fsS --max-time 3 "${MCP_HEALTH_URL}" >/dev/null 2>&1; then
+      MCP_OK=1
+    else
+      MCP_OK=0
+    fi
+  fi
+  if [[ ${API_OK} -eq 1 && ${MCP_OK} -eq 1 ]]; then
     ELAPSED=$(($(date +%s) - START_TS))
-    echo "ROLLBACK_OK tag=${TO_TAG} elapsed_seconds=${ELAPSED}"
+    echo "ROLLBACK_OK tag=${TO_TAG} services=${SERVICES[*]} elapsed_seconds=${ELAPSED}"
     exit 0
   fi
   if [[ $(date +%s) -ge ${DEADLINE} ]]; then
-    echo "ERROR: /health/ready did not recover within ${TIMEOUT_SECONDS}s after rollback to ${TO_TAG}" >&2
+    echo "ERROR: health check(s) did not recover within ${TIMEOUT_SECONDS}s after rollback to ${TO_TAG} (api_ok=${API_OK} mcp_ok=${MCP_OK})" >&2
     exit 1
   fi
   sleep 1
