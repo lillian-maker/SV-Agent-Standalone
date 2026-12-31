@@ -35,6 +35,7 @@ import { StickyBar } from "../../components/ui/StickyBar";
 import { useI18n } from "../../i18n/useI18n";
 import { useAuth } from "../auth/useAuth";
 import { formatIsoDate } from "../billing/formatters";
+import { pluralEn } from "../shared/pluralize";
 import { AssetDetailDrawer } from "./AssetDetailDrawer";
 import {
   assetsApi,
@@ -332,7 +333,7 @@ export function AssetsPage() {
         <div className="flex flex-wrap items-center gap-sm">
           {filteredItems.length > 0 ? (
             <NeutralBadge>
-              {`${m.loadedCountPrefix} ${new Intl.NumberFormat(locale).format(filteredItems.length)} ${m.loadedCountUnit}`}
+              {`${m.loadedCountPrefix} ${new Intl.NumberFormat(locale).format(filteredItems.length)} ${locale === "en-US" ? pluralEn(filteredItems.length, "asset") : m.loadedCountUnit}`}
             </NeutralBadge>
           ) : null}
           <SecondaryButton

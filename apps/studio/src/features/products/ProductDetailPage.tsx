@@ -18,6 +18,7 @@ import { StickyBar } from "../../components/ui/StickyBar";
 import { SurfaceWell } from "../../components/ui/SurfaceWell";
 import { Textarea, TextInput } from "../../components/ui/TextField";
 import { SafeThumbnail } from "../create/components/SafeThumbnail";
+import { pluralEn } from "../shared/pluralize";
 import {
   batchUpdateProductFactStatus,
   createProductFact,
@@ -235,9 +236,14 @@ export function ProductDetailPage() {
         impactedCount > 0
           ? t("batchUpdatedImpactedNotice", {
               n: formatCount(result.updated_count),
+              pointWord: pluralEn(result.updated_count, "selling point"),
               m: formatCount(impactedCount),
+              projectWord: pluralEn(impactedCount, "project"),
             })
-          : t("batchUpdatedNotice", { n: formatCount(result.updated_count) }),
+          : t("batchUpdatedNotice", {
+              n: formatCount(result.updated_count),
+              pointWord: pluralEn(result.updated_count, "selling point"),
+            }),
       );
       void queryClient.invalidateQueries({ queryKey: detailQueryKey });
       void queryClient.invalidateQueries({ queryKey: ["studio", "products", "list"] });
@@ -659,10 +665,19 @@ export function ProductDetailPage() {
           pendingDialog?.kind === "single_reject"
             ? t("actionRejectDialogDesc")
             : pendingDialog?.targetStatus === "confirmed"
-              ? t("batchConfirmDialogDesc", { count: formatCount(pendingDialog?.factIds.length ?? 0) })
+              ? t("batchConfirmDialogDesc", {
+                  count: formatCount(pendingDialog?.factIds.length ?? 0),
+                  pointWord: pluralEn(pendingDialog?.factIds.length ?? 0, "selling point"),
+                })
               : pendingDialog?.targetStatus === "locked"
-                ? t("batchLockDialogDesc", { count: formatCount(pendingDialog?.factIds.length ?? 0) })
-                : t("batchRejectDialogDesc", { count: formatCount(pendingDialog?.factIds.length ?? 0) })
+                ? t("batchLockDialogDesc", {
+                    count: formatCount(pendingDialog?.factIds.length ?? 0),
+                    pointWord: pluralEn(pendingDialog?.factIds.length ?? 0, "selling point"),
+                  })
+                : t("batchRejectDialogDesc", {
+                    count: formatCount(pendingDialog?.factIds.length ?? 0),
+                    pointWord: pluralEn(pendingDialog?.factIds.length ?? 0, "selling point"),
+                  })
         }
         confirmLabel={
           pendingDialog?.targetStatus === "confirmed"
@@ -686,6 +701,7 @@ export function ProductDetailPage() {
                 <li>
                   {t("referencedMoreTemplate", {
                     n: formatCount(pendingDialog.impactedExtraCount),
+                    projectWord: pluralEn(pendingDialog.impactedExtraCount, "project"),
                   })}
                 </li>
               ) : null}

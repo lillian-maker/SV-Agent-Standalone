@@ -8,6 +8,7 @@ import { SecondaryButton } from "../../../components/ui/Button";
 import { CustomCheckbox } from "../../../components/ui/CustomCheckbox";
 import { StatusBadge } from "../../../components/ui/StatusBadge";
 import { cn } from "../../../lib/utils";
+import { pluralEn } from "../../shared/pluralize";
 import { useProductsMessages } from "../messages";
 
 export type StudioFactItem = StudioProductDetailOutput["facts"][number];
@@ -130,13 +131,19 @@ export function SellingPointRow({
                   ))}
                   {remainingCount > 0 ? (
                     <NeutralBadge>
-                      {t("referencedMoreTemplate", { n: formatCount(remainingCount) })}
+                      {t("referencedMoreTemplate", {
+                        n: formatCount(remainingCount),
+                        projectWord: pluralEn(remainingCount, "project"),
+                      })}
                     </NeutralBadge>
                   ) : null}
                 </>
               ) : totalRefCount > 0 ? (
                 <NeutralBadge>
-                  {t("referencedMoreTemplate", { n: formatCount(totalRefCount) })}
+                  {t("referencedMoreTemplate", {
+                    n: formatCount(totalRefCount),
+                    projectWord: pluralEn(totalRefCount, "project"),
+                  })}
                 </NeutralBadge>
               ) : (
                 <span>{t("referencedNone")}</span>

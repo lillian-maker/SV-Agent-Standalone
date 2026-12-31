@@ -181,9 +181,10 @@ export function classifyWorkspaceFailure(
   errorCode: string | null | undefined,
   rawMessage: string | null | undefined,
   msg: FailureMessageBundle,
+  locale: Locale = "zh-CN",
 ): WorkspaceFailureView {
   const code = (errorCode ?? "UNKNOWN_ERROR").toUpperCase();
-  const safeDetail = sanitizeSellerText(rawMessage);
+  const safeDetail = locale === "en-US" ? null : sanitizeSellerText(rawMessage);
 
   switch (code) {
     case "SHOT_GENERATION_FAILED":

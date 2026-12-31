@@ -8,6 +8,7 @@ import { Card } from "../../../components/ui/Card";
 import { GlassTooltip } from "../../../components/ui/GlassTooltip";
 import { ProgressBar } from "../../../components/ui/ProgressBar";
 import { StatusBadge } from "../../../components/ui/StatusBadge";
+import { formatCreditsUnit, pluralEn } from "../../shared/pluralize";
 import { ProjectThumbnail } from "./ProjectThumbnail";
 import { formatProjectDate, useProjectListMessages } from "./messages";
 import { resolveProjectStatusBadge } from "./projectStatusBadge";
@@ -25,7 +26,7 @@ export function ProjectCard({
   onNavigate,
   isArchiving = false,
 }: ProjectCardProps) {
-  const { t, formatCredits } = useProjectListMessages();
+  const { locale, t, formatCredits } = useProjectListMessages();
   const badge = resolveProjectStatusBadge(project);
   const isArchived = Boolean(project.is_archived);
   const progressPercent =
@@ -97,6 +98,7 @@ export function ProjectCard({
               {t("shotsProgressTemplate", {
                 done: project.completed_shot_count,
                 total: project.shot_count,
+                shotWord: pluralEn(project.shot_count, "shot"),
               })}
             </span>
           </div>
@@ -115,7 +117,12 @@ export function ProjectCard({
 
           <div className="mt-auto flex flex-wrap items-center justify-between gap-xs pt-xs text-caption text-on-surface-muted tabular-nums">
             <span className="inline-flex items-center gap-xs">
-              <span>{t("creditsUsedTemplate", { n: formatCredits(project.credits_used) })}</span>
+              <span>
+                {t("creditsUsedTemplate", {
+                  n: formatCredits(project.credits_used),
+                  creditWord: formatCreditsUnit(locale, project.credits_used),
+                })}
+              </span>
               {project.provisional ? (
                 <NeutralBadge>{t("provisionalBadge")}</NeutralBadge>
               ) : null}

@@ -6,6 +6,7 @@ import { StatusBadge } from "../../../../components/ui/StatusBadge";
 import { StickyBar } from "../../../../components/ui/StickyBar";
 import { useI18n } from "../../../../i18n/useI18n";
 import { formatCredits, getProjectStatusVariant } from "../../shared/statusMap";
+import { formatCreditsUnit, pluralEn } from "../../../shared/pluralize";
 import type { CreditEstimateOutput, StudioProjectDetailOutput } from "../../shared/types";
 import { interpolate, useWorkspaceMessages, type WorkspaceMessages } from "../workspaceMessages";
 
@@ -66,7 +67,7 @@ export function ProjectTopBar({
   const m = useWorkspaceMessages();
 
   const estimatedLabel = estimate
-    ? `${formatCredits(locale, estimate.estimated_credits)} ${m.creditsUnit}`
+    ? `${formatCredits(locale, estimate.estimated_credits)} ${formatCreditsUnit(locale, estimate.estimated_credits)}`
     : null;
 
   const streamNotice =
@@ -129,7 +130,7 @@ export function ProjectTopBar({
         <div className="flex flex-wrap items-center gap-sm">
           <span className="inline-flex items-center gap-xs text-body-sm font-medium text-on-surface tabular-nums">
             <Film className="h-3.5 w-3.5 text-primary" aria-hidden="true" />
-            <span>{`${totalDurationSeconds}${m.secondsUnit} · ${project.aspect_ratio} · ${interpolate(m.shotCountLabel, { count: shotCount })}`}</span>
+            <span>{`${totalDurationSeconds}${m.secondsUnit} · ${project.aspect_ratio} · ${interpolate(m.shotCountLabel, { count: shotCount, shotWord: pluralEn(shotCount, "shot") })}`}</span>
           </span>
 
           <span className="inline-flex flex-wrap items-center gap-xs rounded-full bg-surface-soft px-sm py-0.5 text-caption font-medium text-on-surface-body tabular-nums">
@@ -150,7 +151,7 @@ export function ProjectTopBar({
                 value: formatCredits(locale, project.credits_released),
               })}
             </span>
-            <span>{m.creditsUnit}</span>
+            <span>{formatCreditsUnit(locale, project.credits_released)}</span>
           </span>
 
           {project.provisional ? (
