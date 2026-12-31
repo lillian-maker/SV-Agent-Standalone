@@ -637,7 +637,7 @@ async def test_derive_locales_and_aspect_dry_run_no_writes_and_match_ledger(
             assert r_dry_regen.status_code == 200, r_dry_regen.text
             assert await _db_counts(factory, tid) == snap_regen_ar
             dry_regen_credits = r_dry_regen.json()["total_estimated_credits"]
-            assert dry_regen_credits == 375  # 3 shots * 5s * 25 cr/s
+            assert dry_regen_credits == 399  # 3 * (5s * 25 cr/s + 8 dubbing_tts, no reused TTS)
             r_real_regen = await client.post(
                 f"/api/v1/studio/video-projects/{src_pid}/derive-aspect-ratios",
                 headers=_csrf(csrf, idem=f"arr-{uuid4().hex}"),
@@ -709,3 +709,317 @@ async def test_derive_locales_missing_price_spec_fails_instead_of_hardcoded_120(
             assert r.json()["code"] == "PRICE_SPEC_NOT_FOUND"
     finally:
         await engine.dispose()
+
+
+async def test_regenerate_b9_avatar_lipsync_preserves_fields_card_parity_and_blocks_revoked_with_zero_ledger(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """R2: regenerate preserves all 8 B9 fields, uses v3 card, avoids default voice fallback, and blocks revoked rights at 0 ledger rows."""
+    from app.domain.video.avatar_rights import TalentLicenseError
+
+    app, factory, engine, provider = await _setup_committed_app(monkeypatch)
+    monkeypatch.setattr(settings, "studio_feature_avatar_dubbing", True)
+    monkeypatch.setattr(settings, "studio_feature_multi_aspect_ratio", True)
+    monkeypatch.setattr(settings, "video_project_output_dir", str(tmp_path))
+    monkeypatch.setattr(settings, "paid_calls_enabled", True)
+    try:
+        tid, _bid, _sub, sid, csrf = await _seed_and_login_tenant(
+            app, factory, provider, label="w4f2r2"
+        )
+        await _grant_credits(factory, tid)
+        av_id, vc_id = await _seed_talent(factory)
+        now = datetime.now(UTC)
+
+        # Seed completed parent WITHOUT brief.voice_id, containing 1 avatar+lip_sync shot (zh-CN/CN)
+        proj = VideoProject.create(
+            scene=SceneKey.FAST_MODE,
+            title="R2 B9 Regen Parent",
+            brief={
+                "prompt": "R2",
+                "aspect_ratio": "9:16",
+                "duration_seconds": 15,
+                "language": "zh-CN",
+                "target_region": "CN",
+            },
+            now=now,
+            fact_binding_mode=FactBindingMode.EXEMPT,
+            target_duration_seconds=15,
+            sell_price_card_version="sell-provisional-v3",
+        )
+        clip_dir = tmp_path / "tenants" / str(tid) / str(proj.id) / "clips"
+        clip_dir.mkdir(parents=True, exist_ok=True)
+        final_file = tmp_path / "tenants" / str(tid) / str(proj.id) / "final.mp4"
+        final_file.write_bytes(b"fake-final")
+        rel_final = str(final_file.relative_to(tmp_path))
+        steps = tuple(
+            s.__class__(
+                key=s.key,
+                label=s.label,
+                gate_after=s.gate_after,
+                status=VideoStepStatus.COMPLETED,
+                output={"data": {"storage_path": rel_final, "duration_seconds": 5.0}}
+                if s.key is StepKey.ASSEMBLE_FINAL
+                else {"ok": True},
+                error_code=None,
+                error_message=None,
+                started_at=now,
+                finished_at=now,
+            )
+            for s in proj.steps
+        )
+        completed = proj.__class__(
+            **{
+                **{f: getattr(proj, f) for f in proj.__dataclass_fields__},
+                "status": VideoProjectStatus.COMPLETED,
+                "steps": steps,
+            }
+        )
+        cf = clip_dir / "shot-1.mp4"
+        cf.write_bytes(b"fake-clip")
+        rel_clip = str(cf.relative_to(tmp_path))
+        src_sid = uuid4()
+        src_vid = uuid4()
+        async with factory() as s, s.begin():
+            with tenant_scope(tid):
+                await VideoProjectRepository(s, tenant_id=tid).add(completed)
+                s_repo = VideoShotRepository(s, tenant_id=tid)
+                await s_repo.add_shot(
+                    VideoShot(
+                        id=src_sid,
+                        project_id=proj.id,
+                        position=1,
+                        visual_prompt="Avatar shot",
+                        voiceover_text="温和舒适",
+                        caption_text="温和舒适",
+                        duration_seconds=15,
+                        transition_type=TransitionType.NONE,
+                        transition_duration_seconds=0.0,
+                        bound_fact_ids=(),
+                        status=ShotStatus.SUCCEEDED,
+                        current_version_id=None,
+                        current_version_number=0,
+                        invalidated_downstream=False,
+                        created_at=now,
+                        updated_at=now,
+                        shot_kind=ShotKind.AVATAR_TALKING_HEAD,
+                        avatar_asset_id=av_id,
+                        avatar_owner_scope="platform",
+                        voice_asset_id=vc_id,
+                        voice_owner_scope="platform",
+                        locale="zh-CN",
+                        target_region="CN",
+                        lip_sync_enabled=True,
+                        clip_storage_path=rel_clip,
+                    )
+                )
+                await s_repo.create_shot_version(
+                    VideoShotVersion(
+                        id=src_vid,
+                        shot_id=src_sid,
+                        project_id=proj.id,
+                        version_number=1,
+                        status=ShotStatus.SUCCEEDED,
+                        prompt_snapshot="Avatar shot",
+                        voiceover_snapshot="温和舒适",
+                        caption_snapshot="温和舒适",
+                        duration_seconds=15,
+                        requested_provider_duration_seconds=15,
+                        bound_fact_ids_snapshot=(),
+                        model="fake-avatar-v1",
+                        resolution="720p",
+                        aspect_ratio="9:16",
+                        seed=None,
+                        consistency_mode="text_only",
+                        degraded_fields=(),
+                        input_digest="1" * 64,
+                        idempotency_key=f"r2s-{uuid4().hex}",
+                        keyframe_storage_path=None,
+                        keyframe_sha256=None,
+                        clip_storage_path=rel_clip,
+                        clip_sha256="2" * 64,
+                        clip_duration_seconds=15.0,
+                        tts_storage_path=None,
+                        tts_sha256=None,
+                        tts_duration_seconds=None,
+                        credits_reserved=0,
+                        credits_settled=0,
+                        credits_released=0,
+                        error_code=None,
+                        error_detail=None,
+                        regenerate_reason=None,
+                        created_at=now,
+                        updated_at=now,
+                        shot_kind=ShotKind.AVATAR_TALKING_HEAD,
+                        avatar_asset_id=av_id,
+                        avatar_owner_scope="platform",
+                        voice_asset_id=vc_id,
+                        voice_owner_scope="platform",
+                        locale="zh-CN",
+                        target_region="CN",
+                        lip_sync_enabled=True,
+                    )
+                )
+                await s_repo.update_shot(
+                    proj.id, src_sid, values={"current_version_id": src_vid, "current_version_number": 1}
+                )
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url=HTTPS_ORIGIN) as client:
+            client.cookies.set(WEB_SESSION_COOKIE_NAME, sid)
+            # 1. dry_run uses v3 card and writes 0 rows
+            snap = await _db_counts(factory, tid)
+            r_dry = await client.post(
+                f"/api/v1/studio/video-projects/{proj.id}/derive-aspect-ratios",
+                headers=_csrf(csrf),
+                json={"target_aspect_ratios": ["16:9"], "mode": "regenerate", "dry_run": True},
+            )
+            assert r_dry.status_code == 200, r_dry.text
+            assert await _db_counts(factory, tid) == snap
+            dry_body = r_dry.json()
+            assert dry_body["price_card_version"] == "sell-provisional-v3"
+            dry_credits = dry_body["total_estimated_credits"]
+
+            # 2. real regenerate uses v3 card, no default voice fallback, preserves all 8 B9 fields
+            r_real = await client.post(
+                f"/api/v1/studio/video-projects/{proj.id}/derive-aspect-ratios",
+                headers=_csrf(csrf, idem=f"r2-{uuid4().hex}"),
+                json={"target_aspect_ratios": ["16:9"], "mode": "regenerate"},
+            )
+            assert r_real.status_code == 201, r_real.text
+            real_body = r_real.json()
+            assert real_body["price_card_version"] == "sell-provisional-v3"
+            assert real_body["total_estimated_credits"] == dry_credits
+            child_id = UUID(real_body["derived"][0]["project_id"])
+
+        with tenant_scope(tid):
+            async with factory() as s:
+                child = await VideoProjectRepository(s, tenant_id=tid).get(child_id)
+                assert child is not None
+                assert child.sell_price_card_version == "sell-provisional-v3"
+                assert "voice_id" not in child.brief
+                child_shots = await VideoShotRepository(s, tenant_id=tid).list_shots(child_id)
+                assert len(child_shots) == 1
+                cs = child_shots[0]
+                assert cs.shot_kind is ShotKind.AVATAR_TALKING_HEAD
+                assert cs.avatar_asset_id == av_id
+                assert cs.avatar_owner_scope == "platform"
+                assert cs.voice_asset_id == vc_id
+                assert cs.voice_owner_scope == "platform"
+                assert cs.locale == "zh-CN"
+                assert cs.target_region == "CN"
+                assert cs.lip_sync_enabled is True
+                assert cs.current_version_id is not None
+                cv = await VideoShotRepository(s, tenant_id=tid).get_shot_version(cs.current_version_id)
+                assert cv is not None
+                assert cv.shot_kind is ShotKind.AVATAR_TALKING_HEAD
+                assert cv.avatar_asset_id == av_id
+                assert cv.voice_asset_id == vc_id
+                assert cv.locale == "zh-CN"
+                assert cv.target_region == "CN"
+                assert cv.lip_sync_enabled is True
+
+            # Execute child shot -> ledger reserve MUST equal dry_run estimate!
+            executor = VideoShotExecutor(
+                session_factory=factory,
+                video_provider=_FakeVideoProvider(),  # type: ignore[arg-type]
+                tts_provider=FakeDubbingTtsProvider(),  # type: ignore[arg-type]
+                dubbing_tts_provider=FakeDubbingTtsProvider(),  # type: ignore[arg-type]
+                avatar_provider=FakeAvatarProvider(),  # type: ignore[arg-type]
+                default_voice_id="voice-warm-zh-1",
+                intake=_FakeIntake(),  # type: ignore[arg-type]
+                probe=_FakeProbe(),  # type: ignore[arg-type]
+                assembler=_FakeAssembler(),  # type: ignore[arg-type]
+                journal=DbVideoProjectStepJournal(factory, tenant_id=tid),
+                output_root=tmp_path,
+                budget_limits=BudgetLimits(max_video_seconds=120, max_paid_submits=30, max_credits=10000),
+                requeue_on_poll_pending=False,
+                tenant_id=tid,
+            )
+            ver = await executor.execute_shot_version(child_id, cv.id, tenant_id=tid)
+            assert ver.status is ShotStatus.SUCCEEDED, f"{ver.error_code}: {ver.error_detail}"
+            assert await _ledger_reserved_sum(factory, tid, child_id) == dry_credits
+
+            # Auto-assemble already finalized the 1-shot 15s project with CN AI disclosure
+            async with factory() as s:
+                done_child = await VideoProjectRepository(s, tenant_id=tid).get(child_id)
+                assert done_child is not None
+                asm_step = next(st for st in done_child.steps if st.key is StepKey.ASSEMBLE_FINAL)
+                assert isinstance(asm_step.output, dict)
+                assert asm_step.output["data"]["ai_disclosure"]["target_region"] == "CN"
+                assert asm_step.output["data"]["ai_disclosure"]["visible_badge_applied"] is True
+
+        # 3. Revoke avatar license -> child 1:1 regenerate dispatch AND worker execution blocked with 0 ledger entries
+        async with factory() as s, s.begin():
+            await s.execute(
+                text("UPDATE platform_licensed_talent_assets SET rights_status = 'revoked' WHERE id = :id"),
+                {"id": av_id},
+            )
+        async with AsyncClient(transport=ASGITransport(app=app), base_url=HTTPS_ORIGIN) as client:
+            client.cookies.set(WEB_SESSION_COOKIE_NAME, sid)
+            r_rev = await client.post(
+                f"/api/v1/studio/video-projects/{proj.id}/derive-aspect-ratios",
+                headers=_csrf(csrf, idem=f"r2rev-{uuid4().hex}"),
+                json={"target_aspect_ratios": ["1:1"], "mode": "regenerate"},
+            )
+            assert r_rev.status_code == 201, r_rev.text
+            rev_child_id = UUID(r_rev.json()["derived"][0]["project_id"])
+
+        with tenant_scope(tid):
+            async with factory() as s:
+                rev_shots = await VideoShotRepository(s, tenant_id=tid).list_shots(rev_child_id)
+                assert len(rev_shots) == 1
+                rev_ver_id = rev_shots[0].current_version_id
+                assert rev_ver_id is not None
+            # Worker execution blocks with zero ledger entries (StepBlocked -> FAILED with TALENT_LICENSE_NOT_AUTHORIZED)
+            rev_res = await executor.execute_shot_version(rev_child_id, rev_ver_id, tenant_id=tid)
+            assert rev_res.status is ShotStatus.FAILED
+            assert rev_res.error_code == "TALENT_LICENSE_NOT_AUTHORIZED"
+            # Verify shot_dispatch_rights_check also blocks re-dispatch cleanly
+            async with factory() as s, s.begin():
+                with pytest.raises(TalentLicenseError) as exc_disp:
+                    await VideoShotService(s, tenant_id=tid).dispatch_shot_generation(
+                        rev_child_id, rev_shots[0].id
+                    )
+                assert exc_disp.value.code == "TALENT_LICENSE_NOT_AUTHORIZED"
+            async with factory() as s:
+                entries = list(
+                    await s.scalars(
+                        select(PointsLedgerEntryRecord).where(
+                            PointsLedgerEntryRecord.tenant_id == tid,
+                            PointsLedgerEntryRecord.project_id == rev_child_id,
+                        )
+                    )
+                )
+            assert entries == []
+    finally:
+        await engine.dispose()
+
+
+def test_standard_gen_estimate_identical_across_price_cards_v1_v2_v3() -> None:
+    """Handoff comparison: pure standard_gen quotes match across v1, v2, and v3."""
+    from app.application.studio_credits import estimate_studio_credits
+
+    reg = load_sell_price_card_registry()
+    for dur, shots, tier, expected in (
+        (15, 3, "standard", 387),
+        (30, 6, "high", 1374),
+    ):
+        totals = {}
+        for ver in ("sell-provisional-v1", "sell-provisional-v2", "sell-provisional-v3"):
+            res = estimate_studio_credits(
+                target_duration_seconds=dur,
+                aspect_ratio="9:16",
+                shot_count=shots,
+                quality_tier=tier,
+                include_voiceover=True,
+                price_card_version=ver,
+            )
+            totals[ver] = res.estimated_credits
+            assert res.estimated_credits == expected
+        assert len(set(totals.values())) == 1
+
+    # aspect_reframe quote matches between v2 and v3 (v1 predates aspect_reframe)
+    q_v2 = reg.quote_aspect_reframe(aspect_ratio="16:9", version="sell-provisional-v2")
+    q_v3 = reg.quote_aspect_reframe(aspect_ratio="16:9", version="sell-provisional-v3")
+    assert q_v2.credits == q_v3.credits == 20
+

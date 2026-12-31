@@ -609,7 +609,11 @@ async def derive_project_aspect_ratios(
             source_project_id=project_id,
             derived=summaries_dry,
             total_estimated_credits=sum(s.estimated_credits for s in summaries_dry),
-            price_card_version=DEFAULT_B8_SELL_PRICE_CARD_VERSION,
+            price_card_version=(
+                derived_dry[0].sell_price_card_version
+                if derived_dry
+                else DEFAULT_B8_SELL_PRICE_CARD_VERSION
+            ),
             provisional=True,
             dry_run=True,
         )
@@ -677,7 +681,11 @@ async def derive_project_aspect_ratios(
                 source_project_id=project_id,
                 derived=summaries,
                 total_estimated_credits=sum(s.estimated_credits for s in summaries),
-                price_card_version=DEFAULT_B8_SELL_PRICE_CARD_VERSION,
+                price_card_version=(
+                    derived_list[0].sell_price_card_version
+                    if derived_list
+                    else DEFAULT_B8_SELL_PRICE_CARD_VERSION
+                ),
                 provisional=True,
             )
             await store_idempotency_record(

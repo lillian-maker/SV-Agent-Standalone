@@ -526,3 +526,313 @@ async def test_us_avatar_project_default_badge_opt_out_audit_and_missing_region_
         assert "ai_disclosure" not in std_out["data"]
     finally:
         await engine.dispose()
+
+
+async def test_us_opt_out_then_adding_cn_shot_forces_cn_badge_on_assemble_while_explicit_opt_out_still_422(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """R3: stale non-CN opt-out is ignored once final region escalates to CN (visible_badge=None)."""
+    app, factory, engine, provider = await _setup_committed_app(monkeypatch)
+    monkeypatch.setattr(settings, "studio_feature_avatar_dubbing", True)
+    monkeypatch.setattr(settings, "video_project_output_dir", str(tmp_path))
+    try:
+        tid, _bid, _sub, sid, csrf = await _seed_and_login_tenant(
+            app, factory, provider, label="w4f2r3"
+        )
+        pid = await _seed_project_with_shots(
+            factory,
+            tid,
+            tmp_path,
+            language="en-US",
+            shot_specs=[
+                {"shot_kind": "avatar_talking_head", "locale": "en-US", "target_region": "US", "duration_seconds": 10}
+            ],
+        )
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url=HTTPS_ORIGIN) as client:
+            client.cookies.set(WEB_SESSION_COOKIE_NAME, sid)
+            r_opt = await client.put(
+                f"/api/v1/studio/video-projects/{pid}/ai-disclosure",
+                headers=_csrf(csrf),
+                json={"visible_badge": False, "acknowledge_disclosure_responsibility": True},
+            )
+            assert r_opt.status_code == 200, r_opt.text
+            assert r_opt.json()["visible_badge_applied"] is False
+            assert r_opt.json()["user_opted_out_visible_badge"] is True
+
+        # Escalate project region by adding a CN lip-sync shot
+        now = datetime.now(UTC)
+        clip_path = tmp_path / "tenants" / str(tid) / str(pid) / "clips" / "shot-cn.mp4"
+        clip_path.parent.mkdir(parents=True, exist_ok=True)
+        clip_path.write_bytes(b"fake-cn-clip")
+        rel_clip = str(clip_path.relative_to(tmp_path))
+        with tenant_scope(tid):
+            async with factory() as s, s.begin():
+                s_repo = VideoShotRepository(s, tenant_id=tid)
+                sid_cn = uuid4()
+                vid_cn = uuid4()
+                await s_repo.add_shot(
+                    VideoShot(
+                        id=sid_cn,
+                        project_id=pid,
+                        position=2,
+                        visual_prompt="CN lip sync",
+                        voiceover_text="",
+                        caption_text="",
+                        duration_seconds=5,
+                        transition_type=TransitionType.NONE,
+                        transition_duration_seconds=0.0,
+                        bound_fact_ids=(),
+                        status=ShotStatus.SUCCEEDED,
+                        current_version_id=None,
+                        current_version_number=0,
+                        invalidated_downstream=False,
+                        created_at=now,
+                        updated_at=now,
+                        shot_kind=ShotKind.STANDARD_GEN,
+                        locale="zh-CN",
+                        target_region="CN",
+                        lip_sync_enabled=True,
+                        clip_storage_path=rel_clip,
+                    )
+                )
+                await s_repo.create_shot_version(
+                    VideoShotVersion(
+                        id=vid_cn,
+                        shot_id=sid_cn,
+                        project_id=pid,
+                        version_number=1,
+                        status=ShotStatus.SUCCEEDED,
+                        prompt_snapshot="CN lip sync",
+                        voiceover_snapshot="",
+                        caption_snapshot="",
+                        duration_seconds=5,
+                        requested_provider_duration_seconds=5,
+                        bound_fact_ids_snapshot=(),
+                        model="fake-video-v1",
+                        resolution="720p",
+                        aspect_ratio="9:16",
+                        seed=None,
+                        consistency_mode="text_only",
+                        degraded_fields=(),
+                        input_digest="e" * 64,
+                        idempotency_key=f"cn-{uuid4().hex}",
+                        keyframe_storage_path=None,
+                        keyframe_sha256=None,
+                        clip_storage_path=rel_clip,
+                        clip_sha256="f" * 64,
+                        clip_duration_seconds=5.0,
+                        tts_storage_path=None,
+                        tts_sha256=None,
+                        tts_duration_seconds=None,
+                        credits_reserved=0,
+                        credits_settled=0,
+                        credits_released=0,
+                        error_code=None,
+                        error_detail=None,
+                        regenerate_reason=None,
+                        created_at=now,
+                        updated_at=now,
+                        shot_kind=ShotKind.STANDARD_GEN,
+                        locale="zh-CN",
+                        target_region="CN",
+                        lip_sync_enabled=True,
+                    )
+                )
+                await s_repo.update_shot(
+                    pid, sid_cn, values={"current_version_id": vid_cn, "current_version_number": 1}
+                )
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url=HTTPS_ORIGIN) as client:
+            client.cookies.set(WEB_SESSION_COOKIE_NAME, sid)
+            r_det = await client.get(f"/api/v1/studio/video-projects/{pid}")
+            assert r_det.status_code == 200, r_det.text
+            disc = r_det.json()["ai_disclosure"]
+            assert disc is not None
+            assert disc["target_region"] == "CN"
+            assert disc["visible_badge_applied"] is True
+            assert disc["badge_text"] == "AI-generated"
+            assert disc["user_opted_out_visible_badge"] is False
+
+            # Explicit PUT visible_badge=False must STILL return 422
+            r_cn_off = await client.put(
+                f"/api/v1/studio/video-projects/{pid}/ai-disclosure",
+                headers=_csrf(csrf),
+                json={"visible_badge": False, "acknowledge_disclosure_responsibility": True},
+            )
+            assert r_cn_off.status_code == 422
+            assert r_cn_off.json()["code"] == "AI_DISCLOSURE_BADGE_REQUIRED_FOR_REGION"
+
+        # Assemble succeeds with CN mandatory badge and metadata
+        asm = _RecordingAssembler()
+        with tenant_scope(tid):
+            out = await _make_executor(factory, tid, tmp_path, asm).assemble_multishot(
+                pid, tenant_id=tid
+            )
+        assert asm.requests[0].ai_disclosure_badge_text == "AI-generated"
+        assert asm.requests[0].ai_disclosure_metadata is not None
+        assert asm.requests[0].ai_disclosure_metadata["ai_generated"] == "true"
+        assert "target_region=CN" in asm.requests[0].ai_disclosure_metadata["comment"]
+        assert "visible_badge=true" in asm.requests[0].ai_disclosure_metadata["comment"]
+        assert out["data"]["ai_disclosure"]["visible_badge_applied"] is True
+        assert out["data"]["ai_disclosure"]["target_region"] == "CN"
+    finally:
+        await engine.dispose()
+
+
+async def test_crop_reframe_enforces_ai_disclosure_and_envelope_parity(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """R1: crop_reframe passes AI disclosure metadata/badge to assembler and keeps envelope in sync."""
+    from app.application.aspect_derivation import (
+        derive_aspect_ratios,
+        execute_aspect_reframe_project,
+    )
+    from app.application.delivery_envelopes import DeliveryEnvelopeService
+    from app.application.video_project_reviews import VideoProjectReviewService
+    from app.domain.video.review import ReviewThresholds
+
+    app, factory, engine, provider = await _setup_committed_app(monkeypatch)
+    monkeypatch.setattr(settings, "studio_feature_avatar_dubbing", True)
+    monkeypatch.setattr(settings, "studio_feature_multi_aspect_ratio", True)
+    monkeypatch.setattr(settings, "video_project_output_dir", str(tmp_path))
+    try:
+        tid, _bid, _sub, sid, csrf = await _seed_and_login_tenant(
+            app, factory, provider, label="w4f2r1"
+        )
+        # Grant credits for aspect_reframe reserve/settle
+        async with factory() as s, s.begin():
+            await s.execute(
+                text(
+                    "INSERT INTO tenant_points_accounts (tenant_id, synthetic_credit_limit, updated_at) "
+                    "VALUES (:tid, 10000, :now) "
+                    "ON CONFLICT (tenant_id) DO UPDATE SET synthetic_credit_limit = 10000"
+                ),
+                {"tid": tid, "now": datetime.now(UTC)},
+            )
+
+        cn_pid = await _seed_project_with_shots(
+            factory,
+            tid,
+            tmp_path,
+            language="zh-CN",
+            shot_specs=[
+                {"shot_kind": "avatar_talking_head", "locale": "zh-CN", "target_region": "CN", "duration_seconds": 15}
+            ],
+        )
+        us_pid = await _seed_project_with_shots(
+            factory,
+            tid,
+            tmp_path,
+            language="en-US",
+            shot_specs=[
+                {"shot_kind": "avatar_talking_head", "locale": "en-US", "target_region": "US", "duration_seconds": 15}
+            ],
+        )
+        std_pid = await _seed_project_with_shots(
+            factory,
+            tid,
+            tmp_path,
+            language="zh-CN",
+            shot_specs=[
+                {"shot_kind": "standard_gen", "locale": "zh-CN", "target_region": None, "duration_seconds": 15}
+            ],
+        )
+
+        # Mark parents completed with final artifact
+        for p_id in (cn_pid, us_pid, std_pid):
+            init_asm = _RecordingAssembler()
+            with tenant_scope(tid):
+                asm_out = await _make_executor(factory, tid, tmp_path, init_asm).assemble_multishot(
+                    p_id, tenant_id=tid
+                )
+            await _persist_assemble_output(factory, tid, p_id, asm_out)
+
+        # Opt out visible badge on US parent
+        async with AsyncClient(transport=ASGITransport(app=app), base_url=HTTPS_ORIGIN) as client:
+            client.cookies.set(WEB_SESSION_COOKIE_NAME, sid)
+            r_opt = await client.put(
+                f"/api/v1/studio/video-projects/{us_pid}/ai-disclosure",
+                headers=_csrf(csrf),
+                json={"visible_badge": False, "acknowledge_disclosure_responsibility": True},
+            )
+            assert r_opt.status_code == 200, r_opt.text
+
+        # Derive & execute crop_reframe for CN, US(opted-out), and pure standard_gen
+        for label, src_id, expect_meta, expect_badge in (
+            ("cn", cn_pid, True, "AI 生成"),
+            ("us", us_pid, True, None),
+            ("std", std_pid, False, None),
+        ):
+            with tenant_scope(tid):
+                async with factory() as s, s.begin():
+                    derived = await derive_aspect_ratios(
+                        s,
+                        tenant_id=tid,
+                        source_project_id=src_id,
+                        target_aspect_ratios=["16:9"],
+                        mode="crop_reframe",
+                        crop_anchor="center",
+                        output_root=tmp_path,
+                    )
+                    child_id = derived[0].project_id
+                    assert child_id is not None
+
+            rec_asm = _RecordingAssembler()
+            with tenant_scope(tid):
+                child = await execute_aspect_reframe_project(
+                    factory,
+                    tenant_id=tid,
+                    child_project_id=child_id,
+                    output_root=tmp_path,
+                    assembler=rec_asm,
+                )
+            assert child is not None and len(rec_asm.requests) == 1, f"failed for {label}"
+            req = rec_asm.requests[0]
+            if expect_meta:
+                assert req.ai_disclosure_metadata is not None, f"{label} missing ai_disclosure_metadata"
+                assert req.ai_disclosure_metadata["ai_generated"] == "true"
+                assert req.ai_disclosure_badge_text == expect_badge
+                asm_step = next(st for st in child.steps if st.key.value == "assemble_final")
+                assert isinstance(asm_step.output, dict)
+                step_disc = asm_step.output["data"]["ai_disclosure"]
+                assert step_disc["implicit_metadata_applied"] is True
+                assert step_disc["visible_badge_applied"] is (expect_badge is not None)
+                assert child.brief["ai_disclosure"]["visible_badge_applied"] is (expect_badge is not None)
+                with tenant_scope(tid):
+                    async with factory() as s:
+                        class _NoopCs:
+                            async def render(self, *_a, **_kw):
+                                raise RuntimeError("unused")
+
+                        env_svc = DeliveryEnvelopeService(
+                            s,
+                            output_root=tmp_path,
+                            review_service=VideoProjectReviewService(
+                                s,
+                                output_root=tmp_path,
+                                thresholds=ReviewThresholds(),
+                                contact_sheet=_NoopCs(),  # type: ignore[arg-type]
+                            ),
+                            tenant_id=tid,
+                        )
+                        from app.application.delivery_envelopes import DeliveryEnvelopeNotReady
+
+                        try:
+                            env_obj, _ = await env_svc.get_verified_latest(child_id)
+                        except DeliveryEnvelopeNotReady:
+                            env_obj = None
+                        if env_obj is not None:
+                            assert env_obj.ai_disclosure is not None
+                            assert env_obj.ai_disclosure["visible_badge_applied"] is (expect_badge is not None)
+            else:
+                assert req.ai_disclosure_metadata is None
+                assert req.ai_disclosure_badge_text is None
+                asm_step = next(st for st in child.steps if st.key.value == "assemble_final")
+                assert isinstance(asm_step.output, dict)
+                assert "ai_disclosure" not in asm_step.output["data"]
+    finally:
+        await engine.dispose()
+

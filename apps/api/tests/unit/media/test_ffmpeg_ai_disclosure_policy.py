@@ -287,3 +287,174 @@ async def test_pure_standard_gen_ffmpeg_has_no_ai_disclosure_metadata_or_badge(
     )
     tags = await asyncio.to_thread(_probe_tags, out)
     assert "ai_generated" not in tags
+
+
+def _badge_diff_for_size(video_a: Path, video_b: Path, *, width: int, work_dir: Path) -> int:
+    raw_a = work_dir / f"ra_{uuid4().hex[:6]}.raw"
+    raw_b = work_dir / f"rb_{uuid4().hex[:6]}.raw"
+    crop_w = min(220, width // 2)
+    crop_h = 80
+    crop_x = max(0, width - crop_w)
+    for src, dst in ((video_a, raw_a), (video_b, raw_b)):
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-loglevel",
+                "error",
+                "-ss",
+                "1.0",
+                "-i",
+                str(src),
+                "-frames:v",
+                "1",
+                "-vf",
+                f"crop={crop_w}:{crop_h}:{crop_x}:0",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "gray",
+                str(dst),
+            ],
+            check=True,
+        )
+    a = raw_a.read_bytes()
+    b = raw_b.read_bytes()
+    assert len(a) == len(b) and len(a) > 0
+    return sum(1 for x, y in zip(a, b, strict=True) if abs(x - y) > 25)
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not installed on host")
+async def test_ffmpeg_crop_reframe_cn_avatar_16_9_and_1_1_have_metadata_and_badge(
+    tmp_path: Path,
+) -> None:
+    clip = _make_clip(tmp_path / "src_9_16.mp4")
+    assembler = FfmpegMediaAssembler()
+    proj, shot = _make_project_and_shot(
+        shot_kind=ShotKind.AVATAR_TALKING_HEAD, locale="zh-CN", target_region="CN"
+    )
+    policy = resolve_project_ai_disclosure_policy(project=proj, shots=[shot])
+    assert policy is not None and policy.visible_badge_applied is True
+
+    for label, width, height in (("16x9", 640, 360), ("1x1", 360, 360)):
+        baseline = tmp_path / f"reframe_base_{label}.mp4"
+        await assembler.compose(
+            MediaAssemblyRequest(
+                clips=(clip,),
+                output_path=baseline,
+                width=width,
+                height=height,
+                fps=25,
+                clip_durations=(2.0,),
+                fit_mode="crop",
+                crop_anchor="center",
+            )
+        )
+        out = tmp_path / f"reframe_cn_{label}.mp4"
+        await assembler.compose(
+            MediaAssemblyRequest(
+                clips=(clip,),
+                output_path=out,
+                width=width,
+                height=height,
+                fps=25,
+                clip_durations=(2.0,),
+                fit_mode="crop",
+                crop_anchor="center",
+                ai_disclosure_metadata=policy.to_mp4_metadata(),
+                ai_disclosure_badge_text=policy.badge_text,
+            )
+        )
+        diff = _badge_diff_for_size(baseline, out, width=width, work_dir=tmp_path)
+        assert diff > 100, f"Expected visible CN badge on {label}, got diff={diff}"
+        tags = await asyncio.to_thread(_probe_tags, out)
+        assert "ai_generated=true" in tags
+        assert "target_region=CN" in tags
+        assert "visible_badge=true" in tags
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not installed on host")
+async def test_ffmpeg_crop_reframe_us_opted_out_has_metadata_and_no_badge(
+    tmp_path: Path,
+) -> None:
+    clip = _make_clip(tmp_path / "src_us_9_16.mp4")
+    assembler = FfmpegMediaAssembler()
+    baseline = tmp_path / "reframe_us_base.mp4"
+    await assembler.compose(
+        MediaAssemblyRequest(
+            clips=(clip,),
+            output_path=baseline,
+            width=640,
+            height=360,
+            fps=25,
+            clip_durations=(2.0,),
+            fit_mode="crop",
+            crop_anchor="center",
+        )
+    )
+    proj, shot = _make_project_and_shot(
+        shot_kind=ShotKind.AVATAR_TALKING_HEAD,
+        locale="en-US",
+        target_region="US",
+        brief_ai_disclosure={
+            "required": True,
+            "implicit_metadata_applied": True,
+            "visible_badge_applied": False,
+            "badge_text": None,
+            "target_region": "US",
+            "locale": "en-US",
+            "policy_version": "avatar-rights-v1",
+            "user_opted_out_visible_badge": True,
+        },
+    )
+    policy = resolve_project_ai_disclosure_policy(project=proj, shots=[shot])
+    assert policy is not None and policy.visible_badge_applied is False
+    out = tmp_path / "reframe_us_optout.mp4"
+    await assembler.compose(
+        MediaAssemblyRequest(
+            clips=(clip,),
+            output_path=out,
+            width=640,
+            height=360,
+            fps=25,
+            clip_durations=(2.0,),
+            fit_mode="crop",
+            crop_anchor="center",
+            ai_disclosure_metadata=policy.to_mp4_metadata(),
+            ai_disclosure_badge_text=None,
+        )
+    )
+    assert _badge_diff_for_size(baseline, out, width=640, work_dir=tmp_path) == 0
+    tags = await asyncio.to_thread(_probe_tags, out)
+    assert "ai_generated=true" in tags
+    assert "target_region=US" in tags
+    assert "visible_badge=false" in tags
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not installed on host")
+async def test_ffmpeg_crop_reframe_standard_gen_unchanged_baseline(
+    tmp_path: Path,
+) -> None:
+    clip = _make_clip(tmp_path / "src_std_9_16.mp4")
+    assembler = FfmpegMediaAssembler()
+    baseline = tmp_path / "reframe_std_base.mp4"
+    out = tmp_path / "reframe_std_out.mp4"
+    req_kwargs = {
+        "clips": (clip,),
+        "width": 640,
+        "height": 360,
+        "fps": 25,
+        "clip_durations": (2.0,),
+        "fit_mode": "crop",
+        "crop_anchor": "center",
+    }
+    await assembler.compose(MediaAssemblyRequest(output_path=baseline, **req_kwargs))
+    proj, shot = _make_project_and_shot(
+        shot_kind=ShotKind.STANDARD_GEN, locale="zh-CN", target_region=None
+    )
+    assert resolve_project_ai_disclosure_policy(project=proj, shots=[shot]) is None
+    await assembler.compose(MediaAssemblyRequest(output_path=out, **req_kwargs))
+    assert _badge_diff_for_size(baseline, out, width=640, work_dir=tmp_path) == 0
+    tags = await asyncio.to_thread(_probe_tags, out)
+    assert "ai_generated" not in tags
+

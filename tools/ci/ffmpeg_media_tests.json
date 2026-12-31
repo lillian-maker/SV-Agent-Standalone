@@ -33,6 +33,9 @@
     "test_unsupported_locale_subtitle_font_fails_closed",
     "test_cn_avatar_project_ffmpeg_writes_implicit_metadata_and_visible_badge",
     "test_us_avatar_project_default_badge_and_opt_out_keeps_implicit_metadata",
-    "test_pure_standard_gen_ffmpeg_has_no_ai_disclosure_metadata_or_badge"
+    "test_pure_standard_gen_ffmpeg_has_no_ai_disclosure_metadata_or_badge",
+    "test_ffmpeg_crop_reframe_cn_avatar_16_9_and_1_1_have_metadata_and_badge",
+    "test_ffmpeg_crop_reframe_us_opted_out_has_metadata_and_no_badge",
+    "test_ffmpeg_crop_reframe_standard_gen_unchanged_baseline"
   ]
 }

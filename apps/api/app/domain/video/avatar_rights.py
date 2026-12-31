@@ -384,7 +384,8 @@ def resolve_project_ai_disclosure_policy(
     existing = brief.get("ai_disclosure") if isinstance(brief.get("ai_disclosure"), dict) else None
     if visible_badge is None:
         if (
-            existing is not None
+            region != "CN"
+            and existing is not None
             and existing.get("user_opted_out_visible_badge") is True
             and existing.get("visible_badge_applied") is False
         ):

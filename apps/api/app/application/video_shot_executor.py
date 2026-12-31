@@ -1871,6 +1871,47 @@ class VideoShotExecutor:
                 except TalentLicenseError as exc:
                     raise StepBlocked(exc.code, str(exc)) from exc
 
+        # 1b. Lip-sync avatar likeness preflight on standard_gen shots (zero credits spent)
+        if (
+            version.lip_sync_enabled
+            and version.avatar_asset_id is not None
+            and version.shot_kind.value == "standard_gen"
+        ):
+            if self.avatar_provider is None:
+                raise StepBlocked(
+                    "AVATAR_DUBBING_NOT_ENABLED",
+                    "No avatar provider is configured for lip-sync.",
+                )
+            if eff_tid is None:
+                raise StepBlocked("TENANT_REQUIRED", "tenant_id is required for lip-sync.")
+            from app.application.talent_rights import TalentRightsService
+            from app.domain.video.avatar_rights import TalentLicenseError
+
+            async with self.session_factory() as s_ls_rights, s_ls_rights.begin():
+                try:
+                    await TalentRightsService(
+                        s_ls_rights,
+                        tenant_id=eff_tid,
+                        audit_session_factory=self.session_factory,
+                    ).assert_authorized(
+                        asset_id=version.avatar_asset_id,
+                        owner_scope=version.avatar_owner_scope or "platform",
+                        expected_subject_type="avatar_likeness",
+                        target_region=version.target_region
+                        or (
+                            str(project.brief.get("target_region"))
+                            if isinstance(project.brief, dict) and project.brief.get("target_region")
+                            else None
+                        ),
+                        locale=version.locale or "zh-CN",
+                        shot_kind="avatar_talking_head",
+                        actor_id="worker",
+                        actor_channel="worker",
+                        action="worker_lipsync_rights_recheck",
+                    )
+                except TalentLicenseError as exc:
+                    raise StepBlocked(exc.code, str(exc)) from exc
+
         # 2. TTS preflight (provider, dubbing voice rights / voice_id, and bound fact gate)
         if needs_tts and self.tts_provider is not None:
             eff_locale = version.locale or "zh-CN"
