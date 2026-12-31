@@ -8,6 +8,7 @@ test("visual regression: shell at 1440x900 and 1024x768", async ({ page }) => {
   await page.getByRole("link", { name: "使用 Sage 账号登录" }).click();
   await expect(page).toHaveURL(/\/create$/);
   await expect(page.locator("aside")).toBeVisible();
+  await expect(page.getByTestId("create-page")).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   await expect(page).toHaveScreenshot("shell-1440x900.png");
 
