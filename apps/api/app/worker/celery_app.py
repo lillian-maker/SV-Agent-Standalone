@@ -7,7 +7,10 @@ from celery.signals import (  # type: ignore[import-untyped]
 )
 
 from app.observability.logging import bind_log_context, clear_log_context, configure_logging
-from app.observability.metrics import METRICS_REGISTRY
+from app.observability.metrics import (
+    METRICS_REGISTRY,
+    record_worker_task_outcome_redis_sync,
+)
 from app.settings import settings
 
 celery_app = Celery(
@@ -56,6 +59,7 @@ def _on_task_postrun(
     outcome = (state or "unknown").lower()
     if outcome != "failure":
         METRICS_REGISTRY.inc_worker_task(task_name=str(task_name), outcome=outcome)
+        record_worker_task_outcome_redis_sync(str(task_name), outcome)
     clear_log_context()
 
 
@@ -63,4 +67,5 @@ def _on_task_postrun(
 def _on_task_failure(sender: object | None = None, **_kwargs: object) -> None:
     task_name = getattr(sender, "name", "unknown") if sender is not None else "unknown"
     METRICS_REGISTRY.inc_worker_task(task_name=str(task_name), outcome="failure")
+    record_worker_task_outcome_redis_sync(str(task_name), "failure")
     clear_log_context()

@@ -5,6 +5,7 @@ import logging
 from pathlib import Path
 from uuid import UUID
 
+from redis.exceptions import RedisError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.pool import NullPool
 
@@ -26,7 +27,7 @@ from app.application.outbox import (
 )
 from app.application.points_reconciliation import PointsLedgerReconciliationService
 from app.observability.logging import configure_logging
-from app.observability.metrics import METRICS_REGISTRY
+from app.observability.metrics import METRICS_REGISTRY, write_reconciler_heartbeat_sync
 from app.settings import settings
 from app.worker.tasks import (
     dispatch_job,
@@ -65,8 +66,6 @@ async def run_once() -> None:
     factory = async_sessionmaker(engine, expire_on_commit=False)
     try:
         job_result = await reconcile_pending_outbox(factory, dispatch_job)
-        if job_result.dead_lettered:
-            METRICS_REGISTRY.inc_outbox_dead_letters(job_result.dead_lettered)
         if job_result.claimed or job_result.dead_lettered:
             LOGGER.info(
                 "reconciled outbox claimed=%s published=%s failed=%s dead_lettered=%s",
@@ -157,8 +156,6 @@ async def run_once() -> None:
         video_result = await reconcile_video_project_outbox(
             factory, dispatch_video_project_step
         )
-        if video_result.dead_lettered:
-            METRICS_REGISTRY.inc_outbox_dead_letters(video_result.dead_lettered)
         if video_result.claimed or video_result.dead_lettered:
             LOGGER.info(
                 "reconciled video_project_outbox claimed=%s published=%s "
@@ -302,6 +299,13 @@ async def run_once() -> None:
                     "event": "reconciler_phase_failed",
                     "phase": "standalone_reservations_timeout",
                 },
+            )
+        try:
+            await asyncio.to_thread(write_reconciler_heartbeat_sync)
+        except (RedisError, OSError, TimeoutError):
+            LOGGER.warning(
+                "failed to write reconciler heartbeat to Redis",
+                extra={"event": "reconciler_heartbeat_write_failed"},
             )
     finally:
         await engine.dispose()

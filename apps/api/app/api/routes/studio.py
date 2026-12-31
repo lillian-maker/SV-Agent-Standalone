@@ -1823,11 +1823,7 @@ async def list_studio_video_projects(
     repo = VideoProjectRepository(session, tenant_id=account_context.tenant_id)
     shot_repo = VideoShotRepository(session, tenant_id=account_context.tenant_id)
     ledger_repo = PointsLedgerRepository(session, tenant_id=account_context.tenant_id)
-    loaded_projects: list[VideoProject] = []
-    for rec in page:
-        proj = await repo.get(rec.id)
-        if proj is not None:
-            loaded_projects.append(proj)
+    loaded_projects = await repo.hydrate_many(page)
     product_titles = await _resolve_product_titles(
         session, tenant_id=account_context.tenant_id, projects=loaded_projects
     )
@@ -1862,6 +1858,7 @@ async def list_studio_video_projects(
     shots_by_project, blocked_error_by_version_id = (
         await shot_repo.list_shots_with_blocked_errors(proj_ids)
     )
+    settled_credits_by_project = await ledger_repo.get_settled_credits_by_project_ids(proj_ids)
     items: list[StudioProjectSummary] = []
     for proj in loaded_projects:
         shots = shots_by_project.get(proj.id, [])
@@ -1884,7 +1881,7 @@ async def list_studio_video_projects(
         ).value
         if status_filter and derived_status != status_filter:
             continue
-        summary = await ledger_repo.get_project_summary(proj.id)
+        credits_used = settled_credits_by_project.get(proj.id, 0)
         ar = str(proj.brief.get("aspect_ratio") or "9:16")
         if ar not in {"9:16", "16:9", "1:1"}:
             ar = "9:16"
@@ -1914,7 +1911,7 @@ async def list_studio_video_projects(
                 aspect_ratio=ar,
                 shot_count=len(shots),
                 completed_shot_count=completed_shots,
-                credits_used=summary.credits_settled,
+                credits_used=credits_used,
                 provisional=True,
                 product_title=product_titles.get(proj.id),
                 fast_mode=_derive_fast_mode(proj),

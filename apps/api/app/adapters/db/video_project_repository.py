@@ -46,6 +46,35 @@ class VideoProjectRepository:
         assets = await self.list_assets(project_id)
         return _entity(record, assets)
 
+    async def hydrate_many(self, records: Sequence[VideoProjectRecord]) -> list[VideoProject]:
+        """Batch-hydrate VideoProject entities with their assets scoped strictly to tenant."""
+        scoped = [rec for rec in records if rec.tenant_id == self._tenant_id]
+        if not scoped:
+            return []
+        project_ids = [rec.id for rec in scoped]
+        asset_records = await self._session.scalars(
+            select(VideoProjectAssetRecord)
+            .join(VideoProjectRecord, VideoProjectRecord.id == VideoProjectAssetRecord.project_id)
+            .where(
+                VideoProjectAssetRecord.project_id.in_(project_ids),
+                VideoProjectRecord.tenant_id == self._tenant_id,
+            )
+            .order_by(
+                VideoProjectAssetRecord.project_id,
+                VideoProjectAssetRecord.created_at,
+                VideoProjectAssetRecord.id,
+            )
+        )
+        assets_by_project: dict[UUID, list[VideoProjectAsset]] = {}
+        for asset_rec in asset_records:
+            assets_by_project.setdefault(asset_rec.project_id, []).append(
+                _asset_entity(asset_rec)
+            )
+        return [
+            _entity(rec, tuple(assets_by_project.get(rec.id, ())))
+            for rec in scoped
+        ]
+
     async def get_for_update(self, project_id: UUID) -> VideoProject | None:
         record = await self._session.scalar(
             select(VideoProjectRecord)

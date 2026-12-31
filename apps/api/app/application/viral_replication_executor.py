@@ -269,7 +269,7 @@ class ViralReplicationExecutor:
 
         # Convert raw ASR transcript AND visual OCR/subtitle segments into keyed HMAC
         # anti-copy hashes IMMEDIATELY at the port boundary. Raw text is NEVER logged/persisted.
-        hmac_key = resolve_fingerprint_hmac_key(settings.identity_hash_key)
+        hmac_key = resolve_fingerprint_hmac_key(settings)
         combined_text_segments = [
             *[(seg.start_seconds, seg.end_seconds, seg.text) for seg in asr_res.segments],
             *[(ocr.start_seconds, ocr.end_seconds, ocr.text) for ocr in visual_res.ocr_segments],
@@ -492,7 +492,7 @@ class ViralReplicationExecutor:
 
         # Originality check runs FIRST (and works even AFTER reference video purge)
         # so plagiarized copy always surfaces ORIGINALITY_COPY_DETECTED rather than pacing errors.
-        hmac_key = resolve_fingerprint_hmac_key(settings.identity_hash_key)
+        hmac_key = resolve_fingerprint_hmac_key(settings)
         text_fps = (job.source_fingerprints or {}).get("text") or {}
         selected_texts = [f.claim for f in selected_facts if f.claim.strip()]
         pre_orig = check_text_originality(selected_texts, text_fps, hmac_key=hmac_key)
