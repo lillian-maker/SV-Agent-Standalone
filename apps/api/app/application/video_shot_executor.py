@@ -140,6 +140,7 @@ class VideoShotExecutor:
         fact_loader: Callable[[VideoProject], Awaitable[FactSnapshotBundle | None]] | None = None,
         avatar_provider: AvatarProvider | None = None,
         dubbing_tts_provider: TtsProvider | None = None,
+        outbox_dispatcher: Callable[..., None] | None = None,
     ) -> None:
         self.session_factory = session_factory
         self.video_provider = video_provider
@@ -148,6 +149,7 @@ class VideoShotExecutor:
         self.tts_provider = tts_provider
         self.avatar_provider = avatar_provider
         self.dubbing_tts_provider = dubbing_tts_provider
+        self.outbox_dispatcher = outbox_dispatcher
         self.tts_model = tts_model
         self.default_voice_id = default_voice_id
         self.intake = intake
@@ -788,6 +790,7 @@ class VideoShotExecutor:
                     ),
                 )
                 await self._maybe_finalize_project_cancel(project_id, tenant_id=tenant_id)
+                await self._advance_queued_shots_and_publish(project_id, tenant_id=eff_tid)
                 if project.batch_id is not None or project.derivation_mode == "regenerate":
                     await self._maybe_auto_assemble_and_finalize(
                         project_id,
@@ -800,17 +803,23 @@ class VideoShotExecutor:
                     "QUOTA_"
                 )
                 if is_quota_or_balance:
-                    # Items #1 & #8: revert shot to PENDING cleanly (never FAILED); pause batch.
-                    if project.batch_id is not None and eff_tid is not None:
+                    # Items #1 & #8 + F-ACC-R2-002: revert shot to PENDING cleanly (never FAILED);
+                    # pause batch and generate-all queue so queued shots never fail or burn credits.
+                    if eff_tid is not None:
                         from app.application.video_batches import pause_batch_insufficient_credits
+                        from app.application.video_shots import VideoShotService
 
                         async with self.session_factory() as s_pause, s_pause.begin():
-                            await pause_batch_insufficient_credits(
-                                s_pause,
-                                tenant_id=eff_tid,
-                                batch_id=project.batch_id,
-                                reason=exc.code,
-                            )
+                            if project.batch_id is not None:
+                                await pause_batch_insufficient_credits(
+                                    s_pause,
+                                    tenant_id=eff_tid,
+                                    batch_id=project.batch_id,
+                                    reason=exc.code,
+                                )
+                            await VideoShotService(
+                                s_pause, tenant_id=eff_tid
+                            ).pause_queued_shots(project_id, reason=exc.code)
                     extra_clip: dict[str, Any] = {
                         "error_code": exc.code[:64],
                         "error_detail": str(exc)[:2000],
@@ -831,9 +840,8 @@ class VideoShotExecutor:
                         tenant_id=eff_tid,
                         extra_updates=extra_clip,
                     )
-                is_reconcile = (
-                    exc.code.endswith("_SUBMIT_UNRECONCILED") or exc.code == "VIDEO_POLL_TIMEOUT"
-                )
+                # F-ACC-R2-001: derive reconciling status strictly from attempt closure and
+                # ledger facts rather than error-code string heuristics.
                 now = datetime.now(UTC)
                 preserved_clip_updates: dict[str, Any] = {}
                 if clip_storage_path is not None:
@@ -846,8 +854,11 @@ class VideoShotExecutor:
                     preserved_clip_updates["tts_sha256"] = tts_sha256
                     preserved_clip_updates["tts_duration_seconds"] = tts_duration
 
+                from app.adapters.db.tenant_guard import get_active_tenant_id
+
+                is_reconcile = False
                 async with self.session_factory() as session, session.begin():
-                    eff_close_tid = eff_tid or self.tenant_id
+                    eff_close_tid = eff_tid or self.tenant_id or get_active_tenant_id()
                     if eff_close_tid is not None:
                         closure = await close_open_shot_version_attempts(
                             session,
@@ -862,12 +873,12 @@ class VideoShotExecutor:
                         active_cr = closure.active_credits
                         settled_cr = closure.settled_credits
                         released_cr = closure.released_credits
-                        if closure.requires_reconcile:
-                            is_reconcile = True
+                        is_reconcile = closure.requires_reconcile
                     else:
                         active_cr, settled_cr, released_cr = await PointsLedgerRepository(
                             session, tenant_id=tenant_id or self.tenant_id
                         ).get_shot_version_credit_totals(project_id, version.id)
+                        is_reconcile = active_cr > 0
                     target_status = ShotStatus.RECONCILING if is_reconcile else ShotStatus.FAILED
                     s_repo = VideoShotRepository(session, tenant_id=tenant_id or self.tenant_id)
                     updated_ver = await s_repo.update_shot_version(
@@ -981,6 +992,7 @@ class VideoShotExecutor:
                         ),
                     )
                     await self._maybe_finalize_project_cancel(project_id, tenant_id=tenant_id)
+                    await self._advance_queued_shots_and_publish(project_id, tenant_id=eff_tid)
                 return updated_ver or version
         finally:
             async with self.session_factory() as session, session.begin():
@@ -2533,7 +2545,52 @@ class VideoShotExecutor:
                 ),
             )
         await self._maybe_finalize_project_cancel(project_id, tenant_id=tenant_id)
+        if not requires_reconcile:
+            await self._advance_queued_shots_and_publish(project_id, tenant_id=eff_close_tid)
         return updated or version
+
+    async def _advance_queued_shots_and_publish(
+        self,
+        project_id: UUID,
+        *,
+        tenant_id: UUID | None = None,
+    ) -> None:
+        """Advance generate-all queue idempotently and best-effort publish new outbox rows."""
+        import logging
+
+        from sqlalchemy.exc import SQLAlchemyError
+
+        from app.adapters.db.tenant_guard import get_active_tenant_id
+        from app.application.outbox import publish_video_project_outbox
+        from app.application.video_shots import VideoShotService
+
+        eff_tid = tenant_id or self.tenant_id or get_active_tenant_id()
+        if eff_tid is None:
+            return
+        async with self.session_factory() as s_adv, s_adv.begin():
+            dispatched = await VideoShotService(s_adv, tenant_id=eff_tid).advance_queued_shots(
+                project_id
+            )
+        if not dispatched:
+            return
+        dispatcher = self.outbox_dispatcher
+        if dispatcher is None:
+            from app.worker.tasks import dispatch_video_project_step
+
+            dispatcher = dispatch_video_project_step
+        logger = logging.getLogger(__name__)
+        async with self.session_factory() as s_pub:
+            for item in dispatched:
+                try:
+                    await publish_video_project_outbox(
+                        s_pub, dispatcher, outbox_id=item.outbox_id
+                    )
+                except (OSError, SQLAlchemyError):
+                    logger.warning(
+                        "queued shot outbox dispatch deferred",
+                        extra={"project_id": str(project_id), "outbox_id": str(item.outbox_id)},
+                        exc_info=True,
+                    )
 
     async def _maybe_finalize_project_cancel(
         self,

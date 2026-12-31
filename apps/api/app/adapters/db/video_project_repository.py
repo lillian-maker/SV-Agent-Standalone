@@ -1,3 +1,4 @@
+from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -252,6 +253,34 @@ class VideoProjectRepository:
         if record is None:
             return False, None
         return True, record.execution_lease_token
+
+    async def update_brief_fields(
+        self,
+        project_id: UUID,
+        updates: Mapping[str, Any],
+        *,
+        remove_keys: Sequence[str] = (),
+        updated_at: datetime | None = None,
+    ) -> dict[str, Any]:
+        """Atomically patch video_projects.brief under FOR UPDATE without bumping revision."""
+        record = await self._session.scalar(
+            select(VideoProjectRecord)
+            .where(
+                VideoProjectRecord.id == project_id,
+                VideoProjectRecord.tenant_id == self._tenant_id,
+            )
+            .with_for_update()
+        )
+        if record is None:
+            raise LookupError(f"video project {project_id} does not exist")
+        next_brief = dict(record.brief) if isinstance(record.brief, dict) else {}
+        for key in remove_keys:
+            next_brief.pop(key, None)
+        next_brief.update(updates)
+        record.brief = next_brief
+        record.updated_at = updated_at or datetime.now(UTC)
+        await self._session.flush()
+        return next_brief
 
     async def update_stale_flags(
         self,

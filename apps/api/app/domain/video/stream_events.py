@@ -10,6 +10,7 @@ EVENT_PROJECT_CREATED = "project.created"
 EVENT_GATE_AWAITING_DECISION = "gate.awaiting_decision"
 EVENT_GATE_DECIDED = "gate.decided"
 EVENT_SHOT_UPDATED = "shot.updated"
+EVENT_SHOT_QUEUED = "shot.queued"
 EVENT_SHOT_GENERATION_STARTED = "shot.generation_started"
 EVENT_SHOT_PROGRESS = "shot.progress"
 EVENT_SHOT_SUCCEEDED = "shot.succeeded"
@@ -30,6 +31,7 @@ ALL_STREAM_EVENT_TYPES: frozenset[str] = frozenset(
         EVENT_GATE_AWAITING_DECISION,
         EVENT_GATE_DECIDED,
         EVENT_SHOT_UPDATED,
+        EVENT_SHOT_QUEUED,
         EVENT_SHOT_GENERATION_STARTED,
         EVENT_SHOT_PROGRESS,
         EVENT_SHOT_SUCCEEDED,
@@ -148,6 +150,21 @@ def build_shot_updated_payload(
         "invalidated_downstream": bool(invalidated_downstream),
     }
     assert_sanitized_event_payload(EVENT_SHOT_UPDATED, payload)
+    return payload
+
+
+def build_shot_queued_payload(
+    *,
+    shot_id: UUID,
+    position: int,
+    queue_position: int,
+) -> dict[str, Any]:
+    payload = {
+        "shot_id": str(shot_id),
+        "position": int(position),
+        "queue_position": int(queue_position),
+    }
+    assert_sanitized_event_payload(EVENT_SHOT_QUEUED, payload)
     return payload
 
 

@@ -862,6 +862,30 @@ export function createMockApiMiddleware() {
       }
     }
 
+    const assetDetailMatch = pathname.match(/^\/api\/v1\/studio\/media-assets\/([^/]+)$/);
+    if (method === "GET" && assetDetailMatch) {
+      const session = requireSession(req, res);
+      if (!session) return;
+      const assetId = decodeURIComponent(assetDetailMatch[1]);
+      const listItems = byId.get("studio-assets-list-ok")?.response?.items ?? [];
+      const detailSample = byId.get("studio-asset-detail-ok");
+      const detailBase = detailSample?.response ?? {};
+      const matchedAsset = listItems.find((item) => item.id === assetId);
+      if (matchedAsset) {
+        sendJson(res, 200, {
+          ...detailBase,
+          ...matchedAsset,
+          download_block_reason: matchedAsset.download_block_reason ?? null,
+          reuse_block_reason: matchedAsset.reuse_block_reason ?? null,
+        });
+        return;
+      }
+      if (detailSample) {
+        sendJson(res, detailSample.status, detailBase);
+        return;
+      }
+    }
+
     const exact = okByMethodPath.get(`${method} ${pathname}`);
     let matched = exact;
     if (!matched) {

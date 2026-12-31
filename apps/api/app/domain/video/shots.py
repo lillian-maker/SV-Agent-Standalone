@@ -30,6 +30,7 @@ _LATIN_WORD_RE = re.compile(r"\b[\w'-]+\b")
 
 class ShotStatus(StrEnum):
     PENDING = "pending"
+    QUEUED = "queued"
     GENERATING = "generating"
     SUCCEEDED = "succeeded"
     FAILED = "failed"
@@ -420,6 +421,7 @@ def derive_studio_project_status(
     *,
     has_unreconciled: bool = False,
     blocked_error_code: str | None = None,
+    has_queued_shots: bool = False,
 ) -> StudioProjectStatus:
     """Project internal 5-state VideoProjectStatus + shots/cancel onto Studio 8 states."""
     if project.cancelled_at is not None:
@@ -433,6 +435,8 @@ def derive_studio_project_status(
         return StudioProjectStatus.FAILED
     if blocked_error_code is not None and any(s.status is ShotStatus.PENDING for s in active_shots):
         return StudioProjectStatus.BLOCKED
+    if has_queued_shots or any(s.status is ShotStatus.QUEUED for s in active_shots):
+        return StudioProjectStatus.RUNNING
     if project.status is VideoProjectStatus.AWAITING_APPROVAL:
         return StudioProjectStatus.AWAITING_GATE
     if project.status is VideoProjectStatus.COMPLETED:

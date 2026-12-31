@@ -6,14 +6,15 @@ import hashlib
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from httpx import ASGITransport, AsyncClient
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.adapters.db.points_ledger_repository import PointsLedgerRepository
+from app.adapters.db.tenant_guard import bind_session_tenant, tenant_scope
 from app.adapters.db.video_project_models import VideoProjectOutboxEventRecord
 from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.adapters.db.video_shot_repository import VideoShotRepository
@@ -43,7 +44,6 @@ from app.ports.tenant_quota import QuotaExceededError, TenantQuotaOverrideComman
 from app.settings import settings
 from tests.integration.api.test_studio_b3_contracts import _login_web_client
 from tests.integration.api.test_web_session_auth import HTTPS_ORIGIN
-from tests.integration.conftest import SYNTHETIC_TEST_TENANT_ID
 
 
 class _SpyAssembler:
@@ -80,15 +80,36 @@ class _PassingQualityProbe:
         )
 
 
+async def _seed_isolated_tenant(
+    db_session: AsyncSession, *, credit_limit: int = 50_000
+) -> UUID:
+    """Create a fresh isolated tenant per test so shared SYNTHETIC_TEST_TENANT_ID state never interferes."""
+    tid = uuid4()
+    await db_session.execute(
+        text(
+            "INSERT INTO tenants (id, kind, name, status) "
+            "VALUES (:id, 'organization', :name, 'active')"
+        ),
+        {"id": tid, "name": f"B8 Aspect Test {tid.hex[:8]}"},
+    )
+    bind_session_tenant(db_session, tid)
+    await PointsLedgerRepository(db_session, tenant_id=tid).set_tenant_synthetic_credit_limit(
+        credit_limit
+    )
+    return tid
+
+
 async def _seed_completed_source_project(
     db_session: AsyncSession,
     tmp_path: Path,
     *,
+    tenant_id: UUID,
     aspect_ratio: str = "9:16",
 ) -> tuple[VideoProject, Path, Path]:
     now = datetime.now(UTC)
-    p_repo = VideoProjectRepository(db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID)
-    s_repo = VideoShotRepository(db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID)
+    bind_session_tenant(db_session, tenant_id)
+    p_repo = VideoProjectRepository(db_session, tenant_id=tenant_id)
+    s_repo = VideoShotRepository(db_session, tenant_id=tenant_id)
 
     project = VideoProject.create(
         scene=SceneKey.FAST_MODE,
@@ -99,7 +120,7 @@ async def _seed_completed_source_project(
         target_duration_seconds=15,
         sell_price_card_version=DEFAULT_B8_SELL_PRICE_CARD_VERSION,
     )
-    proj_dir = tmp_path / tenant_project_relative_prefix(SYNTHETIC_TEST_TENANT_ID, project.id)
+    proj_dir = tmp_path / tenant_project_relative_prefix(tenant_id, project.id)
     raw_clip = proj_dir / "shots" / "raw_clip_1.mp4"
     raw_vo = proj_dir / "shots" / "raw_vo_1.mp3"
     final_mp4 = proj_dir / "final.mp4"
@@ -200,7 +221,7 @@ async def _seed_completed_source_project(
     )
     await s_repo.update_shot(project.id, shot_id, values={"current_version_id": ver_id})
     await PointsLedgerRepository(
-        db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID
+        db_session, tenant_id=tenant_id
     ).set_tenant_synthetic_credit_limit(50_000)
     await db_session.flush()
     return project, raw_clip, final_mp4
@@ -213,161 +234,178 @@ async def test_crop_reframe_async_tenant_path_and_deliverable_via_http(
 ) -> None:
     """Items #10 & #11: HTTP/service only reserves & enqueues; worker writes tenants/{tid}/{child}/final.mp4
     and settles 20 cr; delivery-envelope and artifact routes both return 200.
+    Uses a fresh isolated tenant (INFO-R2-04) so residual projects on SYNTHETIC_TEST_TENANT_ID cannot interfere.
     """
     monkeypatch.setattr(settings, "video_project_output_dir", str(tmp_path))
-    app, _provider, sid, _csrf = await _login_web_client(db_session, monkeypatch)
-    cookies = {WEB_SESSION_COOKIE_NAME: sid}
-    source, raw_clip, final_mp4 = await _seed_completed_source_project(db_session, tmp_path)
-    factory = async_sessionmaker(
-        db_session.bind,
-        expire_on_commit=False,
-        join_transaction_mode="create_savepoint",
-    )
+    tid = await _seed_isolated_tenant(db_session)
+    with tenant_scope(tid):
+        app, _provider, sid, _csrf = await _login_web_client(
+            db_session,
+            monkeypatch,
+            tenant_id=tid,
+            billing_account_id=uuid4(),
+            user_id=f"u-{tid.hex[:8]}",
+            sub=f"sub-{tid.hex[:8]}",
+            email=f"b8-{tid.hex[:8]}@example.test",
+        )
+        cookies = {WEB_SESSION_COOKIE_NAME: sid}
+        source, raw_clip, final_mp4 = await _seed_completed_source_project(
+            db_session, tmp_path, tenant_id=tid
+        )
+        factory = async_sessionmaker(
+            db_session.bind,
+            expire_on_commit=False,
+            join_transaction_mode="create_savepoint",
+        )
 
-    derived = await derive_aspect_ratios(
-        db_session,
-        tenant_id=SYNTHETIC_TEST_TENANT_ID,
-        source_project_id=source.id,
-        target_aspect_ratios=["16:9", "1:1"],
-        mode="crop_reframe",
-        crop_anchor="top",
-        output_root=tmp_path,
-    )
-    await db_session.commit()
-    assert len(derived) == 2
-
-    # At request return time: NO FFmpeg has run, projects are `running` with 20 cr reserved (0 settled).
-    for item in derived:
-        assert item.status == "running"
-        assert item.credits_charged == 0
-        assert item.estimated_credits == 20
-        assert len(item.outbox_ids) == 1
-        summary = await PointsLedgerRepository(
-            db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID
-        ).get_project_summary(item.project_id)
-        assert summary.credits_reserved_active == 20
-        assert summary.credits_settled == 0
-
-    # Execute both async crop_reframe jobs via worker helper outside any tenant lock.
-    spy = _SpyAssembler()
-    for item, (exp_w, exp_h) in zip(derived, [(1280, 720), (720, 720)], strict=True):
-        completed = await execute_aspect_reframe_project(
-            factory,
-            tenant_id=SYNTHETIC_TEST_TENANT_ID,
-            child_project_id=item.project_id,
+        derived = await derive_aspect_ratios(
+            db_session,
+            tenant_id=tid,
+            source_project_id=source.id,
+            target_aspect_ratios=["16:9", "1:1"],
+            mode="crop_reframe",
+            crop_anchor="top",
             output_root=tmp_path,
-            assembler=spy,
-            quality_probe=_PassingQualityProbe(),
         )
-        assert completed is not None
-        assert completed.status is VideoProjectStatus.COMPLETED
-        summary = await PointsLedgerRepository(
-            db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID
-        ).get_project_summary(item.project_id)
-        assert summary.credits_settled == 20
-        assert summary.credits_reserved_active == 0
-        out_data = next(
-            st.output["data"]
-            for st in completed.steps
-            if st.key is StepKey.ASSEMBLE_FINAL and isinstance(st.output, dict)
-        )
-        assert out_data["storage_path"].startswith(
-            f"tenants/{SYNTHETIC_TEST_TENANT_ID}/{item.project_id}/"
-        )
-        assert (out_data["width"], out_data["height"]) == (exp_w, exp_h)
+        await db_session.commit()
+        assert len(derived) == 2
 
-    assert len(spy.requests) == 2
-    for req in spy.requests:
-        assert req.clips == (raw_clip.resolve(),)
-        assert final_mp4.resolve() not in req.clips
-        assert req.fit_mode == "crop"
-        assert req.crop_anchor == "top"
-        assert req.subtitles_path is not None and req.subtitles_path.is_file()
-        assert "304 stainless steel liner" in req.subtitles_path.read_text(encoding="utf-8")
-
-    # Verify HTTP delivery envelope & artifact download succeed (Item #10).
-    async with AsyncClient(transport=ASGITransport(app=app), base_url=HTTPS_ORIGIN) as client:
+        # At request return time: NO FFmpeg has run, projects are `running` with 20 cr reserved (0 settled).
         for item in derived:
-            r_env = await client.get(
-                f"/api/v1/video-projects/{item.project_id}/delivery-envelope",
-                cookies=cookies,
-            )
-            assert r_env.status_code == 200, r_env.text
-            assert r_env.json()["source_project_id"] == str(item.project_id)
-            r_art = await client.get(
-                f"/api/v1/video-projects/{item.project_id}/artifact",
-                cookies=cookies,
-            )
-            assert r_art.status_code == 200, r_art.text
-            assert r_art.content.startswith(b"derived:")
+            assert item.status == "running"
+            assert item.credits_charged == 0
+            assert item.estimated_credits == 20
+            assert len(item.outbox_ids) == 1
+            summary = await PointsLedgerRepository(
+                db_session, tenant_id=tid
+            ).get_project_summary(item.project_id)
+            assert summary.credits_reserved_active == 20
+            assert summary.credits_settled == 0
 
-    listing = await list_derived_projects(
-        db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID, source_project_id=source.id
-    )
-    assert {r["aspect_ratio"] for r in listing} == {"16:9", "1:1"}
+        # Execute both async crop_reframe jobs via worker helper outside any tenant lock.
+        spy = _SpyAssembler()
+        for item, (exp_w, exp_h) in zip(derived, [(1280, 720), (720, 720)], strict=True):
+            completed = await execute_aspect_reframe_project(
+                factory,
+                tenant_id=tid,
+                child_project_id=item.project_id,
+                output_root=tmp_path,
+                assembler=spy,
+                quality_probe=_PassingQualityProbe(),
+            )
+            assert completed is not None
+            assert completed.status is VideoProjectStatus.COMPLETED
+            summary = await PointsLedgerRepository(
+                db_session, tenant_id=tid
+            ).get_project_summary(item.project_id)
+            assert summary.credits_settled == 20
+            assert summary.credits_reserved_active == 0
+            out_data = next(
+                st.output["data"]
+                for st in completed.steps
+                if st.key is StepKey.ASSEMBLE_FINAL and isinstance(st.output, dict)
+            )
+            assert out_data["storage_path"].startswith(
+                f"tenants/{tid}/{item.project_id}/"
+            )
+            assert (out_data["width"], out_data["height"]) == (exp_w, exp_h)
+
+        assert len(spy.requests) == 2
+        for req in spy.requests:
+            assert req.clips == (raw_clip.resolve(),)
+            assert final_mp4.resolve() not in req.clips
+            assert req.fit_mode == "crop"
+            assert req.crop_anchor == "top"
+            assert req.subtitles_path is not None and req.subtitles_path.is_file()
+            assert "304 stainless steel liner" in req.subtitles_path.read_text(encoding="utf-8")
+
+        # Verify HTTP delivery envelope & artifact download succeed (Item #10).
+        async with AsyncClient(transport=ASGITransport(app=app), base_url=HTTPS_ORIGIN) as client:
+            for item in derived:
+                r_env = await client.get(
+                    f"/api/v1/video-projects/{item.project_id}/delivery-envelope",
+                    cookies=cookies,
+                )
+                assert r_env.status_code == 200, r_env.text
+                assert r_env.json()["source_project_id"] == str(item.project_id)
+                r_art = await client.get(
+                    f"/api/v1/video-projects/{item.project_id}/artifact",
+                    cookies=cookies,
+                )
+                assert r_art.status_code == 200, r_art.text
+                assert r_art.content.startswith(b"derived:")
+
+        listing = await list_derived_projects(
+            db_session, tenant_id=tid, source_project_id=source.id
+        )
+        assert {r["aspect_ratio"] for r in listing} == {"16:9", "1:1"}
 
 
 async def test_parent_waiver_blocks_derivation_and_child_delivery(
     db_session: AsyncSession, tmp_path: Path
 ) -> None:
     """Q1 lineage: waiving parent blocks derived child delivery AND rejects new derivation."""
-    source, _raw_clip, _final_mp4 = await _seed_completed_source_project(db_session, tmp_path)
-    derived = await derive_aspect_ratios(
-        db_session,
-        tenant_id=SYNTHETIC_TEST_TENANT_ID,
-        source_project_id=source.id,
-        target_aspect_ratios=["16:9"],
-        mode="crop_reframe",
-        output_root=tmp_path,
-    )
-    child_id = derived[0].project_id
-
-    ledger = PointsLedgerService(
-        db_session,
-        tenant_id=SYNTHETIC_TEST_TENANT_ID,
-        sell_price_card_version=DEFAULT_B8_SELL_PRICE_CARD_VERSION,
-    )
-    res_id = uuid4()
-    await ledger.reserve_sell(
-        reservation_id=res_id,
-        idempotency_key=f"src-res:{source.id}",
-        scope_type="video_project",
-        operation="aspect_reframe",
-        provider="local_ffmpeg",
-        model="ffmpeg-crop-reframe-v1",
-        units={"exports": 1},
-        project_id=source.id,
-        aspect_ratio="16:9",
-    )
-    await ledger.settle(
-        reservation_id=res_id,
-        actual_units={"exports": 1},
-        outcome="succeeded",
-    )
-    source_sha = next(
-        s.output["data"]["sha256"]
-        for s in source.steps
-        if s.key is StepKey.ASSEMBLE_FINAL and isinstance(s.output, dict)
-    )
-    await ledger.waive_single_reservation(
-        res_id,
-        reason_code="WAIVER_TECH_REVIEW_FAILED",
-        metadata={"assembled_sha256": source_sha},
-    )
-
-    assert await ledger.is_project_artifact_blocked(source.id) is True
-    assert await ledger.is_project_artifact_blocked(child_id) is True
-
-    with pytest.raises(AspectDerivationError) as exc:
-        await derive_aspect_ratios(
+    tid = await _seed_isolated_tenant(db_session)
+    with tenant_scope(tid):
+        source, _raw_clip, _final_mp4 = await _seed_completed_source_project(
+            db_session, tmp_path, tenant_id=tid
+        )
+        derived = await derive_aspect_ratios(
             db_session,
-            tenant_id=SYNTHETIC_TEST_TENANT_ID,
+            tenant_id=tid,
             source_project_id=source.id,
-            target_aspect_ratios=["1:1"],
+            target_aspect_ratios=["16:9"],
             mode="crop_reframe",
             output_root=tmp_path,
         )
-    assert exc.value.code == "ARTIFACT_WAIVED_NOT_DELIVERABLE"
+        child_id = derived[0].project_id
+
+        ledger = PointsLedgerService(
+            db_session,
+            tenant_id=tid,
+            sell_price_card_version=DEFAULT_B8_SELL_PRICE_CARD_VERSION,
+        )
+        res_id = uuid4()
+        await ledger.reserve_sell(
+            reservation_id=res_id,
+            idempotency_key=f"src-res:{source.id}",
+            scope_type="video_project",
+            operation="aspect_reframe",
+            provider="local_ffmpeg",
+            model="ffmpeg-crop-reframe-v1",
+            units={"exports": 1},
+            project_id=source.id,
+            aspect_ratio="16:9",
+        )
+        await ledger.settle(
+            reservation_id=res_id,
+            actual_units={"exports": 1},
+            outcome="succeeded",
+        )
+        source_sha = next(
+            s.output["data"]["sha256"]
+            for s in source.steps
+            if s.key is StepKey.ASSEMBLE_FINAL and isinstance(s.output, dict)
+        )
+        await ledger.waive_single_reservation(
+            res_id,
+            reason_code="WAIVER_TECH_REVIEW_FAILED",
+            metadata={"assembled_sha256": source_sha},
+        )
+
+        assert await ledger.is_project_artifact_blocked(source.id) is True
+        assert await ledger.is_project_artifact_blocked(child_id) is True
+
+        with pytest.raises(AspectDerivationError) as exc:
+            await derive_aspect_ratios(
+                db_session,
+                tenant_id=tid,
+                source_project_id=source.id,
+                target_aspect_ratios=["1:1"],
+                mode="crop_reframe",
+                output_root=tmp_path,
+            )
+        assert exc.value.code == "ARTIFACT_WAIVED_NOT_DELIVERABLE"
 
 
 async def test_regenerate_enqueues_shots_reuses_tts_zero_cost_and_honors_quotas(
@@ -376,62 +414,66 @@ async def test_regenerate_enqueues_shots_reuses_tts_zero_cost_and_honors_quotas(
     """Item #12: regenerate does NOT fake credits_charged, enqueues cloned shots with routed model,
     and reuses TTS at 0 credits.
     """
-    source, _raw_clip, _final_mp4 = await _seed_completed_source_project(db_session, tmp_path)
-    await TenantQuotaService(
-        db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID
-    ).set_tenant_quota_override(
-        TenantQuotaOverrideCommand(max_concurrent_projects=1, reason="b8-test"),
-        actor_id="ops-test",
-        actor_channel="ops_cli",
-    )
-    with pytest.raises(QuotaExceededError) as q_exc:
-        await derive_aspect_ratios(
+    tid = await _seed_isolated_tenant(db_session)
+    with tenant_scope(tid):
+        source, _raw_clip, _final_mp4 = await _seed_completed_source_project(
+            db_session, tmp_path, tenant_id=tid
+        )
+        await TenantQuotaService(
+            db_session, tenant_id=tid
+        ).set_tenant_quota_override(
+            TenantQuotaOverrideCommand(max_concurrent_projects=1, reason="b8-test"),
+            actor_id="ops-test",
+            actor_channel="ops_cli",
+        )
+        with pytest.raises(QuotaExceededError) as q_exc:
+            await derive_aspect_ratios(
+                db_session,
+                tenant_id=tid,
+                source_project_id=source.id,
+                target_aspect_ratios=["16:9", "1:1"],
+                mode="regenerate",
+                output_root=tmp_path,
+            )
+        assert q_exc.value.code == "CONCURRENT_PROJECT_LIMIT_REACHED"
+
+        await TenantQuotaService(
+            db_session, tenant_id=tid
+        ).set_tenant_quota_override(
+            TenantQuotaOverrideCommand(max_concurrent_projects=5, reason="b8-test-widen"),
+            actor_id="ops-test",
+            actor_channel="ops_cli",
+        )
+        derived = await derive_aspect_ratios(
             db_session,
-            tenant_id=SYNTHETIC_TEST_TENANT_ID,
+            tenant_id=tid,
             source_project_id=source.id,
-            target_aspect_ratios=["16:9", "1:1"],
+            target_aspect_ratios=["16:9"],
             mode="regenerate",
             output_root=tmp_path,
         )
-    assert q_exc.value.code == "CONCURRENT_PROJECT_LIMIT_REACHED"
+        assert len(derived) == 1
+        assert derived[0].status == "running"
+        assert derived[0].credits_charged == 0  # NO fake credits_charged at enqueue time!
+        assert derived[0].estimated_credits == 375  # 15s * 25 cr/s standard (TTS reused at 0 cr)
+        assert len(derived[0].outbox_ids) == 1
 
-    await TenantQuotaService(
-        db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID
-    ).set_tenant_quota_override(
-        TenantQuotaOverrideCommand(max_concurrent_projects=5, reason="b8-test-widen"),
-        actor_id="ops-test",
-        actor_channel="ops_cli",
-    )
-    derived = await derive_aspect_ratios(
-        db_session,
-        tenant_id=SYNTHETIC_TEST_TENANT_ID,
-        source_project_id=source.id,
-        target_aspect_ratios=["16:9"],
-        mode="regenerate",
-        output_root=tmp_path,
-    )
-    assert len(derived) == 1
-    assert derived[0].status == "running"
-    assert derived[0].credits_charged == 0  # NO fake credits_charged at enqueue time!
-    assert derived[0].estimated_credits == 375  # 15s * 25 cr/s standard (TTS reused at 0 cr)
-    assert len(derived[0].outbox_ids) == 1
-
-    ob = await db_session.scalar(
-        select(VideoProjectOutboxEventRecord).where(
-            VideoProjectOutboxEventRecord.id == derived[0].outbox_ids[0]
+        ob = await db_session.scalar(
+            select(VideoProjectOutboxEventRecord).where(
+                VideoProjectOutboxEventRecord.id == derived[0].outbox_ids[0]
+            )
         )
-    )
-    assert ob is not None
-    assert ob.project_id == derived[0].project_id
+        assert ob is not None
+        assert ob.project_id == derived[0].project_id
 
-    s_repo = VideoShotRepository(db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID)
-    shots = await s_repo.list_shots(derived[0].project_id)
-    assert len(shots) == 1
-    assert shots[0].tts_storage_path is not None
-    assert shots[0].clip_storage_path is None
-    vers = await s_repo.list_project_versions(derived[0].project_id)
-    assert vers[0].model == video_route(source.scene).primary
-    assert vers[0].tts_storage_path is not None
+        s_repo = VideoShotRepository(db_session, tenant_id=tid)
+        shots = await s_repo.list_shots(derived[0].project_id)
+        assert len(shots) == 1
+        assert shots[0].tts_storage_path is not None
+        assert shots[0].clip_storage_path is None
+        vers = await s_repo.list_project_versions(derived[0].project_id)
+        assert vers[0].model == video_route(source.scene).primary
+        assert vers[0].tts_storage_path is not None
 
 
 async def test_i4_crop_reframe_unexpected_put_file_oserror_releases_hold_and_fails_child(
@@ -444,43 +486,47 @@ async def test_i4_crop_reframe_unexpected_put_file_oserror_releases_hold_and_fai
         async def put_file(self, _key: str, _path: Path, *, content_type: str = "") -> str:
             raise OSError("disk full")
 
-    source, _raw_clip, _final_mp4 = await _seed_completed_source_project(db_session, tmp_path)
-    factory = async_sessionmaker(
-        db_session.bind,
-        expire_on_commit=False,
-        join_transaction_mode="create_savepoint",
-    )
-    derived = await derive_aspect_ratios(
-        db_session,
-        tenant_id=SYNTHETIC_TEST_TENANT_ID,
-        source_project_id=source.id,
-        target_aspect_ratios=["16:9"],
-        mode="crop_reframe",
-        output_root=tmp_path,
-    )
-    child_id = derived[0].project_id
-    with pytest.raises(OSError, match="disk full"):
-        await execute_aspect_reframe_project(
-            factory,
-            tenant_id=SYNTHETIC_TEST_TENANT_ID,
-            child_project_id=child_id,
-            output_root=tmp_path,
-            assembler=_SpyAssembler(),
-            quality_probe=_PassingQualityProbe(),
-            object_store=_FailingStore(),  # type: ignore[arg-type]
+    tid = await _seed_isolated_tenant(db_session)
+    with tenant_scope(tid):
+        source, _raw_clip, _final_mp4 = await _seed_completed_source_project(
+            db_session, tmp_path, tenant_id=tid
         )
+        factory = async_sessionmaker(
+            db_session.bind,
+            expire_on_commit=False,
+            join_transaction_mode="create_savepoint",
+        )
+        derived = await derive_aspect_ratios(
+            db_session,
+            tenant_id=tid,
+            source_project_id=source.id,
+            target_aspect_ratios=["16:9"],
+            mode="crop_reframe",
+            output_root=tmp_path,
+        )
+        child_id = derived[0].project_id
+        with pytest.raises(OSError, match="disk full"):
+            await execute_aspect_reframe_project(
+                factory,
+                tenant_id=tid,
+                child_project_id=child_id,
+                output_root=tmp_path,
+                assembler=_SpyAssembler(),
+                quality_probe=_PassingQualityProbe(),
+                object_store=_FailingStore(),  # type: ignore[arg-type]
+            )
 
-    summary = await PointsLedgerRepository(
-        db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID
-    ).get_project_summary(child_id)
-    assert summary.credits_reserved_active == 0
-    assert summary.credits_released == 20
-    assert summary.credits_settled == 0
+        summary = await PointsLedgerRepository(
+            db_session, tenant_id=tid
+        ).get_project_summary(child_id)
+        assert summary.credits_reserved_active == 0
+        assert summary.credits_released == 20
+        assert summary.credits_settled == 0
 
-    child = await VideoProjectRepository(
-        db_session, tenant_id=SYNTHETIC_TEST_TENANT_ID
-    ).get(child_id)
-    assert child is not None
-    assert child.status is VideoProjectStatus.FAILED
-    assert child.current_step is not None
-    assert child.current_step.error_code == "ASPECT_DERIVATION_FAILED"
+        child = await VideoProjectRepository(
+            db_session, tenant_id=tid
+        ).get(child_id)
+        assert child is not None
+        assert child.status is VideoProjectStatus.FAILED
+        assert child.current_step is not None
+        assert child.current_step.error_code == "ASPECT_DERIVATION_FAILED"

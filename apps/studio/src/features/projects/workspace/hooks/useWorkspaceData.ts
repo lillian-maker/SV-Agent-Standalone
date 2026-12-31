@@ -171,7 +171,13 @@ export function useWorkspaceData(projectId: string) {
     project?.status === "completed" || project?.status === "cancelled";
 
   const hasActiveShots = useMemo(
-    () => shots.some((s) => s.status === "generating" || s.status === "regenerating"),
+    () =>
+      shots.some(
+        (s) =>
+          s.status === "generating" ||
+          s.status === "regenerating" ||
+          s.status === "queued",
+      ),
     [shots],
   );
   const isRunning = project?.status === "running" || hasActiveShots;
@@ -650,6 +656,9 @@ export function useWorkspaceData(projectId: string) {
           };
         },
       );
+      void queryClient.invalidateQueries({
+        queryKey: projectQueryKeys.projectShots(projectId),
+      });
       return updated;
     },
     [projectId, queryClient],

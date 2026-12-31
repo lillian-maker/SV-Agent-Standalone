@@ -55,6 +55,7 @@
 | `gate.awaiting_decision` | 到达人工闸门等待卖家确认 | `gate_key` (`script`/`keyframes`/`clips`/`final`), `status` |
 | `gate.decided` | 卖家批准或退回人工闸门 | `gate_key`, `decision` (`approved`/`revise`/`rejected`), `rationale?` |
 | `shot.updated` | 镜头文案、时长、顺序或绑定卖点变更 | `shot_id`, `position`, `invalidated_downstream` (`boolean`) |
+| `shot.queued` | “生成全部”超出单项目并发上限，镜头进入待续派队列（未预扣） | `shot_id`, `position`, `queue_position` (`integer >= 1`) |
 | `shot.generation_started` | 镜头首次生成任务开始执行 | `shot_id`, `version`, `credits_reserved`, `provisional` |
 | `shot.progress` | 镜头生成进度推进（可选中间态） | `shot_id`, `version`, `stage`, `progress_percent` (`0..100`) |
 | `shot.succeeded` | 单镜头片段生成成功并完成结算 | `shot_id`, `version`, `duration_seconds`, `thumbnail_url`, `credits_settled`, `provisional` |
@@ -93,7 +94,7 @@
 
 ## 7. 数字人与多语言可选载荷字段（B9 / AD-12）
 
-- 保持既有 17 种封闭事件类型不变，不新增事件类型。
+- 保持既有 18 种封闭事件类型不变，不新增事件类型。
 - `shot.*` 与 `assembly.*` 事件 `payload` 允许可选携带：
   - `shot_kind`（`standard_gen` / `avatar_talking_head` / `product_holding_live`）
   - `locale`（BCP-47，如 `zh-CN`、`en-US`）

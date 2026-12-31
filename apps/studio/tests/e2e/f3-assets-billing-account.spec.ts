@@ -104,7 +104,7 @@ test("F3 dual-viewport redlines (zh-CN & en-US), URL filters, drawer, delivery i
 
   // 1. Assets page dual viewport + URL filter back/forward + drawer + delivery info
   await expect(page.getByRole("heading", { level: 1, name: "资产库" })).toBeVisible();
-  await expect(page.getByText("Northwind 随行杯 15秒成片")).toBeVisible();
+  await expect(page.getByText("Northwind 随行杯 15秒成片", { exact: true })).toBeVisible();
   await assertRedlines(page, "assets-zh-1440");
 
   await page.getByRole("tab", { name: "成片" }).click();
@@ -126,6 +126,27 @@ test("F3 dual-viewport redlines (zh-CN & en-US), URL filters, drawer, delivery i
   await expect(drawer.getByText("已自动存入资产库", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(drawer).toHaveCount(0);
+
+  // Pending-review final video asset shows review-pending badge & copy (never waived/frozen)
+  const pendingCard = page
+    .getByTestId("asset-card")
+    .filter({ hasText: "Northwind 随行杯 15秒成片（待审核）" });
+  await expect(pendingCard).toBeVisible();
+  await expect(pendingCard).toContainText("待审核");
+  await expect(pendingCard).toContainText("批准成片");
+  await expect(pendingCard).not.toContainText(/免扣|冻结/);
+  await expect(pendingCard.getByRole("button", { name: "下载" })).toBeDisabled();
+  await expect(pendingCard.getByRole("button", { name: "复用到新项目" })).toBeDisabled();
+  await pendingCard
+    .getByRole("button", { name: "Northwind 随行杯 15秒成片（待审核）", exact: true })
+    .click();
+  const pendingDrawer = page.getByRole("dialog", { name: "资产详情" });
+  await expect(pendingDrawer).toContainText("待审核");
+  await expect(pendingDrawer).toContainText("批准成片");
+  await expect(pendingDrawer).not.toContainText(/免扣|冻结/);
+  await expect(pendingDrawer).not.toContainText("已自动存入资产库");
+  await page.keyboard.press("Escape");
+  await expect(pendingDrawer).toHaveCount(0);
 
   // 2. Billing page dual viewport + thousand separators + 503 check
   await page.goto("/billing");
@@ -191,6 +212,12 @@ test("F3 dual-viewport redlines (zh-CN & en-US), URL filters, drawer, delivery i
 
   await page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: /Assets/ }).click();
   await expect(page.getByRole("heading", { name: "Assets" })).toBeVisible();
+  const pendingCardEn = page
+    .getByTestId("asset-card")
+    .filter({ hasText: "Northwind 随行杯 15秒成片（待审核）" });
+  await expect(pendingCardEn).toContainText("Pending review");
+  await expect(pendingCardEn).toContainText(/approve the final video/i);
+  await expect(pendingCardEn).not.toContainText(/waived|frozen/i);
   await page.mouse.move(700, 400);
   await assertRedlines(page, "assets-en-1440");
   await page.setViewportSize({ width: 1024, height: 768 });

@@ -104,13 +104,13 @@ function GlobalTaskBarHost() {
   return <GlobalTaskBar tasks={tasks} onDismiss={dismissTask} />;
 }
 
-function renderWorkspace(initialPath = `/projects/${PROJECT_ID}`) {
+function renderWorkspace(initialPath = `/projects/${PROJECT_ID}`, locale: "zh-CN" | "en-US" = "zh-CN") {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <I18nProvider initialLocale="zh-CN">
+      <I18nProvider initialLocale={locale}>
         <GlobalTaskProvider>
           <MemoryRouter initialEntries={[initialPath]}>
             <Routes>
@@ -1128,5 +1128,60 @@ describe("ProjectWorkspacePage", () => {
     expect(notice).toHaveTextContent(/免扣|冻结|不可下载/);
     expect(anchorClick).not.toHaveBeenCalled();
     anchorClick.mockRestore();
+  });
+
+  it("renders queued shots with bilingual labels, hides generate button, and allows cancel (F-ACC-R2-002)", async () => {
+    const queuedShot = {
+      id: "shot-queued-01",
+      position: 4,
+      visual_prompt: "Queued product shot",
+      voiceover_text: "排队测试口播",
+      caption_text: "排队测试字幕",
+      duration_seconds: 3,
+      transition_type: "none" as const,
+      bound_fact_ids: [],
+      bound_facts: [],
+      status: "queued" as const,
+      current_version: 0,
+      keyframe_url: null,
+      clip_url: null,
+      credits_used: 0,
+      invalidated_downstream: false,
+      latest_error_code: null,
+      latest_user_message: null,
+      updated_at: "2026-12-31T08:00:00Z",
+    };
+
+    let cancelCalled = false;
+    server.use(
+      http.get("/api/v1/studio/video-projects/:id", () =>
+        HttpResponse.json(makeProject({ status: "running" })),
+      ),
+      http.get("/api/v1/video-projects/:id/shots", () =>
+        HttpResponse.json({
+          project_id: PROJECT_ID,
+          total_duration_seconds: 15,
+          is_legacy_single_clip: false,
+          items: [queuedShot],
+        }),
+      ),
+      http.post("/api/v1/video-projects/:id/shots/:shotId/cancel", () => {
+        cancelCalled = true;
+        return HttpResponse.json({ ...queuedShot, status: "cancelled" });
+      }),
+    );
+
+    const { unmount } = renderWorkspace(`/projects/${PROJECT_ID}`, "zh-CN");
+    const cardZh = await screen.findByTestId("shot-card-shot-queued-01");
+    expect(within(cardZh).getByText("排队中")).toBeInTheDocument();
+    expect(within(cardZh).queryByTestId("shot-gen-shot-queued-01")).not.toBeInTheDocument();
+    expect(within(cardZh).getByTestId("shot-cancel-shot-queued-01")).toBeInTheDocument();
+    fireEvent.click(within(cardZh).getByTestId("shot-cancel-shot-queued-01"));
+    await waitFor(() => expect(cancelCalled).toBe(true));
+    unmount();
+
+    renderWorkspace(`/projects/${PROJECT_ID}`, "en-US");
+    const cardEn = await screen.findByTestId("shot-card-shot-queued-01");
+    expect(within(cardEn).getByText("Queued")).toBeInTheDocument();
   });
 });

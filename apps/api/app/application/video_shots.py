@@ -75,6 +75,7 @@ from app.domain.video.stream_events import (
     EVENT_PROJECT_CREATED,
     EVENT_SHOT_CANCELLED,
     EVENT_SHOT_GENERATION_STARTED,
+    EVENT_SHOT_QUEUED,
     EVENT_SHOT_REGENERATING,
     EVENT_SHOT_UPDATED,
     build_gate_awaiting_decision_payload,
@@ -82,6 +83,7 @@ from app.domain.video.stream_events import (
     build_project_created_payload,
     build_shot_cancelled_payload,
     build_shot_generation_started_payload,
+    build_shot_queued_payload,
     build_shot_regenerating_payload,
     build_shot_updated_payload,
 )
@@ -210,12 +212,71 @@ class StoryboardProjectCreateCommand:
     context_pointers: EcosystemContextPointers | Mapping[str, Any] | None = None
 
 
+GENERATE_ALL_QUEUE_KEY = "generate_all_queue"
+CANCEL_REQUESTED_SHOT_IDS_KEY = "cancel_requested_shot_ids"
+
+
+def _is_quota_or_balance_code(error_code: str | None) -> bool:
+    return bool(
+        error_code and (error_code == "INSUFFICIENT_CREDITS" or error_code.startswith("QUOTA_"))
+    )
+
+
+def read_generate_all_queue(project: VideoProject) -> tuple[list[UUID], str | None]:
+    """Read persisted generate-all queue state from video_projects.brief."""
+    if not isinstance(project.brief, dict):
+        return [], None
+    raw = project.brief.get(GENERATE_ALL_QUEUE_KEY)
+    if not isinstance(raw, Mapping):
+        return [], None
+    raw_ids = raw.get("shot_ids")
+    shot_ids: list[UUID] = []
+    if isinstance(raw_ids, list):
+        seen: set[UUID] = set()
+        for item in raw_ids:
+            try:
+                parsed = UUID(str(item))
+            except ValueError:
+                continue
+            if parsed not in seen:
+                seen.add(parsed)
+                shot_ids.append(parsed)
+    raw_reason = raw.get("paused_reason")
+    paused_reason = str(raw_reason).strip() if isinstance(raw_reason, str) and raw_reason.strip() else None
+    return shot_ids, paused_reason
+
+
+def active_queued_shot_ids(project: VideoProject) -> set[UUID]:
+    """Return shot IDs actively queued (empty when paused or cancelled)."""
+    if project.cancel_requested_at is not None or project.cancelled_at is not None:
+        return set()
+    shot_ids, paused_reason = read_generate_all_queue(project)
+    if paused_reason is not None:
+        return set()
+    return set(shot_ids)
+
+
+def _read_cancel_requested_shot_ids(project: VideoProject) -> list[str]:
+    if not isinstance(project.brief, dict):
+        return []
+    raw = project.brief.get(CANCEL_REQUESTED_SHOT_IDS_KEY)
+    if not isinstance(raw, list):
+        return []
+    return [str(item) for item in raw if item]
+
+
 @dataclass(frozen=True, slots=True)
 class ShotDispatchResult:
     shot: VideoShot
     version: VideoShotVersion
     outbox_id: UUID
     is_regeneration: bool
+
+
+@dataclass(frozen=True, slots=True)
+class BatchShotDispatchPlan:
+    dispatched: list[ShotDispatchResult]
+    queued_shot_ids: tuple[UUID, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -989,7 +1050,7 @@ class VideoShotService:
         return reordered
 
     async def archive_shot(self, project_id: UUID, shot_id: UUID) -> list[VideoShot]:
-        await self._require_mutable_project(project_id)
+        project = await self._require_mutable_project(project_id)
         target = await self._shots.get_shot(project_id, shot_id, for_update=True)
         if target is None:
             raise ShotNotFoundError(f"Shot {shot_id} was not found.")
@@ -999,6 +1060,19 @@ class VideoShotService:
                 raise ShotReconcileRequiredError("Cannot archive a shot awaiting reconciliation.")
             raise ShotSubmitActiveError("Cannot archive a shot while generation is active.")
         now = datetime.now(UTC)
+        queued_ids, paused_reason = read_generate_all_queue(project)
+        if shot_id in queued_ids:
+            remaining_q = [str(sid) for sid in queued_ids if sid != shot_id]
+            if remaining_q:
+                await self._projects.update_brief_fields(
+                    project_id,
+                    {GENERATE_ALL_QUEUE_KEY: {"shot_ids": remaining_q, "paused_reason": paused_reason}},
+                    updated_at=now,
+                )
+            else:
+                await self._projects.update_brief_fields(
+                    project_id, {}, remove_keys=(GENERATE_ALL_QUEUE_KEY,), updated_at=now
+                )
         remaining = await self._shots.archive_shot(project_id, shot_id, archived_at=now)
         await self._projects.update_stale_flags(
             project_id, assembly_stale=True, review_stale=True, updated_at=now
@@ -1121,6 +1195,33 @@ class VideoShotService:
         next_version = previous_version + 1
         is_regen = previous_version >= 1
         now = datetime.now(UTC)
+        # Clear any stale single-shot cancel marker or queued entry for this shot.
+        cancel_ids = _read_cancel_requested_shot_ids(project)
+        queued_ids, paused_reason = read_generate_all_queue(project)
+        brief_updates: dict[str, Any] = {}
+        brief_removes: list[str] = []
+        if str(shot.id) in cancel_ids:
+            next_cancel_ids = [cid for cid in cancel_ids if cid != str(shot.id)]
+            if next_cancel_ids:
+                brief_updates[CANCEL_REQUESTED_SHOT_IDS_KEY] = next_cancel_ids
+            else:
+                brief_removes.append(CANCEL_REQUESTED_SHOT_IDS_KEY)
+        if shot.id in queued_ids:
+            next_queued_ids = [str(sid) for sid in queued_ids if sid != shot.id]
+            if next_queued_ids:
+                brief_updates[GENERATE_ALL_QUEUE_KEY] = {
+                    "shot_ids": next_queued_ids,
+                    "paused_reason": paused_reason,
+                }
+            else:
+                brief_removes.append(GENERATE_ALL_QUEUE_KEY)
+        if brief_updates or brief_removes:
+            await self._projects.update_brief_fields(
+                project_id,
+                brief_updates,
+                remove_keys=tuple(brief_removes),
+                updated_at=now,
+            )
         # F-ACC-R1-003: when retrying a failed/cancelled shot whose paid video clip already
         # succeeded and whose visual inputs are unchanged, carry the clip forward so the
         # worker reuses it without charging video credits a second time.
@@ -1299,14 +1400,18 @@ class VideoShotService:
             is_regeneration=is_regen,
         )
 
-    async def dispatch_generate_all_shots(
+    async def dispatch_generate_all_shots_with_queue(
         self,
         project_id: UUID,
         *,
         only_pending_or_failed: bool = True,
-    ) -> list[ShotDispatchResult]:
+        enqueue_overflow: bool = True,
+    ) -> BatchShotDispatchPlan:
+        """Dispatch up to the per-project concurrency cap and queue remaining shots (F-ACC-R2-002)."""
+        project = await self._require_mutable_project(project_id)
         shots = await self._shots.list_shots(project_id)
         results: list[ShotDispatchResult] = []
+        queued_shots: list[VideoShot] = []
         active_count = await self._shots.count_active_versions(project_id)
         available = max(0, MAX_CONCURRENT_ACTIVE_SHOTS_PER_PROJECT - active_count)
         for shot in shots:
@@ -1316,27 +1421,208 @@ class VideoShotService:
                 ShotStatus.CANCELLED,
             ):
                 continue
-            # Round 2 I-5: resuming a quota/balance-blocked PENDING version does not add a new active slot.
-            active_ver = (
-                await self._shots.get_active_version_for_shot(shot.id)
-                if shot.status is ShotStatus.PENDING
-                else None
+            active_ver = await self._shots.get_active_version_for_shot(shot.id)
+            if active_ver is not None:
+                # Round 2 I-5: resuming a quota/balance-blocked PENDING version does not add a new active slot.
+                if active_ver.status is ShotStatus.PENDING and _is_quota_or_balance_code(
+                    active_ver.error_code
+                ):
+                    results.append(await self.dispatch_shot_generation(project_id, shot.id))
+                continue
+            if available > 0:
+                results.append(await self.dispatch_shot_generation(project_id, shot.id))
+                available -= 1
+            elif enqueue_overflow:
+                queued_shots.append(shot)
+
+        now = datetime.now(UTC)
+        # Clear single-shot cancel markers for shots re-queued/dispatched and persist fresh queue.
+        cancel_ids = _read_cancel_requested_shot_ids(project)
+        target_ids = {str(s.id) for s in queued_shots} | {str(r.shot.id) for r in results}
+        next_cancel_ids = [cid for cid in cancel_ids if cid not in target_ids]
+        updates: dict[str, Any] = {}
+        removes: list[str] = []
+        if enqueue_overflow:
+            if queued_shots:
+                updates[GENERATE_ALL_QUEUE_KEY] = {
+                    "shot_ids": [str(s.id) for s in queued_shots],
+                    "paused_reason": None,
+                }
+            else:
+                removes.append(GENERATE_ALL_QUEUE_KEY)
+        if len(next_cancel_ids) != len(cancel_ids):
+            if next_cancel_ids:
+                updates[CANCEL_REQUESTED_SHOT_IDS_KEY] = next_cancel_ids
+            else:
+                removes.append(CANCEL_REQUESTED_SHOT_IDS_KEY)
+        if updates or removes:
+            await self._projects.update_brief_fields(
+                project_id,
+                updates,
+                remove_keys=tuple(removes),
+                updated_at=now,
             )
-            is_quota_resume = bool(
+
+        for queue_pos, queued_shot in enumerate(queued_shots, start=1):
+            await self._shots.append_stream_event(
+                project_id,
+                EVENT_SHOT_QUEUED,
+                build_shot_queued_payload(
+                    shot_id=queued_shot.id,
+                    position=queued_shot.position,
+                    queue_position=queue_pos,
+                ),
+                occurred_at=now,
+            )
+
+        return BatchShotDispatchPlan(
+            dispatched=results,
+            queued_shot_ids=tuple(s.id for s in queued_shots),
+        )
+
+    async def dispatch_generate_all_shots(
+        self,
+        project_id: UUID,
+        *,
+        only_pending_or_failed: bool = True,
+    ) -> list[ShotDispatchResult]:
+        plan = await self.dispatch_generate_all_shots_with_queue(
+            project_id,
+            only_pending_or_failed=only_pending_or_failed,
+            enqueue_overflow=False,
+        )
+        return plan.dispatched
+
+    async def pause_queued_shots(self, project_id: UUID, *, reason: str) -> bool:
+        """Pause queued shots on balance/quota exhaustion without marking them failed."""
+        project = await self._projects.get_for_update(project_id)
+        if project is None:
+            return False
+        queued_ids, _existing_reason = read_generate_all_queue(project)
+        if not queued_ids:
+            return False
+        await self._projects.update_brief_fields(
+            project_id,
+            {
+                GENERATE_ALL_QUEUE_KEY: {
+                    "shot_ids": [str(sid) for sid in queued_ids],
+                    "paused_reason": reason[:64],
+                }
+            },
+            updated_at=datetime.now(UTC),
+        )
+        return True
+
+    async def clear_queued_shots(self, project_id: UUID) -> list[UUID]:
+        """Clear any queued shots for a project, returning the previously queued shot IDs."""
+        project = await self._projects.get_for_update(project_id)
+        if project is None:
+            return []
+        queued_ids, _reason = read_generate_all_queue(project)
+        if queued_ids or (
+            isinstance(project.brief, dict) and GENERATE_ALL_QUEUE_KEY in project.brief
+        ):
+            await self._projects.update_brief_fields(
+                project_id,
+                {},
+                remove_keys=(GENERATE_ALL_QUEUE_KEY,),
+                updated_at=datetime.now(UTC),
+            )
+        return queued_ids
+
+    async def advance_queued_shots(self, project_id: UUID) -> list[ShotDispatchResult]:
+        """Idempotently dispatch queued shots up to the concurrency cap under project FOR UPDATE lock."""
+        project = await self._projects.get_for_update(project_id)
+        if project is None:
+            return []
+        queued_ids, paused_reason = read_generate_all_queue(project)
+        if not queued_ids:
+            return []
+        now = datetime.now(UTC)
+        if (
+            project.cancel_requested_at is not None
+            or project.cancelled_at is not None
+            or project.archived_at is not None
+        ):
+            await self._projects.update_brief_fields(
+                project_id,
+                {},
+                remove_keys=(GENERATE_ALL_QUEUE_KEY,),
+                updated_at=now,
+            )
+            return []
+        if paused_reason is not None:
+            return []
+
+        # Pause queue instead of auto-dispatching if any active version is already quota/balance-paused.
+        all_shots = await self._shots.list_shots(project_id)
+        for existing_shot in all_shots:
+            active_ver = await self._shots.get_active_version_for_shot(existing_shot.id)
+            if (
                 active_ver is not None
                 and active_ver.status is ShotStatus.PENDING
-                and active_ver.error_code
-                and (
-                    active_ver.error_code == "INSUFFICIENT_CREDITS"
-                    or active_ver.error_code.startswith("QUOTA_")
+                and _is_quota_or_balance_code(active_ver.error_code)
+            ):
+                await self._projects.update_brief_fields(
+                    project_id,
+                    {
+                        GENERATE_ALL_QUEUE_KEY: {
+                            "shot_ids": [str(sid) for sid in queued_ids],
+                            "paused_reason": str(active_ver.error_code)[:64],
+                        }
+                    },
+                    updated_at=now,
                 )
-            )
-            if not is_quota_resume and available <= 0:
-                break
-            results.append(await self.dispatch_shot_generation(project_id, shot.id))
-            if not is_quota_resume:
+                return []
+
+        active_count = await self._shots.count_active_versions(project_id)
+        available = max(0, MAX_CONCURRENT_ACTIVE_SHOTS_PER_PROJECT - active_count)
+        if available <= 0:
+            return []
+
+        dispatched: list[ShotDispatchResult] = []
+        remaining_ids: list[UUID] = []
+        for sid in queued_ids:
+            shot = await self._shots.get_shot(project_id, sid)
+            if (
+                shot is None
+                or shot.archived_at is not None
+                or shot.status not in (ShotStatus.PENDING, ShotStatus.FAILED, ShotStatus.CANCELLED)
+            ):
+                continue
+            if await self._shots.get_active_version_for_shot(sid) is not None:
+                continue
+            if available > 0:
+                try:
+                    res = await self.dispatch_shot_generation(project_id, sid)
+                except (ShotSubmitActiveError, ShotConcurrencyLimitError):
+                    if available <= 0:
+                        remaining_ids.append(sid)
+                    continue
+                dispatched.append(res)
                 available -= 1
-        return results
+            else:
+                remaining_ids.append(sid)
+
+        if remaining_ids:
+            await self._projects.update_brief_fields(
+                project_id,
+                {
+                    GENERATE_ALL_QUEUE_KEY: {
+                        "shot_ids": [str(sid) for sid in remaining_ids],
+                        "paused_reason": None,
+                    }
+                },
+                updated_at=now,
+            )
+        else:
+            await self._projects.update_brief_fields(
+                project_id,
+                {},
+                remove_keys=(GENERATE_ALL_QUEUE_KEY,),
+                updated_at=now,
+            )
+        return dispatched
 
     async def cancel_shot(
         self,
@@ -1350,6 +1636,8 @@ class VideoShotService:
         if shot is None:
             raise ShotNotFoundError(f"Shot {shot_id} was not found.")
         now = datetime.now(UTC)
+        # F-ACC-R2-002: cancelling a single shot stops auto-continuation of queued shots.
+        prev_queued_ids = await self.clear_queued_shots(project_id)
         active_ver = await self._shots.get_active_version_for_shot(shot_id)
         if active_ver is not None and active_ver.status is ShotStatus.PENDING:
             _act_cr, _set_cr, rel_cr = await self._ledger.get_shot_version_credit_totals(
@@ -1380,6 +1668,46 @@ class VideoShotService:
                 ),
                 occurred_at=now,
             )
+        elif active_ver is not None and active_ver.status is ShotStatus.GENERATING:
+            cancel_ids = _read_cancel_requested_shot_ids(project)
+            if str(shot.id) not in cancel_ids:
+                await self._projects.update_brief_fields(
+                    project_id,
+                    {CANCEL_REQUESTED_SHOT_IDS_KEY: [*cancel_ids, str(shot.id)]},
+                    updated_at=now,
+                )
+        elif shot.id in prev_queued_ids and shot.status is ShotStatus.PENDING:
+            shot = await self._shots.update_shot(
+                project_id,
+                shot.id,
+                values={"status": ShotStatus.CANCELLED.value},
+                updated_at=now,
+            ) or shot
+            await self._shots.append_stream_event(
+                project_id,
+                EVENT_SHOT_CANCELLED,
+                build_shot_cancelled_payload(
+                    shot_id=shot.id,
+                    version=shot.current_version_number,
+                    credits_released=None,
+                ),
+                occurred_at=now,
+            )
+        for other_qid in prev_queued_ids:
+            if other_qid == shot.id:
+                continue
+            other_shot = await self._shots.get_shot(project_id, other_qid)
+            if other_shot is not None:
+                await self._shots.append_stream_event(
+                    project_id,
+                    EVENT_SHOT_UPDATED,
+                    build_shot_updated_payload(
+                        shot_id=other_shot.id,
+                        position=other_shot.position,
+                        invalidated_downstream=other_shot.invalidated_downstream,
+                    ),
+                    occurred_at=now,
+                )
         return shot
 
     async def cancel_project(self, project_id: UUID) -> CancelProjectResult:
@@ -1390,6 +1718,7 @@ class VideoShotService:
         now = datetime.now(UTC)
         if project.cancel_requested_at is None:
             await self._projects.set_cancel_requested(project_id, requested_at=now)
+        prev_queued_ids = set(await self.clear_queued_shots(project_id))
 
         shots = await self._shots.list_shots(project_id)
         completed_count = 0
@@ -1431,6 +1760,24 @@ class VideoShotService:
                 else:
                     # Already submitted (generating/reconciling): MUST keep polling/reconciling.
                     reconciling_count += 1
+            elif shot.id in prev_queued_ids and shot.status is ShotStatus.PENDING:
+                await self._shots.update_shot(
+                    project_id,
+                    shot.id,
+                    values={"status": ShotStatus.CANCELLED.value},
+                    updated_at=now,
+                )
+                await self._shots.append_stream_event(
+                    project_id,
+                    EVENT_SHOT_CANCELLED,
+                    build_shot_cancelled_payload(
+                        shot_id=shot.id,
+                        version=shot.current_version_number,
+                        credits_released=None,
+                    ),
+                    occurred_at=now,
+                )
+                cancelled_count += 1
             elif shot.status is ShotStatus.SUCCEEDED:
                 completed_count += 1
             elif shot.status is ShotStatus.CANCELLED:

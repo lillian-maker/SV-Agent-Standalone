@@ -122,6 +122,15 @@ class DbCancellationCheck:
             if project.cancel_requested_at is not None or project.cancelled_at is not None:
                 return True
             if shot_id is not None:
+                raw_cancel_ids = (
+                    project.brief.get("cancel_requested_shot_ids")
+                    if isinstance(project.brief, dict)
+                    else None
+                )
+                if isinstance(raw_cancel_ids, list) and str(shot_id) in {
+                    str(item) for item in raw_cancel_ids
+                }:
+                    return True
                 shot = await VideoShotRepository(
                     session, tenant_id=self._tenant_id
                 ).get_shot(project_id, shot_id, include_archived=True)

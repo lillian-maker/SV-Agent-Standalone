@@ -355,6 +355,10 @@ class VideoProjectReconciliationService:
                             ),
                             occurred_at=now_rec,
                         )
+                elif next_shot_status == ShotStatus.FAILED.value:
+                    from app.application.video_shots import VideoShotService
+
+                    await VideoShotService(self._session).advance_queued_shots(project_id)
 
         await self._projects.append_event(
             project_id,

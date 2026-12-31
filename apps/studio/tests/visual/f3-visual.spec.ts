@@ -7,7 +7,7 @@ test.describe("F3 visual regression", () => {
     await page.getByRole("link", { name: "使用 Sage 账号登录" }).click();
     await expect(page).toHaveURL(/\/assets$/);
     await expect(page.getByRole("heading", { level: 1, name: "资产库" })).toBeVisible();
-    await expect(page.getByText("Northwind 随行杯 15秒成片")).toBeVisible();
+    await expect(page.getByText("Northwind 随行杯 15秒成片", { exact: true })).toBeVisible();
     await page.waitForLoadState("networkidle");
     await page.evaluate(() => document.fonts.ready);
     await expect(page).toHaveScreenshot("assets-1440x900.png", { fullPage: true });

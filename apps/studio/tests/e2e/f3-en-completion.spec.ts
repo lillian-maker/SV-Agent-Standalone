@@ -345,7 +345,7 @@ test.describe("F3-EN full-app English completion", () => {
         },
         ready: async () => {
           await expect(page.getByRole("heading", { name: "Assets" })).toBeVisible();
-          await expect(page.getByText("Northwind 随行杯 15秒成片")).toBeVisible();
+          await expect(page.getByText("Northwind 随行杯 15秒成片", { exact: true })).toBeVisible();
         },
       },
       {
