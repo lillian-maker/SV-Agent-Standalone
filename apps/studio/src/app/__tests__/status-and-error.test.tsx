@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { MemoryRouter } from "react-router-dom";
@@ -6,7 +7,10 @@ import { describe, expect, it } from "vitest";
 
 import { I18nProvider } from "../../i18n/I18nContext";
 import { ErrorBoundary } from "../ErrorBoundary";
+import { GlobalTaskProvider } from "../GlobalTaskContext";
+import { OfflineBanner } from "../OfflineBanner";
 import { ForbiddenPage, NotFoundPage, SessionExpiredPage } from "../StatusPages";
+import { useGlobalTasks } from "../useGlobalTasks";
 
 function ThrowOnce({ flag }: { flag: { shouldThrow: boolean } }) {
   if (flag.shouldThrow) {
@@ -15,7 +19,34 @@ function ThrowOnce({ flag }: { flag: { shouldThrow: boolean } }) {
   return <p>ok</p>;
 }
 
-describe("Status pages, ErrorBoundary, and baseline accessibility", () => {
+function TaskDriver() {
+  const { tasks, upsertTask, dismissTask } = useGlobalTasks();
+  return (
+    <div>
+      <button
+        type="button"
+        onClick={() =>
+          upsertTask({
+            id: "task-1",
+            projectId: "proj-1",
+            title: "背景任务",
+            summary: "处理中",
+            progress: 50,
+            status: "running",
+          })
+        }
+      >
+        add-task
+      </button>
+      <button type="button" onClick={() => dismissTask("task-1")}>
+        clear-task
+      </button>
+      <span data-testid="task-count">{tasks.length}</span>
+    </div>
+  );
+}
+
+describe("Status pages, ErrorBoundary, offline banner, and global task store", () => {
   it("renders 404, 403, and session expired pages with zero axe violations", async () => {
     const views = [
       { el: <NotFoundPage />, heading: /404/ },
@@ -58,5 +89,47 @@ describe("Status pages, ErrorBoundary, and baseline accessibility", () => {
     } finally {
       console.error = origError;
     }
+  });
+
+  it("shows accessible OfflineBanner when browser goes offline and hides on reconnect", async () => {
+    const origOnLine = Object.getOwnPropertyDescriptor(window.navigator, "onLine");
+    Object.defineProperty(window.navigator, "onLine", { configurable: true, value: false });
+    try {
+      const { container } = render(
+        <I18nProvider>
+          <OfflineBanner />
+        </I18nProvider>,
+      );
+      expect(screen.getByRole("alert")).toHaveTextContent("当前网络不可用");
+      const results = await axe.run(container);
+      expect(results.violations).toEqual([]);
+
+      act(() => {
+        Object.defineProperty(window.navigator, "onLine", { configurable: true, value: true });
+        window.dispatchEvent(new Event("online"));
+      });
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    } finally {
+      if (origOnLine) {
+        Object.defineProperty(window.navigator, "onLine", origOnLine);
+      }
+    }
+  });
+
+  it("exposes upsertTask and dismissTask via GlobalTaskProvider", async () => {
+    const user = userEvent.setup();
+    const queryClient = new QueryClient();
+    render(
+      <QueryClientProvider client={queryClient}>
+        <GlobalTaskProvider>
+          <TaskDriver />
+        </GlobalTaskProvider>
+      </QueryClientProvider>,
+    );
+    expect(screen.getByTestId("task-count")).toHaveTextContent("0");
+    await user.click(screen.getByRole("button", { name: "add-task" }));
+    expect(screen.getByTestId("task-count")).toHaveTextContent("1");
+    await user.click(screen.getByRole("button", { name: "clear-task" }));
+    expect(screen.getByTestId("task-count")).toHaveTextContent("0");
   });
 });

@@ -601,6 +601,20 @@ jobs:
             --report apps/studio/test-results/e2e-report.json \
             --allowlist tools/ci/allowed_skips.json \
             --summary-file "$GITHUB_STEP_SUMMARY"
+      - name: Studio visual regression
+        run: |
+          mkdir -p apps/studio/test-results
+          docker run --rm --ipc=host \
+            -v "$GITHUB_WORKSPACE:/repo" \
+            -w /repo/apps/studio \
+            mcr.microsoft.com/playwright:v1.62.1-noble \
+            npx playwright test -c playwright.visual.config.ts
+          uv run --project apps/api python -m tools.ci.check_zero_skips \
+            --suite e2e \
+            --format playwright-json \
+            --report apps/studio/test-results/visual-report.json \
+            --allowlist tools/ci/allowed_skips.json \
+            --summary-file "$GITHUB_STEP_SUMMARY"
       - name: Emit main-full gate-result and evidence bundle
         if: always()
         run: |

@@ -4,6 +4,7 @@ import reactHooks from "eslint-plugin-react-hooks";
 import reactRefresh from "eslint-plugin-react-refresh";
 import tseslint from "typescript-eslint";
 
+import studioDesignPlugin from "./scripts/eslint-plugin-studio-design.mjs";
 import studioI18nPlugin from "./scripts/eslint-plugin-studio-i18n.mjs";
 
 const restrictedStorageMessage =
@@ -28,6 +29,7 @@ export default tseslint.config(
     plugins: {
       "react-refresh": reactRefresh,
       "studio-i18n": studioI18nPlugin,
+      "studio-design": studioDesignPlugin,
     },
     rules: {
       "react-refresh/only-export-components": ["warn", { allowConstantExport: true }],
@@ -65,6 +67,22 @@ export default tseslint.config(
           message: restrictedEndpointMessage,
         },
       ],
+    },
+  },
+  {
+    files: ["src/**/*.{ts,tsx}"],
+    ignores: [
+      "src/api/generated/**",
+      "src/mocks/**",
+      "src/test/**/*.{ts,tsx}",
+      "src/**/__tests__/**/*.{ts,tsx}",
+      "src/**/*.test.{ts,tsx}",
+    ],
+    rules: {
+      "studio-design/no-color-literals": "error",
+      "studio-design/no-tailwind-arbitrary-values": "error",
+      "studio-design/no-inline-visual-style": "error",
+      "studio-design/no-native-form-controls": "error",
     },
   },
   {

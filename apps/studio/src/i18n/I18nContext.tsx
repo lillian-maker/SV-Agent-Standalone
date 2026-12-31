@@ -1,14 +1,7 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { translate, type Locale, type TranslationKey } from "./messages";
-
-interface I18nContextValue {
-  locale: Locale;
-  setLocale: (next: Locale) => void;
-  t: (key: TranslationKey) => string;
-}
-
-const I18nContext = createContext<I18nContextValue | null>(null);
+import { I18nContext, type I18nContextValue } from "./useI18n";
 
 export function I18nProvider({
   initialLocale = "zh-CN",
@@ -31,12 +24,4 @@ export function I18nProvider({
   const value = useMemo<I18nContextValue>(() => ({ locale, setLocale, t }), [locale, t]);
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
-}
-
-export function useI18n(): I18nContextValue {
-  const ctx = useContext(I18nContext);
-  if (!ctx) {
-    throw new Error("useI18n must be used within I18nProvider");
-  }
-  return ctx;
 }

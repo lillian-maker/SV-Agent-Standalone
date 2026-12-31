@@ -1,7 +1,7 @@
 # Studio Frontend Agent Guide (`apps/studio`)
 
 > Scope: local rules for `apps/studio/**`. The repository root [AGENTS.md](../../AGENTS.md) remains the global authority.
-> Mode: created in F1 `SKELETON_ONLY=1` (Task A complete; Tasks B design system & C full shell reserved for follow-up session once design spec lands).
+> Status: F1 Tasks A (skeleton), B (design system & 24 shared UI components), and C (responsive shell & global states) are complete. Feature pages remain placeholders for F2a/F2b/F3.
 
 ## Rules for Follow-up Sessions
 
@@ -11,9 +11,18 @@
 4. **Hard security, token, and i18n rules**:
    - Never store any auth token in `localStorage`, `sessionStorage`, `IndexedDB`, or URLs.
    - Never send an `Authorization` header and never call `/api/desktop/v1` or `/mcp/v1`.
-   - Never hardcode visual values (colors, font sizes, radii, shadows, spacing) outside `src/styles/tokens.css` (generated in Task B).
+   - Never hardcode visual values (colors, font sizes, radii, shadows, spacing), Tailwind default palettes, Tailwind arbitrary value classes, inline visual `style` attributes, or native `<select>` / `<input type="checkbox">` / `<input type="radio">` controls outside `src/styles/tokens.css`.
+   - Never place `#64748B` (`text-on-surface-muted`) on `#F3F4F6` (`bg-surface-soft`) or `#EEF4FB` (`bg-primary-soft`) (G-15). Success states strictly use steel blue — never add green (G-14).
    - Never write hardcoded visible text in JSX or user-facing attributes; always use `t()` from `src/i18n/`.
-5. **Complete state coverage**: Every page must implement all states listed in its F0 page specification once F0 is approved.
+   - Never introduce ellipses (`...` / `…`) or internal IDs in visible UI copy.
+5. **Complete state coverage**: Every page must implement all states listed in its F0 page specification.
+
+## Design System, Guards & Shared Hooks
+
+- **Design tokens**: `src/styles/tokens.css` is generated from `docs/product/studio/design/tokens.json` (plus approved F0 G-16 `z-index`, durations, and backdrop opacity). Run `npm --prefix apps/studio run tokens:check` (or `tokens:generate` to regenerate).
+- **Guards in `lint`**: `npm --prefix apps/studio run lint` runs ESLint (`studio-i18n/*`, `studio-design/*`, `react-refresh`, security restrictions) plus `scripts/check-design-tokens.mjs`.
+- **Global background task hook (for F2b)**: `useGlobalTasks()` from `src/app/useGlobalTasks.ts` connects to `GlobalTaskBar` and F1's `useProjectEventStream` SSE hook (`trackProject`, `untrackProject`, `upsertTask`, `dismissTask`).
+- **Dev-only component showcase**: `/dev/components` is mounted strictly under `import.meta.env.DEV` and excluded from production builds.
 
 ## Mock & Contract Sources (Read-Only)
 

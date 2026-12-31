@@ -9,13 +9,16 @@
   "scripts": {
     "dev": "vite",
     "build": "npm run typecheck:app && vite build",
-    "lint": "eslint .",
+    "lint": "eslint . && node scripts/check-design-tokens.mjs",
+    "tokens:generate": "node scripts/generate-tokens.mjs --write",
+    "tokens:check": "node scripts/generate-tokens.mjs --check",
     "typecheck:app": "tsc -p tsconfig.app.json --noEmit --pretty false",
     "typecheck:test": "tsc -p tsconfig.test.json --noEmit --pretty false",
     "typecheck": "npm run typecheck:app && npm run typecheck:test",
     "check:bundle": "node scripts/check-bundle-budget.mjs",
     "test": "vitest",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "e2e:visual": "playwright test -c playwright.visual.config.ts"
   },
   "dependencies": {
     "@radix-ui/react-slot": "^1.2.3",

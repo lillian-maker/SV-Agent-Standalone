@@ -1,10 +1,10 @@
 export const enAuth = {
   loginTitle: "Sign in to Product Video Workbench",
-  loginDescription: "Sign in with your Sage account to access your workspace.",
-  signInButton: "Sign in with Sage account",
+  loginDescription: "Sign in with your Sage account to create verified product videos.",
+  signInButton: "Sign in with Sage Account",
   logoutButton: "Sign out",
   callbackTitle: "Completing sign-in",
-  callbackDescription: "Verifying session and redirecting to your destination…",
-  callbackErrorTitle: "Sign-in verification failed",
+  callbackDescription: "Verifying session state and redirecting to your destination.",
+  callbackErrorTitle: "Sign-in could not be completed. Your account and credits were not affected.",
   sessionExpiredNotice: "Your session has expired. Please sign in again.",
 };
