@@ -218,7 +218,7 @@ export function ProjectListPage() {
 
         <PrimaryButton asChild size="sm">
           <Link to="/create" className="no-underline">
-            <Plus className="h-lg w-lg" aria-hidden="true" />
+            <Plus className="h-4 w-4" aria-hidden="true" />
             <span>{t("newVideoBtn")}</span>
           </Link>
         </PrimaryButton>

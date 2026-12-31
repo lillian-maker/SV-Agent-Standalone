@@ -448,7 +448,7 @@ export function ProductDetailPage() {
       ) : null}
 
       <SurfaceWell className="flex items-center gap-sm text-label-sm text-on-surface-body">
-        <AlertCircle className="h-lg w-lg shrink-0 text-primary" aria-hidden="true" />
+        <AlertCircle className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
         <span>{t("detailRedlineBanner")}</span>
       </SurfaceWell>
 
@@ -633,7 +633,7 @@ export function ProductDetailPage() {
               loading={addFactMutation.isPending}
               onClick={handleAddFactSubmit}
             >
-              <Plus className="h-lg w-lg" aria-hidden="true" />
+              <Plus className="h-4 w-4" aria-hidden="true" />
               <span>{t("addFactSubmitBtn")}</span>
             </PrimaryButton>
           </div>

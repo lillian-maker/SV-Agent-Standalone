@@ -239,6 +239,8 @@ test("F2a Create Home: all 3 inputs, rapid double-click idempotency, reload reco
           fast_mode: false,
         },
         state: "submitting",
+        tenant_id: "11111111-1111-4111-8111-111111111101",
+        user_id: "usr_demo_001",
         created_at: "2026-12-31T00:00:00Z",
         updated_at: "2026-12-31T00:00:00Z",
       }),

@@ -658,7 +658,7 @@ export function CreatePage() {
               className="flex flex-col gap-sm rounded-lg border border-risk-line bg-risk-soft p-md text-risk"
             >
               <div className="flex items-start gap-sm">
-                <AlertCircle className="mt-0.5 h-lg w-lg shrink-0" aria-hidden="true" />
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                 <div className="flex min-w-0 flex-1 flex-col gap-xs">
                   <strong className="text-section-title text-risk">
                     {submitError.kind === "link"
@@ -787,7 +787,7 @@ export function CreatePage() {
                     onClick={handleSubmit}
                   >
                     <span>{isSubmitting ? t("submittingButton") : t("submitButton")}</span>
-                    {!isSubmitting ? <ArrowRight className="h-lg w-lg" aria-hidden="true" /> : null}
+                    {!isSubmitting ? <ArrowRight className="h-4 w-4" aria-hidden="true" /> : null}
                   </PrimaryButton>
                 }
               />
@@ -878,7 +878,7 @@ export function CreatePage() {
           </SurfaceWell>
         ) : recentItems.length === 0 ? (
           <SurfaceWell className="flex items-center gap-sm text-body-sm text-on-surface-body">
-            <Film className="h-lg w-lg shrink-0 text-on-surface-body" aria-hidden="true" />
+            <Film className="h-4 w-4 shrink-0 text-on-surface-body" aria-hidden="true" />
             <span>{t("recentEmpty")}</span>
           </SurfaceWell>
         ) : (

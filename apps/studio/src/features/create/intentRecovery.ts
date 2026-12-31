@@ -1,12 +1,14 @@
 import {
   generateClientId,
-  safeSessionGetItem,
+  readScopedRecoveryRecord,
   safeSessionRemoveItem,
-  safeSessionSetItem,
+  STUDIO_RECOVERY_KEY_PREFIX,
+  writeScopedRecoveryRecord,
+  type RecoverySessionScope,
 } from "../operationRecovery";
 import type { StudioIntentInput } from "../../api/types";
 
-const STORAGE_KEY = "sv-studio.create-intent-recovery.v1";
+export const INTENT_RECOVERY_STORAGE_KEY = `${STUDIO_RECOVERY_KEY_PREFIX}create-intent-recovery.v1`;
 
 export type PendingIntentState = "submitting" | "unknown";
 
@@ -17,6 +19,8 @@ export interface PendingIntentRecord {
   state: PendingIntentState;
   created_at: string;
   updated_at: string;
+  tenant_id?: string;
+  user_id?: string;
 }
 
 function isPendingIntentRecord(value: unknown): value is PendingIntentRecord {
@@ -31,26 +35,38 @@ function isPendingIntentRecord(value: unknown): value is PendingIntentRecord {
   );
 }
 
-export function readPendingIntent(): PendingIntentRecord | null {
-  const raw = safeSessionGetItem(STORAGE_KEY);
-  if (!raw) return null;
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return isPendingIntentRecord(parsed) ? parsed : null;
-  } catch {
+export function readPendingIntent(scope?: RecoverySessionScope | null): PendingIntentRecord | null {
+  const parsed = readScopedRecoveryRecord<Record<string, unknown>>(
+    INTENT_RECOVERY_STORAGE_KEY,
+    scope,
+  );
+  if (!parsed) return null;
+  if (!isPendingIntentRecord(parsed)) {
+    safeSessionRemoveItem(INTENT_RECOVERY_STORAGE_KEY);
     return null;
   }
+  return parsed;
 }
 
-export function savePendingIntent(record: PendingIntentRecord): void {
-  safeSessionSetItem(STORAGE_KEY, JSON.stringify(record));
+export function savePendingIntent(
+  record: PendingIntentRecord,
+  scope?: RecoverySessionScope | null,
+): void {
+  writeScopedRecoveryRecord(
+    INTENT_RECOVERY_STORAGE_KEY,
+    record as unknown as Record<string, unknown>,
+    scope,
+  );
 }
 
 export function clearPendingIntent(): void {
-  safeSessionRemoveItem(STORAGE_KEY);
+  safeSessionRemoveItem(INTENT_RECOVERY_STORAGE_KEY);
 }
 
-export function createPendingIntent(input: StudioIntentInput): PendingIntentRecord {
+export function createPendingIntent(
+  input: StudioIntentInput,
+  scope?: RecoverySessionScope | null,
+): PendingIntentRecord {
   const now = new Date().toISOString();
   const record: PendingIntentRecord = {
     version: 1,
@@ -60,16 +76,19 @@ export function createPendingIntent(input: StudioIntentInput): PendingIntentReco
     created_at: now,
     updated_at: now,
   };
-  savePendingIntent(record);
+  savePendingIntent(record, scope);
   return record;
 }
 
-export function markPendingIntentUnknown(record: PendingIntentRecord): PendingIntentRecord {
+export function markPendingIntentUnknown(
+  record: PendingIntentRecord,
+  scope?: RecoverySessionScope | null,
+): PendingIntentRecord {
   const next: PendingIntentRecord = {
     ...record,
     state: "unknown",
     updated_at: new Date().toISOString(),
   };
-  savePendingIntent(next);
+  savePendingIntent(next, scope);
   return next;
 }

@@ -4,13 +4,19 @@ import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { http, HttpResponse } from "msw";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../../../i18n/I18nContext";
 import { resetStudioMockState } from "../../../mocks/handlers";
 import { server } from "../../../mocks/server";
+import { setActiveRecoveryScope } from "../../operationRecovery";
 import { CreatePage } from "../CreatePage";
 import { clearPendingIntent, createPendingIntent } from "../intentRecovery";
+
+const TEST_SCOPE = {
+  tenant_id: "11111111-1111-4111-8111-111111111101",
+  user_id: "usr_demo_001",
+};
 
 function renderCreate(locale: "zh-CN" | "en-US" = "zh-CN") {
   const client = new QueryClient({
@@ -36,8 +42,13 @@ function renderCreate(locale: "zh-CN" | "en-US" = "zh-CN") {
 describe("CreatePage", () => {
   beforeEach(() => {
     resetStudioMockState({ signedIn: true });
-    clearPendingIntent();
     window.sessionStorage.clear();
+    setActiveRecoveryScope(TEST_SCOPE);
+    clearPendingIntent();
+  });
+
+  afterEach(() => {
+    setActiveRecoveryScope(null);
   });
 
   it("renders strictly 3 input tabs (no reference video / templates / batch) and passes axe", async () => {

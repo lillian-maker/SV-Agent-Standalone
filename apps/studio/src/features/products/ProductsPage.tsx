@@ -301,7 +301,7 @@ export function ProductsPage() {
             size="sm"
             onClick={() => setOpenPanel(openPanel === "manual" ? "none" : "manual")}
           >
-            <Plus className="h-lg w-lg" aria-hidden="true" />
+            <Plus className="h-4 w-4" aria-hidden="true" />
             <span>{t("manualAddBtn")}</span>
           </PrimaryButton>
         </div>
