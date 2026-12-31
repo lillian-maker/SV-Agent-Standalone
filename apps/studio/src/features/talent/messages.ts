@@ -144,6 +144,10 @@ const ZH: TalentMessages = {
       headline: "当前目标语言暂未开放",
       action: "本期仅支持 zh-CN 与 en-US",
     },
+    TARGET_REGION_NOT_ENABLED: {
+      headline: "该地区暂未开放数字人与多语言投放。",
+      action: "请选择中国或美国",
+    },
     AI_DISCLOSURE_BADGE_REQUIRED_FOR_REGION: {
       headline: "目标地区为 CN 时强制保留 AI 生成画面角标，不可关闭",
       action: "请保持画面角标为开启状态",
@@ -313,6 +317,10 @@ const EN: TalentMessages = {
     LOCALE_NOT_SUPPORTED: {
       headline: "Target locale is not supported",
       action: "Only zh-CN and en-US are supported in this release",
+    },
+    TARGET_REGION_NOT_ENABLED: {
+      headline: "This region is not yet open for avatar and multilingual delivery.",
+      action: "Please choose China or United States",
     },
     AI_DISCLOSURE_BADGE_REQUIRED_FOR_REGION: {
       headline: "A visible AI badge is mandatory for region CN and cannot be turned off",

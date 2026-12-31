@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { http, HttpResponse } from "msw";
@@ -375,6 +375,7 @@ describe("F6 FactTranslationsTab and LocaleDerivationPage", () => {
     expect(await screen.findByTestId("partial-failure-summary")).toHaveTextContent("已完成 1 个，失败 1 个");
     expect(screen.getByTestId("derived-child-error-child-fail")).toHaveTextContent("授权已过期");
     expect(screen.getByTestId("derived-child-child-unknown")).toHaveTextContent("处理中");
+    expect(within(screen.getByTestId("derived-child-child-unknown")).queryByRole("progressbar")).toBeNull();
     expect(warnSpy).toHaveBeenCalled();
     warnSpy.mockRestore();
 
@@ -394,5 +395,109 @@ describe("F6 FactTranslationsTab and LocaleDerivationPage", () => {
     expect(deriveHeaders).toEqual([{ dryRun: true, hasKey: false }]);
 
     expect((await axe.run(container)).violations).toEqual([]);
+  });
+
+  it("renders completed child VideoPlayer using child.aspect_ratio instead of hardcoded 9:16", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get("/api/v1/studio/metadata", () =>
+        HttpResponse.json({
+          durations_seconds: [15, 30],
+          aspect_ratios: ["9:16", "16:9", "1:1"],
+          quality_tiers: [{ key: "standard", label: "Standard" }],
+          transitions: [{ key: "none", label: "None" }],
+          voices: [{ id: "vc-1", label: "Clear Voice", language: "en-US" }],
+          upload_limits: {
+            image_max_bytes: 1000,
+            video_max_bytes: 1000,
+            image_mime_types: ["image/png"],
+            video_mime_types: ["video/mp4"],
+          },
+          feature_flags: {
+            reference_video_intent: false,
+            viral_replication: false,
+            batch_variants: false,
+            multi_aspect_ratio: false,
+            avatar_dubbing: true,
+            ticket_auth: false,
+          },
+          links: { billing_manage_url: null, help_url: null, terms_url: null, privacy_url: null },
+        }),
+      ),
+      http.get("/api/v1/studio/video-projects/proj-1", () =>
+        HttpResponse.json({
+          id: "proj-1",
+          title: "Source Demo",
+          status: "completed",
+          target_duration_seconds: 15,
+          aspect_ratio: "16:9",
+          product_id: "prod-1",
+          gates: [],
+          credits_reserved: 0,
+          credits_settled: 0,
+          credits_released: 0,
+          provisional: true,
+          latest_event_sequence: 0,
+          final_video_url: null,
+          delivery_envelope_ready: false,
+          is_legacy_single_clip: false,
+          error_code: null,
+          context_pointers: {
+            tenant_id: "t-1",
+            scope_id: null,
+            matter_id: null,
+            case_id: null,
+            metric_version: null,
+          },
+          created_at: "2026-12-31T00:00:00Z",
+          updated_at: "2026-12-31T00:00:00Z",
+        }),
+      ),
+      http.get("/api/v1/studio/talent-assets", () =>
+        HttpResponse.json({
+          items: [],
+          supported_locales: ["zh-CN", "en-US"],
+          tenant_upload_enabled: false,
+        }),
+      ),
+      http.get("/api/v1/studio/video-projects", () =>
+        HttpResponse.json({
+          items: [
+            {
+              id: "child-wide",
+              title: "Source Demo Wide [en-US]",
+              status: "completed",
+              target_duration_seconds: 15,
+              aspect_ratio: "16:9",
+              derivation_kind: "multilingual_dub",
+              parent_project_id: "proj-1",
+              created_at: "2026-12-31T00:00:00Z",
+              updated_at: "2026-12-31T00:00:00Z",
+            },
+          ],
+          next_cursor: null,
+          has_more: false,
+        }),
+      ),
+      http.get("/api/v1/video-projects/child-wide/artifact", () =>
+        new HttpResponse(new Uint8Array([0]), {
+          status: 206,
+          headers: { "Content-Type": "video/mp4" },
+        }),
+      ),
+      http.post("/api/v1/auth/resource-ticket", () =>
+        HttpResponse.json({ ticket: "tok-preview", expires_in_seconds: 60 }),
+      ),
+    );
+
+    wrapRoute(<LocaleDerivationPage />);
+    const previewBtn = await screen.findByTestId("btn-preview-child-child-wide");
+    await user.click(previewBtn);
+
+    const card = screen.getByTestId("derived-child-child-wide");
+    await waitFor(() => {
+      expect(card.querySelector(".studio-video-stage-landscape")).not.toBeNull();
+    });
+    expect(card.querySelector(".studio-video-stage-vertical")).toBeNull();
   });
 });

@@ -13,12 +13,11 @@ import { Card } from "../../components/ui/Card";
 import { CreditEstimateBar } from "../../components/ui/CreditEstimateBar";
 import { CustomSelect } from "../../components/ui/CustomSelect";
 import { EmptyStateBlock } from "../../components/ui/EmptyStateBlock";
-import { ProgressBar } from "../../components/ui/ProgressBar";
 import { SegmentedControl } from "../../components/ui/SegmentedControl";
 import { SkeletonCard } from "../../components/ui/SkeletonCard";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { SurfaceWell } from "../../components/ui/SurfaceWell";
-import { VideoPlayer } from "../../components/ui/VideoPlayer";
+import { VideoPlayer, type VideoAspectRatio } from "../../components/ui/VideoPlayer";
 import { useI18n } from "../../i18n/useI18n";
 import { generateClientId } from "../operationRecovery";
 import { useDocumentHidden } from "../polling/useVisibilityPolling";
@@ -38,6 +37,11 @@ import { getLocalesMessages } from "./messages";
 import { isDerivedProjectTerminal, mapDerivedProjectStatus } from "./statusMap";
 
 const POLL_INTERVAL_MS = 4_000;
+
+function toVideoAspectRatio(value: string | null | undefined): VideoAspectRatio {
+  if (value === "16:9" || value === "1:1" || value === "9:16") return value;
+  return "9:16";
+}
 
 export function LocaleDerivationPage() {
   const { projectId = "" } = useParams<{ projectId: string }>();
@@ -599,10 +603,6 @@ export function LocaleDerivationPage() {
                         </StatusBadge>
                       </div>
 
-                      {isActive ? (
-                        <ProgressBar value={45} label={st.label} />
-                      ) : null}
-
                       {isFailed && failureInfo ? (
                         <div
                           role="alert"
@@ -654,7 +654,10 @@ export function LocaleDerivationPage() {
                         <div className="flex flex-col gap-sm">
                           {previewChildId === child.id && previewUrl ? (
                             <div className="flex flex-col gap-xs">
-                              <VideoPlayer src={previewUrl} aspectRatio="9:16" />
+                              <VideoPlayer
+                                src={previewUrl}
+                                aspectRatio={toVideoAspectRatio(child.aspect_ratio)}
+                              />
                               <SecondaryButton
                                 size="sm"
                                 onClick={() => {

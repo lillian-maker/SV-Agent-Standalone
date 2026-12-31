@@ -14,6 +14,7 @@ import { AiDisclosureControl } from "../components/AiDisclosureControl";
 import { ShotTalentSection } from "../components/ShotTalentSection";
 import { mapB9Error } from "../errorMap";
 import type { TalentAssetItem } from "../w4Fix2Compat";
+import { TARGET_REGION_OPTIONS } from "../w4Fix2Compat";
 
 function makeClient() {
   return new QueryClient({
@@ -57,6 +58,7 @@ const ALL_B9_ERROR_CODES = [
   "TALENT_LICENSE_SUBJECT_MISMATCH",
   "TALENT_LICENSE_SCOPE_MISMATCH",
   "LOCALE_NOT_SUPPORTED",
+  "TARGET_REGION_NOT_ENABLED",
   "AI_DISCLOSURE_BADGE_REQUIRED_FOR_REGION",
   "AI_DISCLOSURE_ACK_REQUIRED",
   "FACT_TRANSLATION_UNCONFIRMED",
@@ -122,6 +124,15 @@ describe("F6 talent eligibility filter, error map, ShotTalentSection, and AiDisc
       expect(zh.headline).not.toBe("操作未能完成");
       expect(en.headline).not.toBe("Operation could not be completed");
     }
+    expect(TARGET_REGION_OPTIONS).toEqual(["CN", "US"]);
+    expect(mapB9Error("TARGET_REGION_NOT_ENABLED", "zh-CN")).toMatchObject({
+      headline: "该地区暂未开放数字人与多语言投放。",
+      action: "请选择中国或美国",
+    });
+    expect(mapB9Error("TARGET_REGION_NOT_ENABLED", "en-US")).toMatchObject({
+      headline: "This region is not yet open for avatar and multilingual delivery.",
+      action: "Please choose China or United States",
+    });
   });
 
   it("renders ShotTalentSection empty reasons, shot_specs provisional estimate, and zero upload/legal draft copy", async () => {
