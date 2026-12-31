@@ -207,6 +207,7 @@ def test_prod_compose_keeps_b9_avatar_dubbing_and_tenant_upload_disabled() -> No
     api_env = compose_data["x-api-environment"]
     assert str(api_env.get("REM_STUDIO_FEATURE_AVATAR_DUBBING")).lower() == "false"
     assert str(api_env.get("REM_AVATAR_TENANT_UPLOAD_ENABLED")).lower() == "false"
+    assert str(api_env.get("REM_AVATAR_DUBBING_ENABLED_TARGET_REGIONS")) == "CN,US"
 
 
 def test_ops_docs_contain_no_environment_metadata() -> None:

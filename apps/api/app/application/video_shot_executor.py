@@ -1394,6 +1394,11 @@ class VideoShotExecutor:
                 raise StepBlocked(exc.code, str(exc)) from exc
 
         model_name = "fake-avatar-v1"
+        avatar_resolution = (
+            "1080p"
+            if (resolution or "").strip().lower() in {"1080p", "2k", "4k", "high"}
+            else "720p"
+        )
         shot_mode: Literal["avatar_talking_head", "product_holding_live"] = (
             "product_holding_live"
             if version.shot_kind.value == "product_holding_live"
@@ -1416,7 +1421,7 @@ class VideoShotExecutor:
                 provider=provider_label,
                 model=model_name,
                 units={"seconds": max(1, version.duration_seconds)},
-                resolution=resolution,
+                resolution=avatar_resolution,
                 limits=limits,
                 shot_id=version.shot_id,
                 shot_version_id=version.id,
@@ -1460,7 +1465,7 @@ class VideoShotExecutor:
             script_text=version.voiceover_snapshot or version.prompt_snapshot,
             locale=version.locale or "zh-CN",
             lip_sync_enabled=bool(version.lip_sync_enabled),
-            resolution=resolution,
+            resolution=avatar_resolution,
             aspect_ratio=aspect_ratio,
             duration_seconds=max(1, version.duration_seconds),
             idempotency_key=idem_key,
@@ -1510,7 +1515,7 @@ class VideoShotExecutor:
             await self.journal.mark_submit_succeeded(
                 attempt_id,
                 actual_units={"seconds": max(1, version.duration_seconds)},
-                resolution=resolution,
+                resolution=avatar_resolution,
             )
             if attempt_id is not None
             else {}
@@ -1541,6 +1546,7 @@ class VideoShotExecutor:
         """Run optional lip-sync after dubbing TTS with worker rights re-check and lip_sync billing."""
         from app.application.talent_rights import TalentRightsService
         from app.domain.video.avatar_rights import TalentLicenseError
+        from app.domain.video.shots import ShotKind
 
         eff_tid = tenant_id or self.tenant_id
         if self.avatar_provider is None:
@@ -1568,7 +1574,11 @@ class VideoShotExecutor:
                             else None
                         ),
                         locale=version.locale or "zh-CN",
-                        shot_kind=version.shot_kind.value,
+                        shot_kind=(
+                            ShotKind.AVATAR_TALKING_HEAD.value
+                            if version.shot_kind is ShotKind.STANDARD_GEN
+                            else version.shot_kind.value
+                        ),
                         actor_id="worker",
                         actor_channel="worker",
                         action="worker_lipsync_rights_recheck",
@@ -1824,6 +1834,41 @@ class VideoShotExecutor:
     ) -> None:
         """Run every check that costs zero credits BEFORE any paid reservation/submission."""
         eff_tid = tenant_id or self.tenant_id
+        # 0. Enabled target_region allowlist check for B9 shots (zero credits spent)
+        if (
+            version.shot_kind.value != "standard_gen"
+            or version.avatar_asset_id is not None
+            or version.voice_asset_id is not None
+            or version.lip_sync_enabled
+            or (bool(version.locale) and version.locale != "zh-CN")
+        ):
+            from app.domain.video.locales import (
+                TargetRegionInvalidError,
+                TargetRegionNotEnabledError,
+                TargetRegionRequiredError,
+                validate_enabled_target_region,
+            )
+
+            eff_reg = version.target_region or (
+                str(project.brief.get("target_region"))
+                if isinstance(project.brief, dict) and project.brief.get("target_region")
+                else None
+            )
+            try:
+                validate_enabled_target_region(
+                    eff_reg,
+                    required=(
+                        version.shot_kind.value != "standard_gen"
+                        or version.avatar_asset_id is not None
+                        or version.voice_asset_id is not None
+                    ),
+                )
+            except (
+                TargetRegionRequiredError,
+                TargetRegionInvalidError,
+                TargetRegionNotEnabledError,
+            ) as exc:
+                raise StepBlocked(exc.code, str(exc)) from exc
         # 1. Avatar shot preflight
         if needs_video and version.shot_kind.value in {"avatar_talking_head", "product_holding_live"}:
             if self.avatar_provider is None:
@@ -1857,6 +1902,47 @@ class VideoShotExecutor:
                         actor_id="worker",
                         actor_channel="worker",
                         action="worker_avatar_rights_recheck",
+                    )
+                except TalentLicenseError as exc:
+                    raise StepBlocked(exc.code, str(exc)) from exc
+
+        # 1b. Lip-sync avatar likeness preflight on standard_gen shots (zero credits spent)
+        if (
+            version.lip_sync_enabled
+            and version.avatar_asset_id is not None
+            and version.shot_kind.value == "standard_gen"
+        ):
+            if self.avatar_provider is None:
+                raise StepBlocked(
+                    "AVATAR_DUBBING_NOT_ENABLED",
+                    "No avatar provider is configured for lip-sync.",
+                )
+            if eff_tid is None:
+                raise StepBlocked("TENANT_REQUIRED", "tenant_id is required for lip-sync.")
+            from app.application.talent_rights import TalentRightsService
+            from app.domain.video.avatar_rights import TalentLicenseError
+
+            async with self.session_factory() as s_ls_rights, s_ls_rights.begin():
+                try:
+                    await TalentRightsService(
+                        s_ls_rights,
+                        tenant_id=eff_tid,
+                        audit_session_factory=self.session_factory,
+                    ).assert_authorized(
+                        asset_id=version.avatar_asset_id,
+                        owner_scope=version.avatar_owner_scope or "platform",
+                        expected_subject_type="avatar_likeness",
+                        target_region=version.target_region
+                        or (
+                            str(project.brief.get("target_region"))
+                            if isinstance(project.brief, dict) and project.brief.get("target_region")
+                            else None
+                        ),
+                        locale=version.locale or "zh-CN",
+                        shot_kind="avatar_talking_head",
+                        actor_id="worker",
+                        actor_channel="worker",
+                        action="worker_lipsync_rights_recheck",
                     )
                 except TalentLicenseError as exc:
                     raise StepBlocked(exc.code, str(exc)) from exc
@@ -2357,20 +2443,46 @@ class VideoShotExecutor:
         )
         brief = project.brief if isinstance(project.brief, dict) else {}
         subtitle_locale = str(brief.get("language") or "zh-CN")
-        ai_disc = brief.get("ai_disclosure") if isinstance(brief.get("ai_disclosure"), dict) else None
+        from app.domain.video.avatar_rights import (
+            AiDisclosureError,
+            resolve_project_ai_disclosure_policy,
+        )
+        from app.domain.video.locales import (
+            TargetRegionInvalidError,
+            TargetRegionNotEnabledError,
+            TargetRegionRequiredError,
+            validate_enabled_target_region,
+        )
+
+        try:
+            disclosure_policy = resolve_project_ai_disclosure_policy(
+                project=project, shots=ordered
+            )
+            if disclosure_policy is not None:
+                validate_enabled_target_region(disclosure_policy.target_region, required=True)
+        except (
+            TargetRegionRequiredError,
+            TargetRegionInvalidError,
+            TargetRegionNotEnabledError,
+            AiDisclosureError,
+        ) as exc:
+            raise StepBlocked(exc.code, str(exc)) from exc
+
         ai_meta: dict[str, str] | None = None
         ai_badge: str | None = None
-        if ai_disc is not None:
-            ai_meta = {
-                "ai_generated": "true",
-                "comment": (
-                    f"ai_generated=true;disclosure_policy={ai_disc.get('policy_version', 'avatar-rights-v1')};"
-                    f"target_region={ai_disc.get('target_region', '')};locale={subtitle_locale};"
-                    f"visible_badge={str(bool(ai_disc.get('visible_badge_applied'))).lower()}"
-                ),
-            }
-            if ai_disc.get("visible_badge_applied") and ai_disc.get("badge_text"):
-                ai_badge = str(ai_disc["badge_text"])
+        ai_disclosure_payload: dict[str, Any] | None = None
+        if disclosure_policy is not None:
+            ai_disclosure_payload = disclosure_policy.to_dict()
+            async with self.session_factory() as s_disc, s_disc.begin():
+                await VideoProjectRepository(
+                    s_disc, tenant_id=tenant_id or self.tenant_id
+                ).update_brief_fields(project_id, {"ai_disclosure": ai_disclosure_payload})
+            ai_meta = disclosure_policy.to_mp4_metadata()
+            ai_badge = (
+                disclosure_policy.badge_text
+                if disclosure_policy.visible_badge_applied
+                else None
+            )
         preserve_audio_idx = tuple(
             idx
             for idx, s in enumerate(ordered)
@@ -2446,25 +2558,28 @@ class VideoShotExecutor:
                 has_music=music_path is not None,
             ),
         )
+        step_data: dict[str, Any] = {
+            "storage_path": final_rel,
+            "sha256": assembled.sha256,
+            "size_bytes": assembled.path.stat().st_size,
+            "duration_seconds": assembled.duration_seconds,
+            "width": assembled.width,
+            "height": assembled.height,
+            "has_audio": assembled.has_audio,
+            "voiceover_duration_seconds": voiceover_duration_total,
+            "has_music": music_path is not None,
+            "has_subtitles": subtitle_path is not None,
+            "subtitle_path": sub_rel,
+            "subtitle_cue_count": len(cues),
+            "fade_transition_windows": [list(pair) for pair in fade_windows],
+            "shot_version_ids": [str(sv_id) for sv_id in used_shot_version_ids],
+            "quality": quality,
+        }
+        if ai_disclosure_payload is not None:
+            step_data["ai_disclosure"] = ai_disclosure_payload
         return {
             "step": StepKey.ASSEMBLE_FINAL.value,
-            "data": {
-                "storage_path": final_rel,
-                "sha256": assembled.sha256,
-                "size_bytes": assembled.path.stat().st_size,
-                "duration_seconds": assembled.duration_seconds,
-                "width": assembled.width,
-                "height": assembled.height,
-                "has_audio": assembled.has_audio,
-                "voiceover_duration_seconds": voiceover_duration_total,
-                "has_music": music_path is not None,
-                "has_subtitles": subtitle_path is not None,
-                "subtitle_path": sub_rel,
-                "subtitle_cue_count": len(cues),
-                "fade_transition_windows": [list(pair) for pair in fade_windows],
-                "shot_version_ids": [str(sv_id) for sv_id in used_shot_version_ids],
-                "quality": quality,
-            },
+            "data": step_data,
         }
 
     async def _mark_version_cancelled(

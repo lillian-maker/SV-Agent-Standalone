@@ -532,7 +532,11 @@ async def test_idea_text_three_facts_confirm_two_to_final_video_only_confirmed_c
             tenant_id=SYNTHETIC_TEST_TENANT_ID,
         )
         while True:
-            wave = await shot_svc.dispatch_generate_all_shots(p_new_id)
+            wave = (
+                await shot_svc.dispatch_generate_all_shots_with_queue(
+                    p_new_id, enqueue_overflow=False
+                )
+            ).dispatched
             if not wave:
                 break
             await db_session.flush()

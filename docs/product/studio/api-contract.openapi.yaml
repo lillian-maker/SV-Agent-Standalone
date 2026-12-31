@@ -513,6 +513,11 @@ paths:
           required: false
           description: Include soft-archived projects
           schema: { type: boolean }
+        - name: parent_project_id
+          in: query
+          required: false
+          description: Optional parent project UUID to list derived child projects (cross-tenant returns empty list)
+          schema: { type: string, format: uuid }
         - name: q
           in: query
           required: false
@@ -684,12 +689,18 @@ paths:
       operationId: create_project_shot
       tags: [shots]
       summary: Add a new shot to a video project
+      description: Accepts an optional Idempotency-Key header; when provided, identical retries replay the first 201 response and mismatched payloads return 409 IDEMPOTENCY_CONFLICT.
       x-sv-status: "new"
       x-sv-owner-session: "B3"
       x-sv-auth: "web_session_csrf"
-      x-sv-idempotency: "idempotency_key_header"
+      x-sv-idempotency: "optional_idempotency_key_header"
       parameters:
         - $ref: "#/components/parameters/ProjectId"
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: Optional idempotency key for safe retries
+          schema: { type: string, minLength: 1, maxLength: 255 }
       requestBody:
         required: true
         content:
@@ -701,6 +712,8 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/ShotOutput" }
+        "409":
+          $ref: "#/components/responses/Problem409"
         "422":
           $ref: "#/components/responses/Problem422"
 
@@ -2033,6 +2046,7 @@ paths:
       operationId: derive_project_aspect_ratios
       tags: [video_projects]
       summary: Derive child projects in additional aspect ratios from source shots
+      description: When dry_run=true, validates and returns an estimate with HTTP 200 and zero DB writes (Idempotency-Key not required).
       x-sv-status: "new"
       x-sv-owner-session: "B8"
       x-sv-auth: "web_session"
@@ -2045,6 +2059,11 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/DeriveAspectRatiosInput" }
       responses:
+        "200":
+          description: Dry-run estimate only (zero DB writes)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeriveAspectRatiosDryRunOutput" }
         "201":
           description: Derived child projects created
           content:
@@ -2214,6 +2233,7 @@ paths:
       operationId: derive_project_locales
       tags: [video_projects]
       summary: Derive multilingual child projects from a completed source video project
+      description: When dry_run=true, validates and returns an estimate with HTTP 200 and zero DB writes (Idempotency-Key not required).
       x-sv-status: "new"
       x-sv-owner-session: "B9"
       x-sv-auth: "web_session"
@@ -2226,6 +2246,11 @@ paths:
           application/json:
             schema: { $ref: "#/components/schemas/DeriveLocalesInput" }
       responses:
+        "200":
+          description: Dry-run estimate only (zero DB writes)
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeriveLocalesDryRunOutput" }
         "201":
           description: Multilingual child project derived
           content:
@@ -2236,6 +2261,34 @@ paths:
         "409": { $ref: "#/components/responses/Problem409" }
         "422": { $ref: "#/components/responses/Problem422" }
         "429": { $ref: "#/components/responses/Problem429" }
+
+  /api/v1/studio/video-projects/{project_id}/ai-disclosure:
+    put:
+      operationId: update_project_ai_disclosure
+      tags: [video_projects]
+      summary: Update AI disclosure visible badge policy for subsequent assemblies
+      x-sv-status: "new"
+      x-sv-owner-session: "B9"
+      x-sv-auth: "web_session_csrf"
+      x-sv-idempotency: "idempotent"
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/UpdateAiDisclosureInput" }
+      responses:
+        "200":
+          description: Updated AI disclosure policy
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/AiDisclosureOutput" }
+        "401": { $ref: "#/components/responses/Problem401" }
+        "403": { $ref: "#/components/responses/Problem403" }
+        "404": { $ref: "#/components/responses/Problem404" }
+        "409": { $ref: "#/components/responses/Problem409" }
+        "422": { $ref: "#/components/responses/Problem422" }
 
 components:
   parameters:
@@ -2637,6 +2690,9 @@ components:
         product_title: { type: [string, "null"], description: "Bound product snapshot title when linked to a product" }
         fast_mode: { type: boolean, description: "True when project uses fast mode or skips the manual script gate" }
         is_archived: { type: boolean, description: "True when project is archived (archived_at is non-null)" }
+        parent_project_id: { type: [string, "null"], format: uuid, description: "Source parent project UUID when derived" }
+        derivation_kind: { type: [string, "null"], enum: [aspect_ratio, multilingual_dub, null], description: "Derivation kind when derived from a parent project" }
+        error_code: { type: [string, "null"], description: "Stable blocking or failure error code when blocked/failed (same semantics as detail error_code)" }
         updated_at: { type: string, format: date-time, description: "UTC last updated time" }
 
     StudioProjectPage:
@@ -2690,6 +2746,15 @@ components:
         product_title: { type: [string, "null"], description: "Bound product snapshot title when linked to a product" }
         fast_mode: { type: boolean, description: "True when project uses fast mode or skips the manual script gate" }
         is_archived: { type: boolean, description: "True when project is archived (archived_at is non-null)" }
+        parent_project_id: { type: [string, "null"], format: uuid, description: "Source parent project UUID when derived" }
+        derivation_kind: { type: [string, "null"], enum: [aspect_ratio, multilingual_dub, null], description: "Derivation kind when derived from a parent project" }
+        language: { type: string, description: "Normalized BCP-47 project language (defaults to zh-CN)" }
+        source_locale: { type: [string, "null"], description: "Normalized BCP-47 source locale for multilingual_dub derived projects; null otherwise" }
+        ai_disclosure:
+          anyOf:
+            - $ref: "#/components/schemas/AiDisclosureOutput"
+            - type: "null"
+          description: "Effective AI disclosure policy when project has avatar, lip-sync, or foreign-dubbing shots"
         is_legacy_single_clip: { type: boolean, description: "True for pre-multi-shot historical single-clip projects" }
         gates: { type: array, description: "Status of the four human gates", items: { $ref: "#/components/schemas/GateStateSummary" } }
         credits_reserved: { type: integer, minimum: 0, description: "Currently reserved integer credits (1 credit = ¥0.1)" }
@@ -2772,6 +2837,14 @@ components:
         invalidated_downstream: { type: boolean, description: "True if edit requires re-assembly or review" }
         latest_error_code: { type: [string, "null"], description: "Error code from current version or latest failed version" }
         latest_user_message: { type: [string, "null"], description: "Seller-safe human-readable message corresponding to latest_error_code" }
+        shot_kind: { type: string, enum: [standard_gen, avatar_talking_head, product_holding_live], default: standard_gen, description: "Shot generation kind" }
+        avatar_asset_id: { type: [string, "null"], format: uuid, description: "Licensed avatar asset UUID when bound" }
+        avatar_owner_scope: { type: [string, "null"], enum: [platform, tenant, null], description: "Owner scope for avatar_asset_id" }
+        voice_asset_id: { type: [string, "null"], format: uuid, description: "Licensed voice asset UUID when bound" }
+        voice_owner_scope: { type: [string, "null"], enum: [platform, tenant, null], description: "Owner scope for voice_asset_id" }
+        locale: { type: [string, "null"], description: "BCP-47 locale for this shot" }
+        target_region: { type: [string, "null"], description: "ISO-3166-1 alpha-2 target region or GLOBAL" }
+        lip_sync_enabled: { type: boolean, default: false, description: "Whether lip-sync is enabled for this shot" }
         updated_at: { type: string, format: date-time, description: "UTC last updated time" }
 
     ShotListOutput:
@@ -2796,6 +2869,14 @@ components:
         duration_seconds: { type: integer, minimum: 1, maximum: 15, description: "Duration in seconds" }
         transition_type: { $ref: "#/components/schemas/TransitionType", description: "Transition type" }
         bound_fact_ids: { type: array, description: "Bound confirmed/locked fact UUIDs", items: { type: string, format: uuid } }
+        shot_kind: { type: string, enum: [standard_gen, avatar_talking_head, product_holding_live], default: standard_gen, description: "Shot generation kind" }
+        avatar_asset_id: { type: [string, "null"], format: uuid, description: "Licensed avatar asset UUID when bound" }
+        avatar_owner_scope: { type: [string, "null"], enum: [platform, tenant, null], description: "Owner scope for avatar_asset_id" }
+        voice_asset_id: { type: [string, "null"], format: uuid, description: "Licensed voice asset UUID when bound" }
+        voice_owner_scope: { type: [string, "null"], enum: [platform, tenant, null], description: "Owner scope for voice_asset_id" }
+        locale: { type: string, default: zh-CN, maxLength: 16, description: "BCP-47 locale for this shot" }
+        target_region: { type: [string, "null"], maxLength: 16, description: "ISO-3166-1 alpha-2 target region or GLOBAL" }
+        lip_sync_enabled: { type: boolean, default: false, description: "Whether lip-sync is enabled for this shot" }
 
     ShotUpdateInput:
       type: object
@@ -2807,6 +2888,14 @@ components:
         duration_seconds: { type: integer, minimum: 1, maximum: 15, description: "Updated duration in seconds" }
         transition_type: { $ref: "#/components/schemas/TransitionType", description: "Updated transition type" }
         bound_fact_ids: { type: array, description: "Updated confirmed/locked fact UUIDs", items: { type: string, format: uuid } }
+        shot_kind: { type: [string, "null"], enum: [standard_gen, avatar_talking_head, product_holding_live, null], description: "Updated shot generation kind" }
+        avatar_asset_id: { type: [string, "null"], format: uuid, description: "Updated licensed avatar asset UUID" }
+        avatar_owner_scope: { type: [string, "null"], enum: [platform, tenant, null], description: "Updated owner scope for avatar_asset_id" }
+        voice_asset_id: { type: [string, "null"], format: uuid, description: "Updated licensed voice asset UUID" }
+        voice_owner_scope: { type: [string, "null"], enum: [platform, tenant, null], description: "Updated owner scope for voice_asset_id" }
+        locale: { type: [string, "null"], maxLength: 16, description: "Updated BCP-47 locale" }
+        target_region: { type: [string, "null"], maxLength: 16, description: "Updated ISO-3166-1 alpha-2 target region or GLOBAL" }
+        lip_sync_enabled: { type: [boolean, "null"], description: "Updated lip-sync toggle" }
 
     ShotOrderInput:
       type: object
@@ -2832,6 +2921,14 @@ components:
         status: { $ref: "#/components/schemas/ShotStatus", description: "Queued shot status" }
         credits_reserved: { type: [integer, "null"], minimum: 0, description: "Reserved integer credits (1 credit = ¥0.1; null when no ledger entry yet)" }
         provisional: { type: boolean, description: "True if priced with placeholder card" }
+        shot_kind: { type: string, enum: [standard_gen, avatar_talking_head, product_holding_live], default: standard_gen, description: "Shot generation kind" }
+        avatar_asset_id: { type: [string, "null"], format: uuid, description: "Licensed avatar asset UUID when bound" }
+        avatar_owner_scope: { type: [string, "null"], enum: [platform, tenant, null], description: "Owner scope for avatar_asset_id" }
+        voice_asset_id: { type: [string, "null"], format: uuid, description: "Licensed voice asset UUID when bound" }
+        voice_owner_scope: { type: [string, "null"], enum: [platform, tenant, null], description: "Owner scope for voice_asset_id" }
+        locale: { type: [string, "null"], description: "BCP-47 locale for this shot" }
+        target_region: { type: [string, "null"], description: "ISO-3166-1 alpha-2 target region or GLOBAL" }
+        lip_sync_enabled: { type: boolean, default: false, description: "Whether lip-sync is enabled for this shot" }
 
     BatchShotDispatchOutput:
       type: object
@@ -3220,11 +3317,21 @@ components:
         next_cursor: { type: [string, "null"], description: "Opaque pagination cursor" }
         has_more: { type: boolean, description: "True if more items exist" }
 
+    CreditEstimateShotSpecInput:
+      type: object
+      additionalProperties: false
+      required: [duration_seconds]
+      properties:
+        duration_seconds: { type: integer, minimum: 1, maximum: 15, description: "Shot duration in seconds" }
+        shot_kind: { type: string, enum: [standard_gen, avatar_talking_head, product_holding_live], default: standard_gen, description: "Shot generation kind" }
+        lip_sync_enabled: { type: boolean, default: false, description: "Whether lip-sync post-processing is enabled for this shot" }
+
     CreditEstimateInput:
       type: object
       additionalProperties: false
       required: [target_duration_seconds, aspect_ratio, shot_count]
       properties:
+        scope: { type: string, enum: [project, shots], default: project, description: "Estimation scope: 'project' validates full project duration sum and shot cap; 'shots' requires shot_specs and quotes 1-12 shots without project duration sum/cap validation" }
         target_duration_seconds: { type: integer, enum: [15, 30], description: "Target video duration in seconds" }
         aspect_ratio: { $ref: "#/components/schemas/AspectRatio", description: "Aspect ratio" }
         shot_count: { type: integer, minimum: 1, maximum: 20, description: "Number of shots to generate" }
@@ -3234,8 +3341,14 @@ components:
           type: [array, "null"]
           minItems: 1
           maxItems: 12
-          description: "Optional per-shot durations (1-15s each); length must equal shot_count and sum must equal target_duration_seconds"
+          description: "Optional per-shot durations (1-15s each); length must equal shot_count and sum must equal target_duration_seconds (ignored when shot_specs is provided)"
           items: { type: integer, minimum: 1, maximum: 15 }
+        shot_specs:
+          type: [array, "null"]
+          minItems: 1
+          maxItems: 12
+          description: "Optional per-shot specs including shot_kind and lip_sync_enabled; takes precedence over shot_durations"
+          items: { $ref: "#/components/schemas/CreditEstimateShotSpecInput" }
 
     CreditEstimateBreakdownItem:
       type: object
@@ -3672,6 +3785,7 @@ components:
           items: { $ref: "#/components/schemas/AspectRatio" }
         mode: { type: string, enum: [crop_reframe, regenerate], default: crop_reframe, description: "Derivation mode" }
         crop_anchor: { type: string, enum: [center, top, bottom], default: center, description: "Crop anchor for crop_reframe" }
+        dry_run: { type: boolean, default: false, description: "If true, validate and quote only (HTTP 200, zero DB writes)" }
 
     DerivedProjectSummaryOutput:
       type: object
@@ -3683,6 +3797,20 @@ components:
         aspect_ratio: { $ref: "#/components/schemas/AspectRatio", description: "Derived aspect ratio" }
         mode: { type: string, enum: [crop_reframe, regenerate], description: "Derivation mode" }
         status: { type: string, description: "Derived project status" }
+        estimated_credits: { type: integer, minimum: 0, description: "Estimated credits" }
+        width: { type: integer, minimum: 1, description: "Target output width" }
+        height: { type: integer, minimum: 1, description: "Target output height" }
+
+    DerivedProjectDryRunSummaryOutput:
+      type: object
+      additionalProperties: false
+      required: [parent_project_id, aspect_ratio, mode, status, estimated_credits, width, height]
+      properties:
+        project_id: { type: [string, "null"], format: uuid, description: "Always null on dry_run=true" }
+        parent_project_id: { type: string, format: uuid, description: "Source parent project UUID" }
+        aspect_ratio: { $ref: "#/components/schemas/AspectRatio", description: "Derived aspect ratio" }
+        mode: { type: string, enum: [crop_reframe, regenerate], description: "Derivation mode" }
+        status: { type: string, description: "Dry-run status" }
         estimated_credits: { type: integer, minimum: 0, description: "Estimated credits" }
         width: { type: integer, minimum: 1, description: "Target output width" }
         height: { type: integer, minimum: 1, description: "Target output height" }
@@ -3700,6 +3828,22 @@ components:
         total_estimated_credits: { type: integer, minimum: 0, description: "Total estimated credits" }
         price_card_version: { type: string, description: "Sell price card version" }
         provisional: { type: boolean, description: "Provisional pricing flag" }
+        dry_run: { type: boolean, default: false, description: "True when response is a dry-run quote" }
+
+    DeriveAspectRatiosDryRunOutput:
+      type: object
+      additionalProperties: false
+      required: [source_project_id, derived, total_estimated_credits, price_card_version, provisional]
+      properties:
+        source_project_id: { type: string, format: uuid, description: "Source project UUID" }
+        derived:
+          type: array
+          description: "Dry-run derived project quotes"
+          items: { $ref: "#/components/schemas/DerivedProjectDryRunSummaryOutput" }
+        total_estimated_credits: { type: integer, minimum: 0, description: "Total estimated credits" }
+        price_card_version: { type: string, description: "Sell price card version" }
+        provisional: { type: boolean, description: "Provisional pricing flag" }
+        dry_run: { type: boolean, default: true, description: "Always true on dry-run quote" }
 
     TenantQuotaStatusOutput:
       type: object
@@ -3822,7 +3966,7 @@ components:
       required: [target_locale, target_region, voice_asset_id]
       properties:
         target_locale: { type: string, description: "Target BCP-47 locale (must differ from source)" }
-        target_region: { type: string, description: "Required ISO-3166-1 alpha-2 region or GLOBAL" }
+        target_region: { type: string, description: "Required enabled region from REM_AVATAR_DUBBING_ENABLED_TARGET_REGIONS (default CN,US); others return 422 TARGET_REGION_NOT_ENABLED" }
         derivation_mode: { type: string, enum: [dub_only, dub_and_lipsync], default: dub_only, description: "Dubbing mode" }
         voice_asset_id: { type: string, format: uuid, description: "Authorized voice asset UUID" }
         voice_owner_scope: { type: string, enum: [platform, tenant], default: platform, description: "Voice ownership scope" }
@@ -3830,6 +3974,7 @@ components:
         avatar_owner_scope: { type: [string, "null"], enum: [platform, tenant, null], description: "Optional avatar ownership scope" }
         visible_badge: { type: [boolean, "null"], description: "Whether to burn visible AI badge (mandatory for CN)" }
         acknowledge_disclosure_responsibility: { type: boolean, default: false, description: "Required true when opting out of visible AI badge outside CN" }
+        dry_run: { type: boolean, default: false, description: "If true, validate and quote only (HTTP 200, zero DB writes)" }
 
     DeriveLocalesOutput:
       type: object
@@ -3848,3 +3993,49 @@ components:
         price_card_version: { type: string, description: "Locked sell price card version" }
         provisional: { type: boolean, description: "Provisional pricing flag" }
         ai_disclosure: { type: object, description: "Applied AI disclosure policy snapshot" }
+        voice_asset_id: { type: [string, "null"], format: uuid, description: "Echoed licensed voice asset UUID" }
+        avatar_asset_id: { type: [string, "null"], format: uuid, description: "Echoed licensed avatar asset UUID when provided" }
+        dry_run: { type: boolean, default: false, description: "True when response is a dry-run quote" }
+
+    DeriveLocalesDryRunOutput:
+      type: object
+      additionalProperties: false
+      required: [parent_project_id, source_locale, target_locale, target_region, derivation_kind, derivation_mode, status, estimated_credits, price_card_version, provisional, ai_disclosure]
+      properties:
+        project_id: { type: [string, "null"], format: uuid, description: "Always null on dry_run=true" }
+        parent_project_id: { type: string, format: uuid, description: "Source project UUID" }
+        source_locale: { type: string, description: "Normalized source BCP-47 locale" }
+        target_locale: { type: string, description: "Target BCP-47 locale" }
+        target_region: { type: string, description: "Target ISO-3166-1 alpha-2 region or GLOBAL" }
+        derivation_kind: { type: string, description: "Always multilingual_dub" }
+        derivation_mode: { type: string, enum: [dub_only, dub_and_lipsync], description: "Dubbing mode" }
+        status: { type: string, description: "Dry-run status" }
+        estimated_credits: { type: integer, minimum: 0, description: "Estimated credits" }
+        price_card_version: { type: string, description: "Locked sell price card version" }
+        provisional: { type: boolean, description: "Provisional pricing flag" }
+        ai_disclosure: { type: object, description: "Applied AI disclosure policy snapshot" }
+        voice_asset_id: { type: [string, "null"], format: uuid, description: "Echoed licensed voice asset UUID" }
+        avatar_asset_id: { type: [string, "null"], format: uuid, description: "Echoed licensed avatar asset UUID when provided" }
+        dry_run: { type: boolean, default: true, description: "Always true on dry-run quote" }
+
+    UpdateAiDisclosureInput:
+      type: object
+      additionalProperties: false
+      required: [visible_badge]
+      properties:
+        visible_badge: { type: boolean, description: "Whether to render the visible AI disclosure badge (mandatory true for CN)" }
+        acknowledge_disclosure_responsibility: { type: boolean, default: false, description: "Required true when turning off visible badge outside CN" }
+
+    AiDisclosureOutput:
+      type: object
+      additionalProperties: false
+      required: [required, implicit_metadata_applied, policy_version, locale, visible_badge_applied, user_opted_out_visible_badge]
+      properties:
+        required: { type: boolean, description: "Whether AI disclosure is mandatory for this project" }
+        implicit_metadata_applied: { type: boolean, description: "Implicit MP4 metadata disclosure (always true when required)" }
+        policy_version: { type: string, description: "Disclosure policy version" }
+        target_region: { type: [string, "null"], description: "Effective strictest ISO-3166-1 alpha-2 region or GLOBAL" }
+        locale: { type: string, description: "Normalized BCP-47 locale" }
+        visible_badge_applied: { type: boolean, description: "Whether visible AI badge is applied" }
+        badge_text: { type: [string, "null"], description: "Rendered visible badge text when enabled" }
+        user_opted_out_visible_badge: { type: boolean, description: "True if user opted out of visible badge outside CN" }

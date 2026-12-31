@@ -8,7 +8,8 @@
     "apps/api/tests/unit/media/test_ffmpeg_scene_cuts.py",
     "apps/api/tests/unit/media/test_ffprobe.py",
     "apps/api/tests/unit/media/test_ffmpeg_aspect_ratios.py",
-    "apps/api/tests/unit/media/test_ffmpeg_multilingual_subtitles.py"
+    "apps/api/tests/unit/media/test_ffmpeg_multilingual_subtitles.py",
+    "apps/api/tests/unit/media/test_ffmpeg_ai_disclosure_policy.py"
   ],
   "required_tests": [
     "test_assembles_two_clips_with_voiceover_and_subtitles",
@@ -29,6 +30,12 @@
     "test_aspect_ratio_9_16_16_9_1_1_real_dimensions",
     "test_crop_reframe_anchors_center_top_bottom_and_reburns_subtitles",
     "test_multishot_english_subtitles_render_visible_pixels",
-    "test_unsupported_locale_subtitle_font_fails_closed"
+    "test_unsupported_locale_subtitle_font_fails_closed",
+    "test_cn_avatar_project_ffmpeg_writes_implicit_metadata_and_visible_badge",
+    "test_us_avatar_project_default_badge_and_opt_out_keeps_implicit_metadata",
+    "test_pure_standard_gen_ffmpeg_has_no_ai_disclosure_metadata_or_badge",
+    "test_ffmpeg_crop_reframe_cn_avatar_16_9_and_1_1_have_metadata_and_badge",
+    "test_ffmpeg_crop_reframe_us_opted_out_has_metadata_and_no_badge",
+    "test_ffmpeg_crop_reframe_standard_gen_unchanged_baseline"
   ]
 }

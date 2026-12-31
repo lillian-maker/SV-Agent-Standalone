@@ -824,10 +824,11 @@ class McpService:
         from app.domain.video.locales import (
             LocaleNotSupportedError,
             TargetRegionInvalidError,
+            TargetRegionNotEnabledError,
             TargetRegionRequiredError,
             normalize_locale_bcp47,
+            validate_enabled_target_region,
             validate_supported_dubbing_locale,
-            validate_target_region,
         )
 
         def _err(code: str, msg: str, status: int) -> McpServiceOutcome:
@@ -842,7 +843,7 @@ class McpService:
             )
 
         try:
-            region = validate_target_region(inputs.get("target_region"), required=True)
+            region = validate_enabled_target_region(inputs.get("target_region"), required=True)
             assert region is not None
             raw_locale = (
                 inputs.get("target_locale")
@@ -868,6 +869,7 @@ class McpService:
             LocaleNotSupportedError,
             TargetRegionRequiredError,
             TargetRegionInvalidError,
+            TargetRegionNotEnabledError,
         ) as exc:
             return _err(exc.code, str(exc), 422)
         except AiDisclosureError as exc:

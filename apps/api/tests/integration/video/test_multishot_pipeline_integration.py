@@ -469,7 +469,11 @@ async def test_storyboard_15s_full_pipeline_regen_isolation_and_cross_tenant_404
             )
             async with factory() as session, session.begin():
                 svc = VideoShotService(session, tenant_id=tenant_a)
-                wave1 = await svc.dispatch_generate_all_shots(project.id)
+                wave1 = (
+                    await svc.dispatch_generate_all_shots_with_queue(
+                        project.id, enqueue_overflow=False
+                    )
+                ).dispatched
                 assert len(wave1) == 3
             for disp in wave1:
                 ver = await executor.execute_shot_version(project.id, disp.version.id, tenant_id=tenant_a)
@@ -477,7 +481,11 @@ async def test_storyboard_15s_full_pipeline_regen_isolation_and_cross_tenant_404
 
             async with factory() as session, session.begin():
                 svc = VideoShotService(session, tenant_id=tenant_a)
-                wave2 = await svc.dispatch_generate_all_shots(project.id)
+                wave2 = (
+                    await svc.dispatch_generate_all_shots_with_queue(
+                        project.id, enqueue_overflow=False
+                    )
+                ).dispatched
                 assert len(wave2) == 2
             for disp in wave2:
                 ver = await executor.execute_shot_version(project.id, disp.version.id, tenant_id=tenant_a)

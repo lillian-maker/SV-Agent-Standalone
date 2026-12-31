@@ -168,11 +168,17 @@
         "estimated_credits": 55,
         "price_card_version": "sell-provisional-v3",
         "provisional": true,
+        "voice_asset_id": "66666666-6666-4666-8666-666666666602",
+        "avatar_asset_id": null,
+        "dry_run": false,
         "ai_disclosure": {
+          "required": true,
           "implicit_metadata_applied": true,
           "visible_badge_applied": true,
           "badge_text": "AI-generated",
           "policy_version": "avatar-rights-v1",
+          "target_region": "US",
+          "locale": "en-US",
           "user_opted_out_visible_badge": false
         }
       }
@@ -190,6 +196,61 @@
         "detail": "target_region is required when referencing licensed avatar or voice assets.",
         "code": "TALENT_LICENSE_REGION_REQUIRED",
         "request_id": "req-b9-6005"
+      }
+    },
+    {
+      "id": "derive-locales-region-not-enabled-err",
+      "method": "POST",
+      "path": "/api/v1/studio/video-projects/{project_id}/derive-locales",
+      "status": 422,
+      "content_type": "application/problem+json",
+      "response": {
+        "type": "/problems/target-region-not-enabled",
+        "title": "Target region not enabled",
+        "status": 422,
+        "detail": "该地区暂未开放数字人与多语言投放。",
+        "code": "TARGET_REGION_NOT_ENABLED",
+        "request_id": "req-b9-6007"
+      }
+    },
+    {
+      "id": "ai-disclosure-update-ok",
+      "method": "PUT",
+      "path": "/api/v1/studio/video-projects/{project_id}/ai-disclosure",
+      "status": 200,
+      "content_type": "application/json",
+      "request": {
+        "visible_badge": false,
+        "acknowledge_disclosure_responsibility": true
+      },
+      "response": {
+        "required": true,
+        "implicit_metadata_applied": true,
+        "policy_version": "avatar-rights-v1",
+        "target_region": "US",
+        "locale": "en-US",
+        "visible_badge_applied": false,
+        "badge_text": null,
+        "user_opted_out_visible_badge": true
+      }
+    },
+    {
+      "id": "ai-disclosure-update-err",
+      "method": "PUT",
+      "path": "/api/v1/studio/video-projects/{project_id}/ai-disclosure",
+      "status": 422,
+      "content_type": "application/problem+json",
+      "request": {
+        "visible_badge": false,
+        "acknowledge_disclosure_responsibility": true
+      },
+      "response": {
+        "type": "/problems/ai-disclosure-badge-required-for-region",
+        "title": "AI disclosure badge required",
+        "status": 422,
+        "detail": "Visible AI-generated badge is mandatory and cannot be disabled for target_region=CN.",
+        "code": "AI_DISCLOSURE_BADGE_REQUIRED_FOR_REGION",
+        "request_id": "req-b9-6006"
       }
     }
   ]

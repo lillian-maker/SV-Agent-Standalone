@@ -29,11 +29,15 @@ from app.application.talent_rights import TalentRightsService
 from app.domain.billing.sell_price_card import get_default_sell_price_card_registry
 from app.domain.products.entities import FactStatus, ProductFact
 from app.domain.scripts.validation import validate_prohibited_text
-from app.domain.video.avatar_rights import resolve_ai_disclosure_policy
+from app.domain.video.avatar_rights import (
+    evaluate_talent_rights,
+    resolve_ai_disclosure_policy,
+)
+from app.domain.video.contracts import video_route
 from app.domain.video.locales import (
     normalize_locale_bcp47,
+    validate_enabled_target_region,
     validate_supported_dubbing_locale,
-    validate_target_region,
 )
 from app.domain.video.projects import FactBindingMode, VideoProject, VideoProjectStatus
 from app.domain.video.shots import ShotKind, ShotStatus, VideoShot
@@ -224,7 +228,7 @@ class MultilingualDubbingService:
                 422,
                 f"Target locale {norm_target} must differ from source locale {norm_source}.",
             )
-        eff_market = validate_target_region(market_code, required=False) if market_code else None
+        eff_market = validate_enabled_target_region(market_code, required=False) if market_code else None
         reservation_id = uuid4()
         ledger = PointsLedgerService(
             self._session,
@@ -466,14 +470,14 @@ class MultilingualDubbingService:
                 422,
                 "Translated claim must not be empty.",
             )
-        eff_market = validate_target_region(market_code, required=False) if market_code else None
+        eff_market = validate_enabled_target_region(market_code, required=False) if market_code else None
         if action in {"confirm", "lock"} and eff_market:
             hits = validate_prohibited_text(
                 [("translated_claim", final_text)], market_code=eff_market
             )
             if hits:
                 raise MultilingualDubbingError(
-                    "SCRIPT_VALIDATION_FAILED",
+                    "TRANSLATION_MARKET_PROHIBITED",
                     422,
                     f"Confirmed translation violates market {eff_market} prohibited rules: {hits[0].message}",
                 )
@@ -546,6 +550,187 @@ class MultilingualDubbingService:
             confirmed[fact.id] = rec.translated_claim
         return confirmed
 
+    def estimate_derived_shots_credits(
+        self,
+        *,
+        source_project: VideoProject,
+        source_shots: Sequence[VideoShot],
+        confirmed_map: dict[UUID, str],
+        derivation_mode: DerivationMode,
+        price_card_version: str | None = None,
+    ) -> tuple[int, str, bool]:
+        """Compute exact estimated credits using the shared quote_shot_specs function."""
+        import app.domain.billing.sell_price_card as sell_price_card_mod
+        from app.application.studio_credits import ShotEstimateSpec, quote_shot_specs
+
+        eff_version = price_card_version or settings.avatar_dubbing_sell_price_card_version
+        registry = sell_price_card_mod.get_default_sell_price_card_registry(
+            version_override=eff_version
+        )
+        card = registry.get_card(eff_version)
+        if not source_shots:
+            return 0, card.version, card.provisional
+        aspect_ratio = str(source_project.brief.get("aspect_ratio") or "9:16")
+        raw_tier = str(source_project.brief.get("quality_tier") or "standard").strip().lower()
+        quality_tier = raw_tier if raw_tier in card.video_credits_per_request_second else "standard"
+        model_id = video_route(source_project.scene).primary
+        specs: list[ShotEstimateSpec] = []
+        for s in source_shots:
+            translated_line = (
+                confirmed_map[s.bound_fact_ids[0]]
+                if s.bound_fact_ids and s.bound_fact_ids[0] in confirmed_map
+                else s.voiceover_text
+            )
+            has_vo = bool((translated_line or "").strip())
+            reused_clip = (
+                derivation_mode == "dub_only"
+                and s.shot_kind is ShotKind.STANDARD_GEN
+                and bool(s.clip_storage_path)
+            )
+            kind_val: Literal["standard_gen", "avatar_talking_head", "product_holding_live"] = (
+                "avatar_talking_head"
+                if s.shot_kind is ShotKind.AVATAR_TALKING_HEAD
+                else (
+                    "product_holding_live"
+                    if s.shot_kind is ShotKind.PRODUCT_HOLDING_LIVE
+                    else "standard_gen"
+                )
+            )
+            specs.append(
+                ShotEstimateSpec(
+                    duration_seconds=max(1, int(s.duration_seconds)),
+                    shot_kind=kind_val,
+                    lip_sync_enabled=(derivation_mode == "dub_and_lipsync" and has_vo),
+                    include_voiceover=has_vo,
+                    use_dubbing_tts=has_vo,
+                    reuse_source_clip=reused_clip,
+                )
+            )
+        quoted = quote_shot_specs(
+            specs,
+            aspect_ratio=aspect_ratio,
+            quality_tier=quality_tier,
+            model_id=model_id,
+            registry=registry,
+            version=card.version,
+        )
+        return int(quoted.total_credits), quoted.price_card_version, quoted.provisional
+
+    async def estimate_derive_multilingual_project(
+        self,
+        *,
+        source_project_id: UUID,
+        target_locale: str,
+        target_region: str,
+        derivation_mode: DerivationMode = "dub_only",
+        voice_asset_id: UUID | None = None,
+        voice_owner_scope: str = "platform",
+        avatar_asset_id: UUID | None = None,
+        avatar_owner_scope: str = "platform",
+        visible_ai_badge: bool | None = None,
+        acknowledge_disclosure_responsibility: bool = False,
+    ) -> dict[str, Any]:
+        """Validate and quote multilingual derivation with ZERO DB writes (dry_run=True)."""
+        self.assert_feature_enabled()
+        source_project = await self._projects.get(source_project_id)
+        if source_project is None:
+            raise MultilingualDubbingError(
+                "VIDEO_PROJECT_NOT_FOUND",
+                404,
+                f"Source project {source_project_id} not found.",
+            )
+        source_locale = normalize_locale_bcp47(
+            str(source_project.brief.get("language") or "zh-CN")
+        )
+        validated_region = validate_enabled_target_region(target_region, required=True)
+        assert validated_region is not None
+        norm_target = validate_supported_dubbing_locale(target_locale)
+        if norm_target == source_locale:
+            raise MultilingualDubbingError(
+                "DERIVE_LOCALE_SAME_AS_SOURCE",
+                422,
+                f"Target locale {norm_target} equals source locale {source_locale}.",
+            )
+        disclosure = resolve_ai_disclosure_policy(
+            target_region=validated_region,
+            locale=norm_target,
+            visible_badge=visible_ai_badge,
+            acknowledge_disclosure_responsibility=acknowledge_disclosure_responsibility,
+        )
+        if voice_asset_id is not None:
+            v_scope = "tenant" if voice_owner_scope == "tenant" else "platform"
+            v_asset = await self._rights.get_asset(voice_asset_id, owner_scope=v_scope)  # type: ignore[arg-type]
+            evaluate_talent_rights(
+                v_asset,
+                expected_subject_type="voice",
+                target_region=validated_region,
+                locale=norm_target,
+                shot_kind=(
+                    ShotKind.AVATAR_TALKING_HEAD.value
+                    if derivation_mode == "dub_and_lipsync"
+                    else ShotKind.STANDARD_GEN.value
+                ),
+            )
+        if derivation_mode == "dub_and_lipsync" or avatar_asset_id is not None:
+            a_scope = "tenant" if avatar_owner_scope == "tenant" else "platform"
+            a_asset = (
+                await self._rights.get_asset(avatar_asset_id, owner_scope=a_scope)  # type: ignore[arg-type]
+                if avatar_asset_id is not None
+                else None
+            )
+            evaluate_talent_rights(
+                a_asset,
+                expected_subject_type="avatar_likeness",
+                target_region=validated_region,
+                locale=norm_target,
+                shot_kind=ShotKind.AVATAR_TALKING_HEAD.value,
+            )
+
+        selected_facts: list[ProductFact] = []
+        if (
+            source_project.fact_binding_mode is FactBindingMode.BOUND
+            and source_project.fact_snapshot_id is not None
+            and source_project.selected_fact_ids
+        ):
+            all_facts = await self._products.list_facts(source_project.fact_snapshot_id)
+            selected_set = set(source_project.selected_fact_ids)
+            selected_facts = [f for f in all_facts if f.id in selected_set]
+
+        confirmed_map: dict[UUID, str] = {}
+        if selected_facts and source_project.fact_snapshot_id is not None:
+            confirmed_map = await self.get_confirmed_translations_map(
+                snapshot_id=source_project.fact_snapshot_id,
+                facts=selected_facts,
+                locale=norm_target,
+            )
+            missing = [str(f.id) for f in selected_facts if f.id not in confirmed_map]
+            if missing:
+                raise MultilingualDubbingError(
+                    "FACT_TRANSLATION_UNCONFIRMED",
+                    422,
+                    f"Human-confirmed translation required for locale {norm_target} "
+                    f"before deriving project (missing fact IDs: {', '.join(missing[:3])}).",
+                )
+
+        source_shots = await self._shots.list_shots(source_project_id)
+        est_credits, card_ver, provisional = self.estimate_derived_shots_credits(
+            source_project=source_project,
+            source_shots=source_shots,
+            confirmed_map=confirmed_map,
+            derivation_mode=derivation_mode,
+        )
+        return {
+            "source_locale": source_locale,
+            "target_locale": norm_target,
+            "target_region": validated_region,
+            "derivation_kind": "multilingual_dub",
+            "derivation_mode": derivation_mode,
+            "estimated_credits": est_credits,
+            "price_card_version": card_ver,
+            "provisional": provisional,
+            "ai_disclosure": disclosure.to_dict(),
+        }
+
     async def derive_multilingual_project(
         self,
         *,
@@ -584,7 +769,7 @@ class MultilingualDubbingService:
         source_locale = normalize_locale_bcp47(
             str(source_project.brief.get("language") or "zh-CN")
         )
-        validated_region = validate_target_region(target_region, required=True)
+        validated_region = validate_enabled_target_region(target_region, required=True)
         assert validated_region is not None
         if not target_locales:
             raise MultilingualDubbingError(
@@ -720,6 +905,8 @@ class MultilingualDubbingService:
                 child,
                 status=VideoProjectStatus.DRAFT,
                 parent_project_id=source_project.id,
+                derivation_kind="multilingual_dub",
+                derivation_mode=derivation_mode,
             )
             await self._projects.add(child)
             await self._rights.record_ai_disclosure_opt_out_audit(

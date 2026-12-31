@@ -53,7 +53,20 @@ from app.domain.video.aspect_ratio import (
     ALLOWED_CROP_ANCHORS,
     resolve_output_dimensions,
 )
+from app.domain.video.avatar_rights import (
+    AiDisclosureError,
+    AiDisclosurePolicy,
+    resolve_ai_disclosure_policy,
+    resolve_project_ai_disclosure_policy,
+)
 from app.domain.video.contracts import video_model, video_route
+from app.domain.video.locales import (
+    TargetRegionInvalidError,
+    TargetRegionNotEnabledError,
+    TargetRegionRequiredError,
+    validate_enabled_target_region,
+    validate_target_region,
+)
 from app.domain.video.projects import (
     VideoProject,
     VideoProjectStatus,
@@ -62,6 +75,7 @@ from app.domain.video.projects import (
 )
 from app.domain.video.scenes import StepKey
 from app.domain.video.shots import (
+    ShotKind,
     ShotStatus,
     TransitionType,
     VideoShot,
@@ -91,7 +105,7 @@ class AspectDerivationError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class DerivedAspectResult:
-    project_id: UUID
+    project_id: UUID | None
     parent_project_id: UUID
     aspect_ratio: str
     mode: DerivationMode
@@ -293,6 +307,7 @@ async def derive_aspect_ratios(
     actor_user_id: str | None = None,
     output_root: Path | None = None,
     channel: str = "studio",
+    dry_run: bool = False,
 ) -> list[DerivedAspectResult]:
     """Reserve/validate and enqueue async child projects for derived aspect ratios.
 
@@ -371,9 +386,20 @@ async def derive_aspect_ratios(
     source_versions = {v.id: v for v in await s_repo.list_project_versions(source.id)}
     root = (output_root or Path(settings.video_project_output_dir)).resolve()
     sell_registry = load_sell_price_card_registry()
+    has_b9 = _project_has_b9_shots(source, shots)
+    effective_card_version = (
+        settings.avatar_dubbing_sell_price_card_version
+        if has_b9
+        else DEFAULT_B8_SELL_PRICE_CARD_VERSION
+    )
+    ledger = PointsLedgerService(
+        session,
+        tenant_id=tenant_id,
+        sell_price_card_version=effective_card_version,
+    )
     quality_tier = str(source.brief.get("quality_tier") or "standard").strip().lower()
     if quality_tier not in sell_registry.get_card(
-        DEFAULT_B8_SELL_PRICE_CARD_VERSION
+        effective_card_version
     ).video_credits_per_request_second:
         quality_tier = "standard"
 
@@ -385,7 +411,7 @@ async def derive_aspect_ratios(
         for ratio in cleaned_ratios:
             quote = sell_registry.quote_aspect_reframe(
                 aspect_ratio=ratio,
-                version=DEFAULT_B8_SELL_PRICE_CARD_VERSION,
+                version=effective_card_version,
             )
             per_ratio_credits[ratio] = quote.credits
     else:
@@ -395,17 +421,79 @@ async def derive_aspect_ratios(
                 409,
                 "Source project has no shots available for regenerate derivation.",
             )
-        total_secs = sum(max(1, s.duration_seconds) for s in shots)
-        for ratio in cleaned_ratios:
-            quote = sell_registry.quote_shot_video(
-                provider_duration_seconds=total_secs,
-                quality_tier=quality_tier,
-                aspect_ratio=ratio,
-                version=DEFAULT_B8_SELL_PRICE_CARD_VERSION,
+        from app.application.studio_credits import ShotEstimateSpec, quote_shot_specs
+
+        model_id = video_route(source.scene).primary
+        shot_specs: list[ShotEstimateSpec] = []
+        for s in shots:
+            src_ver = (
+                source_versions.get(s.current_version_id)
+                if s.current_version_id is not None
+                else None
             )
-            per_ratio_credits[ratio] = quote.credits
+            reused_tts_path = (
+                src_ver.tts_storage_path
+                if src_ver is not None and src_ver.tts_storage_path
+                else s.tts_storage_path
+            )
+            has_vo = bool((s.voiceover_text or "").strip())
+            needs_tts = has_vo and not bool(reused_tts_path)
+            use_dubbing = needs_tts and (
+                (bool(s.locale) and s.locale != "zh-CN") or s.voice_asset_id is not None
+            )
+            shot_specs.append(
+                ShotEstimateSpec(
+                    duration_seconds=max(1, int(s.duration_seconds)),
+                    shot_kind=(
+                        "avatar_talking_head"
+                        if s.shot_kind is ShotKind.AVATAR_TALKING_HEAD
+                        else (
+                            "product_holding_live"
+                            if s.shot_kind is ShotKind.PRODUCT_HOLDING_LIVE
+                            else "standard_gen"
+                        )
+                    ),
+                    lip_sync_enabled=bool(s.lip_sync_enabled) and bool(reused_tts_path or has_vo),
+                    include_voiceover=needs_tts,
+                    use_dubbing_tts=use_dubbing,
+                )
+            )
+        for ratio in cleaned_ratios:
+            sq = quote_shot_specs(
+                shot_specs,
+                aspect_ratio=ratio,
+                quality_tier=quality_tier,
+                model_id=model_id,
+                registry=sell_registry,
+                version=effective_card_version,
+            )
+            per_ratio_credits[ratio] = int(sq.total_credits)
 
     total_credits = sum(per_ratio_credits.values())
+    if dry_run:
+        dry_results: list[DerivedAspectResult] = []
+        for ratio in cleaned_ratios:
+            width, height = resolve_output_dimensions(
+                None, aspect_ratio=ratio, quality_tier=quality_tier
+            )
+            dry_results.append(
+                DerivedAspectResult(
+                    project_id=None,
+                    parent_project_id=source.id,
+                    aspect_ratio=ratio,
+                    mode=mode,
+                    crop_anchor=anchor,
+                    status="dry_run",
+                    credits_charged=0,
+                    estimated_credits=per_ratio_credits[ratio],
+                    outbox_ids=(),
+                    sell_price_card_version=effective_card_version,
+                    width=width,
+                    height=height,
+                )
+            )
+        return dry_results
+
     await PointsLedgerRepository(session, tenant_id=tenant_id).lock_tenant_account()
     quota_svc = TenantQuotaService(session, tenant_id=tenant_id)
     await quota_svc.enforce_concurrent_projects(additional=len(cleaned_ratios), channel=channel)
@@ -448,7 +536,7 @@ async def derive_aspect_ratios(
                 source_script_version_id=source.source_script_version_id,
                 target_duration_seconds=source.target_duration_seconds,
                 context_pointers=dict(source.context_pointers or {}),
-                sell_price_card_version=DEFAULT_B8_SELL_PRICE_CARD_VERSION,
+                sell_price_card_version=effective_card_version,
                 parent_project_id=source.id,
                 derivation_kind="aspect_ratio",
                 derivation_mode=mode,
@@ -490,20 +578,21 @@ async def derive_aspect_ratios(
                     credits_charged=0,
                     estimated_credits=per_ratio_credits[ratio],
                     outbox_ids=(ob.id,),
-                    sell_price_card_version=DEFAULT_B8_SELL_PRICE_CARD_VERSION,
+                    sell_price_card_version=effective_card_version,
                     width=width,
                     height=height,
                 )
             )
         else:
-            # Regenerate mode: clone shots with routed model, reuse TTS at 0 cr, enqueue shots.
+            # Regenerate mode: clone shots with routed model, preserve B9 fields, reuse TTS at 0 cr, enqueue shots.
             child_brief["multishot_assemble"] = True
-            child_brief.setdefault(
-                "voice_id",
-                source.brief.get("voice_id")
-                or settings.tencent_mps_voice_id
-                or "voice-warm-zh-1",
-            )
+            if not has_b9:
+                child_brief.setdefault(
+                    "voice_id",
+                    source.brief.get("voice_id")
+                    or settings.tencent_mps_voice_id
+                    or "voice-warm-zh-1",
+                )
             child = VideoProject.create(
                 scene=source.scene,
                 title=f"{source.title} ({ratio})",
@@ -519,7 +608,7 @@ async def derive_aspect_ratios(
                 source_script_version_id=source.source_script_version_id,
                 target_duration_seconds=source.target_duration_seconds,
                 context_pointers=dict(source.context_pointers or {}),
-                sell_price_card_version=DEFAULT_B8_SELL_PRICE_CARD_VERSION,
+                sell_price_card_version=effective_card_version,
                 parent_project_id=source.id,
                 derivation_kind="aspect_ratio",
                 derivation_mode=mode,
@@ -547,19 +636,38 @@ async def derive_aspect_ratios(
 
                 new_shot_id = uuid4()
                 new_ver_id = uuid4()
-                digest = canonical_digest(
-                    {
-                        "prompt": s.visual_prompt,
-                        "voiceover_text": s.voiceover_text,
-                        "caption_text": s.caption_text,
-                        "duration_seconds": s.duration_seconds,
-                        "transition_type": s.transition_type.value,
-                        "transition_duration_seconds": s.transition_duration_seconds,
-                        "model": model_id,
-                        "resolution": provider_res,
-                        "aspect_ratio": ratio,
-                    }
-                )
+                digest_payload: dict[str, Any] = {
+                    "prompt": s.visual_prompt,
+                    "voiceover_text": s.voiceover_text,
+                    "caption_text": s.caption_text,
+                    "duration_seconds": s.duration_seconds,
+                    "transition_type": s.transition_type.value,
+                    "transition_duration_seconds": s.transition_duration_seconds,
+                    "model": model_id,
+                    "resolution": provider_res,
+                    "aspect_ratio": ratio,
+                }
+                if (
+                    s.shot_kind is not ShotKind.STANDARD_GEN
+                    or s.avatar_asset_id is not None
+                    or s.voice_asset_id is not None
+                    or s.locale != "zh-CN"
+                    or s.target_region is not None
+                    or s.lip_sync_enabled
+                ):
+                    digest_payload.update(
+                        {
+                            "shot_kind": s.shot_kind.value,
+                            "avatar_asset_id": str(s.avatar_asset_id) if s.avatar_asset_id else None,
+                            "avatar_owner_scope": s.avatar_owner_scope,
+                            "voice_asset_id": str(s.voice_asset_id) if s.voice_asset_id else None,
+                            "voice_owner_scope": s.voice_owner_scope,
+                            "locale": s.locale,
+                            "target_region": s.target_region,
+                            "lip_sync_enabled": bool(s.lip_sync_enabled),
+                        }
+                    )
+                digest = canonical_digest(digest_payload)
                 new_shot = VideoShot(
                     id=new_shot_id,
                     project_id=child.id,
@@ -579,6 +687,14 @@ async def derive_aspect_ratios(
                     updated_at=now,
                     clip_storage_path=None,
                     tts_storage_path=reused_tts_path,  # Reused at 0 credits
+                    shot_kind=s.shot_kind,
+                    avatar_asset_id=s.avatar_asset_id,
+                    avatar_owner_scope=s.avatar_owner_scope,
+                    voice_asset_id=s.voice_asset_id,
+                    voice_owner_scope=s.voice_owner_scope,
+                    locale=s.locale,
+                    target_region=s.target_region,
+                    lip_sync_enabled=bool(s.lip_sync_enabled),
                 )
                 await s_repo.add_shot(new_shot)
                 new_ver = VideoShotVersion(
@@ -618,6 +734,14 @@ async def derive_aspect_ratios(
                     created_at=now,
                     updated_at=now,
                     crop_anchor=anchor,
+                    shot_kind=s.shot_kind,
+                    avatar_asset_id=s.avatar_asset_id,
+                    avatar_owner_scope=s.avatar_owner_scope,
+                    voice_asset_id=s.voice_asset_id,
+                    voice_owner_scope=s.voice_owner_scope,
+                    locale=s.locale,
+                    target_region=s.target_region,
+                    lip_sync_enabled=bool(s.lip_sync_enabled),
                 )
                 await s_repo.create_shot_version(new_ver)
                 await s_repo.update_shot(
@@ -646,7 +770,7 @@ async def derive_aspect_ratios(
                     credits_charged=0,
                     estimated_credits=per_ratio_credits[ratio],
                     outbox_ids=tuple(enqueued_ids),
-                    sell_price_card_version=DEFAULT_B8_SELL_PRICE_CARD_VERSION,
+                    sell_price_card_version=effective_card_version,
                     width=width,
                     height=height,
                 )
@@ -696,8 +820,23 @@ async def execute_aspect_reframe_project(
     fps = int(child.brief.get("fps") or 30)
 
     settled = False
+    child_card_version = child.sell_price_card_version or DEFAULT_B8_SELL_PRICE_CARD_VERSION
     try:
         try:
+            disclosure_policy = _resolve_reframe_ai_disclosure_policy(child, shots)
+            if disclosure_policy is not None:
+                validate_enabled_target_region(disclosure_policy.target_region, required=True)
+            ai_meta: dict[str, str] | None = (
+                disclosure_policy.to_mp4_metadata() if disclosure_policy is not None else None
+            )
+            ai_badge: str | None = (
+                disclosure_policy.badge_text
+                if disclosure_policy is not None and disclosure_policy.visible_badge_applied
+                else None
+            )
+            ai_disclosure_payload: dict[str, Any] | None = (
+                disclosure_policy.to_dict() if disclosure_policy is not None else None
+            )
             raw_clips, clip_durs, transitions, timed_vo, legacy_vo, cues = (
                 _resolve_raw_clips_and_captions(source, shots, root)
             )
@@ -728,16 +867,25 @@ async def execute_aspect_reframe_project(
                     subtitles_path=subtitle_path,
                     fit_mode="crop",
                     crop_anchor=anchor,  # type: ignore[arg-type]
+                    ai_disclosure_metadata=ai_meta,
+                    ai_disclosure_badge_text=ai_badge,
                 )
             )
-        except (AspectDerivationError, MediaAssemblyError) as exc:
+        except (
+            AspectDerivationError,
+            MediaAssemblyError,
+            TargetRegionRequiredError,
+            TargetRegionInvalidError,
+            TargetRegionNotEnabledError,
+            AiDisclosureError,
+        ) as exc:
             err_code = getattr(exc, "code", "MEDIA_ASSEMBLY_ERROR")
             async with session_factory() as rw, rw.begin():
                 if res_id is not None:
                     await PointsLedgerService(
                         rw,
                         tenant_id=tenant_id,
-                        sell_price_card_version=DEFAULT_B8_SELL_PRICE_CARD_VERSION,
+                        sell_price_card_version=child_card_version,
                     ).release(
                         reservation_id=res_id,
                         outcome="failed",
@@ -780,33 +928,36 @@ async def execute_aspect_reframe_project(
         if object_store is not None:
             await object_store.put_file(final_rel, assembled.path, content_type="video/mp4")
 
+        step_data: dict[str, Any] = {
+            "storage_path": final_rel,
+            "sha256": assembled.sha256,
+            "size_bytes": assembled.path.stat().st_size,
+            "duration_seconds": assembled.duration_seconds,
+            "width": assembled.width or width,
+            "height": assembled.height or height,
+            "aspect_ratio": ratio,
+            "fit_mode": "crop",
+            "crop_anchor": anchor,
+            "has_audio": bool(assembled.has_audio),
+            "has_subtitles": subtitle_path is not None,
+            "subtitle_path": sub_rel,
+            "subtitles_path": sub_rel,
+            "subtitle_cue_count": len(cues),
+            "quality": quality,
+            "parent_project_id": str(source.id),
+        }
+        if ai_disclosure_payload is not None:
+            step_data["ai_disclosure"] = ai_disclosure_payload
         assemble_step_output = {
             "step": StepKey.ASSEMBLE_FINAL.value,
-            "data": {
-                "storage_path": final_rel,
-                "sha256": assembled.sha256,
-                "size_bytes": assembled.path.stat().st_size,
-                "duration_seconds": assembled.duration_seconds,
-                "width": assembled.width or width,
-                "height": assembled.height or height,
-                "aspect_ratio": ratio,
-                "fit_mode": "crop",
-                "crop_anchor": anchor,
-                "has_audio": bool(assembled.has_audio),
-                "has_subtitles": subtitle_path is not None,
-                "subtitle_path": sub_rel,
-                "subtitles_path": sub_rel,
-                "subtitle_cue_count": len(cues),
-                "quality": quality,
-                "parent_project_id": str(source.id),
-            },
+            "data": step_data,
         }
         async with session_factory() as rw, rw.begin():
             if res_id is not None:
                 await PointsLedgerService(
                     rw,
                     tenant_id=tenant_id,
-                    sell_price_card_version=DEFAULT_B8_SELL_PRICE_CARD_VERSION,
+                    sell_price_card_version=child_card_version,
                 ).settle(
                     reservation_id=res_id,
                     actual_units={"exports": 1},
@@ -817,6 +968,13 @@ async def execute_aspect_reframe_project(
             cur = await p_repo.get_for_update(child.id)
             if cur is None or cur.status is not VideoProjectStatus.RUNNING:
                 return cur
+            if ai_disclosure_payload is not None:
+                await p_repo.update_brief_fields(
+                    child.id, {"ai_disclosure": ai_disclosure_payload}
+                )
+                cur = await p_repo.get_for_update(child.id)
+                if cur is None or cur.status is not VideoProjectStatus.RUNNING:
+                    return cur
             completed_child = cur.complete_current_step(assemble_step_output)
             await p_repo.save(completed_child)
             while (
@@ -873,7 +1031,7 @@ async def execute_aspect_reframe_project(
                     await PointsLedgerService(
                         rw,
                         tenant_id=tenant_id,
-                        sell_price_card_version=DEFAULT_B8_SELL_PRICE_CARD_VERSION,
+                        sell_price_card_version=child_card_version,
                     ).release(
                         reservation_id=res_id,
                         outcome="failed",
@@ -893,6 +1051,67 @@ async def execute_aspect_reframe_project(
             await VideoProjectRepository(
                 rw, tenant_id=tenant_id
             ).release_execution_lease(child_project_id, lease_token=lease_token)
+
+
+def _project_has_b9_shots(source: VideoProject, shots: Sequence[VideoShot]) -> bool:
+    """Return True when source project uses avatar, lip-sync, licensed voice, or multilingual dubbing."""
+    brief = source.brief if isinstance(source.brief, dict) else {}
+    if brief.get("derivation_kind") == "multilingual_dub":
+        return True
+    for s in shots:
+        if (
+            s.shot_kind is not ShotKind.STANDARD_GEN
+            or bool(s.lip_sync_enabled)
+            or s.avatar_asset_id is not None
+            or s.voice_asset_id is not None
+            or (bool(s.locale) and s.locale != "zh-CN")
+        ):
+            return True
+    return False
+
+
+def _resolve_reframe_ai_disclosure_policy(
+    child: VideoProject,
+    source_shots: Sequence[VideoShot],
+) -> AiDisclosurePolicy | None:
+    """Resolve strictest AI disclosure policy for crop_reframe from source shots and child brief."""
+    shot_policy = resolve_project_ai_disclosure_policy(project=child, shots=source_shots)
+    brief = child.brief if isinstance(child.brief, dict) else {}
+    existing = (
+        brief.get("ai_disclosure")
+        if isinstance(brief.get("ai_disclosure"), dict)
+        else None
+    )
+    if shot_policy is not None:
+        if (
+            existing is not None
+            and str(existing.get("target_region") or "").strip().upper() == "CN"
+            and shot_policy.target_region != "CN"
+        ):
+            return resolve_ai_disclosure_policy(
+                target_region="CN",
+                locale=shot_policy.locale,
+                visible_badge=None,
+                acknowledge_disclosure_responsibility=False,
+            )
+        return shot_policy
+    if existing is not None:
+        raw_region = str(existing.get("target_region") or brief.get("target_region") or "").strip()
+        eff_region = validate_target_region(raw_region or None, required=True)
+        assert eff_region is not None
+        eff_locale = str(existing.get("locale") or brief.get("language") or "zh-CN")
+        opted_out = (
+            existing.get("user_opted_out_visible_badge") is True
+            and existing.get("visible_badge_applied") is False
+            and eff_region != "CN"
+        )
+        return resolve_ai_disclosure_policy(
+            target_region=eff_region,
+            locale=eff_locale,
+            visible_badge=(False if opted_out else None),
+            acknowledge_disclosure_responsibility=opted_out,
+        )
+    return None
 
 
 async def list_derived_projects(

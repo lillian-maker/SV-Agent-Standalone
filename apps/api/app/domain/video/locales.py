@@ -41,6 +41,11 @@ class TargetRegionInvalidError(ValueError):
     code = "TALENT_LICENSE_REGION_INVALID"
 
 
+class TargetRegionNotEnabledError(ValueError):
+    code = "TARGET_REGION_NOT_ENABLED"
+    http_status = 422
+
+
 def normalize_locale_bcp47(raw: str | None, *, default: str = "zh-CN") -> str:
     """Normalize short language tags (e.g. B7 'en') to canonical BCP-47 form."""
     if raw is None or not str(raw).strip():
@@ -94,6 +99,30 @@ def validate_target_region(raw: str | None, *, required: bool = True) -> str | N
     if normalized in _DISALLOWED_NON_COUNTRY_CODES or not _ISO_ALPHA2_RE.fullmatch(normalized):
         raise TargetRegionInvalidError(
             f"target_region {raw!r} must be an ISO-3166-1 alpha-2 country code (e.g. CN, US) or GLOBAL."
+        )
+    return normalized
+
+
+def validate_enabled_target_region(
+    raw: str | None,
+    *,
+    required: bool = True,
+    enabled_regions: tuple[str, ...] | None = None,
+) -> str | None:
+    """Validate target_region format AND ensure it is enabled in REM_AVATAR_DUBBING_ENABLED_TARGET_REGIONS."""
+    normalized = validate_target_region(raw, required=required)
+    if normalized is None:
+        return None
+    if enabled_regions is None:
+        from app.settings import settings
+
+        allowed = {item.strip().upper() for item in settings.parsed_avatar_dubbing_enabled_target_regions()}
+    else:
+        allowed = {item.strip().upper() for item in enabled_regions}
+    if normalized not in allowed:
+        raise TargetRegionNotEnabledError(
+            f"target_region {normalized!r} is not enabled for avatar/multilingual delivery "
+            f"(enabled: {sorted(allowed)})."
         )
     return normalized
 

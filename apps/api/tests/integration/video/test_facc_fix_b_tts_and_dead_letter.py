@@ -203,9 +203,13 @@ async def test_three_voiceover_shots_succeed_using_probe_audio(tmp_path: Path) -
         tid, project_id, _shot_ids = await _seed_tenant_and_project_with_voiceover_shots(factory)
         with tenant_scope(tid):
             async with factory() as session, session.begin():
-                dispatched = await VideoShotService(
-                    session, tenant_id=tid
-                ).dispatch_generate_all_shots(project_id)
+                dispatched = (
+                    await VideoShotService(
+                        session, tenant_id=tid
+                    ).dispatch_generate_all_shots_with_queue(
+                        project_id, enqueue_overflow=False
+                    )
+                ).dispatched
             assert len(dispatched) == 3
 
             probe = _StrictStreamProbe()
