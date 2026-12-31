@@ -127,7 +127,7 @@ export function ReuseAssetDialog({
           <h2 id={titleId} className="m-0 text-card-title text-on-surface">
             {m.reuseDialogTitle}
           </h2>
-          <p id={descId} className="m-0 text-body-sm text-on-surface-body">
+          <p id={descId} className="m-0 text-pretty text-body-sm text-on-surface-body">
             {m.reuseDialogDescription}
           </p>
         </div>

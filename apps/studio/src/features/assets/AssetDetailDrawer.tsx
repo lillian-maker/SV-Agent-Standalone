@@ -170,11 +170,11 @@ function mapAcceptanceLabel(status: string, m: AssetsMessages): {
 }
 
 function assetKindLabel(kind: string, m: AssetsMessages): string {
-  if (kind === "final_video") return m.kindFinalVideo;
-  if (kind === "clip") return m.kindClip;
-  if (kind === "keyframe_image" || kind === "thumbnail_image") return m.kindImage;
-  if (kind === "voiceover_audio") return m.kindVoiceover;
-  if (kind === "subtitle") return m.kindSubtitle;
+  if (kind === "final_video") return m.badgeFinalVideo;
+  if (kind === "clip") return m.badgeClip;
+  if (kind === "keyframe_image" || kind === "thumbnail_image") return m.badgeImage;
+  if (kind === "voiceover_audio") return m.badgeVoiceover;
+  if (kind === "subtitle") return m.badgeSubtitle;
   return m.kindAll;
 }
 

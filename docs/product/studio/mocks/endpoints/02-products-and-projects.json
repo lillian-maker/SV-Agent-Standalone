@@ -191,6 +191,49 @@
               }
             ],
             "updated_at": "2026-12-27T07:52:00Z"
+          },
+          {
+            "id": "88888888-8888-4888-8888-888888888802",
+            "claim_type": "material",
+            "claim": "食品级 304 不锈钢内胆",
+            "evidence_kind": "source_field",
+            "evidence_excerpt": "商品详情页材质参数字段",
+            "status": "confirmed",
+            "referenced_project_count": 1,
+            "referenced_projects": [
+              {
+                "project_id": "22222222-2222-4222-8222-222222222201",
+                "title": "Northwind 便携恒温随行杯 15秒竖版"
+              }
+            ],
+            "updated_at": "2026-12-27T07:53:00Z"
+          },
+          {
+            "id": "88888888-8888-4888-8888-888888888803",
+            "claim_type": "spec",
+            "claim": "380ml 轻便随行容量",
+            "evidence_kind": "source_field",
+            "evidence_excerpt": "产品包装铭牌规格",
+            "status": "locked",
+            "referenced_project_count": 1,
+            "referenced_projects": [
+              {
+                "project_id": "22222222-2222-4222-8222-222222222201",
+                "title": "Northwind 便携恒温随行杯 15秒竖版"
+              }
+            ],
+            "updated_at": "2026-12-27T07:54:00Z"
+          },
+          {
+            "id": "88888888-8888-4888-8888-888888888804",
+            "claim_type": "feature",
+            "claim": "单手弹盖密封防漏",
+            "evidence_kind": "user_assertion",
+            "evidence_excerpt": "商家填写的使用场景说明",
+            "status": "proposed",
+            "referenced_project_count": 0,
+            "referenced_projects": [],
+            "updated_at": "2026-12-27T07:55:00Z"
           }
         ],
         "updated_at": "2026-12-27T07:55:00Z"

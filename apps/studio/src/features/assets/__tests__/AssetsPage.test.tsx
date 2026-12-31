@@ -269,4 +269,22 @@ describe("AssetsPage", () => {
     renderAssets(["/assets"], "zh-CN");
     expect(await screen.findByText("无权访问资产库")).toBeInTheDocument();
   });
+
+  it("renders singular asset type badges on cards while keeping plural filter tabs in en-US", async () => {
+    renderAssets(["/assets"], "en-US");
+    expect(await screen.findByText("Northwind 随行杯 15秒成片")).toBeInTheDocument();
+
+    // Filter tabs remain plural
+    expect(screen.getByRole("tab", { name: "Final videos" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Images" })).toBeInTheDocument();
+
+    // Individual asset cards render singular badges
+    const cards = screen.getAllByTestId("asset-card");
+    const cardTexts = cards.map((card) => card.textContent ?? "").join("\n");
+    expect(cardTexts).toContain("Final video");
+    expect(cardTexts).not.toContain("Final videos");
+    expect(cardTexts).toContain("Image");
+    expect(cardTexts).not.toContain("Images");
+    expect(cardTexts).toContain("Voiceover");
+  });
 });

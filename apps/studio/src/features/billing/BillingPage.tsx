@@ -231,11 +231,6 @@ export function BillingPage() {
             ) : (
               <StatusBadge variant="success">{m.usageFormalBadge}</StatusBadge>
             )}
-            {row.price_card_version ? (
-              <span className="text-caption text-on-surface-muted tabular-nums">
-                {row.price_card_version}
-              </span>
-            ) : null}
           </div>
         ),
       },
@@ -311,9 +306,6 @@ export function BillingPage() {
             ) : (
               <StatusBadge variant="success">{m.usageFormalBadge}</StatusBadge>
             )}
-            <span className="text-caption text-on-surface-muted tabular-nums">
-              {row.price_card_version}
-            </span>
           </div>
         ),
       },

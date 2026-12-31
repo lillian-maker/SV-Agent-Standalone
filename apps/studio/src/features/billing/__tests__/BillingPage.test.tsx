@@ -53,9 +53,9 @@ describe("BillingPage", () => {
     // Failed release clearly states no charge
     expect(screen.getAllByText(/没有扣点/).length).toBeGreaterThanOrEqual(1);
 
-    // Never leaks cost prices or provider names
+    // Never leaks cost prices, internal price card slugs, or provider names
     const pageText = container.textContent ?? "";
-    expect(pageText).not.toMatch(/0\.025|TokenHub|PixVerse|Kling|estimated_cost_cny/i);
+    expect(pageText).not.toMatch(/0\.025|TokenHub|PixVerse|Kling|estimated_cost_cny|sell-provisional-v1/i);
 
     // Filter ledger by release
     await user.click(screen.getByRole("tab", { name: "已退回（未扣点）" }));

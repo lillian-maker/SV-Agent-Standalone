@@ -288,7 +288,12 @@ export function FinalDeliverySection({
           {envelope ? (
             <SurfaceWell className="flex flex-wrap items-center justify-between gap-xs text-caption text-on-surface-body">
               <span>{`${m.deliveryVersionLabel}${localeColon(locale)}v${envelope.version}`}</span>
-              <span>{localizeProducerRole(envelope, locale)}</span>
+              <span>
+                {localizeProducerRole(envelope, locale, {
+                  defaultRole: m.deliveryProducerDefault,
+                  fallbackRole: m.deliveryProducerFallback,
+                })}
+              </span>
             </SurfaceWell>
           ) : null}
         </div>
