@@ -354,4 +354,37 @@ describe("design system UI components", () => {
     expect(restoredPill).toHaveAttribute("aria-expanded", "false");
     await waitFor(() => expect(restoredPill).toHaveFocus());
   });
+
+  it("renders English GlobalTaskBar status word pill and polite failure announcement", () => {
+    const { rerender } = render(
+      <I18nProvider initialLocale="en-US">
+        <MemoryRouter>
+          <GlobalTaskBar
+            inlinePreview
+            defaultCollapsed
+            tasks={[
+              { id: "t1", projectId: "p1", title: "Tumbler Video", summary: "In progress", progress: 50, status: "running" },
+            ]}
+          />
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    expect(screen.getByRole("button", { name: /Generating.*Tumbler Video/ })).toBeVisible();
+
+    rerender(
+      <I18nProvider initialLocale="en-US">
+        <MemoryRouter>
+          <GlobalTaskBar
+            inlinePreview
+            defaultCollapsed
+            tasks={[
+              { id: "t1", projectId: "p1", title: "Tumbler Video", summary: "Failed", status: "failed" },
+            ]}
+          />
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    expect(screen.getByRole("button", { name: /1 failed.*Tumbler Video/ })).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent("Background task failed: Tumbler Video");
+  });
 });

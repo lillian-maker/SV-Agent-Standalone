@@ -61,6 +61,7 @@ test("visual regression: F3-EN English baselines at 1024x768 (create, workspace,
     .click();
   await expect(page.getByRole("heading", { level: 1, name: "Credits & Usage" })).toBeVisible();
   await expect(page.getByText("2,480").first()).toBeVisible();
+  await expect(page.getByTestId("balance-available-card")).toBeVisible();
   await page.mouse.move(10, 10);
   await page.waitForLoadState("networkidle");
   await page.evaluate(() => document.fonts.ready);
@@ -77,6 +78,8 @@ test("visual regression: F3-EN English baselines at 1024x768 (create, workspace,
   await projectLink.click();
   await expect(page.getByTestId("project-workspace-page")).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.getByRole("list", { name: /gates/i })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Background task status" })).toHaveCount(0);
   await page.mouse.move(10, 10);
   await page.waitForLoadState("networkidle");
   await page.evaluate(() => document.fonts.ready);
