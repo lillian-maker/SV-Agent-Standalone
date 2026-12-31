@@ -33,6 +33,7 @@ import { ErrorBoundary } from "./ErrorBoundary";
 import { filterVisibleGlobalTasks } from "./globalTaskFilter";
 import { useNavigationProgress } from "./navigationProgress";
 import { OfflineBanner } from "./OfflineBanner";
+import { useEmbed } from "./useEmbed";
 import { useGlobalTasks } from "./useGlobalTasks";
 
 function useIsWideViewport(): boolean {
@@ -65,6 +66,7 @@ function initialsFromName(name: string | undefined): string {
 export function ShellLayout() {
   const { t, locale, setLocale } = useI18n();
   const { session, switchTenant, logout } = useAuth();
+  const { isEmbedded } = useEmbed();
   const { tasks, dismissTask } = useGlobalTasks();
   const { pathname } = useLocation();
   const isNavigating = useNavigationProgress();
@@ -182,7 +184,7 @@ export function ShellLayout() {
         {t("common.skipToContent")}
       </a>
 
-      {isWide ? (
+      {isEmbedded ? null : isWide ? (
         <SidebarRail items={navItems} accountSlot={accountSlot} />
       ) : (
         <TopbarNarrow items={navItems} accountSlot={accountSlot} />
@@ -209,7 +211,7 @@ export function ShellLayout() {
         </main>
       </div>
 
-      {menuOpen && typeof document !== "undefined"
+      {!isEmbedded && menuOpen && typeof document !== "undefined"
         ? createPortal(
             <div
               ref={menuRef}
