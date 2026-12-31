@@ -16,6 +16,7 @@ export interface GlassTooltipProps {
   children: ReactNode;
   side?: "top" | "bottom" | "right";
   className?: string;
+  triggerClassName?: string;
 }
 
 /**
@@ -27,6 +28,7 @@ export function GlassTooltip({
   children,
   side = "top",
   className,
+  triggerClassName,
 }: GlassTooltipProps) {
   const tooltipId = useId();
   const [open, setOpen] = useState(false);
@@ -92,7 +94,7 @@ export function GlassTooltip({
             hide();
           }
         }}
-        className="inline-flex"
+        className={cn("inline-flex", triggerClassName)}
       >
         {children}
       </span>

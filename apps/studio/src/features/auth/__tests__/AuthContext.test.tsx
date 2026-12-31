@@ -1,13 +1,16 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { http, HttpResponse } from "msw";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
 import type { StudioSession } from "../../../api/types";
 import { I18nProvider } from "../../../i18n/I18nContext";
 import { resetStudioMockState } from "../../../mocks/handlers";
+import { server } from "../../../mocks/server";
 import { AuthProvider } from "../AuthContext";
+import { LoginPage } from "../LoginPage";
 import { RequireAuth } from "../RequireAuth";
 import { SESSION_QUERY_KEY, useAuth } from "../useAuth";
 
@@ -147,5 +150,118 @@ describe("AuthProvider cache safety on switchTenant and logout", () => {
     expect(cancelSpy.mock.invocationCallOrder[0]).toBeLessThan(
       clearSpy.mock.invocationCallOrder[0],
     );
+  });
+
+  it("clears local state and navigates to /login?reason=logout_local_only when logout returns 500", async () => {
+    resetStudioMockState({ signedIn: true });
+    server.use(
+      http.post("/api/v1/auth/logout", () =>
+        HttpResponse.json(
+          {
+            type: "about:blank",
+            title: "Internal Server Error",
+            status: 500,
+            detail: "Logout failed",
+            code: "INTERNAL_ERROR",
+            request_id: "req-logout-500",
+          },
+          { status: 500, headers: { "Content-Type": "application/problem+json" } },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+    const cachedKey = ["studio", "projects", "list"] as const;
+    queryClient.setQueryData(cachedKey, { items: ["p1"] });
+    sessionStorage.setItem("sv-studio.intent-recovery.v1", '{"draft_id":"d1"}');
+
+    render(
+      <I18nProvider>
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter initialEntries={["/projects"]}>
+            <AuthProvider>
+              <LocationDisplay />
+              <Routes>
+                <Route path="/login" element={<LoginPage />} />
+                <Route
+                  path="/projects"
+                  element={
+                    <RequireAuth>
+                      <AuthDriver />
+                    </RequireAuth>
+                  }
+                />
+              </Routes>
+            </AuthProvider>
+          </MemoryRouter>
+        </QueryClientProvider>
+      </I18nProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "logout" })).toBeVisible());
+    await user.click(screen.getByRole("button", { name: "logout" }));
+
+    await waitFor(() =>
+      expect(screen.getByTestId("location")).toHaveTextContent(
+        /^\/login\?reason=logout_local_only$/,
+      ),
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("本机已退出并清除本地缓存");
+    expect(queryClient.getQueryData(cachedKey)).toBeUndefined();
+    expect(sessionStorage.getItem("sv-studio.intent-recovery.v1")).toBeNull();
+  });
+
+  it("redirects silently to /login when logout returns 401", async () => {
+    resetStudioMockState({ signedIn: true });
+    server.use(
+      http.post("/api/v1/auth/logout", () =>
+        HttpResponse.json(
+          {
+            type: "about:blank",
+            title: "Unauthorized",
+            status: 401,
+            detail: "Already expired",
+            code: "WEB_SESSION_EXPIRED",
+            request_id: "req-logout-401",
+          },
+          { status: 401, headers: { "Content-Type": "application/problem+json" } },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } },
+    });
+
+    render(
+      <I18nProvider>
+        <QueryClientProvider client={queryClient}>
+          <MemoryRouter initialEntries={["/projects"]}>
+            <AuthProvider>
+              <LocationDisplay />
+              <Routes>
+                <Route path="/login" element={<LoginPage />} />
+                <Route
+                  path="/projects"
+                  element={
+                    <RequireAuth>
+                      <AuthDriver />
+                    </RequireAuth>
+                  }
+                />
+              </Routes>
+            </AuthProvider>
+          </MemoryRouter>
+        </QueryClientProvider>
+      </I18nProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "logout" })).toBeVisible());
+    await user.click(screen.getByRole("button", { name: "logout" }));
+
+    await waitFor(() => expect(screen.getByTestId("location")).toHaveTextContent(/^\/login$/));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 });

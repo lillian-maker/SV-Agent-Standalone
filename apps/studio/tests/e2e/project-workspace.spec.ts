@@ -362,17 +362,29 @@ test("full workspace lifecycle: edit shot, approve gate, generate all, partial f
     "approved",
   );
 
-  // 4. Generate all -> partial fail on shot 3
+  // 4. Generate all -> partial fail on shot 3 (current project must NOT duplicate GlobalTaskBar card)
   await page.getByTestId("btn-generate-all").click();
   await expect(page.getByTestId("partial-failure-banner")).toBeVisible();
+  await expect(page.getByRole("region", { name: "后台任务状态" })).toHaveCount(0);
   expect(phase).toBe("partial_fail");
 
-  // 5. Leave to /assets while running -> verify GlobalTaskBar persists -> return
+  // 5. Leave to /assets while running (with 1 failed shot) -> collapsed pill with status word -> expand persists to /billing -> return
   await page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: /资产库/ }).click();
   await expect(page).toHaveURL(/\/assets$/);
   await expect(page.getByRole("heading", { level: 1, name: "资产库" })).toBeVisible();
   const taskBar = page.getByRole("region", { name: "后台任务状态" });
   await expect(taskBar).toBeVisible();
+  const pill = taskBar.getByRole("button", { name: /生成中/ });
+  await expect(pill).toHaveAttribute("aria-expanded", "false");
+  await pill.click();
+  await expect(taskBar.getByRole("button", { name: "收起" })).toHaveAttribute("aria-expanded", "true");
+
+  // Navigate to /billing and verify expanded state persists across route change
+  await page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: /用量与点数/ }).click();
+  await expect(page).toHaveURL(/\/billing$/);
+  await expect(page.getByRole("heading", { level: 1, name: "用量与点数" })).toBeVisible();
+  await expect(taskBar.getByRole("button", { name: "收起" })).toHaveAttribute("aria-expanded", "true");
+
   await taskBar.getByRole("link", { name: "返回项目" }).click();
   await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT_ID}$`));
   await expect(page.getByTestId("project-workspace-page")).toBeVisible();
@@ -509,10 +521,11 @@ test("30-shot storyboard renders smoothly and never fetches off-screen videos", 
 
   // Scroll storyboard strip and measure
   const scrollStart = Date.now();
-  await page.getByTestId("storyboard-scroll-strip").evaluate((el) => {
+  const strip = page.getByTestId("storyboard-scroll-strip");
+  await strip.evaluate((el) => {
     el.scrollLeft = el.scrollWidth;
   });
-  await page.waitForTimeout(100);
+  await expect.poll(() => strip.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
   const scrollMs = Date.now() - scrollStart;
 
   // Return to start and reorder shot 1 -> position 2 via keyboard icon button

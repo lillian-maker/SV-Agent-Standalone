@@ -2,7 +2,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { Clapperboard } from "lucide-react";
-import { useState } from "react";
+import { createRef, useState } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
@@ -256,5 +256,102 @@ describe("design system UI components", () => {
 
     await user.click(screen.getByRole("button", { name: "收起" }));
     expect(screen.getByRole("button", { name: /展开/ })).toBeVisible();
+  });
+
+  it("forwards refs on TextInput and Textarea and supports focus()", () => {
+    const inputRef = createRef<HTMLInputElement>();
+    const textareaRef = createRef<HTMLTextAreaElement>();
+    renderWithProviders(
+      <div>
+        <TextInput ref={inputRef} label="Ref输入框" />
+        <Textarea ref={textareaRef} label="Ref文本域" />
+      </div>,
+    );
+    expect(inputRef.current).toBeInstanceOf(HTMLInputElement);
+    inputRef.current?.focus();
+    expect(inputRef.current).toHaveFocus();
+
+    expect(textareaRef.current).toBeInstanceOf(HTMLTextAreaElement);
+    textareaRef.current?.focus();
+    expect(textareaRef.current).toHaveFocus();
+  });
+
+  it("GlobalTaskBar pill includes status words, announces new failure politely once, and handles Escape strictly inside panel", async () => {
+    const user = userEvent.setup();
+    const { rerender } = renderWithProviders(
+      <div>
+        <button type="button">outside-btn</button>
+        <GlobalTaskBar
+          inlinePreview
+          defaultCollapsed
+          tasks={[
+            { id: "t1", projectId: "p1", title: "随行杯短视频", summary: "正在生成", progress: 40, status: "running" },
+          ]}
+        />
+      </div>,
+    );
+
+    const pill = screen.getByRole("button", { name: /生成中.*随行杯短视频/ });
+    expect(pill).toHaveAttribute("aria-expanded", "false");
+
+    // Transition to failed while collapsed -> polite live region announces once
+    rerender(
+      <I18nProvider>
+        <MemoryRouter>
+          <div>
+            <button type="button">outside-btn</button>
+            <GlobalTaskBar
+              inlinePreview
+              defaultCollapsed
+              tasks={[
+                { id: "t1", projectId: "p1", title: "随行杯短视频", summary: "生成失败", status: "failed" },
+              ]}
+            />
+          </div>
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    const failedPill = screen.getByRole("button", { name: /1 个任务失败.*随行杯短视频/ });
+    expect(failedPill).toBeVisible();
+    const liveRegion = screen.getByRole("status");
+    expect(liveRegion).toHaveAttribute("aria-live", "polite");
+    expect(liveRegion).toHaveTextContent("后台任务失败：随行杯短视频");
+
+    // Re-render with identical failed task must not duplicate text or change live region
+    rerender(
+      <I18nProvider>
+        <MemoryRouter>
+          <div>
+            <button type="button">outside-btn</button>
+            <GlobalTaskBar
+              inlinePreview
+              defaultCollapsed
+              tasks={[
+                { id: "t1", projectId: "p1", title: "随行杯短视频", summary: "生成失败重试提示", status: "failed" },
+              ]}
+            />
+          </div>
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    expect(liveRegion).toHaveTextContent(/^后台任务失败：随行杯短视频$/);
+
+    // Expand panel
+    await user.click(failedPill);
+    expect(screen.getByRole("button", { name: "收起" })).toHaveAttribute("aria-expanded", "true");
+
+    // Escape pressed while focus is OUTSIDE panel must NOT collapse it
+    const outsideBtn = screen.getByRole("button", { name: "outside-btn" });
+    outsideBtn.focus();
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: "收起" })).toBeVisible();
+
+    // Escape pressed while focus is INSIDE panel collapses and restores focus to pill
+    const collapseBtn = screen.getByRole("button", { name: "收起" });
+    collapseBtn.focus();
+    await user.keyboard("{Escape}");
+    const restoredPill = screen.getByRole("button", { name: /1 个任务失败.*随行杯短视频/ });
+    expect(restoredPill).toHaveAttribute("aria-expanded", "false");
+    await waitFor(() => expect(restoredPill).toHaveFocus());
   });
 });

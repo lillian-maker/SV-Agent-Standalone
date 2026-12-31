@@ -3,6 +3,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { buildTokensCss, verifyTokensCssContent } from "../../../scripts/generate-tokens.mjs";
+import { cn } from "../../lib/utils";
 
 const studioRoot = path.resolve(import.meta.dirname, "../../..");
 const repoRoot = path.resolve(studioRoot, "../..");
@@ -99,5 +100,19 @@ describe("design tokens single source of truth", () => {
         expect(hue >= 80 && hue <= 170, `Unexpected green color ${hex} (hue=${hue})`).toBe(false);
       }
     }
+  });
+
+  it("preserves every custom typography class in cn() alongside text color classes", () => {
+    const tokens = JSON.parse(fs.readFileSync(tokensJsonPath, "utf-8")) as {
+      typography: Record<string, unknown>;
+    };
+    const keys = Object.keys(tokens.typography);
+    expect(keys.length).toBeGreaterThan(0);
+    for (const key of keys) {
+      expect(cn(`text-${key} text-primary`)).toBe(`text-${key} text-primary`);
+      expect(cn(`text-primary text-${key}`)).toBe(`text-primary text-${key}`);
+    }
+    expect(cn("text-micro text-page-title")).toBe("text-page-title");
+    expect(cn("text-primary text-risk")).toBe("text-risk");
   });
 });
