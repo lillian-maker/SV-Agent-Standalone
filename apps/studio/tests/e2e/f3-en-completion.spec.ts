@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 
 const PROJECT_ID = "22222222-2222-4222-8222-222222222201";
 const PRODUCT_ID = "33333333-3333-4333-8333-333333333301";
@@ -141,8 +141,12 @@ async function switchToEnglishViaMenu(page: Page) {
   const trigger = page.locator('button[aria-label*="打开账户菜单"], button[aria-label*="Open account menu"]').first();
   await expect(trigger).toBeVisible();
   await trigger.click();
-  await page.getByRole("button", { name: "English" }).click();
+  const enBtn = page.getByRole("button", { name: "English" });
+  await expect(enBtn).toBeVisible();
+  await enBtn.click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
   await expect(page.getByRole("navigation", { name: "Primary navigation" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Create a product video" })).toBeVisible();
   await page.keyboard.press("Escape");
 }
 
@@ -239,8 +243,11 @@ test.describe("F3-EN full-app English completion", () => {
     await stubWorkspaceMedia(page);
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/create");
-    await page.getByRole("link", { name: "使用 Sage 账号登录" }).click();
+    const loginLink = page.getByRole("link", { name: "使用 Sage 账号登录" });
+    await expect(loginLink).toBeVisible();
+    await loginLink.click();
     await expect(page.getByTestId("create-page")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "开始一条商品短视频" })).toBeVisible();
     await expect(page.getByTestId("create-submit-btn")).toBeEnabled();
 
     // Start listening after initial unauthenticated session probe (expected 401 before login).
@@ -275,6 +282,7 @@ test.describe("F3-EN full-app English completion", () => {
         },
         ready: async () => {
           await expect(page.getByTestId("create-page")).toBeVisible();
+          await expect(page.getByRole("heading", { level: 1, name: "Create a product video" })).toBeVisible();
           await expect(page.getByTestId("create-submit-btn")).toBeEnabled();
         },
       },
@@ -286,6 +294,7 @@ test.describe("F3-EN full-app English completion", () => {
         },
         ready: async () => {
           await expect(page.getByTestId("project-list-page")).toBeVisible();
+          await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible();
         },
       },
       {
@@ -296,16 +305,20 @@ test.describe("F3-EN full-app English completion", () => {
         },
         ready: async () => {
           await expect(page.getByTestId("products-page")).toBeVisible();
+          await expect(page.getByRole("heading", { level: 1, name: "Products & Selling Points" })).toBeVisible();
         },
       },
       {
         name: "product-detail",
         urlPattern: new RegExp(`/products/${PRODUCT_ID}$`),
         go: async () => {
-          await page.locator(`a[href="/products/${PRODUCT_ID}"]`).first().click();
+          const productLink = page.locator(`a[href="/products/${PRODUCT_ID}"]`).first();
+          await expect(productLink).toBeVisible();
+          await productLink.click();
         },
         ready: async () => {
           await expect(page.getByTestId("product-detail-page")).toBeVisible();
+          await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
         },
       },
       {
@@ -314,10 +327,14 @@ test.describe("F3-EN full-app English completion", () => {
         go: async () => {
           await page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: /Projects/ }).click();
           await expect(page.getByTestId("project-list-page")).toBeVisible();
-          await page.locator(`a[href="/projects/${PROJECT_ID}"]`).first().click();
+          await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible();
+          const projectLink = page.locator(`a[href="/projects/${PROJECT_ID}"]`).first();
+          await expect(projectLink).toBeVisible();
+          await projectLink.click();
         },
         ready: async () => {
           await expect(page.getByTestId("project-workspace-page")).toBeVisible();
+          await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
         },
       },
       {
@@ -347,21 +364,26 @@ test.describe("F3-EN full-app English completion", () => {
         urlPattern: /\/account$/,
         go: async () => {
           const menuTrigger = page.locator('button[aria-label*="Open account menu"]').first();
+          await expect(menuTrigger).toBeVisible();
           await menuTrigger.click();
-          await page.getByRole("link", { name: "Account" }).click();
+          const accountLink = page.getByRole("link", { name: "Account" });
+          await expect(accountLink).toBeVisible();
+          await accountLink.click();
         },
         ready: async () => {
-          await expect(page.getByRole("heading", { name: "Account" })).toBeVisible();
+          await expect(page.getByRole("heading", { level: 1, name: "Account" })).toBeVisible();
         },
       },
       {
         name: "account-about",
         urlPattern: /\/account\/about$/,
         go: async () => {
-          await page.locator('a[href="/account/about"]').first().click();
+          const aboutLink = page.locator('a[href="/account/about"]').first();
+          await expect(aboutLink).toBeVisible();
+          await aboutLink.click();
         },
         ready: async () => {
-          await expect(page.getByRole("heading", { name: "About & Help" })).toBeVisible();
+          await expect(page.getByRole("heading", { level: 1, name: "About & Help" })).toBeVisible();
         },
       },
       {
