@@ -307,17 +307,28 @@ def _estimate_shot_reserved_credits(
     from app.settings import settings
 
     registry = load_sell_price_card_registry()
-    version = project.sell_price_card_version or settings.sell_price_card_version
+    has_b9_dim = (
+        shot.shot_kind in (ShotKind.AVATAR_TALKING_HEAD, ShotKind.PRODUCT_HOLDING_LIVE)
+        or shot.lip_sync_enabled
+        or (shot.locale or "zh-CN") != "zh-CN"
+    )
+    version = project.sell_price_card_version or (
+        settings.avatar_dubbing_sell_price_card_version
+        if has_b9_dim
+        else settings.sell_price_card_version
+    )
     effective_model = model or video_route(project.scene).primary
     provider_dur = resolve_provider_duration(effective_model, float(shot.duration_seconds))
+    b9_dur = max(1, int(shot.duration_seconds))
     tier = registry.quality_tier_for_resolution(resolution)
     if reuse_paid_clip:
         total = 0
     elif shot.shot_kind in (ShotKind.AVATAR_TALKING_HEAD, ShotKind.PRODUCT_HOLDING_LIVE):
         total = int(
             registry.quote_avatar_video(
-                provider_duration_seconds=provider_dur,
+                provider_duration_seconds=b9_dur,
                 quality_tier=tier,
+                aspect_ratio=aspect_ratio,
                 version=version,
             ).credits
         )
@@ -338,7 +349,7 @@ def _estimate_shot_reserved_credits(
     if shot.lip_sync_enabled:
         total += int(
             registry.quote_lip_sync(
-                provider_duration_seconds=provider_dur, version=version
+                provider_duration_seconds=b9_dur, version=version
             ).credits
         )
     return max(0, total)
@@ -854,6 +865,7 @@ class VideoShotService:
             lip_sync_enabled=data.lip_sync_enabled,
         )
         await self._shots.add_shot(shot)
+        await self._maybe_upgrade_project_sell_card_for_b9_shot(project, shot)
         await self._projects.update_stale_flags(
             project_id, assembly_stale=True, review_stale=True, updated_at=now
         )
@@ -864,6 +876,8 @@ class VideoShotService:
                 shot_id=shot.id,
                 position=shot.position,
                 invalidated_downstream=False,
+                shot_kind=shot.shot_kind.value if shot.shot_kind is not ShotKind.STANDARD_GEN else None,
+                locale=shot.locale if shot.locale != "zh-CN" else None,
             ),
             occurred_at=now,
         )
@@ -1002,6 +1016,8 @@ class VideoShotService:
         now = datetime.now(UTC)
         updated = await self._shots.update_shot(project_id, shot_id, values=values, updated_at=now)
         assert updated is not None
+        if b9_touched:
+            await self._maybe_upgrade_project_sell_card_for_b9_shot(project, updated)
         if mark_stale:
             await self._projects.update_stale_flags(
                 project_id, assembly_stale=True, review_stale=True, updated_at=now
@@ -1013,6 +1029,8 @@ class VideoShotService:
                 shot_id=updated.id,
                 position=updated.position,
                 invalidated_downstream=updated.invalidated_downstream,
+                shot_kind=updated.shot_kind.value if updated.shot_kind is not ShotKind.STANDARD_GEN else None,
+                locale=updated.locale if updated.locale != "zh-CN" else None,
             ),
             occurred_at=now,
         )
@@ -1377,6 +1395,8 @@ class VideoShotService:
                     version=next_version,
                     previous_version=previous_version,
                     credits_reserved=reserved_credits,
+                    shot_kind=shot.shot_kind.value if shot.shot_kind is not ShotKind.STANDARD_GEN else None,
+                    locale=shot.locale if shot.locale != "zh-CN" else None,
                 ),
                 occurred_at=now,
             )
@@ -1915,6 +1935,40 @@ class VideoShotService:
                 action=action,
             )
         return validated_region
+
+    async def _maybe_upgrade_project_sell_card_for_b9_shot(
+        self,
+        project: VideoProject,
+        shot: VideoShot,
+    ) -> None:
+        needs_b9_card = (
+            shot.shot_kind is not ShotKind.STANDARD_GEN
+            or shot.lip_sync_enabled
+            or (shot.locale or "zh-CN") != "zh-CN"
+            or shot.avatar_asset_id is not None
+            or shot.voice_asset_id is not None
+        )
+        if not needs_b9_card:
+            return
+        from sqlalchemy import update as sa_update
+
+        from app.adapters.db.video_project_models import VideoProjectRecord
+        from app.settings import settings
+
+        target_ver = settings.avatar_dubbing_sell_price_card_version
+        if project.sell_price_card_version == target_ver:
+            return
+        summary = await self._ledger.get_project_summary(project.id)
+        if summary.entry_count > 0:
+            return
+        await self._session.execute(
+            sa_update(VideoProjectRecord)
+            .where(
+                VideoProjectRecord.id == project.id,
+                VideoProjectRecord.tenant_id == self._projects._tenant_id,
+            )
+            .values(sell_price_card_version=target_ver)
+        )
 
 
 def _effective_target_duration(project: VideoProject) -> int:

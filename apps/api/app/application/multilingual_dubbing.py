@@ -720,6 +720,8 @@ class MultilingualDubbingService:
                 child,
                 status=VideoProjectStatus.DRAFT,
                 parent_project_id=source_project.id,
+                derivation_kind="locale",
+                derivation_mode=derivation_mode,
             )
             await self._projects.add(child)
             await self._rights.record_ai_disclosure_opt_out_audit(

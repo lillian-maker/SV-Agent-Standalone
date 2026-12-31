@@ -410,6 +410,8 @@ class StudioProjectSummary(BaseModel):
     product_title: str | None = None
     fast_mode: bool = False
     is_archived: bool = False
+    parent_project_id: UUID | None = None
+    derivation_kind: Literal["aspect_ratio", "locale"] | None = None
     updated_at: str
 
 
@@ -453,6 +455,8 @@ class StudioProjectDetailOutput(BaseModel):
     product_title: str | None = None
     fast_mode: bool = False
     is_archived: bool = False
+    parent_project_id: UUID | None = None
+    derivation_kind: Literal["aspect_ratio", "locale"] | None = None
     is_legacy_single_clip: bool
     gates: list[GateStateSummary]
     credits_reserved: int
@@ -522,6 +526,16 @@ class ShotOutput(BaseModel):
     invalidated_downstream: bool
     latest_error_code: str | None = None
     latest_user_message: str | None = None
+    shot_kind: Literal["standard_gen", "avatar_talking_head", "product_holding_live"] = (
+        "standard_gen"
+    )
+    avatar_asset_id: UUID | None = None
+    avatar_owner_scope: Literal["platform", "tenant"] | None = None
+    voice_asset_id: UUID | None = None
+    voice_owner_scope: Literal["platform", "tenant"] | None = None
+    locale: str | None = "zh-CN"
+    target_region: str | None = None
+    lip_sync_enabled: bool = False
     updated_at: str
 
 
@@ -592,6 +606,16 @@ class ShotDispatchOutput(BaseModel):
     status: str
     credits_reserved: int | None
     provisional: bool
+    shot_kind: Literal["standard_gen", "avatar_talking_head", "product_holding_live"] = (
+        "standard_gen"
+    )
+    avatar_asset_id: UUID | None = None
+    avatar_owner_scope: Literal["platform", "tenant"] | None = None
+    voice_asset_id: UUID | None = None
+    voice_owner_scope: Literal["platform", "tenant"] | None = None
+    locale: str | None = "zh-CN"
+    target_region: str | None = None
+    lip_sync_enabled: bool = False
 
 
 class BatchShotDispatchOutput(BaseModel):
@@ -1053,6 +1077,20 @@ def _shot_media_url(
     )
 
 
+def _studio_derivation_kind(
+    project: VideoProject,
+) -> Literal["aspect_ratio", "locale"] | None:
+    raw = project.derivation_kind
+    if not raw and isinstance(project.brief, dict):
+        raw_brief = project.brief.get("derivation_kind")
+        raw = str(raw_brief) if raw_brief else None
+    if raw == "aspect_ratio":
+        return "aspect_ratio"
+    if raw in {"locale", "multilingual_dub"}:
+        return "locale"
+    return None
+
+
 def _shot_out(
     shot: VideoShot,
     *,
@@ -1080,6 +1118,14 @@ def _shot_out(
         invalidated_downstream=shot.invalidated_downstream,
         latest_error_code=latest_error_code,
         latest_user_message=_shot_error_user_message(latest_error_code),
+        shot_kind=shot.shot_kind.value,  # type: ignore[arg-type]
+        avatar_asset_id=shot.avatar_asset_id,
+        avatar_owner_scope=shot.avatar_owner_scope,  # type: ignore[arg-type]
+        voice_asset_id=shot.voice_asset_id,
+        voice_owner_scope=shot.voice_owner_scope,  # type: ignore[arg-type]
+        locale=shot.locale or None,
+        target_region=shot.target_region,
+        lip_sync_enabled=bool(shot.lip_sync_enabled),
         updated_at=_utc_iso(shot.updated_at) or "",
     )
 
@@ -1324,6 +1370,8 @@ async def _project_detail_out(
         product_title=resolved_product_title,
         fast_mode=_derive_fast_mode(project),
         is_archived=project.archived_at is not None,
+        parent_project_id=project.parent_project_id,
+        derivation_kind=_studio_derivation_kind(project),
         is_legacy_single_clip=is_legacy,
         gates=_gates_out(project, shots=shots),
         credits_reserved=summary.credits_reserved_active,
@@ -1667,6 +1715,7 @@ async def list_studio_video_projects(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     status_filter: Annotated[str | None, Query(alias="status")] = None,
     include_archived: Annotated[bool, Query()] = False,
+    parent_project_id: Annotated[UUID | None, Query()] = None,
     q: Annotated[str | None, Query(max_length=120)] = None,
 ) -> StudioProjectPage:
     stmt = select(VideoProjectRecord).where(
@@ -1674,6 +1723,8 @@ async def list_studio_video_projects(
     )
     if not include_archived:
         stmt = stmt.where(VideoProjectRecord.archived_at.is_(None))
+    if parent_project_id is not None:
+        stmt = stmt.where(VideoProjectRecord.parent_project_id == parent_project_id)
     if q and q.strip():
         stmt = stmt.where(VideoProjectRecord.title.ilike(f"%{q.strip()}%"))
     if cursor:
@@ -1772,6 +1823,8 @@ async def list_studio_video_projects(
                 product_title=product_titles.get(proj.id),
                 fast_mode=_derive_fast_mode(proj),
                 is_archived=proj.archived_at is not None,
+                parent_project_id=proj.parent_project_id,
+                derivation_kind=_studio_derivation_kind(proj),
                 updated_at=_utc_iso(proj.updated_at) or "",
             )
         )
@@ -2520,6 +2573,14 @@ async def generate_all_shots(
                         status=r.version.status.value,
                         credits_reserved=cr_val,
                         provisional=True,
+                        shot_kind=r.shot.shot_kind.value,  # type: ignore[arg-type]
+                        avatar_asset_id=r.shot.avatar_asset_id,
+                        avatar_owner_scope=r.shot.avatar_owner_scope,  # type: ignore[arg-type]
+                        voice_asset_id=r.shot.voice_asset_id,
+                        voice_owner_scope=r.shot.voice_owner_scope,  # type: ignore[arg-type]
+                        locale=r.shot.locale or None,
+                        target_region=r.shot.target_region,
+                        lip_sync_enabled=bool(r.shot.lip_sync_enabled),
                     )
                 )
             out = BatchShotDispatchOutput(
@@ -2724,6 +2785,14 @@ async def _dispatch_single_shot(
                 status=res.version.status.value,
                 credits_reserved=int(act_cr) if act_cr > 0 else None,
                 provisional=True,
+                shot_kind=res.shot.shot_kind.value,  # type: ignore[arg-type]
+                avatar_asset_id=res.shot.avatar_asset_id,
+                avatar_owner_scope=res.shot.avatar_owner_scope,  # type: ignore[arg-type]
+                voice_asset_id=res.shot.voice_asset_id,
+                voice_owner_scope=res.shot.voice_owner_scope,  # type: ignore[arg-type]
+                locale=res.shot.locale or None,
+                target_region=res.shot.target_region,
+                lip_sync_enabled=bool(res.shot.lip_sync_enabled),
             )
             await store_idempotency_record(
                 session,

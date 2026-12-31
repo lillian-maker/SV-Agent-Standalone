@@ -513,6 +513,11 @@ paths:
           required: false
           description: Include soft-archived projects
           schema: { type: boolean }
+        - name: parent_project_id
+          in: query
+          required: false
+          description: Optional parent project UUID to list derived child projects (cross-tenant returns empty list)
+          schema: { type: string, format: uuid }
         - name: q
           in: query
           required: false
@@ -2637,6 +2642,8 @@ components:
         product_title: { type: [string, "null"], description: "Bound product snapshot title when linked to a product" }
         fast_mode: { type: boolean, description: "True when project uses fast mode or skips the manual script gate" }
         is_archived: { type: boolean, description: "True when project is archived (archived_at is non-null)" }
+        parent_project_id: { type: [string, "null"], format: uuid, description: "Source parent project UUID when derived" }
+        derivation_kind: { type: [string, "null"], enum: [aspect_ratio, locale, null], description: "Derivation kind when derived from a parent project" }
         updated_at: { type: string, format: date-time, description: "UTC last updated time" }
 
     StudioProjectPage:
@@ -2690,6 +2697,8 @@ components:
         product_title: { type: [string, "null"], description: "Bound product snapshot title when linked to a product" }
         fast_mode: { type: boolean, description: "True when project uses fast mode or skips the manual script gate" }
         is_archived: { type: boolean, description: "True when project is archived (archived_at is non-null)" }
+        parent_project_id: { type: [string, "null"], format: uuid, description: "Source parent project UUID when derived" }
+        derivation_kind: { type: [string, "null"], enum: [aspect_ratio, locale, null], description: "Derivation kind when derived from a parent project" }
         is_legacy_single_clip: { type: boolean, description: "True for pre-multi-shot historical single-clip projects" }
         gates: { type: array, description: "Status of the four human gates", items: { $ref: "#/components/schemas/GateStateSummary" } }
         credits_reserved: { type: integer, minimum: 0, description: "Currently reserved integer credits (1 credit = ¥0.1)" }
@@ -2772,6 +2781,14 @@ components:
         invalidated_downstream: { type: boolean, description: "True if edit requires re-assembly or review" }
         latest_error_code: { type: [string, "null"], description: "Error code from current version or latest failed version" }
         latest_user_message: { type: [string, "null"], description: "Seller-safe human-readable message corresponding to latest_error_code" }
+        shot_kind: { type: string, enum: [standard_gen, avatar_talking_head, product_holding_live], default: standard_gen, description: "Shot generation kind" }
+        avatar_asset_id: { type: [string, "null"], format: uuid, description: "Licensed avatar asset UUID when bound" }
+        avatar_owner_scope: { type: [string, "null"], enum: [platform, tenant, null], description: "Owner scope for avatar_asset_id" }
+        voice_asset_id: { type: [string, "null"], format: uuid, description: "Licensed voice asset UUID when bound" }
+        voice_owner_scope: { type: [string, "null"], enum: [platform, tenant, null], description: "Owner scope for voice_asset_id" }
+        locale: { type: [string, "null"], description: "BCP-47 locale for this shot" }
+        target_region: { type: [string, "null"], description: "ISO-3166-1 alpha-2 target region or GLOBAL" }
+        lip_sync_enabled: { type: boolean, default: false, description: "Whether lip-sync is enabled for this shot" }
         updated_at: { type: string, format: date-time, description: "UTC last updated time" }
 
     ShotListOutput:
@@ -2796,6 +2813,14 @@ components:
         duration_seconds: { type: integer, minimum: 1, maximum: 15, description: "Duration in seconds" }
         transition_type: { $ref: "#/components/schemas/TransitionType", description: "Transition type" }
         bound_fact_ids: { type: array, description: "Bound confirmed/locked fact UUIDs", items: { type: string, format: uuid } }
+        shot_kind: { type: string, enum: [standard_gen, avatar_talking_head, product_holding_live], default: standard_gen, description: "Shot generation kind" }
+        avatar_asset_id: { type: [string, "null"], format: uuid, description: "Licensed avatar asset UUID when bound" }
+        avatar_owner_scope: { type: [string, "null"], enum: [platform, tenant, null], description: "Owner scope for avatar_asset_id" }
+        voice_asset_id: { type: [string, "null"], format: uuid, description: "Licensed voice asset UUID when bound" }
+        voice_owner_scope: { type: [string, "null"], enum: [platform, tenant, null], description: "Owner scope for voice_asset_id" }
+        locale: { type: string, default: zh-CN, maxLength: 16, description: "BCP-47 locale for this shot" }
+        target_region: { type: [string, "null"], maxLength: 16, description: "ISO-3166-1 alpha-2 target region or GLOBAL" }
+        lip_sync_enabled: { type: boolean, default: false, description: "Whether lip-sync is enabled for this shot" }
 
     ShotUpdateInput:
       type: object
@@ -2807,6 +2832,14 @@ components:
         duration_seconds: { type: integer, minimum: 1, maximum: 15, description: "Updated duration in seconds" }
         transition_type: { $ref: "#/components/schemas/TransitionType", description: "Updated transition type" }
         bound_fact_ids: { type: array, description: "Updated confirmed/locked fact UUIDs", items: { type: string, format: uuid } }
+        shot_kind: { type: [string, "null"], enum: [standard_gen, avatar_talking_head, product_holding_live, null], description: "Updated shot generation kind" }
+        avatar_asset_id: { type: [string, "null"], format: uuid, description: "Updated licensed avatar asset UUID" }
+        avatar_owner_scope: { type: [string, "null"], enum: [platform, tenant, null], description: "Updated owner scope for avatar_asset_id" }
+        voice_asset_id: { type: [string, "null"], format: uuid, description: "Updated licensed voice asset UUID" }
+        voice_owner_scope: { type: [string, "null"], enum: [platform, tenant, null], description: "Updated owner scope for voice_asset_id" }
+        locale: { type: [string, "null"], maxLength: 16, description: "Updated BCP-47 locale" }
+        target_region: { type: [string, "null"], maxLength: 16, description: "Updated ISO-3166-1 alpha-2 target region or GLOBAL" }
+        lip_sync_enabled: { type: [boolean, "null"], description: "Updated lip-sync toggle" }
 
     ShotOrderInput:
       type: object
@@ -2832,6 +2865,14 @@ components:
         status: { $ref: "#/components/schemas/ShotStatus", description: "Queued shot status" }
         credits_reserved: { type: [integer, "null"], minimum: 0, description: "Reserved integer credits (1 credit = ¥0.1; null when no ledger entry yet)" }
         provisional: { type: boolean, description: "True if priced with placeholder card" }
+        shot_kind: { type: string, enum: [standard_gen, avatar_talking_head, product_holding_live], default: standard_gen, description: "Shot generation kind" }
+        avatar_asset_id: { type: [string, "null"], format: uuid, description: "Licensed avatar asset UUID when bound" }
+        avatar_owner_scope: { type: [string, "null"], enum: [platform, tenant, null], description: "Owner scope for avatar_asset_id" }
+        voice_asset_id: { type: [string, "null"], format: uuid, description: "Licensed voice asset UUID when bound" }
+        voice_owner_scope: { type: [string, "null"], enum: [platform, tenant, null], description: "Owner scope for voice_asset_id" }
+        locale: { type: [string, "null"], description: "BCP-47 locale for this shot" }
+        target_region: { type: [string, "null"], description: "ISO-3166-1 alpha-2 target region or GLOBAL" }
+        lip_sync_enabled: { type: boolean, default: false, description: "Whether lip-sync is enabled for this shot" }
 
     BatchShotDispatchOutput:
       type: object
@@ -3848,3 +3889,5 @@ components:
         price_card_version: { type: string, description: "Locked sell price card version" }
         provisional: { type: boolean, description: "Provisional pricing flag" }
         ai_disclosure: { type: object, description: "Applied AI disclosure policy snapshot" }
+        voice_asset_id: { type: [string, "null"], format: uuid, description: "Echoed licensed voice asset UUID" }
+        avatar_asset_id: { type: [string, "null"], format: uuid, description: "Echoed licensed avatar asset UUID when provided" }

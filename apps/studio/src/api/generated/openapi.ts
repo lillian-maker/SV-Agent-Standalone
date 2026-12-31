@@ -431,6 +431,7 @@ export interface components {
     };
     DeriveLocalesOutput: {
       ai_disclosure: Record<string, unknown>;
+      avatar_asset_id?: string | null;
       derivation_kind: string;
       derivation_mode: "dub_only" | "dub_and_lipsync";
       estimated_credits: number;
@@ -442,6 +443,7 @@ export interface components {
       status: string;
       target_locale: string;
       target_region: string;
+      voice_asset_id?: string | null;
     };
     DeriveVersionInput: {
       fact_bindings: Array<components["schemas"]["FactBindingInput"]>;
@@ -1582,12 +1584,20 @@ export interface components {
       voiceover_text?: string;
     };
     ShotDispatchOutput: {
+      avatar_asset_id?: string | null;
+      avatar_owner_scope?: "platform" | "tenant" | null;
       credits_reserved: number | null;
+      lip_sync_enabled?: boolean;
+      locale?: string | null;
       project_id: string;
       provisional: boolean;
       shot_id: string;
+      shot_kind?: "standard_gen" | "avatar_talking_head" | "product_holding_live";
       status: string;
+      target_region?: string | null;
       version: number;
+      voice_asset_id?: string | null;
+      voice_owner_scope?: "platform" | "tenant" | null;
     };
     ShotListOutput: {
       is_legacy_single_clip: boolean;
@@ -1599,6 +1609,8 @@ export interface components {
       shot_ids: Array<string>;
     };
     ShotOutput: {
+      avatar_asset_id?: string | null;
+      avatar_owner_scope?: "platform" | "tenant" | null;
       bound_fact_ids: Array<string>;
       bound_facts?: Array<components["schemas"]["ShotBoundFactItem"]>;
       caption_text: string;
@@ -1611,11 +1623,17 @@ export interface components {
       keyframe_url: string | null;
       latest_error_code?: string | null;
       latest_user_message?: string | null;
+      lip_sync_enabled?: boolean;
+      locale?: string | null;
       position: number;
+      shot_kind?: "standard_gen" | "avatar_talking_head" | "product_holding_live";
       status: string;
+      target_region?: string | null;
       transition_type: "none" | "fade" | "dissolve" | "wipe_left" | "slide_left";
       updated_at: string;
       visual_prompt: string;
+      voice_asset_id?: string | null;
+      voice_owner_scope?: "platform" | "tenant" | null;
       voiceover_text: string;
     };
     ShotRegenerateInput: {
@@ -1853,6 +1871,7 @@ export interface components {
       credits_reserved: number;
       credits_settled: number;
       delivery_envelope_ready: boolean;
+      derivation_kind?: "aspect_ratio" | "locale" | null;
       error_code?: string | null;
       fast_mode?: boolean;
       final_video_url: string | null;
@@ -1863,6 +1882,7 @@ export interface components {
       latest_event_sequence: number;
       latest_storyboard_id?: string | null;
       latest_storyboard_job_id?: string | null;
+      parent_project_id?: string | null;
       product_id?: string | null;
       product_title?: string | null;
       promoted_to_project_id?: string | null;
@@ -1882,9 +1902,11 @@ export interface components {
       aspect_ratio: string;
       completed_shot_count: number;
       credits_used: number;
+      derivation_kind?: "aspect_ratio" | "locale" | null;
       fast_mode?: boolean;
       id: string;
       is_archived?: boolean;
+      parent_project_id?: string | null;
       product_title?: string | null;
       provisional: boolean;
       shot_count: number;
@@ -4699,6 +4721,7 @@ export interface paths {
           cursor?: string | null;
           include_archived?: boolean;
           limit?: number;
+          parent_project_id?: string | null;
           q?: string | null;
           status?: string | null;
         };

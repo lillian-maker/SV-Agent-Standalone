@@ -168,6 +168,8 @@
         "estimated_credits": 55,
         "price_card_version": "sell-provisional-v3",
         "provisional": true,
+        "voice_asset_id": "66666666-6666-4666-8666-666666666602",
+        "avatar_asset_id": null,
         "ai_disclosure": {
           "implicit_metadata_applied": true,
           "visible_badge_applied": true,

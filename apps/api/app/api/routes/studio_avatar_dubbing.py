@@ -153,6 +153,8 @@ class DeriveLocalesOutput(BaseModel):
     price_card_version: str
     provisional: bool
     ai_disclosure: dict[str, Any]
+    voice_asset_id: UUID | None = None
+    avatar_asset_id: UUID | None = None
 
 
 def _require_feature_enabled() -> None:
@@ -518,6 +520,8 @@ async def derive_project_locales(
                 price_card_version=card.version,
                 provisional=card.provisional,
                 ai_disclosure=dict(brief.get("ai_disclosure") or {}),
+                voice_asset_id=payload.voice_asset_id,
+                avatar_asset_id=payload.avatar_asset_id,
             )
             await store_idempotency_record(
                 session,
