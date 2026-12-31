@@ -66,7 +66,7 @@ export function SidebarRail({
                 aria-label={item.fullLabel}
                 className={({ isActive }) =>
                   cn(
-                    "studio-transition-fast flex min-h-12 w-14 flex-col items-center justify-center gap-0.5 rounded-sm px-xs text-micro whitespace-nowrap no-underline transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+                    "studio-transition-fast flex min-h-12 w-15 flex-col items-center justify-center gap-0.5 rounded-sm px-0.5 text-micro whitespace-nowrap no-underline transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
                     isActive
                       ? "bg-primary-soft font-semibold text-primary"
                       : "text-on-surface-body hover:bg-surface-soft",

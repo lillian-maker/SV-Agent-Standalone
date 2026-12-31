@@ -7,4 +7,6 @@ export const enAuth = {
   callbackDescription: "Verifying session state and redirecting to your destination.",
   callbackErrorTitle: "Sign-in could not be completed. Your account and credits were not affected.",
   sessionExpiredNotice: "Your session has expired. Please sign in again.",
+  logoutLocalOnlyNotice:
+    "Signed out on this device and cleared local data, but the server session may still be active. Sign in again to retry signing out.",
 };

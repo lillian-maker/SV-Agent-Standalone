@@ -1,4 +1,9 @@
-import { useId, type InputHTMLAttributes, type TextareaHTMLAttributes } from "react";
+import {
+  forwardRef,
+  useId,
+  type InputHTMLAttributes,
+  type TextareaHTMLAttributes,
+} from "react";
 
 import { cn } from "../../lib/utils";
 
@@ -10,15 +15,12 @@ export interface TextInputProps extends InputHTMLAttributes<HTMLInputElement> {
 
 /**
  * Single-line text input aligned with select-trigger border tokens (06-component-inventory.md §2).
+ * Forwards ref directly to the underlying <input> element.
  */
-export function TextInput({
-  id,
-  label,
-  hint,
-  error,
-  className,
-  ...props
-}: TextInputProps) {
+export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(function TextInput(
+  { id, label, hint, error, className, ...props },
+  ref,
+) {
   const autoId = useId();
   const inputId = id ?? autoId;
   const descId = hint || error ? `${inputId}-desc` : undefined;
@@ -29,6 +31,7 @@ export function TextInput({
         {label}
       </label>
       <input
+        ref={ref}
         id={inputId}
         aria-invalid={error ? true : undefined}
         aria-describedby={descId}
@@ -50,7 +53,9 @@ export function TextInput({
       ) : null}
     </div>
   );
-}
+});
+
+TextInput.displayName = "TextInput";
 
 export interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
   label: string;
@@ -60,16 +65,12 @@ export interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElemen
 
 /**
  * Multi-line textarea aligned with select-trigger border tokens (06-component-inventory.md §2).
+ * Forwards ref directly to the underlying <textarea> element.
  */
-export function Textarea({
-  id,
-  label,
-  hint,
-  error,
-  className,
-  rows = 3,
-  ...props
-}: TextareaProps) {
+export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function Textarea(
+  { id, label, hint, error, className, rows = 3, ...props },
+  ref,
+) {
   const autoId = useId();
   const textareaId = id ?? autoId;
   const descId = hint || error ? `${textareaId}-desc` : undefined;
@@ -80,6 +81,7 @@ export function Textarea({
         {label}
       </label>
       <textarea
+        ref={ref}
         id={textareaId}
         rows={rows}
         aria-invalid={error ? true : undefined}
@@ -102,4 +104,6 @@ export function Textarea({
       ) : null}
     </div>
   );
-}
+});
+
+Textarea.displayName = "Textarea";

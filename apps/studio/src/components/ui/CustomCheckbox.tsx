@@ -47,7 +47,7 @@ export function CustomCheckbox({
       disabled={disabled}
       onClick={handleToggle}
       className={cn(
-        "inline-flex min-h-6 items-center gap-sm border-0 bg-transparent p-0 text-left text-label text-on-surface-body select-none cursor-pointer disabled:cursor-not-allowed disabled:opacity-55 focus-visible:rounded-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+        "group inline-flex min-h-6 items-center gap-sm border-0 bg-transparent p-0 text-left text-label text-on-surface-body select-none cursor-pointer disabled:cursor-not-allowed disabled:opacity-55 focus-visible:rounded-xs focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
         className,
       )}
     >
@@ -57,7 +57,9 @@ export function CustomCheckbox({
           "studio-transition-fast inline-flex h-checkbox-size w-checkbox-size shrink-0 items-center justify-center rounded-xs border transition-colors",
           isFilled
             ? "border-primary bg-primary text-on-primary"
-            : "border-border-strong bg-surface text-on-primary",
+            : disabled
+              ? "border-comp-neutral-mid bg-surface-soft text-on-primary"
+              : "border-on-surface-muted bg-surface text-on-primary group-hover:border-primary",
         )}
       >
         {isIndeterminate ? (

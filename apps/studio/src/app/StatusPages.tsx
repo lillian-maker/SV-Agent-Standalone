@@ -1,4 +1,4 @@
-import { AlertCircle, Clock, Compass, ShieldAlert } from "lucide-react";
+import { Clock, Compass, ShieldAlert } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { buildLoginUrl, validateReturnTo } from "../api/auth";
@@ -15,7 +15,7 @@ export function NotFoundPage() {
           <Compass className="h-5 w-5" aria-hidden="true" />
         </span>
         <h1 className="m-0 text-page-title text-on-surface">{t("errors.notFoundTitle")}</h1>
-        <p className="m-0 text-body-sm text-on-surface-body">{t("errors.notFoundDescription")}</p>
+        <p className="m-0 text-pretty text-body-sm text-on-surface-body">{t("errors.notFoundDescription")}</p>
         <div className="flex flex-wrap items-center justify-center gap-sm">
           <PrimaryButton asChild>
             <Link to="/create" className="no-underline">
@@ -42,7 +42,7 @@ export function ForbiddenPage() {
           <ShieldAlert className="h-5 w-5" aria-hidden="true" />
         </span>
         <h1 className="m-0 text-page-title text-on-surface">{t("errors.forbiddenTitle")}</h1>
-        <p className="m-0 text-body-sm text-on-surface-body">{t("errors.forbiddenDescription")}</p>
+        <p className="m-0 text-pretty text-body-sm text-on-surface-body">{t("errors.forbiddenDescription")}</p>
         <div className="flex flex-wrap items-center justify-center gap-sm">
           <PrimaryButton asChild>
             <Link to="/create" className="no-underline">
@@ -71,9 +71,8 @@ export function SessionExpiredPage() {
           <Clock className="h-5 w-5" aria-hidden="true" />
         </span>
         <h1 className="m-0 text-page-title text-on-surface">{t("errors.sessionExpiredTitle")}</h1>
-        <p role="status" className="m-0 flex items-center gap-xs text-body-sm text-on-surface-body">
-          <AlertCircle className="h-4 w-4 shrink-0 text-risk" aria-hidden="true" />
-          <span>{t("errors.sessionExpiredDescription")}</span>
+        <p role="status" className="m-0 text-pretty text-body-sm text-on-surface-body">
+          {t("errors.sessionExpiredDescription")}
         </p>
         <PrimaryButton asChild>
           <a href={buildLoginUrl(returnTo)} className="no-underline">

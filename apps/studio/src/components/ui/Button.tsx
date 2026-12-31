@@ -46,7 +46,7 @@ export function PrimaryButton({
       aria-busy={loading || undefined}
       className={cn(
         primaryButtonVariants({ size }),
-        "bg-primary text-on-primary hover:bg-primary-hover active:bg-primary-active",
+        "bg-primary text-on-primary hover:bg-primary-hover active:bg-primary-active disabled:border-comp-neutral-mid disabled:bg-comp-neutral-soft disabled:text-on-surface-body disabled:opacity-75 disabled:hover:bg-comp-neutral-soft disabled:active:bg-comp-neutral-soft",
         className,
       )}
       {...props}

@@ -45,6 +45,20 @@
   }
 }
 
+@keyframes studio-nav-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(320%);
+  }
+}
+
+.studio-nav-bar-indicator {
+  width: 35%;
+  animation: studio-nav-indeterminate var(--duration-skeleton) var(--ease-spring) infinite;
+}
+
 .studio-backdrop {
   background-color: var(--backdrop-color);
   opacity: var(--backdrop-opacity);
@@ -124,5 +138,10 @@
     animation-duration: 0ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0ms !important;
+  }
+
+  .studio-nav-bar-indicator {
+    width: 100%;
+    transform: none;
   }
 }
