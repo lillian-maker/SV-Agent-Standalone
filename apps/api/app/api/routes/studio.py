@@ -21,6 +21,7 @@ from fastapi import APIRouter, Depends, Header, Query, Request, status
 from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select, tuple_
+from sqlalchemy import update as sa_update
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -33,6 +34,9 @@ from app.adapters.db.models import (
     ProductFactRecord,
     ProductSnapshotRecord,
     ProductSourceRecord,
+    ScriptGenerationRecord,
+    ScriptVersionRecord,
+    StoryboardVersionRecord,
 )
 from app.adapters.db.points_ledger_repository import PointsLedgerRepository
 from app.adapters.db.session import get_db_session
@@ -125,6 +129,10 @@ from app.domain.video.media_assets import (
 )
 from app.domain.video.projects import (
     FactBindingMode,
+    FactBindingRequired,
+    FactSelectionInvalid,
+    FactSnapshotMismatch,
+    FactSnapshotNotReady,
     InvalidVideoProjectTransition,
     ProjectCancelledError,
     VideoProject,
@@ -417,6 +425,7 @@ class StudioProjectCreateInput(BaseModel):
     title: str = Field(min_length=1, max_length=300)
     product_id: UUID | None = None
     storyboard_id: UUID | None = None
+    source_draft_project_id: UUID | None = None
     target_duration_seconds: Literal[15, 30]
     aspect_ratio: AspectRatioLiteral
     fast_mode: bool = False
@@ -437,6 +446,9 @@ class StudioProjectDetailOutput(BaseModel):
     target_duration_seconds: int
     aspect_ratio: str
     storyboard_id: UUID | None
+    latest_storyboard_job_id: UUID | None = None
+    latest_storyboard_id: UUID | None = None
+    promoted_to_project_id: UUID | None = None
     product_id: UUID | None = None
     product_title: str | None = None
     fast_mode: bool = False
@@ -1132,6 +1144,40 @@ async def _build_shot_outputs(
     return out
 
 
+async def _resolve_pending_product_id(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    project: VideoProject,
+) -> UUID | None:
+    """Resolve product_id, falling back to brief.pending_product_id ONLY if tenant-owned."""
+    if project.product_id is not None:
+        return project.product_id
+    raw_pid = project.brief.get("pending_product_id") if isinstance(project.brief, dict) else None
+    if not isinstance(raw_pid, str) or not raw_pid.strip():
+        return None
+    try:
+        candidate = UUID(raw_pid.strip())
+    except ValueError:
+        return None
+    exists = await session.scalar(
+        select(ProductSourceRecord.id).where(
+            ProductSourceRecord.id == candidate,
+            ProductSourceRecord.tenant_id == tenant_id,
+        )
+    )
+    return candidate if exists is not None else None
+
+
+def _parse_optional_uuid(raw: object) -> UUID | None:
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    try:
+        return UUID(raw.strip())
+    except ValueError:
+        return None
+
+
 async def _project_detail_out(
     session: AsyncSession,
     project: VideoProject,
@@ -1146,8 +1192,29 @@ async def _project_detail_out(
     latest_seq = await VideoShotRepository(
         session, tenant_id=tenant_id
     ).latest_stream_event_sequence(project.id)
+    effective_product_id = await _resolve_pending_product_id(
+        session, tenant_id=tenant_id, project=project
+    )
     product_titles = await _resolve_product_titles(
         session, tenant_id=tenant_id, projects=(project,)
+    )
+    resolved_product_title = product_titles.get(project.id)
+    if resolved_product_title is None and effective_product_id is not None and project.product_id is None:
+        resolved_product_title = await session.scalar(
+            select(ProductSnapshotRecord.title)
+            .join(ProductSourceRecord, ProductSourceRecord.id == ProductSnapshotRecord.source_id)
+            .where(
+                ProductSourceRecord.tenant_id == tenant_id,
+                ProductSnapshotRecord.source_id == effective_product_id,
+            )
+            .order_by(ProductSnapshotRecord.created_at.desc(), ProductSnapshotRecord.id.desc())
+            .limit(1)
+        )
+    sb_meta = project.brief.get("storyboard_generation") if isinstance(project.brief, dict) else None
+    latest_sb_job_id = _parse_optional_uuid(sb_meta.get("job_id")) if isinstance(sb_meta, dict) else None
+    latest_sb_id = _parse_optional_uuid(sb_meta.get("storyboard_id")) if isinstance(sb_meta, dict) else None
+    promoted_to_id = _parse_optional_uuid(
+        project.brief.get("promoted_to_project_id") if isinstance(project.brief, dict) else None
     )
     has_artifact = _artifact_exists(project)
     from app.application.points_ledger import PointsLedgerService
@@ -1189,8 +1256,11 @@ async def _project_detail_out(
         target_duration_seconds=td,
         aspect_ratio=ar,
         storyboard_id=project.source_storyboard_version_id,
-        product_id=project.product_id,
-        product_title=product_titles.get(project.id),
+        latest_storyboard_job_id=latest_sb_job_id,
+        latest_storyboard_id=latest_sb_id,
+        promoted_to_project_id=promoted_to_id,
+        product_id=effective_product_id,
+        product_title=resolved_product_title,
         fast_mode=_derive_fast_mode(project),
         is_archived=project.archived_at is not None,
         is_legacy_single_clip=is_legacy,
@@ -1702,20 +1772,167 @@ async def create_studio_video_project(
                 brief["tone"] = "简洁真诚"
 
             if payload.storyboard_id is not None:
+                project_repo = VideoProjectRepository(session, tenant_id=account_context.tenant_id)
+                draft_to_archive: VideoProject | None = None
+                effective_title = payload.title
+                effective_duration = payload.target_duration_seconds
+                effective_ctx_ptrs = ctx_ptrs
+                effective_creator = _actor_id(request, account_context)
+                effective_sell_card: str | None = None
+                if payload.source_draft_project_id is not None:
+                    draft_to_archive = await project_repo.get_for_update(
+                        payload.source_draft_project_id
+                    )
+                    if draft_to_archive is None:
+                        raise ApiProblem(
+                            status=404,
+                            code="VIDEO_PROJECT_NOT_FOUND",
+                            title="Draft project not found",
+                            detail="The requested draft project does not exist.",
+                        )
+                    existing_promoted = (
+                        draft_to_archive.brief.get("promoted_to_project_id")
+                        if isinstance(draft_to_archive.brief, dict)
+                        else None
+                    )
+                    if isinstance(existing_promoted, str) and existing_promoted.strip():
+                        raise ApiProblem(
+                            status=409,
+                            code="DRAFT_PROJECT_ALREADY_PROMOTED",
+                            title="Draft already promoted",
+                            detail="This draft project has already been promoted to an active project.",
+                            extensions={"promoted_to_project_id": existing_promoted.strip()},
+                        )
+                    if draft_to_archive.cancelled_at is not None or draft_to_archive.cancel_requested_at is not None:
+                        raise ApiProblem(
+                            status=409,
+                            code="PROJECT_CANCELLED",
+                            title="Draft cancelled",
+                            detail="This draft project was cancelled and cannot be promoted.",
+                        )
+                    if draft_to_archive.archived_at is not None:
+                        raise ApiProblem(
+                            status=409,
+                            code="PROJECT_ARCHIVED",
+                            title="Draft archived",
+                            detail="This draft project is archived and cannot be promoted.",
+                        )
+                    if draft_to_archive.source_storyboard_version_id is not None:
+                        raise ApiProblem(
+                            status=409,
+                            code="DRAFT_PROJECT_ALREADY_PROMOTED",
+                            title="Draft already bound",
+                            detail="This project is already bound to a storyboard.",
+                            extensions={"promoted_to_project_id": str(draft_to_archive.id)},
+                        )
+                    draft_shots = await VideoShotRepository(
+                        session, tenant_id=account_context.tenant_id
+                    ).list_shots(draft_to_archive.id)
+                    if draft_shots:
+                        raise ApiProblem(
+                            status=409,
+                            code="STORYBOARD_CONFLICT",
+                            title="Draft already has shots",
+                            detail="Cannot promote a draft project that already has shots.",
+                        )
+                    # FACC-FIX-P B1: verify storyboard_id belongs to this draft project.
+                    sb_meta = (
+                        draft_to_archive.brief.get("storyboard_generation")
+                        if isinstance(draft_to_archive.brief, dict)
+                        else None
+                    )
+                    meta_sb_id = (
+                        str(sb_meta.get("storyboard_id") or "")
+                        if isinstance(sb_meta, dict)
+                        else ""
+                    )
+                    belongs_to_draft = bool(meta_sb_id) and meta_sb_id == str(payload.storyboard_id)
+                    if not belongs_to_draft:
+                        sb_row = (
+                            await session.execute(
+                                select(StoryboardVersionRecord.id, ScriptGenerationRecord.configuration)
+                                .join(
+                                    ScriptVersionRecord,
+                                    ScriptVersionRecord.id == StoryboardVersionRecord.script_version_id,
+                                )
+                                .join(
+                                    ScriptGenerationRecord,
+                                    ScriptGenerationRecord.id == ScriptVersionRecord.generation_id,
+                                )
+                                .where(StoryboardVersionRecord.id == payload.storyboard_id)
+                            )
+                        ).first()
+                        if sb_row is not None:
+                            gen_cfg = sb_row[1] if isinstance(sb_row[1], dict) else {}
+                            raw_studio = gen_cfg.get("studio")
+                            studio_meta = raw_studio if isinstance(raw_studio, dict) else {}
+                            if str(studio_meta.get("project_id") or "") != str(draft_to_archive.id):
+                                raise ApiProblem(
+                                    status=409,
+                                    code="STORYBOARD_BINDING_MISMATCH",
+                                    title="Storyboard binding mismatch",
+                                    detail="The specified storyboard does not belong to this draft project.",
+                                )
+                    # FACC-FIX-P condition #1: inherit all key fields from draft project.
+                    effective_title = draft_to_archive.title or payload.title
+                    effective_duration = (
+                        15
+                        if draft_to_archive.target_duration_seconds == 15
+                        else (
+                            30
+                            if draft_to_archive.target_duration_seconds == 30
+                            else payload.target_duration_seconds
+                        )
+                    )
+                    inherited_aspect = str(
+                        draft_to_archive.brief.get("aspect_ratio") or payload.aspect_ratio
+                    )
+                    if inherited_aspect not in {"9:16", "16:9", "1:1"}:
+                        inherited_aspect = payload.aspect_ratio
+                    brief["aspect_ratio"] = inherited_aspect
+                    brief["duration_seconds"] = effective_duration
+                    if draft_to_archive.brief.get("language"):
+                        brief["language"] = str(draft_to_archive.brief["language"])
+                    brief["origin_draft_project_id"] = str(draft_to_archive.id)
+                    if isinstance(draft_to_archive.context_pointers, dict) and draft_to_archive.context_pointers:
+                        effective_ctx_ptrs = dict(draft_to_archive.context_pointers)
+                    effective_creator = draft_to_archive.created_by_user_id or effective_creator
+                    effective_sell_card = draft_to_archive.sell_price_card_version
+
                 project, _shots = await VideoShotService(
                     session, tenant_id=account_context.tenant_id
                 ).create_project_from_storyboard(
                     StoryboardProjectCreateCommand(
                         storyboard_id=payload.storyboard_id,
                         scene=scene,
-                        title=payload.title,
+                        title=effective_title,
                         brief=brief,
-                        target_duration_seconds=payload.target_duration_seconds,
+                        target_duration_seconds=effective_duration,
                         skip_script_gate=payload.fast_mode,
-                        created_by_user_id=_actor_id(request, account_context),
-                        context_pointers=ctx_ptrs,
+                        approve_script_gate_from_storyboard=True,
+                        sell_price_card_version=effective_sell_card,
+                        created_by_user_id=effective_creator,
+                        context_pointers=effective_ctx_ptrs,
                     )
                 )
+                if draft_to_archive is not None:
+                    now_arch = datetime.now(UTC)
+                    updated_draft_brief = {
+                        **draft_to_archive.brief,
+                        "promoted_to_project_id": str(project.id),
+                    }
+                    await session.execute(
+                        sa_update(VideoProjectRecord)
+                        .where(
+                            VideoProjectRecord.id == draft_to_archive.id,
+                            VideoProjectRecord.tenant_id == account_context.tenant_id,
+                        )
+                        .values(
+                            archived_at=now_arch,
+                            brief=updated_draft_brief,
+                            updated_at=now_arch,
+                        )
+                    )
             else:
                 bound_product_id: UUID | None = None
                 bound_snapshot_id: UUID | None = None
@@ -1791,6 +2008,10 @@ async def create_studio_video_project(
         raise _raise_rate_limit(exc) from exc
     except StudioIdempotencyConflictError as exc:
         raise ApiProblem(status=409, code=exc.code, title="Idempotency conflict", detail=str(exc)) from exc
+    except (FactSnapshotNotReady, FactBindingRequired) as exc:
+        raise ApiProblem(status=409, code="FACTS_NOT_READY", title="Selling points not ready", detail=str(exc)) from exc
+    except (FactSelectionInvalid, FactSnapshotMismatch) as exc:
+        raise ApiProblem(status=422, code="FACT_SELECTION_INVALID", title="Fact selection invalid", detail=str(exc)) from exc
     except (
         ShotDomainError,
         StoryboardNotFoundError,

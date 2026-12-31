@@ -80,7 +80,7 @@ def test_web_reachable_routes_equal_exact_b1_b3_and_b5_contract_set() -> None:
     contract_b8 = _contract_operations_for_sessions({"B8"})
     contract_b9 = _contract_operations_for_sessions({"B9"})
     assert len(contract_b1) == 18
-    assert len(contract_b3) == 36
+    assert len(contract_b3) == 38
     assert len(contract_b4) == 3
     assert len(contract_b5) == 2
     assert len(contract_b7) == 7
@@ -257,7 +257,7 @@ async def test_forged_web_session_cookie_rejected_on_all_web_policy_routes(
         for key, policy in ROUTE_AUTH_POLICIES.items()
         if "web_session" in policy.allowed_channels
     )
-    assert len(web_policy_routes) == 76
+    assert len(web_policy_routes) == 78
 
     forged_cookies = (
         "forged-random-session-value-0123456789abcdef",

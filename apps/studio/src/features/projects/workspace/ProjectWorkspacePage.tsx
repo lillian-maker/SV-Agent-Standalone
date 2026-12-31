@@ -1,5 +1,5 @@
-import { AlertCircle, ArrowLeft, RefreshCw, ShieldAlert } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AlertCircle, ArrowLeft, ExternalLink, RefreshCw, ShieldAlert, Sparkles } from "lucide-react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { ApiProblem } from "../../../api/http";
@@ -25,9 +25,15 @@ import {
   GateReviseDialog,
   WorkspaceConfirmDialog,
 } from "./components/WorkspaceDialogs";
+import {
+  mapDraftStoryboardErrorCode,
+  useDraftStoryboardFlow,
+} from "./hooks/useDraftStoryboardFlow";
 import { useWorkspaceData } from "./hooks/useWorkspaceData";
 import { interpolate, useWorkspaceMessages } from "./workspaceMessages";
 import { readWorkspaceUiState, writeWorkspaceUiState } from "./workspaceStateStorage";
+
+const StoryboardReviewSection = lazy(() => import("./components/StoryboardReviewSection"));
 
 interface BannerNotice {
   text: string;
@@ -41,6 +47,10 @@ export function ProjectWorkspacePage() {
   const { locale } = useI18n();
   const m = useWorkspaceMessages();
   const data = useWorkspaceData(projectId);
+  const draftFlow = useDraftStoryboardFlow({
+    project: data.project,
+    shotsCount: data.shots.length,
+  });
 
   const initialUi = useMemo(() => readWorkspaceUiState(projectId), [projectId]);
   const [selectedShotId, setSelectedShotId] = useState<string | null>(initialUi.selectedShotId);
@@ -499,38 +509,89 @@ export function ProjectWorkspacePage() {
         onRequestRevise={(gateKey) => setReviseGateKey(gateKey)}
       />
 
-      {/* Horizontal storyboard strip */}
-      <StoryboardStrip
-        shots={data.shots}
-        totalDurationSeconds={data.totalDurationSeconds}
-        selectedShotIds={selectedShotIds}
-        activeDrawerShotId={drawerOpen ? selectedShotId : null}
-        isLegacyReadOnly={project.is_legacy_single_clip}
-        submittingShotIds={data.submittingShotIds}
-        shotProgress={data.shotProgress}
-        liveAnnouncement={liveAnnouncement}
-        onToggleSelect={handleToggleSelect}
-        onToggleSelectAll={handleToggleSelectAll}
-        onOpenDetail={handleOpenDetail}
-        onGenerateShot={handleGenerateShot}
-        onRegenerateShot={handleRegenerateShotFromCard}
-        onCancelShot={handleCancelShot}
-        onMoveShot={handleMoveShot}
-        onReorderDrag={handleReorderDrag}
-        onOpenAddShot={() => setAddShotOpen(true)}
-        onBatchGenerate={() => {
-          for (const id of selectedShotIds) {
-            const target = data.shots.find((s) => s.id === id);
-            if (!target) continue;
-            if (target.status === "failed" || target.status === "succeeded") {
-              handleRegenerateShot(id);
-            } else if (target.status === "pending" || target.status === "cancelled") {
-              handleGenerateShot(id);
-            }
+      {/* Horizontal storyboard strip or draft storyboard review */}
+      {draftFlow.isDraftWithoutShots && (draftFlow.activeJobId || draftFlow.isStarting) ? (
+        <Suspense fallback={<SkeletonCard variant="workspace" />}>
+          <StoryboardReviewSection
+            projectId={project.id}
+            productId={project.product_id ?? null}
+            jobDetail={draftFlow.jobDetail}
+            isStarting={draftFlow.isStarting}
+            isPromoting={draftFlow.isPromoting}
+            flowErrorCode={draftFlow.flowErrorCode}
+            onRegenerate={draftFlow.regenerateStoryboard}
+            onApproveAndPromote={draftFlow.approveAndPromote}
+          />
+        </Suspense>
+      ) : (
+        <StoryboardStrip
+          shots={data.shots}
+          totalDurationSeconds={data.totalDurationSeconds}
+          selectedShotIds={selectedShotIds}
+          activeDrawerShotId={drawerOpen ? selectedShotId : null}
+          isLegacyReadOnly={project.is_legacy_single_clip}
+          submittingShotIds={data.submittingShotIds}
+          shotProgress={data.shotProgress}
+          liveAnnouncement={liveAnnouncement}
+          onToggleSelect={handleToggleSelect}
+          onToggleSelectAll={handleToggleSelectAll}
+          onOpenDetail={handleOpenDetail}
+          onGenerateShot={handleGenerateShot}
+          onRegenerateShot={handleRegenerateShotFromCard}
+          onCancelShot={handleCancelShot}
+          onMoveShot={handleMoveShot}
+          onReorderDrag={handleReorderDrag}
+          onOpenAddShot={() => setAddShotOpen(true)}
+          emptyDescription={
+            draftFlow.isDraftWithoutShots && project.product_id
+              ? m.draftEmptyWithProductDesc
+              : undefined
           }
-        }}
-        onOpenBatchDelete={() => setBatchDeleteOpen(true)}
-      />
+          emptyActionSlot={
+            draftFlow.isDraftWithoutShots && project.product_id ? (
+              <div className="flex flex-col items-center gap-sm">
+                <div className="flex flex-wrap items-center justify-center gap-sm">
+                  <PrimaryButton
+                    size="sm"
+                    loading={draftFlow.isStarting}
+                    onClick={() => draftFlow.startGeneration()}
+                    data-testid="btn-draft-generate-storyboard"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>{m.draftGenerateStoryboardBtn}</span>
+                  </PrimaryButton>
+                  <SecondaryButton asChild size="sm">
+                    <Link
+                      to={`/products/${project.product_id}?projectId=${encodeURIComponent(project.id)}`}
+                      className="no-underline"
+                    >
+                      <span>{m.draftReviewSellingPointsLink}</span>
+                      <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                    </Link>
+                  </SecondaryButton>
+                </div>
+                {draftFlow.flowErrorCode ? (
+                  <p role="alert" className="m-0 text-label-sm text-risk">
+                    {mapDraftStoryboardErrorCode(draftFlow.flowErrorCode, m)}
+                  </p>
+                ) : null}
+              </div>
+            ) : undefined
+          }
+          onBatchGenerate={() => {
+            for (const id of selectedShotIds) {
+              const target = data.shots.find((s) => s.id === id);
+              if (!target) continue;
+              if (target.status === "failed" || target.status === "succeeded") {
+                handleRegenerateShot(id);
+              } else if (target.status === "pending" || target.status === "cancelled") {
+                handleGenerateShot(id);
+              }
+            }
+          }}
+          onOpenBatchDelete={() => setBatchDeleteOpen(true)}
+        />
+      )}
 
       {/* Final video delivery & 13-check quality review */}
       {showFinalSection ? (

@@ -1835,6 +1835,7 @@ export interface components {
       fast_mode?: boolean;
       product_id?: string | null;
       reused_asset_ids?: Array<string>;
+      source_draft_project_id?: string | null;
       storyboard_id?: string | null;
       target_duration_seconds: 15 | 30;
       title: string;
@@ -1855,8 +1856,11 @@ export interface components {
       is_archived?: boolean;
       is_legacy_single_clip: boolean;
       latest_event_sequence: number;
+      latest_storyboard_id?: string | null;
+      latest_storyboard_job_id?: string | null;
       product_id?: string | null;
       product_title?: string | null;
+      promoted_to_project_id?: string | null;
       provisional: boolean;
       status: string;
       storyboard_id: string | null;
@@ -1884,6 +1888,68 @@ export interface components {
       thumbnail_url: string | null;
       title: string;
       updated_at: string;
+    };
+    StudioStoryboardBoundFactItem: {
+      claim: string;
+      fact_id: string;
+      status: "proposed" | "confirmed" | "rejected" | "locked";
+    };
+    StudioStoryboardGenerationDetailOutput: {
+      created_at: string;
+      credits_charged?: number;
+      error_code?: string | null;
+      error_message?: string | null;
+      job_id: string;
+      product_id: string;
+      project_id: string;
+      provisional?: boolean;
+      state: "queued" | "generating" | "validating" | "succeeded" | "failed" | "validation_failed";
+      storyboard?: components["schemas"]["StudioStoryboardPreviewOutput"] | null;
+      storyboard_id?: string | null;
+      updated_at: string;
+    };
+    StudioStoryboardGenerationInput: {
+      aspect_ratio?: "9:16" | "16:9" | "1:1";
+      audience?: "general" | "study_routine" | "work_routine" | "home_routine" | "on_the_go";
+      creative_pattern_key?: string;
+      language?: "zh-CN" | "en";
+      product_id: string;
+      project_id?: string | null;
+      selected_fact_ids?: Array<string> | null;
+      target_duration_seconds?: 15 | 30;
+    };
+    StudioStoryboardGenerationOutput: {
+      created_at: string;
+      credits_charged?: number;
+      error_code?: string | null;
+      error_message?: string | null;
+      job_id: string;
+      product_id: string;
+      project_id: string;
+      provisional?: boolean;
+      state: "queued" | "generating" | "validating" | "succeeded" | "failed" | "validation_failed";
+      storyboard_id?: string | null;
+      updated_at: string;
+    };
+    StudioStoryboardPreviewOutput: {
+      approval_status: "unreviewed" | "approved" | "rejected" | "stale";
+      created_at: string;
+      id: string;
+      language: "zh-CN" | "en";
+      product_id: string;
+      shots: Array<components["schemas"]["StudioStoryboardShotPreview"]>;
+      stale_fact_ids: Array<string>;
+      target_duration_seconds: 15 | 30;
+      titles: Array<string>;
+    };
+    StudioStoryboardShotPreview: {
+      bound_facts: Array<components["schemas"]["StudioStoryboardBoundFactItem"]>;
+      caption_text: string;
+      duration_seconds: number;
+      phase_key: string;
+      position: number;
+      visual_prompt: string;
+      voiceover_text: string;
     };
     StudioUploadLimitsOutput: {
       image_max_bytes: number;
@@ -2591,6 +2657,12 @@ export type StudioProjectCreateInput = components["schemas"]["StudioProjectCreat
 export type StudioProjectDetailOutput = components["schemas"]["StudioProjectDetailOutput"];
 export type StudioProjectPage = components["schemas"]["StudioProjectPage"];
 export type StudioProjectSummary = components["schemas"]["StudioProjectSummary"];
+export type StudioStoryboardBoundFactItem = components["schemas"]["StudioStoryboardBoundFactItem"];
+export type StudioStoryboardGenerationDetailOutput = components["schemas"]["StudioStoryboardGenerationDetailOutput"];
+export type StudioStoryboardGenerationInput = components["schemas"]["StudioStoryboardGenerationInput"];
+export type StudioStoryboardGenerationOutput = components["schemas"]["StudioStoryboardGenerationOutput"];
+export type StudioStoryboardPreviewOutput = components["schemas"]["StudioStoryboardPreviewOutput"];
+export type StudioStoryboardShotPreview = components["schemas"]["StudioStoryboardShotPreview"];
 export type StudioUploadLimitsOutput = components["schemas"]["StudioUploadLimitsOutput"];
 export type StudioVoiceItem = components["schemas"]["StudioVoiceItem"];
 export type TalentAssetItemOutput = components["schemas"]["TalentAssetItemOutput"];
@@ -4539,6 +4611,53 @@ export interface paths {
         "200": {
           content: {
             "application/json": components["schemas"]["TenantQuotaStatusOutput"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/studio/storyboard-generations": {
+    post: {
+      parameters: {
+        header: {
+          "Idempotency-Key": string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["StudioStoryboardGenerationInput"];
+        };
+      };
+      responses: {
+        "202": {
+          content: {
+            "application/json": components["schemas"]["StudioStoryboardGenerationOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
+  "/api/v1/studio/storyboard-generations/{job_id}": {
+    get: {
+      parameters: {
+        path: {
+          job_id: string;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["StudioStoryboardGenerationDetailOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
           };
         };
       };

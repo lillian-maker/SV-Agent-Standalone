@@ -1,6 +1,8 @@
 import { issueResourceTicket } from "../../../api/auth";
 import { apiUrl, encodePathSegment, request, requestVoid } from "../../../api/http";
+import { scriptsApi } from "../../../api/scripts";
 import { studioApi } from "../../../api/studio";
+import { videoProjectsApi } from "../../../api/videoProjects";
 import type { RequestOptions } from "../../../api/types";
 import type {
   AssembleDispatchOutput,
@@ -23,7 +25,11 @@ import type {
   ShotUpdateRequest,
   ShotVersionPage,
   StudioMetadataOutput,
+  StudioProjectCreateInput,
   StudioProjectDetailOutput,
+  StudioStoryboardGenerationDetailOutput,
+  StudioStoryboardGenerationInput,
+  StudioStoryboardGenerationOutput,
   VideoProjectReviewOutput,
 } from "./types";
 
@@ -37,6 +43,28 @@ export const workspaceApi = {
       `/api/v1/studio/video-projects/${encodePathSegment(projectId)}`,
       { signal: options?.signal },
     ),
+
+  createStudioProject: (input: StudioProjectCreateInput, options?: RequestOptions) =>
+    videoProjectsApi.createStudioProject(input as unknown as Record<string, unknown>, options),
+
+  createStoryboardGeneration: (
+    input: StudioStoryboardGenerationInput,
+    options?: RequestOptions,
+  ): Promise<StudioStoryboardGenerationOutput> =>
+    studioApi.createStoryboardGeneration(input, options),
+
+  getStoryboardGeneration: (
+    jobId: string,
+    options?: RequestOptions,
+  ): Promise<StudioStoryboardGenerationDetailOutput> =>
+    studioApi.getStoryboardGeneration(jobId, options),
+
+  approveStoryboard: (
+    storyboardId: string,
+    input: { decision: "approved" | "rejected"; reason?: string },
+    idempotencyKey: string,
+    options?: RequestOptions,
+  ) => scriptsApi.createStoryboardApproval(storyboardId, input, idempotencyKey, options),
 
   listProjectShots: (projectId: string, options?: RequestOptions) =>
     request<ShotListOutput>(

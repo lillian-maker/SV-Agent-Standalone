@@ -874,6 +874,15 @@ class PointsLedgerService:
                 project_id=project_id,
                 channel="studio",
             )
+        elif is_included:
+            from app.application.tenant_quotas import TenantQuotaService
+
+            await TenantQuotaService(
+                self._session, tenant_id=self._repo.tenant_id
+            ).enforce_included_operation_quota(
+                project_id=project_id,
+                channel="studio",
+            )
 
         cost_per_credit = (
             (cost_quote.estimated_cost_cny / Decimal(sell_quote.credits)).quantize(

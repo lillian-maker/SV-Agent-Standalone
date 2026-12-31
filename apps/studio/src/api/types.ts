@@ -54,6 +54,12 @@ import type {
   StudioProductPage,
   StudioProjectDetailOutput,
   StudioProjectPage,
+  StudioStoryboardBoundFactItem,
+  StudioStoryboardGenerationDetailOutput,
+  StudioStoryboardGenerationInput,
+  StudioStoryboardGenerationOutput,
+  StudioStoryboardPreviewOutput,
+  StudioStoryboardShotPreview,
   TenantQuotaStatusOutput,
   UploadCompleteOutput,
   UploadInitOutput,
@@ -89,6 +95,7 @@ export interface ProblemDetails {
   request_id: string;
   reason?: string;
   retry_after_seconds?: number;
+  promoted_to_project_id?: string;
 }
 
 export type StudioSession = SessionInfoOutput;
@@ -163,6 +170,12 @@ export type {
   StudioMediaAssetPage,
   StudioMetadataOutput,
   StudioProjectDetailOutput,
+  StudioStoryboardBoundFactItem,
+  StudioStoryboardGenerationDetailOutput,
+  StudioStoryboardGenerationInput,
+  StudioStoryboardGenerationOutput,
+  StudioStoryboardPreviewOutput,
+  StudioStoryboardShotPreview,
   VersionDiffOutput,
   VideoProjectAssetOutput,
   VideoProjectBriefUpdateInput,

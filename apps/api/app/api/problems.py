@@ -27,6 +27,7 @@ class ApiProblem(Exception):
         detail: str,
         reason: str | None = None,
         headers: dict[str, str] | None = None,
+        extensions: dict[str, object] | None = None,
     ) -> None:
         super().__init__(detail)
         self.status = status
@@ -35,6 +36,7 @@ class ApiProblem(Exception):
         self.detail = detail
         self.reason = reason
         self.headers = dict(headers) if headers else None
+        self.extensions = dict(extensions) if extensions else None
 
 
 def get_request_id(request: Request) -> str:
@@ -87,6 +89,7 @@ def problem_response(
     reason: str | None = None,
     headers: dict[str, str] | None = None,
     field: str | None = None,
+    extensions: dict[str, object] | None = None,
 ) -> JSONResponse:
     """Dual-track error response (RFC 9457 default; Sage envelope on edge/desktop)."""
     req_id = get_request_id(request)
@@ -118,6 +121,10 @@ def problem_response(
     }
     if reason is not None:
         content["reason"] = reason
+    if extensions:
+        for k, v in extensions.items():
+            if k not in {"type", "title", "status", "detail", "code", "request_id"}:
+                content[k] = v
     return JSONResponse(
         status_code=status,
         media_type="application/problem+json",
@@ -182,6 +189,7 @@ async def api_problem_handler(request: Request, exc: ApiProblem) -> JSONResponse
         detail=exc.detail,
         reason=exc.reason,
         headers=exc.headers,
+        extensions=exc.extensions,
     )
 
 

@@ -379,6 +379,25 @@ async def _run_generation(job_id: UUID, *, allow_retry: bool = False) -> str | N
                         allow_retry=allow_retry,
                     )
                     return None
+                studio_project_id: UUID | None = None
+                studio_sell_card_version: str | None = None
+                async with factory() as meta_session:
+                    from app.adapters.db.models import JobRecord, ScriptGenerationRecord
+
+                    meta_job = await meta_session.get(JobRecord, job_id)
+                    if meta_job is not None and meta_job.result_id is not None:
+                        meta_gen = await meta_session.get(
+                            ScriptGenerationRecord, meta_job.result_id
+                        )
+                        if meta_gen is not None and isinstance(meta_gen.configuration, dict):
+                            studio_cfg = meta_gen.configuration.get("studio")
+                            if isinstance(studio_cfg, dict):
+                                raw_pid = studio_cfg.get("project_id")
+                                if isinstance(raw_pid, str) and raw_pid.strip():
+                                    studio_project_id = UUID(raw_pid.strip())
+                                raw_ver = studio_cfg.get("sell_price_card_version")
+                                if isinstance(raw_ver, str) and raw_ver.strip():
+                                    studio_sell_card_version = raw_ver.strip()
                 provider = FallbackScriptProvider(providers, labels=labels)
                 guarded_provider = LedgerGuardedScriptProvider(
                     session_factory=factory,
@@ -386,6 +405,8 @@ async def _run_generation(job_id: UUID, *, allow_retry: bool = False) -> str | N
                     provider=provider,
                     model=labels[0].split("/", 1)[-1] if labels else "gpt-5.5",
                     provider_label="openai_compatible",
+                    project_id=studio_project_id,
+                    sell_price_card_version=studio_sell_card_version,
                 )
                 result = await GenerationWorker(factory, guarded_provider).run(
                     job_id, allow_retry=allow_retry

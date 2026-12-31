@@ -1,6 +1,15 @@
 import type { components } from "../../../api/generated/openapi";
 
 export type StudioProjectDetailOutput = components["schemas"]["StudioProjectDetailOutput"];
+export type StudioProjectCreateInput = components["schemas"]["StudioProjectCreateInput"];
+export type StudioStoryboardBoundFactItem = components["schemas"]["StudioStoryboardBoundFactItem"];
+export type StudioStoryboardGenerationDetailOutput =
+  components["schemas"]["StudioStoryboardGenerationDetailOutput"];
+export type StudioStoryboardGenerationInput = components["schemas"]["StudioStoryboardGenerationInput"];
+export type StudioStoryboardGenerationOutput =
+  components["schemas"]["StudioStoryboardGenerationOutput"];
+export type StudioStoryboardPreviewOutput = components["schemas"]["StudioStoryboardPreviewOutput"];
+export type StudioStoryboardShotPreview = components["schemas"]["StudioStoryboardShotPreview"];
 export type GateStateSummary = components["schemas"]["GateStateSummary"];
 export type ShotListOutput = components["schemas"]["ShotListOutput"];
 export type ShotOutput = components["schemas"]["ShotOutput"];

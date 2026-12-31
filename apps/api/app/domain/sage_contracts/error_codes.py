@@ -2563,6 +2563,22 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         seller_message="所选分镜关联的商品事实已变更，请更新分镜后再创建项目。",
         category="shots",
     ),
+    "DRAFT_PROJECT_ALREADY_PROMOTED": ErrorCodeMapping(
+        internal_code="DRAFT_PROJECT_ALREADY_PROMOTED",
+        soul_code="RUN_NOT_RETRYABLE",
+        is_gap=False,
+        default_http_status=409,
+        seller_message="该草稿项目已转正为正式项目，请直接进入新项目继续操作。",
+        category="shots",
+    ),
+    "PROJECT_ARCHIVED": ErrorCodeMapping(
+        internal_code="PROJECT_ARCHIVED",
+        soul_code="RUN_NOT_RETRYABLE",
+        is_gap=False,
+        default_http_status=409,
+        seller_message="该项目已归档，无法继续生成或修改。",
+        category="shots",
+    ),
     "VIDEO_POLL_FAILED": ErrorCodeMapping(
         internal_code="VIDEO_POLL_FAILED",
         soul_code="RUN_NOT_RETRYABLE",
