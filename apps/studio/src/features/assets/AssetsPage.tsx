@@ -82,13 +82,13 @@ function useGridColumns(): number {
 }
 
 function getKindBadge(kind: string, m: AssetsMessages): { label: string; isFinal: boolean } {
-  if (kind === "final_video") return { label: m.kindFinalVideo, isFinal: true };
-  if (kind === "clip") return { label: m.kindClip, isFinal: false };
+  if (kind === "final_video") return { label: m.badgeFinalVideo, isFinal: true };
+  if (kind === "clip") return { label: m.badgeClip, isFinal: false };
   if (kind === "keyframe_image" || kind === "thumbnail_image") {
-    return { label: m.kindImage, isFinal: false };
+    return { label: m.badgeImage, isFinal: false };
   }
-  if (kind === "voiceover_audio") return { label: m.kindVoiceover, isFinal: false };
-  if (kind === "subtitle") return { label: m.kindSubtitle, isFinal: false };
+  if (kind === "voiceover_audio") return { label: m.badgeVoiceover, isFinal: false };
+  if (kind === "subtitle") return { label: m.badgeSubtitle, isFinal: false };
   return { label: m.kindAll, isFinal: false };
 }
 

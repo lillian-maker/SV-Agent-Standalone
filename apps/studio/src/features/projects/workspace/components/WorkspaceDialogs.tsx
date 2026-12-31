@@ -537,7 +537,10 @@ export function DeliveryInfoDialog({
             <div className="flex items-center justify-between gap-sm">
               <span className="text-caption text-on-surface-body">{m.deliveryProducerLabel}</span>
               <span className="text-body-sm text-on-surface">
-                {localizeProducerRole(envelope, locale)}
+                {localizeProducerRole(envelope, locale, {
+                  defaultRole: m.deliveryProducerDefault,
+                  fallbackRole: m.deliveryProducerFallback,
+                })}
               </span>
             </div>
           </SurfaceWell>

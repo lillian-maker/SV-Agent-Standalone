@@ -65,8 +65,34 @@ describe("backendI18n mappers", () => {
       localizeProducerRole(
         { producer_role_label: "视觉视频与素材生产", stage_id: "STG-05" },
         "zh-CN",
+        {
+          defaultRole: zhWorkspace.deliveryProducerDefault,
+          fallbackRole: zhWorkspace.deliveryProducerFallback,
+        },
       ),
     ).toBe("视觉视频与素材生产");
+
+    expect(
+      localizeProducerRole(
+        { producer_role_label: "", stage_id: "STG-05" },
+        "zh-CN",
+        {
+          defaultRole: zhWorkspace.deliveryProducerDefault,
+          fallbackRole: zhWorkspace.deliveryProducerFallback,
+        },
+      ),
+    ).toBe(zhWorkspace.deliveryProducerFallback);
+
+    expect(
+      localizeProducerRole(
+        { producer_role_label: null, stage_id: "STG-99" },
+        "zh-CN",
+        {
+          defaultRole: zhWorkspace.deliveryProducerDefault,
+          fallbackRole: zhWorkspace.deliveryProducerFallback,
+        },
+      ),
+    ).toBe(zhWorkspace.deliveryProducerFallback);
 
     expect(
       localizeEstimateBreakdownLabel(
@@ -115,12 +141,30 @@ describe("backendI18n mappers", () => {
       localizeProducerRole(
         { producer_role_label: "视觉视频与素材生产", stage_id: "STG-05" },
         "en-US",
+        {
+          defaultRole: enWorkspace.deliveryProducerDefault,
+          fallbackRole: enWorkspace.deliveryProducerFallback,
+        },
       ),
     ).toBe("Video & Asset Production");
     expect(
       localizeProducerRole(
-        { producer_role_label: "未知生产者", stage_id: "STG-99" },
+        { producer_role_label: "未知生产者", schema_ver: "video-delivery-envelope.v1" },
         "en-US",
+        {
+          defaultRole: enWorkspace.deliveryProducerDefault,
+          fallbackRole: enWorkspace.deliveryProducerFallback,
+        },
+      ),
+    ).toBe("Video & Asset Production");
+    expect(
+      localizeProducerRole(
+        { producer_role_label: "未知生产者", stage_id: "STG-99", schema_ver: "other.v9" },
+        "en-US",
+        {
+          defaultRole: enWorkspace.deliveryProducerDefault,
+          fallbackRole: enWorkspace.deliveryProducerFallback,
+        },
       ),
     ).toBe("Studio Production Pipeline");
 

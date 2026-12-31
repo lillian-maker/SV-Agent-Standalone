@@ -428,4 +428,96 @@ test.describe("F3-EN full-app English completion", () => {
 
     expect(consoleErrors, "Unexpected console/page errors in English walkthrough").toEqual([]);
   });
+
+  test("failed shot with Chinese latest_user_message renders English rate-limit copy and singular count", async ({
+    page,
+  }) => {
+    const whitelist = buildUserContentWhitelist();
+    await stubWorkspaceMedia(page);
+    await page.route(`**/api/v1/video-projects/${PROJECT_ID}/shots`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          project_id: PROJECT_ID,
+          total_duration_seconds: 15,
+          is_legacy_single_clip: false,
+          items: [
+            {
+              id: "55555555-5555-4555-8555-555555555501",
+              position: 1,
+              visual_prompt: "清晨办公桌上放置白色便携随行杯，自然光柔和",
+              voiceover_text: "早起通勤，一杯热咖啡能撑多久？",
+              caption_text: "早起通勤，一杯热咖啡能撑多久？",
+              duration_seconds: 3,
+              transition_type: "dissolve",
+              bound_fact_ids: ["88888888-8888-4888-8888-888888888801"],
+              bound_facts: [
+                {
+                  fact_id: "88888888-8888-4888-8888-888888888801",
+                  claim: "6 小时保温",
+                  status: "confirmed",
+                },
+              ],
+              status: "succeeded",
+              current_version: 1,
+              keyframe_url: "/api/v1/media-assets/66666666-6666-4666-8666-666666666601/file",
+              clip_url: "/api/v1/media-assets/66666666-6666-4666-8666-666666666611/file",
+              credits_used: 100,
+              invalidated_downstream: false,
+              latest_error_code: null,
+              latest_user_message: null,
+              updated_at: "2026-12-27T08:01:05Z",
+            },
+            {
+              id: "55555555-5555-4555-8555-555555555502",
+              position: 2,
+              visual_prompt: "户外登山包侧袋随行杯特写",
+              voiceover_text: "双层真空结构，实测 6 小时保持温热。",
+              caption_text: "6 小时恒温保温",
+              duration_seconds: 3,
+              transition_type: "fade",
+              bound_fact_ids: ["88888888-8888-4888-8888-888888888801"],
+              bound_facts: [
+                {
+                  fact_id: "88888888-8888-4888-8888-888888888801",
+                  claim: "6 小时保温",
+                  status: "confirmed",
+                },
+              ],
+              status: "failed",
+              current_version: 1,
+              keyframe_url: null,
+              clip_url: null,
+              credits_used: 0,
+              invalidated_downstream: false,
+              latest_error_code: "VIDEO_PROVIDER_RATE_LIMITED",
+              latest_user_message: "当前生成请求较多，已触发频次保护，请稍后重试。",
+              updated_at: "2026-12-27T08:01:12Z",
+            },
+          ],
+        }),
+      });
+    });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto("/create");
+    const loginLink = page.getByRole("link", { name: "使用 Sage 账号登录" });
+    await expect(loginLink).toBeVisible();
+    await loginLink.click();
+    await expect(page.getByTestId("create-page")).toBeVisible();
+    await switchToEnglishViaMenu(page);
+
+    await page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: /Projects/ }).click();
+    await expect(page.getByTestId("project-list-page")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Projects" })).toBeVisible();
+    await page.locator(`a[href="/projects/${PROJECT_ID}"]`).first().click();
+    await expect(page.getByTestId("project-workspace-page")).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await waitForPageSettled(page);
+
+    await expect(page.getByTestId("partial-failure-banner")).toContainText("1 shot failed");
+    await expect(page.getByText(/Too many requests|rate|shortly/i).first()).toBeVisible();
+    await collectLeakReport(page, whitelist, "workspace-failed-shot-en (1440x900)");
+  });
 });

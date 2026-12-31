@@ -198,21 +198,26 @@ export interface DeliveryProducerLike {
   schema_ver?: string | null;
 }
 
+export interface ProducerRoleLabels {
+  defaultRole: string;
+  fallbackRole: string;
+}
+
 export function localizeProducerRole(
   envelope: DeliveryProducerLike,
   locale: Locale,
+  labels: ProducerRoleLabels,
 ): string {
   if (locale !== "en-US") {
-    return envelope.producer_role_label || "视觉视频与素材生产";
+    return envelope.producer_role_label?.trim() || labels.fallbackRole;
   }
   if (
     envelope.stage_id === "STG-05" ||
-    envelope.schema_ver === "video-delivery-envelope.v1" ||
-    envelope.producer_role_label === "视觉视频与素材生产"
+    envelope.schema_ver === "video-delivery-envelope.v1"
   ) {
-    return "Video & Asset Production";
+    return labels.defaultRole;
   }
-  return "Studio Production Pipeline";
+  return labels.fallbackRole;
 }
 
 export function localizeEstimateBreakdownLabel(

@@ -85,41 +85,47 @@ export function AuthorizedLazyThumbnail({
   }, [inView, thumbnailUrl, tenantId, requestKey]);
 
   const current = resolved?.key === requestKey ? resolved : null;
-  const ratioClass =
+  const innerFrameClass =
     aspectRatio === "9:16"
-      ? "studio-video-stage-vertical"
+      ? "studio-video-stage-vertical h-full rounded-sm border border-border bg-surface-canvas"
       : aspectRatio === "1:1"
-        ? "studio-video-stage-square"
-        : "studio-video-stage-landscape";
+        ? "studio-video-stage-square h-full rounded-sm border border-border bg-surface-canvas"
+        : "h-full w-full";
 
   return (
     <div
       ref={containerRef}
       className={cn(
-        "relative flex w-full items-center justify-center overflow-hidden rounded-lg bg-surface-soft",
-        ratioClass,
+        "relative flex h-48 w-full items-center justify-center overflow-hidden rounded-lg bg-surface-soft",
         className,
       )}
     >
-      {current?.url && !current.failed ? (
-        <img
-          src={current.url}
-          alt={alt}
-          loading="lazy"
-          decoding="async"
-          onError={() => setResolved({ key: requestKey, url: null, failed: true })}
-          className="h-full w-full object-cover"
-        />
-      ) : (
-        <div
-          className="flex flex-col items-center justify-center gap-xs p-md text-center"
-          aria-label={unavailableLabel}
-        >
-          <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-surface text-primary">
-            <AssetKindIcon kind={assetKind} />
-          </span>
-        </div>
-      )}
+      <div
+        className={cn(
+          "relative flex items-center justify-center overflow-hidden",
+          innerFrameClass,
+        )}
+      >
+        {current?.url && !current.failed ? (
+          <img
+            src={current.url}
+            alt={alt}
+            loading="lazy"
+            decoding="async"
+            onError={() => setResolved({ key: requestKey, url: null, failed: true })}
+            className="h-full w-full object-cover"
+          />
+        ) : (
+          <div
+            className="flex flex-col items-center justify-center gap-xs p-md text-center"
+            aria-label={unavailableLabel}
+          >
+            <span className="inline-flex h-10 w-10 items-center justify-center rounded-full bg-surface text-primary">
+              <AssetKindIcon kind={assetKind} />
+            </span>
+          </div>
+        )}
+      </div>
 
       {showAspectBadge && aspectRatio ? (
         <span className="pointer-events-none absolute right-sm bottom-sm">
