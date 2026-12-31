@@ -1255,3 +1255,205 @@ async def test_w4_acc_004_derive_aspect_ratios_entry_blocks_revoked_license_and_
             )
     finally:
         await engine.dispose()
+
+
+async def test_w4_acc_002_paused_batch_reverts_zh_avatar_shot_before_tts_with_zero_ledger(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    from app.adapters.db.batch_quota_models import VideoBatchRecord
+
+    app, factory, engine, provider = await _setup_committed_app(monkeypatch)
+    monkeypatch.setattr(settings, "studio_feature_avatar_dubbing", True)
+    monkeypatch.setattr(settings, "video_project_output_dir", str(tmp_path))
+    monkeypatch.setattr(settings, "paid_calls_enabled", True)
+    try:
+        tid, _bid, _sub, _sid, _csrf_tok = await _seed_and_login_tenant(
+            app, factory, provider, label="w4f3-paused-b9"
+        )
+        await _grant_credits(factory, tid)
+        av_id, vc_id = await _seed_talent_assets(factory)
+        prod_id, snap_id, _fact_id = await _seed_product_with_confirmed_fact(
+            factory, tid, title="Paused Batch Avatar Product", claim="温和舒适"
+        )
+        now = datetime.now(UTC)
+        batch_id = uuid4()
+
+        with tenant_scope(tid):
+            async with factory() as s, s.begin():
+                s.add(
+                    VideoBatchRecord(
+                        id=batch_id,
+                        tenant_id=tid,
+                        product_id=prod_id,
+                        fact_snapshot_id=snap_id,
+                        title="Paused Avatar Batch",
+                        status="running",
+                        target_duration_seconds=15,
+                        variant_count=1,
+                        sell_price_card_version="sell-provisional-v3",
+                        created_at=now,
+                        updated_at=now,
+                    )
+                )
+                proj = VideoProject.create(
+                    scene=SceneKey.FAST_MODE,
+                    title="Paused Avatar Child",
+                    brief={
+                        "prompt": "avatar batch pause",
+                        "aspect_ratio": "9:16",
+                        "duration_seconds": 15,
+                        "language": "zh-CN",
+                        "target_region": "CN",
+                    },
+                    now=now,
+                    fact_binding_mode=FactBindingMode.EXEMPT,
+                    target_duration_seconds=15,
+                    sell_price_card_version="sell-provisional-v3",
+                    batch_id=batch_id,
+                )
+                await VideoProjectRepository(s, tenant_id=tid).add(proj)
+                shot_id = uuid4()
+                ver_id = uuid4()
+                shot = VideoShot(
+                    id=shot_id,
+                    project_id=proj.id,
+                    position=1,
+                    visual_prompt="Avatar host speaks",
+                    voiceover_text="温和舒适",
+                    caption_text="温和舒适",
+                    duration_seconds=5,
+                    transition_type=TransitionType.NONE,
+                    transition_duration_seconds=0.0,
+                    bound_fact_ids=(),
+                    status=ShotStatus.PENDING,
+                    current_version_id=None,
+                    current_version_number=0,
+                    invalidated_downstream=False,
+                    created_at=now,
+                    updated_at=now,
+                    shot_kind=ShotKind.AVATAR_TALKING_HEAD,
+                    avatar_asset_id=av_id,
+                    avatar_owner_scope="platform",
+                    voice_asset_id=vc_id,
+                    voice_owner_scope="platform",
+                    locale="zh-CN",
+                    target_region="CN",
+                    lip_sync_enabled=False,
+                )
+                ver = VideoShotVersion(
+                    id=ver_id,
+                    shot_id=shot_id,
+                    project_id=proj.id,
+                    version_number=1,
+                    status=ShotStatus.PENDING,
+                    prompt_snapshot=shot.visual_prompt,
+                    voiceover_snapshot=shot.voiceover_text,
+                    caption_snapshot=shot.caption_text,
+                    duration_seconds=5,
+                    requested_provider_duration_seconds=5,
+                    bound_fact_ids_snapshot=(),
+                    model="fake-avatar-v1",
+                    resolution="720p",
+                    aspect_ratio="9:16",
+                    seed=None,
+                    consistency_mode="text_only",
+                    degraded_fields=(),
+                    input_digest="f" * 64,
+                    idempotency_key=f"w4f3-paused-{uuid4().hex}",
+                    keyframe_storage_path=None,
+                    keyframe_sha256=None,
+                    clip_storage_path=None,
+                    clip_sha256=None,
+                    clip_duration_seconds=None,
+                    tts_storage_path=None,
+                    tts_sha256=None,
+                    tts_duration_seconds=None,
+                    credits_reserved=0,
+                    credits_settled=0,
+                    credits_released=0,
+                    error_code=None,
+                    error_detail=None,
+                    regenerate_reason=None,
+                    created_at=now,
+                    updated_at=now,
+                    shot_kind=ShotKind.AVATAR_TALKING_HEAD,
+                    avatar_asset_id=av_id,
+                    avatar_owner_scope="platform",
+                    voice_asset_id=vc_id,
+                    voice_owner_scope="platform",
+                    locale="zh-CN",
+                    target_region="CN",
+                    lip_sync_enabled=False,
+                )
+                shot_repo = VideoShotRepository(s, tenant_id=tid)
+                await shot_repo.add_shot(shot)
+                await shot_repo.create_shot_version(ver)
+                await shot_repo.update_shot(
+                    proj.id,
+                    shot_id,
+                    values={"current_version_id": ver_id, "current_version_number": 1},
+                )
+
+        # Simulate another shot pausing the batch right as Stage 1 avatar finishes.
+        stage1_state: dict[str, int] = {}
+
+        class _PausingAvatarProvider(FakeAvatarProvider):
+            async def get_status(self, submission: Any) -> Any:
+                res = await super().get_status(submission)
+                async with factory() as s, s.begin():
+                    await s.execute(
+                        text(
+                            "UPDATE video_batches SET status = 'paused_insufficient_credits', "
+                            "pause_reason = 'INSUFFICIENT_CREDITS' WHERE id = :bid"
+                        ),
+                        {"bid": batch_id},
+                    )
+                stage1_state["ledger_after_stage1"] = await _count_ledger(factory, tid, proj.id)
+                return res
+
+        tts_spy = _CountingTtsProvider()
+        dub_spy = _CountingTtsProvider()
+        av_spy = _PausingAvatarProvider()
+        vid_spy = _CountingVideoProvider()
+        executor = VideoShotExecutor(
+            session_factory=factory,
+            video_provider=vid_spy,  # type: ignore[arg-type]
+            tts_provider=tts_spy,  # type: ignore[arg-type]
+            dubbing_tts_provider=dub_spy,  # type: ignore[arg-type]
+            avatar_provider=av_spy,
+            default_voice_id="5mZxJZhSmJTjL7GoYfYI",
+            intake=_DummyIntake(),  # type: ignore[arg-type]
+            probe=_DummyProbe(),  # type: ignore[arg-type]
+            assembler=_DummyAssembler(),  # type: ignore[arg-type]
+            journal=DbVideoProjectStepJournal(factory, tenant_id=tid),
+            output_root=tmp_path,
+            budget_limits=BudgetLimits(max_video_seconds=120, max_paid_submits=30, max_credits=10000),
+            requeue_on_poll_pending=False,
+            tenant_id=tid,
+        )
+
+        with tenant_scope(tid):
+            result = await executor.execute_shot_version(proj.id, ver_id, tenant_id=tid)
+        assert "ledger_after_stage1" in stage1_state
+        assert result.status is ShotStatus.PENDING
+        assert result.clip_storage_path is not None
+        assert result.tts_storage_path is None
+        assert tts_spy.calls == []
+        assert dub_spy.calls == []
+        async with factory() as s:
+            ledger_rows = list(
+                await s.scalars(
+                    select(PointsLedgerEntryRecord).where(
+                        PointsLedgerEntryRecord.tenant_id == tid,
+                        PointsLedgerEntryRecord.project_id == proj.id,
+                    )
+                )
+            )
+        assert stage1_state["ledger_after_stage1"] == 1
+        # Only Stage 1 avatar reserve + settle entries exist; zero TTS/dubbing entries.
+        assert len(ledger_rows) == 2
+        assert {r.entry_type for r in ledger_rows} == {"reserve", "settle"}
+        assert {r.operation for r in ledger_rows} == {"avatar_video"}
+    finally:
+        await engine.dispose()
