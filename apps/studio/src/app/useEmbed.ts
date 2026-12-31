@@ -1,14 +1,24 @@
 import { createContext, useContext } from "react";
 
-/**
- * Controlled embed mode hook point reserved for F5.
- * Standalone web studio always operates with isEmbedded: false.
- */
-export interface EmbedContextValue {
-  isEmbedded: boolean;
+export interface EmbedContextPointers {
+  tenant_id: string | null;
+  scope_id: string | null;
+  matter_id: string | null;
+  case_id: string | null;
+  metric_version: string | null;
 }
 
-export const EmbedContext = createContext<EmbedContextValue>({ isEmbedded: false });
+export interface EmbedContextValue {
+  isEmbedded: boolean;
+  hostOrigin: string | null;
+  contextPointers: EmbedContextPointers | null;
+}
+
+export const EmbedContext = createContext<EmbedContextValue>({
+  isEmbedded: false,
+  hostOrigin: null,
+  contextPointers: null,
+});
 
 export function useEmbed(): EmbedContextValue {
   return useContext(EmbedContext);

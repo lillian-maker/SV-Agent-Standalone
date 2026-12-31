@@ -113,6 +113,7 @@ export function createMockApiMiddleware() {
   const dynamicShots = new Map();
   const dynamicStoryboardJobs = new Map();
   const promotedByDraft = new Map();
+  const usedTicketDigests = new Set();
 
   function buildDynamicProjectDetail({
     id,
@@ -303,6 +304,40 @@ export function createMockApiMiddleware() {
         "Cache-Control": "no-store",
       });
       res.end();
+      return;
+    }
+
+    if (method === "POST" && pathname === "/api/v1/auth/exchange") {
+      const body = await readJsonBody(req).catch(() => ({}));
+      const ticket = typeof body.ticket === "string" ? body.ticket.trim() : "";
+      if (ticket.length < 16 || ticket.includes("invalid") || ticket.includes("expired")) {
+        sendProblem(res, 401, {
+          type: "/problems/ticket-invalid",
+          title: "Launch ticket invalid",
+          status: 401,
+          detail: "The launch ticket is invalid or expired.",
+          code: "TICKET_INVALID",
+          request_id: "req-mock-ticket-invalid",
+        });
+        return;
+      }
+      const digest = crypto.createHash("sha256").update(ticket).digest("hex");
+      if (usedTicketDigests.has(digest)) {
+        sendProblem(res, 401, {
+          type: "/problems/ticket-already-used",
+          title: "Launch ticket already used",
+          status: 401,
+          detail: "This one-time launch ticket has already been redeemed.",
+          code: "TICKET_ALREADY_USED",
+          request_id: "req-mock-ticket-replay",
+        });
+        return;
+      }
+      usedTicketDigests.add(digest);
+      const session = createSession();
+      sendJson(res, 200, buildSessionPayload(session), {
+        "Set-Cookie": `${SESSION_COOKIE_NAME}=${encodeURIComponent(session.sid)}; HttpOnly; SameSite=Lax; Path=/`,
+      });
       return;
     }
 
@@ -728,6 +763,46 @@ export function createMockApiMiddleware() {
           sendJson(res, 201, newProj);
           return;
         }
+      }
+      // Direct studio project creation (used by controlled embed onboarding, preserving context_pointers).
+      if (body && typeof body.title === "string" && body.title.trim()) {
+        const newProjectId = `proj-${crypto.randomUUID()}`;
+        const now = new Date().toISOString();
+        const incomingCtx =
+          body.context_pointers && typeof body.context_pointers === "object"
+            ? {
+                tenant_id: body.context_pointers.tenant_id ?? tenants[0].tenant_id,
+                scope_id: body.context_pointers.scope_id ?? null,
+                matter_id: body.context_pointers.matter_id ?? null,
+                case_id: body.context_pointers.case_id ?? null,
+                metric_version: body.context_pointers.metric_version ?? null,
+              }
+            : null;
+        const newProj = buildDynamicProjectDetail({
+          id: newProjectId,
+          productId: typeof body.product_id === "string" ? body.product_id : null,
+          productTitle: null,
+          title: body.title.trim(),
+          storyboardId: null,
+          latestStoryboardJobId: null,
+          latestStoryboardId: null,
+          targetDurationSeconds: body.target_duration_seconds === 30 ? 30 : 15,
+          aspectRatio:
+            body.aspect_ratio === "16:9" || body.aspect_ratio === "1:1" ? body.aspect_ratio : "9:16",
+          gates: [
+            { gate_key: "script", status: "pending", updated_at: null },
+            { gate_key: "keyframes", status: "pending", updated_at: null },
+            { gate_key: "clips", status: "pending", updated_at: null },
+            { gate_key: "final", status: "pending", updated_at: null },
+          ],
+          now,
+          baseContextPointers: incomingCtx,
+        });
+        newProj.fast_mode = Boolean(body.fast_mode);
+        dynamicProjects.set(newProjectId, newProj);
+        dynamicShots.set(newProjectId, []);
+        sendJson(res, 201, newProj);
+        return;
       }
     }
 

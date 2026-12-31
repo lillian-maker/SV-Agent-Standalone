@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Fake Sage App Host (Test Only)</title>
+    <style>
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        background: #f8f9fb;
+        color: #0f172a;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 12px 16px;
+        background: #ffffff;
+        border-bottom: 1px solid #e2e8f0;
+      }
+      main {
+        padding: 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+      }
+      .card {
+        background: #ffffff;
+        border: 1px solid #e2e8f0;
+        border-radius: 12px;
+        padding: 12px 16px;
+      }
+      iframe {
+        width: 100%;
+        height: 680px;
+        border: 1px solid #cbd5e1;
+        border-radius: 12px;
+        background: #ffffff;
+      }
+      button {
+        padding: 8px 14px;
+        border-radius: 8px;
+        border: 1px solid #396397;
+        background: #396397;
+        color: #ffffff;
+        cursor: pointer;
+      }
+      pre {
+        margin: 0;
+        font-size: 12px;
+        white-space: pre-wrap;
+        word-break: break-word;
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <strong>Sage App 假宿主（仅测试用）</strong>
+        <span id="host-matter-label"></span>
+      </div>
+      <div style="display: flex; gap: 8px">
+        <button id="btn-launch" type="button">工单唤起视频工作台</button>
+        <button id="btn-send-invalid" type="button">发送非法消息</button>
+      </div>
+    </header>
+    <main>
+      <section class="card">
+        <div>握手状态：<span id="handshake-status">等待唤起</span></div>
+        <div>收到交付物：<pre id="deliverable-output">无</pre></div>
+      </section>
+      <iframe id="studio-frame" title="Product Video Workbench Embed"></iframe>
+    </main>
+    <script>
+      (async () => {
+        const params = new URLSearchParams(window.location.search);
+        const targetOrigin = params.get("target_origin") || window.location.origin;
+        const embedPath = params.get("embed_path") || "/embed-studio";
+        const projectId = params.get("project_id") || "";
+        const sendReplay = params.get("replay") === "1";
+
+        const defaultContext = {
+          tenant_id: params.get("tenant_id") || "11111111-1111-4111-8111-111111111101",
+          scope_id: params.get("scope_id") || "scope-host-demo",
+          matter_id: params.get("matter_id") || "MAT-HOST-2026-01",
+          case_id: params.get("case_id") || "CASE-HOST-01",
+          metric_version: params.get("metric_version") || "v1.4",
+        };
+
+        document.getElementById("host-matter-label").textContent =
+          " · " + defaultContext.matter_id + " / " + defaultContext.case_id;
+
+        const frame = document.getElementById("studio-frame");
+        const statusEl = document.getElementById("handshake-status");
+        const outEl = document.getElementById("deliverable-output");
+
+        let cachedTicket = null;
+        let readyHandled = false;
+
+        async function mintTicket() {
+          const resp = await fetch("/__test__/mint-ticket", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ context_pointers: defaultContext, replay: sendReplay }),
+          });
+          const data = await resp.json();
+          return data.ticket;
+        }
+
+        function launch() {
+          readyHandled = false;
+          statusEl.textContent = "等待 iframe ready";
+          frame.src = targetOrigin + embedPath;
+        }
+
+        window.addEventListener("message", async (event) => {
+          if (event.origin !== targetOrigin) return;
+          const data = event.data;
+          if (!data || data.protocol !== "sage-embed-v1") return;
+
+          if (data.type === "sage.embed.ready" && !readyHandled) {
+            readyHandled = true;
+            statusEl.textContent = "已收到 ready，正在下发一次性票据";
+            const ticket = cachedTicket && sendReplay ? cachedTicket : await mintTicket();
+            cachedTicket = ticket;
+            frame.contentWindow.postMessage(
+              {
+                protocol: "sage-embed-v1",
+                type: "sage.embed.session",
+                ticket,
+                context_pointers: defaultContext,
+                ...(projectId ? { project_id: projectId } : {}),
+              },
+              targetOrigin,
+            );
+            statusEl.textContent = "已下发一次性票据";
+          } else if (data.type === "sage.embed.deliverable") {
+            statusEl.textContent = "已收到不可变交付物";
+            outEl.textContent = JSON.stringify(data.deliverable, null, 2);
+          }
+        });
+
+        document.getElementById("btn-launch").addEventListener("click", launch);
+        document.getElementById("btn-send-invalid").addEventListener("click", () => {
+          frame.contentWindow.postMessage(
+            { protocol: "unknown-v0", type: "evil.override", status: "closed" },
+            targetOrigin,
+          );
+        });
+
+        if (params.get("autolaunch") === "1") {
+          launch();
+        }
+      })();
+    </script>
+  </body>
+</html>

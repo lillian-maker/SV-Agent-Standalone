@@ -35,6 +35,11 @@ const DevComponentShowcase = import.meta.env.DEV
 const LoginPage = lazy(() =>
   trackLazyLoad(preloadLoginPage().then((mod) => ({ default: mod.LoginPage }))),
 );
+const EmbedStudioPage = lazy(() =>
+  trackLazyLoad(
+    import("../features/embed/EmbedStudioPage").then((mod) => ({ default: mod.EmbedStudioPage })),
+  ),
+);
 const AuthCallbackPage = lazy(() =>
   trackLazyLoad(
     import("../features/auth/AuthCallbackPage").then((mod) => ({ default: mod.AuthCallbackPage })),
@@ -124,6 +129,7 @@ export function StudioRoutes() {
           {DevComponentShowcase ? (
             <Route path="/dev/components" element={<DevComponentShowcase />} />
           ) : null}
+          <Route path="/embed-studio" element={<EmbedStudioPage />} />
           <Route element={<AuthRoot />}>
             <Route path="/login" element={<LoginPage />} />
             <Route path="/auth/callback" element={<AuthCallbackPage />} />

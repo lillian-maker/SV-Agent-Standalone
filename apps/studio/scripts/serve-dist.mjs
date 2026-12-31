@@ -33,6 +33,16 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (url.pathname === "/embed-config.json" && process.env.STUDIO_EMBED_CONFIG_JSON) {
+    res.writeHead(200, {
+      "Content-Type": "application/json; charset=utf-8",
+      "Cache-Control": "no-store",
+      "X-Content-Type-Options": "nosniff",
+    });
+    res.end(process.env.STUDIO_EMBED_CONFIG_JSON);
+    return;
+  }
+
   const safePath = path.normalize(decodeURIComponent(url.pathname)).replace(/^(\.\.(\/|\\|$))+/, "");
   if (safePath.toLowerCase().endsWith(".map")) {
     res.writeHead(404);
