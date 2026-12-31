@@ -1,0 +1,184 @@
+{
+  "audited_at": "2026-12-31T13:43:53.150Z",
+  "target": "docs/product/studio/design/prototype/f4-growth.html",
+  "viewports": [
+    "1440x900",
+    "1024x768"
+  ],
+  "blocked_external_requests": [],
+  "console_errors": [],
+  "page_errors": [],
+  "total_runs": 20,
+  "summary": {
+    "overflow_failures": 0,
+    "wcag_aa_violation_runs": 0,
+    "total_wcag_aa_violations": 0,
+    "native_checkbox_total": 0,
+    "native_select_total": 0,
+    "blocked_external_count": 0,
+    "console_error_count": 0,
+    "page_error_count": 0
+  },
+  "results": [
+    {
+      "viewport": "1440x900",
+      "scenario": "01-create-reference",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1440x900",
+      "scenario": "02-replication-detail",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1440x900",
+      "scenario": "03-replication-purged",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1440x900",
+      "scenario": "04-create-batch",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1440x900",
+      "scenario": "05-batch-detail-running",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1440x900",
+      "scenario": "06-batch-detail-paused",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1440x900",
+      "scenario": "07-multi-aspect-drawer",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1440x900",
+      "scenario": "08-billing-quotas",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1440x900",
+      "scenario": "09-replication-en",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1440x900",
+      "scenario": "10-batch-en",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1024x768",
+      "scenario": "01-create-reference",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1024x768",
+      "scenario": "02-replication-detail",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1024x768",
+      "scenario": "03-replication-purged",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1024x768",
+      "scenario": "04-create-batch",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1024x768",
+      "scenario": "05-batch-detail-running",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1024x768",
+      "scenario": "06-batch-detail-paused",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1024x768",
+      "scenario": "07-multi-aspect-drawer",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1024x768",
+      "scenario": "08-billing-quotas",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1024x768",
+      "scenario": "09-replication-en",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    },
+    {
+      "viewport": "1024x768",
+      "scenario": "10-batch-en",
+      "violations": [],
+      "overflow": 0,
+      "nativeCheckbox": 0,
+      "nativeSelect": 0
+    }
+  ]
+}

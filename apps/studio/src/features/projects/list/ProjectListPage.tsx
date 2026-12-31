@@ -1,9 +1,10 @@
-import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Clapperboard, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 
 import { ApiProblem } from "../../../api/client";
+import { studioApi } from "../../../api/studio";
 import type { StudioProjectItem } from "./listState";
 import { PrimaryButton, SecondaryButton } from "../../../components/ui/Button";
 import { Card } from "../../../components/ui/Card";
@@ -37,6 +38,16 @@ export function ProjectListPage() {
 
   const restoredScrollRef = useRef(false);
   const filterKey = `${statusFilter}|${includeArchived ? "1" : "0"}|${queryText}`;
+
+  const metadataQuery = useQuery({
+    queryKey: ["studio", "system", "metadata"],
+    queryFn: ({ signal }) => studioApi.getMetadata({ signal }),
+    staleTime: 60_000,
+    retry: false,
+  });
+  const flags = metadataQuery.data?.feature_flags;
+  const replicateEnabled = Boolean(flags?.reference_video_intent && flags?.viral_replication);
+  const batchEnabled = Boolean(flags?.batch_variants);
 
   if (queryText !== prevQueryText) {
     setPrevQueryText(queryText);
@@ -183,6 +194,38 @@ export function ProjectListPage() {
       <StickyBar className="gap-md">
         <div className="flex flex-wrap items-center gap-md">
           <h1 className="m-0 text-page-title text-on-surface">{t("pageTitle")}</h1>
+
+          {replicateEnabled || batchEnabled ? (
+            <nav
+              aria-label={t("pageTitle")}
+              data-testid="projects-secondary-tabs"
+              className="inline-flex items-center gap-xs rounded-md bg-surface-soft p-xs"
+            >
+              <Link
+                to="/projects"
+                aria-current="page"
+                className="rounded-sm bg-surface px-sm py-xs text-label-sm font-semibold text-on-surface no-underline"
+              >
+                {t("tabProjects")}
+              </Link>
+              {replicateEnabled ? (
+                <Link
+                  to="/replications"
+                  className="rounded-sm px-sm py-xs text-label-sm font-medium text-on-surface-body no-underline hover:text-on-surface"
+                >
+                  {t("tabReplications")}
+                </Link>
+              ) : null}
+              {batchEnabled ? (
+                <Link
+                  to="/batches"
+                  className="rounded-sm px-sm py-xs text-label-sm font-medium text-on-surface-body no-underline hover:text-on-surface"
+                >
+                  {t("tabBatches")}
+                </Link>
+              ) : null}
+            </nav>
+          ) : null}
 
           <CustomSelect
             id="projects-status-filter"
