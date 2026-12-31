@@ -241,6 +241,8 @@
         "latest_event_sequence": 1,
         "final_video_url": null,
         "delivery_envelope_ready": false,
+        "language": "zh-CN",
+        "source_locale": null,
         "context_pointers": {
           "tenant_id": "11111111-1111-4111-8111-111111111101",
           "scope_id": null,
@@ -485,6 +487,40 @@
           { "item_key": "assembly_voiceover", "label": "合成与配音字幕", "credits": 20 }
         ],
         "price_card_version": "sell-provisional-v1",
+        "provisional": true,
+        "available_credits": 2480,
+        "sufficient_balance": true
+      }
+    },
+    {
+      "id": "credits-estimate-single-shot-ok",
+      "method": "POST",
+      "path": "/api/v1/credits/estimate",
+      "status": 200,
+      "content_type": "application/json",
+      "request": {
+        "scope": "shots",
+        "target_duration_seconds": 15,
+        "aspect_ratio": "9:16",
+        "shot_count": 1,
+        "quality_tier": "standard",
+        "include_voiceover": true,
+        "shot_specs": [
+          {
+            "duration_seconds": 5,
+            "shot_kind": "avatar_talking_head",
+            "lip_sync_enabled": true
+          }
+        ]
+      },
+      "response": {
+        "estimated_credits": 304,
+        "breakdown": [
+          { "item_key": "avatar_talking_head_shots", "label": "1 个数字人口播镜头", "credits": 200 },
+          { "item_key": "lip_sync", "label": "1 个口型同步", "credits": 100 },
+          { "item_key": "assembly_voiceover", "label": "合成与配音字幕", "credits": 4 }
+        ],
+        "price_card_version": "sell-provisional-v3",
         "provisional": true,
         "available_credits": 2480,
         "sufficient_balance": true

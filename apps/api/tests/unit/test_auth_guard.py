@@ -288,7 +288,7 @@ async def test_all_registered_routes_plus_dynamic_probe_reject_unauthenticated_r
     assert exempt_seen == 9
     # 155 declared routes in ROUTE_AUTH_POLICIES + 2 /mcp/v1 + 1 /mcp/v1/deliverables/{download_token}
     # + 1 /metrics + 1 PUT /api/v1/uploads/{upload_id}/content + 1 dynamic probe = 161.
-    assert checked == 161
+    assert checked == 162
 
     # OBS-03 / F-ACC-R2-004 strengthening: unauthenticated POST /mcp/v1, /mcp/v1/, and
     # GET /mcp/v1/deliverables/{download_token} MUST return 401 even when the database

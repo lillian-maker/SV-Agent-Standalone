@@ -6,6 +6,16 @@
 
 export interface components {
   schemas: {
+    AiDisclosureOutput: {
+      badge_text?: string | null;
+      implicit_metadata_applied: boolean;
+      locale: string;
+      policy_version: string;
+      required: boolean;
+      target_region?: string | null;
+      user_opted_out_visible_badge: boolean;
+      visible_badge_applied: boolean;
+    };
     ApprovalAuditOutput: {
       run_revision: number;
       task_revision: number;
@@ -340,8 +350,10 @@ export interface components {
       aspect_ratio: "9:16" | "16:9" | "1:1";
       include_voiceover?: boolean;
       quality_tier?: "standard" | "high";
+      scope?: "project" | "shots";
       shot_count: number;
       shot_durations?: Array<number> | null;
+      shot_specs?: Array<components["schemas"]["CreditEstimateShotSpecInput"]> | null;
       target_duration_seconds: 15 | 30;
     };
     CreditEstimateOutput: {
@@ -351,6 +363,11 @@ export interface components {
       price_card_version: string;
       provisional: boolean;
       sufficient_balance: boolean | null;
+    };
+    CreditEstimateShotSpecInput: {
+      duration_seconds: number;
+      lip_sync_enabled?: boolean;
+      shot_kind?: "standard_gen" | "avatar_talking_head" | "product_holding_live";
     };
     CreditLedgerEntryItem: {
       created_at: string;
@@ -406,23 +423,51 @@ export interface components {
       supersedes_artifact_id: string | null;
       version: number;
     };
+    DeriveAspectRatiosDryRunOutput: {
+      derived: Array<components["schemas"]["DerivedProjectDryRunSummaryOutput"]>;
+      dry_run?: boolean;
+      price_card_version: string;
+      provisional: boolean;
+      source_project_id: string;
+      total_estimated_credits: number;
+    };
     DeriveAspectRatiosInput: {
       crop_anchor?: "center" | "top" | "bottom";
+      dry_run?: boolean;
       mode?: "crop_reframe" | "regenerate";
       target_aspect_ratios: Array<"9:16" | "16:9" | "1:1">;
     };
     DeriveAspectRatiosOutput: {
       derived: Array<components["schemas"]["DerivedProjectSummaryOutput"]>;
+      dry_run?: boolean;
       price_card_version: string;
       provisional: boolean;
       source_project_id: string;
       total_estimated_credits: number;
+    };
+    DeriveLocalesDryRunOutput: {
+      ai_disclosure: Record<string, unknown>;
+      avatar_asset_id?: string | null;
+      derivation_kind: string;
+      derivation_mode: "dub_only" | "dub_and_lipsync";
+      dry_run?: boolean;
+      estimated_credits: number;
+      parent_project_id: string;
+      price_card_version: string;
+      project_id?: string | null;
+      provisional: boolean;
+      source_locale: string;
+      status: string;
+      target_locale: string;
+      target_region: string;
+      voice_asset_id?: string | null;
     };
     DeriveLocalesInput: {
       acknowledge_disclosure_responsibility?: boolean;
       avatar_asset_id?: string | null;
       avatar_owner_scope?: "platform" | "tenant" | null;
       derivation_mode?: "dub_only" | "dub_and_lipsync";
+      dry_run?: boolean;
       target_locale: string;
       target_region: string;
       visible_badge?: boolean | null;
@@ -431,8 +476,10 @@ export interface components {
     };
     DeriveLocalesOutput: {
       ai_disclosure: Record<string, unknown>;
+      avatar_asset_id?: string | null;
       derivation_kind: string;
       derivation_mode: "dub_only" | "dub_and_lipsync";
+      dry_run?: boolean;
       estimated_credits: number;
       parent_project_id: string;
       price_card_version: string;
@@ -442,9 +489,20 @@ export interface components {
       status: string;
       target_locale: string;
       target_region: string;
+      voice_asset_id?: string | null;
     };
     DeriveVersionInput: {
       fact_bindings: Array<components["schemas"]["FactBindingInput"]>;
+    };
+    DerivedProjectDryRunSummaryOutput: {
+      aspect_ratio: "9:16" | "16:9" | "1:1";
+      estimated_credits: number;
+      height: number;
+      mode: "crop_reframe" | "regenerate";
+      parent_project_id: string;
+      project_id?: string | null;
+      status: string;
+      width: number;
     };
     DerivedProjectSummaryOutput: {
       aspect_ratio: "9:16" | "16:9" | "1:1";
@@ -1582,12 +1640,20 @@ export interface components {
       voiceover_text?: string;
     };
     ShotDispatchOutput: {
+      avatar_asset_id?: string | null;
+      avatar_owner_scope?: "platform" | "tenant" | null;
       credits_reserved: number | null;
+      lip_sync_enabled?: boolean;
+      locale?: string | null;
       project_id: string;
       provisional: boolean;
       shot_id: string;
+      shot_kind?: "standard_gen" | "avatar_talking_head" | "product_holding_live";
       status: string;
+      target_region?: string | null;
       version: number;
+      voice_asset_id?: string | null;
+      voice_owner_scope?: "platform" | "tenant" | null;
     };
     ShotListOutput: {
       is_legacy_single_clip: boolean;
@@ -1599,6 +1665,8 @@ export interface components {
       shot_ids: Array<string>;
     };
     ShotOutput: {
+      avatar_asset_id?: string | null;
+      avatar_owner_scope?: "platform" | "tenant" | null;
       bound_fact_ids: Array<string>;
       bound_facts?: Array<components["schemas"]["ShotBoundFactItem"]>;
       caption_text: string;
@@ -1611,11 +1679,17 @@ export interface components {
       keyframe_url: string | null;
       latest_error_code?: string | null;
       latest_user_message?: string | null;
+      lip_sync_enabled?: boolean;
+      locale?: string | null;
       position: number;
+      shot_kind?: "standard_gen" | "avatar_talking_head" | "product_holding_live";
       status: string;
+      target_region?: string | null;
       transition_type: "none" | "fade" | "dissolve" | "wipe_left" | "slide_left";
       updated_at: string;
       visual_prompt: string;
+      voice_asset_id?: string | null;
+      voice_owner_scope?: "platform" | "tenant" | null;
       voiceover_text: string;
     };
     ShotRegenerateInput: {
@@ -1846,6 +1920,7 @@ export interface components {
       title: string;
     };
     StudioProjectDetailOutput: {
+      ai_disclosure?: components["schemas"]["AiDisclosureOutput"] | null;
       aspect_ratio: string;
       context_pointers: components["schemas"]["EcosystemContextPointersModel"];
       created_at: string;
@@ -1853,6 +1928,7 @@ export interface components {
       credits_reserved: number;
       credits_settled: number;
       delivery_envelope_ready: boolean;
+      derivation_kind?: "aspect_ratio" | "multilingual_dub" | null;
       error_code?: string | null;
       fast_mode?: boolean;
       final_video_url: string | null;
@@ -1860,13 +1936,16 @@ export interface components {
       id: string;
       is_archived?: boolean;
       is_legacy_single_clip: boolean;
+      language?: string;
       latest_event_sequence: number;
       latest_storyboard_id?: string | null;
       latest_storyboard_job_id?: string | null;
+      parent_project_id?: string | null;
       product_id?: string | null;
       product_title?: string | null;
       promoted_to_project_id?: string | null;
       provisional: boolean;
+      source_locale?: string | null;
       status: string;
       storyboard_id: string | null;
       target_duration_seconds: number;
@@ -1882,9 +1961,12 @@ export interface components {
       aspect_ratio: string;
       completed_shot_count: number;
       credits_used: number;
+      derivation_kind?: "aspect_ratio" | "multilingual_dub" | null;
+      error_code?: string | null;
       fast_mode?: boolean;
       id: string;
       is_archived?: boolean;
+      parent_project_id?: string | null;
       product_title?: string | null;
       provisional: boolean;
       shot_count: number;
@@ -2073,6 +2155,10 @@ export interface components {
       languages?: Array<string>;
       name: string;
       voice_id: string;
+    };
+    UpdateAiDisclosureInput: {
+      acknowledge_disclosure_responsibility?: boolean;
+      visible_badge: boolean;
     };
     UploadCompleteInput: {
       expected_sha256?: string | null;
@@ -2415,6 +2501,7 @@ export interface components {
   };
 }
 
+export type AiDisclosureOutput = components["schemas"]["AiDisclosureOutput"];
 export type ApprovalAuditOutput = components["schemas"]["ApprovalAuditOutput"];
 export type ApprovalCardOutput = components["schemas"]["ApprovalCardOutput"];
 export type ApprovalDecision = components["schemas"]["ApprovalDecision"];
@@ -2465,6 +2552,7 @@ export type CreditBalanceOutput = components["schemas"]["CreditBalanceOutput"];
 export type CreditEstimateBreakdownItem = components["schemas"]["CreditEstimateBreakdownItem"];
 export type CreditEstimateInput = components["schemas"]["CreditEstimateInput"];
 export type CreditEstimateOutput = components["schemas"]["CreditEstimateOutput"];
+export type CreditEstimateShotSpecInput = components["schemas"]["CreditEstimateShotSpecInput"];
 export type CreditLedgerEntryItem = components["schemas"]["CreditLedgerEntryItem"];
 export type CreditLedgerPage = components["schemas"]["CreditLedgerPage"];
 export type CsrfTokenOutput = components["schemas"]["CsrfTokenOutput"];
@@ -2472,11 +2560,14 @@ export type CtaPolicyDefinition = components["schemas"]["CtaPolicyDefinition"];
 export type DeleteAccountOutput = components["schemas"]["DeleteAccountOutput"];
 export type DeliveryContextPointersOutput = components["schemas"]["DeliveryContextPointersOutput"];
 export type DeliveryEnvelopeOutput = components["schemas"]["DeliveryEnvelopeOutput"];
+export type DeriveAspectRatiosDryRunOutput = components["schemas"]["DeriveAspectRatiosDryRunOutput"];
 export type DeriveAspectRatiosInput = components["schemas"]["DeriveAspectRatiosInput"];
 export type DeriveAspectRatiosOutput = components["schemas"]["DeriveAspectRatiosOutput"];
+export type DeriveLocalesDryRunOutput = components["schemas"]["DeriveLocalesDryRunOutput"];
 export type DeriveLocalesInput = components["schemas"]["DeriveLocalesInput"];
 export type DeriveLocalesOutput = components["schemas"]["DeriveLocalesOutput"];
 export type DeriveVersionInput = components["schemas"]["DeriveVersionInput"];
+export type DerivedProjectDryRunSummaryOutput = components["schemas"]["DerivedProjectDryRunSummaryOutput"];
 export type DerivedProjectSummaryOutput = components["schemas"]["DerivedProjectSummaryOutput"];
 export type EcosystemContextPointersModel = components["schemas"]["EcosystemContextPointersModel"];
 export type EffectClass = components["schemas"]["EffectClass"];
@@ -2686,6 +2777,7 @@ export type TicketExchangeInput = components["schemas"]["TicketExchangeInput"];
 export type ToolRunStatus = components["schemas"]["ToolRunStatus"];
 export type TtsVoiceListOutput = components["schemas"]["TtsVoiceListOutput"];
 export type TtsVoiceOutput = components["schemas"]["TtsVoiceOutput"];
+export type UpdateAiDisclosureInput = components["schemas"]["UpdateAiDisclosureInput"];
 export type UploadCompleteInput = components["schemas"]["UploadCompleteInput"];
 export type UploadCompleteOutput = components["schemas"]["UploadCompleteOutput"];
 export type UploadContentAckOutput = components["schemas"]["UploadContentAckOutput"];
@@ -4699,6 +4791,7 @@ export interface paths {
           cursor?: string | null;
           include_archived?: boolean;
           limit?: number;
+          parent_project_id?: string | null;
           q?: string | null;
           status?: string | null;
         };
@@ -4762,6 +4855,32 @@ export interface paths {
       };
     };
   };
+  "/api/v1/studio/video-projects/{project_id}/ai-disclosure": {
+    put: {
+      parameters: {
+        path: {
+          project_id: string;
+        };
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["UpdateAiDisclosureInput"];
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["AiDisclosureOutput"];
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
   "/api/v1/studio/video-projects/{project_id}/derive-aspect-ratios": {
     post: {
       parameters: {
@@ -4778,6 +4897,11 @@ export interface paths {
         };
       };
       responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["DeriveAspectRatiosDryRunOutput"];
+          };
+        };
         "201": {
           content: {
             "application/json": components["schemas"]["DeriveAspectRatiosOutput"];
@@ -4795,7 +4919,7 @@ export interface paths {
     post: {
       parameters: {
         header: {
-          "Idempotency-Key": string;
+          "Idempotency-Key"?: string | null;
         };
         path: {
           project_id: string;
@@ -4807,6 +4931,11 @@ export interface paths {
         };
       };
       responses: {
+        "200": {
+          content: {
+            "application/json": components["schemas"]["DeriveLocalesDryRunOutput"];
+          };
+        };
         "201": {
           content: {
             "application/json": components["schemas"]["DeriveLocalesOutput"];
@@ -5841,6 +5970,9 @@ export interface paths {
     };
     post: {
       parameters: {
+        header: {
+          "Idempotency-Key"?: string | null;
+        };
         path: {
           project_id: string;
         };

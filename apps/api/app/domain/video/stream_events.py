@@ -143,12 +143,18 @@ def build_shot_updated_payload(
     shot_id: UUID,
     position: int,
     invalidated_downstream: bool,
+    shot_kind: str | None = None,
+    locale: str | None = None,
 ) -> dict[str, Any]:
-    payload = {
+    payload: dict[str, Any] = {
         "shot_id": str(shot_id),
         "position": int(position),
         "invalidated_downstream": bool(invalidated_downstream),
     }
+    if shot_kind is not None:
+        payload["shot_kind"] = shot_kind
+    if locale is not None:
+        payload["locale"] = locale
     assert_sanitized_event_payload(EVENT_SHOT_UPDATED, payload)
     return payload
 
@@ -259,6 +265,8 @@ def build_shot_regenerating_payload(
     previous_version: int,
     credits_reserved: int | None = None,
     provisional: bool = True,
+    shot_kind: str | None = None,
+    locale: str | None = None,
 ) -> dict[str, Any]:
     payload: dict[str, Any] = {
         "shot_id": str(shot_id),
@@ -268,6 +276,10 @@ def build_shot_regenerating_payload(
     }
     if credits_reserved is not None:
         payload["credits_reserved"] = int(credits_reserved)
+    if shot_kind is not None:
+        payload["shot_kind"] = shot_kind
+    if locale is not None:
+        payload["locale"] = locale
     assert_sanitized_event_payload(EVENT_SHOT_REGENERATING, payload)
     return payload
 

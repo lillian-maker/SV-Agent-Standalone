@@ -19,7 +19,9 @@
             "caption_text": "早起通勤，一杯热咖啡能撑多久？",
             "duration_seconds": 3,
             "transition_type": "dissolve",
-            "bound_fact_ids": ["88888888-8888-4888-8888-888888888801"],
+            "bound_fact_ids": [
+              "88888888-8888-4888-8888-888888888801"
+            ],
             "bound_facts": [
               {
                 "fact_id": "88888888-8888-4888-8888-888888888801",
@@ -35,7 +37,15 @@
             "invalidated_downstream": false,
             "latest_error_code": null,
             "latest_user_message": null,
-            "updated_at": "2026-12-27T08:01:05Z"
+            "updated_at": "2026-12-27T08:01:05Z",
+            "shot_kind": "standard_gen",
+            "avatar_asset_id": null,
+            "avatar_owner_scope": null,
+            "voice_asset_id": null,
+            "voice_owner_scope": null,
+            "locale": "zh-CN",
+            "target_region": null,
+            "lip_sync_enabled": false
           },
           {
             "id": "55555555-5555-4555-8555-555555555502",
@@ -45,7 +55,9 @@
             "caption_text": "6 小时恒温保温",
             "duration_seconds": 3,
             "transition_type": "fade",
-            "bound_fact_ids": ["88888888-8888-4888-8888-888888888801"],
+            "bound_fact_ids": [
+              "88888888-8888-4888-8888-888888888801"
+            ],
             "bound_facts": [
               {
                 "fact_id": "88888888-8888-4888-8888-888888888801",
@@ -61,7 +73,15 @@
             "invalidated_downstream": false,
             "latest_error_code": null,
             "latest_user_message": null,
-            "updated_at": "2026-12-27T08:01:45Z"
+            "updated_at": "2026-12-27T08:01:45Z",
+            "shot_kind": "standard_gen",
+            "avatar_asset_id": null,
+            "avatar_owner_scope": null,
+            "voice_asset_id": null,
+            "voice_owner_scope": null,
+            "locale": "zh-CN",
+            "target_region": null,
+            "lip_sync_enabled": false
           },
           {
             "id": "55555555-5555-4555-8555-555555555503",
@@ -71,7 +91,9 @@
             "caption_text": "食品级 304 不锈钢内胆",
             "duration_seconds": 3,
             "transition_type": "dissolve",
-            "bound_fact_ids": ["88888888-8888-4888-8888-888888888802"],
+            "bound_fact_ids": [
+              "88888888-8888-4888-8888-888888888802"
+            ],
             "bound_facts": [
               {
                 "fact_id": "88888888-8888-4888-8888-888888888802",
@@ -87,7 +109,15 @@
             "invalidated_downstream": false,
             "latest_error_code": null,
             "latest_user_message": null,
-            "updated_at": "2026-12-27T08:01:55Z"
+            "updated_at": "2026-12-27T08:01:55Z",
+            "shot_kind": "standard_gen",
+            "avatar_asset_id": null,
+            "avatar_owner_scope": null,
+            "voice_asset_id": null,
+            "voice_owner_scope": null,
+            "locale": "zh-CN",
+            "target_region": null,
+            "lip_sync_enabled": false
           },
           {
             "id": "55555555-5555-4555-8555-555555555504",
@@ -97,7 +127,9 @@
             "caption_text": "380ml 轻便随行容量",
             "duration_seconds": 3,
             "transition_type": "fade",
-            "bound_fact_ids": ["88888888-8888-4888-8888-888888888803"],
+            "bound_fact_ids": [
+              "88888888-8888-4888-8888-888888888803"
+            ],
             "bound_facts": [
               {
                 "fact_id": "88888888-8888-4888-8888-888888888803",
@@ -113,7 +145,15 @@
             "invalidated_downstream": false,
             "latest_error_code": null,
             "latest_user_message": null,
-            "updated_at": "2026-12-27T08:02:05Z"
+            "updated_at": "2026-12-27T08:02:05Z",
+            "shot_kind": "standard_gen",
+            "avatar_asset_id": null,
+            "avatar_owner_scope": null,
+            "voice_asset_id": null,
+            "voice_owner_scope": null,
+            "locale": "zh-CN",
+            "target_region": null,
+            "lip_sync_enabled": false
           },
           {
             "id": "55555555-5555-4555-8555-555555555505",
@@ -123,7 +163,9 @@
             "caption_text": "全天通勤随行保温",
             "duration_seconds": 3,
             "transition_type": "none",
-            "bound_fact_ids": ["88888888-8888-4888-8888-888888888801"],
+            "bound_fact_ids": [
+              "88888888-8888-4888-8888-888888888801"
+            ],
             "bound_facts": [
               {
                 "fact_id": "88888888-8888-4888-8888-888888888801",
@@ -139,7 +181,15 @@
             "invalidated_downstream": false,
             "latest_error_code": null,
             "latest_user_message": null,
-            "updated_at": "2026-12-27T08:02:15Z"
+            "updated_at": "2026-12-27T08:02:15Z",
+            "shot_kind": "standard_gen",
+            "avatar_asset_id": null,
+            "avatar_owner_scope": null,
+            "voice_asset_id": null,
+            "voice_owner_scope": null,
+            "locale": "zh-CN",
+            "target_region": null,
+            "lip_sync_enabled": false
           }
         ]
       }
@@ -163,7 +213,9 @@
             "caption_text": "户外露营随行保温",
             "duration_seconds": 5,
             "transition_type": "dissolve",
-            "bound_fact_ids": ["88888888-8888-4888-8888-888888888801"],
+            "bound_fact_ids": [
+              "88888888-8888-4888-8888-888888888801"
+            ],
             "bound_facts": [
               {
                 "fact_id": "88888888-8888-4888-8888-888888888801",
@@ -179,7 +231,15 @@
             "invalidated_downstream": false,
             "latest_error_code": null,
             "latest_user_message": null,
-            "updated_at": "2026-12-27T08:01:05Z"
+            "updated_at": "2026-12-27T08:01:05Z",
+            "shot_kind": "standard_gen",
+            "avatar_asset_id": null,
+            "avatar_owner_scope": null,
+            "voice_asset_id": null,
+            "voice_owner_scope": null,
+            "locale": "zh-CN",
+            "target_region": null,
+            "lip_sync_enabled": false
           },
           {
             "id": "55555555-5555-4555-8555-555555555542",
@@ -189,7 +249,9 @@
             "caption_text": "6 小时恒温保温",
             "duration_seconds": 5,
             "transition_type": "fade",
-            "bound_fact_ids": ["88888888-8888-4888-8888-888888888801"],
+            "bound_fact_ids": [
+              "88888888-8888-4888-8888-888888888801"
+            ],
             "bound_facts": [
               {
                 "fact_id": "88888888-8888-4888-8888-888888888801",
@@ -205,7 +267,15 @@
             "invalidated_downstream": false,
             "latest_error_code": "VIDEO_PROVIDER_RATE_LIMITED",
             "latest_user_message": "当前生成请求较多，已触发频次保护，请稍后重试。",
-            "updated_at": "2026-12-27T08:01:12Z"
+            "updated_at": "2026-12-27T08:01:12Z",
+            "shot_kind": "standard_gen",
+            "avatar_asset_id": null,
+            "avatar_owner_scope": null,
+            "voice_asset_id": null,
+            "voice_owner_scope": null,
+            "locale": "zh-CN",
+            "target_region": null,
+            "lip_sync_enabled": false
           },
           {
             "id": "55555555-5555-4555-8555-555555555543",
@@ -215,7 +285,9 @@
             "caption_text": "轻便随行装热茶",
             "duration_seconds": 5,
             "transition_type": "none",
-            "bound_fact_ids": ["88888888-8888-4888-8888-888888888803"],
+            "bound_fact_ids": [
+              "88888888-8888-4888-8888-888888888803"
+            ],
             "bound_facts": [
               {
                 "fact_id": "88888888-8888-4888-8888-888888888803",
@@ -231,7 +303,15 @@
             "invalidated_downstream": false,
             "latest_error_code": null,
             "latest_user_message": null,
-            "updated_at": "2026-12-27T08:01:12Z"
+            "updated_at": "2026-12-27T08:01:12Z",
+            "shot_kind": "standard_gen",
+            "avatar_asset_id": null,
+            "avatar_owner_scope": null,
+            "voice_asset_id": null,
+            "voice_owner_scope": null,
+            "locale": "zh-CN",
+            "target_region": null,
+            "lip_sync_enabled": false
           }
         ]
       }
@@ -264,7 +344,9 @@
         "caption_text": "密封防漏更安心",
         "duration_seconds": 3,
         "transition_type": "fade",
-        "bound_fact_ids": ["88888888-8888-4888-8888-888888888801"]
+        "bound_fact_ids": [
+          "88888888-8888-4888-8888-888888888801"
+        ]
       },
       "response": {
         "id": "55555555-5555-4555-8555-555555555506",
@@ -274,7 +356,9 @@
         "caption_text": "密封防漏更安心",
         "duration_seconds": 3,
         "transition_type": "fade",
-        "bound_fact_ids": ["88888888-8888-4888-8888-888888888801"],
+        "bound_fact_ids": [
+          "88888888-8888-4888-8888-888888888801"
+        ],
         "bound_facts": [
           {
             "fact_id": "88888888-8888-4888-8888-888888888801",
@@ -290,7 +374,15 @@
         "invalidated_downstream": true,
         "latest_error_code": null,
         "latest_user_message": null,
-        "updated_at": "2026-12-27T08:01:10Z"
+        "updated_at": "2026-12-27T08:01:10Z",
+        "shot_kind": "standard_gen",
+        "avatar_asset_id": null,
+        "avatar_owner_scope": null,
+        "voice_asset_id": null,
+        "voice_owner_scope": null,
+        "locale": "zh-CN",
+        "target_region": null,
+        "lip_sync_enabled": false
       }
     },
     {
@@ -303,7 +395,9 @@
         "visual_prompt": "测试未确认卖点",
         "voiceover_text": "未核验宣称",
         "duration_seconds": 3,
-        "bound_fact_ids": ["88888888-8888-4888-8888-888888888899"]
+        "bound_fact_ids": [
+          "88888888-8888-4888-8888-888888888899"
+        ]
       },
       "response": {
         "type": "/problems/fact-not-confirmed",
@@ -321,7 +415,9 @@
       "status": 200,
       "content_type": "application/json",
       "request": {
-        "shot_ids": ["55555555-5555-4555-8555-555555555501"]
+        "shot_ids": [
+          "55555555-5555-4555-8555-555555555501"
+        ]
       },
       "response": {
         "project_id": "22222222-2222-4222-8222-222222222201",
@@ -336,7 +432,9 @@
             "caption_text": "早起通勤，一杯热咖啡能撑多久？",
             "duration_seconds": 3,
             "transition_type": "dissolve",
-            "bound_fact_ids": ["88888888-8888-4888-8888-888888888801"],
+            "bound_fact_ids": [
+              "88888888-8888-4888-8888-888888888801"
+            ],
             "bound_facts": [
               {
                 "fact_id": "88888888-8888-4888-8888-888888888801",
@@ -352,7 +450,15 @@
             "invalidated_downstream": true,
             "latest_error_code": null,
             "latest_user_message": null,
-            "updated_at": "2026-12-27T08:01:15Z"
+            "updated_at": "2026-12-27T08:01:15Z",
+            "shot_kind": "standard_gen",
+            "avatar_asset_id": null,
+            "avatar_owner_scope": null,
+            "voice_asset_id": null,
+            "voice_owner_scope": null,
+            "locale": "zh-CN",
+            "target_region": null,
+            "lip_sync_enabled": false
           }
         ]
       }
@@ -364,7 +470,9 @@
       "status": 422,
       "content_type": "application/problem+json",
       "request": {
-        "shot_ids": ["55555555-5555-4555-8555-555555555599"]
+        "shot_ids": [
+          "55555555-5555-4555-8555-555555555599"
+        ]
       },
       "response": {
         "type": "/problems/shot-order-invalid",
@@ -429,7 +537,9 @@
         "caption_text": "早起通勤，一杯热咖啡能撑多久？",
         "duration_seconds": 3,
         "transition_type": "dissolve",
-        "bound_fact_ids": ["88888888-8888-4888-8888-888888888801"],
+        "bound_fact_ids": [
+          "88888888-8888-4888-8888-888888888801"
+        ],
         "bound_facts": [
           {
             "fact_id": "88888888-8888-4888-8888-888888888801",
@@ -445,7 +555,15 @@
         "invalidated_downstream": true,
         "latest_error_code": null,
         "latest_user_message": null,
-        "updated_at": "2026-12-27T08:01:20Z"
+        "updated_at": "2026-12-27T08:01:20Z",
+        "shot_kind": "standard_gen",
+        "avatar_asset_id": null,
+        "avatar_owner_scope": null,
+        "voice_asset_id": null,
+        "voice_owner_scope": null,
+        "locale": "zh-CN",
+        "target_region": null,
+        "lip_sync_enabled": false
       }
     },
     {
@@ -455,7 +573,9 @@
       "status": 422,
       "content_type": "application/problem+json",
       "request": {
-        "bound_fact_ids": ["88888888-8888-4888-8888-888888888899"]
+        "bound_fact_ids": [
+          "88888888-8888-4888-8888-888888888899"
+        ]
       },
       "response": {
         "type": "/problems/fact-not-confirmed",
@@ -530,7 +650,9 @@
       "path": "/api/v1/video-projects/{project_id}/shots/{shot_id}/regenerate",
       "status": 202,
       "content_type": "application/json",
-      "request": { "reason": "光线略暗，希望重新生成更明亮的镜头" },
+      "request": {
+        "reason": "光线略暗，希望重新生成更明亮的镜头"
+      },
       "response": {
         "project_id": "22222222-2222-4222-8222-222222222201",
         "shot_id": "55555555-5555-4555-8555-555555555503",
@@ -579,7 +701,15 @@
         "invalidated_downstream": false,
         "latest_error_code": null,
         "latest_user_message": null,
-        "updated_at": "2026-12-27T08:01:40Z"
+        "updated_at": "2026-12-27T08:01:40Z",
+        "shot_kind": "standard_gen",
+        "avatar_asset_id": null,
+        "avatar_owner_scope": null,
+        "voice_asset_id": null,
+        "voice_owner_scope": null,
+        "locale": "zh-CN",
+        "target_region": null,
+        "lip_sync_enabled": false
       }
     },
     {
@@ -709,7 +839,10 @@
       "path": "/api/v1/storyboards/{storyboard_id}/approval-events",
       "status": 201,
       "content_type": "application/json",
-      "request": { "decision": "approved", "reason": "卖点与画面结构已核对" },
+      "request": {
+        "decision": "approved",
+        "reason": "卖点与画面结构已核对"
+      },
       "response": {
         "id": "44444444-4444-4444-8444-444444444420",
         "storyboard_id": "44444444-4444-4444-8444-444444444401",
@@ -724,7 +857,9 @@
       "path": "/api/v1/storyboards/{storyboard_id}/approval-events",
       "status": 409,
       "content_type": "application/problem+json",
-      "request": { "decision": "approved" },
+      "request": {
+        "decision": "approved"
+      },
       "response": {
         "type": "/problems/storyboard-stale",
         "title": "Storyboard is stale",
@@ -740,7 +875,10 @@
       "path": "/api/v1/video-projects/{project_id}/gates/{gate_key}",
       "status": 200,
       "content_type": "application/json",
-      "request": { "decision": "approved", "rationale": "脚本合规，继续生成" },
+      "request": {
+        "decision": "approved",
+        "rationale": "脚本合规，继续生成"
+      },
       "response": {
         "id": "22222222-2222-4222-8222-222222222201",
         "title": "Northwind 便携恒温随行杯 15秒竖版",
@@ -754,7 +892,11 @@
         "is_archived": false,
         "is_legacy_single_clip": false,
         "gates": [
-          { "gate_key": "script", "status": "approved", "updated_at": "2026-12-27T08:00:30Z" }
+          {
+            "gate_key": "script",
+            "status": "approved",
+            "updated_at": "2026-12-27T08:00:30Z"
+          }
         ],
         "credits_reserved": 0,
         "credits_settled": 0,
@@ -763,6 +905,8 @@
         "latest_event_sequence": 3,
         "final_video_url": null,
         "delivery_envelope_ready": false,
+        "language": "zh-CN",
+        "source_locale": null,
         "context_pointers": {
           "tenant_id": "11111111-1111-4111-8111-111111111101",
           "scope_id": null,
@@ -780,7 +924,9 @@
       "path": "/api/v1/video-projects/{project_id}/gates/{gate_key}",
       "status": 409,
       "content_type": "application/problem+json",
-      "request": { "decision": "revise" },
+      "request": {
+        "decision": "revise"
+      },
       "response": {
         "type": "/problems/invalid-video-project-transition",
         "title": "Gate decision rejected",
@@ -796,7 +942,11 @@
       "path": "/api/v1/video-projects/{project_id}/assemble",
       "status": 202,
       "content_type": "application/json",
-      "request": { "transition_type": "dissolve", "voice_id": "voice-warm-zh-1", "enable_background_music": true },
+      "request": {
+        "transition_type": "dissolve",
+        "voice_id": "voice-warm-zh-1",
+        "enable_background_music": true
+      },
       "response": {
         "project_id": "22222222-2222-4222-8222-222222222201",
         "status": "running",

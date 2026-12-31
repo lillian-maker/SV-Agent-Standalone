@@ -167,9 +167,9 @@ async def test_desktop_alias_returns_200_matches_direct_v1_and_records_prefix(
         ("POST", "/api/v1/auth/exchange"),
         *UPLOAD_SIGNATURE_SELF_GUARDED_ROUTES,
     }
-    assert len(ROUTE_AUTH_POLICIES) == 155
+    assert len(ROUTE_AUTH_POLICIES) == 156
     assert route_keys - set(ROUTE_AUTH_POLICIES) == expected_non_policy
-    assert len(route_keys) == len(ROUTE_AUTH_POLICIES) + len(expected_non_policy) == 169
+    assert len(route_keys) == len(ROUTE_AUTH_POLICIES) + len(expected_non_policy) == 170
     assert {("GET", "/api/v1/auth/login"), ("GET", "/api/v1/auth/callback"), ("POST", "/api/v1/auth/exchange")} <= WEB_PUBLIC_AUTH_ROUTES
     assert {("GET", "/health/live"), ("GET", "/health/ready")} <= EXEMPT_ROUTES
     assert {

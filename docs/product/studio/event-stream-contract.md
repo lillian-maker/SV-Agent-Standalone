@@ -95,7 +95,7 @@
 ## 7. 数字人与多语言可选载荷字段（B9 / AD-12）
 
 - 保持既有 18 种封闭事件类型不变，不新增事件类型。
-- `shot.*` 与 `assembly.*` 事件 `payload` 允许可选携带：
+- `shot.updated`、`shot.generation_started`、`shot.regenerating` 与 `assembly.*` 事件 `payload` 允许可选携带：
   - `shot_kind`（`standard_gen` / `avatar_talking_head` / `product_holding_live`）
   - `locale`（BCP-47，如 `zh-CN`、`en-US`）
 - 脱敏红线新增禁用键：`provider_catalog_ref`（严禁泄露内部供应商形象/音色目录引用）。

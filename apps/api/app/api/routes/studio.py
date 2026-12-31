@@ -52,6 +52,7 @@ from app.adapters.storage.object_store import DualWriteObjectStore, build_object
 from app.api.account_context import AccountContextDependency
 from app.api.problems import ApiProblem
 from app.api.routes.product_imports import get_ssrf_guard
+from app.api.routes.studio_avatar_dubbing import AiDisclosureOutput
 from app.application.budget_overrides import (
     BudgetOverrideError,
     apply_budget_override,
@@ -410,6 +411,9 @@ class StudioProjectSummary(BaseModel):
     product_title: str | None = None
     fast_mode: bool = False
     is_archived: bool = False
+    parent_project_id: UUID | None = None
+    derivation_kind: Literal["aspect_ratio", "multilingual_dub"] | None = None
+    error_code: str | None = None
     updated_at: str
 
 
@@ -453,6 +457,11 @@ class StudioProjectDetailOutput(BaseModel):
     product_title: str | None = None
     fast_mode: bool = False
     is_archived: bool = False
+    parent_project_id: UUID | None = None
+    derivation_kind: Literal["aspect_ratio", "multilingual_dub"] | None = None
+    language: str = "zh-CN"
+    source_locale: str | None = None
+    ai_disclosure: AiDisclosureOutput | None = None
     is_legacy_single_clip: bool
     gates: list[GateStateSummary]
     credits_reserved: int
@@ -522,6 +531,16 @@ class ShotOutput(BaseModel):
     invalidated_downstream: bool
     latest_error_code: str | None = None
     latest_user_message: str | None = None
+    shot_kind: Literal["standard_gen", "avatar_talking_head", "product_holding_live"] = (
+        "standard_gen"
+    )
+    avatar_asset_id: UUID | None = None
+    avatar_owner_scope: Literal["platform", "tenant"] | None = None
+    voice_asset_id: UUID | None = None
+    voice_owner_scope: Literal["platform", "tenant"] | None = None
+    locale: str | None = "zh-CN"
+    target_region: str | None = None
+    lip_sync_enabled: bool = False
     updated_at: str
 
 
@@ -592,6 +611,16 @@ class ShotDispatchOutput(BaseModel):
     status: str
     credits_reserved: int | None
     provisional: bool
+    shot_kind: Literal["standard_gen", "avatar_talking_head", "product_holding_live"] = (
+        "standard_gen"
+    )
+    avatar_asset_id: UUID | None = None
+    avatar_owner_scope: Literal["platform", "tenant"] | None = None
+    voice_asset_id: UUID | None = None
+    voice_owner_scope: Literal["platform", "tenant"] | None = None
+    locale: str | None = "zh-CN"
+    target_region: str | None = None
+    lip_sync_enabled: bool = False
 
 
 class BatchShotDispatchOutput(BaseModel):
@@ -678,15 +707,29 @@ class AssetReuseInput(BaseModel):
     aspect_ratio: AspectRatioLiteral
 
 
+class CreditEstimateShotSpecInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    duration_seconds: int = Field(ge=1, le=15)
+    shot_kind: Literal["standard_gen", "avatar_talking_head", "product_holding_live"] = (
+        "standard_gen"
+    )
+    lip_sync_enabled: bool = False
+
+
 class CreditEstimateInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    scope: Literal["project", "shots"] = "project"
     target_duration_seconds: Literal[15, 30]
     aspect_ratio: AspectRatioLiteral
     shot_count: int = Field(ge=1, le=20)
     quality_tier: Literal["standard", "high"] = "standard"
     include_voiceover: bool = True
     shot_durations: list[int] | None = Field(default=None, min_length=1, max_length=12)
+    shot_specs: list[CreditEstimateShotSpecInput] | None = Field(
+        default=None, min_length=1, max_length=12
+    )
 
 
 class CreditEstimateBreakdownItem(BaseModel):
@@ -1053,6 +1096,20 @@ def _shot_media_url(
     )
 
 
+def _studio_derivation_kind(
+    project: VideoProject,
+) -> Literal["aspect_ratio", "multilingual_dub"] | None:
+    raw = project.derivation_kind
+    if not raw and isinstance(project.brief, dict):
+        raw_brief = project.brief.get("derivation_kind")
+        raw = str(raw_brief) if raw_brief else None
+    if raw == "aspect_ratio":
+        return "aspect_ratio"
+    if raw in {"multilingual_dub", "locale"}:
+        return "multilingual_dub"
+    return None
+
+
 def _shot_out(
     shot: VideoShot,
     *,
@@ -1080,6 +1137,14 @@ def _shot_out(
         invalidated_downstream=shot.invalidated_downstream,
         latest_error_code=latest_error_code,
         latest_user_message=_shot_error_user_message(latest_error_code),
+        shot_kind=shot.shot_kind.value,  # type: ignore[arg-type]
+        avatar_asset_id=shot.avatar_asset_id,
+        avatar_owner_scope=shot.avatar_owner_scope,  # type: ignore[arg-type]
+        voice_asset_id=shot.voice_asset_id,
+        voice_owner_scope=shot.voice_owner_scope,  # type: ignore[arg-type]
+        locale=shot.locale or None,
+        target_region=shot.target_region,
+        lip_sync_enabled=bool(shot.lip_sync_enabled),
         updated_at=_utc_iso(shot.updated_at) or "",
     )
 
@@ -1305,6 +1370,61 @@ async def _project_detail_out(
                 break
     fallback_error_code = project.current_step.error_code if project.current_step is not None else None
     detail_error_code = blocked_code or fallback_error_code
+    from app.domain.video.avatar_rights import (
+        AI_BADGE_PLACEHOLDER_BY_LOCALE,
+        CURRENT_AVATAR_RIGHTS_POLICY_VERSION,
+        AiDisclosureError,
+        project_ai_disclosure_trigger_shots,
+        resolve_project_ai_disclosure_policy,
+    )
+    from app.domain.video.locales import (
+        TargetRegionInvalidError,
+        TargetRegionRequiredError,
+        normalize_locale_bcp47,
+    )
+
+    ai_disclosure_out: AiDisclosureOutput | None = None
+    if project_ai_disclosure_trigger_shots(project, shots):
+        try:
+            pol = resolve_project_ai_disclosure_policy(project=project, shots=shots)
+            if pol is not None:
+                ai_disclosure_out = AiDisclosureOutput(**pol.to_dict())
+        except (TargetRegionRequiredError, TargetRegionInvalidError):
+            brief_lang = normalize_locale_bcp47(
+                str(project.brief.get("language") or "zh-CN")
+                if isinstance(project.brief, dict)
+                else "zh-CN"
+            )
+            ai_disclosure_out = AiDisclosureOutput(
+                required=True,
+                implicit_metadata_applied=True,
+                policy_version=CURRENT_AVATAR_RIGHTS_POLICY_VERSION,
+                target_region=None,
+                locale=brief_lang,
+                visible_badge_applied=True,
+                badge_text=AI_BADGE_PLACEHOLDER_BY_LOCALE.get(brief_lang, "AI-generated"),
+                user_opted_out_visible_badge=False,
+            )
+        except AiDisclosureError:
+            pol = resolve_project_ai_disclosure_policy(
+                project=project,
+                shots=shots,
+                visible_badge=True,
+                acknowledge_disclosure_responsibility=False,
+            )
+            if pol is not None:
+                ai_disclosure_out = AiDisclosureOutput(**pol.to_dict())
+    brief_dict = project.brief if isinstance(project.brief, dict) else {}
+    detail_language = normalize_locale_bcp47(str(brief_dict.get("language") or "zh-CN"))
+    detail_derivation_kind = _studio_derivation_kind(project)
+    raw_source_locale = brief_dict.get("source_locale")
+    detail_source_locale: str | None = (
+        normalize_locale_bcp47(raw_source_locale)
+        if detail_derivation_kind == "multilingual_dub"
+        and isinstance(raw_source_locale, str)
+        and raw_source_locale.strip()
+        else None
+    )
     return StudioProjectDetailOutput(
         id=project.id,
         title=project.title,
@@ -1324,6 +1444,11 @@ async def _project_detail_out(
         product_title=resolved_product_title,
         fast_mode=_derive_fast_mode(project),
         is_archived=project.archived_at is not None,
+        parent_project_id=project.parent_project_id,
+        derivation_kind=detail_derivation_kind,
+        language=detail_language,
+        source_locale=detail_source_locale,
+        ai_disclosure=ai_disclosure_out,
         is_legacy_single_clip=is_legacy,
         gates=_gates_out(project, shots=shots),
         credits_reserved=summary.credits_reserved_active,
@@ -1667,6 +1792,7 @@ async def list_studio_video_projects(
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
     status_filter: Annotated[str | None, Query(alias="status")] = None,
     include_archived: Annotated[bool, Query()] = False,
+    parent_project_id: Annotated[UUID | None, Query()] = None,
     q: Annotated[str | None, Query(max_length=120)] = None,
 ) -> StudioProjectPage:
     stmt = select(VideoProjectRecord).where(
@@ -1674,6 +1800,8 @@ async def list_studio_video_projects(
     )
     if not include_archived:
         stmt = stmt.where(VideoProjectRecord.archived_at.is_(None))
+    if parent_project_id is not None:
+        stmt = stmt.where(VideoProjectRecord.parent_project_id == parent_project_id)
     if q and q.strip():
         stmt = stmt.where(VideoProjectRecord.title.ilike(f"%{q.strip()}%"))
     if cursor:
@@ -1731,10 +1859,29 @@ async def list_studio_video_projects(
             )
             if chosen is not None:
                 asset_thumb_by_project[pid] = f"/api/v1/media-assets/{chosen}/file"
+    shots_by_project, blocked_error_by_version_id = (
+        await shot_repo.list_shots_with_blocked_errors(proj_ids)
+    )
     items: list[StudioProjectSummary] = []
     for proj in loaded_projects:
-        shots = await shot_repo.list_shots(proj.id)
-        derived_status = derive_studio_project_status(proj, shots).value
+        shots = shots_by_project.get(proj.id, [])
+        blocked_code: str | None = None
+        for s in shots:
+            if s.archived_at is not None or s.current_version_id is None:
+                continue
+            if s.status is ShotStatus.PENDING:
+                found_code = blocked_error_by_version_id.get(s.current_version_id)
+                if found_code:
+                    blocked_code = found_code
+                    break
+        fallback_error_code = proj.current_step.error_code if proj.current_step is not None else None
+        summary_error_code = blocked_code or fallback_error_code
+        derived_status = derive_studio_project_status(
+            proj,
+            shots,
+            blocked_error_code=blocked_code,
+            has_queued_shots=bool(active_queued_shot_ids(proj)),
+        ).value
         if status_filter and derived_status != status_filter:
             continue
         summary = await ledger_repo.get_project_summary(proj.id)
@@ -1772,6 +1919,9 @@ async def list_studio_video_projects(
                 product_title=product_titles.get(proj.id),
                 fast_mode=_derive_fast_mode(proj),
                 is_archived=proj.archived_at is not None,
+                parent_project_id=proj.parent_project_id,
+                derivation_kind=_studio_derivation_kind(proj),
+                error_code=summary_error_code,
                 updated_at=_utc_iso(proj.updated_at) or "",
             )
         )
@@ -2365,7 +2515,19 @@ async def create_project_shot(
     payload: ShotCreateRequest,
     session: SessionDependency,
     account_context: AccountContextDependency,
-) -> ShotOutput:
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key", max_length=255)] = None,
+) -> ShotOutput | JSONResponse:
+    idem_clean: str | None = None
+    if idempotency_key is not None:
+        idem_clean = idempotency_key.strip()
+        if not idem_clean:
+            raise ApiProblem(
+                status=422,
+                code="INVALID_REQUEST",
+                title="Invalid Idempotency-Key",
+                detail="Idempotency-Key must not be blank.",
+            )
+    req_dump = {"project_id": str(project_id), **payload.model_dump(mode="json")}
     try:
         await enforce_tenant_rate_limit_committed(
             session,
@@ -2374,10 +2536,23 @@ async def create_project_shot(
             limit=settings.studio_write_rate_limit_per_minute,
         )
         async with session.begin():
+            if idem_clean is not None:
+                cached = await lookup_idempotency_record(
+                    session,
+                    tenant_id=account_context.tenant_id,
+                    operation="create_project_shot",
+                    idempotency_key=idem_clean,
+                    request_payload=req_dump,
+                )
+                if cached is not None:
+                    st, body = cached
+                    return JSONResponse(status_code=st, content=body)
+
             from app.domain.video.avatar_rights import AiDisclosureError, TalentLicenseError
             from app.domain.video.locales import (
                 LocaleNotSupportedError,
                 TargetRegionInvalidError,
+                TargetRegionNotEnabledError,
                 TargetRegionRequiredError,
             )
             from app.domain.video.shots import ShotKind
@@ -2410,8 +2585,37 @@ async def create_project_shot(
                 )
             except (TalentLicenseError, AiDisclosureError) as exc:
                 raise ApiProblem(status=exc.http_status, code=exc.code, title=exc.code, detail=str(exc)) from exc
-            except (LocaleNotSupportedError, TargetRegionRequiredError, TargetRegionInvalidError) as exc:
+            except (
+                LocaleNotSupportedError,
+                TargetRegionRequiredError,
+                TargetRegionInvalidError,
+                TargetRegionNotEnabledError,
+            ) as exc:
                 raise ApiProblem(status=422, code=exc.code, title=exc.code, detail=str(exc)) from exc
+
+            if idem_clean is not None:
+                shot_out = (
+                    await _build_shot_outputs(
+                        session, tenant_id=account_context.tenant_id, shots=(shot,)
+                    )
+                )[0]
+                await store_idempotency_record(
+                    session,
+                    tenant_id=account_context.tenant_id,
+                    operation="create_project_shot",
+                    idempotency_key=idem_clean,
+                    request_payload=req_dump,
+                    response_status=201,
+                    response_body=shot_out.model_dump(mode="json"),
+                )
+                return shot_out
+    except StudioIdempotencyConflictError as exc:
+        raise ApiProblem(
+            status=409,
+            code="IDEMPOTENCY_CONFLICT",
+            title="Idempotency conflict",
+            detail=str(exc),
+        ) from exc
     except RateLimitExceededError as exc:
         raise _raise_rate_limit(exc) from exc
     except (ShotDomainError, VideoProjectNotFound, InvalidVideoProjectTransition) as exc:
@@ -2498,9 +2702,27 @@ async def generate_all_shots(
                 max_concurrent_projects=eff_quota.max_concurrent_projects,
                 exclude_project_id=project_id,
             )
-            plan = await VideoShotService(
-                session, tenant_id=account_context.tenant_id
-            ).dispatch_generate_all_shots_with_queue(project_id)
+            from app.domain.video.avatar_rights import AiDisclosureError, TalentLicenseError
+            from app.domain.video.locales import (
+                LocaleNotSupportedError,
+                TargetRegionInvalidError,
+                TargetRegionNotEnabledError,
+                TargetRegionRequiredError,
+            )
+
+            try:
+                plan = await VideoShotService(
+                    session, tenant_id=account_context.tenant_id
+                ).dispatch_generate_all_shots_with_queue(project_id)
+            except (TalentLicenseError, AiDisclosureError) as exc:
+                raise ApiProblem(status=exc.http_status, code=exc.code, title=exc.code, detail=str(exc)) from exc
+            except (
+                LocaleNotSupportedError,
+                TargetRegionRequiredError,
+                TargetRegionInvalidError,
+                TargetRegionNotEnabledError,
+            ) as exc:
+                raise ApiProblem(status=422, code=exc.code, title=exc.code, detail=str(exc)) from exc
             results = plan.dispatched
             dispatched: list[ShotDispatchOutput] = []
             ledger_repo = PointsLedgerRepository(session, tenant_id=account_context.tenant_id)
@@ -2520,6 +2742,14 @@ async def generate_all_shots(
                         status=r.version.status.value,
                         credits_reserved=cr_val,
                         provisional=True,
+                        shot_kind=r.shot.shot_kind.value,  # type: ignore[arg-type]
+                        avatar_asset_id=r.shot.avatar_asset_id,
+                        avatar_owner_scope=r.shot.avatar_owner_scope,  # type: ignore[arg-type]
+                        voice_asset_id=r.shot.voice_asset_id,
+                        voice_owner_scope=r.shot.voice_owner_scope,  # type: ignore[arg-type]
+                        locale=r.shot.locale or None,
+                        target_region=r.shot.target_region,
+                        lip_sync_enabled=bool(r.shot.lip_sync_enabled),
                     )
                 )
             out = BatchShotDispatchOutput(
@@ -2575,6 +2805,7 @@ async def update_project_shot(
             from app.domain.video.locales import (
                 LocaleNotSupportedError,
                 TargetRegionInvalidError,
+                TargetRegionNotEnabledError,
                 TargetRegionRequiredError,
             )
             from app.domain.video.shots import ShotKind
@@ -2619,7 +2850,12 @@ async def update_project_shot(
                 )
             except (TalentLicenseError, AiDisclosureError) as exc:
                 raise ApiProblem(status=exc.http_status, code=exc.code, title=exc.code, detail=str(exc)) from exc
-            except (LocaleNotSupportedError, TargetRegionRequiredError, TargetRegionInvalidError) as exc:
+            except (
+                LocaleNotSupportedError,
+                TargetRegionRequiredError,
+                TargetRegionInvalidError,
+                TargetRegionNotEnabledError,
+            ) as exc:
                 raise ApiProblem(status=422, code=exc.code, title=exc.code, detail=str(exc)) from exc
     except RateLimitExceededError as exc:
         raise _raise_rate_limit(exc) from exc
@@ -2709,11 +2945,29 @@ async def _dispatch_single_shot(
                 max_concurrent_projects=eff_quota.max_concurrent_projects,
                 exclude_project_id=project_id,
             )
-            res = await VideoShotService(session, tenant_id=tenant_id).dispatch_shot_generation(
-                project_id,
-                shot_id,
-                regenerate_reason=regenerate_reason,
+            from app.domain.video.avatar_rights import AiDisclosureError, TalentLicenseError
+            from app.domain.video.locales import (
+                LocaleNotSupportedError,
+                TargetRegionInvalidError,
+                TargetRegionNotEnabledError,
+                TargetRegionRequiredError,
             )
+
+            try:
+                res = await VideoShotService(session, tenant_id=tenant_id).dispatch_shot_generation(
+                    project_id,
+                    shot_id,
+                    regenerate_reason=regenerate_reason,
+                )
+            except (TalentLicenseError, AiDisclosureError) as exc:
+                raise ApiProblem(status=exc.http_status, code=exc.code, title=exc.code, detail=str(exc)) from exc
+            except (
+                LocaleNotSupportedError,
+                TargetRegionRequiredError,
+                TargetRegionInvalidError,
+                TargetRegionNotEnabledError,
+            ) as exc:
+                raise ApiProblem(status=422, code=exc.code, title=exc.code, detail=str(exc)) from exc
             act_cr, _set_cr, _rel_cr = await PointsLedgerRepository(
                 session, tenant_id=tenant_id
             ).get_shot_version_credit_totals(project_id, res.version.id)
@@ -2724,6 +2978,14 @@ async def _dispatch_single_shot(
                 status=res.version.status.value,
                 credits_reserved=int(act_cr) if act_cr > 0 else None,
                 provisional=True,
+                shot_kind=res.shot.shot_kind.value,  # type: ignore[arg-type]
+                avatar_asset_id=res.shot.avatar_asset_id,
+                avatar_owner_scope=res.shot.avatar_owner_scope,  # type: ignore[arg-type]
+                voice_asset_id=res.shot.voice_asset_id,
+                voice_owner_scope=res.shot.voice_owner_scope,  # type: ignore[arg-type]
+                locale=res.shot.locale or None,
+                target_region=res.shot.target_region,
+                lip_sync_enabled=bool(res.shot.lip_sync_enabled),
             )
             await store_idempotency_record(
                 session,
@@ -3120,6 +3382,34 @@ async def assemble_final_video(
                 raise ShotDurationSumMismatchError(
                     f"Sum of shot durations ({total_dur}s) must equal target ({target_dur}s)."
                 )
+
+            from app.domain.video.avatar_rights import (
+                AiDisclosureError,
+                resolve_project_ai_disclosure_policy,
+            )
+            from app.domain.video.locales import (
+                TargetRegionInvalidError,
+                TargetRegionNotEnabledError,
+                TargetRegionRequiredError,
+                validate_enabled_target_region,
+            )
+
+            try:
+                disc_pol = resolve_project_ai_disclosure_policy(project=project, shots=shots)
+                if disc_pol is not None:
+                    validate_enabled_target_region(disc_pol.target_region, required=True)
+            except AiDisclosureError as exc:
+                raise ApiProblem(
+                    status=exc.http_status, code=exc.code, title=exc.code, detail=str(exc)
+                ) from exc
+            except (
+                TargetRegionRequiredError,
+                TargetRegionInvalidError,
+                TargetRegionNotEnabledError,
+            ) as exc:
+                raise ApiProblem(
+                    status=422, code=exc.code, title=exc.code, detail=str(exc)
+                ) from exc
 
             # B4 rework #3c: reinstate waived/frozen shots reused alongside new shots
             # under the tenant lock before dispatching assembly.
@@ -3575,8 +3865,21 @@ async def estimate_credits(
             limit=settings.studio_write_rate_limit_per_minute,
         )
         from app.adapters.db.tenant_repository import TenantRepository
+        from app.application.studio_credits import ShotEstimateSpec
 
         tenant_row = await TenantRepository(session).get_tenant(account_context.tenant_id)
+        parsed_specs = (
+            [
+                ShotEstimateSpec(
+                    duration_seconds=s.duration_seconds,
+                    shot_kind=s.shot_kind,
+                    lip_sync_enabled=s.lip_sync_enabled,
+                )
+                for s in payload.shot_specs
+            ]
+            if payload.shot_specs is not None
+            else None
+        )
         res = await estimate_studio_credits_with_balance(
             session,
             tenant_id=account_context.tenant_id,
@@ -3587,6 +3890,8 @@ async def estimate_credits(
             quality_tier=payload.quality_tier,
             include_voiceover=payload.include_voiceover,
             shot_durations=payload.shot_durations,
+            shot_specs=parsed_specs,
+            scope=payload.scope,
         )
     except RateLimitExceededError as exc:
         raise _raise_rate_limit(exc) from exc

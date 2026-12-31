@@ -211,9 +211,13 @@ class DeliveryEnvelopeService:
         ).list_shots(project_id)
         brief = project.brief if isinstance(project.brief, dict) else {}
         ai_disclosure = (
-            dict(brief["ai_disclosure"])
-            if isinstance(brief.get("ai_disclosure"), dict)
-            else None
+            dict(data["ai_disclosure"])
+            if isinstance(data.get("ai_disclosure"), dict)
+            else (
+                dict(brief["ai_disclosure"])
+                if isinstance(brief.get("ai_disclosure"), dict)
+                else None
+            )
         )
         has_lip_sync = any(s.lip_sync_enabled for s in project_shots)
         has_product_holding_stub = any(
