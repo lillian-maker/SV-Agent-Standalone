@@ -100,6 +100,54 @@ class StoryboardPreflightService:
             pattern_definition=pattern_definition,
             promotion=promotion,
         )
+        # F-ACC-R1-002: validate every non-empty shot voiceover through the same fact gate
+        # used at TTS execution time so invalid storyboards cannot pass preflight/approval.
+        shot_gate_findings: list[ValidationFinding] = []
+        if selected:
+            from app.domain.products.entities import ProductSnapshot
+            from app.domain.video.fact_gate import (
+                FactSnapshotBundle,
+                build_shot_upstream_claims_from_snapshot_shot,
+                validate_voiceover_for_tts,
+            )
+
+            _selected_map = {item.id: item for item in selected}
+            _excluded_map = {item.id: item for item in excluded}
+            _dummy_snapshot = ProductSnapshot.create(
+                id=generation.snapshot_id,
+                source_id=generation.snapshot_id,
+                title="storyboard-preflight",
+            )
+            _bundle = FactSnapshotBundle(
+                product_id=generation.snapshot_id,
+                snapshot=_dummy_snapshot,
+                selected_facts=_selected_map,
+                excluded_facts=_excluded_map,
+                all_snapshot_facts=dict(facts_by_id),
+            )
+            for idx, shot in enumerate(draft.shots):
+                if not shot.voiceover.strip():
+                    continue
+                shot_claims = build_shot_upstream_claims_from_snapshot_shot(
+                    shot.model_dump(mode="json"),
+                    bundle=_bundle,
+                )
+                tts_gate = validate_voiceover_for_tts(
+                    voiceover_text=shot.voiceover,
+                    upstream_claims=shot_claims,
+                    bundle=_bundle,
+                )
+                if not tts_gate.passed:
+                    for item in tts_gate.findings:
+                        shot_gate_findings.append(
+                            ValidationFinding(
+                                rule_id=item.rule_id,
+                                path=f"shots[{idx}].voiceover",
+                                message=item.message,
+                                severity=FindingSeverity.BLOCKING,
+                                evidence=item.offending_text,
+                            )
+                        )
         stored_report = self._load_stored_report(
             version.validation_report, strict=strict_draft
         )
@@ -108,6 +156,7 @@ class StoryboardPreflightService:
                 [
                     *stored_report.findings,
                     *runtime_report.findings,
+                    *shot_gate_findings,
                     *selection_findings,
                     *promotion_findings,
                 ]

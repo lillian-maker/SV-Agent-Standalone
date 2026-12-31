@@ -3088,7 +3088,9 @@ components:
         thumbnail_url: { type: [string, "null"], description: "Authorized relative thumbnail URL (never exposes direct object storage URL)" }
         aspect_ratio: { type: [string, "null"], description: "Aspect ratio derived from media dimensions or originating project brief" }
         downloadable: { type: boolean, description: "Whether asset is eligible for download" }
+        download_block_reason: { type: [string, "null"], description: "Stable block reason code when downloadable is false" }
         reusable: { type: boolean, description: "Whether asset is eligible for reuse in new projects" }
+        reuse_block_reason: { type: [string, "null"], description: "Stable block reason code when reusable is false" }
         tags: { type: array, description: "User-assigned tags", items: { type: string } }
         created_at: { type: string, format: date-time, description: "UTC creation time" }
 
@@ -3108,7 +3110,9 @@ components:
         thumbnail_url: { type: [string, "null"], description: "Authorized relative thumbnail URL (never exposes direct object storage URL)" }
         aspect_ratio: { type: [string, "null"], description: "Aspect ratio derived from media dimensions or originating project brief" }
         downloadable: { type: boolean, description: "Eligible for download" }
+        download_block_reason: { type: [string, "null"], description: "Stable block reason code when downloadable is false" }
         reusable: { type: boolean, description: "Eligible for reuse" }
+        reuse_block_reason: { type: [string, "null"], description: "Stable block reason code when reusable is false" }
         tags: { type: array, description: "User tags", items: { type: string } }
         content_hash: { type: [string, "null"], description: "SHA-256 hex digest of asset bytes" }
         known_unknowns: { type: array, description: "Known limitations or unknowns", items: { type: string } }

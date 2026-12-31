@@ -123,9 +123,8 @@ from app.domain.video.media_assets import (
     MediaAssetReuseRole,
     MediaAssetReviewNotPassedError,
     MediaAssetRightsBlockedError,
-    check_asset_downloadable,
-    check_asset_reusable,
     default_reuse_role_for_kind,
+    resolve_media_asset_availability,
 )
 from app.domain.video.projects import (
     FactBindingMode,
@@ -651,7 +650,9 @@ class StudioMediaAssetItem(BaseModel):
     thumbnail_url: str | None = None
     aspect_ratio: str | None = None
     downloadable: bool
+    download_block_reason: str | None = None
     reusable: bool
+    reuse_block_reason: str | None = None
     tags: list[str]
     created_at: str
 
@@ -969,13 +970,28 @@ def _context_pointers_out(
     )
 
 
-def _gates_out(project: VideoProject) -> list[GateStateSummary]:
+def _gates_out(
+    project: VideoProject,
+    *,
+    shots: Sequence[VideoShot] = (),
+) -> list[GateStateSummary]:
     by_key: dict[GateKeyLiteral, GateStateSummary] = {
         "script": GateStateSummary(gate_key="script", status="pending", updated_at=None),
         "keyframes": GateStateSummary(gate_key="keyframes", status="pending", updated_at=None),
         "clips": GateStateSummary(gate_key="clips", status="pending", updated_at=None),
         "final": GateStateSummary(gate_key="final", status="pending", updated_at=None),
     }
+    has_active_shots = any(s.archived_at is None for s in shots)
+    assemble_idx = next(
+        (i for i, s in enumerate(project.steps) if s.key is StepKey.ASSEMBLE_FINAL),
+        None,
+    )
+    passed_assembly_stage = (
+        has_active_shots
+        and assemble_idx is not None
+        and project.current_step_index >= assemble_idx
+        and project.status in (VideoProjectStatus.AWAITING_APPROVAL, VideoProjectStatus.COMPLETED)
+    )
     for idx, step in enumerate(project.steps):
         if step.gate_after is None:
             continue
@@ -988,6 +1004,12 @@ def _gates_out(project: VideoProject) -> list[GateStateSummary]:
             st = "awaiting_decision"
         elif step.status is VideoStepStatus.COMPLETED and project.current_step_index > idx:
             st = "approved"
+        elif passed_assembly_stage and assemble_idx is not None and idx < assemble_idx:
+            # OBS-06: once a multi-shot project has finished assembly and awaits final approval,
+            # upstream skipped/completed gates reflect "approved" rather than stale "pending".
+            st = "approved"
+        elif passed_assembly_stage and gk == "final" and project.status is VideoProjectStatus.COMPLETED:
+            st = "approved"
         else:
             st = "pending"
         by_key[gk] = GateStateSummary(
@@ -995,6 +1017,16 @@ def _gates_out(project: VideoProject) -> list[GateStateSummary]:
             status=st,
             updated_at=_utc_iso(step.finished_at) if st != "pending" else None,
         )
+    # Scenes such as FAST_MODE have no script/keyframe gate steps; keep stepper accurate once assembled.
+    if passed_assembly_stage:
+        step_gates = {studio_gate_key(s.gate_after) for s in project.steps if s.gate_after is not None}
+        for gk in ("script", "keyframes", "clips"):
+            if gk not in step_gates and by_key[gk].status == "pending":
+                by_key[gk] = GateStateSummary(
+                    gate_key=gk,  # type: ignore[arg-type]
+                    status="approved",
+                    updated_at=_utc_iso(project.updated_at),
+                )
     return [by_key["script"], by_key["keyframes"], by_key["clips"], by_key["final"]]
 
 
@@ -1264,7 +1296,7 @@ async def _project_detail_out(
         fast_mode=_derive_fast_mode(project),
         is_archived=project.archived_at is not None,
         is_legacy_single_clip=is_legacy,
-        gates=_gates_out(project),
+        gates=_gates_out(project, shots=shots),
         credits_reserved=summary.credits_reserved_active,
         credits_settled=summary.credits_settled,
         credits_released=summary.credits_released,
@@ -1859,7 +1891,18 @@ async def create_studio_video_project(
                                     ScriptGenerationRecord,
                                     ScriptGenerationRecord.id == ScriptVersionRecord.generation_id,
                                 )
-                                .where(StoryboardVersionRecord.id == payload.storyboard_id)
+                                .join(
+                                    ProductSnapshotRecord,
+                                    ProductSnapshotRecord.id == StoryboardVersionRecord.snapshot_id,
+                                )
+                                .join(
+                                    ProductSourceRecord,
+                                    ProductSourceRecord.id == ProductSnapshotRecord.source_id,
+                                )
+                                .where(
+                                    StoryboardVersionRecord.id == payload.storyboard_id,
+                                    ProductSourceRecord.tenant_id == account_context.tenant_id,
+                                )
                             )
                         ).first()
                         if sb_row is not None:
@@ -3168,26 +3211,16 @@ def _studio_asset_item(
     aspect_ratio: str | None = None,
     waiver_blocked: bool = False,
 ) -> StudioMediaAssetItem:
-    downloadable, _db = check_asset_downloadable(
-        storage_status=record.storage_status,
-        review_verdict=record.review_verdict,
-        rights_status=record.rights_status,
-        rights_expires_at=record.rights_expires_at,
-        now=now,
-    )
-    reusable, _rb = check_asset_reusable(
+    availability = resolve_media_asset_availability(
         asset_kind=record.asset_kind,
         storage_status=record.storage_status,
         review_verdict=record.review_verdict,
         rights_status=record.rights_status,
         rights_expires_at=record.rights_expires_at,
         archived_at=record.archived_at,
-        role=default_reuse_role_for_kind(record.asset_kind),
         now=now,
+        waiver_blocked=waiver_blocked,
     )
-    if waiver_blocked:
-        downloadable = False
-        reusable = False
     return StudioMediaAssetItem(
         id=record.id,
         title=record.title,
@@ -3199,8 +3232,10 @@ def _studio_asset_item(
         file_url=f"/api/v1/media-assets/{record.id}/file",
         thumbnail_url=thumbnail_url,
         aspect_ratio=aspect_ratio,
-        downloadable=downloadable,
-        reusable=reusable,
+        downloadable=availability.downloadable,
+        download_block_reason=availability.download_block_reason,
+        reusable=availability.reusable,
+        reuse_block_reason=availability.reuse_block_reason,
         tags=list(record.tags or []),
         created_at=_utc_iso(record.created_at) or "",
     )

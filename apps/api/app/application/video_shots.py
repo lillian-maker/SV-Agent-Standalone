@@ -237,6 +237,7 @@ def _estimate_shot_reserved_credits(
     model: str | None,
     resolution: str,
     aspect_ratio: str,
+    reuse_paid_clip: bool = False,
 ) -> int:
     """Estimate integer credits reserved when a shot version starts or regenerates (F-ACC-010)."""
     from app.domain.billing.sell_price_card import load_sell_price_card_registry
@@ -249,7 +250,9 @@ def _estimate_shot_reserved_credits(
     effective_model = model or video_route(project.scene).primary
     provider_dur = resolve_provider_duration(effective_model, float(shot.duration_seconds))
     tier = registry.quality_tier_for_resolution(resolution)
-    if shot.shot_kind in (ShotKind.AVATAR_TALKING_HEAD, ShotKind.PRODUCT_HOLDING_LIVE):
+    if reuse_paid_clip:
+        total = 0
+    elif shot.shot_kind in (ShotKind.AVATAR_TALKING_HEAD, ShotKind.PRODUCT_HOLDING_LIVE):
         total = int(
             registry.quote_avatar_video(
                 provider_duration_seconds=provider_dur,
@@ -567,6 +570,37 @@ class VideoShotService:
                 scene=command.scene,
                 target_duration_seconds=command.target_duration_seconds,
             )
+        # F-ACC-R1-002: validate every non-empty bound shot voiceover with the same fact gate
+        # used at TTS execution time so invalid voiceover cannot be promoted.
+        if project.fact_binding_mode is FactBindingMode.BOUND:
+            from app.application.video_project_facts import verify_bound_facts_for_update
+            from app.domain.video.fact_gate import (
+                build_shot_upstream_claims_from_snapshot_shot,
+                validate_voiceover_for_tts,
+            )
+
+            bound_bundle = await verify_bound_facts_for_update(self._session, project)
+            if bound_bundle is not None:
+                for shot_item, raw_item in zip(parsed_shots, raw_shots, strict=False):
+                    if not shot_item.voiceover_text.strip():
+                        continue
+                    upstream_claims = (
+                        build_shot_upstream_claims_from_snapshot_shot(
+                            raw_item, bundle=bound_bundle
+                        )
+                        if isinstance(raw_item, Mapping)
+                        else []
+                    )
+                    tts_gate = validate_voiceover_for_tts(
+                        voiceover_text=shot_item.voiceover_text,
+                        upstream_claims=upstream_claims,
+                        bundle=bound_bundle,
+                    )
+                    if not tts_gate.passed:
+                        detail = "; ".join(f.message for f in tts_gate.findings[:3])
+                        raise StoryboardNotApprovedError(
+                            f"Storyboard shot {shot_item.position} voiceover failed fact gate: {detail}"
+                        )
         await self._projects.add(project)
         await self._shots.add_shots(parsed_shots)
         studio_status = derive_studio_project_status(project, parsed_shots)
@@ -1087,6 +1121,46 @@ class VideoShotService:
         next_version = previous_version + 1
         is_regen = previous_version >= 1
         now = datetime.now(UTC)
+        # F-ACC-R1-003: when retrying a failed/cancelled shot whose paid video clip already
+        # succeeded and whose visual inputs are unchanged, carry the clip forward so the
+        # worker reuses it without charging video credits a second time.
+        reuse_clip_path: str | None = None
+        reuse_clip_sha256: str | None = None
+        reuse_clip_duration: float | None = None
+        reuse_provider_duration: int | None = None
+        if not regenerate_reason and shot.current_version_id is not None:
+            prev_ver = await self._shots.get_shot_version(shot.current_version_id)
+            if (
+                prev_ver is not None
+                and prev_ver.status in (ShotStatus.FAILED, ShotStatus.CANCELLED)
+                and prev_ver.clip_storage_path
+                and prev_ver.clip_sha256
+            ):
+                from app.domain.video.contracts import video_route
+
+                default_model = video_route(project.scene).primary
+                eff_model = model or default_model
+                prev_model = prev_ver.model or default_model
+                eff_aspect = aspect_ratio or str(project.brief.get("aspect_ratio") or "9:16")
+                prev_aspect = prev_ver.aspect_ratio or str(
+                    project.brief.get("aspect_ratio") or "9:16"
+                )
+                eff_res = resolution or prev_ver.resolution
+                if (
+                    prev_ver.prompt_snapshot == shot.visual_prompt
+                    and prev_ver.duration_seconds == shot.duration_seconds
+                    and prev_model == eff_model
+                    and prev_ver.resolution == eff_res
+                    and prev_aspect == eff_aspect
+                    and prev_ver.seed == seed
+                    and prev_ver.shot_kind is shot.shot_kind
+                    and prev_ver.avatar_asset_id == shot.avatar_asset_id
+                    and prev_ver.avatar_owner_scope == shot.avatar_owner_scope
+                ):
+                    reuse_clip_path = prev_ver.clip_storage_path
+                    reuse_clip_sha256 = prev_ver.clip_sha256
+                    reuse_clip_duration = prev_ver.clip_duration_seconds
+                    reuse_provider_duration = prev_ver.requested_provider_duration_seconds
         digest = compute_shot_version_input_digest(
             shot_id=shot.id,
             version=next_version,
@@ -1119,7 +1193,7 @@ class VideoShotService:
             voiceover_snapshot=shot.voiceover_text,
             caption_snapshot=shot.caption_text,
             duration_seconds=shot.duration_seconds,
-            requested_provider_duration_seconds=None,
+            requested_provider_duration_seconds=reuse_provider_duration,
             bound_fact_ids_snapshot=shot.bound_fact_ids,
             model=model,
             resolution=resolution,
@@ -1137,9 +1211,9 @@ class VideoShotService:
             ),
             keyframe_storage_path=None,
             keyframe_sha256=None,
-            clip_storage_path=None,
-            clip_sha256=None,
-            clip_duration_seconds=None,
+            clip_storage_path=reuse_clip_path,
+            clip_sha256=reuse_clip_sha256,
+            clip_duration_seconds=reuse_clip_duration,
             tts_storage_path=None,
             tts_sha256=None,
             tts_duration_seconds=None,
@@ -1191,6 +1265,7 @@ class VideoShotService:
             model=model,
             resolution=resolution or "720p",
             aspect_ratio=aspect_ratio or str(project.brief.get("aspect_ratio") or "9:16"),
+            reuse_paid_clip=reuse_clip_path is not None,
         )
         if is_regen:
             await self._shots.append_stream_event(

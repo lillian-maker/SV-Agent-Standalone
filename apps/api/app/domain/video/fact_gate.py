@@ -602,6 +602,55 @@ def validate_exempt_text_output(
     )
 
 
+def build_shot_upstream_claims_from_snapshot_shot(
+    snapshot_shot: Mapping[str, Any],
+    *,
+    bundle: FactSnapshotBundle,
+) -> list[dict[str, str]]:
+    """Build per-shot upstream_claims strictly from an approved script/storyboard shot snapshot.
+
+    Never infers claims from voiceover text. Matches declared ``supported_fact_ids``
+    (or legacy ``bound_fact_ids``) and optional ``product_claims`` against confirmed/locked
+    facts in ``bundle.selected_facts``.
+    """
+    raw_fact_ids = snapshot_shot.get("supported_fact_ids")
+    if raw_fact_ids is None:
+        raw_fact_ids = snapshot_shot.get("bound_fact_ids")
+    ordered_ids: list[UUID] = []
+    if isinstance(raw_fact_ids, Sequence) and not isinstance(raw_fact_ids, (str, bytes)):
+        for raw_fid in raw_fact_ids:
+            try:
+                ordered_ids.append(UUID(str(raw_fid)))
+            except ValueError:
+                continue
+    if not ordered_ids:
+        return []
+
+    selected_for_shot: list[tuple[UUID, ProductFact]] = []
+    for fid in ordered_ids:
+        fact = bundle.selected_facts.get(fid)
+        if fact is not None and fact.status in {FactStatus.CONFIRMED, FactStatus.LOCKED}:
+            selected_for_shot.append((fid, fact))
+    if not selected_for_shot:
+        return []
+
+    raw_claims = snapshot_shot.get("product_claims")
+    if isinstance(raw_claims, Sequence) and not isinstance(raw_claims, (str, bytes)) and raw_claims:
+        by_norm: dict[str, tuple[UUID, ProductFact]] = {}
+        for fid, fact in selected_for_shot:
+            by_norm.setdefault(normalize_claim(fact.claim), (fid, fact))
+        claims: list[dict[str, str]] = []
+        for raw_text in raw_claims:
+            if not isinstance(raw_text, str):
+                continue
+            matched = by_norm.get(normalize_claim(raw_text))
+            if matched is not None:
+                claims.append({"fact_id": str(matched[0]), "claim_text": raw_text})
+        return claims
+
+    return [{"fact_id": str(fid), "claim_text": fact.claim} for fid, fact in selected_for_shot]
+
+
 def validate_voiceover_for_tts(
     *,
     voiceover_text: str,
@@ -638,82 +687,174 @@ def validate_voiceover_for_tts(
 
         if bundle.is_translated_locale:
             confirmed_map = bundle.confirmed_translations or {}
-            confirmed_by_norm: dict[str, ProductFact] = {}
-            for fact_id, fact in bundle.selected_facts.items():
-                if fact.status not in {FactStatus.CONFIRMED, FactStatus.LOCKED}:
-                    continue
-                tx = confirmed_map.get(fact_id)
-                if tx is None or not tx.strip():
+            # When per-shot upstream_claims are provided, scope the check strictly to the
+            # facts declared by that shot (never relaxing matching or skipping checks).
+            if upstream_claims:
+                scoped_facts: list[tuple[UUID, ProductFact]] = []
+                for raw_claim in upstream_claims:
+                    raw_fact_id = raw_claim.get("fact_id")
+                    if not isinstance(raw_fact_id, str):
+                        continue
+                    try:
+                        fid = UUID(raw_fact_id)
+                    except ValueError:
+                        continue
+                    selected_fact = bundle.selected_facts.get(fid)
+                    if (
+                        selected_fact is not None
+                        and selected_fact.status in {FactStatus.CONFIRMED, FactStatus.LOCKED}
+                    ):
+                        scoped_facts.append((fid, selected_fact))
+                if not scoped_facts:
                     findings.append(
                         FactGateFinding(
                             stage=stage,
                             path="tts_request.text",
-                            rule_id="FACT_TRANSLATION_UNCONFIRMED",
+                            rule_id="FACT_RENDER_MISMATCH",
                             message=(
-                                f"Bound fact {fact_id} has no human-confirmed translation "
+                                "Translated voiceover does not reference any confirmed bound fact "
                                 f"for locale {bundle.locale}."
                             ),
-                            offending_text=fact.claim,
-                            missing_fact_id=str(fact.id),
-                            missing_fact_claim=fact.claim,
-                            missing_fact_status=fact.status.value,
+                            offending_text=text,
+                            missing_fact_id=None,
+                            missing_fact_claim=None,
+                            missing_fact_status=None,
                             confirm_path=bundle.confirm_path,
                         )
                     )
-                    continue
-                confirmed_by_norm[normalize_localized_claim(tx, locale=bundle.locale)] = fact
-            if not findings:
-                norm_text = normalize_localized_claim(text, locale=bundle.locale)
-                matched_fact = confirmed_by_norm.get(norm_text)
-                if matched_fact is None:
-                    # Also allow exact concatenation of confirmed translated claims in order.
-                    joined_tx = " ".join(
-                        confirmed_map[fid].strip()
-                        for fid in bundle.selected_facts
-                        if fid in confirmed_map and confirmed_map[fid].strip()
-                    )
-                    if joined_tx and norm_text == normalize_localized_claim(
-                        joined_tx, locale=bundle.locale
-                    ):
-                        for fid, fact in bundle.selected_facts.items():
-                            tx_text = confirmed_map.get(fid)
-                            if tx_text:
+                else:
+                    tx_parts: list[tuple[UUID, ProductFact, str]] = []
+                    for fid, fact in scoped_facts:
+                        tx = confirmed_map.get(fid)
+                        if tx is None or not tx.strip():
+                            findings.append(
+                                FactGateFinding(
+                                    stage=stage,
+                                    path="tts_request.text",
+                                    rule_id="FACT_TRANSLATION_UNCONFIRMED",
+                                    message=(
+                                        f"Bound fact {fid} has no human-confirmed translation "
+                                        f"for locale {bundle.locale}."
+                                    ),
+                                    offending_text=fact.claim,
+                                    missing_fact_id=str(fact.id),
+                                    missing_fact_claim=fact.claim,
+                                    missing_fact_status=fact.status.value,
+                                    confirm_path=bundle.confirm_path,
+                                )
+                            )
+                        else:
+                            tx_parts.append((fid, fact, tx.strip()))
+                    if not findings:
+                        norm_text = normalize_localized_claim(text, locale=bundle.locale)
+                        expected_joined_tx = " ".join(tx for _, _, tx in tx_parts)
+                        if norm_text == normalize_localized_claim(
+                            expected_joined_tx, locale=bundle.locale
+                        ):
+                            for _fid, fact, tx in tx_parts:
                                 claims.append(
                                     _claim_record(
                                         stage=stage,
                                         step_key=StepKey.TTS_AUDIO.value,
                                         location="tts_request.text",
-                                        claim_text=tx_text,
+                                        claim_text=tx,
                                         fact=fact,
                                     )
                                 )
-                    else:
+                        else:
+                            findings.append(
+                                FactGateFinding(
+                                    stage=stage,
+                                    path="tts_request.text",
+                                    rule_id="FACT_RENDER_MISMATCH",
+                                    message=(
+                                        "Translated voiceover does not exactly match confirmed "
+                                        f"translations for locale {bundle.locale}."
+                                    ),
+                                    offending_text=text,
+                                    missing_fact_id=None,
+                                    missing_fact_claim=None,
+                                    missing_fact_status=None,
+                                    confirm_path=bundle.confirm_path,
+                                )
+                            )
+            else:
+                confirmed_by_norm: dict[str, ProductFact] = {}
+                for fact_id, fact in bundle.selected_facts.items():
+                    if fact.status not in {FactStatus.CONFIRMED, FactStatus.LOCKED}:
+                        continue
+                    tx = confirmed_map.get(fact_id)
+                    if tx is None or not tx.strip():
                         findings.append(
                             FactGateFinding(
                                 stage=stage,
                                 path="tts_request.text",
-                                rule_id="FACT_RENDER_MISMATCH",
+                                rule_id="FACT_TRANSLATION_UNCONFIRMED",
                                 message=(
-                                    f"Translated voiceover does not exactly match confirmed "
-                                    f"translations for locale {bundle.locale}."
+                                    f"Bound fact {fact_id} has no human-confirmed translation "
+                                    f"for locale {bundle.locale}."
                                 ),
-                                offending_text=text,
-                                missing_fact_id=None,
-                                missing_fact_claim=None,
-                                missing_fact_status=None,
+                                offending_text=fact.claim,
+                                missing_fact_id=str(fact.id),
+                                missing_fact_claim=fact.claim,
+                                missing_fact_status=fact.status.value,
                                 confirm_path=bundle.confirm_path,
                             )
                         )
-                else:
-                    claims.append(
-                        _claim_record(
-                            stage=stage,
-                            step_key=StepKey.TTS_AUDIO.value,
-                            location="tts_request.text",
-                            claim_text=text,
-                            fact=matched_fact,
+                        continue
+                    confirmed_by_norm[normalize_localized_claim(tx, locale=bundle.locale)] = fact
+                if not findings:
+                    norm_text = normalize_localized_claim(text, locale=bundle.locale)
+                    matched_fact = confirmed_by_norm.get(norm_text)
+                    if matched_fact is None:
+                        # Also allow exact concatenation of confirmed translated claims in order.
+                        joined_tx = " ".join(
+                            confirmed_map[fid].strip()
+                            for fid in bundle.selected_facts
+                            if fid in confirmed_map and confirmed_map[fid].strip()
                         )
-                    )
+                        if joined_tx and norm_text == normalize_localized_claim(
+                            joined_tx, locale=bundle.locale
+                        ):
+                            for fid, fact in bundle.selected_facts.items():
+                                tx_text = confirmed_map.get(fid)
+                                if tx_text:
+                                    claims.append(
+                                        _claim_record(
+                                            stage=stage,
+                                            step_key=StepKey.TTS_AUDIO.value,
+                                            location="tts_request.text",
+                                            claim_text=tx_text,
+                                            fact=fact,
+                                        )
+                                    )
+                        else:
+                            findings.append(
+                                FactGateFinding(
+                                    stage=stage,
+                                    path="tts_request.text",
+                                    rule_id="FACT_RENDER_MISMATCH",
+                                    message=(
+                                        f"Translated voiceover does not exactly match confirmed "
+                                        f"translations for locale {bundle.locale}."
+                                    ),
+                                    offending_text=text,
+                                    missing_fact_id=None,
+                                    missing_fact_claim=None,
+                                    missing_fact_status=None,
+                                    confirm_path=bundle.confirm_path,
+                                )
+                            )
+                    else:
+                        claims.append(
+                            _claim_record(
+                                stage=stage,
+                                step_key=StepKey.TTS_AUDIO.value,
+                                location="tts_request.text",
+                                claim_text=text,
+                                fact=matched_fact,
+                            )
+                        )
         else:
             valid_claims: list[tuple[str, ProductFact]] = []
             for raw_claim in upstream_claims:

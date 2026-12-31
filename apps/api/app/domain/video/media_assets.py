@@ -311,6 +311,59 @@ def default_reuse_role_for_kind(
     return None
 
 
+@dataclass(frozen=True, slots=True)
+class MediaAssetAvailability:
+    downloadable: bool
+    download_block_reason: str | None
+    reusable: bool
+    reuse_block_reason: str | None
+    default_reuse_role: MediaAssetReuseRole | None
+
+
+def resolve_media_asset_availability(
+    *,
+    asset_kind: MediaAssetKind | str,
+    storage_status: MediaAssetStorageStatus | str,
+    review_verdict: MediaAssetReviewVerdict | str,
+    rights_status: MediaAssetRightsStatus | str,
+    rights_expires_at: datetime | None,
+    archived_at: datetime | None,
+    now: datetime | None = None,
+    waiver_blocked: bool = False,
+) -> MediaAssetAvailability:
+    """Single shared availability & block-reason projection for media_assets and studio routes (OBS-07)."""
+    downloadable, download_block = check_asset_downloadable(
+        storage_status=storage_status,
+        review_verdict=review_verdict,
+        rights_status=rights_status,
+        rights_expires_at=rights_expires_at,
+        now=now,
+    )
+    default_role = default_reuse_role_for_kind(asset_kind)
+    reusable, reuse_block = check_asset_reusable(
+        asset_kind=asset_kind,
+        storage_status=storage_status,
+        review_verdict=review_verdict,
+        rights_status=rights_status,
+        rights_expires_at=rights_expires_at,
+        archived_at=archived_at,
+        role=default_role,
+        now=now,
+    )
+    if waiver_blocked:
+        downloadable = False
+        download_block = download_block or "ARTIFACT_WAIVED_NOT_DELIVERABLE"
+        reusable = False
+        reuse_block = reuse_block or "ARTIFACT_WAIVED_NOT_DELIVERABLE"
+    return MediaAssetAvailability(
+        downloadable=downloadable,
+        download_block_reason=download_block,
+        reusable=reusable,
+        reuse_block_reason=reuse_block,
+        default_reuse_role=default_role,
+    )
+
+
 def _storage_status_from_sync(value: object) -> MediaAssetStorageStatus:
     if value == "local_only_degraded":
         return MediaAssetStorageStatus.LOCAL_ONLY_DEGRADED

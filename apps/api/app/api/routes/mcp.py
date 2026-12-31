@@ -9,6 +9,7 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db.identity_repository import IdentityRepository
@@ -190,32 +191,67 @@ async def _enforce_mcp_rate_limits(
 @router.post("/mcp/v1/", operation_id="mcp_dispatch_slash")
 async def mcp_dispatch(
     request: Request,
-    session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> JSONResponse:
     req_id = get_request_id(request)
     client_ip = extract_client_ip(request)
     token = extract_bearer_token(request)
+    # OBS-03: Authenticate BEFORE acquiring a database session so missing credentials
+    # always return 401 immediately even when PostgreSQL is unavailable.
+    db_dep = request.app.dependency_overrides.get(get_db_session, get_db_session)
     if token is None:
-        await commit_mcp_audit_event(
-            session,
-            cfg=settings,
-            request_id=req_id,
-            actor_id=None,
-            credential_path="unauthenticated",
-            credential_id=None,
-            purpose=None,
-            account_id=None,
-            tenant_id=None,
-            action="mcp.auth",
-            workflow_slug=None,
-            run_id=None,
-            http_status=401,
-            result="refused",
-            error_code="desktop-bearer-required",
-            client_ip=client_ip,
-        )
+        try:
+            async for audit_session in db_dep():
+                await commit_mcp_audit_event(
+                    audit_session,
+                    cfg=settings,
+                    request_id=req_id,
+                    actor_id=None,
+                    credential_path="unauthenticated",
+                    credential_id=None,
+                    purpose=None,
+                    account_id=None,
+                    tenant_id=None,
+                    action="mcp.auth",
+                    workflow_slug=None,
+                    run_id=None,
+                    http_status=401,
+                    result="refused",
+                    error_code="desktop-bearer-required",
+                    client_ip=client_ip,
+                )
+                break
+        except (SQLAlchemyError, OSError) as exc:
+            LOGGER.warning(
+                "mcp_unauthenticated_audit_skipped",
+                extra={"request_id": req_id, "error_type": type(exc).__name__},
+            )
         return _refusal_response(request, "desktop-bearer-required", 401)
 
+    db_gen = db_dep()
+    try:
+        session: AsyncSession = await db_gen.__anext__()
+    except StopAsyncIteration as exc:
+        raise RuntimeError("get_db_session yielded no session") from exc
+    try:
+        return await _mcp_dispatch_with_session(
+            request=request,
+            session=session,
+            req_id=req_id,
+            client_ip=client_ip,
+            token=token,
+        )
+    finally:
+        await db_gen.aclose()
+
+
+async def _mcp_dispatch_with_session(
+    *,
+    request: Request,
+    session: AsyncSession,
+    req_id: str,
+    client_ip: str,
+    token: str,
+) -> JSONResponse:
     verifier = CompositeMcpCredentialVerifier(settings)
     try:
         verified = await verifier.verify_request(request, token=token, session=session)

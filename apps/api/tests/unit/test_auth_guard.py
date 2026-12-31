@@ -290,6 +290,32 @@ async def test_all_registered_routes_plus_dynamic_probe_reject_unauthenticated_r
     # + 1 /metrics + 1 PUT /api/v1/uploads/{upload_id}/content + 1 dynamic probe = 161.
     assert checked == 161
 
+    # OBS-03 strengthening: unauthenticated POST /mcp/v1 and /mcp/v1/ MUST return 401
+    # even when the database dependency raises immediately (auth before DB lookup).
+    from collections.abc import AsyncIterator
+
+    from sqlalchemy.exc import OperationalError
+
+    from app.adapters.db.session import get_db_session
+
+    async def _broken_db() -> AsyncIterator[object]:
+        raise OperationalError("SELECT 1", {}, RuntimeError("db unavailable"))
+        yield  # pragma: no cover
+
+    app.dependency_overrides[get_db_session] = _broken_db
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            for mcp_path in ("/mcp/v1", "/mcp/v1/"):
+                res_mcp = await client.post(
+                    mcp_path,
+                    json={"jsonrpc": "2.0", "id": 1, "method": "tools/list"},
+                )
+                assert res_mcp.status_code == 401
+                assert res_mcp.headers.get("content-type") == "application/json"
+                assert res_mcp.json() == {"state": "refused", "code": "desktop-bearer-required"}
+    finally:
+        app.dependency_overrides.pop(get_db_session, None)
+
 
 @pytest.mark.parametrize(
     "missing_field,value",

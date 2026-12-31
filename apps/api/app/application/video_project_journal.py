@@ -1045,6 +1045,12 @@ class DbVideoProjectStepJournal:
             )
             if settled is None:
                 return None
+            # F-ACC-R1-003: close the submit attempt once ledger settlement commits so
+            # trg_vpsv_terminal_no_open_attempt never blocks subsequent step/shot failures.
+            await VideoProjectSubmitRepository(session).update_attempt(
+                attempt_id,
+                status="reconciled_charged",
+            )
             _entry, quote = settled
             return quote.to_receipt_fields()
 
@@ -1086,6 +1092,12 @@ class DbVideoProjectStepJournal:
                 if settled is None:
                     return None
                 entry, quote = settled
+                await VideoProjectSubmitRepository(session).update_attempt(
+                    attempt_id,
+                    status="reconciled_charged",
+                    error_code=error_code,
+                    error_detail=error_detail,
+                )
                 # B4 / Q2: waive seller-side charge on TTS_AUDIO_TOO_LONG for sell-priced projects.
                 if entry.pricing_kind == "sell" and error_code == "TTS_AUDIO_TOO_LONG":
                     await ledger.waive_single_reservation(
@@ -1098,6 +1110,12 @@ class DbVideoProjectStepJournal:
                 reservation_id=attempt_id,
                 outcome="failed_after_accept",
                 reason_code=error_code,
+            )
+            await VideoProjectSubmitRepository(session).update_attempt(
+                attempt_id,
+                status="rejected_not_charged",
+                error_code=error_code,
+                error_detail=error_detail,
             )
             if released is None:
                 return None

@@ -22,6 +22,7 @@ class VideoProjectStatus(StrEnum):
     AWAITING_APPROVAL = "awaiting_approval"
     COMPLETED = "completed"
     FAILED = "failed"
+    CANCELLED = "cancelled"
 
 
 class VideoStepStatus(StrEnum):
@@ -329,7 +330,7 @@ class VideoProject:
         return replace(
             self,
             steps=tuple(steps),
-            status=VideoProjectStatus.FAILED,
+            status=VideoProjectStatus.CANCELLED,
             cancel_requested_at=self.cancel_requested_at or timestamp,
             cancelled_at=timestamp,
             revision=self.revision + 1,

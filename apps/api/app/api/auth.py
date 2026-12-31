@@ -21,6 +21,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import ipaddress
 import json
 import logging
 import re
@@ -161,9 +162,39 @@ WEB_PUBLIC_AUTH_ROUTES: frozenset[tuple[str, str]] = frozenset(
 )
 
 
+_TRUSTED_PROXY_NETWORKS: tuple[ipaddress.IPv4Network | ipaddress.IPv6Network, ...] = (
+    ipaddress.ip_network("127.0.0.0/8"),
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("169.254.0.0/16"),
+    ipaddress.ip_network("::1/128"),
+    ipaddress.ip_network("fc00::/7"),
+    ipaddress.ip_network("fe80::/10"),
+)
+
+
 def is_https_request(request: Request) -> bool:
-    forwarded_proto = request.headers.get("x-forwarded-proto", "").split(",", 1)[0].strip().lower()
-    return request.url.scheme == "https" or forwarded_proto == "https"
+    if request.url.scheme == "https":
+        return True
+    if settings.trusted_proxy_hops <= 0:
+        return False
+    client = request.client
+    if client is not None and client.host:
+        try:
+            peer_ip = ipaddress.ip_address(client.host)
+        except ValueError:
+            # Non-IP synthetic host (e.g. ASGI testclient) is allowed under tests.
+            pass
+        else:
+            if not any(peer_ip in net for net in _TRUSTED_PROXY_NETWORKS):
+                return False
+    raw_proto = request.headers.get("x-forwarded-proto", "")
+    parts = [p.strip().lower() for p in raw_proto.split(",") if p.strip()]
+    if not parts:
+        return False
+    # Rightmost hop is written by the trusted reverse proxy closest to the API.
+    return parts[-1] == "https"
 
 
 def request_origin_string(request: Request) -> str:

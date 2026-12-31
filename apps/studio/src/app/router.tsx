@@ -4,6 +4,7 @@ import { matchPath, Navigate, Route, Routes, useLocation } from "react-router-do
 import { accountRoutes } from "../features/account/routes";
 import { assetsRoutes } from "../features/assets/routes";
 import { RequireAuth } from "../features/auth/RequireAuth";
+import { preloadLoginPage } from "../features/auth/preloadLoginPage";
 import { billingRoutes } from "../features/billing/routes";
 import { createRoutes } from "../features/create/routes";
 import { productsRoutes } from "../features/products/routes";
@@ -32,7 +33,7 @@ const DevComponentShowcase = import.meta.env.DEV
   : null;
 
 const LoginPage = lazy(() =>
-  trackLazyLoad(import("../features/auth/LoginPage").then((mod) => ({ default: mod.LoginPage }))),
+  trackLazyLoad(preloadLoginPage().then((mod) => ({ default: mod.LoginPage }))),
 );
 const AuthCallbackPage = lazy(() =>
   trackLazyLoad(

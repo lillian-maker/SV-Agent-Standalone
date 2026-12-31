@@ -98,9 +98,10 @@ async def test_readiness_fails_503_without_leaking_internals_when_dependency_dow
 @pytest.mark.parametrize(
     ("db_revision", "expected_ready"),
     [
-        ("0040_batch_aspect_quotas", False),          # behind head 0041
-        ("0041_avatar_licensing_dubbing", True),      # equal to code head
-        ("0042_future_forward_expand", True),         # newer than code head (rollback-safe)
+        ("0040_batch_aspect_quotas", False),          # behind head 0042
+        ("0041_avatar_licensing_dubbing", False),     # behind head 0042
+        ("0042_project_cancelled_status", True),      # equal to code head
+        ("0043_future_forward_expand", True),         # newer than code head (rollback-safe)
         ("0039_viral_replication_runtime", False),    # B7 revision behind head
         ("0038_mcp_real_runs_auth_audit", False),     # B6 revision behind head
         ("0037_credits_sell_card_managed", False),    # B4 revision behind head
@@ -118,7 +119,7 @@ def test_alembic_revision_compatibility_equal_newer_and_behind(
     expected_ready: bool,
 ) -> None:
     code_head, known = health.load_alembic_revision_graph()
-    assert code_head == "0041_avatar_licensing_dubbing"
+    assert code_head == "0042_project_cancelled_status"
     assert health.is_alembic_revision_compatible(db_revision, code_head, known) is expected_ready
 
 

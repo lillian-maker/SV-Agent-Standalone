@@ -207,8 +207,8 @@ async def _seed_storyboard(
             "index": i,
             "duration_seconds": shot_duration,
             "visual": f"Shot {i} showing cup",
-            "voiceover": f"第{i}镜保温",
-            "on_screen_text": f"保温{i}",
+            "voiceover": "12 hours insulation",
+            "on_screen_text": "12 hours insulation",
             "transition_type": "dissolve" if i < shot_count else "none",
             "transition_duration_seconds": 0.5 if i < shot_count else 0.0,
             "bound_fact_ids": [str(confirmed_fact_id)],
@@ -624,13 +624,13 @@ async def test_cancel_semantics_reconcile_and_unbound_fast_mode(
                 await executor.assemble_multishot(project.id, tenant_id=tenant_id)
 
             # reconcile(confirm_not_charged) automatically finalized the pending project cancel
-            # with status=failed + PROJECT_CANCELLED, so Studio status derives to CANCELLED.
+            # with status=cancelled + PROJECT_CANCELLED (OBS-02).
             async with factory() as session, session.begin():
                 p_repo = VideoProjectRepository(session, tenant_id=tenant_id)
                 cur = await p_repo.get_for_update(project.id)
                 assert cur is not None
                 assert cur.cancelled_at is not None
-                assert cur.status is VideoProjectStatus.FAILED
+                assert cur.status is VideoProjectStatus.CANCELLED
                 assert derive_studio_project_status(cur) is StudioProjectStatus.CANCELLED
                 with pytest.raises(ProjectCancelledError):
                     await VideoShotService(session, tenant_id=tenant_id).dispatch_shot_generation(
@@ -702,7 +702,7 @@ async def test_crash_recovery_resumes_same_task_and_cancel_drains_inflight_shot(
                 assert cancel_res.project.cancelled_at is None
 
             # Restarted worker MUST resume polling task-1 (NO duplicate submit!) and settle it,
-            # then finalize project cancel (status=failed, error_code=PROJECT_CANCELLED, cancelled_at!=None).
+            # then finalize project cancel (status=cancelled, error_code=PROJECT_CANCELLED, cancelled_at!=None).
             done = await executor.execute_shot_version(project.id, d1.version.id, tenant_id=tenant_id)
             assert done.status is ShotStatus.SUCCEEDED
             assert len(video_fake.submits) == 1
@@ -713,7 +713,7 @@ async def test_crash_recovery_resumes_same_task_and_cancel_drains_inflight_shot(
                     project.id
                 )
                 assert final_proj is not None
-                assert final_proj.status is VideoProjectStatus.FAILED
+                assert final_proj.status is VideoProjectStatus.CANCELLED
                 assert final_proj.cancelled_at is not None
                 assert any(s.error_code == "PROJECT_CANCELLED" for s in final_proj.steps)
                 assert derive_studio_project_status(final_proj) is StudioProjectStatus.CANCELLED

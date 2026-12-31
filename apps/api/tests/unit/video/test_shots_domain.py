@@ -211,7 +211,7 @@ def test_legacy_single_clip_uuid5_and_studio_status_derivation() -> None:
     assert derive_studio_project_status(project) is StudioProjectStatus.DRAFT
     assert derive_studio_project_status(project, has_unreconciled=True) is StudioProjectStatus.RECONCILING
     cancelled = project.mark_cancelled()
-    assert cancelled.status is VideoProjectStatus.FAILED
+    assert cancelled.status is VideoProjectStatus.CANCELLED
     assert cancelled.cancelled_at is not None
     assert derive_studio_project_status(cancelled) is StudioProjectStatus.CANCELLED
 

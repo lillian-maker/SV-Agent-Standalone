@@ -162,6 +162,18 @@ describe("AccountPage", () => {
     });
   });
 
+  it("navigates away from /account to /login on single-device sign out", async () => {
+    const user = userEvent.setup();
+    renderAccount();
+
+    expect(await screen.findByRole("heading", { name: "账户" })).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "退出当前设备" }));
+    await waitFor(() => {
+      expect(screen.getByTestId("login-page")).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("heading", { name: "账户" })).not.toBeInTheDocument();
+  });
+
   it("renders empty workspaces edge case and 403 state", async () => {
     server.use(
       http.get("/api/v1/auth/session", () =>

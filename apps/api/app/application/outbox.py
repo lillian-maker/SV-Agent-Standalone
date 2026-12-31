@@ -2,6 +2,7 @@ import inspect
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
@@ -313,26 +314,37 @@ async def retry_dead_outbox(session: AsyncSession, *, job_id: UUID) -> Any:
         return job
 
 
-async def dead_letter_shot_version(
+@dataclass(frozen=True, slots=True)
+class ShotVersionAttemptClosure:
+    """Result of closing all open submit attempts for a shot version."""
+
+    requires_reconcile: bool
+    active_credits: int
+    settled_credits: int
+    released_credits: int
+
+
+async def close_open_shot_version_attempts(
     session: AsyncSession,
     *,
     tenant_id: UUID,
     project_id: UUID,
     shot_version_id: UUID,
-    shot_id: UUID | None = None,
     error_code: str,
     error_detail: str,
-    user_message: str = "镜头生成未能完成，已释放本次预扣点数，请稍后重试。",
-) -> None:
-    """Close open attempts, release all pending ledger holds, and mark shot failed (F-ACC-003).
+    release_source: str = "dead_letter",
+    now: datetime | None = None,
+) -> ShotVersionAttemptClosure:
+    """Lock and close all open submit attempts for a shot version against the ledger.
 
-    Runs within the caller's active transaction and tenant scope. Respects the
-    ``trg_vpsv_terminal_no_open_attempt`` trigger by settling/releasing all open
-    ``video_project_submit_attempts`` BEFORE transitioning ``video_project_shot_versions``
-    to ``failed``.
+    - Any ``accepted``/``unreconciled`` attempt with no terminal ledger entry MUST NOT be
+      blindly released or marked failed: transition ``accepted`` -> ``unreconciled`` and
+      return ``requires_reconcile=True``.
+    - Settled attempts are marked ``reconciled_charged``.
+    - Unsettled ``attempting`` (or already-released) attempts are marked
+      ``rejected_not_charged`` and released on the ledger if still open.
+    - Also sweeps any dangling active reserve rows tied to this shot version's attempts.
     """
-    from datetime import UTC, datetime
-
     from sqlalchemy import select
 
     from app.adapters.db.points_ledger_models import PointsLedgerEntryRecord
@@ -341,33 +353,13 @@ async def dead_letter_shot_version(
     from app.adapters.db.video_project_submit_repository import (
         VideoProjectSubmitRepository,
     )
-    from app.adapters.db.video_shot_repository import VideoShotRepository
     from app.application.points_ledger import PointsLedgerService
-    from app.domain.video.shots import ShotStatus
-    from app.domain.video.stream_events import (
-        EVENT_SHOT_FAILED,
-        EVENT_SHOT_RECONCILE_REQUIRED,
-        build_shot_failed_payload,
-        build_shot_reconcile_required_payload,
-    )
 
-    shots_repo = VideoShotRepository(session, tenant_id=tenant_id)
     submit_repo = VideoProjectSubmitRepository(session, tenant_id=tenant_id)
     ledger_repo = PointsLedgerRepository(session, tenant_id=tenant_id)
     ledger_svc = PointsLedgerService(session, tenant_id=tenant_id)
-    now_dl = datetime.now(UTC)
+    now_ts = now or datetime.now(UTC)
 
-    ver = await shots_repo.get_shot_version(shot_version_id)
-    if ver is None or ver.project_id != project_id:
-        return
-    if ver.status in (ShotStatus.SUCCEEDED, ShotStatus.FAILED, ShotStatus.CANCELLED):
-        return
-
-    resolved_shot_id = shot_id if shot_id is not None else ver.shot_id
-    shot = await shots_repo.get_shot(project_id, resolved_shot_id, include_archived=True)
-
-    # 1. Lock EVERY submit attempt in ('attempting', 'accepted', 'unreconciled')
-    #    and classify against the authoritative ledger.
     open_attempts = list(
         (
             await session.scalars(
@@ -392,9 +384,6 @@ async def dead_letter_shot_version(
         if att.status in ("accepted", "unreconciled") and existing_terminal is None:
             unsettled_accepted.append(att)
 
-    # If an external provider ALREADY accepted a job and its ledger hold is not yet
-    # settled or released, we MUST NOT blindly release the hold or mark the shot failed:
-    # transition to RECONCILING so billing reconciliation resolves the real outcome.
     if unsettled_accepted:
         for att in unsettled_accepted:
             if att.status == "accepted":
@@ -403,44 +392,18 @@ async def dead_letter_shot_version(
                     status="unreconciled",
                     error_code=error_code[:64],
                     error_detail=error_detail[:500],
-                    updated_at=now_dl,
+                    updated_at=now_ts,
                 )
-        active_cr, _settled_cr, _released_cr = await ledger_repo.get_shot_version_credit_totals(
+        active_cr, settled_cr, released_cr = await ledger_repo.get_shot_version_credit_totals(
             project_id, shot_version_id
         )
-        await shots_repo.update_shot_version(
-            shot_version_id,
-            values={
-                "status": ShotStatus.RECONCILING.value,
-                "error_code": error_code[:64],
-                "error_detail": error_detail[:2000],
-                "execution_lease_token": None,
-                "execution_lease_expires_at": None,
-            },
-            updated_at=now_dl,
+        return ShotVersionAttemptClosure(
+            requires_reconcile=True,
+            active_credits=active_cr,
+            settled_credits=settled_cr,
+            released_credits=released_cr,
         )
-        if shot is not None and shot.current_version_id == shot_version_id:
-            await shots_repo.update_shot(
-                project_id,
-                shot.id,
-                values={"status": ShotStatus.RECONCILING.value},
-                updated_at=now_dl,
-            )
-        await shots_repo.append_stream_event(
-            project_id,
-            EVENT_SHOT_RECONCILE_REQUIRED,
-            build_shot_reconcile_required_payload(
-                shot_id=ver.shot_id,
-                version=ver.version_number,
-                credits_frozen=active_cr if active_cr > 0 else None,
-                reason_code=error_code,
-            ),
-            occurred_at=now_dl,
-        )
-        return
 
-    # Safe to close all open attempts (either already settled or never accepted by provider)
-    # BEFORE changing shot_version.status to 'failed' so trg_vpsv_terminal_no_open_attempt passes.
     handled_reservation_ids: set[UUID] = set()
     for att, existing_terminal in attempt_terminals:
         handled_reservation_ids.add(att.id)
@@ -450,7 +413,7 @@ async def dead_letter_shot_version(
                 status="reconciled_charged",
                 error_code=error_code[:64],
                 error_detail=error_detail[:500],
-                updated_at=now_dl,
+                updated_at=now_ts,
             )
         else:
             await submit_repo.update_attempt(
@@ -458,17 +421,16 @@ async def dead_letter_shot_version(
                 status="rejected_not_charged",
                 error_code=error_code[:64],
                 error_detail=error_detail[:500],
-                updated_at=now_dl,
+                updated_at=now_ts,
             )
-            await ledger_svc.release(
-                reservation_id=att.id,
-                outcome="dead_letter_released",
-                reason_code=error_code[:64],
-                metadata={"source": "dead_letter", "shot_version_id": str(shot_version_id)},
-            )
+            if existing_terminal is None:
+                await ledger_svc.release(
+                    reservation_id=att.id,
+                    outcome=f"{release_source}_released",
+                    reason_code=error_code[:64],
+                    metadata={"source": release_source, "shot_version_id": str(shot_version_id)},
+                )
 
-    # 2. Defense-in-depth: release any remaining active reserve rows linked to this shot_version_id
-    #    via attempt_id or entry_metadata.
     attempt_ids_subq = select(VideoProjectSubmitAttemptRecord.id).where(
         VideoProjectSubmitAttemptRecord.project_id == project_id,
         VideoProjectSubmitAttemptRecord.shot_version_id == shot_version_id,
@@ -497,22 +459,114 @@ async def dead_letter_shot_version(
         if res_id not in handled_reservation_ids:
             await ledger_svc.release(
                 reservation_id=res_id,
-                outcome="dead_letter_released",
+                outcome=f"{release_source}_released",
                 reason_code=error_code[:64],
-                metadata={"source": "dead_letter_sweep", "shot_version_id": str(shot_version_id)},
+                metadata={
+                    "source": f"{release_source}_sweep",
+                    "shot_version_id": str(shot_version_id),
+                },
             )
 
-    _active_cr, settled_cr, released_cr = await ledger_repo.get_shot_version_credit_totals(
+    active_cr, settled_cr, released_cr = await ledger_repo.get_shot_version_credit_totals(
         project_id, shot_version_id
     )
+    return ShotVersionAttemptClosure(
+        requires_reconcile=False,
+        active_credits=active_cr,
+        settled_credits=settled_cr,
+        released_credits=released_cr,
+    )
+
+
+async def dead_letter_shot_version(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    project_id: UUID,
+    shot_version_id: UUID,
+    shot_id: UUID | None = None,
+    error_code: str,
+    error_detail: str,
+    user_message: str = "镜头生成未能完成，已释放本次预扣点数，请稍后重试。",
+) -> None:
+    """Close open attempts, release all pending ledger holds, and mark shot failed (F-ACC-003).
+
+    Runs within the caller's active transaction and tenant scope. Respects the
+    ``trg_vpsv_terminal_no_open_attempt`` trigger by closing all open
+    ``video_project_submit_attempts`` BEFORE transitioning ``video_project_shot_versions``
+    to ``failed``.
+    """
+    from app.adapters.db.video_shot_repository import VideoShotRepository
+    from app.domain.video.shots import ShotStatus
+    from app.domain.video.stream_events import (
+        EVENT_SHOT_FAILED,
+        EVENT_SHOT_RECONCILE_REQUIRED,
+        build_shot_failed_payload,
+        build_shot_reconcile_required_payload,
+    )
+
+    shots_repo = VideoShotRepository(session, tenant_id=tenant_id)
+    now_dl = datetime.now(UTC)
+
+    ver = await shots_repo.get_shot_version(shot_version_id)
+    if ver is None or ver.project_id != project_id:
+        return
+    if ver.status in (ShotStatus.SUCCEEDED, ShotStatus.FAILED, ShotStatus.CANCELLED):
+        return
+
+    resolved_shot_id = shot_id if shot_id is not None else ver.shot_id
+    shot = await shots_repo.get_shot(project_id, resolved_shot_id, include_archived=True)
+
+    closure = await close_open_shot_version_attempts(
+        session,
+        tenant_id=tenant_id,
+        project_id=project_id,
+        shot_version_id=shot_version_id,
+        error_code=error_code,
+        error_detail=error_detail,
+        release_source="dead_letter",
+        now=now_dl,
+    )
+    if closure.requires_reconcile:
+        await shots_repo.update_shot_version(
+            shot_version_id,
+            values={
+                "status": ShotStatus.RECONCILING.value,
+                "error_code": error_code[:64],
+                "error_detail": error_detail[:2000],
+                "execution_lease_token": None,
+                "execution_lease_expires_at": None,
+            },
+            updated_at=now_dl,
+        )
+        if shot is not None and shot.current_version_id == shot_version_id:
+            await shots_repo.update_shot(
+                project_id,
+                shot.id,
+                values={"status": ShotStatus.RECONCILING.value},
+                updated_at=now_dl,
+            )
+        await shots_repo.append_stream_event(
+            project_id,
+            EVENT_SHOT_RECONCILE_REQUIRED,
+            build_shot_reconcile_required_payload(
+                shot_id=ver.shot_id,
+                version=ver.version_number,
+                credits_frozen=closure.active_credits if closure.active_credits > 0 else None,
+                reason_code=error_code,
+            ),
+            occurred_at=now_dl,
+        )
+        return
+
     await shots_repo.update_shot_version(
         shot_version_id,
         values={
             "status": ShotStatus.FAILED.value,
             "error_code": error_code[:64],
             "error_detail": error_detail[:2000],
-            "credits_settled": settled_cr,
-            "credits_released": released_cr,
+            "credits_settled": closure.settled_credits,
+            "credits_released": closure.released_credits,
             "finished_at": now_dl,
             "execution_lease_token": None,
             "execution_lease_expires_at": None,
@@ -534,7 +588,7 @@ async def dead_letter_shot_version(
             version=ver.version_number,
             error_code=error_code,
             user_message=user_message,
-            credits_released=released_cr if released_cr > 0 else None,
+            credits_released=closure.released_credits if closure.released_credits > 0 else None,
             retryable=True,
         ),
         occurred_at=now_dl,

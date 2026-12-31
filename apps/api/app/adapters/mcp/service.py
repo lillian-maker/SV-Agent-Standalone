@@ -2097,7 +2097,7 @@ class McpService:
                 run.updated_at = now
                 await session.flush()
 
-        if proj.cancelled_at is not None:
+        if proj.cancelled_at is not None or proj.status is VideoProjectStatus.CANCELLED:
             if run.status not in {"cancelled", "waived", "frozen_reconciliation"}:
                 run.status = "cancelled"
                 run.updated_at = now

@@ -86,10 +86,11 @@ ALLOWED_ENV_KEYS: dict[str, frozenset[str]] = {
         {
             "REM_WEB_FRAME_ANCESTORS",
             "REM_WEB_TRUSTED_PROXY_CIDRS",
+            "REM_WEB_TRUSTED_PROTO_CIDRS",
             "REM_WEB_OPS_ALLOWED_CIDRS",
         }
     ),
-    "mcp-gateway": frozenset({"REM_MCP_ALLOWED_ORIGINS"}),
+    "mcp-gateway": frozenset({"REM_MCP_ALLOWED_ORIGINS", "REM_MCP_TRUSTED_PROTO_CIDRS"}),
 }
 
 
