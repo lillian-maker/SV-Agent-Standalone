@@ -710,7 +710,7 @@ async def test_concurrent_promote_and_idempotency_replay_and_promoted_draft_reje
         _complete_login,
     )
 
-    concurrent_db_url = os.environ["TEST_CONCURRENT_DATABASE_URL"]
+    concurrent_db_url = os.environ["SV_CONCURRENCY_TEST_DATABASE_URL"]
     engine = create_async_engine(concurrent_db_url, pool_size=6, max_overflow=4)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     tid = uuid4()
