@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 
 const require = createRequire(import.meta.url);
 const axeSource: string = require("axe-core").source;
@@ -196,11 +196,13 @@ test("F2a Create Home: all 3 inputs, rapid double-click idempotency, reload reco
   await page.getByLabel("公开商品页面链接").fill("https://shop.example.com/items/mug-01");
   await page.getByTestId("create-submit-btn").dblclick();
   await expect(page).toHaveURL(/\/products\/33333333-3333-4333-8333-333333333301$/);
+  await expect(page.getByTestId("product-detail-page")).toBeVisible();
   expect(intentBodies).toHaveLength(1);
   expect(intentBodies[0].intent_kind).toBe("product_url");
 
   // 2. product_media (3-step direct upload) -> /products/:productId
   await page.goto("/create");
+  await expect(page.getByTestId("create-page")).toBeVisible();
   await expect(page.getByTestId("create-submit-btn")).toBeEnabled();
   await page.getByRole("tab", { name: "商品图文" }).click();
   const fileInput = page.locator('input[type="file"]');
@@ -212,19 +214,23 @@ test("F2a Create Home: all 3 inputs, rapid double-click idempotency, reload reco
   await expect(page.getByText("已校验")).toBeVisible();
   await page.getByTestId("create-submit-btn").click();
   await expect(page).toHaveURL(/\/products\/33333333-3333-4333-8333-333333333301$/);
+  await expect(page.getByTestId("product-detail-page")).toBeVisible();
   expect(intentBodies[1].intent_kind).toBe("product_media");
 
   // 3. idea_text -> /projects/:projectId
   await page.goto("/create");
+  await expect(page.getByTestId("create-page")).toBeVisible();
   await expect(page.getByTestId("create-submit-btn")).toBeEnabled();
   await page.getByRole("tab", { name: "一句想法" }).click();
   await page.getByLabel("写一句想法").fill("做一条随行杯通勤短视频");
   await page.getByTestId("create-submit-btn").click();
   await expect(page).toHaveURL(/\/projects\/22222222-2222-4222-8222-222222222201$/);
+  await expect(page.getByTestId("project-workspace-page")).toBeVisible();
   expect(intentBodies[2].intent_kind).toBe("idea_text");
 
   // 4. Reload recovery with same Idempotency-Key
   await page.goto("/create");
+  await expect(page.getByTestId("create-page")).toBeVisible();
   await page.evaluate(() => {
     window.sessionStorage.setItem(
       "sv-studio.create-intent-recovery.v1",
@@ -248,6 +254,7 @@ test("F2a Create Home: all 3 inputs, rapid double-click idempotency, reload reco
   });
   await page.reload();
   await expect(page).toHaveURL(/\/projects\/22222222-2222-4222-8222-222222222201$/);
+  await expect(page.getByTestId("project-workspace-page")).toBeVisible();
   expect(intentBodies[3].idempotencyKey).toBe("idem-e2e-recover-001");
 
   // 5. Insufficient balance & estimate failure
@@ -376,7 +383,9 @@ test("F2a Selling Points & Project List flows with keyboard support", async ({ p
 
   await page.getByText("Northwind 便携恒温随行杯 15秒竖版").first().click();
   await expect(page).toHaveURL(/\/projects\/22222222-2222-4222-8222-222222222201$/);
+  await expect(page.getByTestId("project-workspace-page")).toBeVisible();
   await page.goBack();
   await expect(page).toHaveURL(/archived=1/);
+  await expect(page.getByTestId("project-list-page")).toBeVisible();
   await expect(page.getByRole("checkbox", { name: "显示已归档" })).toHaveAttribute("aria-checked", "true");
 });

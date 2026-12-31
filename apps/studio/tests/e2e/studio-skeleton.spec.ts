@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 
 const require = createRequire(import.meta.url);
 const axeSource: string = require("axe-core").source;
@@ -113,6 +113,7 @@ test("unauthenticated redirect, login round-trip, responsive shell, tenant switc
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/projects");
   await expect(page).toHaveURL(/\/login\?return_to=%2Fprojects/);
+  await expect(page.getByRole("link", { name: "使用 Sage 账号登录" })).toBeVisible();
   await assertCardWidthAtLeast(page, "main section", 320, "login@1440");
   await assertCleanBrowserStorage(page);
   await assertRedlines(page);
@@ -126,6 +127,7 @@ test("unauthenticated redirect, login round-trip, responsive shell, tenant switc
   await page.getByRole("link", { name: "使用 Sage 账号登录" }).click();
   await expect(page).toHaveURL(/\/projects$/);
   expectAuthProbes = false;
+  await expect(page.getByTestId("project-list-page")).toBeVisible();
   await assertCleanBrowserStorage(page);
 
   // 3. Verify 68px SidebarRail at 1440x900 and all 5 primary menus.
@@ -136,6 +138,7 @@ test("unauthenticated redirect, login round-trip, responsive shell, tenant switc
   for (const label of ["创作", "项目", "商品", "资产库", "用量与点数"]) {
     await expect(nav.getByRole("link", { name: new RegExp(label) })).toBeVisible();
   }
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
   await assertRedlines(page);
 
   // 4. Verify 56px TopbarNarrow at 1024x768 (zero overflow, zero axe, zero native controls).
@@ -158,6 +161,7 @@ test("unauthenticated redirect, login round-trip, responsive shell, tenant switc
 
   // Switch language to English and check both viewports for zero overflow & axe.
   await page.getByRole("button", { name: "English" }).click();
+  await expect(page.locator("html")).toHaveAttribute("lang", "en-US");
   await page.keyboard.press("Escape");
   await assertRedlines(page);
   await page.setViewportSize({ width: 1024, height: 768 });
@@ -169,8 +173,10 @@ test("unauthenticated redirect, login round-trip, responsive shell, tenant switc
   expectAuthProbes = true;
   await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/login$/);
+  await expect(page.locator("main section").first()).toBeVisible();
   await page.goto("/projects");
   await expect(page).toHaveURL(/\/login\?return_to=%2Fprojects/);
+  await expect(page.locator("main section").first()).toBeVisible();
   await assertCleanBrowserStorage(page);
 
   // 5. Status pages render cleanly and pass redlines.

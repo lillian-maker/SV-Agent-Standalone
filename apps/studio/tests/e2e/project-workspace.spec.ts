@@ -1,5 +1,5 @@
 import { createRequire } from "node:module";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./fixtures";
 
 const require = createRequire(import.meta.url);
 const axeSource: string = require("axe-core").source;
@@ -370,9 +370,12 @@ test("full workspace lifecycle: edit shot, approve gate, generate all, partial f
   // 5. Leave to /assets while running -> verify GlobalTaskBar persists -> return
   await page.getByRole("navigation", { name: "主导航" }).getByRole("link", { name: /资产库/ }).click();
   await expect(page).toHaveURL(/\/assets$/);
-  await expect(page.getByRole("region", { name: "后台任务状态" })).toBeVisible();
-  await page.getByRole("link", { name: "返回项目" }).click();
+  await expect(page.getByRole("heading", { level: 1, name: "资产库" })).toBeVisible();
+  const taskBar = page.getByRole("region", { name: "后台任务状态" });
+  await expect(taskBar).toBeVisible();
+  await taskBar.getByRole("link", { name: "返回项目" }).click();
   await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT_ID}$`));
+  await expect(page.getByTestId("project-workspace-page")).toBeVisible();
 
   // 6. Regenerate shot 3 to v2 -> assemble -> quality review pass -> preview -> captions toggle -> delivery info
   await page.getByTestId(`shot-regen-${shots[2].id}`).click();
@@ -499,6 +502,8 @@ test("30-shot storyboard renders smoothly and never fetches off-screen videos", 
   const t0 = Date.now();
   await page.goto(`/projects/${PROJECT_ID}`);
   await page.getByRole("link", { name: "使用 Sage 账号登录" }).click();
+  await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT_ID}$`));
+  await expect(page.getByTestId("project-workspace-page")).toBeVisible();
   await expect(page.getByTestId(/^shot-card-/)).toHaveCount(30);
   const renderMs = Date.now() - t0;
 

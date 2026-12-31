@@ -76,6 +76,10 @@ export default defineConfig({
   define: {
     __PRODUCT_IDENTITY__: JSON.stringify(productIdentity),
   },
+  build: {
+    // Emit hidden sourcemaps strictly on demand for bundle analysis/checks; default builds emit zero .map files.
+    sourcemap: process.env.STUDIO_BUILD_SOURCEMAP === "hidden" ? "hidden" : false,
+  },
   server: {
     host: "0.0.0.0",
     port: Number(process.env.STUDIO_DEV_PORT ?? 15174),

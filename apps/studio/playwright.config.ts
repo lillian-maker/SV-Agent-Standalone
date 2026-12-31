@@ -2,6 +2,8 @@ import { defineConfig, devices } from "@playwright/test";
 
 const port = Number(process.env.STUDIO_E2E_PORT ?? 15175);
 const devPort = Number(process.env.STUDIO_DEV_E2E_PORT ?? 15176);
+const rawChunkDelayMs = Number(process.env.STUDIO_E2E_CHUNK_DELAY_MS ?? "0");
+const chunkDelayMs = Number.isFinite(rawChunkDelayMs) && rawChunkDelayMs > 0 ? rawChunkDelayMs : 0;
 const baseURL = process.env.STUDIO_E2E_BASE_URL ?? `http://127.0.0.1:${port}`;
 const devBaseURL = process.env.STUDIO_DEV_E2E_BASE_URL ?? `http://127.0.0.1:${devPort}`;
 
@@ -9,6 +11,10 @@ process.env.STUDIO_DEV_E2E_BASE_URL = devBaseURL;
 
 export default defineConfig({
   testDir: "./tests/e2e",
+  timeout: chunkDelayMs > 0 ? Math.max(90_000, 30_000 + chunkDelayMs * 40) : 30_000,
+  expect: {
+    timeout: chunkDelayMs > 0 ? Math.max(20_000, 5_000 + chunkDelayMs * 8) : 5_000,
+  },
   forbidOnly: true,
   fullyParallel: false,
   workers: 1,

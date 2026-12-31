@@ -3,7 +3,7 @@ import tseslint from "typescript-eslint";
 import { describe, expect, it } from "vitest";
 
 import studioI18nPlugin from "../../../scripts/eslint-plugin-studio-i18n.mjs";
-import { messages } from "../messages";
+import { loadLocaleMessages, zhMessages } from "../messages";
 
 function collectKeys(obj: Record<string, unknown>, prefix = ""): string[] {
   return Object.entries(obj).flatMap(([key, value]) => {
@@ -31,10 +31,12 @@ function lintSnippet(code: string) {
 }
 
 describe("i18n parity and hardcoded visible text guard", () => {
-  it("keeps zh-CN and en-US keys strictly aligned", () => {
-    const zhKeys = collectKeys(messages["zh-CN"]).sort();
-    const enKeys = collectKeys(messages["en-US"]).sort();
+  it("keeps zh-CN and en-US keys strictly aligned", async () => {
+    const enMessages = await loadLocaleMessages("en-US");
+    const zhKeys = collectKeys(zhMessages).sort();
+    const enKeys = collectKeys(enMessages).sort();
     expect(enKeys).toEqual(zhKeys);
+    expect(zhKeys).toContain("common.localeLoadError");
   });
 
   it("rejects hardcoded Chinese/English JSX text and visible attributes", () => {

@@ -1,11 +1,7 @@
-import type { RouteObject } from "react-router-dom";
+import { createLazyRoute, type StudioLazyRoute } from "../../app/routeTypes";
 
-export const billingRoutes: RouteObject[] = [
-  {
-    path: "billing",
-    lazy: async () => {
-      const mod = await import("./BillingPage");
-      return { Component: mod.BillingPage };
-    },
-  },
+export const billingRoutes: StudioLazyRoute[] = [
+  createLazyRoute("billing", () =>
+    import("./BillingPage").then((mod) => ({ default: mod.BillingPage })),
+  ),
 ];

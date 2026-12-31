@@ -18,7 +18,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import { Link, Outlet } from "react-router-dom";
+import { Link, Outlet, useLocation } from "react-router-dom";
 
 import { SecondaryButton } from "../components/ui/Button";
 import { CustomSelect } from "../components/ui/CustomSelect";
@@ -29,6 +29,7 @@ import { StatusBadge } from "../components/ui/StatusBadge";
 import { TopbarNarrow } from "../components/ui/TopbarNarrow";
 import { useAuth } from "../features/auth/useAuth";
 import { useI18n } from "../i18n/useI18n";
+import { ErrorBoundary } from "./ErrorBoundary";
 import { OfflineBanner } from "./OfflineBanner";
 import { useGlobalTasks } from "./useGlobalTasks";
 
@@ -63,6 +64,7 @@ export function ShellLayout() {
   const { t, locale, setLocale } = useI18n();
   const { session, switchTenant, logout } = useAuth();
   const { tasks, dismissTask } = useGlobalTasks();
+  const { pathname } = useLocation();
   const isWide = useIsWideViewport();
 
   const [switching, setSwitching] = useState(false);
@@ -183,9 +185,11 @@ export function ShellLayout() {
           className="mx-auto flex w-full max-w-7xl min-w-0 flex-1 flex-col gap-lg p-page-padding"
         >
           <OfflineBanner />
-          <Suspense fallback={<SkeletonCard variant="workspace" />}>
-            <Outlet />
-          </Suspense>
+          <ErrorBoundary resetKey={pathname} contained>
+            <Suspense fallback={<SkeletonCard variant="workspace" />}>
+              <Outlet />
+            </Suspense>
+          </ErrorBoundary>
         </main>
       </div>
 

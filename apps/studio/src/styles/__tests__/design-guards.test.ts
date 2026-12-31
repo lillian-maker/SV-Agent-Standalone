@@ -1,8 +1,16 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { Linter } from "eslint";
 import tseslint from "typescript-eslint";
 import { describe, expect, it } from "vitest";
 
-import { scanDistCssForSpacingShadowing } from "../../../scripts/check-bundle-budget.mjs";
+import {
+  checkLazyChunkBudgets,
+  scanDistCssForSpacingShadowing,
+  scanDistForMapFiles,
+  scanEntrySourcemapSources,
+} from "../../../scripts/check-bundle-budget.mjs";
 import studioDesignPlugin from "../../../scripts/eslint-plugin-studio-design.mjs";
 
 function lintDesignSnippet(code: string) {
@@ -104,5 +112,64 @@ describe("dist CSS Tailwind v4 width shadowing guard", () => {
     expect(
       scanDistCssForSpacingShadowing(".size-md{width:var(--spacing-md);height:var(--spacing-md)}", "index.css").length,
     ).toBeGreaterThan(0);
+  });
+});
+
+describe("bundle budget lazy chunk and entry sourcemap guards", () => {
+  it("enforces per-lazy-chunk gzip ceiling and prints offending chunk name", () => {
+    expect(
+      checkLazyChunkBudgets([{ file: "assets/OkPage-abc.js", raw: 80_000, gzip: 30_000 }], 40_000),
+    ).toEqual([]);
+    const violations = checkLazyChunkBudgets(
+      [{ file: "assets/BigPage-xyz.js", raw: 120_000, gzip: 41_200 }],
+      40_000,
+    );
+    expect(violations).toHaveLength(1);
+    expect(violations[0]).toContain("assets/BigPage-xyz.js");
+    expect(violations[0]).toContain("41.20 kB gzip");
+  });
+
+  it("blocks feature messages and en-US locale pack in entry JS sourcemap", () => {
+    expect(
+      scanEntrySourcemapSources(
+        [
+          "src/api/http.ts",
+          "src/i18n/locales/zh-CN/common.ts",
+          "src/features/auth/AuthContext.tsx",
+        ],
+        "assets/index.js",
+      ),
+    ).toEqual([]);
+
+    expect(
+      scanEntrySourcemapSources(["../../src/features/create/messages.ts"], "assets/index.js")[0],
+    ).toContain("[entry-feature-messages]");
+    expect(
+      scanEntrySourcemapSources(
+        ["../../src/features/projects/workspace/workspaceMessages.ts"],
+        "assets/index.js",
+      )[0],
+    ).toContain("[entry-feature-messages]");
+    expect(
+      scanEntrySourcemapSources(["../../src/i18n/locales/en-US/common.ts"], "assets/index.js")[0],
+    ).toContain("[entry-en-locale]");
+  });
+
+  it("forbids any .map file inside deployable dist/", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "studio-map-guard-"));
+    try {
+      const assetsDir = path.join(tmp, "assets");
+      fs.mkdirSync(assetsDir, { recursive: true });
+      fs.writeFileSync(path.join(assetsDir, "index.js"), "console.log(1);");
+      expect(scanDistForMapFiles(tmp)).toEqual([]);
+
+      fs.writeFileSync(path.join(assetsDir, "index.js.map"), "{}");
+      const violations = scanDistForMapFiles(tmp);
+      expect(violations).toHaveLength(1);
+      expect(violations[0]).toContain("[dist-sourcemap-forbidden]");
+      expect(violations[0]).toContain("index.js.map");
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
   });
 });
