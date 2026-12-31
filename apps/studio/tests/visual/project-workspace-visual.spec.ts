@@ -37,6 +37,8 @@ test("visual regression: project workspace at 1440x900 and 1024x768", async ({ p
   await page.getByRole("link", { name: "使用 Sage 账号登录" }).click();
   await expect(page).toHaveURL(new RegExp(`/projects/${PROJECT_ID}$`));
   await expect(page.getByTestId("project-workspace-page")).toBeVisible();
+  await expect(page.getByRole("list", { name: "四道人工闸门进度" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "后台任务状态" })).toHaveCount(0);
   await page.evaluate(() => document.fonts.ready);
   await expect(page).toHaveScreenshot("workspace-1440x900.png", { fullPage: true });
 

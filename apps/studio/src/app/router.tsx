@@ -11,6 +11,8 @@ import { projectsRoutes } from "../features/projects/routes";
 import { useI18n } from "../i18n/useI18n";
 import { AuthRoot } from "./AuthRoot";
 import { ErrorBoundary } from "./ErrorBoundary";
+import { trackLazyLoad } from "./navigationProgress";
+import { NavigationProgressBar } from "./NavigationProgressBar";
 
 /*
  * Reserved roadmap routes (do NOT render any menu item, tab, or hidden button here):
@@ -21,41 +23,45 @@ import { ErrorBoundary } from "./ErrorBoundary";
 
 const DevComponentShowcase = import.meta.env.DEV
   ? lazy(() =>
-      import("../features/dev/ComponentShowcasePage").then((mod) => ({
-        default: mod.ComponentShowcasePage,
-      })),
+      trackLazyLoad(
+        import("../features/dev/ComponentShowcasePage").then((mod) => ({
+          default: mod.ComponentShowcasePage,
+        })),
+      ),
     )
   : null;
 
 const LoginPage = lazy(() =>
-  import("../features/auth/LoginPage").then((mod) => ({ default: mod.LoginPage })),
+  trackLazyLoad(import("../features/auth/LoginPage").then((mod) => ({ default: mod.LoginPage }))),
 );
 const AuthCallbackPage = lazy(() =>
-  import("../features/auth/AuthCallbackPage").then((mod) => ({ default: mod.AuthCallbackPage })),
+  trackLazyLoad(
+    import("../features/auth/AuthCallbackPage").then((mod) => ({ default: mod.AuthCallbackPage })),
+  ),
 );
 const ForbiddenPage = lazy(() =>
-  import("./StatusPages").then((mod) => ({ default: mod.ForbiddenPage })),
+  trackLazyLoad(import("./StatusPages").then((mod) => ({ default: mod.ForbiddenPage }))),
 );
 const SessionExpiredPage = lazy(() =>
-  import("./StatusPages").then((mod) => ({ default: mod.SessionExpiredPage })),
+  trackLazyLoad(import("./StatusPages").then((mod) => ({ default: mod.SessionExpiredPage }))),
 );
 const NotFoundPage = lazy(() =>
-  import("./StatusPages").then((mod) => ({ default: mod.NotFoundPage })),
+  trackLazyLoad(import("./StatusPages").then((mod) => ({ default: mod.NotFoundPage }))),
 );
 
-const ProtectedShell = lazy(() =>
-  Promise.all([import("./ShellLayout"), import("./GlobalTaskContext")]).then(
-    ([shellMod, taskMod]) => ({
-      default: function ProtectedShellView() {
-        return (
-          <RequireAuth>
+const AuthenticatedShell = lazy(() =>
+  trackLazyLoad(
+    Promise.all([import("./ShellLayout"), import("./GlobalTaskContext")]).then(
+      ([shellMod, taskMod]) => ({
+        default: function AuthenticatedShellView() {
+          return (
             <taskMod.GlobalTaskProvider>
               <shellMod.ShellLayout />
             </taskMod.GlobalTaskProvider>
-          </RequireAuth>
-        );
-      },
-    }),
+          );
+        },
+      }),
+    ),
   ),
 );
 
@@ -67,6 +73,27 @@ const authenticatedFeatureRoutes = [
   ...billingRoutes,
   ...accountRoutes,
 ];
+
+function AuthenticatedShellWithPreload() {
+  const { pathname } = useLocation();
+  // Kick off the matched feature chunk in the same tick as AuthenticatedShell so
+  // shell and route chunks download in parallel (never runs when unauthenticated).
+  for (const route of authenticatedFeatureRoutes) {
+    if (matchPath({ path: `/${route.path}`, end: true }, pathname)) {
+      void route.preload();
+      break;
+    }
+  }
+  return <AuthenticatedShell />;
+}
+
+function ProtectedShellGate() {
+  return (
+    <RequireAuth>
+      <AuthenticatedShellWithPreload />
+    </RequireAuth>
+  );
+}
 
 function RouteFallbackSkeleton() {
   const { t } = useI18n();
@@ -87,17 +114,10 @@ function RouteFallbackSkeleton() {
 
 export function StudioRoutes() {
   const { pathname } = useLocation();
-  // Kick off the matched feature chunk in the same tick as ProtectedShell so
-  // shell and route chunks download in parallel (2 waves total, matching Data Router).
-  for (const route of authenticatedFeatureRoutes) {
-    if (matchPath({ path: `/${route.path}`, end: true }, pathname)) {
-      void route.preload();
-      break;
-    }
-  }
 
   return (
     <ErrorBoundary resetKey={pathname}>
+      <NavigationProgressBar />
       <Suspense fallback={<RouteFallbackSkeleton />}>
         <Routes>
           {DevComponentShowcase ? (
@@ -108,7 +128,7 @@ export function StudioRoutes() {
             <Route path="/auth/callback" element={<AuthCallbackPage />} />
             <Route path="/403" element={<ForbiddenPage />} />
             <Route path="/session-expired" element={<SessionExpiredPage />} />
-            <Route path="/" element={<ProtectedShell />}>
+            <Route path="/" element={<ProtectedShellGate />}>
               <Route index element={<Navigate to="/create" replace />} />
               {authenticatedFeatureRoutes.map(({ path, Component }) => (
                 <Route key={path} path={path} element={<Component />} />

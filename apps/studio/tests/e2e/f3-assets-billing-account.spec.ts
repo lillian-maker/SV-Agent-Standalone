@@ -278,7 +278,7 @@ test("F3 1,000-asset virtualization scroll benchmark and zero offscreen thumbnai
   await page.getByRole("link", { name: "使用 Sage 账号登录" }).click();
   await expect(page.getByRole("heading", { level: 1, name: "资产库" })).toBeVisible();
   await expect(page.getByText("性能测试资产 1", { exact: true })).toBeVisible();
-  await page.waitForTimeout(300);
+  await expect.poll(() => ticketPaths.size).toBeGreaterThan(0);
 
   const initialDomCount = await page.getByTestId("asset-card").count();
   const initialTickets = ticketPaths.size;

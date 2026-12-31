@@ -3,11 +3,14 @@ import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { MemoryRouter } from "react-router-dom";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { I18nProvider } from "../../i18n/I18nContext";
 import { ErrorBoundary } from "../ErrorBoundary";
+import { filterVisibleGlobalTasks } from "../globalTaskFilter";
 import { GlobalTaskProvider } from "../GlobalTaskContext";
+import { resetNavigationProgressForTests, trackLazyLoad } from "../navigationProgress";
+import { NavigationProgressBar } from "../NavigationProgressBar";
 import { OfflineBanner } from "../OfflineBanner";
 import { ForbiddenPage, NotFoundPage, SessionExpiredPage } from "../StatusPages";
 import { useGlobalTasks } from "../useGlobalTasks";
@@ -162,5 +165,55 @@ describe("Status pages, ErrorBoundary, offline banner, and global task store", (
     expect(screen.getByTestId("task-count")).toHaveTextContent("1");
     await user.click(screen.getByRole("button", { name: "clear-task" }));
     expect(screen.getByTestId("task-count")).toHaveTextContent("0");
+  });
+
+  it("filters out background tasks for the project currently open in workspace", () => {
+    const tasks = [
+      { id: "t1", projectId: "proj-1", title: "A", summary: "A", status: "running" as const },
+      { id: "t2", projectId: "proj-2", title: "B", summary: "B", status: "failed" as const },
+    ];
+    expect(filterVisibleGlobalTasks(tasks, "/projects/proj-1").map((x) => x.id)).toEqual(["t2"]);
+    expect(filterVisibleGlobalTasks(tasks, "/assets").map((x) => x.id)).toEqual(["t1", "t2"]);
+    expect(filterVisibleGlobalTasks(tasks, "/projects").map((x) => x.id)).toEqual(["t1", "t2"]);
+  });
+
+  it("shows indeterminate NavigationProgressBar after 180ms delay and hides once chunk resolves", async () => {
+    vi.useFakeTimers();
+    resetNavigationProgressForTests();
+    try {
+      render(
+        <I18nProvider>
+          <NavigationProgressBar />
+        </I18nProvider>,
+      );
+      expect(screen.queryByTestId("studio-nav-progress")).not.toBeInTheDocument();
+
+      let resolveChunk!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        resolveChunk = resolve;
+      });
+      const tracked = trackLazyLoad(pending);
+
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      expect(screen.queryByTestId("studio-nav-progress")).not.toBeInTheDocument();
+
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+      const bar = screen.getByTestId("studio-nav-progress");
+      expect(bar).toHaveAttribute("role", "progressbar");
+      expect(bar).not.toHaveAttribute("aria-valuenow");
+
+      await act(async () => {
+        resolveChunk();
+        await tracked;
+      });
+      expect(screen.queryByTestId("studio-nav-progress")).not.toBeInTheDocument();
+    } finally {
+      resetNavigationProgressForTests();
+      vi.useRealTimers();
+    }
   });
 });

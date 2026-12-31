@@ -1,5 +1,7 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from "react";
 
+import { trackLazyLoad } from "./navigationProgress";
+
 export interface StudioLazyRoute {
   path: string;
   Component: LazyExoticComponent<ComponentType>;
@@ -17,7 +19,7 @@ export function createLazyRoute(
   let pending: Promise<{ default: ComponentType }> | null = null;
   const loadOnce = () => {
     if (!pending) {
-      pending = load().catch((err: unknown) => {
+      pending = trackLazyLoad(load()).catch((err: unknown) => {
         pending = null;
         throw err;
       });

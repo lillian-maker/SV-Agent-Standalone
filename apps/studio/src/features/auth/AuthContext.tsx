@@ -113,13 +113,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     async (allDevices = false) => {
       loggingOutRef.current = true;
       setIsLoggingOut(true);
+      let serverLogoutFailed = false;
       try {
         await authApi.logout(allDevices);
       } catch (err) {
         if (!(err instanceof ApiProblem && err.problem.status === 401)) {
-          loggingOutRef.current = false;
-          setIsLoggingOut(false);
-          throw err;
+          serverLogoutFailed = true;
         }
       } finally {
         clearCsrfToken();
@@ -127,7 +126,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         clearStudioRecoveryStorage();
         await queryClient.cancelQueries();
         queryClient.clear();
-        navigate("/login", { replace: true });
+        navigate(serverLogoutFailed ? "/login?reason=logout_local_only" : "/login", {
+          replace: true,
+        });
       }
     },
     [navigate, queryClient],

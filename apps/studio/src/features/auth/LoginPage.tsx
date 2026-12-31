@@ -11,6 +11,7 @@ export function LoginPage() {
   const [searchParams] = useSearchParams();
   const returnTo = validateReturnTo(searchParams.get("return_to"), "/create");
   const isExpired = searchParams.get("reason") === "expired";
+  const isLogoutLocalOnly = searchParams.get("reason") === "logout_local_only";
   const loginHref = buildLoginUrl(returnTo);
   const productName =
     locale === "en-US" ? PRODUCT_IDENTITY.display_name_en : PRODUCT_IDENTITY.display_name_zh;
@@ -36,6 +37,15 @@ export function LoginPage() {
             className="rounded-lg border border-risk-line bg-risk-soft px-md py-well-py text-label-sm text-risk"
           >
             {t("auth.sessionExpiredNotice")}
+          </div>
+        ) : null}
+
+        {isLogoutLocalOnly ? (
+          <div
+            role="alert"
+            className="rounded-lg border border-risk-line bg-risk-soft px-md py-well-py text-label-sm text-risk"
+          >
+            {t("auth.logoutLocalOnlyNotice")}
           </div>
         ) : null}
 

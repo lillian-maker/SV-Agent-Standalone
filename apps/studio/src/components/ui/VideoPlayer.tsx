@@ -251,7 +251,7 @@ export function VideoPlayer({
           aria-pressed={captionsOn}
           aria-label={captionsOn ? t("common.videoCaptionsHide") : t("common.videoCaptionsShow")}
           className={cn(
-            "studio-transition-fast inline-flex h-select-height shrink-0 items-center gap-xs rounded-sm border px-sm text-label-sm cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
+            "studio-transition-fast inline-flex h-select-height shrink-0 items-center gap-xs rounded-sm border px-sm text-label-sm whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary",
             captionsOn
               ? "border-chart-steel-tertiary bg-primary-soft text-primary"
               : "border-border-strong bg-surface text-on-surface-body hover:bg-surface-soft",
@@ -265,7 +265,7 @@ export function VideoPlayer({
           <a
             href={downloadUrl}
             download
-            className="studio-transition-fast inline-flex h-select-height shrink-0 items-center gap-xs rounded-sm border border-border-strong bg-surface px-sm text-label-sm text-on-surface no-underline hover:bg-surface-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+            className="studio-transition-fast inline-flex h-select-height shrink-0 items-center gap-xs rounded-sm border border-border-strong bg-surface px-sm text-label-sm whitespace-nowrap text-on-surface no-underline hover:bg-surface-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
             <Download className="h-4 w-4" aria-hidden="true" />
             <span>{t("common.videoDownload")}</span>

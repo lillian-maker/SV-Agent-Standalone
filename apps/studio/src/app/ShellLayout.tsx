@@ -30,6 +30,8 @@ import { TopbarNarrow } from "../components/ui/TopbarNarrow";
 import { useAuth } from "../features/auth/useAuth";
 import { useI18n } from "../i18n/useI18n";
 import { ErrorBoundary } from "./ErrorBoundary";
+import { filterVisibleGlobalTasks } from "./globalTaskFilter";
+import { useNavigationProgress } from "./navigationProgress";
 import { OfflineBanner } from "./OfflineBanner";
 import { useGlobalTasks } from "./useGlobalTasks";
 
@@ -65,12 +67,19 @@ export function ShellLayout() {
   const { session, switchTenant, logout } = useAuth();
   const { tasks, dismissTask } = useGlobalTasks();
   const { pathname } = useLocation();
+  const isNavigating = useNavigationProgress();
   const isWide = useIsWideViewport();
 
   const [switching, setSwitching] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [taskBarCollapsed, setTaskBarCollapsed] = useState(true);
   const avatarRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
+
+  const visibleTasks = useMemo(
+    () => filterVisibleGlobalTasks(tasks, pathname),
+    [tasks, pathname],
+  );
 
   const navItems = useMemo<NavItemSpec[]>(
     () => [
@@ -182,7 +191,14 @@ export function ShellLayout() {
       <div className="flex min-w-0 flex-1 flex-col">
         <main
           id="main-content"
-          className="mx-auto flex w-full max-w-7xl min-w-0 flex-1 flex-col gap-lg p-page-padding"
+          aria-busy={isNavigating}
+          className={
+            visibleTasks.length > 0
+              ? taskBarCollapsed
+                ? "mx-auto flex w-full max-w-7xl min-w-0 flex-1 flex-col gap-lg p-page-padding pb-20"
+                : "mx-auto flex w-full max-w-7xl min-w-0 flex-1 flex-col gap-lg p-page-padding pb-48"
+              : "mx-auto flex w-full max-w-7xl min-w-0 flex-1 flex-col gap-lg p-page-padding"
+          }
         >
           <OfflineBanner />
           <ErrorBoundary resetKey={pathname} contained>
@@ -284,7 +300,12 @@ export function ShellLayout() {
           )
         : null}
 
-      <GlobalTaskBar tasks={tasks} onDismiss={dismissTask} />
+      <GlobalTaskBar
+        tasks={visibleTasks}
+        collapsed={taskBarCollapsed}
+        onCollapsedChange={setTaskBarCollapsed}
+        onDismiss={dismissTask}
+      />
     </div>
   );
 }
