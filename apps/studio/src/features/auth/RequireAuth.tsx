@@ -19,8 +19,8 @@ export function RequireAuth({ children }: { children: ReactNode }) {
           aria-label={t("common.loading")}
           className="flex flex-col gap-md rounded-xl border border-border bg-surface p-card-padding shadow-card"
         >
-          <div className="studio-skeleton-pulse h-2xl w-1/2 rounded-sm bg-surface-soft" />
-          <div className="studio-skeleton-pulse h-lg w-2/3 rounded-sm bg-surface-soft" />
+          <div className="studio-skeleton-pulse h-6 w-1/2 rounded-sm bg-surface-soft" />
+          <div className="studio-skeleton-pulse h-4 w-2/3 rounded-sm bg-surface-soft" />
         </div>
       </main>
     );

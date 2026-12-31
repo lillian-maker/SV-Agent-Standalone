@@ -61,7 +61,7 @@ export function SystemLinksPanel({ enabled = true }: { enabled?: boolean }) {
           className="flex flex-wrap items-center justify-between gap-sm rounded-lg border border-risk-line bg-risk-soft px-md py-well-py text-body-sm text-risk"
         >
           <span className="inline-flex items-center gap-sm">
-            <AlertCircle className="h-lg w-lg shrink-0" aria-hidden="true" />
+            <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{m.loadError}</span>
           </span>
           <SecondaryButton size="sm" onClick={() => void metadataQuery.refetch()}>
@@ -75,7 +75,7 @@ export function SystemLinksPanel({ enabled = true }: { enabled?: boolean }) {
           <CardHeader>
             <span className="inline-flex items-center gap-sm">
               <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-surface-soft text-primary">
-                <HelpCircle className="h-lg w-lg" aria-hidden="true" />
+                <HelpCircle className="h-4 w-4" aria-hidden="true" />
               </span>
               <CardTitle>{m.helpTitle}</CardTitle>
             </span>
@@ -106,7 +106,7 @@ export function SystemLinksPanel({ enabled = true }: { enabled?: boolean }) {
           <CardHeader>
             <span className="inline-flex items-center gap-sm">
               <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-surface-soft text-primary">
-                <Info className="h-lg w-lg" aria-hidden="true" />
+                <Info className="h-4 w-4" aria-hidden="true" />
               </span>
               <CardTitle>{m.aboutTitle}</CardTitle>
             </span>
@@ -143,7 +143,7 @@ export function SystemLinksPanel({ enabled = true }: { enabled?: boolean }) {
         <CardHeader>
           <span className="inline-flex items-center gap-sm">
             <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-surface-soft text-primary">
-              <ShieldCheck className="h-lg w-lg" aria-hidden="true" />
+              <ShieldCheck className="h-4 w-4" aria-hidden="true" />
             </span>
             <CardTitle>{m.legalTitle}</CardTitle>
           </span>

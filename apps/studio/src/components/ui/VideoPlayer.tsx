@@ -197,9 +197,9 @@ export function VideoPlayer({
           className="studio-transition-fast inline-flex h-select-height w-select-height shrink-0 items-center justify-center rounded-sm border border-border-strong bg-surface text-on-surface cursor-pointer hover:bg-surface-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
         >
           {playing ? (
-            <Pause className="h-lg w-lg" aria-hidden="true" />
+            <Pause className="h-4 w-4" aria-hidden="true" />
           ) : (
-            <Play className="h-lg w-lg" aria-hidden="true" />
+            <Play className="h-4 w-4" aria-hidden="true" />
           )}
         </button>
 
@@ -239,9 +239,9 @@ export function VideoPlayer({
           className="studio-transition-fast inline-flex h-select-height w-select-height shrink-0 items-center justify-center rounded-sm border border-border-strong bg-surface text-on-surface-body cursor-pointer hover:bg-surface-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
         >
           {muted ? (
-            <VolumeX className="h-lg w-lg" aria-hidden="true" />
+            <VolumeX className="h-4 w-4" aria-hidden="true" />
           ) : (
-            <Volume2 className="h-lg w-lg" aria-hidden="true" />
+            <Volume2 className="h-4 w-4" aria-hidden="true" />
           )}
         </button>
 
@@ -257,7 +257,7 @@ export function VideoPlayer({
               : "border-border-strong bg-surface text-on-surface-body hover:bg-surface-soft",
           )}
         >
-          <Captions className="h-lg w-lg" aria-hidden="true" />
+          <Captions className="h-4 w-4" aria-hidden="true" />
           <span>{t("common.videoCaptionsShort")}</span>
         </button>
 
@@ -267,7 +267,7 @@ export function VideoPlayer({
             download
             className="studio-transition-fast inline-flex h-select-height shrink-0 items-center gap-xs rounded-sm border border-border-strong bg-surface px-sm text-label-sm text-on-surface no-underline hover:bg-surface-soft focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
-            <Download className="h-lg w-lg" aria-hidden="true" />
+            <Download className="h-4 w-4" aria-hidden="true" />
             <span>{t("common.videoDownload")}</span>
           </a>
         ) : null}

@@ -21,7 +21,7 @@ export function SystemPage() {
             to="/account"
             className="studio-transition-fast inline-flex h-btn-height items-center gap-xs rounded-sm border border-border-strong bg-surface px-md text-label text-on-surface no-underline hover:border-primary hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           >
-            <ArrowLeft className="h-lg w-lg shrink-0" aria-hidden="true" />
+            <ArrowLeft className="h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{m.backToAccount}</span>
           </Link>
           <Link

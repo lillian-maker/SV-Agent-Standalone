@@ -379,7 +379,7 @@ export function BillingPage() {
       </header>
 
       <SurfaceWell className="flex flex-wrap items-center gap-sm text-body-sm text-on-surface-body">
-        <Info className="h-lg w-lg shrink-0 text-primary" aria-hidden="true" />
+        <Info className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
         <span>{m.unitNote}</span>
         {locale === "zh-CN" && balance?.unit_note ? (
           <NeutralBadge>{balance.unit_note}</NeutralBadge>
@@ -398,7 +398,7 @@ export function BillingPage() {
           <Card data-testid="balance-available-card" className="flex flex-col justify-between gap-sm">
             <div className="flex items-center justify-between gap-sm">
               <span className="text-label text-on-surface-body">{m.availableCardTitle}</span>
-              <Wallet className="h-lg w-lg shrink-0 text-primary" aria-hidden="true" />
+              <Wallet className="h-4 w-4 shrink-0 text-primary" aria-hidden="true" />
             </div>
             {balanceQuery.isError || !balance ? (
               <div className="flex flex-col gap-sm">
@@ -536,7 +536,7 @@ export function BillingPage() {
               className="flex flex-wrap items-center justify-between gap-sm rounded-lg border border-risk-line bg-risk-soft px-md py-sm text-body-sm text-risk"
             >
               <span className="inline-flex items-center gap-sm">
-                <AlertCircle className="h-lg w-lg shrink-0" aria-hidden="true" />
+                <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>{m.usageError}</span>
               </span>
               <SecondaryButton
@@ -614,7 +614,7 @@ export function BillingPage() {
               className="flex flex-wrap items-center justify-between gap-sm rounded-lg border border-risk-line bg-risk-soft px-md py-sm text-body-sm text-risk"
             >
               <span className="inline-flex items-center gap-sm">
-                <AlertCircle className="h-lg w-lg shrink-0" aria-hidden="true" />
+                <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>{m.ledgerError}</span>
               </span>
               <SecondaryButton
