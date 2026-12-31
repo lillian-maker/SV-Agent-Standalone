@@ -17,8 +17,14 @@ from app.adapters.db.repositories import ProductRepository
 from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.adapters.db.video_shot_repository import VideoShotRepository
 from app.application.paid_calls_guard import ensure_paid_calls_enabled
-from app.application.points_ledger import PointsLedgerService
-from app.application.studio_idempotency import store_idempotency_record
+from app.application.points_ledger import (
+    LedgerIdempotencyConflictError,
+    PointsLedgerService,
+)
+from app.application.studio_idempotency import (
+    lookup_idempotency_record,
+    store_idempotency_record,
+)
 from app.application.talent_rights import TalentRightsService
 from app.domain.billing.sell_price_card import get_default_sell_price_card_registry
 from app.domain.products.entities import FactStatus, ProductFact
@@ -46,6 +52,15 @@ class MultilingualDubbingError(Exception):
         super().__init__(message)
         self.code = code
         self.http_status = http_status
+
+
+class FactTranslationIdempotentReplay(Exception):
+    """Signals that an idempotency record already completed for this translation request."""
+
+    def __init__(self, status_code: int, body: dict[str, Any]) -> None:
+        super().__init__(f"idempotent replay status={status_code}")
+        self.status_code = status_code
+        self.body = body
 
 
 def compute_source_claim_sha256(claim: str) -> str:
@@ -218,46 +233,74 @@ class MultilingualDubbingService:
         )
         provider_label = str(getattr(translation_provider, "provider_label", "fake-translation"))
 
-        # --- Tx 1: load confirmed facts, guard paid calls, reserve_sell, COMMIT ---
-        async with self._session.begin():
-            all_facts = await self._products.list_facts(snapshot_id)
-            if fact_ids:
-                wanted = set(fact_ids)
-                selected_facts = [f for f in all_facts if f.id in wanted]
-            else:
-                selected_facts = [
-                    f for f in all_facts if f.status in {FactStatus.CONFIRMED, FactStatus.LOCKED}
-                ]
-            if not selected_facts:
-                raise MultilingualDubbingError(
-                    "FACT_NOT_CONFIRMED",
-                    422,
-                    "No confirmed or locked product facts found for translation.",
-                )
+        # --- Tx 1: check completed replay, load confirmed facts, guard paid calls, reserve_sell, COMMIT ---
+        try:
+            async with self._session.begin():
+                if idempotency_store is not None:
+                    idem_op, idem_payload = idempotency_store
+                    cached = await lookup_idempotency_record(
+                        self._session,
+                        tenant_id=self._tenant_id,
+                        operation=idem_op,
+                        idempotency_key=idempotency_key,
+                        request_payload=idem_payload,
+                    )
+                    if cached is not None:
+                        raise FactTranslationIdempotentReplay(cached[0], cached[1])
 
-            texts = [f.claim for f in selected_facts]
-            est_prompt = max(1, sum(len(t) for t in texts))
-            est_completion = max(1, est_prompt)
-            await ensure_paid_calls_enabled("translation")
-            _entry, _q, sell_quote = await ledger.reserve_sell(
-                reservation_id=reservation_id,
-                idempotency_key=f"translation:{idempotency_key}"[:128],
-                scope_type="video_project" if project_id is not None else "standalone",
-                operation="translation",
-                provider=provider_label,
-                model="fake-translation-v1",
-                units={
-                    "prompt_tokens": est_prompt,
-                    "completion_tokens": est_completion,
-                    "target_locale": norm_target,
-                },
-                project_id=project_id,
-                step_key="b9_fact_translation",
-                metadata={"target_locale": norm_target, "snapshot_id": str(snapshot_id)},
-            )
-            if sell_quote.spec_key.endswith(":included") or sell_quote.credits <= 0:
-                raise RuntimeError("Translation must never fall into :included pricing.")
-            reserved_credits = int(sell_quote.credits)
+                all_facts = await self._products.list_facts(snapshot_id)
+                if fact_ids:
+                    wanted = set(fact_ids)
+                    selected_facts = [f for f in all_facts if f.id in wanted]
+                else:
+                    selected_facts = [
+                        f for f in all_facts if f.status in {FactStatus.CONFIRMED, FactStatus.LOCKED}
+                    ]
+                if not selected_facts:
+                    raise MultilingualDubbingError(
+                        "FACT_NOT_CONFIRMED",
+                        422,
+                        "No confirmed or locked product facts found for translation.",
+                    )
+
+                texts = [f.claim for f in selected_facts]
+                est_prompt = max(1, sum(len(t) for t in texts))
+                est_completion = max(1, est_prompt)
+                await ensure_paid_calls_enabled("translation")
+                _entry, _q, sell_quote = await ledger.reserve_sell(
+                    reservation_id=reservation_id,
+                    idempotency_key=f"translation:{idempotency_key}"[:128],
+                    scope_type="video_project" if project_id is not None else "standalone",
+                    operation="translation",
+                    provider=provider_label,
+                    model="fake-translation-v1",
+                    units={
+                        "prompt_tokens": est_prompt,
+                        "completion_tokens": est_completion,
+                        "target_locale": norm_target,
+                    },
+                    project_id=project_id,
+                    step_key="b9_fact_translation",
+                    metadata={"target_locale": norm_target, "snapshot_id": str(snapshot_id)},
+                )
+                if sell_quote.spec_key.endswith(":included") or sell_quote.credits <= 0:
+                    raise RuntimeError("Translation must never fall into :included pricing.")
+                reserved_credits = int(sell_quote.credits)
+        except LedgerIdempotencyConflictError:
+            # Winner may have committed Tx 2 right before our Tx 1 checked studio_idempotency_records.
+            if idempotency_store is not None:
+                idem_op, idem_payload = idempotency_store
+                async with self._session.begin():
+                    cached_after = await lookup_idempotency_record(
+                        self._session,
+                        tenant_id=self._tenant_id,
+                        operation=idem_op,
+                        idempotency_key=idempotency_key,
+                        request_payload=idem_payload,
+                    )
+                if cached_after is not None:
+                    raise FactTranslationIdempotentReplay(cached_after[0], cached_after[1]) from None
+            raise
 
         # --- Outside any DB transaction: call external translation provider ---
         try:

@@ -267,6 +267,42 @@ async def run_once() -> None:
                 )
         except Exception:
             LOGGER.exception("talent license expiry reconciliation failed")
+        try:
+            from app.application.points_reconciliation import (
+                reconcile_timed_out_standalone_reservations,
+            )
+
+            standalone_res = await reconcile_timed_out_standalone_reservations(
+                factory,
+                timeout_seconds=settings.standalone_reservation_timeout_seconds,
+            )
+            if standalone_res.released_count:
+                LOGGER.info(
+                    "reconciled timed-out standalone reservations scanned=%s released=%s "
+                    "already_terminal=%s estimated_cost_cny=%s",
+                    standalone_res.scanned,
+                    standalone_res.released_count,
+                    standalone_res.already_terminal_count,
+                    standalone_res.estimated_cost_cny_total,
+                    extra={
+                        "event": "standalone_reservations_timed_out",
+                        "scanned": standalone_res.scanned,
+                        "released": standalone_res.released_count,
+                        "already_terminal": standalone_res.already_terminal_count,
+                        "estimated_cost_cny": str(standalone_res.estimated_cost_cny_total),
+                    },
+                )
+        except Exception:
+            METRICS_REGISTRY.inc_reconciler_phase_failure(
+                phase="standalone_reservations_timeout"
+            )
+            LOGGER.exception(
+                "reconciler phase failed phase=standalone_reservations_timeout",
+                extra={
+                    "event": "reconciler_phase_failed",
+                    "phase": "standalone_reservations_timeout",
+                },
+            )
     finally:
         await engine.dispose()
 

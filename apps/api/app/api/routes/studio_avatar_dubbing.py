@@ -21,9 +21,11 @@ from app.adapters.providers.b9_factory import build_translation_provider
 from app.api.account_context import AccountContextDependency
 from app.api.problems import ApiProblem
 from app.application.multilingual_dubbing import (
+    FactTranslationIdempotentReplay,
     MultilingualDubbingError,
     MultilingualDubbingService,
 )
+from app.application.points_ledger import LedgerIdempotencyConflictError
 from app.application.studio_idempotency import (
     StudioIdempotencyConflictError,
     lookup_idempotency_record,
@@ -178,6 +180,13 @@ def _map_b9_error(exc: Exception) -> ApiProblem:
             code="IDEMPOTENCY_CONFLICT",
             title="Idempotency conflict",
             detail=str(exc),
+        )
+    if isinstance(exc, LedgerIdempotencyConflictError):
+        return ApiProblem(
+            status=409,
+            code="IDEMPOTENCY_CONFLICT",
+            title="Idempotency conflict",
+            detail="A request with this Idempotency-Key is already in progress or cannot be replayed.",
         )
     if isinstance(exc, (TalentLicenseError, AiDisclosureError, MultilingualDubbingError)):
         return ApiProblem(
@@ -342,20 +351,31 @@ async def generate_product_fact_translations(
         translation_provider = build_translation_provider(settings)
         # Service manages separate committed transactions:
         # Tx 1 (reserve_sell) -> provider call -> Tx 2 (settle OR failed_after_accept release).
-        items, credits_charged = await MultilingualDubbingService(
-            session, tenant_id=account_context.tenant_id
-        ).generate_fact_translations(
-            product_id=product_id,
-            snapshot_id=latest_snap.id,
-            target_locale=payload.target_locale,
-            translation_provider=translation_provider,
-            idempotency_key=idempotency_key,
-            actor_id=account_context.user_id or "studio",
-            fact_ids=payload.fact_ids,
-            market_code=payload.target_region,
-            project_id=payload.project_id,
-            idempotency_store=(route_key, req_body),
-        )
+        try:
+            items, credits_charged = await MultilingualDubbingService(
+                session, tenant_id=account_context.tenant_id
+            ).generate_fact_translations(
+                product_id=product_id,
+                snapshot_id=latest_snap.id,
+                target_locale=payload.target_locale,
+                translation_provider=translation_provider,
+                idempotency_key=idempotency_key,
+                actor_id=account_context.user_id or "studio",
+                fact_ids=payload.fact_ids,
+                market_code=payload.target_region,
+                project_id=payload.project_id,
+                idempotency_store=(route_key, req_body),
+            )
+        except FactTranslationIdempotentReplay as replay:
+            if replay.status_code >= 400:
+                code = str(replay.body.get("code") or "REQUEST_FAILED")
+                raise ApiProblem(
+                    status=replay.status_code,
+                    code=code,
+                    title=str(replay.body.get("title") or code),
+                    detail=str(replay.body.get("detail") or ""),
+                ) from None
+            return FactTranslationListOutput(**replay.body)
         card = get_default_sell_price_card_registry().get_card(
             settings.avatar_dubbing_sell_price_card_version
         )

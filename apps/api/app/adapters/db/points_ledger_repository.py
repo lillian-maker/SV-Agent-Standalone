@@ -7,7 +7,7 @@ from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
 
-from sqlalchemy import String, and_, case, func, select
+from sqlalchemy import String, and_, case, func, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -234,6 +234,53 @@ class PointsLedgerRepository:
                 PointsLedgerEntryRecord.tenant_id == self._tenant_id,
                 PointsLedgerEntryRecord.reservation_id == reservation_id,
                 PointsLedgerEntryRecord.entry_type == "reserve",
+            )
+        )
+
+    async def get_reserve_entry_for_update(
+        self, reservation_id: UUID
+    ) -> PointsLedgerEntryRecord | None:
+        """Lock the reserve row FOR UPDATE so settle and timeout release serialize cleanly."""
+        return await self._session.scalar(
+            select(PointsLedgerEntryRecord)
+            .where(
+                PointsLedgerEntryRecord.tenant_id == self._tenant_id,
+                PointsLedgerEntryRecord.reservation_id == reservation_id,
+                PointsLedgerEntryRecord.entry_type == "reserve",
+            )
+            .with_for_update()
+        )
+
+    async def list_open_standalone_reserves_before(
+        self, *, cutoff: datetime
+    ) -> list[PointsLedgerEntryRecord]:
+        """Return open translation or script_generation/text reserves older than cutoff."""
+        terminal_alias = PointsLedgerEntryRecord.__table__.alias("ple_standalone_term")
+        return list(
+            await self._session.scalars(
+                select(PointsLedgerEntryRecord)
+                .where(
+                    PointsLedgerEntryRecord.tenant_id == self._tenant_id,
+                    PointsLedgerEntryRecord.entry_type == "reserve",
+                    PointsLedgerEntryRecord.attempt_id.is_(None),
+                    PointsLedgerEntryRecord.created_at <= cutoff,
+                    or_(
+                        PointsLedgerEntryRecord.operation == "translation",
+                        and_(
+                            PointsLedgerEntryRecord.scope_type == "script_generation",
+                            PointsLedgerEntryRecord.operation == "text",
+                        ),
+                    ),
+                    ~select(terminal_alias.c.id)
+                    .where(
+                        terminal_alias.c.tenant_id == PointsLedgerEntryRecord.tenant_id,
+                        terminal_alias.c.reservation_id
+                        == PointsLedgerEntryRecord.reservation_id,
+                        terminal_alias.c.entry_type.in_(("settle", "release")),
+                    )
+                    .exists(),
+                )
+                .order_by(PointsLedgerEntryRecord.created_at.asc(), PointsLedgerEntryRecord.sequence.asc())
             )
         )
 

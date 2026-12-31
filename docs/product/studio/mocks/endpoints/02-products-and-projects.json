@@ -74,6 +74,7 @@
             "evidence_excerpt": "用户填写的商品参数说明",
             "status": "proposed",
             "referenced_project_count": 0,
+            "referenced_projects": [],
             "updated_at": "2026-12-27T07:50:00Z"
           }
         ],
@@ -183,6 +184,12 @@
             "evidence_excerpt": "双层真空内胆设计",
             "status": "confirmed",
             "referenced_project_count": 1,
+            "referenced_projects": [
+              {
+                "project_id": "22222222-2222-4222-8222-222222222201",
+                "title": "Northwind 便携恒温随行杯 15秒竖版"
+              }
+            ],
             "updated_at": "2026-12-27T07:52:00Z"
           }
         ],
@@ -223,6 +230,7 @@
         "evidence_excerpt": "产品包装铭牌描述",
         "status": "proposed",
         "referenced_project_count": 0,
+        "referenced_projects": [],
         "updated_at": "2026-12-27T07:56:00Z"
       }
     },
@@ -263,6 +271,7 @@
         "evidence_excerpt": "产品包装铭牌描述",
         "status": "confirmed",
         "referenced_project_count": 0,
+        "referenced_projects": [],
         "updated_at": "2026-12-27T07:57:00Z"
       }
     },
@@ -341,7 +350,90 @@
             "completed_shot_count": 5,
             "credits_used": 520,
             "provisional": true,
+            "product_title": "Northwind 便携恒温随行杯（SKU-DEMO-MUG-01）",
+            "fast_mode": false,
+            "is_archived": false,
             "updated_at": "2026-12-27T08:03:00Z"
+          },
+          {
+            "id": "22222222-2222-4222-8222-222222222202",
+            "title": "Northwind 随行杯 晨间通勤版",
+            "status": "awaiting_gate",
+            "thumbnail_url": null,
+            "target_duration_seconds": 15,
+            "aspect_ratio": "9:16",
+            "shot_count": 4,
+            "completed_shot_count": 0,
+            "credits_used": 0,
+            "provisional": true,
+            "product_title": "Northwind 便携恒温随行杯（SKU-DEMO-MUG-01）",
+            "fast_mode": false,
+            "is_archived": false,
+            "updated_at": "2026-12-27T08:02:40Z"
+          },
+          {
+            "id": "22222222-2222-4222-8222-222222222203",
+            "title": "Northwind 随行杯 快速草稿 30秒",
+            "status": "running",
+            "thumbnail_url": null,
+            "target_duration_seconds": 30,
+            "aspect_ratio": "16:9",
+            "shot_count": 6,
+            "completed_shot_count": 2,
+            "credits_used": 200,
+            "provisional": true,
+            "product_title": "Northwind 便携恒温随行杯（SKU-DEMO-MUG-01）",
+            "fast_mode": true,
+            "is_archived": false,
+            "updated_at": "2026-12-27T08:02:10Z"
+          },
+          {
+            "id": "22222222-2222-4222-8222-222222222204",
+            "title": "Northwind 露营茶壶 15秒方版",
+            "status": "failed",
+            "thumbnail_url": null,
+            "target_duration_seconds": 15,
+            "aspect_ratio": "1:1",
+            "shot_count": 3,
+            "completed_shot_count": 1,
+            "credits_used": 100,
+            "provisional": true,
+            "product_title": "Northwind 便携恒温随行杯（SKU-DEMO-MUG-01）",
+            "fast_mode": false,
+            "is_archived": false,
+            "updated_at": "2026-12-27T08:01:30Z"
+          },
+          {
+            "id": "22222222-2222-4222-8222-222222222205",
+            "title": "Northwind 随行杯 备用方案（已取消）",
+            "status": "cancelled",
+            "thumbnail_url": null,
+            "target_duration_seconds": 15,
+            "aspect_ratio": "9:16",
+            "shot_count": 3,
+            "completed_shot_count": 0,
+            "credits_used": 0,
+            "provisional": true,
+            "product_title": null,
+            "fast_mode": true,
+            "is_archived": false,
+            "updated_at": "2026-12-27T08:01:00Z"
+          },
+          {
+            "id": "22222222-2222-4222-8222-222222222206",
+            "title": "Northwind 随行杯 冬季归档成片",
+            "status": "completed",
+            "thumbnail_url": "/api/v1/media-assets/66666666-6666-4666-8666-666666666601/file",
+            "target_duration_seconds": 15,
+            "aspect_ratio": "9:16",
+            "shot_count": 5,
+            "completed_shot_count": 5,
+            "credits_used": 520,
+            "provisional": true,
+            "product_title": "Northwind 便携恒温随行杯（SKU-DEMO-MUG-01）",
+            "fast_mode": false,
+            "is_archived": true,
+            "updated_at": "2026-12-27T07:40:00Z"
           }
         ],
         "next_cursor": null,
@@ -392,6 +484,10 @@
         "target_duration_seconds": 15,
         "aspect_ratio": "9:16",
         "storyboard_id": "44444444-4444-4444-8444-444444444401",
+        "product_id": "33333333-3333-4333-8333-333333333301",
+        "product_title": "Northwind 便携恒温随行杯（SKU-DEMO-MUG-01）",
+        "fast_mode": false,
+        "is_archived": false,
         "is_legacy_single_clip": false,
         "gates": [
           {
@@ -473,6 +569,10 @@
         "target_duration_seconds": 15,
         "aspect_ratio": "9:16",
         "storyboard_id": "44444444-4444-4444-8444-444444444401",
+        "product_id": "33333333-3333-4333-8333-333333333301",
+        "product_title": "Northwind 便携恒温随行杯（SKU-DEMO-MUG-01）",
+        "fast_mode": false,
+        "is_archived": false,
         "is_legacy_single_clip": false,
         "gates": [
           {
@@ -578,6 +678,10 @@
         "target_duration_seconds": 15,
         "aspect_ratio": "9:16",
         "storyboard_id": "44444444-4444-4444-8444-444444444401",
+        "product_id": "33333333-3333-4333-8333-333333333301",
+        "product_title": "Northwind 便携恒温随行杯（SKU-DEMO-MUG-01）",
+        "fast_mode": false,
+        "is_archived": true,
         "is_legacy_single_clip": false,
         "gates": [
           {
@@ -632,6 +736,10 @@
         "target_duration_seconds": 15,
         "aspect_ratio": "9:16",
         "storyboard_id": "44444444-4444-4444-8444-444444444401",
+        "product_id": "33333333-3333-4333-8333-333333333301",
+        "product_title": "Northwind 便携恒温随行杯（SKU-DEMO-MUG-01）",
+        "fast_mode": false,
+        "is_archived": false,
         "is_legacy_single_clip": false,
         "gates": [
           {

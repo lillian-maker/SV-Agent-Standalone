@@ -8,6 +8,9 @@ provider, model, task_id, cost, or internal storage path fields).
 from __future__ import annotations
 
 import logging
+import math
+import re
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -24,14 +27,22 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.adapters.connectors.import_errors import classify_import_error
 from app.adapters.connectors.ssrf import SourceFetchBlocked, SsrfGuard
 from app.adapters.db.delivery_envelope_repository import DeliveryEnvelopeRepository
-from app.adapters.db.media_asset_models import MediaAssetRecord
+from app.adapters.db.media_asset_models import AssetRenditionRecord, MediaAssetRecord
 from app.adapters.db.media_asset_repository import MediaAssetRepository
-from app.adapters.db.models import ProductFactRecord, ProductSnapshotRecord
+from app.adapters.db.models import (
+    ProductFactRecord,
+    ProductSnapshotRecord,
+    ProductSourceRecord,
+)
 from app.adapters.db.points_ledger_repository import PointsLedgerRepository
 from app.adapters.db.session import get_db_session
 from app.adapters.db.video_project_models import VideoProjectRecord
 from app.adapters.db.video_project_outbox_repository import VideoProjectOutboxRepository
 from app.adapters.db.video_project_repository import VideoProjectRepository
+from app.adapters.db.video_shot_models import (
+    VideoProjectShotRecord,
+    VideoProjectShotVersionRecord,
+)
 from app.adapters.db.video_shot_repository import VideoShotRepository
 from app.adapters.storage.object_store import DualWriteObjectStore, build_object_store
 from app.api.account_context import AccountContextDependency
@@ -91,6 +102,7 @@ from app.application.video_shots import (
     VideoShotService,
 )
 from app.domain.products.entities import FactStatus, ProductFact
+from app.domain.sage_contracts.error_codes import ERROR_CODE_MAPPINGS, SOUL_SELLER_MESSAGES
 from app.domain.studio.cursors import (
     StudioCursorInvalidError,
     decode_cursor,
@@ -303,6 +315,11 @@ class StudioFactCreateInput(BaseModel):
     evidence_excerpt: str = Field(min_length=1, max_length=1000)
 
 
+class FactReferencedProjectItem(BaseModel):
+    project_id: UUID
+    title: str
+
+
 class StudioFactOutput(BaseModel):
     id: UUID
     claim_type: str
@@ -311,6 +328,7 @@ class StudioFactOutput(BaseModel):
     evidence_excerpt: str
     status: str
     referenced_project_count: int = 0
+    referenced_projects: list[FactReferencedProjectItem] = Field(default_factory=list)
     updated_at: str
 
 
@@ -379,6 +397,9 @@ class StudioProjectSummary(BaseModel):
     completed_shot_count: int
     credits_used: int
     provisional: bool
+    product_title: str | None = None
+    fast_mode: bool = False
+    is_archived: bool = False
     updated_at: str
 
 
@@ -414,6 +435,10 @@ class StudioProjectDetailOutput(BaseModel):
     target_duration_seconds: int
     aspect_ratio: str
     storyboard_id: UUID | None
+    product_id: UUID | None = None
+    product_title: str | None = None
+    fast_mode: bool = False
+    is_archived: bool = False
     is_legacy_single_clip: bool
     gates: list[GateStateSummary]
     credits_reserved: int
@@ -459,6 +484,12 @@ class BudgetOverrideOutput(BaseModel):
     created_at: str
 
 
+class ShotBoundFactItem(BaseModel):
+    fact_id: UUID
+    claim: str
+    status: str
+
+
 class ShotOutput(BaseModel):
     id: UUID
     position: int
@@ -468,12 +499,15 @@ class ShotOutput(BaseModel):
     duration_seconds: int
     transition_type: TransitionLiteral
     bound_fact_ids: list[UUID]
+    bound_facts: list[ShotBoundFactItem] = Field(default_factory=list)
     status: str
     current_version: int
     keyframe_url: str | None
     clip_url: str | None
     credits_used: int
     invalidated_downstream: bool
+    latest_error_code: str | None = None
+    latest_user_message: str | None = None
     updated_at: str
 
 
@@ -596,9 +630,12 @@ class StudioMediaAssetItem(BaseModel):
     title: str
     asset_kind: str
     source_project_id: UUID
+    source_project_title: str | None = None
     duration_seconds: float | None
     mime_type: str
     file_url: str
+    thumbnail_url: str | None = None
+    aspect_ratio: str | None = None
     downloadable: bool
     reusable: bool
     tags: list[str]
@@ -700,7 +737,172 @@ class StudioMetadataOutput(BaseModel):
 # =========================================================================
 
 
-def _fact_out(fact: ProductFact, *, referenced_count: int = 0) -> StudioFactOutput:
+_GENERIC_SHOT_USER_MESSAGE = "镜头生成未能完成，请稍后重试；如问题持续，请联系支持。"
+_FORBIDDEN_USER_MSG_RE = re.compile(
+    r"\b(?:tokenhub|tencent(?:cloud)?|qcloud|pixverse|kling|seedance|seedream|vidu|"
+    r"hunyuan|elevenlabs|estimated_cost_cny|cost_per_credit_cny|unit_price)\b",
+    re.IGNORECASE,
+)
+
+
+def _derive_fast_mode(project: VideoProject) -> bool:
+    if project.scene is SceneKey.FAST_MODE:
+        return True
+    if isinstance(project.brief, dict):
+        return bool(
+            project.brief.get("fast_mode") is True
+            or project.brief.get("skip_script_gate") is True
+        )
+    return False
+
+
+def _shot_error_user_message(error_code: str | None) -> str | None:
+    if not error_code:
+        return None
+    mapping = ERROR_CODE_MAPPINGS.get(error_code)
+    if mapping is not None and mapping.seller_message.strip():
+        candidate = mapping.seller_message.strip()
+    elif error_code in SOUL_SELLER_MESSAGES and SOUL_SELLER_MESSAGES[error_code].strip():
+        candidate = SOUL_SELLER_MESSAGES[error_code].strip()
+    else:
+        return _GENERIC_SHOT_USER_MESSAGE
+    if _FORBIDDEN_USER_MSG_RE.search(candidate):
+        return _GENERIC_SHOT_USER_MESSAGE
+    return candidate
+
+
+async def _resolve_product_titles(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    projects: Sequence[VideoProject],
+) -> dict[UUID, str]:
+    snapshot_ids = {p.fact_snapshot_id for p in projects if p.fact_snapshot_id is not None}
+    titles_by_snap: dict[UUID, str] = {}
+    if snapshot_ids:
+        rows = await session.execute(
+            select(ProductSnapshotRecord.id, ProductSnapshotRecord.title)
+            .join(ProductSourceRecord, ProductSourceRecord.id == ProductSnapshotRecord.source_id)
+            .where(
+                ProductSourceRecord.tenant_id == tenant_id,
+                ProductSnapshotRecord.id.in_(snapshot_ids),
+            )
+        )
+        for snap_id, title in rows.all():
+            titles_by_snap[snap_id] = str(title)
+
+    missing_product_ids = {
+        p.product_id
+        for p in projects
+        if p.product_id is not None
+        and (p.fact_snapshot_id is None or p.fact_snapshot_id not in titles_by_snap)
+    }
+    titles_by_product: dict[UUID, str] = {}
+    if missing_product_ids:
+        rows = await session.execute(
+            select(ProductSnapshotRecord.source_id, ProductSnapshotRecord.title)
+            .join(ProductSourceRecord, ProductSourceRecord.id == ProductSnapshotRecord.source_id)
+            .where(
+                ProductSourceRecord.tenant_id == tenant_id,
+                ProductSnapshotRecord.source_id.in_(missing_product_ids),
+            )
+            .order_by(
+                ProductSnapshotRecord.source_id.asc(),
+                ProductSnapshotRecord.created_at.desc(),
+                ProductSnapshotRecord.id.desc(),
+            )
+        )
+        for prod_id, title in rows.all():
+            titles_by_product.setdefault(prod_id, str(title))
+
+    resolved: dict[UUID, str] = {}
+    for p in projects:
+        if p.fact_snapshot_id is not None and p.fact_snapshot_id in titles_by_snap:
+            resolved[p.id] = titles_by_snap[p.fact_snapshot_id]
+        elif p.product_id is not None and p.product_id in titles_by_product:
+            resolved[p.id] = titles_by_product[p.product_id]
+    return resolved
+
+
+async def _load_fact_project_references(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    product_id: UUID,
+    fact_ids: Sequence[UUID],
+) -> dict[UUID, tuple[int, list[FactReferencedProjectItem]]]:
+    if not fact_ids:
+        return {}
+    fact_id_str_map = {str(fid): fid for fid in fact_ids}
+    refs_by_fact: dict[UUID, dict[UUID, tuple[datetime, UUID, str]]] = {
+        fid: {} for fid in fact_ids
+    }
+
+    proj_rows = (
+        await session.execute(
+            select(
+                VideoProjectRecord.id,
+                VideoProjectRecord.title,
+                VideoProjectRecord.updated_at,
+                VideoProjectRecord.selected_fact_ids,
+            ).where(
+                VideoProjectRecord.tenant_id == tenant_id,
+                VideoProjectRecord.product_id == product_id,
+            )
+        )
+    ).all()
+    for pid, title, updated_at, selected_ids in proj_rows:
+        for raw_fid in (selected_ids or []):
+            fid = fact_id_str_map.get(str(raw_fid))
+            if fid is not None:
+                refs_by_fact[fid][pid] = (updated_at, pid, str(title))
+
+    shot_rows = (
+        await session.execute(
+            select(
+                VideoProjectRecord.id,
+                VideoProjectRecord.title,
+                VideoProjectRecord.updated_at,
+                VideoProjectShotRecord.bound_fact_ids,
+            )
+            .join(VideoProjectRecord, VideoProjectRecord.id == VideoProjectShotRecord.project_id)
+            .where(
+                VideoProjectRecord.tenant_id == tenant_id,
+                VideoProjectShotRecord.archived_at.is_(None),
+            )
+        )
+    ).all()
+    for pid, title, updated_at, bound_ids in shot_rows:
+        if not bound_ids:
+            continue
+        for raw_fid in bound_ids:
+            fid = fact_id_str_map.get(str(raw_fid))
+            if fid is not None:
+                refs_by_fact[fid][pid] = (updated_at, pid, str(title))
+
+    result: dict[UUID, tuple[int, list[FactReferencedProjectItem]]] = {}
+    for fid, proj_map in refs_by_fact.items():
+        ordered = sorted(
+            proj_map.values(),
+            key=lambda item: (item[0], item[1]),
+            reverse=True,
+        )
+        result[fid] = (
+            len(ordered),
+            [
+                FactReferencedProjectItem(project_id=pid, title=title)
+                for _ts, pid, title in ordered[:5]
+            ],
+        )
+    return result
+
+
+def _fact_out(
+    fact: ProductFact,
+    *,
+    referenced_count: int = 0,
+    referenced_projects: Sequence[FactReferencedProjectItem] = (),
+) -> StudioFactOutput:
     return StudioFactOutput(
         id=fact.id,
         claim_type=fact.claim_type,
@@ -709,18 +911,31 @@ def _fact_out(fact: ProductFact, *, referenced_count: int = 0) -> StudioFactOutp
         evidence_excerpt=fact.evidence_excerpt,
         status=fact.status.value,
         referenced_project_count=referenced_count,
+        referenced_projects=list(referenced_projects),
         updated_at=_utc_iso(fact.updated_at) or "",
     )
 
 
-def _product_detail_out(view: ProductView) -> ProductDetailOutput:
+def _product_detail_out(
+    view: ProductView,
+    *,
+    fact_refs: dict[UUID, tuple[int, list[FactReferencedProjectItem]]] | None = None,
+) -> ProductDetailOutput:
     snap = view.snapshot
+    refs_map = fact_refs or {}
     return ProductDetailOutput(
         product_id=view.product_id,
         title=snap.title,
         description=snap.description,
         images=list(snap.images),
-        facts=[_fact_out(f) for f in view.facts],
+        facts=[
+            _fact_out(
+                f,
+                referenced_count=refs_map.get(f.id, (0, []))[0],
+                referenced_projects=refs_map.get(f.id, (0, []))[1],
+            )
+            for f in view.facts
+        ],
         updated_at=_utc_iso(snap.created_at) or "",
     )
 
@@ -778,7 +993,12 @@ def _artifact_exists(project: VideoProject) -> bool:
     return False
 
 
-def _shot_out(shot: VideoShot) -> ShotOutput:
+def _shot_out(
+    shot: VideoShot,
+    *,
+    latest_error_code: str | None = None,
+    bound_facts: Sequence[ShotBoundFactItem] = (),
+) -> ShotOutput:
     return ShotOutput(
         id=shot.id,
         position=shot.position,
@@ -788,14 +1008,79 @@ def _shot_out(shot: VideoShot) -> ShotOutput:
         duration_seconds=shot.duration_seconds,
         transition_type=shot.transition_type.value,  # type: ignore[arg-type]
         bound_fact_ids=list(shot.bound_fact_ids),
+        bound_facts=list(bound_facts),
         status=shot.status.value,
         current_version=shot.current_version_number,
         keyframe_url=None,
         clip_url=None,
         credits_used=shot.credits_settled,
         invalidated_downstream=shot.invalidated_downstream,
+        latest_error_code=latest_error_code,
+        latest_user_message=_shot_error_user_message(latest_error_code),
         updated_at=_utc_iso(shot.updated_at) or "",
     )
+
+
+async def _build_shot_outputs(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    shots: Sequence[VideoShot],
+) -> list[ShotOutput]:
+    if not shots:
+        return []
+    shot_ids = [s.id for s in shots]
+    ver_rows = list(
+        await session.scalars(
+            select(VideoProjectShotVersionRecord)
+            .join(VideoProjectRecord, VideoProjectRecord.id == VideoProjectShotVersionRecord.project_id)
+            .where(
+                VideoProjectRecord.tenant_id == tenant_id,
+                VideoProjectShotVersionRecord.shot_id.in_(shot_ids),
+            )
+            .order_by(
+                VideoProjectShotVersionRecord.shot_id.asc(),
+                VideoProjectShotVersionRecord.version_number.desc(),
+            )
+        )
+    )
+    vers_by_shot: dict[UUID, list[VideoProjectShotVersionRecord]] = {}
+    ver_by_id: dict[UUID, VideoProjectShotVersionRecord] = {}
+    for vr in ver_rows:
+        vers_by_shot.setdefault(vr.shot_id, []).append(vr)
+        ver_by_id[vr.id] = vr
+
+    all_fact_ids = {fid for s in shots for fid in s.bound_fact_ids}
+    fact_map: dict[UUID, ShotBoundFactItem] = {}
+    if all_fact_ids:
+        fact_rows = await session.execute(
+            select(ProductFactRecord.id, ProductFactRecord.claim, ProductFactRecord.status)
+            .join(ProductSnapshotRecord, ProductSnapshotRecord.id == ProductFactRecord.snapshot_id)
+            .join(ProductSourceRecord, ProductSourceRecord.id == ProductSnapshotRecord.source_id)
+            .where(
+                ProductSourceRecord.tenant_id == tenant_id,
+                ProductFactRecord.id.in_(all_fact_ids),
+            )
+        )
+        for fid, claim, st in fact_rows.all():
+            fact_map[fid] = ShotBoundFactItem(fact_id=fid, claim=str(claim), status=str(st))
+
+    out: list[ShotOutput] = []
+    for shot in shots:
+        latest_err: str | None = None
+        cur_ver = ver_by_id.get(shot.current_version_id) if shot.current_version_id else None
+        if cur_ver is not None and cur_ver.error_code:
+            latest_err = cur_ver.error_code
+        elif shot.status is not ShotStatus.SUCCEEDED:
+            for vr in vers_by_shot.get(shot.id, ()):
+                if vr.status == ShotStatus.FAILED.value and vr.error_code:
+                    latest_err = vr.error_code
+                    break
+        bound_items = [
+            fact_map[fid] for fid in shot.bound_fact_ids if fid in fact_map
+        ]
+        out.append(_shot_out(shot, latest_error_code=latest_err, bound_facts=bound_items))
+    return out
 
 
 async def _project_detail_out(
@@ -812,6 +1097,9 @@ async def _project_detail_out(
     latest_seq = await VideoShotRepository(
         session, tenant_id=tenant_id
     ).latest_stream_event_sequence(project.id)
+    product_titles = await _resolve_product_titles(
+        session, tenant_id=tenant_id, projects=(project,)
+    )
     has_artifact = _artifact_exists(project)
     from app.application.points_ledger import PointsLedgerService
 
@@ -852,6 +1140,10 @@ async def _project_detail_out(
         target_duration_seconds=td,
         aspect_ratio=ar,
         storyboard_id=project.source_storyboard_version_id,
+        product_id=project.product_id,
+        product_title=product_titles.get(project.id),
+        fast_mode=_derive_fast_mode(project),
+        is_archived=project.archived_at is not None,
         is_legacy_single_clip=is_legacy,
         gates=_gates_out(project),
         credits_reserved=summary.credits_reserved_active,
@@ -1114,6 +1406,7 @@ async def create_studio_product(
 async def get_studio_product_detail(
     product_id: UUID,
     session: SessionDependency,
+    account_context: AccountContextDependency,
 ) -> ProductDetailOutput:
     try:
         view = await ProductService(session).get_product(product_id)
@@ -1124,7 +1417,13 @@ async def get_studio_product_detail(
             title="Product not found",
             detail="The requested product does not exist.",
         ) from exc
-    return _product_detail_out(view)
+    fact_refs = await _load_fact_project_references(
+        session,
+        tenant_id=account_context.tenant_id,
+        product_id=product_id,
+        fact_ids=[f.id for f in view.facts],
+    )
+    return _product_detail_out(view, fact_refs=fact_refs)
 
 
 @router.post(
@@ -1216,16 +1515,21 @@ async def list_studio_video_projects(
     repo = VideoProjectRepository(session, tenant_id=account_context.tenant_id)
     shot_repo = VideoShotRepository(session, tenant_id=account_context.tenant_id)
     ledger_repo = PointsLedgerRepository(session, tenant_id=account_context.tenant_id)
-    items: list[StudioProjectSummary] = []
+    loaded_projects: list[VideoProject] = []
     for rec in page:
         proj = await repo.get(rec.id)
-        if proj is None:
-            continue
-        shots = await shot_repo.list_shots(rec.id)
+        if proj is not None:
+            loaded_projects.append(proj)
+    product_titles = await _resolve_product_titles(
+        session, tenant_id=account_context.tenant_id, projects=loaded_projects
+    )
+    items: list[StudioProjectSummary] = []
+    for proj in loaded_projects:
+        shots = await shot_repo.list_shots(proj.id)
         derived_status = derive_studio_project_status(proj, shots).value
         if status_filter and derived_status != status_filter:
             continue
-        summary = await ledger_repo.get_project_summary(rec.id)
+        summary = await ledger_repo.get_project_summary(proj.id)
         ar = str(proj.brief.get("aspect_ratio") or "9:16")
         if ar not in {"9:16", "16:9", "1:1"}:
             ar = "9:16"
@@ -1243,6 +1547,9 @@ async def list_studio_video_projects(
                 completed_shot_count=completed_shots,
                 credits_used=summary.credits_settled,
                 provisional=True,
+                product_title=product_titles.get(proj.id),
+                fast_mode=_derive_fast_mode(proj),
+                is_archived=proj.archived_at is not None,
                 updated_at=_utc_iso(proj.updated_at) or "",
             )
         )
@@ -1658,7 +1965,9 @@ async def list_project_shots(
         project_id=project_id,
         total_duration_seconds=sum(s.duration_seconds for s in shots),
         is_legacy_single_clip=any(s.is_legacy_single_clip for s in shots),
-        items=[_shot_out(s) for s in shots],
+        items=await _build_shot_outputs(
+            session, tenant_id=account_context.tenant_id, shots=shots
+        ),
     )
 
 
@@ -1723,7 +2032,11 @@ async def create_project_shot(
         raise _raise_rate_limit(exc) from exc
     except (ShotDomainError, VideoProjectNotFound, InvalidVideoProjectTransition) as exc:
         raise _shot_domain_problem(exc) from exc
-    return _shot_out(shot)
+    return (
+        await _build_shot_outputs(
+            session, tenant_id=account_context.tenant_id, shots=(shot,)
+        )
+    )[0]
 
 
 @router.put("/api/v1/video-projects/{project_id}/shots/order", response_model=ShotListOutput)
@@ -1753,7 +2066,9 @@ async def reorder_project_shots(
         project_id=project_id,
         total_duration_seconds=sum(s.duration_seconds for s in shots),
         is_legacy_single_clip=False,
-        items=[_shot_out(s) for s in shots],
+        items=await _build_shot_outputs(
+            session, tenant_id=account_context.tenant_id, shots=shots
+        ),
     )
 
 
@@ -1924,7 +2239,11 @@ async def update_project_shot(
         raise _raise_rate_limit(exc) from exc
     except (ShotDomainError, VideoProjectNotFound, InvalidVideoProjectTransition) as exc:
         raise _shot_domain_problem(exc) from exc
-    return _shot_out(shot)
+    return (
+        await _build_shot_outputs(
+            session, tenant_id=account_context.tenant_id, shots=(shot,)
+        )
+    )[0]
 
 
 @router.delete("/api/v1/video-projects/{project_id}/shots/{shot_id}", response_model=ShotListOutput)
@@ -1953,7 +2272,9 @@ async def delete_project_shot(
         project_id=project_id,
         total_duration_seconds=sum(s.duration_seconds for s in remaining),
         is_legacy_single_clip=False,
-        items=[_shot_out(s) for s in remaining],
+        items=await _build_shot_outputs(
+            session, tenant_id=account_context.tenant_id, shots=remaining
+        ),
     )
 
 
@@ -2123,7 +2444,11 @@ async def cancel_single_shot(
         raise _raise_rate_limit(exc) from exc
     except (ShotDomainError, VideoProjectNotFound, InvalidVideoProjectTransition) as exc:
         raise _shot_domain_problem(exc) from exc
-    return _shot_out(shot)
+    return (
+        await _build_shot_outputs(
+            session, tenant_id=account_context.tenant_id, shots=(shot,)
+        )
+    )[0]
 
 
 @router.get(
@@ -2369,7 +2694,38 @@ async def assemble_final_video(
 # =========================================================================
 
 
-def _studio_asset_item(record: MediaAssetRecord, *, now: datetime) -> StudioMediaAssetItem:
+def _derive_media_aspect_ratio(
+    record: MediaAssetRecord,
+    *,
+    project_brief: dict[str, Any] | None,
+) -> str | None:
+    if record.asset_kind in {"voiceover_audio", "subtitle_track"}:
+        return None
+    if record.width and record.height and record.width > 0 and record.height > 0:
+        ratio = record.width / record.height
+        if abs(ratio - (9 / 16)) <= 0.03 * (9 / 16):
+            return "9:16"
+        if abs(ratio - (16 / 9)) <= 0.03 * (16 / 9):
+            return "16:9"
+        if abs(ratio - 1.0) <= 0.03:
+            return "1:1"
+        g = math.gcd(int(record.width), int(record.height))
+        return f"{int(record.width) // g}:{int(record.height) // g}"
+    if isinstance(project_brief, dict):
+        ar = project_brief.get("aspect_ratio")
+        if isinstance(ar, str) and ar in {"9:16", "16:9", "1:1"}:
+            return ar
+    return None
+
+
+def _studio_asset_item(
+    record: MediaAssetRecord,
+    *,
+    now: datetime,
+    source_project_title: str | None = None,
+    thumbnail_url: str | None = None,
+    aspect_ratio: str | None = None,
+) -> StudioMediaAssetItem:
     downloadable, _db = check_asset_downloadable(
         storage_status=record.storage_status,
         review_verdict=record.review_verdict,
@@ -2392,9 +2748,12 @@ def _studio_asset_item(record: MediaAssetRecord, *, now: datetime) -> StudioMedi
         title=record.title,
         asset_kind=record.asset_kind,
         source_project_id=record.source_project_id,
+        source_project_title=source_project_title,
         duration_seconds=record.duration_seconds,
         mime_type=record.mime_type,
         file_url=f"/api/v1/media-assets/{record.id}/file",
+        thumbnail_url=thumbnail_url,
+        aspect_ratio=aspect_ratio,
         downloadable=downloadable,
         reusable=reusable,
         tags=list(record.tags or []),
@@ -2402,9 +2761,108 @@ def _studio_asset_item(record: MediaAssetRecord, *, now: datetime) -> StudioMedi
     )
 
 
+async def _studio_asset_items(
+    session: AsyncSession,
+    *,
+    tenant_id: UUID,
+    records: Sequence[MediaAssetRecord],
+    now: datetime,
+) -> list[StudioMediaAssetItem]:
+    if not records:
+        return []
+    asset_ids = [r.id for r in records]
+    project_ids = {r.source_project_id for r in records}
+    proj_map: dict[UUID, tuple[str, dict[str, Any] | None]] = {}
+    if project_ids:
+        proj_rows = await session.execute(
+            select(VideoProjectRecord.id, VideoProjectRecord.title, VideoProjectRecord.brief).where(
+                VideoProjectRecord.tenant_id == tenant_id,
+                VideoProjectRecord.id.in_(project_ids),
+            )
+        )
+        for pid, title, brief in proj_rows.all():
+            proj_map[pid] = (str(title), brief if isinstance(brief, dict) else None)
+
+    proxy_thumb_ids = set(
+        (
+            await session.scalars(
+                select(AssetRenditionRecord.asset_id).where(
+                    AssetRenditionRecord.asset_id.in_(asset_ids),
+                    AssetRenditionRecord.rendition_role == "proxy_thumbnail",
+                    AssetRenditionRecord.storage_status != "missing_artifact",
+                )
+            )
+        ).all()
+    )
+
+    video_project_ids = {
+        r.source_project_id
+        for r in records
+        if r.asset_kind in {"final_video", "video_clip"} and r.id not in proxy_thumb_ids
+    }
+    fallback_thumb_by_project: dict[UUID, UUID] = {}
+    if video_project_ids:
+        fb_rows = await session.execute(
+            select(
+                MediaAssetRecord.source_project_id,
+                MediaAssetRecord.id,
+                MediaAssetRecord.asset_kind,
+                MediaAssetRecord.created_at,
+            )
+            .where(
+                MediaAssetRecord.tenant_id == tenant_id,
+                MediaAssetRecord.source_project_id.in_(video_project_ids),
+                MediaAssetRecord.asset_kind.in_(("thumbnail_image", "keyframe_image")),
+                MediaAssetRecord.archived_at.is_(None),
+                MediaAssetRecord.storage_status != "missing_artifact",
+            )
+            .order_by(MediaAssetRecord.created_at.desc(), MediaAssetRecord.id.desc())
+        )
+        # Prefer thumbnail_image over keyframe_image (latest first within each kind).
+        by_proj_kind: dict[tuple[UUID, str], UUID] = {}
+        for pid, aid, kind, _ts in fb_rows.all():
+            by_proj_kind.setdefault((pid, str(kind)), aid)
+        for pid in video_project_ids:
+            chosen = by_proj_kind.get((pid, "thumbnail_image")) or by_proj_kind.get(
+                (pid, "keyframe_image")
+            )
+            if chosen is not None:
+                fallback_thumb_by_project[pid] = chosen
+
+    out: list[StudioMediaAssetItem] = []
+    for record in records:
+        proj_info = proj_map.get(record.source_project_id)
+        proj_title = proj_info[0] if proj_info is not None else None
+        proj_brief = proj_info[1] if proj_info is not None else None
+        if record.id in proxy_thumb_ids:
+            thumb_url: str | None = f"/api/v1/media-assets/{record.id}/file?rendition=proxy_thumbnail"
+        elif (
+            record.asset_kind in {"keyframe_image", "thumbnail_image"}
+            and record.storage_status != "missing_artifact"
+        ):
+            thumb_url = f"/api/v1/media-assets/{record.id}/file"
+        elif record.asset_kind in {"final_video", "video_clip"}:
+            fb_id = fallback_thumb_by_project.get(record.source_project_id)
+            thumb_url = f"/api/v1/media-assets/{fb_id}/file" if fb_id is not None else None
+        else:
+            thumb_url = None
+        aspect = _derive_media_aspect_ratio(record, project_brief=proj_brief)
+        out.append(
+            _studio_asset_item(
+                record,
+                now=now,
+                source_project_title=proj_title,
+                thumbnail_url=thumb_url,
+                aspect_ratio=aspect,
+            )
+        )
+    return out
+
+
 @router.get("/api/v1/studio/media-assets", response_model=StudioMediaAssetPage)
 async def list_studio_media_assets(
     session: SessionDependency,
+    account_context: AccountContextDependency,
     cursor: Annotated[str | None, Query(max_length=256)] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 24,
     asset_kind: Annotated[MediaAssetKind | None, Query()] = None,
@@ -2425,7 +2883,12 @@ async def list_studio_media_assets(
         raise ApiProblem(status=422, code=exc.code, title="Invalid asset query", detail=str(exc)) from exc
     now = datetime.now(UTC)
     return StudioMediaAssetPage(
-        items=[_studio_asset_item(item, now=now) for item in items],
+        items=await _studio_asset_items(
+            session,
+            tenant_id=account_context.tenant_id,
+            records=items,
+            now=now,
+        ),
         next_cursor=next_cursor,
         has_more=has_more,
     )
@@ -2435,6 +2898,7 @@ async def list_studio_media_assets(
 async def get_studio_media_asset(
     asset_id: UUID,
     session: SessionDependency,
+    account_context: AccountContextDependency,
 ) -> StudioMediaAssetDetail:
     try:
         asset, _renditions, _events = await MediaAssetService(session).get_detail(asset_id)
@@ -2445,7 +2909,14 @@ async def get_studio_media_asset(
             title="Media asset not found",
             detail="The requested media asset does not exist.",
         ) from exc
-    base = _studio_asset_item(asset, now=datetime.now(UTC))
+    base = (
+        await _studio_asset_items(
+            session,
+            tenant_id=account_context.tenant_id,
+            records=(asset,),
+            now=datetime.now(UTC),
+        )
+    )[0]
     return StudioMediaAssetDetail(
         **base.model_dump(),
         content_hash=asset.sha256,

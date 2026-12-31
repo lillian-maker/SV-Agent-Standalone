@@ -2373,6 +2373,14 @@ components:
         estimated_credits: { type: integer, minimum: 0, description: "Estimated integer credits (1 credit = ¥0.1)" }
         provisional: { type: boolean, description: "True while pricing uses placeholder values" }
 
+    FactReferencedProjectItem:
+      type: object
+      additionalProperties: false
+      required: [project_id, title]
+      properties:
+        project_id: { type: string, format: uuid, description: "Referencing project UUID within current tenant" }
+        title: { type: string, description: "Referencing project title" }
+
     ProductFactOutput:
       type: object
       additionalProperties: false
@@ -2385,6 +2393,7 @@ components:
         evidence_excerpt: { type: string, description: "Supporting excerpt" }
         status: { $ref: "#/components/schemas/FactStatus", description: "Fact review state" }
         referenced_project_count: { type: integer, minimum: 0, description: "Number of projects referencing this fact" }
+        referenced_projects: { type: array, maxItems: 5, description: "Up to 5 most recently updated tenant projects referencing this fact", items: { $ref: "#/components/schemas/FactReferencedProjectItem" } }
         updated_at: { type: string, format: date-time, description: "UTC last updated time" }
 
     StudioProductSummary:
@@ -2524,6 +2533,9 @@ components:
         completed_shot_count: { type: integer, minimum: 0, description: "Completed shots count" }
         credits_used: { type: integer, minimum: 0, description: "Settled integer credits (1 credit = ¥0.1)" }
         provisional: { type: boolean, description: "True if priced with placeholder card" }
+        product_title: { type: [string, "null"], description: "Bound product snapshot title when linked to a product" }
+        fast_mode: { type: boolean, description: "True when project uses fast mode or skips the manual script gate" }
+        is_archived: { type: boolean, description: "True when project is archived (archived_at is non-null)" }
         updated_at: { type: string, format: date-time, description: "UTC last updated time" }
 
     StudioProjectPage:
@@ -2569,6 +2581,10 @@ components:
         target_duration_seconds: { type: integer, enum: [15, 30], description: "Target final video duration in seconds" }
         aspect_ratio: { $ref: "#/components/schemas/AspectRatio", description: "Target video aspect ratio" }
         storyboard_id: { type: [string, "null"], format: uuid, description: "Immutable bound storyboard version UUID" }
+        product_id: { type: [string, "null"], format: uuid, description: "Bound product UUID when linked to a product" }
+        product_title: { type: [string, "null"], description: "Bound product snapshot title when linked to a product" }
+        fast_mode: { type: boolean, description: "True when project uses fast mode or skips the manual script gate" }
+        is_archived: { type: boolean, description: "True when project is archived (archived_at is non-null)" }
         is_legacy_single_clip: { type: boolean, description: "True for pre-multi-shot historical single-clip projects" }
         gates: { type: array, description: "Status of the four human gates", items: { $ref: "#/components/schemas/GateStateSummary" } }
         credits_reserved: { type: integer, minimum: 0, description: "Currently reserved integer credits (1 credit = ¥0.1)" }
@@ -2620,6 +2636,15 @@ components:
         provisional: { type: boolean, description: "True while pricing uses placeholder values" }
         created_at: { type: string, format: date-time, description: "UTC confirmation timestamp" }
 
+    ShotBoundFactItem:
+      type: object
+      additionalProperties: false
+      required: [fact_id, claim, status]
+      properties:
+        fact_id: { type: string, format: uuid, description: "Bound product fact UUID" }
+        claim: { type: string, description: "Original selling-point claim text from the product snapshot" }
+        status: { $ref: "#/components/schemas/FactStatus", description: "Current review status of the bound fact" }
+
     ShotOutput:
       type: object
       additionalProperties: false
@@ -2633,12 +2658,15 @@ components:
         duration_seconds: { type: integer, minimum: 1, maximum: 15, description: "Shot duration in seconds" }
         transition_type: { $ref: "#/components/schemas/TransitionType", description: "Transition into next shot" }
         bound_fact_ids: { type: array, description: "Confirmed/locked selling-point UUIDs backing claims", items: { type: string, format: uuid } }
+        bound_facts: { type: array, description: "Ordered selling-point details matching bound_fact_ids", items: { $ref: "#/components/schemas/ShotBoundFactItem" } }
         status: { $ref: "#/components/schemas/ShotStatus", description: "Shot lifecycle state" }
         current_version: { type: integer, minimum: 0, description: "Current append-only version number (0 when never generated)" }
         keyframe_url: { type: [string, "null"], description: "Authorized relative keyframe URL" }
         clip_url: { type: [string, "null"], description: "Authorized relative shot clip URL" }
         credits_used: { type: integer, minimum: 0, description: "Settled integer credits for current version" }
         invalidated_downstream: { type: boolean, description: "True if edit requires re-assembly or review" }
+        latest_error_code: { type: [string, "null"], description: "Error code from current version or latest failed version" }
+        latest_user_message: { type: [string, "null"], description: "Seller-safe human-readable message corresponding to latest_error_code" }
         updated_at: { type: string, format: date-time, description: "UTC last updated time" }
 
     ShotListOutput:
@@ -2858,9 +2886,12 @@ components:
         title: { type: string, description: "Asset display title" }
         asset_kind: { $ref: "#/components/schemas/AssetKind", description: "Asset kind" }
         source_project_id: { type: string, format: uuid, description: "Originating project UUID" }
+        source_project_title: { type: [string, "null"], description: "Originating project title within current tenant" }
         duration_seconds: { type: [number, "null"], description: "Media duration in seconds if audio/video" }
         mime_type: { type: string, description: "MIME type" }
         file_url: { type: string, description: "Authorized relative media file URL" }
+        thumbnail_url: { type: [string, "null"], description: "Authorized relative thumbnail URL (never exposes direct object storage URL)" }
+        aspect_ratio: { type: [string, "null"], description: "Aspect ratio derived from media dimensions or originating project brief" }
         downloadable: { type: boolean, description: "Whether asset is eligible for download" }
         reusable: { type: boolean, description: "Whether asset is eligible for reuse in new projects" }
         tags: { type: array, description: "User-assigned tags", items: { type: string } }
@@ -2875,9 +2906,12 @@ components:
         title: { type: string, description: "Asset display title" }
         asset_kind: { $ref: "#/components/schemas/AssetKind", description: "Asset kind" }
         source_project_id: { type: string, format: uuid, description: "Originating project UUID" }
+        source_project_title: { type: [string, "null"], description: "Originating project title within current tenant" }
         duration_seconds: { type: [number, "null"], description: "Media duration in seconds" }
         mime_type: { type: string, description: "MIME type" }
         file_url: { type: string, description: "Authorized relative media file URL" }
+        thumbnail_url: { type: [string, "null"], description: "Authorized relative thumbnail URL (never exposes direct object storage URL)" }
+        aspect_ratio: { type: [string, "null"], description: "Aspect ratio derived from media dimensions or originating project brief" }
         downloadable: { type: boolean, description: "Eligible for download" }
         reusable: { type: boolean, description: "Eligible for reuse" }
         tags: { type: array, description: "User tags", items: { type: string } }
@@ -3021,8 +3055,8 @@ components:
         breakdown: { type: array, description: "Per-item breakdown", items: { $ref: "#/components/schemas/CreditEstimateBreakdownItem" } }
         price_card_version: { type: string, description: "Price card version used for estimation" }
         provisional: { type: boolean, description: "True while priced with placeholder values" }
-        available_credits: { type: [integer, "null"], description: "Available credits (null before B4)" }
-        sufficient_balance: { type: [boolean, "null"], description: "Whether balance covers estimate (null before B4)" }
+        available_credits: { type: [integer, "null"], description: "Current tenant available integer credits when ledger balance is available" }
+        sufficient_balance: { type: [boolean, "null"], description: "Whether available_credits covers estimated_credits when balance is available" }
 
     CreditLedgerEntryItem:
       type: object

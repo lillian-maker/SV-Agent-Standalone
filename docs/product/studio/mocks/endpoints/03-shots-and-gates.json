@@ -20,13 +20,48 @@
             "duration_seconds": 3,
             "transition_type": "dissolve",
             "bound_fact_ids": ["88888888-8888-4888-8888-888888888801"],
+            "bound_facts": [
+              {
+                "fact_id": "88888888-8888-4888-8888-888888888801",
+                "claim": "6 小时保温",
+                "status": "confirmed"
+              }
+            ],
             "status": "succeeded",
             "current_version": 1,
             "keyframe_url": "/api/v1/media-assets/66666666-6666-4666-8666-666666666601/file",
             "clip_url": "/api/v1/media-assets/66666666-6666-4666-8666-666666666611/file",
             "credits_used": 100,
             "invalidated_downstream": false,
+            "latest_error_code": null,
+            "latest_user_message": null,
             "updated_at": "2026-12-27T08:01:05Z"
+          },
+          {
+            "id": "55555555-5555-4555-8555-555555555502",
+            "position": 2,
+            "visual_prompt": "户外登山包侧袋随行杯特写",
+            "voiceover_text": "双层真空结构，实测 6 小时保持温热。",
+            "caption_text": "6 小时恒温保温",
+            "duration_seconds": 3,
+            "transition_type": "fade",
+            "bound_fact_ids": ["88888888-8888-4888-8888-888888888801"],
+            "bound_facts": [
+              {
+                "fact_id": "88888888-8888-4888-8888-888888888801",
+                "claim": "6 小时保温",
+                "status": "confirmed"
+              }
+            ],
+            "status": "failed",
+            "current_version": 1,
+            "keyframe_url": null,
+            "clip_url": null,
+            "credits_used": 0,
+            "invalidated_downstream": false,
+            "latest_error_code": "VIDEO_PROVIDER_RATE_LIMITED",
+            "latest_user_message": "当前生成请求较多，已触发频次保护，请稍后重试。",
+            "updated_at": "2026-12-27T08:01:12Z"
           }
         ]
       }
@@ -70,12 +105,21 @@
         "duration_seconds": 3,
         "transition_type": "fade",
         "bound_fact_ids": ["88888888-8888-4888-8888-888888888801"],
+        "bound_facts": [
+          {
+            "fact_id": "88888888-8888-4888-8888-888888888801",
+            "claim": "6 小时保温",
+            "status": "confirmed"
+          }
+        ],
         "status": "pending",
         "current_version": 1,
         "keyframe_url": null,
         "clip_url": null,
         "credits_used": 0,
         "invalidated_downstream": true,
+        "latest_error_code": null,
+        "latest_user_message": null,
         "updated_at": "2026-12-27T08:01:10Z"
       }
     },
@@ -123,12 +167,21 @@
             "duration_seconds": 3,
             "transition_type": "dissolve",
             "bound_fact_ids": ["88888888-8888-4888-8888-888888888801"],
+            "bound_facts": [
+              {
+                "fact_id": "88888888-8888-4888-8888-888888888801",
+                "claim": "6 小时保温",
+                "status": "confirmed"
+              }
+            ],
             "status": "succeeded",
             "current_version": 1,
             "keyframe_url": null,
             "clip_url": null,
             "credits_used": 100,
             "invalidated_downstream": true,
+            "latest_error_code": null,
+            "latest_user_message": null,
             "updated_at": "2026-12-27T08:01:15Z"
           }
         ]
@@ -207,12 +260,21 @@
         "duration_seconds": 3,
         "transition_type": "dissolve",
         "bound_fact_ids": ["88888888-8888-4888-8888-888888888801"],
+        "bound_facts": [
+          {
+            "fact_id": "88888888-8888-4888-8888-888888888801",
+            "claim": "6 小时保温",
+            "status": "confirmed"
+          }
+        ],
         "status": "succeeded",
         "current_version": 1,
         "keyframe_url": null,
         "clip_url": null,
         "credits_used": 100,
         "invalidated_downstream": true,
+        "latest_error_code": null,
+        "latest_user_message": null,
         "updated_at": "2026-12-27T08:01:20Z"
       }
     },
@@ -338,12 +400,15 @@
         "duration_seconds": 3,
         "transition_type": "dissolve",
         "bound_fact_ids": [],
+        "bound_facts": [],
         "status": "cancelled",
         "current_version": 2,
         "keyframe_url": null,
         "clip_url": null,
         "credits_used": 0,
         "invalidated_downstream": false,
+        "latest_error_code": null,
+        "latest_user_message": null,
         "updated_at": "2026-12-27T08:01:40Z"
       }
     },
@@ -513,6 +578,10 @@
         "target_duration_seconds": 15,
         "aspect_ratio": "9:16",
         "storyboard_id": "44444444-4444-4444-8444-444444444401",
+        "product_id": "33333333-3333-4333-8333-333333333301",
+        "product_title": "Northwind 便携恒温随行杯（SKU-DEMO-MUG-01）",
+        "fast_mode": false,
+        "is_archived": false,
         "is_legacy_single_clip": false,
         "gates": [
           { "gate_key": "script", "status": "approved", "updated_at": "2026-12-27T08:00:30Z" }
