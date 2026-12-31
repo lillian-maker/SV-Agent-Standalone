@@ -61,6 +61,28 @@ describe("design tokens single source of truth", () => {
     expect(reducedBlock).toContain("--duration-skeleton: 0ms;");
   });
 
+  it("keeps named spacing tokens scoped so Tailwind v4 max-w/min-w/w use container scale", () => {
+    const css = fs.readFileSync(tokensCssPath, "utf-8");
+    const themeStart = css.indexOf("@theme {");
+    const rootStart = css.indexOf(":root {");
+    expect(themeStart).toBeGreaterThan(-1);
+    expect(rootStart).toBeGreaterThan(themeStart);
+    const themeBlock = css.slice(themeStart, rootStart);
+    const rootBlock = css.slice(rootStart);
+
+    expect(themeBlock).not.toMatch(/--spacing-[a-z0-9-]+:/);
+    expect(themeBlock).toContain("--width-rail-width: 68px;");
+    expect(themeBlock).toContain("--height-btn-height: 36px;");
+    expect(themeBlock).toContain("--padding-md: 14px;");
+    expect(themeBlock).toContain("--gap-md: 14px;");
+    expect(themeBlock).toContain("--gap-card-gap: 16px;");
+    expect(themeBlock).toContain("--margin-md: 14px;");
+    expect(themeBlock).toContain("--inset-sm: 8px;");
+    expect(themeBlock).toContain("--space-md: 14px;");
+    expect(rootBlock).toContain("--spacing-xl: 20px;");
+    expect(rootBlock).toContain("--spacing-select-max-h: 256px;");
+  });
+
   it("contains zero green colors (G-14) and zero external web font URLs", () => {
     const css = fs.readFileSync(tokensCssPath, "utf-8");
     expect(css).not.toMatch(/https?:\/\//i);

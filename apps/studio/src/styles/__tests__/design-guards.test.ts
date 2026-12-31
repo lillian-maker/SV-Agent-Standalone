@@ -2,6 +2,7 @@ import { Linter } from "eslint";
 import tseslint from "typescript-eslint";
 import { describe, expect, it } from "vitest";
 
+import { scanDistCssForSpacingShadowing } from "../../../scripts/check-bundle-budget.mjs";
 import studioDesignPlugin from "../../../scripts/eslint-plugin-studio-design.mjs";
 
 function lintDesignSnippet(code: string) {
@@ -21,6 +22,7 @@ function lintDesignSnippet(code: string) {
           "studio-design/no-tailwind-arbitrary-values": "error",
           "studio-design/no-inline-visual-style": "error",
           "studio-design/no-native-form-controls": "error",
+          "studio-design/no-ambiguous-size-scale": "error",
         },
       },
     ],
@@ -60,8 +62,47 @@ describe("studio design system ESLint guards", () => {
 
   it("allows token-based Tailwind classes, hash anchors, and non-banned input types", () => {
     const clean = lintDesignSnippet(
-      'export function A() { return <div className="bg-surface text-on-surface border border-border rounded-xl p-xl shadow-card"><a href="#main-content">x</a><input type="search" /></div>; }',
+      'export function A() { return <div className="bg-surface text-on-surface border border-border rounded-xl p-xl shadow-card max-w-md sm:max-w-xs min-w-sm h-4 w-4 size-4 w-rail-width h-btn-height"><a href="#main-content">x</a><input type="search" /></div>; }',
     );
     expect(clean).toEqual([]);
+  });
+
+  it("blocks ambiguous xs..7xl size scale classes on w-/h-/size-/min-h-/max-h-", () => {
+    expect(lintDesignSnippet('export function A() { return <div className="w-lg" />; }').length).toBeGreaterThan(0);
+    expect(lintDesignSnippet('export function A() { return <div className="h-xl" />; }').length).toBeGreaterThan(0);
+    expect(lintDesignSnippet('export function A() { return <div className="size-md" />; }').length).toBeGreaterThan(0);
+    expect(lintDesignSnippet('export function A() { return <div className="min-h-sm" />; }').length).toBeGreaterThan(0);
+    expect(lintDesignSnippet('export function A() { return <div className="max-h-2xl" />; }').length).toBeGreaterThan(0);
+    expect(lintDesignSnippet('export function A() { return <div className="sm:w-xs" />; }').length).toBeGreaterThan(0);
+    expect(lintDesignSnippet('export function A() { return <div className="h-7xl" />; }').length).toBeGreaterThan(0);
+  });
+});
+
+describe("dist CSS Tailwind v4 width shadowing guard", () => {
+  it("allows container scale widths, semantic width/height tokens, and numeric spacing multipliers", () => {
+    const cleanCss =
+      ".max-w-md{max-width:var(--container-md)}.sm\\:max-w-xs{max-width:var(--container-xs)}.w-rail-width{width:var(--width-rail-width)}.h-btn-height{height:var(--height-btn-height)}.h-4{height:calc(var(--spacing)*4)}.gap-md{gap:var(--gap-md)}.p-md{padding:var(--padding-md)}";
+    expect(scanDistCssForSpacingShadowing(cleanCss, "index.css")).toEqual([]);
+  });
+
+  it("blocks any max-w, min-w, w, h, or size rule pointing to var(--spacing-*)", () => {
+    expect(
+      scanDistCssForSpacingShadowing(".max-w-md{max-width:var(--spacing-md)}", "index.css").length,
+    ).toBeGreaterThan(0);
+    expect(
+      scanDistCssForSpacingShadowing(".sm\\:max-w-xs{max-width:var(--spacing-xs)}", "index.css").length,
+    ).toBeGreaterThan(0);
+    expect(
+      scanDistCssForSpacingShadowing(".min-w-sm{min-width:var(--spacing-sm)}", "index.css").length,
+    ).toBeGreaterThan(0);
+    expect(
+      scanDistCssForSpacingShadowing(".w-rail-width{width:var(--spacing-rail-width)}", "index.css").length,
+    ).toBeGreaterThan(0);
+    expect(
+      scanDistCssForSpacingShadowing(".h-btn-height{height:var(--spacing-btn-height)}", "index.css").length,
+    ).toBeGreaterThan(0);
+    expect(
+      scanDistCssForSpacingShadowing(".size-md{width:var(--spacing-md);height:var(--spacing-md)}", "index.css").length,
+    ).toBeGreaterThan(0);
   });
 });

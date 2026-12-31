@@ -67,6 +67,16 @@ async function assertRedlines(page: Page) {
   await assertZeroAxeViolations(page);
 }
 
+async function assertCardWidthAtLeast(page: Page, selector: string, minWidth: number, label: string) {
+  const locator = page.locator(selector).first();
+  await expect(locator).toBeVisible();
+  await expect
+    .poll(async () => Math.round((await locator.boundingBox())?.width ?? 0), {
+      message: `${label} card width must be >= ${minWidth}px`,
+    })
+    .toBeGreaterThanOrEqual(minWidth);
+}
+
 test("unauthenticated redirect, login round-trip, responsive shell, tenant switch via CustomSelect, logout, storage & request hygiene", async ({
   page,
 }) => {
@@ -103,8 +113,14 @@ test("unauthenticated redirect, login round-trip, responsive shell, tenant switc
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/projects");
   await expect(page).toHaveURL(/\/login\?return_to=%2Fprojects/);
+  await assertCardWidthAtLeast(page, "main section", 320, "login@1440");
   await assertCleanBrowserStorage(page);
   await assertRedlines(page);
+
+  // Verify login card width at 1024x768 as well (regression guard against Tailwind v4 spacing shadowing).
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await assertCardWidthAtLeast(page, "main section", 320, "login@1024");
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   // 2. Sign in via mock BFF OIDC redirect -> lands back on /projects.
   await page.getByRole("link", { name: "使用 Sage 账号登录" }).click();
@@ -115,8 +131,7 @@ test("unauthenticated redirect, login round-trip, responsive shell, tenant switc
   // 3. Verify 68px SidebarRail at 1440x900 and all 5 primary menus.
   const rail = page.locator("aside");
   await expect(rail).toBeVisible();
-  const railBox = await rail.boundingBox();
-  expect(Math.round(railBox?.width ?? 0)).toBe(68);
+  await expect.poll(async () => Math.round((await rail.boundingBox())?.width ?? 0)).toBe(68);
   const nav = page.getByRole("navigation", { name: "主导航" });
   for (const label of ["创作", "项目", "商品", "资产库", "用量与点数"]) {
     await expect(nav.getByRole("link", { name: new RegExp(label) })).toBeVisible();
@@ -125,15 +140,15 @@ test("unauthenticated redirect, login round-trip, responsive shell, tenant switc
 
   // 4. Verify 56px TopbarNarrow at 1024x768 (zero overflow, zero axe, zero native controls).
   await page.setViewportSize({ width: 1024, height: 768 });
-  const header = page.locator("header").first();
-  await expect(header).toBeVisible();
-  const headerBox = await header.boundingBox();
-  expect(Math.round(headerBox?.height ?? 0)).toBe(56);
+  const topbar = page.getByTestId("studio-topbar-narrow");
+  await expect(topbar).toBeVisible();
   await expect(page.locator("aside")).toHaveCount(0);
+  await expect.poll(async () => Math.round((await topbar.boundingBox())?.height ?? 0)).toBe(56);
   await assertRedlines(page);
 
   // Switch back to 1440x900 and open account menu -> switch tenant via CustomSelect.
   await page.setViewportSize({ width: 1440, height: 900 });
+  await expect(page.locator("aside")).toBeVisible();
   await page.getByRole("button", { name: /打开账户菜单/ }).click();
   await expect(page.getByTestId("active-tenant-name")).toHaveText("Northwind Home");
   await page.getByTestId("tenant-switcher").click();
@@ -146,6 +161,7 @@ test("unauthenticated redirect, login round-trip, responsive shell, tenant switc
   await page.keyboard.press("Escape");
   await assertRedlines(page);
   await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(page.getByTestId("studio-topbar-narrow")).toBeVisible();
   await assertRedlines(page);
 
   // Switch back to Chinese and log out via account menu.
@@ -161,7 +177,12 @@ test("unauthenticated redirect, login round-trip, responsive shell, tenant switc
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/does-not-exist");
   await expect(page.getByRole("heading", { name: /404/ })).toBeVisible();
+  await assertCardWidthAtLeast(page, "main section", 320, "404@1440");
   await assertRedlines(page);
+
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await assertCardWidthAtLeast(page, "main section", 320, "404@1024");
+  await page.setViewportSize({ width: 1440, height: 900 });
 
   await page.goto("/403");
   await expect(page.getByRole("heading", { name: /403/ })).toBeVisible();

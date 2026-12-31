@@ -179,7 +179,7 @@ export function AccountPage() {
           <CardHeader>
             <span className="inline-flex items-center gap-sm">
               <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-surface-soft text-primary">
-                <UserRound className="h-lg w-lg" aria-hidden="true" />
+                <UserRound className="h-4 w-4" aria-hidden="true" />
               </span>
               <CardTitle>{m.profileTitle}</CardTitle>
             </span>
@@ -226,7 +226,7 @@ export function AccountPage() {
           <CardHeader>
             <span className="inline-flex items-center gap-sm">
               <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-surface-soft text-primary">
-                <Building2 className="h-lg w-lg" aria-hidden="true" />
+                <Building2 className="h-4 w-4" aria-hidden="true" />
               </span>
               <CardTitle>{m.workspacesTitle}</CardTitle>
             </span>
@@ -239,7 +239,7 @@ export function AccountPage() {
                 role="alert"
                 className="flex items-center gap-sm rounded-lg border border-risk-line bg-risk-soft px-md py-sm text-body-sm text-risk"
               >
-                <AlertCircle className="h-lg w-lg shrink-0" aria-hidden="true" />
+                <AlertCircle className="h-4 w-4 shrink-0" aria-hidden="true" />
                 <span>{switchError}</span>
               </div>
             ) : null}
@@ -294,7 +294,7 @@ export function AccountPage() {
         <CardHeader>
           <span className="inline-flex items-center gap-sm">
             <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-surface-soft text-primary">
-              <Globe className="h-lg w-lg" aria-hidden="true" />
+              <Globe className="h-4 w-4" aria-hidden="true" />
             </span>
             <CardTitle>{m.preferencesTitle}</CardTitle>
           </span>
@@ -332,7 +332,7 @@ export function AccountPage() {
         <CardHeader>
           <span className="inline-flex items-center gap-sm">
             <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-surface-soft text-primary">
-              <LogOut className="h-lg w-lg" aria-hidden="true" />
+              <LogOut className="h-4 w-4" aria-hidden="true" />
             </span>
             <CardTitle>{m.securityTitle}</CardTitle>
           </span>

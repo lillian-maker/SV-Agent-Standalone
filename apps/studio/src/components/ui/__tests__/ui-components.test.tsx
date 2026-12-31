@@ -181,7 +181,7 @@ describe("design system UI components", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
-  it("renders CreditEstimateBar with mandatory provisional badge and handles null balance", () => {
+  it("renders CreditEstimateBar with mandatory provisional badge, thousands separators, and handles null balance", () => {
     const { rerender } = renderWithProviders(
       <CreditEstimateBar estimatedCredits={80} provisional availableCredits={null} />,
     );
@@ -190,14 +190,25 @@ describe("design system UI components", () => {
     expect(screen.getByText("余额暂不可用")).toBeVisible();
 
     rerender(
-      <I18nProvider>
+      <I18nProvider key="zh-CN" initialLocale="zh-CN">
         <MemoryRouter>
-          <CreditEstimateBar estimatedCredits={80} provisional={false} availableCredits={30} />
+          <CreditEstimateBar estimatedCredits={12480} provisional availableCredits={105000} />
         </MemoryRouter>
       </I18nProvider>,
     );
-    expect(screen.queryByText("暂定")).not.toBeInTheDocument();
-    expect(screen.getByText("余额不足")).toBeVisible();
+    expect(screen.getByText("12,480")).toBeVisible();
+    expect(screen.getByText(/105,000/)).toBeVisible();
+
+    rerender(
+      <I18nProvider key="en-US" initialLocale="en-US">
+        <MemoryRouter>
+          <CreditEstimateBar estimatedCredits={12480} provisional={false} availableCredits={30} />
+        </MemoryRouter>
+      </I18nProvider>,
+    );
+    expect(screen.getByText("12,480")).toBeVisible();
+    expect(screen.queryByText("Provisional")).not.toBeInTheDocument();
+    expect(screen.getByText("Insufficient balance")).toBeVisible();
   });
 
   it("renders VideoPlayer without native controls, supports captions toggle, UploadDropzone validates, and GlobalTaskBar collapses", async () => {

@@ -218,7 +218,7 @@ export function CustomSelect({
           {selectedOption ? selectedOption.label : (placeholder ?? t("common.selectPlaceholder"))}
         </span>
         <ChevronDown
-          className={cn("h-lg w-lg shrink-0 text-on-surface-muted transition-transform", open && "rotate-180")}
+          className={cn("h-4 w-4 shrink-0 text-on-surface-muted transition-transform", open && "rotate-180")}
           aria-hidden="true"
         />
       </button>

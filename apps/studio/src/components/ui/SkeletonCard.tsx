@@ -25,7 +25,7 @@ export function SkeletonCard({ variant = "workspace", label, className }: Skelet
         aria-label={ariaLabel}
         className={cn("grid gap-md rounded-xl border border-border bg-surface p-lg shadow-card", className)}
       >
-        <div className="studio-skeleton-pulse h-lg w-1/3 rounded-sm bg-surface-soft" />
+        <div className="studio-skeleton-pulse h-4 w-1/3 rounded-sm bg-surface-soft" />
         <div className="studio-skeleton-pulse h-touch-target w-full rounded-sm bg-surface-soft" />
         <div className="studio-skeleton-pulse h-touch-target w-full rounded-sm bg-surface-soft" />
       </div>
@@ -40,7 +40,7 @@ export function SkeletonCard({ variant = "workspace", label, className }: Skelet
         aria-label={ariaLabel}
         className={cn("flex flex-col gap-sm rounded-xl border border-border bg-surface p-lg shadow-card", className)}
       >
-        <div className="studio-skeleton-pulse h-xl w-full rounded-sm bg-surface-soft" />
+        <div className="studio-skeleton-pulse h-5 w-full rounded-sm bg-surface-soft" />
         <div className="studio-skeleton-pulse h-touch-target w-full rounded-sm bg-surface-soft" />
         <div className="studio-skeleton-pulse h-touch-target w-full rounded-sm bg-surface-soft" />
         <div className="studio-skeleton-pulse h-touch-target w-full rounded-sm bg-surface-soft" />
@@ -55,8 +55,8 @@ export function SkeletonCard({ variant = "workspace", label, className }: Skelet
       aria-label={ariaLabel}
       className={cn("flex flex-col gap-md rounded-xl border border-border bg-surface p-card-padding shadow-card", className)}
     >
-      <div className="studio-skeleton-pulse h-2xl w-1/2 rounded-sm bg-surface-soft" />
-      <div className="studio-skeleton-pulse h-lg w-2/3 rounded-sm bg-surface-soft" />
+      <div className="studio-skeleton-pulse h-6 w-1/2 rounded-sm bg-surface-soft" />
+      <div className="studio-skeleton-pulse h-4 w-2/3 rounded-sm bg-surface-soft" />
       <div className="grid grid-cols-1 gap-md md:grid-cols-3">
         <div className="studio-skeleton-pulse h-top-card-height rounded-lg bg-surface-soft" />
         <div className="studio-skeleton-pulse h-top-card-height rounded-lg bg-surface-soft" />

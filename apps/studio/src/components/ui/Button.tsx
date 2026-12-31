@@ -51,7 +51,7 @@ export function PrimaryButton({
       )}
       {...props}
     >
-      {loading ? <Loader2 className="h-lg w-lg shrink-0 animate-spin" aria-hidden="true" /> : null}
+      {loading ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" /> : null}
       {children}
     </button>
   );
@@ -95,7 +95,7 @@ export function SecondaryButton({
       className={cn(secondaryButtonVariants({ variant, size }), className)}
       {...props}
     >
-      {loading ? <Loader2 className="h-lg w-lg shrink-0 animate-spin" aria-hidden="true" /> : null}
+      {loading ? <Loader2 className="h-4 w-4 shrink-0 animate-spin" aria-hidden="true" /> : null}
       {children}
     </button>
   );
