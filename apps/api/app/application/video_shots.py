@@ -1192,6 +1192,8 @@ class VideoShotService:
             shot.shot_kind is not ShotKind.STANDARD_GEN
             or shot.avatar_asset_id is not None
             or shot.voice_asset_id is not None
+            or shot.lip_sync_enabled
+            or shot.locale != "zh-CN"
         ):
             await self._validate_b9_shot_fields(
                 project,
@@ -1880,6 +1882,7 @@ class VideoShotService:
     ) -> str | None:
         from app.application.talent_rights import TalentRightsService
         from app.domain.video.locales import (
+            validate_enabled_target_region,
             validate_supported_dubbing_locale,
             validate_target_region,
         )
@@ -1889,7 +1892,7 @@ class VideoShotService:
             or avatar_asset_id is not None
             or voice_asset_id is not None
         )
-        if not needs_talent and locale == "zh-CN" and target_region is None:
+        if not needs_talent and not lip_sync_enabled and locale == "zh-CN" and target_region is None:
             return None
 
         norm_locale = validate_supported_dubbing_locale(locale)
@@ -1899,9 +1902,11 @@ class VideoShotService:
             else None
         )
         if not needs_talent:
+            if lip_sync_enabled or norm_locale != "zh-CN":
+                return validate_enabled_target_region(eff_region, required=False)
             return validate_target_region(eff_region, required=False)
 
-        validated_region = validate_target_region(eff_region, required=True)
+        validated_region = validate_enabled_target_region(eff_region, required=True)
         rights_shot_kind = (
             ShotKind.AVATAR_TALKING_HEAD.value
             if (shot_kind is ShotKind.STANDARD_GEN and lip_sync_enabled)

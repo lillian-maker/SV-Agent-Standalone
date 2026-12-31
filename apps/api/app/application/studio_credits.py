@@ -215,10 +215,34 @@ def estimate_studio_credits(
     shot_durations: Sequence[int] | None = None,
     shot_specs: Sequence[ShotEstimateSpec] | None = None,
     price_card_version: str | None = None,
+    scope: Literal["project", "shots"] = "project",
 ) -> CreditEstimateResult:
     """Compute integer credit estimate using sell price card and B2/B9 rules."""
     model_id = video_route(SceneKey.S1_PRODUCT_DIRECT).primary
-    if shot_specs is not None:
+    if scope == "shots":
+        if shot_specs is None or len(shot_specs) == 0:
+            raise ShotDurationInvalidError("shot_specs is required when scope='shots'.")
+        if shot_count < 1 or shot_count > 12:
+            raise ShotDurationInvalidError("shot_count must be between 1 and 12 when scope='shots'.")
+        if len(shot_specs) != shot_count:
+            raise ShotDurationInvalidError(
+                f"shot_specs length ({len(shot_specs)}) must equal shot_count ({shot_count})."
+            )
+        for spec in shot_specs:
+            if (
+                isinstance(spec.duration_seconds, bool)
+                or not isinstance(spec.duration_seconds, int)
+                or not (
+                    MIN_SHOT_DURATION_SECONDS
+                    <= spec.duration_seconds
+                    <= MAX_SHOT_DURATION_SECONDS
+                )
+            ):
+                raise ShotDurationInvalidError(
+                    f"Each shot duration must be an integer between "
+                    f"{MIN_SHOT_DURATION_SECONDS} and {MAX_SHOT_DURATION_SECONDS} seconds."
+                )
+    elif shot_specs is not None:
         if target_duration_seconds not in MAX_SHOTS_BY_TARGET_DURATION:
             raise PriceSpecNotFoundError(
                 f"Unsupported target duration: {target_duration_seconds}s."
@@ -252,6 +276,7 @@ def estimate_studio_credits(
                 f"Sum of shot_specs durations ({total_dur}s) must equal "
                 f"target_duration_seconds ({target_duration_seconds}s)."
             )
+    if shot_specs is not None:
         has_b9 = any(
             spec.shot_kind != "standard_gen"
             or spec.lip_sync_enabled
@@ -408,6 +433,7 @@ async def estimate_studio_credits_with_balance(
     shot_durations: Sequence[int] | None = None,
     shot_specs: Sequence[ShotEstimateSpec] | None = None,
     price_card_version: str | None = None,
+    scope: Literal["project", "shots"] = "project",
     ledger_port: PointsLedgerPort | None = None,
 ) -> CreditEstimateResult:
     """Estimate sell credits and attach live balance (degrades balance fields to None on outage)."""
@@ -420,6 +446,7 @@ async def estimate_studio_credits_with_balance(
         shot_durations=shot_durations,
         shot_specs=shot_specs,
         price_card_version=price_card_version,
+        scope=scope,
     )
     port = ledger_port or build_points_ledger_port(
         settings,

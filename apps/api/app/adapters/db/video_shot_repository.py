@@ -109,6 +109,64 @@ class VideoShotRepository:
             for r in records
         ]
 
+    async def list_shots_with_blocked_errors(
+        self,
+        project_ids: Sequence[UUID],
+        *,
+        include_archived: bool = False,
+    ) -> tuple[dict[UUID, list[VideoShot]], dict[UUID, str]]:
+        """Batch-load shots and pending-shot blocking error codes for multiple projects."""
+        if not project_ids:
+            return {}, {}
+        conditions = [
+            VideoProjectShotRecord.project_id.in_(list(project_ids)),
+            VideoProjectRecord.tenant_id == self._tenant_id,
+        ]
+        if not include_archived:
+            conditions.append(VideoProjectShotRecord.archived_at.is_(None))
+        records = list(
+            await self._session.scalars(
+                select(VideoProjectShotRecord)
+                .join(
+                    VideoProjectRecord,
+                    VideoProjectRecord.id == VideoProjectShotRecord.project_id,
+                )
+                .where(*conditions)
+                .order_by(
+                    VideoProjectShotRecord.project_id,
+                    VideoProjectShotRecord.position,
+                    VideoProjectShotRecord.created_at,
+                )
+            )
+        )
+        shots_by_project: dict[UUID, list[VideoShot]] = {pid: [] for pid in project_ids}
+        if not records:
+            return shots_by_project, {}
+        version_ids = [r.current_version_id for r in records if r.current_version_id is not None]
+        versions_by_id: dict[UUID, VideoProjectShotVersionRecord] = {}
+        blocked_error_by_version_id: dict[UUID, str] = {}
+        if version_ids:
+            v_records = await self._session.scalars(
+                select(VideoProjectShotVersionRecord).where(
+                    VideoProjectShotVersionRecord.id.in_(version_ids),
+                    VideoProjectShotVersionRecord.project_id.in_(list(project_ids)),
+                )
+            )
+            for v in v_records:
+                versions_by_id[v.id] = v
+                if v.status == ShotStatus.PENDING.value and v.error_code and (
+                    v.error_code == "INSUFFICIENT_CREDITS" or v.error_code.startswith("QUOTA_")
+                ):
+                    blocked_error_by_version_id[v.id] = str(v.error_code)
+        for r in records:
+            shots_by_project.setdefault(r.project_id, []).append(
+                _shot_entity(
+                    r,
+                    versions_by_id.get(r.current_version_id) if r.current_version_id else None,
+                )
+            )
+        return shots_by_project, blocked_error_by_version_id
+
     async def get_shot(
         self,
         project_id: UUID,

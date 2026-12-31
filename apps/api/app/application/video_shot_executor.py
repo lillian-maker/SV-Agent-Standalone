@@ -1834,6 +1834,41 @@ class VideoShotExecutor:
     ) -> None:
         """Run every check that costs zero credits BEFORE any paid reservation/submission."""
         eff_tid = tenant_id or self.tenant_id
+        # 0. Enabled target_region allowlist check for B9 shots (zero credits spent)
+        if (
+            version.shot_kind.value != "standard_gen"
+            or version.avatar_asset_id is not None
+            or version.voice_asset_id is not None
+            or version.lip_sync_enabled
+            or (bool(version.locale) and version.locale != "zh-CN")
+        ):
+            from app.domain.video.locales import (
+                TargetRegionInvalidError,
+                TargetRegionNotEnabledError,
+                TargetRegionRequiredError,
+                validate_enabled_target_region,
+            )
+
+            eff_reg = version.target_region or (
+                str(project.brief.get("target_region"))
+                if isinstance(project.brief, dict) and project.brief.get("target_region")
+                else None
+            )
+            try:
+                validate_enabled_target_region(
+                    eff_reg,
+                    required=(
+                        version.shot_kind.value != "standard_gen"
+                        or version.avatar_asset_id is not None
+                        or version.voice_asset_id is not None
+                    ),
+                )
+            except (
+                TargetRegionRequiredError,
+                TargetRegionInvalidError,
+                TargetRegionNotEnabledError,
+            ) as exc:
+                raise StepBlocked(exc.code, str(exc)) from exc
         # 1. Avatar shot preflight
         if needs_video and version.shot_kind.value in {"avatar_talking_head", "product_holding_live"}:
             if self.avatar_provider is None:
@@ -2414,14 +2449,23 @@ class VideoShotExecutor:
         )
         from app.domain.video.locales import (
             TargetRegionInvalidError,
+            TargetRegionNotEnabledError,
             TargetRegionRequiredError,
+            validate_enabled_target_region,
         )
 
         try:
             disclosure_policy = resolve_project_ai_disclosure_policy(
                 project=project, shots=ordered
             )
-        except (TargetRegionRequiredError, TargetRegionInvalidError, AiDisclosureError) as exc:
+            if disclosure_policy is not None:
+                validate_enabled_target_region(disclosure_policy.target_region, required=True)
+        except (
+            TargetRegionRequiredError,
+            TargetRegionInvalidError,
+            TargetRegionNotEnabledError,
+            AiDisclosureError,
+        ) as exc:
             raise StepBlocked(exc.code, str(exc)) from exc
 
         ai_meta: dict[str, str] | None = None

@@ -2692,6 +2692,7 @@ components:
         is_archived: { type: boolean, description: "True when project is archived (archived_at is non-null)" }
         parent_project_id: { type: [string, "null"], format: uuid, description: "Source parent project UUID when derived" }
         derivation_kind: { type: [string, "null"], enum: [aspect_ratio, multilingual_dub, null], description: "Derivation kind when derived from a parent project" }
+        error_code: { type: [string, "null"], description: "Stable blocking or failure error code when blocked/failed (same semantics as detail error_code)" }
         updated_at: { type: string, format: date-time, description: "UTC last updated time" }
 
     StudioProjectPage:
@@ -2747,6 +2748,8 @@ components:
         is_archived: { type: boolean, description: "True when project is archived (archived_at is non-null)" }
         parent_project_id: { type: [string, "null"], format: uuid, description: "Source parent project UUID when derived" }
         derivation_kind: { type: [string, "null"], enum: [aspect_ratio, multilingual_dub, null], description: "Derivation kind when derived from a parent project" }
+        language: { type: string, description: "Normalized BCP-47 project language (defaults to zh-CN)" }
+        source_locale: { type: [string, "null"], description: "Normalized BCP-47 source locale for multilingual_dub derived projects; null otherwise" }
         ai_disclosure:
           anyOf:
             - $ref: "#/components/schemas/AiDisclosureOutput"
@@ -3328,6 +3331,7 @@ components:
       additionalProperties: false
       required: [target_duration_seconds, aspect_ratio, shot_count]
       properties:
+        scope: { type: string, enum: [project, shots], default: project, description: "Estimation scope: 'project' validates full project duration sum and shot cap; 'shots' requires shot_specs and quotes 1-12 shots without project duration sum/cap validation" }
         target_duration_seconds: { type: integer, enum: [15, 30], description: "Target video duration in seconds" }
         aspect_ratio: { $ref: "#/components/schemas/AspectRatio", description: "Aspect ratio" }
         shot_count: { type: integer, minimum: 1, maximum: 20, description: "Number of shots to generate" }
@@ -3962,7 +3966,7 @@ components:
       required: [target_locale, target_region, voice_asset_id]
       properties:
         target_locale: { type: string, description: "Target BCP-47 locale (must differ from source)" }
-        target_region: { type: string, description: "Required ISO-3166-1 alpha-2 region or GLOBAL" }
+        target_region: { type: string, description: "Required enabled region from REM_AVATAR_DUBBING_ENABLED_TARGET_REGIONS (default CN,US); others return 422 TARGET_REGION_NOT_ENABLED" }
         derivation_mode: { type: string, enum: [dub_only, dub_and_lipsync], default: dub_only, description: "Dubbing mode" }
         voice_asset_id: { type: string, format: uuid, description: "Authorized voice asset UUID" }
         voice_owner_scope: { type: string, enum: [platform, tenant], default: platform, description: "Voice ownership scope" }

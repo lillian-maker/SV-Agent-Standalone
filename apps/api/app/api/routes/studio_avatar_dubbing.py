@@ -53,7 +53,9 @@ from app.domain.video.avatar_rights import (
 from app.domain.video.locales import (
     LocaleNotSupportedError,
     TargetRegionInvalidError,
+    TargetRegionNotEnabledError,
     TargetRegionRequiredError,
+    validate_enabled_target_region,
     validate_target_region,
 )
 from app.ports.points_ledger import InsufficientCreditsError
@@ -251,7 +253,12 @@ def _map_b9_error(exc: Exception) -> ApiProblem:
         )
     if isinstance(
         exc,
-        (LocaleNotSupportedError, TargetRegionRequiredError, TargetRegionInvalidError),
+        (
+            LocaleNotSupportedError,
+            TargetRegionRequiredError,
+            TargetRegionInvalidError,
+            TargetRegionNotEnabledError,
+        ),
     ):
         return ApiProblem(status=422, code=exc.code, title=exc.code, detail=str(exc))
     if isinstance(exc, InsufficientCreditsError):
@@ -702,8 +709,9 @@ async def update_project_ai_disclosure(
             triggers = project_ai_disclosure_trigger_shots(project, shots)
             if triggers:
                 region = resolve_project_ai_disclosure_target_region(triggers)
+                validate_enabled_target_region(region, required=True)
             else:
-                validated_region = validate_target_region(
+                validated_region = validate_enabled_target_region(
                     str(brief.get("target_region")) if brief.get("target_region") else None,
                     required=True,
                 )

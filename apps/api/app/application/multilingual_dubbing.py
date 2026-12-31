@@ -36,8 +36,8 @@ from app.domain.video.avatar_rights import (
 from app.domain.video.contracts import video_route
 from app.domain.video.locales import (
     normalize_locale_bcp47,
+    validate_enabled_target_region,
     validate_supported_dubbing_locale,
-    validate_target_region,
 )
 from app.domain.video.projects import FactBindingMode, VideoProject, VideoProjectStatus
 from app.domain.video.shots import ShotKind, ShotStatus, VideoShot
@@ -228,7 +228,7 @@ class MultilingualDubbingService:
                 422,
                 f"Target locale {norm_target} must differ from source locale {norm_source}.",
             )
-        eff_market = validate_target_region(market_code, required=False) if market_code else None
+        eff_market = validate_enabled_target_region(market_code, required=False) if market_code else None
         reservation_id = uuid4()
         ledger = PointsLedgerService(
             self._session,
@@ -470,7 +470,7 @@ class MultilingualDubbingService:
                 422,
                 "Translated claim must not be empty.",
             )
-        eff_market = validate_target_region(market_code, required=False) if market_code else None
+        eff_market = validate_enabled_target_region(market_code, required=False) if market_code else None
         if action in {"confirm", "lock"} and eff_market:
             hits = validate_prohibited_text(
                 [("translated_claim", final_text)], market_code=eff_market
@@ -642,7 +642,7 @@ class MultilingualDubbingService:
         source_locale = normalize_locale_bcp47(
             str(source_project.brief.get("language") or "zh-CN")
         )
-        validated_region = validate_target_region(target_region, required=True)
+        validated_region = validate_enabled_target_region(target_region, required=True)
         assert validated_region is not None
         norm_target = validate_supported_dubbing_locale(target_locale)
         if norm_target == source_locale:
@@ -769,7 +769,7 @@ class MultilingualDubbingService:
         source_locale = normalize_locale_bcp47(
             str(source_project.brief.get("language") or "zh-CN")
         )
-        validated_region = validate_target_region(target_region, required=True)
+        validated_region = validate_enabled_target_region(target_region, required=True)
         assert validated_region is not None
         if not target_locales:
             raise MultilingualDubbingError(

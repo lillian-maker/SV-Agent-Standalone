@@ -350,6 +350,7 @@ export interface components {
       aspect_ratio: "9:16" | "16:9" | "1:1";
       include_voiceover?: boolean;
       quality_tier?: "standard" | "high";
+      scope?: "project" | "shots";
       shot_count: number;
       shot_durations?: Array<number> | null;
       shot_specs?: Array<components["schemas"]["CreditEstimateShotSpecInput"]> | null;
@@ -1935,6 +1936,7 @@ export interface components {
       id: string;
       is_archived?: boolean;
       is_legacy_single_clip: boolean;
+      language?: string;
       latest_event_sequence: number;
       latest_storyboard_id?: string | null;
       latest_storyboard_job_id?: string | null;
@@ -1943,6 +1945,7 @@ export interface components {
       product_title?: string | null;
       promoted_to_project_id?: string | null;
       provisional: boolean;
+      source_locale?: string | null;
       status: string;
       storyboard_id: string | null;
       target_duration_seconds: number;
@@ -1959,6 +1962,7 @@ export interface components {
       completed_shot_count: number;
       credits_used: number;
       derivation_kind?: "aspect_ratio" | "multilingual_dub" | null;
+      error_code?: string | null;
       fast_mode?: boolean;
       id: string;
       is_archived?: boolean;

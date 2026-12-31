@@ -62,7 +62,9 @@ from app.domain.video.avatar_rights import (
 from app.domain.video.contracts import video_model, video_route
 from app.domain.video.locales import (
     TargetRegionInvalidError,
+    TargetRegionNotEnabledError,
     TargetRegionRequiredError,
+    validate_enabled_target_region,
     validate_target_region,
 )
 from app.domain.video.projects import (
@@ -822,6 +824,8 @@ async def execute_aspect_reframe_project(
     try:
         try:
             disclosure_policy = _resolve_reframe_ai_disclosure_policy(child, shots)
+            if disclosure_policy is not None:
+                validate_enabled_target_region(disclosure_policy.target_region, required=True)
             ai_meta: dict[str, str] | None = (
                 disclosure_policy.to_mp4_metadata() if disclosure_policy is not None else None
             )
@@ -872,6 +876,7 @@ async def execute_aspect_reframe_project(
             MediaAssemblyError,
             TargetRegionRequiredError,
             TargetRegionInvalidError,
+            TargetRegionNotEnabledError,
             AiDisclosureError,
         ) as exc:
             err_code = getattr(exc, "code", "MEDIA_ASSEMBLY_ERROR")

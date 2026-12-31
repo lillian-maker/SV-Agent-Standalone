@@ -1023,3 +1023,181 @@ def test_standard_gen_estimate_identical_across_price_cards_v1_v2_v3() -> None:
     q_v3 = reg.quote_aspect_reframe(aspect_ratio="16:9", version="sell-provisional-v3")
     assert q_v2.credits == q_v3.credits == 20
 
+
+async def test_estimate_scope_shots_single_avatar_lipsync_matches_actual_reserve(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+) -> None:
+    """R6: scope='shots' quotes 1..12 shots without project duration sum/cap validation."""
+    app, factory, engine, provider = await _setup_committed_app(monkeypatch)
+    monkeypatch.setattr(settings, "studio_feature_avatar_dubbing", True)
+    monkeypatch.setattr(settings, "video_project_output_dir", str(tmp_path))
+    monkeypatch.setattr(settings, "paid_calls_enabled", True)
+    try:
+        tid, _bid, _sub, sid, csrf = await _seed_and_login_tenant(
+            app, factory, provider, label="w4f2r6est"
+        )
+        await _grant_credits(factory, tid)
+        av_id, _vc_id = await _seed_talent(factory)
+
+        single_spec = [
+            {"duration_seconds": 5, "shot_kind": "avatar_talking_head", "lip_sync_enabled": True}
+        ]
+
+        async with AsyncClient(transport=ASGITransport(app=app), base_url=HTTPS_ORIGIN) as client:
+            client.cookies.set(WEB_SESSION_COOKIE_NAME, sid)
+
+            # Default scope='project' still enforces sum == target_duration_seconds
+            r_proj = await client.post(
+                "/api/v1/credits/estimate",
+                headers=_csrf(csrf),
+                json={
+                    "target_duration_seconds": 15,
+                    "aspect_ratio": "9:16",
+                    "shot_count": 1,
+                    "quality_tier": "standard",
+                    "include_voiceover": True,
+                    "shot_specs": single_spec,
+                },
+            )
+            assert r_proj.status_code == 422, r_proj.text
+            assert r_proj.json()["code"] == "SHOT_DURATION_SUM_MISMATCH"
+
+            # scope='shots' requires shot_specs
+            r_missing = await client.post(
+                "/api/v1/credits/estimate",
+                headers=_csrf(csrf),
+                json={
+                    "scope": "shots",
+                    "target_duration_seconds": 15,
+                    "aspect_ratio": "9:16",
+                    "shot_count": 1,
+                },
+            )
+            assert r_missing.status_code == 422, r_missing.text
+            assert r_missing.json()["code"] == "SHOT_DURATION_INVALID"
+
+            # scope='shots' keeps per-shot 1..15s and max 12 shots
+            r_dur = await client.post(
+                "/api/v1/credits/estimate",
+                headers=_csrf(csrf),
+                json={
+                    "scope": "shots",
+                    "target_duration_seconds": 15,
+                    "aspect_ratio": "9:16",
+                    "shot_count": 1,
+                    "shot_specs": [{"duration_seconds": 16, "shot_kind": "standard_gen"}],
+                },
+            )
+            assert r_dur.status_code == 422, r_dur.text
+
+            r_cnt = await client.post(
+                "/api/v1/credits/estimate",
+                headers=_csrf(csrf),
+                json={
+                    "scope": "shots",
+                    "target_duration_seconds": 15,
+                    "aspect_ratio": "9:16",
+                    "shot_count": 13,
+                    "shot_specs": [{"duration_seconds": 1, "shot_kind": "standard_gen"}] * 13,
+                },
+            )
+            assert r_cnt.status_code == 422, r_cnt.text
+
+            # scope='shots' skips both sum==target_duration and 15s shot cap (6) up to 12 shots
+            r_eight = await client.post(
+                "/api/v1/credits/estimate",
+                headers=_csrf(csrf),
+                json={
+                    "scope": "shots",
+                    "target_duration_seconds": 15,
+                    "aspect_ratio": "9:16",
+                    "shot_count": 8,
+                    "shot_specs": [{"duration_seconds": 5, "shot_kind": "standard_gen"}] * 8,
+                },
+            )
+            assert r_eight.status_code == 200, r_eight.text
+
+            # Single avatar 5s + lip_sync estimate via scope='shots'
+            r_est = await client.post(
+                "/api/v1/credits/estimate",
+                headers=_csrf(csrf),
+                json={
+                    "scope": "shots",
+                    "target_duration_seconds": 15,
+                    "aspect_ratio": "9:16",
+                    "shot_count": 1,
+                    "quality_tier": "standard",
+                    "include_voiceover": True,
+                    "shot_specs": single_spec,
+                },
+            )
+            assert r_est.status_code == 200, r_est.text
+            est_body = r_est.json()
+            assert est_body["price_card_version"] == "sell-provisional-v3"
+            assert est_body["provisional"] is True
+            # 5s avatar_talking_head (200) + 5s lip_sync (100) + zh-CN TTS (4) = 304
+            assert est_body["estimated_credits"] == 304
+            assert sum(b["credits"] for b in est_body["breakdown"]) == 304
+
+            # Execute that single shot and verify actual reserve_sell total matches estimate
+            r_p = await client.post(
+                "/api/v1/studio/video-projects",
+                headers=_csrf(csrf, idem=f"r6p-{uuid4().hex}"),
+                json={
+                    "title": "R6 Single Shot Parity",
+                    "target_duration_seconds": 15,
+                    "aspect_ratio": "9:16",
+                    "fast_mode": True,
+                },
+            )
+            assert r_p.status_code == 201, r_p.text
+            pid = UUID(r_p.json()["id"])
+
+            r_s = await client.post(
+                f"/api/v1/video-projects/{pid}/shots",
+                headers=_csrf(csrf),
+                json={
+                    "visual_prompt": "Single avatar shot",
+                    "voiceover_text": "温和舒适",
+                    "duration_seconds": 5,
+                    "shot_kind": "avatar_talking_head",
+                    "lip_sync_enabled": True,
+                    "avatar_asset_id": str(av_id),
+                    "avatar_owner_scope": "platform",
+                    "locale": "zh-CN",
+                    "target_region": "CN",
+                },
+            )
+            assert r_s.status_code == 201, r_s.text
+
+        with tenant_scope(tid):
+            async with factory() as s, s.begin():
+                plan = await VideoShotService(
+                    s, tenant_id=tid
+                ).dispatch_generate_all_shots_with_queue(pid, enqueue_overflow=False)
+            executor = VideoShotExecutor(
+                session_factory=factory,
+                video_provider=_FakeVideoProvider(),  # type: ignore[arg-type]
+                tts_provider=FakeDubbingTtsProvider(),  # type: ignore[arg-type]
+                dubbing_tts_provider=FakeDubbingTtsProvider(),  # type: ignore[arg-type]
+                avatar_provider=FakeAvatarProvider(),  # type: ignore[arg-type]
+                default_voice_id="voice-warm-zh-1",
+                intake=_FakeIntake(),  # type: ignore[arg-type]
+                probe=_FakeProbe(),  # type: ignore[arg-type]
+                assembler=_FakeAssembler(),  # type: ignore[arg-type]
+                journal=DbVideoProjectStepJournal(factory, tenant_id=tid),
+                output_root=tmp_path,
+                budget_limits=BudgetLimits(max_video_seconds=120, max_paid_submits=30, max_credits=10000),
+                requeue_on_poll_pending=False,
+                tenant_id=tid,
+            )
+            assert len(plan.dispatched) == 1
+            ver = await executor.execute_shot_version(pid, plan.dispatched[0].version.id, tenant_id=tid)
+            assert ver.status is ShotStatus.SUCCEEDED, f"{ver.error_code}: {ver.error_detail}"
+
+        actual_reserved = await _ledger_reserved_sum(factory, tid, pid)
+        assert actual_reserved == est_body["estimated_credits"] == 304
+    finally:
+        await engine.dispose()
+

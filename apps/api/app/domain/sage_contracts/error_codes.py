@@ -3297,6 +3297,14 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         seller_message="目标地区必须为标准国家代码（如 CN、US）或 GLOBAL。",
         category="compliance",
     ),
+    "TARGET_REGION_NOT_ENABLED": ErrorCodeMapping(
+        internal_code="TARGET_REGION_NOT_ENABLED",
+        soul_code=None,
+        is_gap=True,
+        default_http_status=422,
+        seller_message="该地区暂未开放数字人与多语言投放。",
+        category="compliance",
+    ),
     "TALENT_LICENSE_REGION_RESTRICTED": ErrorCodeMapping(
         internal_code="TALENT_LICENSE_REGION_RESTRICTED",
         soul_code=None,

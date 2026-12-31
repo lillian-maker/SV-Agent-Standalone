@@ -199,6 +199,21 @@
       }
     },
     {
+      "id": "derive-locales-region-not-enabled-err",
+      "method": "POST",
+      "path": "/api/v1/studio/video-projects/{project_id}/derive-locales",
+      "status": 422,
+      "content_type": "application/problem+json",
+      "response": {
+        "type": "/problems/target-region-not-enabled",
+        "title": "Target region not enabled",
+        "status": 422,
+        "detail": "该地区暂未开放数字人与多语言投放。",
+        "code": "TARGET_REGION_NOT_ENABLED",
+        "request_id": "req-b9-6007"
+      }
+    },
+    {
       "id": "ai-disclosure-update-ok",
       "method": "PUT",
       "path": "/api/v1/studio/video-projects/{project_id}/ai-disclosure",

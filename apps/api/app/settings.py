@@ -263,6 +263,7 @@ class Settings(BaseSettings):
     avatar_dubbing_sell_price_card_version: str = "sell-provisional-v3"
     avatar_tenant_upload_enabled: bool = False
     dubbing_supported_locales: str = "zh-CN,en-US"
+    avatar_dubbing_enabled_target_regions: str = "CN,US"
     avatar_provider: Literal["fake"] = "fake"
     translation_provider: Literal["fake"] = "fake"
     dubbing_tts_provider: Literal["fake"] = "fake"
@@ -274,6 +275,14 @@ class Settings(BaseSettings):
         items: list[str] = []
         for raw in self.dubbing_supported_locales.split(","):
             cleaned = raw.strip()
+            if cleaned and cleaned not in items:
+                items.append(cleaned)
+        return tuple(items)
+
+    def parsed_avatar_dubbing_enabled_target_regions(self) -> tuple[str, ...]:
+        items: list[str] = []
+        for raw in self.avatar_dubbing_enabled_target_regions.split(","):
+            cleaned = raw.strip().upper()
             if cleaned and cleaned not in items:
                 items.append(cleaned)
         return tuple(items)
