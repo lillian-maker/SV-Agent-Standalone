@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "gitCommitHash": "9b28a0b3bf4ca1be71266a1987dc963d010003f8",
-  "generatedAt": "2026-12-31T22:38:19.899Z",
+  "gitCommitHash": "7469683d7e196a3fc68cd0c57e08388bb1dffe0f",
+  "generatedAt": "2026-12-31T22:50:09.756Z",
   "files": {
     ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md": {
       "filePath": ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md",
@@ -3932,7 +3932,7 @@
     },
     "apps/api/app/adapters/db/points_ledger_repository.py": {
       "filePath": "apps/api/app/adapters/db/points_ledger_repository.py",
-      "contentHash": "c0850497b49ad1fcfe4d928a39362e943f012aaaa2c6f50029536b944400c1a8",
+      "contentHash": "8a027ebe832e06e9b6fab0ceebb5c6c2986eafefea8c2802445e250094c7eb45",
       "functions": [],
       "classes": [
         {
@@ -3955,6 +3955,7 @@
             "get_tenant_credit_totals",
             "get_shot_version_credit_totals",
             "get_project_summary",
+            "get_settled_credits_by_project_ids",
             "list_project_entries",
             "list_tenant_project_usage",
             "list_entries_for_reconciliation",
@@ -3974,10 +3975,16 @@
           ],
           "properties": [],
           "exported": true,
-          "lineCount": 1015
+          "lineCount": 1043
         }
       ],
       "imports": [
+        {
+          "source": "collections.abc",
+          "specifiers": [
+            "Sequence"
+          ]
+        },
         {
           "source": "datetime",
           "specifiers": [
@@ -4067,7 +4074,7 @@
       "exports": [
         "PointsLedgerRepository"
       ],
-      "totalLines": 1048,
+      "totalLines": 1077,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/adapters/db/provider_credential_models.py": {
@@ -6601,7 +6608,7 @@
     },
     "apps/api/app/adapters/db/video_project_repository.py": {
       "filePath": "apps/api/app/adapters/db/video_project_repository.py",
-      "contentHash": "ff88d76e87b7eb6fa436c867fcc536d5e12111d1008ba67f56960fbd023c796f",
+      "contentHash": "41cda6170d2f8ce9b88f26bc57b3b42837df65c947c7d3d63b84a89c20143eb4",
       "functions": [
         {
           "name": "_record",
@@ -6649,6 +6656,7 @@
             "__init__",
             "add",
             "get",
+            "hydrate_many",
             "get_for_update",
             "add_asset",
             "list_assets",
@@ -6670,7 +6678,7 @@
           ],
           "properties": [],
           "exported": true,
-          "lineCount": 409
+          "lineCount": 438
         }
       ],
       "imports": [
@@ -6766,7 +6774,7 @@
         "_asset_record",
         "_asset_entity"
       ],
-      "totalLines": 556,
+      "totalLines": 585,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/adapters/db/video_project_submit_repository.py": {
@@ -14129,7 +14137,7 @@
     },
     "apps/api/app/api/metrics.py": {
       "filePath": "apps/api/app/api/metrics.py",
-      "contentHash": "ff9444c4ef1316f6414c400cd1112db500adde821ca7abc4be381f2f9f886bb8",
+      "contentHash": "92bcdc509ef640f5cd4fd01dd03443860aad968acc163deaa6ca5bb6c6f1a9fc",
       "functions": [
         {
           "name": "_extract_scrape_token",
@@ -14141,17 +14149,33 @@
           "lineCount": 10
         },
         {
+          "name": "_refresh_pg_metrics",
+          "params": [
+            "session"
+          ],
+          "returnType": "tuple[int, dict[str, int]] | None",
+          "exported": true,
+          "lineCount": 55
+        },
+        {
           "name": "prometheus_metrics",
           "params": [
-            "request"
+            "request",
+            "session"
           ],
           "returnType": "Response",
           "exported": true,
-          "lineCount": 31
+          "lineCount": 54
         }
       ],
       "classes": [],
       "imports": [
+        {
+          "source": "asyncio",
+          "specifiers": [
+            "asyncio"
+          ]
+        },
         {
           "source": "hmac",
           "specifiers": [
@@ -14159,9 +14183,28 @@
           ]
         },
         {
+          "source": "logging",
+          "specifiers": [
+            "logging"
+          ]
+        },
+        {
+          "source": "contextlib",
+          "specifiers": [
+            "suppress"
+          ]
+        },
+        {
+          "source": "typing",
+          "specifiers": [
+            "Annotated"
+          ]
+        },
+        {
           "source": "fastapi",
           "specifiers": [
             "APIRouter",
+            "Depends",
             "Request",
             "Response"
           ]
@@ -14173,9 +14216,71 @@
           ]
         },
         {
+          "source": "sqlalchemy",
+          "specifiers": [
+            "func",
+            "select"
+          ]
+        },
+        {
+          "source": "sqlalchemy.exc",
+          "specifiers": [
+            "SQLAlchemyError"
+          ]
+        },
+        {
+          "source": "sqlalchemy.ext.asyncio",
+          "specifiers": [
+            "AsyncSession"
+          ]
+        },
+        {
+          "source": "app.adapters.db.models",
+          "specifiers": [
+            "OutboxEventRecord"
+          ]
+        },
+        {
+          "source": "app.adapters.db.session",
+          "specifiers": [
+            "get_db_session"
+          ]
+        },
+        {
+          "source": "app.adapters.db.tenant_guard",
+          "specifiers": [
+            "SYSTEM_QUERY_EXECUTION_OPTION"
+          ]
+        },
+        {
+          "source": "app.adapters.db.video_project_models",
+          "specifiers": [
+            "VideoProjectOutboxEventRecord",
+            "WorkerDeadLetterRecord"
+          ]
+        },
+        {
+          "source": "app.adapters.db.viral_replication_models",
+          "specifiers": [
+            "ViralReplicationOutboxEventRecord"
+          ]
+        },
+        {
           "source": "app.api.problems",
           "specifiers": [
             "problem_response"
+          ]
+        },
+        {
+          "source": "app.application.paid_calls_guard",
+          "specifiers": [
+            "is_paid_calls_enabled"
+          ]
+        },
+        {
+          "source": "app.observability",
+          "specifiers": [
+            "metrics_module"
           ]
         },
         {
@@ -14194,9 +14299,10 @@
       ],
       "exports": [
         "_extract_scrape_token",
+        "_refresh_pg_metrics",
         "prometheus_metrics"
       ],
-      "totalLines": 64,
+      "totalLines": 163,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/api/problems.py": {
@@ -17196,7 +17302,7 @@
     },
     "apps/api/app/api/routes/studio.py": {
       "filePath": "apps/api/app/api/routes/studio.py",
-      "contentHash": "ccc5ed5e14323e07db956f09d18c633e51bf7e24271479a4e48d7d98ab2d245d",
+      "contentHash": "6aa19b6d9a5a2b1a590e9944859182924dd91c75b7c7034ac84d13d4fcbbb878",
       "functions": [
         {
           "name": "_utc_iso",
@@ -17516,7 +17622,7 @@
           ],
           "returnType": "StudioProjectPage",
           "exported": true,
-          "lineCount": 146
+          "lineCount": 143
         },
         {
           "name": "create_studio_video_project",
@@ -19126,7 +19232,7 @@
         "estimate_credits",
         "get_studio_metadata"
       ],
-      "totalLines": 3984,
+      "totalLines": 3981,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/api/routes/studio_avatar_dubbing.py": {
@@ -41918,7 +42024,7 @@
     },
     "apps/api/app/application/viral_replication.py": {
       "filePath": "apps/api/app/application/viral_replication.py",
-      "contentHash": "78fd0acc155c795ca8d39e040b3897bdf490288dc78c72adca04acb24ec29ee1",
+      "contentHash": "88daf00d4ffc592142c485b4ecbdb0cc1abbbd67523edd255e55d80eaed77b98",
       "functions": [
         {
           "name": "_ensure_enabled",
@@ -42200,7 +42306,7 @@
     },
     "apps/api/app/application/viral_replication_executor.py": {
       "filePath": "apps/api/app/application/viral_replication_executor.py",
-      "contentHash": "0d8ffc0ebc8293761e5d99f03c462fe51469cf2cb2bddd1023d66e98191eb09f",
+      "contentHash": "5714e9b6459fd4f19d15427f78836ea2da72d015ef93127b6f15f0adcb233022",
       "functions": [],
       "classes": [
         {
@@ -53966,16 +54072,16 @@
     },
     "apps/api/app/domain/viral_replication/originality.py": {
       "filePath": "apps/api/app/domain/viral_replication/originality.py",
-      "contentHash": "cbc3cca3447effc5bd4cd53e60a26fa404d198605205a92c8079180a4030fee9",
+      "contentHash": "8fa0e16f16f60f636a20db3d4127b5299c89483ebdfd57e34c0253fd5a94fba3",
       "functions": [
         {
           "name": "resolve_fingerprint_hmac_key",
           "params": [
-            "secret"
+            "cfg"
           ],
           "returnType": "bytes",
           "exported": true,
-          "lineCount": 7
+          "lineCount": 3
         },
         {
           "name": "_short_hash",
@@ -54190,6 +54296,19 @@
           "specifiers": [
             "Any"
           ]
+        },
+        {
+          "source": "app.domain.identity.hashing",
+          "specifiers": [
+            "resolve_identity_hash_key"
+          ]
+        },
+        {
+          "source": "app.settings",
+          "specifiers": [
+            "Settings",
+            "settings"
+          ]
         }
       ],
       "exports": [
@@ -54210,7 +54329,7 @@
         "audio_fingerprint_similarity",
         "evaluate_media_originality"
       ],
-      "totalLines": 348,
+      "totalLines": 344,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/domain/viral_replication/rights.py": {
@@ -54905,7 +55024,7 @@
     },
     "apps/api/app/observability/metrics.py": {
       "filePath": "apps/api/app/observability/metrics.py",
-      "contentHash": "9d4e9741cfa71c38c79f1f6f8fbbf33eba03c28a1d165aa624ae0984313f710d",
+      "contentHash": "f481cb39c6897980dbdc9a7c799fd14d4d2edcb9abe27e223fd6ee512d8ac827",
       "functions": [
         {
           "name": "_escape_label_value",
@@ -54941,6 +55060,41 @@
           "returnType": "str",
           "exported": true,
           "lineCount": 2
+        },
+        {
+          "name": "record_worker_task_outcome_redis_sync",
+          "params": [
+            "task_name",
+            "outcome"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 15
+        },
+        {
+          "name": "read_worker_task_outcomes_redis_sync",
+          "params": [],
+          "returnType": "dict[tuple[str, str], int] | None",
+          "exported": true,
+          "lineCount": 27
+        },
+        {
+          "name": "write_reconciler_heartbeat_sync",
+          "params": [
+            "now_ts"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 13
+        },
+        {
+          "name": "read_reconciler_heartbeat_age_sync",
+          "params": [
+            "now_ts"
+          ],
+          "returnType": "float",
+          "exported": true,
+          "lineCount": 23
         }
       ],
       "classes": [
@@ -54949,6 +55103,8 @@
           "methods": [
             "inc",
             "get",
+            "set",
+            "replace_values",
             "render"
           ],
           "properties": [
@@ -54958,13 +55114,14 @@
             "_values"
           ],
           "exported": true,
-          "lineCount": 30
+          "lineCount": 37
         },
         {
           "name": "GaugeMetric",
           "methods": [
             "set",
             "get",
+            "replace_values",
             "render"
           ],
           "properties": [
@@ -54974,7 +55131,7 @@
             "_values"
           ],
           "exported": true,
-          "lineCount": 28
+          "lineCount": 31
         },
         {
           "name": "HistogramMetric",
@@ -55002,8 +55159,10 @@
             "record_readiness",
             "set_paid_calls_enabled",
             "inc_paid_calls_blocked",
-            "inc_outbox_dead_letters",
+            "set_outbox_dead_letters_current",
+            "set_reconciler_last_heartbeat_age_seconds",
             "inc_worker_task",
+            "set_worker_tasks_snapshot",
             "inc_quota_rejected",
             "inc_fair_scheduler_deferred",
             "inc_batch_shared_artifact_reused",
@@ -55014,7 +55173,7 @@
           ],
           "properties": [],
           "exported": true,
-          "lineCount": 169
+          "lineCount": 187
         }
       ],
       "imports": [
@@ -55025,10 +55184,34 @@
           ]
         },
         {
+          "source": "time",
+          "specifiers": [
+            "time"
+          ]
+        },
+        {
+          "source": "collections.abc",
+          "specifiers": [
+            "Mapping"
+          ]
+        },
+        {
           "source": "dataclasses",
           "specifiers": [
             "dataclass",
             "field"
+          ]
+        },
+        {
+          "source": "redis",
+          "specifiers": [
+            "redis_client"
+          ]
+        },
+        {
+          "source": "app.settings",
+          "specifiers": [
+            "settings"
           ]
         }
       ],
@@ -55040,9 +55223,13 @@
         "GaugeMetric",
         "HistogramMetric",
         "MetricsRegistry",
-        "render_metrics"
+        "render_metrics",
+        "record_worker_task_outcome_redis_sync",
+        "read_worker_task_outcomes_redis_sync",
+        "write_reconciler_heartbeat_sync",
+        "read_reconciler_heartbeat_age_sync"
       ],
-      "totalLines": 335,
+      "totalLines": 459,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/ports/__init__.py": {
@@ -57871,7 +58058,7 @@
     },
     "apps/api/app/worker/celery_app.py": {
       "filePath": "apps/api/app/worker/celery_app.py",
-      "contentHash": "e1b508bdeab9aea0aabaec1286aae9d91a91712da3be73550cf88eded7eeb6a6",
+      "contentHash": "c0389500f43ceb9608cb3bf3f75e51fc06849d6044e1dcc6268fdac46761dfff",
       "functions": [
         {
           "name": "_on_worker_process_init",
@@ -57897,7 +58084,7 @@
           ],
           "returnType": "None",
           "exported": true,
-          "lineCount": 10
+          "lineCount": 11
         },
         {
           "name": "_on_task_failure",
@@ -57906,7 +58093,7 @@
           ],
           "returnType": "None",
           "exported": true,
-          "lineCount": 4
+          "lineCount": 5
         }
       ],
       "classes": [],
@@ -57937,7 +58124,8 @@
         {
           "source": "app.observability.metrics",
           "specifiers": [
-            "METRICS_REGISTRY"
+            "METRICS_REGISTRY",
+            "record_worker_task_outcome_redis_sync"
           ]
         },
         {
@@ -57953,12 +58141,12 @@
         "_on_task_postrun",
         "_on_task_failure"
       ],
-      "totalLines": 67,
+      "totalLines": 72,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/worker/reconciler.py": {
       "filePath": "apps/api/app/worker/reconciler.py",
-      "contentHash": "3ed0da0d35411c67eb035ed7033a98a724962eaf861c5eadc196dc8a0a9bfd81",
+      "contentHash": "e985b238a2e81f30fef1f86a92cc305afc90616910d8a3d46b99fcca9b47ffd2",
       "functions": [
         {
           "name": "_build_reconciler_object_store",
@@ -57974,7 +58162,7 @@
           "params": [],
           "returnType": "None",
           "exported": true,
-          "lineCount": 245
+          "lineCount": 248
         },
         {
           "name": "run_forever",
@@ -58165,6 +58353,12 @@
           ]
         },
         {
+          "source": "redis.exceptions",
+          "specifiers": [
+            "RedisError"
+          ]
+        },
+        {
           "source": "sqlalchemy.ext.asyncio",
           "specifiers": [
             "async_sessionmaker",
@@ -58230,7 +58424,8 @@
         {
           "source": "app.observability.metrics",
           "specifiers": [
-            "METRICS_REGISTRY"
+            "METRICS_REGISTRY",
+            "write_reconciler_heartbeat_sync"
           ]
         },
         {
@@ -58265,7 +58460,7 @@
         "resolve_viral_replication_reconciling_cli",
         "_talent_governance_cli"
       ],
-      "totalLines": 1142,
+      "totalLines": 1146,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/worker/tasks.py": {
@@ -66352,6 +66547,168 @@
       "totalLines": 1188,
       "hasStructuralAnalysis": true
     },
+    "apps/api/tests/integration/api/test_metrics_cross_process.py": {
+      "filePath": "apps/api/tests/integration/api/test_metrics_cross_process.py",
+      "contentHash": "80ddcd7b1d1321a0953af54cdd386e76dfc6e5588e1b5c12f27ba6f96053162a",
+      "functions": [
+        {
+          "name": "_metric_value",
+          "params": [
+            "body",
+            "metric_line_prefix"
+          ],
+          "returnType": "str | None",
+          "exported": true,
+          "lineCount": 5
+        },
+        {
+          "name": "test_metrics_reads_dead_letters_and_worker_failures_from_postgresql",
+          "params": [
+            "db_session",
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 202
+        },
+        {
+          "name": "test_metrics_degrades_gracefully_on_pg_operational_error",
+          "params": [
+            "db_session",
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 114
+        },
+        {
+          "name": "test_metrics_degrades_gracefully_on_pg_query_timeout",
+          "params": [
+            "db_session",
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 91
+        }
+      ],
+      "classes": [],
+      "imports": [
+        {
+          "source": "asyncio",
+          "specifiers": [
+            "asyncio"
+          ]
+        },
+        {
+          "source": "collections.abc",
+          "specifiers": [
+            "AsyncIterator"
+          ]
+        },
+        {
+          "source": "datetime",
+          "specifiers": [
+            "UTC",
+            "datetime"
+          ]
+        },
+        {
+          "source": "uuid",
+          "specifiers": [
+            "uuid4"
+          ]
+        },
+        {
+          "source": "pytest",
+          "specifiers": [
+            "pytest"
+          ]
+        },
+        {
+          "source": "httpx",
+          "specifiers": [
+            "ASGITransport",
+            "AsyncClient"
+          ]
+        },
+        {
+          "source": "pydantic",
+          "specifiers": [
+            "SecretStr"
+          ]
+        },
+        {
+          "source": "sqlalchemy",
+          "specifiers": [
+            "text"
+          ]
+        },
+        {
+          "source": "sqlalchemy.exc",
+          "specifiers": [
+            "OperationalError"
+          ]
+        },
+        {
+          "source": "sqlalchemy.ext.asyncio",
+          "specifiers": [
+            "AsyncSession",
+            "async_sessionmaker"
+          ]
+        },
+        {
+          "source": "app.adapters.db.session",
+          "specifiers": [
+            "get_db_session"
+          ]
+        },
+        {
+          "source": "app.api",
+          "specifiers": [
+            "api_metrics"
+          ]
+        },
+        {
+          "source": "app.application",
+          "specifiers": [
+            "paid_calls_guard"
+          ]
+        },
+        {
+          "source": "app.main",
+          "specifiers": [
+            "create_app"
+          ]
+        },
+        {
+          "source": "app.observability",
+          "specifiers": [
+            "metrics_module"
+          ]
+        },
+        {
+          "source": "app.settings",
+          "specifiers": [
+            "settings"
+          ]
+        },
+        {
+          "source": "tests.integration.conftest",
+          "specifiers": [
+            "SYNTHETIC_TEST_TENANT_ID"
+          ]
+        }
+      ],
+      "exports": [
+        "_metric_value",
+        "test_metrics_reads_dead_letters_and_worker_failures_from_postgresql",
+        "test_metrics_degrades_gracefully_on_pg_operational_error",
+        "test_metrics_degrades_gracefully_on_pg_query_timeout"
+      ],
+      "totalLines": 444,
+      "hasStructuralAnalysis": true
+    },
     "apps/api/tests/integration/api/test_motion_reference_presets.py": {
       "filePath": "apps/api/tests/integration/api/test_motion_reference_presets.py",
       "contentHash": "3fd4fc0b8a9165d1997c388b1cc0643aad347c694beaec4de12a15e22db0c101",
@@ -69510,6 +69867,167 @@
         "test_concurrent_same_idempotency_key_returns_clean_replay_without_500"
       ],
       "totalLines": 1460,
+      "hasStructuralAnalysis": true
+    },
+    "apps/api/tests/integration/api/test_studio_project_list_batching.py": {
+      "filePath": "apps/api/tests/integration/api/test_studio_project_list_batching.py",
+      "contentHash": "f680354e3d2c5e336b91c0d7067c6758e1a3d8a925b7eb2967109fb8fb454f1a",
+      "functions": [
+        {
+          "name": "_seed_project_tree",
+          "params": [
+            "session",
+            "tenant_id",
+            "child_count",
+            "with_ledger"
+          ],
+          "returnType": "tuple[UUID, list[UUID]]",
+          "exported": true,
+          "lineCount": 137
+        },
+        {
+          "name": "_measure_list_sql_and_latency",
+          "params": [
+            "db_session",
+            "monkeypatch",
+            "child_count",
+            "tenant_id",
+            "billing_account_id",
+            "user_id",
+            "sub",
+            "email"
+          ],
+          "returnType": "tuple[int, float, dict[str, object]]",
+          "exported": true,
+          "lineCount": 72
+        },
+        {
+          "name": "test_project_list_sql_count_is_constant_for_0_10_50_children",
+          "params": [
+            "db_session",
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 25
+        },
+        {
+          "name": "test_batch_repositories_enforce_strict_tenant_isolation",
+          "params": [
+            "db_session",
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 54
+        }
+      ],
+      "classes": [],
+      "imports": [
+        {
+          "source": "time",
+          "specifiers": [
+            "time"
+          ]
+        },
+        {
+          "source": "datetime",
+          "specifiers": [
+            "UTC",
+            "datetime",
+            "timedelta"
+          ]
+        },
+        {
+          "source": "uuid",
+          "specifiers": [
+            "UUID",
+            "uuid4"
+          ]
+        },
+        {
+          "source": "pytest",
+          "specifiers": [
+            "pytest"
+          ]
+        },
+        {
+          "source": "httpx",
+          "specifiers": [
+            "ASGITransport",
+            "AsyncClient"
+          ]
+        },
+        {
+          "source": "sqlalchemy",
+          "specifiers": [
+            "event",
+            "text"
+          ]
+        },
+        {
+          "source": "sqlalchemy.ext.asyncio",
+          "specifiers": [
+            "AsyncSession",
+            "async_sessionmaker"
+          ]
+        },
+        {
+          "source": "app.adapters.db.points_ledger_repository",
+          "specifiers": [
+            "PointsLedgerRepository"
+          ]
+        },
+        {
+          "source": "app.adapters.db.tenant_guard",
+          "specifiers": [
+            "tenant_scope"
+          ]
+        },
+        {
+          "source": "app.adapters.db.video_project_models",
+          "specifiers": [
+            "VideoProjectRecord"
+          ]
+        },
+        {
+          "source": "app.adapters.db.video_project_repository",
+          "specifiers": [
+            "VideoProjectRepository"
+          ]
+        },
+        {
+          "source": "app.domain.identity.web_session",
+          "specifiers": [
+            "WEB_SESSION_COOKIE_NAME"
+          ]
+        },
+        {
+          "source": "tests.integration.api.test_studio_b3_contracts",
+          "specifiers": [
+            "_login_web_client"
+          ]
+        },
+        {
+          "source": "tests.integration.api.test_web_session_auth",
+          "specifiers": [
+            "HTTPS_ORIGIN"
+          ]
+        },
+        {
+          "source": "tests.integration.conftest",
+          "specifiers": [
+            "SYNTHETIC_TEST_TENANT_ID"
+          ]
+        }
+      ],
+      "exports": [
+        "_seed_project_tree",
+        "_measure_list_sql_and_latency",
+        "test_project_list_sql_count_is_constant_for_0_10_50_children",
+        "test_batch_repositories_enforce_strict_tenant_isolation"
+      ],
+      "totalLines": 318,
       "hasStructuralAnalysis": true
     },
     "apps/api/tests/integration/api/test_sv_agent_tasks.py": {
@@ -97243,7 +97761,7 @@
     },
     "apps/api/tests/unit/test_alert_rules.py": {
       "filePath": "apps/api/tests/unit/test_alert_rules.py",
-      "contentHash": "8815d9a8c80212541d27e7cd3e4363d6176ba2100deb031081942edf2cfb0d57",
+      "contentHash": "23b7aa5c231912ff0394ec45977ad294c16f5abe91867f4aea25d8494e8fd553",
       "functions": [
         {
           "name": "_duration_to_seconds",
@@ -97259,7 +97777,7 @@
           "params": [],
           "returnType": "None",
           "exported": true,
-          "lineCount": 44
+          "lineCount": 48
         }
       ],
       "classes": [],
@@ -97287,7 +97805,7 @@
         "_duration_to_seconds",
         "test_alert_rules_cover_all_dependencies_and_fire_within_one_minute"
       ],
-      "totalLines": 66,
+      "totalLines": 70,
       "hasStructuralAnalysis": true
     },
     "apps/api/tests/unit/test_architecture.py": {
@@ -98120,6 +98638,213 @@
         "test_liveness_reports_service_identity"
       ],
       "totalLines": 17,
+      "hasStructuralAnalysis": true
+    },
+    "apps/api/tests/unit/test_observability_w5_fix1.py": {
+      "filePath": "apps/api/tests/unit/test_observability_w5_fix1.py",
+      "contentHash": "04cfb3e874ea90f473c9934974f1ce0f6b76fb0124e55322b225ac2764b35e70",
+      "functions": [
+        {
+          "name": "_parse_metric",
+          "params": [
+            "text",
+            "name"
+          ],
+          "returnType": "str | None",
+          "exported": true,
+          "lineCount": 5
+        },
+        {
+          "name": "test_metrics_paid_calls_enabled_matches_paid_calls_guard",
+          "params": [
+            "monkeypatch",
+            "env_enabled",
+            "redis_value",
+            "expected"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 21
+        },
+        {
+          "name": "test_metrics_paid_calls_redis_error_matches_guard_fallback",
+          "params": [
+            "monkeypatch",
+            "env_enabled",
+            "expected",
+            "exc_factory"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 25
+        },
+        {
+          "name": "test_metrics_exposes_reconciler_heartbeat_age_and_worker_redis_snapshot_without_double_count",
+          "params": [
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 35
+        },
+        {
+          "name": "test_readiness_probes_do_not_include_reconciler",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 4
+        },
+        {
+          "name": "test_reconciler_heartbeat_roundtrip_and_missing_semantics",
+          "params": [
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 41
+        },
+        {
+          "name": "test_celery_signals_publish_worker_task_outcomes_to_redis",
+          "params": [
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 14
+        },
+        {
+          "name": "test_registry_outbox_dead_letters_current_is_gauge_and_updates_downward",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 6
+        },
+        {
+          "name": "test_read_worker_task_outcomes_redis_distinguishes_error_from_empty_hash",
+          "params": [
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 22
+        },
+        {
+          "name": "test_metrics_worker_counter_never_drops_on_redis_or_pg_failure_or_redis_flush",
+          "params": [
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 74
+        }
+      ],
+      "classes": [],
+      "imports": [
+        {
+          "source": "time",
+          "specifiers": [
+            "time"
+          ]
+        },
+        {
+          "source": "types",
+          "specifiers": [
+            "SimpleNamespace"
+          ]
+        },
+        {
+          "source": "unittest.mock",
+          "specifiers": [
+            "MagicMock"
+          ]
+        },
+        {
+          "source": "pytest",
+          "specifiers": [
+            "pytest"
+          ]
+        },
+        {
+          "source": "redis",
+          "specifiers": [
+            "redis_client"
+          ]
+        },
+        {
+          "source": "httpx",
+          "specifiers": [
+            "ASGITransport",
+            "AsyncClient"
+          ]
+        },
+        {
+          "source": "pydantic",
+          "specifiers": [
+            "SecretStr"
+          ]
+        },
+        {
+          "source": "app.api",
+          "specifiers": [
+            "api_metrics"
+          ]
+        },
+        {
+          "source": "app.api.health",
+          "specifiers": [
+            "build_readiness_probes"
+          ]
+        },
+        {
+          "source": "app.application",
+          "specifiers": [
+            "paid_calls_guard"
+          ]
+        },
+        {
+          "source": "app.main",
+          "specifiers": [
+            "create_app"
+          ]
+        },
+        {
+          "source": "app.observability",
+          "specifiers": [
+            "metrics_module"
+          ]
+        },
+        {
+          "source": "app.observability.metrics",
+          "specifiers": [
+            "METRICS_REGISTRY"
+          ]
+        },
+        {
+          "source": "app.settings",
+          "specifiers": [
+            "settings"
+          ]
+        },
+        {
+          "source": "app.worker",
+          "specifiers": [
+            "celery_app_module"
+          ]
+        }
+      ],
+      "exports": [
+        "_parse_metric",
+        "test_metrics_paid_calls_enabled_matches_paid_calls_guard",
+        "test_metrics_paid_calls_redis_error_matches_guard_fallback",
+        "test_metrics_exposes_reconciler_heartbeat_age_and_worker_redis_snapshot_without_double_count",
+        "test_readiness_probes_do_not_include_reconciler",
+        "test_reconciler_heartbeat_roundtrip_and_missing_semantics",
+        "test_celery_signals_publish_worker_task_outcomes_to_redis",
+        "test_registry_outbox_dead_letters_current_is_gauge_and_updates_downward",
+        "test_read_worker_task_outcomes_redis_distinguishes_error_from_empty_hash",
+        "test_metrics_worker_counter_never_drops_on_redis_or_pg_failure_or_redis_flush"
+      ],
+      "totalLines": 310,
       "hasStructuralAnalysis": true
     },
     "apps/api/tests/unit/test_ops_scripts.py": {
@@ -104658,7 +105383,7 @@
     },
     "apps/api/tests/unit/viral_replication/test_domain_originality_and_mapping.py": {
       "filePath": "apps/api/tests/unit/viral_replication/test_domain_originality_and_mapping.py",
-      "contentHash": "f15eb443a243d79e24a2f2c3ac5d0436274bf11ac1b9d9a5e49d1635926cedf9",
+      "contentHash": "2844db71dd36acf4968814c6122809b4edba7ad1a5a543cb215045c2614fb1c1",
       "functions": [
         {
           "name": "_fact",
@@ -104720,6 +105445,13 @@
           "returnType": "None",
           "exported": true,
           "lineCount": 14
+        },
+        {
+          "name": "test_resolve_fingerprint_hmac_key_reuses_identity_hash_key_and_fails_closed_in_prod",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 30
         }
       ],
       "classes": [],
@@ -104815,9 +105547,10 @@
         "test_fact_mapping_and_unconfirmed_fact_rejection",
         "test_rights_declaration_policy_version_and_rejection",
         "test_sell_price_card_v2_preserves_v1_and_adds_viral_replication_quotes",
-        "test_text_fingerprints_use_keyed_hmac_sha256"
+        "test_text_fingerprints_use_keyed_hmac_sha256",
+        "test_resolve_fingerprint_hmac_key_reuses_identity_hash_key_and_fails_closed_in_prod"
       ],
-      "totalLines": 270,
+      "totalLines": 303,
       "hasStructuralAnalysis": true
     },
     "apps/studio/AGENTS.md": {
@@ -122620,7 +123353,7 @@
     },
     "apps/studio/src/features/talent/__tests__/talent-and-errors.test.tsx": {
       "filePath": "apps/studio/src/features/talent/__tests__/talent-and-errors.test.tsx",
-      "contentHash": "53d30a2d01eec3b506d7c76b11af3df113cb8e50ce2df8a0d979e9f5fda78a87",
+      "contentHash": "117b1709c467b61938c12b352a2ec86872f6de7547127db48cbdbbe8292b4c07",
       "functions": [
         {
           "name": "makeClient",
@@ -123871,7 +124604,7 @@
     },
     "apps/studio/src/mocks/__tests__/idempotency-guard.test.ts": {
       "filePath": "apps/studio/src/mocks/__tests__/idempotency-guard.test.ts",
-      "contentHash": "356936ae4823df87b3a91b5bd6dfe037f8144e43fa06662682ffe3ecc75e9976",
+      "contentHash": "38b361864d4959e230bec0bd3cb543d37bf96938347ab323f4703f4e56520e7f",
       "functions": [],
       "classes": [],
       "imports": [
@@ -124789,7 +125522,7 @@
     },
     "apps/studio/tests/e2e/f6-avatar-multilingual.spec.ts": {
       "filePath": "apps/studio/tests/e2e/f6-avatar-multilingual.spec.ts",
-      "contentHash": "30f1aad1f2bb416a55d625cf0bfdd9287dabd7199212935d16e2acd7bc5c2324",
+      "contentHash": "fc29a07a16d6263ffceb735c5cc5730a111133ecd73b7b60e16d8e3764340d76",
       "functions": [
         {
           "name": "login",
@@ -124949,7 +125682,7 @@
     },
     "apps/studio/tests/e2e/project-workspace.spec.ts": {
       "filePath": "apps/studio/tests/e2e/project-workspace.spec.ts",
-      "contentHash": "7cfa693eb420711851f3e36b99c8a616130b1a8a49a3bf50f3a42f98d9e0afb1",
+      "contentHash": "13b31373bc48229f09be1f492c33ea89df0a68ee262a16d914b0b45f4f62f763",
       "functions": [
         {
           "name": "assertZeroAxeViolations",
@@ -125004,7 +125737,7 @@
         }
       ],
       "exports": [],
-      "totalLines": 684,
+      "totalLines": 689,
       "hasStructuralAnalysis": true
     },
     "apps/studio/tests/e2e/studio-skeleton.spec.ts": {
@@ -134939,12 +135672,12 @@
     },
     "docs/operations/launch-runbook.md": {
       "filePath": "docs/operations/launch-runbook.md",
-      "contentHash": "5752ade812839db428ca8c0361108af53ad883f5c20ecbdc9165814d006139b6",
+      "contentHash": "b8fde1b3c8d32c76c33bf6354c8fc202c3ec729fcc8b3d81de57b6c070a70119",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 148,
+      "totalLines": 149,
       "hasStructuralAnalysis": true
     },
     "docs/operations/leak-detection.md": {
@@ -135009,12 +135742,12 @@
     },
     "docs/operations/slo-oncall-runbook.md": {
       "filePath": "docs/operations/slo-oncall-runbook.md",
-      "contentHash": "e1edeab3a1878d74611504b4783b52191b01906fe9426de760b9963206869abd",
+      "contentHash": "e92a1ba53fcabaf9995e560a69d898bb51c910b613a369d1d7f3faeb65ab59db",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 51,
+      "totalLines": 56,
       "hasStructuralAnalysis": true
     },
     "docs/product/billing-reconciliation.md": {
@@ -135099,7 +135832,7 @@
     },
     "docs/product/paid-call-guardrails.md": {
       "filePath": "docs/product/paid-call-guardrails.md",
-      "contentHash": "25242c0cf57bae79034bcfbcd16f4281617771d1e52229be2d91d1d51d04e474",
+      "contentHash": "d7af0ef0336f6094a8feff4c6a97c32e4b6a37b698d3d6bed38924d6e5f8cd8e",
       "functions": [],
       "classes": [],
       "imports": [],
@@ -135932,7 +136665,7 @@
     },
     "docs/product/studio/mocks/endpoints/04-assets-uploads-credits-metadata.json": {
       "filePath": "docs/product/studio/mocks/endpoints/04-assets-uploads-credits-metadata.json",
-      "contentHash": "c891aeea5565919b177bb17151a1b11d4c42be6e7cc2f6ed187d33552acf3422",
+      "contentHash": "9ca5665acae5e2b51a2930f0c567a3a2a3a5ca2d7184fec55408f87053e5c6dc",
       "functions": [],
       "classes": [],
       "imports": [],
@@ -136272,22 +137005,22 @@
     },
     "infra/observability/alerts.yml": {
       "filePath": "infra/observability/alerts.yml",
-      "contentHash": "6b977883822b0779d30d55ac22bfb2a73357af724270d523a0d29a940794080f",
+      "contentHash": "3e02dbaab05e88f674b67e3465c16ef09e2c14d3b7787cd37d24d74511b23be5",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 130,
+      "totalLines": 140,
       "hasStructuralAnalysis": true
     },
     "infra/observability/alerts_test.yml": {
       "filePath": "infra/observability/alerts_test.yml",
-      "contentHash": "cdf1ce6be6181d8b7164c43b16be0b5cc55730470a8cb08513116b7379ed0004",
+      "contentHash": "ac7a81802eed0708407ac8337ceb1bec4e42e09902d696e85b7ca0e83cd480f1",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 117,
+      "totalLines": 194,
       "hasStructuralAnalysis": true
     },
     "infra/observability/prometheus.example.yml": {
@@ -142961,7 +143694,7 @@
     },
     "tools/load/protections.py": {
       "filePath": "tools/load/protections.py",
-      "contentHash": "d0a60cf386c6b5152d9fa97253fa563ea70d2b3cb9d9c0fc6d83a578a9a19bde",
+      "contentHash": "c0e27644d908228baab0af2875d6c16e2d18940d9c73bafe521ef2fa07b55607",
       "functions": [
         {
           "name": "_fetch_metrics",
@@ -143011,7 +143744,7 @@
           ],
           "returnType": "dict[str, Any]",
           "exported": true,
-          "lineCount": 71
+          "lineCount": 72
         },
         {
           "name": "check_readiness_under_load",
@@ -143151,7 +143884,7 @@
         "run_all",
         "main"
       ],
-      "totalLines": 398,
+      "totalLines": 399,
       "hasStructuralAnalysis": true
     },
     "tools/load/scenarios.py": {
