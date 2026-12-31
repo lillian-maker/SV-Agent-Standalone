@@ -1,18 +1,10 @@
-import type { RouteObject } from "react-router-dom";
+import { createLazyRoute, type StudioLazyRoute } from "../../app/routeTypes";
 
-export const accountRoutes: RouteObject[] = [
-  {
-    path: "account",
-    lazy: async () => {
-      const mod = await import("./AccountPage");
-      return { Component: mod.AccountPage };
-    },
-  },
-  {
-    path: "account/about",
-    lazy: async () => {
-      const mod = await import("../system/SystemPage");
-      return { Component: mod.SystemPage };
-    },
-  },
+export const accountRoutes: StudioLazyRoute[] = [
+  createLazyRoute("account", () =>
+    import("./AccountPage").then((mod) => ({ default: mod.AccountPage })),
+  ),
+  createLazyRoute("account/about", () =>
+    import("../system/SystemPage").then((mod) => ({ default: mod.SystemPage })),
+  ),
 ];

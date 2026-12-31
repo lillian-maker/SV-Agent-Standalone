@@ -1,11 +1,7 @@
-import type { RouteObject } from "react-router-dom";
+import { createLazyRoute, type StudioLazyRoute } from "../../app/routeTypes";
 
-export const systemRoutes: RouteObject[] = [
-  {
-    path: "system",
-    lazy: async () => {
-      const mod = await import("./SystemPage");
-      return { Component: mod.SystemPage };
-    },
-  },
+export const systemRoutes: StudioLazyRoute[] = [
+  createLazyRoute("system", () =>
+    import("./SystemPage").then((mod) => ({ default: mod.SystemPage })),
+  ),
 ];

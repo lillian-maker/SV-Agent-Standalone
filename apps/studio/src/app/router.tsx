@@ -1,4 +1,5 @@
-import { Navigate, createBrowserRouter, type RouteObject } from "react-router-dom";
+import { lazy, Suspense } from "react";
+import { matchPath, Navigate, Route, Routes, useLocation } from "react-router-dom";
 
 import { accountRoutes } from "../features/account/routes";
 import { assetsRoutes } from "../features/assets/routes";
@@ -7,7 +8,9 @@ import { billingRoutes } from "../features/billing/routes";
 import { createRoutes } from "../features/create/routes";
 import { productsRoutes } from "../features/products/routes";
 import { projectsRoutes } from "../features/projects/routes";
+import { useI18n } from "../i18n/useI18n";
 import { AuthRoot } from "./AuthRoot";
+import { ErrorBoundary } from "./ErrorBoundary";
 
 /*
  * Reserved roadmap routes (do NOT render any menu item, tab, or hidden button here):
@@ -16,88 +19,105 @@ import { AuthRoot } from "./AuthRoot";
  * - B9 (F6): /projects/:projectId/locales — gated by feature_flags.avatar_dubbing
  */
 
-const devRoutes: RouteObject[] = import.meta.env.DEV
-  ? [
-      {
-        path: "/dev/components",
-        lazy: async () => {
-          const mod = await import("../features/dev/ComponentShowcasePage");
-          return { Component: mod.ComponentShowcasePage };
-        },
-      },
-    ]
-  : [];
+const DevComponentShowcase = import.meta.env.DEV
+  ? lazy(() =>
+      import("../features/dev/ComponentShowcasePage").then((mod) => ({
+        default: mod.ComponentShowcasePage,
+      })),
+    )
+  : null;
 
-export const studioRoutes: RouteObject[] = [
-  ...devRoutes,
-  {
-    element: <AuthRoot />,
-    children: [
-      {
-        path: "/login",
-        lazy: async () => {
-          const mod = await import("../features/auth/LoginPage");
-          return { Component: mod.LoginPage };
-        },
+const LoginPage = lazy(() =>
+  import("../features/auth/LoginPage").then((mod) => ({ default: mod.LoginPage })),
+);
+const AuthCallbackPage = lazy(() =>
+  import("../features/auth/AuthCallbackPage").then((mod) => ({ default: mod.AuthCallbackPage })),
+);
+const ForbiddenPage = lazy(() =>
+  import("./StatusPages").then((mod) => ({ default: mod.ForbiddenPage })),
+);
+const SessionExpiredPage = lazy(() =>
+  import("./StatusPages").then((mod) => ({ default: mod.SessionExpiredPage })),
+);
+const NotFoundPage = lazy(() =>
+  import("./StatusPages").then((mod) => ({ default: mod.NotFoundPage })),
+);
+
+const ProtectedShell = lazy(() =>
+  Promise.all([import("./ShellLayout"), import("./GlobalTaskContext")]).then(
+    ([shellMod, taskMod]) => ({
+      default: function ProtectedShellView() {
+        return (
+          <RequireAuth>
+            <taskMod.GlobalTaskProvider>
+              <shellMod.ShellLayout />
+            </taskMod.GlobalTaskProvider>
+          </RequireAuth>
+        );
       },
-      {
-        path: "/auth/callback",
-        lazy: async () => {
-          const mod = await import("../features/auth/AuthCallbackPage");
-          return { Component: mod.AuthCallbackPage };
-        },
-      },
-      {
-        path: "/403",
-        lazy: async () => {
-          const mod = await import("./StatusPages");
-          return { Component: mod.ForbiddenPage };
-        },
-      },
-      {
-        path: "/session-expired",
-        lazy: async () => {
-          const mod = await import("./StatusPages");
-          return { Component: mod.SessionExpiredPage };
-        },
-      },
-      {
-        path: "/",
-        lazy: async () => {
-          const [shellMod, taskMod] = await Promise.all([
-            import("./ShellLayout"),
-            import("./GlobalTaskContext"),
-          ]);
-          const ShellWithAuth = () => (
-            <RequireAuth>
-              <taskMod.GlobalTaskProvider>
-                <shellMod.ShellLayout />
-              </taskMod.GlobalTaskProvider>
-            </RequireAuth>
-          );
-          return { Component: ShellWithAuth };
-        },
-        children: [
-          { index: true, element: <Navigate to="/create" replace /> },
-          ...createRoutes,
-          ...projectsRoutes,
-          ...productsRoutes,
-          ...assetsRoutes,
-          ...billingRoutes,
-          ...accountRoutes,
-        ],
-      },
-      {
-        path: "*",
-        lazy: async () => {
-          const mod = await import("./StatusPages");
-          return { Component: mod.NotFoundPage };
-        },
-      },
-    ],
-  },
+    }),
+  ),
+);
+
+const authenticatedFeatureRoutes = [
+  ...createRoutes,
+  ...projectsRoutes,
+  ...productsRoutes,
+  ...assetsRoutes,
+  ...billingRoutes,
+  ...accountRoutes,
 ];
 
-export function createStudioRouter() {
-  return createBrowserRouter(studioRoutes);
+function RouteFallbackSkeleton() {
+  const { t } = useI18n();
+  return (
+    <main className="mx-auto w-full max-w-7xl p-page-padding">
+      <div
+        role="status"
+        aria-busy="true"
+        aria-label={t("common.loading")}
+        className="flex flex-col gap-md rounded-xl border border-border bg-surface p-card-padding shadow-card"
+      >
+        <div className="studio-skeleton-pulse h-6 w-1/2 rounded-sm bg-surface-soft" />
+        <div className="studio-skeleton-pulse h-4 w-2/3 rounded-sm bg-surface-soft" />
+      </div>
+    </main>
+  );
+}
+
+export function StudioRoutes() {
+  const { pathname } = useLocation();
+  // Kick off the matched feature chunk in the same tick as ProtectedShell so
+  // shell and route chunks download in parallel (2 waves total, matching Data Router).
+  for (const route of authenticatedFeatureRoutes) {
+    if (matchPath({ path: `/${route.path}`, end: true }, pathname)) {
+      void route.preload();
+      break;
+    }
+  }
+
+  return (
+    <ErrorBoundary resetKey={pathname}>
+      <Suspense fallback={<RouteFallbackSkeleton />}>
+        <Routes>
+          {DevComponentShowcase ? (
+            <Route path="/dev/components" element={<DevComponentShowcase />} />
+          ) : null}
+          <Route element={<AuthRoot />}>
+            <Route path="/login" element={<LoginPage />} />
+            <Route path="/auth/callback" element={<AuthCallbackPage />} />
+            <Route path="/403" element={<ForbiddenPage />} />
+            <Route path="/session-expired" element={<SessionExpiredPage />} />
+            <Route path="/" element={<ProtectedShell />}>
+              <Route index element={<Navigate to="/create" replace />} />
+              {authenticatedFeatureRoutes.map(({ path, Component }) => (
+                <Route key={path} path={path} element={<Component />} />
+              ))}
+            </Route>
+            <Route path="*" element={<NotFoundPage />} />
+          </Route>
+        </Routes>
+      </Suspense>
+    </ErrorBoundary>
+  );
 }

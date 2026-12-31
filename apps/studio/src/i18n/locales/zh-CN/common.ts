@@ -20,6 +20,7 @@ export const zhCommon = {
   localeLabel: "界面语言",
   localeZh: "中文",
   localeEn: "English",
+  localeLoadError: "英文语言包加载失败，已保持当前语言，请稍后重试。",
   loading: "正在加载",
   videoLoading: "正在准备视频预览",
   videoTicketError: "媒体访问票据获取失败，请稍后重试。",

@@ -20,6 +20,7 @@ export const enCommon = {
   localeLabel: "Language",
   localeZh: "中文",
   localeEn: "English",
+  localeLoadError: "Unable to load language pack. Kept current language; please try again.",
   loading: "Loading",
   videoLoading: "Preparing video preview",
   videoTicketError: "Unable to acquire media ticket. Please try again.",
