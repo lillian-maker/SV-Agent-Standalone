@@ -11,6 +11,8 @@ import { useI18n } from "../../../i18n/useI18n";
 import { cn } from "../../../lib/utils";
 import { classifyWorkspaceFailure, formatCredits } from "../shared/statusMap";
 import { formatCreditsUnit, pluralEn } from "../../shared/pluralize";
+import { QuotaExceededAlert } from "../../shared/QuotaExceededAlert";
+import { isQuotaErrorCode } from "../../shared/quotaErrors";
 import type { GateKey, ShotOutput, ShotUpdateRequest } from "../shared/types";
 import { FinalDeliverySection } from "./components/FinalDeliverySection";
 import { GateStepper } from "./components/GateStepper";
@@ -34,6 +36,9 @@ import { interpolate, useWorkspaceMessages } from "./workspaceMessages";
 import { readWorkspaceUiState, writeWorkspaceUiState } from "./workspaceStateStorage";
 
 const StoryboardReviewSection = lazy(() => import("./components/StoryboardReviewSection"));
+const MultiAspectDrawer = lazy(() =>
+  import("./components/MultiAspectDrawer").then((mod) => ({ default: mod.MultiAspectDrawer })),
+);
 
 interface BannerNotice {
   text: string;
@@ -65,6 +70,8 @@ export function ProjectWorkspacePage() {
   const [addShotOpen, setAddShotOpen] = useState(false);
   const [budgetOpen, setBudgetOpen] = useState(false);
   const [deliveryInfoOpen, setDeliveryInfoOpen] = useState(false);
+  const [multiAspectOpen, setMultiAspectOpen] = useState(false);
+  const [quotaError, setQuotaError] = useState<{ code: string; retryAfter?: number } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<ShotOutput | null>(null);
   const [batchDeleteOpen, setBatchDeleteOpen] = useState(false);
 
@@ -100,6 +107,15 @@ export function ProjectWorkspacePage() {
     (err: unknown) => {
       const code = err instanceof ApiProblem ? err.problem.code : "UNKNOWN_ERROR";
       const detail = err instanceof ApiProblem ? err.problem.detail : null;
+      if (isQuotaErrorCode(code)) {
+        setQuotaError({
+          code,
+          retryAfter: err instanceof ApiProblem ? err.problem.retry_after_seconds : undefined,
+        });
+        setNotice(null);
+        return;
+      }
+      setQuotaError(null);
       const failure = classifyWorkspaceFailure(code, detail, m, locale);
       setNotice({
         text: `${failure.headline} · ${failure.creditImpact} ${failure.nextAction}`,
@@ -392,6 +408,12 @@ export function ProjectWorkspacePage() {
       />
 
       {/* Action feedback notice */}
+      {quotaError ? (
+        <QuotaExceededAlert
+          code={quotaError.code}
+          retryAfterSeconds={quotaError.retryAfter}
+        />
+      ) : null}
       {notice ? (
         <div
           role={notice.tone === "risk" ? "alert" : "status"}
@@ -602,7 +624,21 @@ export function ProjectWorkspacePage() {
           captionText={data.shots[0]?.caption_text}
           onOpenDeliveryInfo={() => setDeliveryInfoOpen(true)}
           onNotify={(text, tone = "info") => setNotice({ text, tone })}
+          showMultiAspectButton={Boolean(data.metadata?.feature_flags?.multi_aspect_ratio)}
+          onOpenMultiAspect={() => setMultiAspectOpen(true)}
         />
+      ) : null}
+
+      {multiAspectOpen && data.metadata?.feature_flags?.multi_aspect_ratio ? (
+        <Suspense fallback={null}>
+          <MultiAspectDrawer
+            open={multiAspectOpen}
+            onClose={() => setMultiAspectOpen(false)}
+            sourceProject={project}
+            shotCount={data.shots.length}
+            onNotify={(text, tone = "info") => setNotice({ text, tone })}
+          />
+        </Suspense>
       ) : null}
 
       {/* Shot detail drawer */}

@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { AlertCircle, ExternalLink, Info, ShieldAlert, Wallet } from "lucide-react";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import type {
@@ -32,6 +32,10 @@ import {
 import { getBillingMessages } from "./messages";
 
 type EntryTypeFilter = "all" | "reserve" | "settle" | "release";
+
+const QuotaLimitsCard = lazy(() =>
+  import("./components/QuotaLimitsCard").then((mod) => ({ default: mod.QuotaLimitsCard })),
+);
 
 export function BillingPage() {
   const { locale } = useI18n();
@@ -649,6 +653,12 @@ export function BillingPage() {
           ) : null}
         </CardContent>
       </Card>
+
+      {metadataQuery.data?.feature_flags?.batch_variants ? (
+        <Suspense fallback={<SkeletonCard variant="list" />}>
+          <QuotaLimitsCard />
+        </Suspense>
+      ) : null}
     </div>
   );
 }

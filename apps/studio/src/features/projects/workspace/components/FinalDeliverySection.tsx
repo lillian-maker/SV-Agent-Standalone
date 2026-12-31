@@ -26,6 +26,7 @@ import type {
   StudioProjectDetailOutput,
   VideoProjectReviewOutput,
 } from "../../shared/types";
+import { getAspectMessages } from "../aspectMessages";
 import { interpolate, useWorkspaceMessages } from "../workspaceMessages";
 import { AuthorizedWorkspacePlayer } from "./AuthorizedWorkspacePlayer";
 
@@ -36,6 +37,8 @@ export interface FinalDeliverySectionProps {
   captionText?: string;
   onOpenDeliveryInfo: () => void;
   onNotify: (message: string, variant?: "info" | "risk") => void;
+  showMultiAspectButton?: boolean;
+  onOpenMultiAspect?: () => void;
 }
 
 /**
@@ -49,6 +52,8 @@ export function FinalDeliverySection({
   captionText,
   onOpenDeliveryInfo,
   onNotify,
+  showMultiAspectButton = false,
+  onOpenMultiAspect,
 }: FinalDeliverySectionProps) {
   const { locale } = useI18n();
   const m = useWorkspaceMessages();
@@ -189,6 +194,19 @@ export function FinalDeliverySection({
             <Info className="h-3.5 w-3.5" aria-hidden="true" />
             <span>{m.finalDeliveryInfoButton}</span>
           </SecondaryButton>
+
+          {showMultiAspectButton && onOpenMultiAspect ? (
+            <SecondaryButton
+              size="sm"
+              disabled={isDeliveryBlocked}
+              aria-describedby={blockedNoticeId}
+              title={isDeliveryBlocked ? m.finalDownloadBlockedNotice : undefined}
+              onClick={onOpenMultiAspect}
+              data-testid="btn-open-multi-aspect"
+            >
+              <span>{getAspectMessages(locale).openDrawerButton}</span>
+            </SecondaryButton>
+          ) : null}
 
           <Link
             to="/assets"

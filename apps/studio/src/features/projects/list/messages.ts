@@ -54,6 +54,9 @@ const zh = {
   progressLabelTemplate: "{title} 生成进度",
   listRegionLabel: "项目列表",
   archivedSectionHint: "已归档视图中会标记已归档标签，可随时取消归档。",
+  tabProjects: "视频项目",
+  tabReplications: "爆款复刻",
+  tabBatches: "批量任务",
 };
 
 const en: typeof zh = {
@@ -107,6 +110,9 @@ const en: typeof zh = {
   progressLabelTemplate: "{title} progress",
   listRegionLabel: "Project list",
   archivedSectionHint: "Archived items are clearly marked and can be restored anytime.",
+  tabProjects: "Projects",
+  tabReplications: "Reference remakes",
+  tabBatches: "Batch runs",
 };
 
 export type ProjectListMessageKey = keyof typeof zh;

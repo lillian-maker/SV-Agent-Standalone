@@ -5,10 +5,12 @@ import { accountRoutes } from "../features/account/routes";
 import { assetsRoutes } from "../features/assets/routes";
 import { RequireAuth } from "../features/auth/RequireAuth";
 import { preloadLoginPage } from "../features/auth/preloadLoginPage";
+import { batchRoutes } from "../features/batch/routes";
 import { billingRoutes } from "../features/billing/routes";
 import { createRoutes } from "../features/create/routes";
 import { productsRoutes } from "../features/products/routes";
 import { projectsRoutes } from "../features/projects/routes";
+import { replicateRoutes } from "../features/replicate/routes";
 import { useI18n } from "../i18n/useI18n";
 import { AuthRoot } from "./AuthRoot";
 import { ErrorBoundary } from "./ErrorBoundary";
@@ -74,6 +76,8 @@ const AuthenticatedShell = lazy(() =>
 const authenticatedFeatureRoutes = [
   ...createRoutes,
   ...projectsRoutes,
+  ...replicateRoutes,
+  ...batchRoutes,
   ...productsRoutes,
   ...assetsRoutes,
   ...billingRoutes,

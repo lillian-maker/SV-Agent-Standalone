@@ -1,6 +1,8 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, ArrowRight, Film, Info, RotateCcw } from "lucide-react";
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useMemo,
@@ -9,7 +11,7 @@ import {
   type ClipboardEvent,
   type KeyboardEvent,
 } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 
 import { ApiProblem, isAbortError } from "../../api/client";
 import { studioApi } from "../../api/studio";
@@ -38,6 +40,8 @@ import { isUnknownOperationFailure } from "../operationRecovery";
 import { resolveProjectStatusBadge } from "../projects/list/projectStatusBadge";
 import { MultiImageUploader, type ManagedUploadItem } from "./components/MultiImageUploader";
 import { formatCreditsUnit, pluralEn } from "../shared/pluralize";
+import { QuotaExceededAlert } from "../shared/QuotaExceededAlert";
+import { isQuotaErrorCode } from "../shared/quotaErrors";
 import { localizeEstimateBreakdownLabel } from "../shared/backendI18n";
 import { SafeThumbnail } from "./components/SafeThumbnail";
 import { resolveImageUploadLimits } from "./directUpload";
@@ -56,10 +60,21 @@ import {
 } from "./intentRecovery";
 import { formatIsoDate, useCreateMessages, type CreateMessageKey } from "./messages";
 
-type AllowedIntentKind = "product_url" | "product_media" | "idea_text";
+type AllowedIntentKind = "product_url" | "product_media" | "idea_text" | "reference_video";
 type AspectRatio = "9:16" | "16:9" | "1:1";
 type DurationSeconds = 15 | 30;
 type ProjectSummaryItem = StudioProjectListOutput["items"][number];
+
+const CreateReferencePanel = lazy(() =>
+  import("../replicate/components/CreateReferencePanel").then((mod) => ({
+    default: mod.CreateReferencePanel,
+  })),
+);
+const CreateBatchPanel = lazy(() =>
+  import("../batch/components/CreateBatchPanel").then((mod) => ({
+    default: mod.CreateBatchPanel,
+  })),
+);
 
 const DEFAULT_SHOT_COUNT = 5;
 
@@ -184,11 +199,16 @@ function RecentProjectCard({ project }: { project: ProjectSummaryItem }) {
 export function CreatePage() {
   const { locale, t, formatCredits } = useCreateMessages();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
 
   const initialRecovery = useMemo(() => readPendingIntent(), []);
+  const requestedMode = searchParams.get("mode");
 
+  const [batchMode, setBatchMode] = useState(() => requestedMode === "batch");
+  const [quotaError, setQuotaError] = useState<{ code: string; retryAfter?: number } | null>(null);
   const [intentKind, setIntentKind] = useState<AllowedIntentKind>(() => {
+    if (requestedMode === "reference_video") return "reference_video";
     const k = initialRecovery?.input.intent_kind;
     return k === "product_url" || k === "product_media" || k === "idea_text" ? k : "product_url";
   });
@@ -314,6 +334,13 @@ export function CreatePage() {
         clearPendingIntent();
         setPendingRecovery(null);
         if (err instanceof ApiProblem) {
+          if (isQuotaErrorCode(err.problem.code)) {
+            setQuotaError({
+              code: err.problem.code,
+              retryAfter: err.problem.retry_after_seconds,
+            });
+            return;
+          }
           if (err.problem.status === 403) {
             setSubmitError({ kind: "forbidden", detail: err.problem.detail });
             return;
@@ -405,7 +432,11 @@ export function CreatePage() {
     setIntentKind(next);
     setValidationError(null);
     setSubmitError(null);
+    setQuotaError(null);
     setAutoSwitchedNotice(null);
+    if (next === "reference_video") {
+      setBatchMode(false);
+    }
     if (next !== "idea_text") {
       setManualOverrideIdea(false);
     }
@@ -523,20 +554,67 @@ export function CreatePage() {
       ) : null}
 
       <Card className="flex flex-col gap-lg">
-        <CardHeader className="mb-0">
+        <CardHeader className="mb-0 flex flex-wrap items-center justify-between gap-sm">
           <SegmentedControl<AllowedIntentKind>
             ariaLabel={t("modeGroupLabel")}
-            value={intentKind}
+            value={
+              intentKind === "reference_video" &&
+              !(
+                metadataQuery.data?.feature_flags?.reference_video_intent &&
+                metadataQuery.data?.feature_flags?.viral_replication
+              )
+                ? "product_url"
+                : intentKind
+            }
             onChange={handleModeChange}
             options={[
               { value: "product_url", label: t("modeUrl") },
               { value: "product_media", label: t("modeMedia") },
               { value: "idea_text", label: t("modeIdea") },
+              ...(metadataQuery.data?.feature_flags?.reference_video_intent &&
+              metadataQuery.data?.feature_flags?.viral_replication
+                ? [{ value: "reference_video" as AllowedIntentKind, label: t("modeReference") }]
+                : []),
             ]}
           />
+          {metadataQuery.data?.feature_flags?.batch_variants &&
+          intentKind !== "reference_video" ? (
+            <CustomCheckbox
+              id="create-batch-mode-toggle"
+              checked={batchMode}
+              onChange={(checked) => {
+                setBatchMode(checked);
+                setQuotaError(null);
+              }}
+              label={t("batchToggleLabel")}
+            />
+          ) : null}
         </CardHeader>
 
         <CardContent className="flex flex-col gap-lg">
+          {quotaError ? (
+            <QuotaExceededAlert
+              code={quotaError.code}
+              retryAfterSeconds={quotaError.retryAfter}
+            />
+          ) : null}
+
+          {intentKind === "reference_video" &&
+          metadataQuery.data?.feature_flags?.reference_video_intent &&
+          metadataQuery.data?.feature_flags?.viral_replication ? (
+            <Suspense fallback={<SkeletonCard variant="list" />}>
+              <CreateReferencePanel
+                metadata={metadataQuery.data}
+                targetDuration={duration}
+                aspectRatio={aspectRatio}
+              />
+            </Suspense>
+          ) : batchMode && metadataQuery.data?.feature_flags?.batch_variants ? (
+            <Suspense fallback={<SkeletonCard variant="list" />}>
+              <CreateBatchPanel targetDuration={duration} />
+            </Suspense>
+          ) : (
+            <>
           {autoSwitchedNotice ? (
             <div
               role="status"
@@ -828,6 +906,8 @@ export function CreatePage() {
                 </div>
               ) : null}
             </div>
+          )}
+            </>
           )}
         </CardContent>
       </Card>
