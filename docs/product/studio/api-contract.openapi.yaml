@@ -884,6 +884,63 @@ paths:
   # =========================================================================
   # 6. gates_assembly_delivery
   # =========================================================================
+  /api/v1/studio/storyboard-generations:
+    post:
+      operationId: create_studio_storyboard_generation
+      tags: [gates_assembly_delivery]
+      summary: Queue seller-safe script and storyboard generation from confirmed product facts
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session_csrf"
+      x-sv-idempotency: "required_header"
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/StudioStoryboardGenerationInput" }
+      responses:
+        "202":
+          description: Storyboard generation job queued
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StudioStoryboardGenerationOutput" }
+        "403":
+          $ref: "#/components/responses/Problem403"
+        "404":
+          $ref: "#/components/responses/Problem404"
+        "409":
+          $ref: "#/components/responses/Problem409"
+        "422":
+          $ref: "#/components/responses/Problem422"
+        "429":
+          $ref: "#/components/responses/Problem429"
+
+  /api/v1/studio/storyboard-generations/{job_id}:
+    get:
+      operationId: get_studio_storyboard_generation
+      tags: [gates_assembly_delivery]
+      summary: Poll status and seller-safe storyboard preview for a storyboard generation job
+      x-sv-status: "new"
+      x-sv-owner-session: "B3"
+      x-sv-auth: "web_session"
+      x-sv-idempotency: "safe_read"
+      parameters:
+        - name: job_id
+          in: path
+          required: true
+          description: Storyboard generation job UUID
+          schema: { type: string, format: uuid }
+      responses:
+        "200":
+          description: Current storyboard generation status and optional preview
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/StudioStoryboardGenerationDetailOutput" }
+        "404":
+          $ref: "#/components/responses/Problem404"
+
   /api/v1/storyboards/{storyboard_id}:
     get:
       operationId: get_storyboard
@@ -2555,6 +2612,7 @@ components:
         title: { type: string, minLength: 1, maxLength: 300, description: "Project title" }
         product_id: { type: [string, "null"], format: uuid, description: "Optional bound product UUID" }
         storyboard_id: { type: [string, "null"], format: uuid, description: "Optional immutable approved storyboard version UUID" }
+        source_draft_project_id: { type: [string, "null"], format: uuid, description: "Optional draft project UUID to promote and archive atomically when binding an approved storyboard" }
         target_duration_seconds: { type: integer, enum: [15, 30], description: "Target final duration in seconds" }
         aspect_ratio: { $ref: "#/components/schemas/AspectRatio", description: "Target video aspect ratio" }
         fast_mode: { type: boolean, description: "Skip manual review gates when eligible" }
@@ -2581,6 +2639,9 @@ components:
         target_duration_seconds: { type: integer, enum: [15, 30], description: "Target final video duration in seconds" }
         aspect_ratio: { $ref: "#/components/schemas/AspectRatio", description: "Target video aspect ratio" }
         storyboard_id: { type: [string, "null"], format: uuid, description: "Immutable bound storyboard version UUID" }
+        latest_storyboard_job_id: { type: [string, "null"], format: uuid, description: "Latest storyboard generation job UUID on a draft project" }
+        latest_storyboard_id: { type: [string, "null"], format: uuid, description: "Latest generated storyboard UUID awaiting review on a draft project" }
+        promoted_to_project_id: { type: [string, "null"], format: uuid, description: "Bound project UUID that replaced this archived draft project" }
         product_id: { type: [string, "null"], format: uuid, description: "Bound product UUID when linked to a product" }
         product_title: { type: [string, "null"], description: "Bound product snapshot title when linked to a product" }
         fast_mode: { type: boolean, description: "True when project uses fast mode or skips the manual script gate" }
@@ -2769,6 +2830,96 @@ components:
         script_version_id: { type: string, format: uuid, description: "Source script version UUID" }
         snapshot_id: { type: string, format: uuid, description: "Bound product snapshot UUID" }
         created_at: { type: string, format: date-time, description: "UTC creation time" }
+
+    StudioStoryboardGenerationInput:
+      type: object
+      additionalProperties: false
+      required: [product_id]
+      properties:
+        product_id: { type: string, format: uuid, description: "Product UUID with confirmed non-promotion facts" }
+        project_id: { type: [string, "null"], format: uuid, description: "Optional draft project UUID to attach this generation to" }
+        target_duration_seconds: { type: integer, enum: [15, 30], description: "Target video duration in seconds" }
+        aspect_ratio: { $ref: "#/components/schemas/AspectRatio", description: "Target video aspect ratio" }
+        language: { type: string, enum: ["zh-CN", "en"], description: "Script and caption language" }
+        audience: { type: string, enum: ["general", "study_routine", "work_routine", "home_routine", "on_the_go"], description: "Audience routine preset" }
+        creative_pattern_key: { type: string, minLength: 1, maxLength: 64, description: "Creative structure preset key" }
+        selected_fact_ids: { type: [array, "null"], description: "Optional subset of confirmed non-promotion fact UUIDs", items: { type: string, format: uuid } }
+
+    StudioStoryboardGenerationOutput:
+      type: object
+      additionalProperties: false
+      required: [job_id, project_id, product_id, state, storyboard_id, error_code, error_message, credits_charged, provisional, created_at, updated_at]
+      properties:
+        job_id: { type: string, format: uuid, description: "Async storyboard generation job UUID" }
+        project_id: { type: string, format: uuid, description: "Owning draft project UUID" }
+        product_id: { type: string, format: uuid, description: "Linked product UUID" }
+        state: { type: string, enum: [queued, generating, validating, succeeded, failed, validation_failed], description: "Current generation state" }
+        storyboard_id: { type: [string, "null"], format: uuid, description: "Compiled storyboard UUID when ready" }
+        error_code: { type: [string, "null"], description: "Stable failure error code" }
+        error_message: { type: [string, "null"], description: "Seller-readable failure summary" }
+        credits_charged: { type: integer, minimum: 0, description: "Integer credits charged (0 while included in project)" }
+        provisional: { type: boolean, description: "True while governed by placeholder pricing rules" }
+        created_at: { type: string, format: date-time, description: "UTC creation time" }
+        updated_at: { type: string, format: date-time, description: "UTC last updated time" }
+
+    StudioStoryboardBoundFactItem:
+      type: object
+      additionalProperties: false
+      required: [fact_id, claim, status]
+      properties:
+        fact_id: { type: string, format: uuid, description: "Product fact UUID" }
+        claim: { type: string, description: "Verified selling point claim text" }
+        status: { type: string, enum: [proposed, confirmed, rejected, locked], description: "Current fact status" }
+
+    StudioStoryboardShotPreview:
+      type: object
+      additionalProperties: false
+      required: [position, phase_key, duration_seconds, visual_prompt, voiceover_text, caption_text, bound_facts]
+      properties:
+        position: { type: integer, minimum: 1, description: "1-based shot order" }
+        phase_key: { type: string, description: "Narrative phase label" }
+        duration_seconds: { type: integer, minimum: 1, maximum: 15, description: "Planned shot duration in seconds" }
+        visual_prompt: { type: string, description: "Visual direction for the shot" }
+        voiceover_text: { type: string, description: "Voiceover script for the shot" }
+        caption_text: { type: string, description: "On-screen caption text" }
+        bound_facts: { type: array, description: "Linked confirmed product facts", items: { $ref: "#/components/schemas/StudioStoryboardBoundFactItem" } }
+
+    StudioStoryboardPreviewOutput:
+      type: object
+      additionalProperties: false
+      required: [id, product_id, approval_status, target_duration_seconds, language, titles, shots, stale_fact_ids, created_at]
+      properties:
+        id: { type: string, format: uuid, description: "Immutable storyboard version UUID" }
+        product_id: { type: string, format: uuid, description: "Linked product UUID" }
+        approval_status: { type: string, enum: [unreviewed, approved, rejected, stale], description: "Current review status" }
+        target_duration_seconds: { type: integer, enum: [15, 30], description: "Target duration in seconds" }
+        language: { type: string, enum: ["zh-CN", "en"], description: "Script language" }
+        titles: { type: array, description: "Suggested titles", items: { type: string } }
+        shots: { type: array, description: "Ordered shot preview list", items: { $ref: "#/components/schemas/StudioStoryboardShotPreview" } }
+        stale_fact_ids: { type: array, description: "Fact UUIDs that became unconfirmed or rejected", items: { type: string, format: uuid } }
+        created_at: { type: string, format: date-time, description: "UTC creation time" }
+
+    StudioStoryboardGenerationDetailOutput:
+      type: object
+      additionalProperties: false
+      required: [job_id, project_id, product_id, state, storyboard_id, error_code, error_message, credits_charged, provisional, storyboard, created_at, updated_at]
+      properties:
+        job_id: { type: string, format: uuid, description: "Async storyboard generation job UUID" }
+        project_id: { type: string, format: uuid, description: "Owning draft project UUID" }
+        product_id: { type: string, format: uuid, description: "Linked product UUID" }
+        state: { type: string, enum: [queued, generating, validating, succeeded, failed, validation_failed], description: "Current generation state" }
+        storyboard_id: { type: [string, "null"], format: uuid, description: "Compiled storyboard UUID when ready" }
+        error_code: { type: [string, "null"], description: "Stable failure error code" }
+        error_message: { type: [string, "null"], description: "Seller-readable failure summary" }
+        credits_charged: { type: integer, minimum: 0, description: "Integer credits charged (0 while included in project)" }
+        provisional: { type: boolean, description: "True while governed by placeholder pricing rules" }
+        storyboard:
+          oneOf:
+            - $ref: "#/components/schemas/StudioStoryboardPreviewOutput"
+            - type: "null"
+          description: "Seller-safe storyboard preview when compiled"
+        created_at: { type: string, format: date-time, description: "UTC creation time" }
+        updated_at: { type: string, format: date-time, description: "UTC last updated time" }
 
     StoryboardApprovalInput:
       type: object

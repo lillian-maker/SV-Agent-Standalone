@@ -1,5 +1,5 @@
 import { Film, Plus, Trash2 } from "lucide-react";
-import { useCallback, useRef } from "react";
+import { useCallback, useRef, type ReactNode } from "react";
 
 import { PrimaryButton, SecondaryButton } from "../../../../components/ui/Button";
 import { Card } from "../../../../components/ui/Card";
@@ -30,6 +30,8 @@ export interface StoryboardStripProps {
   onOpenAddShot: () => void;
   onBatchGenerate: () => void;
   onOpenBatchDelete: () => void;
+  emptyDescription?: string;
+  emptyActionSlot?: ReactNode;
 }
 
 export function StoryboardStrip({
@@ -52,6 +54,8 @@ export function StoryboardStrip({
   onOpenAddShot,
   onBatchGenerate,
   onOpenBatchDelete,
+  emptyDescription,
+  emptyActionSlot,
 }: StoryboardStripProps) {
   const m = useWorkspaceMessages();
   const dragSourceRef = useRef<string | null>(null);
@@ -83,9 +87,10 @@ export function StoryboardStrip({
         <EmptyStateBlock
           icon={Film}
           title={m.emptyShotsTitle}
-          description={m.emptyShotsDesc}
-          actionLabel={isLegacyReadOnly ? undefined : m.addFirstShotButton}
-          onAction={isLegacyReadOnly ? undefined : onOpenAddShot}
+          description={emptyDescription ?? m.emptyShotsDesc}
+          actionSlot={emptyActionSlot}
+          actionLabel={emptyActionSlot || isLegacyReadOnly ? undefined : m.addFirstShotButton}
+          onAction={emptyActionSlot || isLegacyReadOnly ? undefined : onOpenAddShot}
         />
       </Card>
     );

@@ -46,6 +46,8 @@ class LedgerGuardedScriptProvider:
         model: str,
         provider_label: str = "openai_compatible",
         max_tokens: int = 2500,
+        project_id: UUID | None = None,
+        sell_price_card_version: str | None = None,
     ) -> None:
         self._session_factory = session_factory
         self._job_id = job_id
@@ -53,6 +55,8 @@ class LedgerGuardedScriptProvider:
         self._model = model
         self._provider_label = provider_label
         self._max_tokens = max_tokens
+        self._project_id = project_id
+        self._sell_price_card_version = sell_price_card_version
 
     async def generate(self, request: ScriptGenerationRequest) -> ScriptDraft:
         prompt_text = request.model_dump_json()
@@ -64,18 +68,63 @@ class LedgerGuardedScriptProvider:
 
         try:
             async with self._session_factory() as session, session.begin():
-                ledger = PointsLedgerService(session)
-                await ledger.reserve(
-                    reservation_id=reservation_id,
-                    idempotency_key=idempotency_key,
-                    scope_type="script_generation",
-                    operation="text",
-                    provider=self._provider_label,
-                    model=self._model,
-                    units={"prompt_tokens": est_in, "completion_tokens": est_out},
-                    job_id=self._job_id,
-                    step_key="script.generate",
-                )
+                if self._project_id is not None:
+                    from app.adapters.db.video_project_repository import VideoProjectRepository
+
+                    draft = await VideoProjectRepository(session).get_for_update(
+                        self._project_id
+                    )
+                    if draft is None:
+                        raise ScriptLedgerBlockedError(
+                            "VIDEO_PROJECT_NOT_FOUND",
+                            "The owning draft project no longer exists.",
+                        )
+                    if draft.cancelled_at is not None or draft.cancel_requested_at is not None:
+                        raise ScriptLedgerBlockedError(
+                            "PROJECT_CANCELLED",
+                            "The owning draft project was cancelled.",
+                        )
+                    if draft.archived_at is not None:
+                        promoted = draft.brief.get("promoted_to_project_id")
+                        if promoted:
+                            raise ScriptLedgerBlockedError(
+                                "DRAFT_PROJECT_ALREADY_PROMOTED",
+                                "The owning draft project was already promoted.",
+                            )
+                        raise ScriptLedgerBlockedError(
+                            "PROJECT_ARCHIVED",
+                            "The owning draft project was archived.",
+                        )
+                    ledger = PointsLedgerService(
+                        session,
+                        sell_price_card_version=self._sell_price_card_version
+                        or draft.sell_price_card_version,
+                    )
+                    await ledger.reserve_sell(
+                        reservation_id=reservation_id,
+                        idempotency_key=idempotency_key,
+                        scope_type="video_project",
+                        operation="text",
+                        provider=self._provider_label,
+                        model=self._model,
+                        units={"prompt_tokens": est_in, "completion_tokens": est_out},
+                        project_id=self._project_id,
+                        job_id=self._job_id,
+                        step_key="script.generate",
+                    )
+                else:
+                    ledger = PointsLedgerService(session)
+                    await ledger.reserve(
+                        reservation_id=reservation_id,
+                        idempotency_key=idempotency_key,
+                        scope_type="script_generation",
+                        operation="text",
+                        provider=self._provider_label,
+                        model=self._model,
+                        units={"prompt_tokens": est_in, "completion_tokens": est_out},
+                        job_id=self._job_id,
+                        step_key="script.generate",
+                    )
         except (
             BudgetExceeded,
             CostCapExceeded,
@@ -86,7 +135,7 @@ class LedgerGuardedScriptProvider:
             raise ScriptLedgerBlockedError(exc.code, str(exc)) from exc
 
         try:
-            draft = await self._provider.generate(request)
+            script_draft = await self._provider.generate(request)
         except ProviderError as exc:
             outcome = getattr(exc, "submit_outcome", "unknown")
             if outcome == "not_accepted":
@@ -106,10 +155,12 @@ class LedgerGuardedScriptProvider:
         used_in, used_out, estimated = extract_text_usage_tokens(
             usage,
             prompt_text=prompt_text,
-            output_text=draft.model_dump_json(),
+            output_text=script_draft.model_dump_json(),
         )
         async with self._session_factory() as session, session.begin():
-            await PointsLedgerService(session).settle(
+            await PointsLedgerService(
+                session, sell_price_card_version=self._sell_price_card_version
+            ).settle(
                 reservation_id=reservation_id,
                 actual_units={
                     "prompt_tokens": used_in,
@@ -118,4 +169,4 @@ class LedgerGuardedScriptProvider:
                 outcome="succeeded",
                 usage_estimated=estimated,
             )
-        return draft
+        return script_draft

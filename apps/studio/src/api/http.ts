@@ -220,6 +220,7 @@ function parseErrorPayload(
     request_id: readString(raw.request_id) ?? headerRequestId,
     reason: readString(raw.reason) ?? reasonHeader,
     retry_after_seconds: retryAfterSeconds,
+    promoted_to_project_id: readString(raw.promoted_to_project_id),
   };
 }
 

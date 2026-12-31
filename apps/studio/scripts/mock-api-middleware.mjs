@@ -108,6 +108,64 @@ export function createMockApiMiddleware() {
   const baseSession = byId.get("auth-switch-ok").response;
   const tenants = baseSession.tenants;
   const sessions = new Map();
+  const dynamicProducts = new Map();
+  const dynamicProjects = new Map();
+  const dynamicShots = new Map();
+  const dynamicStoryboardJobs = new Map();
+  const promotedByDraft = new Map();
+
+  function getOrSeedProduct(productId) {
+    if (!dynamicProducts.has(productId)) {
+      const sample = byId.get("product-detail-ok")?.response;
+      if (sample) {
+        dynamicProducts.set(productId, structuredClone({ ...sample, product_id: productId }));
+      }
+    }
+    return dynamicProducts.get(productId) ?? null;
+  }
+
+  function buildStoryboardPreview(job) {
+    const prod = getOrSeedProduct(job.product_id);
+    const factById = new Map((prod?.facts ?? []).map((f) => [f.id, f]));
+    const staleIds = [];
+    const boundFacts = job.confirmed_fact_ids.map((fid) => {
+      const current = factById.get(fid);
+      const status = current?.status ?? "confirmed";
+      if (status === "rejected" || status === "proposed") {
+        staleIds.push(fid);
+      }
+      return {
+        fact_id: fid,
+        claim: current?.claim ?? job.fact_claims[fid] ?? "Verified selling point",
+        status,
+      };
+    });
+    const approvalStatus = staleIds.length > 0 ? "stale" : job.approval_status;
+    const baseDur = job.target_duration_seconds === 30 ? 6 : 3;
+    const shots = Array.from({ length: 5 }, (_, idx) => {
+      const f = boundFacts[idx % Math.max(1, boundFacts.length)];
+      return {
+        position: idx + 1,
+        phase_key: idx === 0 ? "hook" : idx === 4 ? "cta" : "proof",
+        duration_seconds: baseDur,
+        visual_prompt: `Clean product showcase frame ${idx + 1}`,
+        voiceover_text: f?.claim ?? "",
+        caption_text: f?.claim ?? "",
+        bound_facts: f ? [f] : [],
+      };
+    });
+    return {
+      id: job.storyboard_id,
+      product_id: job.product_id,
+      language: job.language,
+      target_duration_seconds: job.target_duration_seconds,
+      titles: [`${prod?.title ?? "Product"} Showcase`],
+      approval_status: approvalStatus,
+      stale_fact_ids: staleIds,
+      shots,
+      created_at: job.created_at,
+    };
+  }
 
   function createSession(activeTenantId = tenants[0].tenant_id) {
     const sid = crypto.randomBytes(18).toString("base64url");
@@ -292,6 +350,338 @@ export function createMockApiMiddleware() {
     if (!session) return;
     if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) {
       if (!requireCsrf(req, res, session)) return;
+    }
+
+    // Dynamic stateful overlays for FACC-FIX-P intent-loop E2E (fallback to static mocks otherwise).
+    const prodMatch = pathname.match(/^\/api\/v1\/studio\/products\/([^/]+)$/);
+    if (method === "GET" && prodMatch) {
+      const pid = decodeURIComponent(prodMatch[1]);
+      const prod = getOrSeedProduct(pid);
+      if (prod) {
+        sendJson(res, 200, prod);
+        return;
+      }
+    }
+
+    const factPatchMatch = pathname.match(/^\/api\/v1\/products\/([^/]+)\/facts\/([^/]+)$/);
+    if (method === "PATCH" && factPatchMatch) {
+      const pid = decodeURIComponent(factPatchMatch[1]);
+      const fid = decodeURIComponent(factPatchMatch[2]);
+      const body = await readJsonBody(req).catch(() => ({}));
+      const prod = getOrSeedProduct(pid);
+      const fact = prod?.facts?.find((f) => f.id === fid);
+      if (fact && typeof body.status === "string") {
+        fact.status = body.status;
+        sendJson(res, 200, fact);
+        return;
+      }
+    }
+
+    const factBatchMatch = pathname.match(/^\/api\/v1\/products\/([^/]+)\/facts\/batch-status$/);
+    if (method === "POST" && factBatchMatch) {
+      const pid = decodeURIComponent(factBatchMatch[1]);
+      const body = await readJsonBody(req).catch(() => ({}));
+      const prod = getOrSeedProduct(pid);
+      if (prod && Array.isArray(body.fact_ids) && typeof body.status === "string") {
+        let updated = 0;
+        for (const f of prod.facts ?? []) {
+          if (body.fact_ids.includes(f.id) && f.status !== "locked") {
+            f.status = body.status;
+            updated += 1;
+          }
+        }
+        sendJson(res, 200, { updated_count: updated, impacted_project_ids: [] });
+        return;
+      }
+    }
+
+    if (method === "POST" && pathname === "/api/v1/studio/storyboard-generations") {
+      const body = await readJsonBody(req).catch(() => ({}));
+      const productId = String(body.product_id ?? "10000000-0000-4000-8000-000000000001");
+      const prod = getOrSeedProduct(productId);
+      const eligibleFacts = (prod?.facts ?? []).filter(
+        (f) => (f.status === "confirmed" || f.status === "locked") && f.claim_type !== "promotion",
+      );
+      if (eligibleFacts.length === 0) {
+        sendProblem(res, 409, {
+          type: "/problems/facts-not-ready",
+          title: "Facts not ready",
+          status: 409,
+          detail: "Confirm at least one selling point first.",
+          code: "FACTS_NOT_READY",
+          request_id: "req-mock-facts-not-ready",
+        });
+        return;
+      }
+      const now = new Date().toISOString();
+      const projectId =
+        typeof body.project_id === "string" && body.project_id
+          ? body.project_id
+          : `draft-${crypto.randomUUID()}`;
+      const alreadyPromoted = promotedByDraft.get(projectId);
+      if (alreadyPromoted) {
+        sendProblem(res, 409, {
+          type: "/problems/draft-already-promoted",
+          title: "Draft already promoted",
+          status: 409,
+          detail: "This draft project has already been promoted.",
+          code: "DRAFT_PROJECT_ALREADY_PROMOTED",
+          request_id: "req-mock-already-promoted",
+          promoted_to_project_id: alreadyPromoted,
+        });
+        return;
+      }
+      const jobId = `sbjob-${crypto.randomUUID()}`;
+      const storyboardId = `sb-${crypto.randomUUID()}`;
+      const factClaims = Object.fromEntries(eligibleFacts.map((f) => [f.id, f.claim]));
+      const job = {
+        job_id: jobId,
+        project_id: projectId,
+        product_id: productId,
+        storyboard_id: storyboardId,
+        target_duration_seconds: body.target_duration_seconds === 30 ? 30 : 15,
+        aspect_ratio: body.aspect_ratio ?? "9:16",
+        language: body.language === "en" ? "en" : "zh-CN",
+        confirmed_fact_ids: eligibleFacts.map((f) => f.id),
+        fact_claims: factClaims,
+        approval_status: "unreviewed",
+        poll_count: 0,
+        state: "queued",
+        created_at: now,
+        updated_at: now,
+      };
+      dynamicStoryboardJobs.set(jobId, job);
+      const baseProj = structuredClone(byId.get("studio-project-detail-ok").response);
+      dynamicProjects.set(projectId, {
+        ...baseProj,
+        id: projectId,
+        product_id: productId,
+        title: `${prod?.title ?? "Product"} Draft`,
+        storyboard_id: null,
+        latest_storyboard_job_id: jobId,
+        latest_storyboard_id: null,
+        promoted_to_project_id: null,
+        status: "draft",
+        shot_count: 0,
+        target_duration_seconds: job.target_duration_seconds,
+        aspect_ratio: job.aspect_ratio,
+        updated_at: now,
+      });
+      dynamicShots.set(projectId, []);
+      sendJson(
+        res,
+        202,
+        {
+          job_id: jobId,
+          project_id: projectId,
+          product_id: productId,
+          state: "queued",
+          storyboard_id: null,
+          credits_charged: 0,
+          provisional: true,
+          error_code: null,
+          error_message: null,
+          created_at: now,
+          updated_at: now,
+        },
+      );
+      return;
+    }
+
+    const sbJobMatch = pathname.match(/^\/api\/v1\/studio\/storyboard-generations\/([^/]+)$/);
+    if (method === "GET" && sbJobMatch) {
+      const jobId = decodeURIComponent(sbJobMatch[1]);
+      const job = dynamicStoryboardJobs.get(jobId);
+      if (job) {
+        job.poll_count += 1;
+        if (job.state === "queued" && job.poll_count >= 1) {
+          job.state = "succeeded";
+          job.updated_at = new Date().toISOString();
+          const draft = dynamicProjects.get(job.project_id);
+          if (draft) {
+            draft.latest_storyboard_id = job.storyboard_id;
+            draft.updated_at = job.updated_at;
+          }
+        }
+        sendJson(res, 200, {
+          job_id: job.job_id,
+          project_id: job.project_id,
+          product_id: job.product_id,
+          state: job.state,
+          storyboard_id: job.state === "succeeded" ? job.storyboard_id : null,
+          credits_charged: 0,
+          provisional: true,
+          error_code: null,
+          error_message: null,
+          storyboard: job.state === "succeeded" ? buildStoryboardPreview(job) : null,
+          created_at: job.created_at,
+          updated_at: job.updated_at,
+        });
+        return;
+      }
+    }
+
+    const sbApproveMatch = pathname.match(/^\/api\/v1\/storyboards\/([^/]+)\/approval-events$/);
+    if (method === "POST" && sbApproveMatch) {
+      const sbId = decodeURIComponent(sbApproveMatch[1]);
+      const body = await readJsonBody(req).catch(() => ({}));
+      const job = [...dynamicStoryboardJobs.values()].find((item) => item.storyboard_id === sbId);
+      if (job) {
+        const preview = buildStoryboardPreview(job);
+        if (body.decision === "approved" && preview.approval_status === "stale") {
+          sendProblem(res, 409, {
+            type: "/problems/storyboard-approval-stale",
+            title: "Storyboard approval stale",
+            status: 409,
+            detail: "Linked selling points changed.",
+            code: "STORYBOARD_APPROVAL_STALE",
+            request_id: "req-mock-sb-stale",
+          });
+          return;
+        }
+        job.approval_status = body.decision === "rejected" ? "rejected" : "approved";
+        sendJson(
+          res,
+          201,
+          {
+            id: `appr-${crypto.randomUUID()}`,
+            storyboard_id: sbId,
+            decision: job.approval_status,
+            created_at: new Date().toISOString(),
+          },
+        );
+        return;
+      }
+    }
+
+    if (method === "POST" && pathname === "/api/v1/studio/video-projects") {
+      const body = await readJsonBody(req).catch(() => ({}));
+      if (typeof body.source_draft_project_id === "string" && body.source_draft_project_id) {
+        const draftId = body.source_draft_project_id;
+        const already = promotedByDraft.get(draftId);
+        if (already) {
+          sendProblem(res, 409, {
+            type: "/problems/draft-already-promoted",
+            title: "Draft already promoted",
+            status: 409,
+            detail: "This draft has already been promoted.",
+            code: "DRAFT_PROJECT_ALREADY_PROMOTED",
+            request_id: "req-mock-already-promoted",
+            promoted_to_project_id: already,
+          });
+          return;
+        }
+        const job = body.storyboard_id
+          ? [...dynamicStoryboardJobs.values()].find((j) => j.storyboard_id === body.storyboard_id)
+          : undefined;
+        if (job) {
+          const preview = buildStoryboardPreview(job);
+          if (preview.approval_status === "stale") {
+            sendProblem(res, 409, {
+              type: "/problems/storyboard-stale",
+              title: "Storyboard stale",
+              status: 409,
+              detail: "Linked selling points changed.",
+              code: "STORYBOARD_STALE",
+              request_id: "req-mock-sb-stale",
+            });
+            return;
+          }
+          if (preview.approval_status !== "approved") {
+            sendProblem(res, 409, {
+              type: "/problems/storyboard-not-approved",
+              title: "Storyboard not approved",
+              status: 409,
+              detail: "Approve the storyboard before creating a project.",
+              code: "STORYBOARD_NOT_APPROVED",
+              request_id: "req-mock-sb-unapproved",
+            });
+            return;
+          }
+          const newProjectId = `proj-${crypto.randomUUID()}`;
+          const draft = dynamicProjects.get(draftId);
+          promotedByDraft.set(draftId, newProjectId);
+          if (draft) {
+            draft.promoted_to_project_id = newProjectId;
+            draft.updated_at = new Date().toISOString();
+          }
+          const baseProj = structuredClone(byId.get("studio-project-detail-ok").response);
+          const now = new Date().toISOString();
+          const newProj = {
+            ...baseProj,
+            id: newProjectId,
+            product_id: job.product_id,
+            title: draft?.title ?? body.title ?? baseProj.title,
+            storyboard_id: job.storyboard_id,
+            latest_storyboard_job_id: null,
+            latest_storyboard_id: null,
+            promoted_to_project_id: null,
+            target_duration_seconds: job.target_duration_seconds,
+            aspect_ratio: job.aspect_ratio,
+            status: "draft",
+            gates: (baseProj.gates ?? []).map((g) =>
+              g.gate_key === "script" ? { ...g, status: "approved" } : { ...g, status: "pending" },
+            ),
+            updated_at: now,
+          };
+          dynamicProjects.set(newProjectId, newProj);
+          dynamicShots.set(
+            newProjectId,
+            preview.shots.map((s) => ({
+              id: `shot-${crypto.randomUUID()}`,
+              project_id: newProjectId,
+              position: s.position,
+              status: "pending",
+              visual_prompt: s.visual_prompt,
+              voiceover_text: s.voiceover_text,
+              caption_text: s.caption_text,
+              duration_seconds: s.duration_seconds,
+              transition_type: "none",
+              version_number: 1,
+              keyframe_url: null,
+              clip_url: null,
+              bound_fact_ids: s.bound_facts.map((f) => f.fact_id),
+              bound_facts: s.bound_facts.map((f) => ({
+                id: f.fact_id,
+                claim: f.claim,
+                status: f.status,
+              })),
+              credits_reserved: 0,
+              credits_settled: 0,
+              credits_released: 0,
+              latest_error_code: null,
+              latest_user_message: null,
+              created_at: now,
+              updated_at: now,
+            })),
+          );
+          sendJson(res, 201, newProj);
+          return;
+        }
+      }
+    }
+
+    const projDetailMatch = pathname.match(/^\/api\/v1\/studio\/video-projects\/([^/]+)$/);
+    if (method === "GET" && projDetailMatch) {
+      const pid = decodeURIComponent(projDetailMatch[1]);
+      if (dynamicProjects.has(pid)) {
+        sendJson(res, 200, dynamicProjects.get(pid));
+        return;
+      }
+    }
+
+    const projShotsMatch = pathname.match(/^\/api\/v1\/video-projects\/([^/]+)\/shots$/);
+    if (method === "GET" && projShotsMatch) {
+      const pid = decodeURIComponent(projShotsMatch[1]);
+      if (dynamicShots.has(pid)) {
+        const items = dynamicShots.get(pid);
+        sendJson(res, 200, {
+          project_id: pid,
+          total_duration_seconds: items.reduce((sum, item) => sum + item.duration_seconds, 0),
+          items,
+        });
+        return;
+      }
     }
 
     const exact = okByMethodPath.get(`${method} ${pathname}`);

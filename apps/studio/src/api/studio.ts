@@ -17,6 +17,9 @@ import type {
   StudioIntentOutput,
   StudioMetadataOutput,
   StudioQuotasOutput,
+  StudioStoryboardGenerationDetailOutput,
+  StudioStoryboardGenerationInput,
+  StudioStoryboardGenerationOutput,
   ViralReplicationCreateInput,
   ViralReplicationDetailOutput,
   ViralReplicationListOutput,
@@ -30,6 +33,21 @@ export const studioApi = {
       body: JSON.stringify(input),
       signal: options?.signal,
     }),
+  createStoryboardGeneration: (
+    input: StudioStoryboardGenerationInput,
+    options?: RequestOptions,
+  ) =>
+    request<StudioStoryboardGenerationOutput>("/api/v1/studio/storyboard-generations", {
+      method: "POST",
+      headers: options?.idempotencyKey ? { "Idempotency-Key": options.idempotencyKey } : undefined,
+      body: JSON.stringify(input),
+      signal: options?.signal,
+    }),
+  getStoryboardGeneration: (jobId: string, options?: RequestOptions) =>
+    request<StudioStoryboardGenerationDetailOutput>(
+      `/api/v1/studio/storyboard-generations/${encodePathSegment(jobId)}`,
+      { signal: options?.signal },
+    ),
   getMetadata: (options?: RequestOptions) =>
     request<StudioMetadataOutput>("/api/v1/studio/metadata", { signal: options?.signal }),
   getCreditsBalance: (options?: RequestOptions) =>

@@ -240,6 +240,12 @@ ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
     ("POST", "/api/v1/studio/intents"): RouteAuthPolicy(
         None, "required_fail_closed", allowed_channels=_WEB_ONLY
     ),
+    ("POST", "/api/v1/studio/storyboard-generations"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
+    ("GET", "/api/v1/studio/storyboard-generations/{job_id}"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
     ("GET", "/api/v1/studio/products"): RouteAuthPolicy(
         None, "required_fail_closed", allowed_channels=_WEB_ONLY
     ),

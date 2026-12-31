@@ -504,6 +504,30 @@ async def create_storyboard_approval_event(
         Header(alias="Idempotency-Key", min_length=1, max_length=255),
     ],
 ) -> StoryboardApprovalEventOutput:
+    from app.adapters.db.tenant_guard import get_active_tenant_id
+    from app.application.studio_limits import (
+        BUCKET_STUDIO_WRITE,
+        RateLimitExceededError,
+        enforce_tenant_rate_limit_committed,
+    )
+
+    active_tenant = get_active_tenant_id()
+    if active_tenant is not None:
+        try:
+            await enforce_tenant_rate_limit_committed(
+                session,
+                tenant_id=active_tenant,
+                bucket_key=BUCKET_STUDIO_WRITE,
+                limit=settings.studio_write_rate_limit_per_minute,
+            )
+        except RateLimitExceededError as exc:
+            raise ApiProblem(
+                status=429,
+                code=exc.code,
+                title="Rate limit exceeded",
+                detail=exc.detail,
+                headers={"Retry-After": str(exc.retry_after_seconds)},
+            ) from exc
     try:
         async with session.begin():
             stored = await StoryboardReviewService(session).approve(

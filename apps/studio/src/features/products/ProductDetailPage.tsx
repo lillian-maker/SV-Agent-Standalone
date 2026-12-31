@@ -1,9 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AlertCircle, ArrowLeft, ArrowRight, Check, Lock, Plus, RefreshCw, X } from "lucide-react";
+import { AlertCircle, ArrowLeft, ArrowRight, Check, Lock, Plus, RefreshCw, Sparkles, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useLocation, useParams, useSearchParams } from "react-router-dom";
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 
 import { ApiProblem } from "../../api/client";
+import { studioApi } from "../../api/studio";
 import type { FactStatus, StudioProductDetailOutput } from "../../api/types";
 import { NeutralBadge } from "../../components/ui/Badge";
 import { PrimaryButton, SecondaryButton } from "../../components/ui/Button";
@@ -18,6 +19,7 @@ import { StickyBar } from "../../components/ui/StickyBar";
 import { SurfaceWell } from "../../components/ui/SurfaceWell";
 import { Textarea, TextInput } from "../../components/ui/TextField";
 import { SafeThumbnail } from "../create/components/SafeThumbnail";
+import { generateClientId } from "../operationRecovery";
 import { pluralEn } from "../shared/pluralize";
 import {
   batchUpdateProductFactStatus,
@@ -65,9 +67,10 @@ function collectImpactedProjects(facts: StudioFactItem[]): {
 export function ProductDetailPage() {
   const { productId = "" } = useParams();
   const location = useLocation();
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const queryClient = useQueryClient();
-  const { t, formatCount } = useProductsMessages();
+  const { locale, t, formatCount } = useProductsMessages();
 
   const routerState = (location.state ?? null) as {
     fromProjectId?: string | null;
@@ -91,6 +94,10 @@ export function ProductDetailPage() {
   const [evidenceText, setEvidenceText] = useState("");
   const [addFactError, setAddFactError] = useState<string | null>(null);
   const [addFactSuccess, setAddFactSuccess] = useState<string | null>(null);
+  const [generateDialogOpen, setGenerateDialogOpen] = useState(false);
+  const [genDuration, setGenDuration] = useState<"15" | "30">("15");
+  const [genAspect, setGenAspect] = useState<"9:16" | "16:9" | "1:1">("9:16");
+  const [generateError, setGenerateError] = useState<string | null>(null);
 
   const detailQueryKey = ["studio", "products", "detail", productId] as const;
 
@@ -121,6 +128,91 @@ export function ProductDetailPage() {
   }, [highlightedFactId, detailQuery.data]);
 
   const allFacts = useMemo(() => detailQuery.data?.facts ?? [], [detailQuery.data?.facts]);
+  const confirmedEligibleCount = useMemo(
+    () =>
+      allFacts.filter(
+        (fact) =>
+          (fact.status === "confirmed" || fact.status === "locked") &&
+          fact.claim_type !== "promotion",
+      ).length,
+    [allFacts],
+  );
+  const mapStoryboardErrorCode = (code: string | undefined): string => {
+    switch (code) {
+      case "FACTS_NOT_READY":
+        return t("generateStoryboardErrFactsNotReady");
+      case "QUOTA_DAILY_CREDITS_EXCEEDED":
+        return t("generateStoryboardErrQuotaDaily");
+      case "QUOTA_MONTHLY_CREDITS_EXCEEDED":
+        return t("generateStoryboardErrQuotaMonthly");
+      case "QUOTA_SINGLE_RUN_CREDITS_EXCEEDED":
+        return t("generateStoryboardErrQuotaSingle");
+      case "STUDIO_RATE_LIMITED":
+        return t("generateStoryboardErrRateLimited");
+      case "DRAFT_PROJECT_ALREADY_PROMOTED":
+        return t("generateStoryboardErrPromoted");
+      case "PROJECT_CANCELLED":
+      case "PROJECT_ARCHIVED":
+        return t("generateStoryboardErrInactive");
+      default:
+        return t("generateStoryboardErrGeneric");
+    }
+  };
+  const generateStoryboardMutation = useMutation({
+    mutationFn: (input: {
+      projectId: string | null;
+      durationSeconds: 15 | 30;
+      aspectRatio: "9:16" | "16:9" | "1:1";
+    }) =>
+      studioApi.createStoryboardGeneration(
+        {
+          product_id: productId,
+          project_id: input.projectId,
+          target_duration_seconds: input.durationSeconds,
+          aspect_ratio: input.aspectRatio,
+          language: locale === "en-US" ? "en" : "zh-CN",
+        },
+        {
+          idempotencyKey: `sb-gen-${productId}-${generateClientId()}`,
+        },
+      ),
+    onMutate: () => {
+      setGenerateError(null);
+    },
+    onSuccess: (res) => {
+      setGenerateDialogOpen(false);
+      void queryClient.invalidateQueries({ queryKey: ["studio", "project", res.project_id] });
+      navigate(`/projects/${res.project_id}`);
+    },
+    onError: (err) => {
+      if (err instanceof ApiProblem) {
+        if (
+          err.problem.code === "DRAFT_PROJECT_ALREADY_PROMOTED" &&
+          err.problem.promoted_to_project_id
+        ) {
+          setGenerateDialogOpen(false);
+          navigate(`/projects/${err.problem.promoted_to_project_id}`, { replace: true });
+          return;
+        }
+        setGenerateError(mapStoryboardErrorCode(err.problem.code));
+        return;
+      }
+      setGenerateError(t("generateStoryboardErrGeneric"));
+    },
+  });
+  const handleStartGenerateClick = () => {
+    if (confirmedEligibleCount === 0 || generateStoryboardMutation.isPending) return;
+    if (fromProjectId) {
+      generateStoryboardMutation.mutate({
+        projectId: fromProjectId,
+        durationSeconds: 15,
+        aspectRatio: "9:16",
+      });
+      return;
+    }
+    setGenerateError(null);
+    setGenerateDialogOpen(true);
+  };
   const visibleFacts = useMemo(() => {
     if (statusFilter === "all") return allFacts;
     return allFacts.filter((fact) => fact.status === statusFilter);
@@ -413,15 +505,51 @@ export function ProductDetailPage() {
           <span>{t("detailBackToProducts")}</span>
         </Link>
 
-        {fromProjectId ? (
-          <PrimaryButton asChild size="sm">
-            <Link to={`/projects/${fromProjectId}`} className="no-underline">
-              <span>{t("detailBackToProject")}</span>
-              <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
-            </Link>
+        <div className="flex flex-wrap items-center gap-sm">
+          {fromProjectId ? (
+            <SecondaryButton asChild size="sm">
+              <Link to={`/projects/${fromProjectId}`} className="no-underline">
+                <span>{t("detailBackToProject")}</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            </SecondaryButton>
+          ) : null}
+          <PrimaryButton
+            size="sm"
+            disabled={confirmedEligibleCount === 0}
+            loading={generateStoryboardMutation.isPending}
+            onClick={handleStartGenerateClick}
+            data-testid="btn-generate-storyboard"
+          >
+            <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+            <span>
+              {generateStoryboardMutation.isPending
+                ? t("generateStoryboardSubmitting")
+                : t("generateStoryboardBtn")}
+            </span>
           </PrimaryButton>
-        ) : null}
+        </div>
       </div>
+
+      {confirmedEligibleCount === 0 ? (
+        <div
+          role="status"
+          data-testid="generate-storyboard-disabled-hint"
+          className="rounded-md border border-risk-line bg-risk-soft px-md py-sm text-label-sm text-risk"
+        >
+          {t("generateStoryboardNeedConfirmedHint")}
+        </div>
+      ) : null}
+
+      {generateError ? (
+        <div
+          role="alert"
+          data-testid="generate-storyboard-error"
+          className="rounded-md border border-risk-line bg-risk-soft px-md py-sm text-label-sm text-risk"
+        >
+          {generateError}
+        </div>
+      ) : null}
 
       <Card>
         <div className="flex flex-wrap items-start gap-lg">
@@ -708,6 +836,55 @@ export function ProductDetailPage() {
             </ul>
           </div>
         ) : null}
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={generateDialogOpen}
+        onOpenChange={(open) => {
+          if (!generateStoryboardMutation.isPending) setGenerateDialogOpen(open);
+        }}
+        title={t("generateStoryboardDialogTitle")}
+        description={t("generateStoryboardDialogDesc")}
+        confirmLabel={t("generateStoryboardConfirmBtn")}
+        onConfirm={() => {
+          generateStoryboardMutation.mutate({
+            projectId: null,
+            durationSeconds: genDuration === "30" ? 30 : 15,
+            aspectRatio: genAspect,
+          });
+        }}
+      >
+        <div className="flex flex-col gap-md">
+          <div className="flex flex-col gap-xs">
+            <span className="text-label text-on-surface-body">
+              {t("generateStoryboardDurationLabel")}
+            </span>
+            <SegmentedControl<"15" | "30">
+              ariaLabel={t("generateStoryboardDurationLabel")}
+              value={genDuration}
+              onChange={setGenDuration}
+              options={[
+                { value: "15", label: "15s" },
+                { value: "30", label: "30s" },
+              ]}
+            />
+          </div>
+          <div className="flex flex-col gap-xs">
+            <span className="text-label text-on-surface-body">
+              {t("generateStoryboardAspectLabel")}
+            </span>
+            <SegmentedControl<"9:16" | "16:9" | "1:1">
+              ariaLabel={t("generateStoryboardAspectLabel")}
+              value={genAspect}
+              onChange={setGenAspect}
+              options={[
+                { value: "9:16", label: "9:16" },
+                { value: "16:9", label: "16:9" },
+                { value: "1:1", label: "1:1" },
+              ]}
+            />
+          </div>
+        </div>
       </ConfirmDialog>
     </div>
   );

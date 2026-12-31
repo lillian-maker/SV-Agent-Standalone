@@ -301,6 +301,93 @@ class TenantQuotaService:
             active_shots=active_shots,
         )
 
+    async def enforce_included_operation_quota(
+        self,
+        *,
+        project_id: UUID | None = None,
+        channel: str = "studio",
+        now: datetime | None = None,
+        pricing_kind: str | None = None,
+    ) -> QuotaUsageSnapshot:
+        """Block 0-credit :included operations when B8 credit quotas are 0 or exhausted.
+
+        In B8 semantics (test_b8_quotas_and_concurrency.py / tenant_quotas.py),
+        limit=0 strictly means FORBIDDEN (never unlimited).
+        Caller MUST hold the tenant points account row lock (`lock_tenant_account()`).
+        """
+        current = now or datetime.now(UTC)
+        effective = await self.get_effective_quota()
+        d_start, d_end, d_retry = compute_daily_window(current, effective.quota_timezone)
+        m_start, m_end, m_retry = compute_monthly_window(current, effective.quota_timezone)
+        d_active, d_settled = await self._repo.get_window_credit_usage(
+            window_start=d_start, window_end=d_end, pricing_kind=pricing_kind
+        )
+        m_active, m_settled = await self._repo.get_window_credit_usage(
+            window_start=m_start, window_end=m_end, pricing_kind=pricing_kind
+        )
+        daily_used = d_active + d_settled
+        monthly_used = m_active + m_settled
+
+        if effective.single_run_credit_limit == 0:
+            _record_quota_reject("single_run_credits", channel)
+            raise QuotaExceededError(
+                "QUOTA_SINGLE_RUN_CREDITS_EXCEEDED",
+                "Tenant single-run credit limit is 0; generation is disabled.",
+                http_status=429,
+                limit=0,
+                used=0,
+                requested=0,
+                window_timezone=effective.quota_timezone,
+            )
+        if effective.daily_credit_limit == 0 or daily_used >= effective.daily_credit_limit:
+            _record_quota_reject("daily_credits", channel)
+            raise QuotaExceededError(
+                "QUOTA_DAILY_CREDITS_EXCEEDED",
+                (
+                    f"Daily credits {daily_used} have reached tenant limit "
+                    f"{effective.daily_credit_limit} ({effective.quota_timezone})."
+                ),
+                http_status=429,
+                retry_after_seconds=d_retry,
+                limit=effective.daily_credit_limit,
+                used=daily_used,
+                requested=0,
+                window_timezone=effective.quota_timezone,
+                window_resets_at=d_end,
+            )
+        if effective.monthly_credit_limit == 0 or monthly_used >= effective.monthly_credit_limit:
+            _record_quota_reject("monthly_credits", channel)
+            raise QuotaExceededError(
+                "QUOTA_MONTHLY_CREDITS_EXCEEDED",
+                (
+                    f"Monthly credits {monthly_used} have reached tenant limit "
+                    f"{effective.monthly_credit_limit} ({effective.quota_timezone})."
+                ),
+                http_status=429,
+                retry_after_seconds=m_retry,
+                limit=effective.monthly_credit_limit,
+                used=monthly_used,
+                requested=0,
+                window_timezone=effective.quota_timezone,
+                window_resets_at=m_end,
+            )
+
+        active_projects = await self._repo.count_active_projects()
+        active_shots = await self._repo.count_active_shots()
+        return QuotaUsageSnapshot(
+            effective=effective,
+            daily_used_credits=daily_used,
+            daily_window_start=d_start,
+            daily_window_end=d_end,
+            daily_retry_after_seconds=d_retry,
+            monthly_used_credits=monthly_used,
+            monthly_window_start=m_start,
+            monthly_window_end=m_end,
+            monthly_retry_after_seconds=m_retry,
+            active_projects=active_projects,
+            active_shots=active_shots,
+        )
+
     async def enforce_batch_variant_limit(
         self, variant_count: int, *, channel: str = "studio"
     ) -> EffectiveTenantQuota:

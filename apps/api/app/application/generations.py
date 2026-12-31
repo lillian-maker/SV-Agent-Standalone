@@ -78,6 +78,47 @@ class AudienceProfileUnsupportedError(Exception):
     pass
 
 
+class DraftProjectInactiveError(Exception):
+    def __init__(self, code: str, message: str) -> None:
+        super().__init__(message)
+        self.code = code
+
+
+def _extract_studio_draft_project_id(generation: ScriptGenerationRecord) -> UUID | None:
+    cfg = generation.configuration if isinstance(generation.configuration, dict) else {}
+    studio_cfg = cfg.get("studio")
+    if not isinstance(studio_cfg, dict):
+        return None
+    raw_pid = studio_cfg.get("project_id")
+    if not isinstance(raw_pid, str) or not raw_pid.strip():
+        return None
+    try:
+        return UUID(raw_pid.strip())
+    except ValueError:
+        return None
+
+
+def _draft_inactive_error_for(project: Any) -> DraftProjectInactiveError | None:
+    if project is None:
+        return DraftProjectInactiveError(
+            "VIDEO_PROJECT_NOT_FOUND", "The owning draft project no longer exists."
+        )
+    if project.cancelled_at is not None or project.cancel_requested_at is not None:
+        return DraftProjectInactiveError(
+            "PROJECT_CANCELLED", "The owning draft project was cancelled."
+        )
+    if project.archived_at is not None:
+        if isinstance(project.brief, dict) and project.brief.get("promoted_to_project_id"):
+            return DraftProjectInactiveError(
+                "DRAFT_PROJECT_ALREADY_PROMOTED",
+                "The owning draft project was already promoted.",
+            )
+        return DraftProjectInactiveError(
+            "PROJECT_ARCHIVED", "The owning draft project was archived."
+        )
+    return None
+
+
 @dataclass(frozen=True, slots=True)
 class GenerationCommand:
     target_duration_seconds: int
@@ -87,6 +128,7 @@ class GenerationCommand:
     selected_fact_ids: tuple[UUID, ...] = ()
     excluded_fact_ids: tuple[UUID, ...] = ()
     promotion_fact_id: UUID | None = None
+    studio_context: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -202,6 +244,8 @@ class GenerationService:
             "promotion": promotion_configuration,
             "pattern_definition": compiled_pattern.model_dump(mode="json"),
         }
+        if command.studio_context:
+            configuration["studio"] = dict(command.studio_context)
         input_digest = canonical_digest(
             {
                 "snapshot_digest": snapshot.canonical_digest,
@@ -331,6 +375,14 @@ class GenerationWorker:
                 attempt_token=attempt_token,
             )
             return None
+        except DraftProjectInactiveError as exc:
+            await self._mark_failed(
+                job_id,
+                exc.code,
+                str(exc),
+                attempt_token=attempt_token,
+            )
+            return None
         except ProviderError as exc:
             await self._mark_failed(
                 job_id,
@@ -391,6 +443,14 @@ class GenerationWorker:
             generation = await ScriptRepository(session).get_generation(job.result_id)
             if generation is None:
                 raise LookupError(f"generation {job.result_id} does not exist")
+            studio_project_id = _extract_studio_draft_project_id(generation)
+            if studio_project_id is not None:
+                from app.adapters.db.video_project_repository import VideoProjectRepository
+
+                draft = await VideoProjectRepository(session).get(studio_project_id)
+                inactive = _draft_inactive_error_for(draft)
+                if inactive is not None:
+                    raise inactive
             products = ProductRepository(session)
             snapshot = await products.get_snapshot(generation.snapshot_id)
             if snapshot is None:
@@ -489,6 +549,22 @@ class GenerationWorker:
             generation = await ScriptRepository(session).get_generation(job.result_id)
             if generation is None:
                 raise LookupError(str(job.result_id))
+            studio_cfg = (
+                generation.configuration.get("studio")
+                if isinstance(generation.configuration, dict)
+                else None
+            )
+            studio_project_id = _extract_studio_draft_project_id(generation)
+            locked_draft: Any = None
+            if studio_project_id is not None:
+                from app.adapters.db.video_project_repository import VideoProjectRepository
+
+                locked_draft = await VideoProjectRepository(session).get_for_update(
+                    studio_project_id
+                )
+                inactive = _draft_inactive_error_for(locked_draft)
+                if inactive is not None:
+                    raise inactive
             products = ProductRepository(session)
             selected_by_id = await products.get_facts(
                 [UUID(raw_id) for raw_id in generation.selected_fact_ids], for_update=True
@@ -539,6 +615,36 @@ class GenerationWorker:
                 validation_report=report.model_dump(mode="json"),
             )
             await ScriptRepository(session).add_version(version)
+            if (
+                report.acceptable
+                and isinstance(studio_cfg, dict)
+                and studio_cfg.get("auto_create_storyboard") is True
+            ):
+                from dataclasses import replace as dc_replace
+                from datetime import UTC, datetime
+
+                from app.adapters.db.video_project_repository import VideoProjectRepository
+                from app.application.storyboard_reviews import StoryboardReviewService
+
+                stored_sb = await StoryboardReviewService(session).create(
+                    script_id=generation.id,
+                    version_id=version.id,
+                    operation_key=f"studio-auto:{job_id}",
+                )
+                if locked_draft is not None:
+                    now = datetime.now(UTC)
+                    sb_meta = dict(locked_draft.brief.get("storyboard_generation") or {})
+                    sb_meta["job_id"] = str(job_id)
+                    sb_meta["storyboard_id"] = str(stored_sb.record.id)
+                    sb_meta["updated_at"] = now.isoformat()
+                    updated_brief = {**locked_draft.brief, "storyboard_generation": sb_meta}
+                    updated_draft = dc_replace(
+                        locked_draft,
+                        brief=updated_brief,
+                        revision=locked_draft.revision + 1,
+                        updated_at=now,
+                    )
+                    await VideoProjectRepository(session).save(updated_draft)
             terminal = JobState.SUCCEEDED if report.acceptable else JobState.VALIDATION_FAILED
             await jobs.save(job.transition_to(terminal))
             return version.id

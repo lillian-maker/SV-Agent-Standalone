@@ -20,6 +20,7 @@ from app.adapters.db.models import (
     ProductSourceRecord,
     ScriptGenerationRecord,
     ScriptVersionRecord,
+    StoryboardApprovalEventRecord,
     StoryboardVersionRecord,
 )
 from app.adapters.db.points_ledger_repository import PointsLedgerRepository
@@ -230,6 +231,22 @@ async def _seed_storyboard(
             storyboard_digest=canonical_digest({"sb": str(sb_id)}),
             preview_contract_version="1.0",
             operation_key=f"sb-{sb_id.hex[:12]}",
+            created_at=now,
+        )
+    )
+    await session.flush()
+    session.add(
+        StoryboardApprovalEventRecord(
+            id=uuid4(),
+            storyboard_id=sb_id,
+            decision="approved",
+            reason="approved in test seed fixture",
+            storyboard_digest=canonical_digest({"sb": str(sb_id)}),
+            preflight_digest=canonical_digest({"pre": str(sb_id)}),
+            approval_digest=canonical_digest({"appr": str(sb_id)}),
+            validation_report={"ok": True, "passed": True, "acceptable": True, "findings": []},
+            operation_key=f"sb-appr-{sb_id.hex[:12]}",
+            event_sequence=1,
             created_at=now,
         )
     )

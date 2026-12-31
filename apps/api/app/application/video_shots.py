@@ -32,6 +32,7 @@ from app.domain.video.context_pointers import (
 )
 from app.domain.video.projects import (
     FactBindingMode,
+    FactSnapshotNotReady,
     ProjectCancelledError,
     VideoProject,
     VideoProjectStatus,
@@ -46,6 +47,7 @@ from app.domain.video.shots import (
     LegacyProjectReadOnlyError,
     ShotConcurrencyLimitError,
     ShotDurationInvalidError,
+    ShotDurationSumMismatchError,
     ShotKind,
     ShotLimitExceededError,
     ShotNotFoundError,
@@ -55,6 +57,7 @@ from app.domain.video.shots import (
     ShotSubmitActiveError,
     StoryboardBindingMismatchError,
     StoryboardNotApprovedError,
+    StoryboardStaleError,
     TransitionType,
     VideoShot,
     VideoShotVersion,
@@ -201,6 +204,8 @@ class StoryboardProjectCreateCommand:
     brief: Mapping[str, Any] | None = None
     target_duration_seconds: int = 15
     skip_script_gate: bool = False
+    approve_script_gate_from_storyboard: bool = False
+    sell_price_card_version: str | None = None
     created_by_user_id: str | None = None
     context_pointers: EcosystemContextPointers | Mapping[str, Any] | None = None
 
@@ -273,8 +278,34 @@ class VideoShotService:
         if storyboard is None:
             raise StoryboardNotFoundError(f"Storyboard {command.storyboard_id} was not found.")
         validation = storyboard.validation_report if isinstance(storyboard.validation_report, dict) else {}
-        if validation.get("ok") is False or validation.get("passed") is False:
+        if (
+            validation.get("acceptable") is False
+            or validation.get("ok") is False
+            or validation.get("passed") is False
+        ):
             raise StoryboardNotApprovedError("Storyboard validation has blocking failures.")
+        latest_approval = await self._scripts.get_latest_approval_event(storyboard.id)
+        if latest_approval is None or latest_approval.decision != "approved":
+            raise StoryboardNotApprovedError(
+                "Storyboard must be explicitly approved before creating a project."
+            )
+        # Re-verify freshness against locked product facts for real compiled storyboards.
+        script_version = await self._scripts.get_version(storyboard.script_version_id)
+        if script_version is not None:
+            generation = await self._scripts.get_generation(script_version.generation_id)
+            cfg = generation.configuration if generation is not None and isinstance(generation.configuration, dict) else {}
+            if generation is not None and isinstance(cfg.get("pattern_definition"), Mapping):
+                from app.application.storyboards import StoryboardPreflightService
+
+                preflight = await StoryboardPreflightService(self._session).load(
+                    script_id=generation.id,
+                    version_id=script_version.id,
+                    lock_facts=True,
+                )
+                if preflight.status != "ready":
+                    raise StoryboardStaleError(
+                        "Storyboard facts or contract are no longer ready; regenerate before creating a project."
+                    )
         if command.target_duration_seconds not in (15, 30):
             raise ShotDurationInvalidError("target_duration_seconds must be 15 or 30.")
         max_shots = max_shots_for_target_duration(command.target_duration_seconds)
@@ -295,19 +326,24 @@ class VideoShotService:
 
         selected_fact_ids = tuple(UUID(str(x)) for x in (storyboard.selected_fact_ids or ()))
         excluded_fact_ids = tuple(UUID(str(x)) for x in (storyboard.excluded_fact_ids or ()))
-        binding = await resolve_and_validate_binding(
-            self._session,
-            scene=command.scene,
-            product_id=snapshot.source_id,
-            fact_snapshot_id=storyboard.snapshot_id,
-            selected_fact_ids=selected_fact_ids,
-            excluded_fact_ids=excluded_fact_ids,
-        )
+        try:
+            binding = await resolve_and_validate_binding(
+                self._session,
+                scene=command.scene,
+                product_id=snapshot.source_id,
+                fact_snapshot_id=storyboard.snapshot_id,
+                selected_fact_ids=selected_fact_ids,
+                excluded_fact_ids=excluded_fact_ids,
+            )
+        except FactSnapshotNotReady as exc:
+            raise StoryboardStaleError(str(exc)) from exc
 
         brief = dict(command.brief or {})
         brief.setdefault("product_name", snapshot.title)
         brief.setdefault("duration_seconds", command.target_duration_seconds)
         brief.setdefault("aspect_ratio", str(raw_draft.get("aspect_ratio") or "9:16"))
+        if raw_draft.get("language"):
+            brief.setdefault("language", str(raw_draft["language"]))
         language = str(brief.get("language") or "zh-CN")
         speed = _safe_float(brief.get("tts_speed"), 1.0)
 
@@ -332,24 +368,38 @@ class VideoShotService:
             source_storyboard_version_id=storyboard.id,
             source_script_version_id=storyboard.script_version_id,
             target_duration_seconds=command.target_duration_seconds,
-            sell_price_card_version=settings.sell_price_card_version,
+            sell_price_card_version=(
+                command.sell_price_card_version or settings.sell_price_card_version
+            ),
             context_pointers=validated_ctx.to_dict(),
         )
 
-        # Skip prior text steps; pause at script gate unless explicitly skipped (Q2=A).
+        # Skip prior text steps; Q5-A: only skip script gate when explicitly approved via
+        # studio route AND verified above against latest storyboard approval event.
+        auto_approve_script_gate = bool(
+            command.approve_script_gate_from_storyboard and latest_approval.decision == "approved"
+        )
         updated_steps = []
         pause_index: int | None = None
         first_media_index: int | None = None
         for idx, step in enumerate(project.steps):
             if step.key in _PRIOR_TEXT_STEP_KEYS:
                 status = VideoStepStatus.SKIPPED
-                output: dict[str, Any] | None = {
+                output: dict[str, Any] = {
                     "skipped": True,
                     "reason": "bound_to_storyboard_version",
                     "source_storyboard_version_id": str(storyboard.id),
                 }
-                if step.gate_after is GateKey.SCRIPT and not command.skip_script_gate:
-                    pause_index = idx
+                if step.gate_after is GateKey.SCRIPT:
+                    if auto_approve_script_gate:
+                        output = {
+                            **output,
+                            "gate_decision": "approved",
+                            "gate_rationale": "approved_via_storyboard_review",
+                            "storyboard_approval_event_id": str(latest_approval.id),
+                        }
+                    elif not command.skip_script_gate:
+                        pause_index = idx
                 updated_steps.append(
                     replace(step, status=status, output=output, started_at=now, finished_at=now)
                 )
@@ -386,18 +436,40 @@ class VideoShotService:
                 or f"Shot {idx}"
             ).strip()
             voiceover = str(item.get("voiceover") or item.get("voiceover_text") or "").strip()
-            caption = str(item.get("on_screen_text") or item.get("caption_text") or "").strip()
-            raw_dur = item.get("duration_seconds", max(1, command.target_duration_seconds // len(raw_shots)))
-            dur = validate_shot_duration(round(float(raw_dur)))
+            caption = str(
+                item.get("caption")
+                or item.get("on_screen_text")
+                or item.get("caption_text")
+                or ""
+            ).strip()
+            start_sec = item.get("start_seconds")
+            end_sec = item.get("end_seconds")
+            if (
+                isinstance(start_sec, (int, float))
+                and not isinstance(start_sec, bool)
+                and isinstance(end_sec, (int, float))
+                and not isinstance(end_sec, bool)
+                and float(end_sec) > float(start_sec)
+            ):
+                raw_dur: float = float(end_sec) - float(start_sec)
+            else:
+                raw_dur = float(
+                    item.get(
+                        "duration_seconds",
+                        max(1, command.target_duration_seconds // len(raw_shots)),
+                    )
+                )
+            dur = validate_shot_duration(round(raw_dur))
             validate_shot_voiceover_duration(
                 voiceover,
                 duration_seconds=dur,
                 language=language,
                 speed=speed,
             )
-            shot_fact_ids = tuple(
-                UUID(str(fid)) for fid in (item.get("bound_fact_ids") or ())
-            )
+            raw_fact_ids = item.get("supported_fact_ids")
+            if not raw_fact_ids:
+                raw_fact_ids = item.get("bound_fact_ids")
+            shot_fact_ids = tuple(UUID(str(fid)) for fid in (raw_fact_ids or ()))
             if shot_fact_ids:
                 await self._verify_shot_fact_ids(project, shot_fact_ids)
             raw_t = str(item.get("transition_type") or "none").strip().lower()
@@ -433,6 +505,12 @@ class VideoShotService:
                 )
             )
 
+        total_shot_duration = sum(s.duration_seconds for s in parsed_shots)
+        if total_shot_duration != command.target_duration_seconds:
+            raise ShotDurationSumMismatchError(
+                f"Storyboard shot durations sum to {total_shot_duration}s, "
+                f"expected {command.target_duration_seconds}s."
+            )
         if parsed_shots:
             validate_shots_provider_duration_preflight(
                 [s.duration_seconds for s in parsed_shots],
@@ -460,6 +538,22 @@ class VideoShotService:
                 project.id,
                 EVENT_GATE_AWAITING_DECISION,
                 build_gate_awaiting_decision_payload(gate_key="script"),
+                occurred_at=now,
+            )
+        elif auto_approve_script_gate:
+            from app.domain.video.stream_events import (
+                EVENT_GATE_DECIDED,
+                build_gate_decided_payload,
+            )
+
+            await self._shots.append_stream_event(
+                project.id,
+                EVENT_GATE_DECIDED,
+                build_gate_decided_payload(
+                    gate_key="script",
+                    decision="approved",
+                    rationale="approved_via_storyboard_review",
+                ),
                 occurred_at=now,
             )
         return project, parsed_shots
