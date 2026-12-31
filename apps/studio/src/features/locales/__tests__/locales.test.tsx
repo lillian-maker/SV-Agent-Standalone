@@ -500,4 +500,249 @@ describe("F6 FactTranslationsTab and LocaleDerivationPage", () => {
     });
     expect(card.querySelector(".studio-video-stage-vertical")).toBeNull();
   });
+
+  it("uses project language=en-US as sourceLocale and restricts target locale options to zh-CN only", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get("/api/v1/studio/metadata", () =>
+        HttpResponse.json({
+          durations_seconds: [15, 30],
+          aspect_ratios: ["9:16"],
+          quality_tiers: [{ key: "standard", label: "Standard" }],
+          transitions: [{ key: "none", label: "None" }],
+          voices: [],
+          upload_limits: {
+            image_max_bytes: 1000,
+            video_max_bytes: 1000,
+            image_mime_types: ["image/png"],
+            video_mime_types: ["video/mp4"],
+          },
+          feature_flags: {
+            reference_video_intent: false,
+            viral_replication: false,
+            batch_variants: false,
+            multi_aspect_ratio: false,
+            avatar_dubbing: true,
+            ticket_auth: false,
+          },
+          links: { billing_manage_url: null, help_url: null, terms_url: null, privacy_url: null },
+        }),
+      ),
+      http.get("/api/v1/studio/video-projects/proj-1", () =>
+        HttpResponse.json({
+          id: "proj-1",
+          title: "English Source Video",
+          status: "completed",
+          target_duration_seconds: 15,
+          aspect_ratio: "9:16",
+          product_id: "prod-1",
+          language: "en-US",
+          source_locale: null,
+          gates: [],
+          credits_reserved: 0,
+          credits_settled: 0,
+          credits_released: 0,
+          provisional: true,
+          latest_event_sequence: 0,
+          final_video_url: null,
+          delivery_envelope_ready: false,
+          is_legacy_single_clip: false,
+          error_code: null,
+          context_pointers: {
+            tenant_id: "t-1",
+            scope_id: null,
+            matter_id: null,
+            case_id: null,
+            metric_version: null,
+          },
+          created_at: "2026-12-31T00:00:00Z",
+          updated_at: "2026-12-31T00:00:00Z",
+        }),
+      ),
+      http.get("/api/v1/studio/talent-assets", () =>
+        HttpResponse.json({
+          items: [],
+          supported_locales: ["zh-CN", "en-US"],
+          tenant_upload_enabled: false,
+        }),
+      ),
+      http.get("/api/v1/studio/video-projects", () =>
+        HttpResponse.json({ items: [], next_cursor: null, has_more: false }),
+      ),
+    );
+
+    wrapRoute(<LocaleDerivationPage />);
+    expect(await screen.findByText(/源语言: en-US/)).toBeVisible();
+    const targetCombo = screen.getByRole("combobox", { name: "目标语言" });
+    await user.click(targetCombo);
+    const options = await screen.findAllByRole("option");
+    expect(options.map((el) => el.textContent?.trim())).toEqual(["zh-CN"]);
+  });
+
+  it("shows TRANSLATION_MARKET_PROHIBITED when edited confirmation hits prohibited terms", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get("/api/v1/products/prod-1/fact-translations", () =>
+        HttpResponse.json({
+          items: [
+            {
+              id: "tr-edit-1",
+              fact_id: "f-1",
+              snapshot_id: "s-1",
+              locale: "en-US",
+              version: 1,
+              source_claim_sha256: "a".repeat(64),
+              translated_claim: "Draft claim",
+              status: "proposed",
+              origin: "machine_draft",
+              confirmed_by: null,
+              confirmed_at: null,
+              created_at: "2026-12-31T00:00:00Z",
+            },
+          ],
+          price_card_version: "sell-provisional-v3",
+          provisional: true,
+        }),
+      ),
+      http.post("/api/v1/products/prod-1/fact-translations/tr-edit-1/confirm", () =>
+        HttpResponse.json(
+          {
+            type: "/problems/translation-market-prohibited",
+            title: "Prohibited",
+            status: 422,
+            detail: "Prohibited english detail",
+            code: "TRANSLATION_MARKET_PROHIBITED",
+            request_id: "req-edit-proh",
+          },
+          { status: 422, headers: { "Content-Type": "application/problem+json" } },
+        ),
+      ),
+    );
+
+    wrapRoute(
+      <FactTranslationsTab
+        productId="prod-1"
+        sourceClaimsById={{ "f-1": "温和护理" }}
+      />,
+      "/projects/proj-1/locales",
+    );
+    await user.click(await screen.findByTestId("btn-edit-tr-edit-1"));
+    const ta = screen.getByRole("textbox");
+    await user.clear(ta);
+    await user.type(ta, "Banned term claim");
+    await user.click(screen.getByTestId("btn-save-confirm-tr-edit-1"));
+
+    const banner = await screen.findByTestId("translations-error-banner");
+    expect(banner).toHaveTextContent("未保存");
+    expect(banner).toHaveTextContent("未扣点");
+    expect(banner.textContent).not.toContain("Prohibited english detail");
+  });
+
+  it("displays TARGET_REGION_NOT_ENABLED copy on LocaleDerivationPage form error", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.get("/api/v1/studio/metadata", () =>
+        HttpResponse.json({
+          durations_seconds: [15, 30],
+          aspect_ratios: ["9:16"],
+          quality_tiers: [{ key: "standard", label: "Standard" }],
+          transitions: [{ key: "none", label: "None" }],
+          voices: [{ id: "vc-1", label: "Clear Voice", language: "en-US" }],
+          upload_limits: {
+            image_max_bytes: 1000,
+            video_max_bytes: 1000,
+            image_mime_types: ["image/png"],
+            video_mime_types: ["video/mp4"],
+          },
+          feature_flags: {
+            reference_video_intent: false,
+            viral_replication: false,
+            batch_variants: false,
+            multi_aspect_ratio: false,
+            avatar_dubbing: true,
+            ticket_auth: false,
+          },
+          links: { billing_manage_url: null, help_url: null, terms_url: null, privacy_url: null },
+        }),
+      ),
+      http.get("/api/v1/studio/video-projects/proj-1", () =>
+        HttpResponse.json({
+          id: "proj-1",
+          title: "Source Demo",
+          status: "completed",
+          target_duration_seconds: 15,
+          aspect_ratio: "9:16",
+          product_id: "prod-1",
+          language: "zh-CN",
+          gates: [],
+          credits_reserved: 0,
+          credits_settled: 0,
+          credits_released: 0,
+          provisional: true,
+          latest_event_sequence: 0,
+          final_video_url: null,
+          delivery_envelope_ready: false,
+          is_legacy_single_clip: false,
+          error_code: null,
+          context_pointers: {
+            tenant_id: "t-1",
+            scope_id: null,
+            matter_id: null,
+            case_id: null,
+            metric_version: null,
+          },
+          created_at: "2026-12-31T00:00:00Z",
+          updated_at: "2026-12-31T00:00:00Z",
+        }),
+      ),
+      http.get("/api/v1/studio/talent-assets", () =>
+        HttpResponse.json({
+          items: [
+            {
+              id: "vc-1",
+              owner_scope: "platform",
+              asset_code: "voice-en-1",
+              subject_type: "voice",
+              display_label: "Clear Voice",
+              supported_locales: ["en-US"],
+              allowed_shot_kinds: ["standard_gen", "avatar_talking_head"],
+              allowed_regions: ["US", "CN"],
+              rights_status: "authorized",
+              review_status: "approved",
+              rights_expires_at: "2099-12-31T00:00:00Z",
+              ai_disclosure_required: true,
+              consent_policy_version: "avatar-rights-v1",
+            },
+          ],
+          supported_locales: ["zh-CN", "en-US"],
+          tenant_upload_enabled: false,
+        }),
+      ),
+      http.get("/api/v1/studio/video-projects", () =>
+        HttpResponse.json({ items: [], next_cursor: null, has_more: false }),
+      ),
+      http.post("/api/v1/studio/video-projects/proj-1/derive-locales", () =>
+        HttpResponse.json(
+          {
+            type: "/problems/target-region-not-enabled",
+            title: "Target region not enabled",
+            status: 422,
+            detail: "Region disabled",
+            code: "TARGET_REGION_NOT_ENABLED",
+            request_id: "req-reg-err",
+          },
+          { status: 422, headers: { "Content-Type": "application/problem+json" } },
+        ),
+      ),
+    );
+
+    wrapRoute(<LocaleDerivationPage />);
+    const voiceCombo = await screen.findByRole("combobox", { name: "授权音色（必选）" });
+    await user.click(voiceCombo);
+    await user.click(await screen.findByRole("option", { name: /Clear Voice/ }));
+    await user.click(screen.getByTestId("btn-estimate-derive"));
+    const err = await screen.findByTestId("derive-form-error");
+    expect(err).toHaveTextContent("该地区暂未开放数字人与多语言投放。");
+    expect(err).toHaveTextContent("请选择中国或美国");
+  });
 });

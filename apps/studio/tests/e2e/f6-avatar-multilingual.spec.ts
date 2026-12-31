@@ -76,7 +76,6 @@ async function installF6Routes(page: Page, options?: { avatarDubbing?: boolean; 
   const avatarDubbing = options?.avatarDubbing ?? true;
   const aiRegion = options?.aiRegion ?? "CN";
   let transStatus: "proposed" | "confirmed" = "proposed";
-  let derivedCreated = false;
   let aiVisible = true;
 
   await page.route("**/api/v1/studio/metadata", async (route) => {
@@ -150,6 +149,8 @@ async function installF6Routes(page: Page, options?: { avatarDubbing?: boolean; 
         latest_event_sequence: 0,
         final_video_url: `/api/v1/video-projects/${PROJECT_ID}/artifact`,
         delivery_envelope_ready: true,
+        language: "zh-CN",
+        source_locale: null,
         context_pointers: {
           tenant_id: "t-1",
           scope_id: null,
@@ -311,21 +312,6 @@ async function installF6Routes(page: Page, options?: { avatarDubbing?: boolean; 
     });
   });
 
-  await page.route("**/api/v1/credits/estimate", async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        estimated_credits: 300,
-        breakdown: [{ item_key: "avatar_video", label: "Avatar", credits: 300 }],
-        price_card_version: "sell-provisional-v3",
-        provisional: true,
-        available_credits: 2480,
-        sufficient_balance: true,
-      }),
-    });
-  });
-
   await page.route(
     new RegExp(`/api/v1/products/${PRODUCT_ID}/fact-translations(/|$|\\?)`),
     async (route) => {
@@ -396,74 +382,6 @@ async function installF6Routes(page: Page, options?: { avatarDubbing?: boolean; 
     await route.continue();
   });
 
-  await page.route(`**/api/v1/studio/video-projects?parent_project_id=${PROJECT_ID}*`, async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        items: derivedCreated
-          ? [
-              {
-                id: CHILD_PROJECT_ID,
-                title: "Demo Avatar Project [en-US]",
-                status: "completed",
-                target_duration_seconds: 15,
-                aspect_ratio: "9:16",
-                derivation_kind: "multilingual_dub",
-                parent_project_id: PROJECT_ID,
-                created_at: "2026-12-31T00:00:00Z",
-                updated_at: "2026-12-31T00:00:00Z",
-              },
-            ]
-          : [],
-        next_cursor: null,
-        has_more: false,
-      }),
-    });
-  });
-
-  await page.route(`**/api/v1/studio/video-projects/${PROJECT_ID}/derive-locales`, async (route) => {
-    const body = route.request().postDataJSON() as { dry_run?: boolean };
-    if (body.dry_run === true) {
-      await route.fulfill({
-        status: 201,
-        contentType: "application/json",
-        body: JSON.stringify({
-          parent_project_id: PROJECT_ID,
-          source_locale: "zh-CN",
-          target_locale: "en-US",
-          target_region: "US",
-          derivation_kind: "multilingual_dub",
-          derivation_mode: "dub_only",
-          estimated_credits: 55,
-          provisional: true,
-          available_credits: 2480,
-          sufficient_balance: true,
-        }),
-      });
-      return;
-    }
-    derivedCreated = true;
-    await route.fulfill({
-      status: 201,
-      contentType: "application/json",
-      body: JSON.stringify({
-        project_id: CHILD_PROJECT_ID,
-        parent_project_id: PROJECT_ID,
-        source_locale: "zh-CN",
-        target_locale: "en-US",
-        target_region: "US",
-        derivation_kind: "multilingual_dub",
-        derivation_mode: "dub_only",
-        status: "completed",
-        estimated_credits: 55,
-        provisional: true,
-        voice_asset_id: VOICE_ID,
-        avatar_asset_id: null,
-      }),
-    });
-  });
-
   await page.route("**/api/v1/video-projects/*/shots/*/generate", async (route) => {
     await route.fulfill({
       status: 202,
@@ -518,7 +436,8 @@ test.describe("F6 Avatar & Multilingual E2E", () => {
     await page.getByTestId(`shot-edit-${SHOT_ID}`).click();
     await expect(page.getByTestId("shot-detail-drawer")).toBeVisible();
     await expect(page.getByTestId("shot-talent-section")).toBeVisible();
-    await expect(page.getByTestId("shot-talent-estimate")).toHaveText(/暂定/);
+    await expect(page.getByTestId("shot-talent-estimate")).toContainText("304");
+    await expect(page.getByTestId("shot-talent-estimate")).toContainText("暂定");
     await page.getByTestId("drawer-close-btn").click();
 
     // Verify AI disclosure CN mandatory checkbox
@@ -548,6 +467,8 @@ test.describe("F6 Avatar & Multilingual E2E", () => {
     await page.getByRole("combobox", { name: "授权音色（必选）" }).click();
     await page.getByRole("option", { name: /Clear Studio Voice/ }).click();
     await page.getByTestId("btn-estimate-derive").click();
+    await expect(page.getByTestId("locale-derivation-page")).toContainText("55");
+    await expect(page.getByTestId("locale-derivation-page")).toContainText("暂定");
     await expect(page.getByTestId("btn-submit-derive")).toBeEnabled();
     await page.getByTestId("btn-submit-derive").click();
     await expect(page.getByTestId(`derived-child-${CHILD_PROJECT_ID}`)).toBeVisible();
@@ -752,6 +673,116 @@ test.describe("F6 Avatar & Multilingual E2E", () => {
       "POST /api/v1/video-projects/{id}/shots/{sid}/regenerate",
       "POST /api/v1/video-projects/{id}/assemble",
     ]);
+  });
+
+  test("shows failed child error_code from summary list and TARGET_REGION_NOT_ENABLED on shot creation", async ({
+    page,
+  }) => {
+    const FAILED_CHILD_ID = "88888888-8888-4888-8888-888888888899";
+    await installF6Routes(page, { avatarDubbing: true, aiRegion: "US" });
+
+    // Real StudioProjectSummary list item shape with error_code
+    await page.route(`**/api/v1/studio/video-projects?parent_project_id=${PROJECT_ID}*`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          items: [
+            {
+              id: FAILED_CHILD_ID,
+              title: "Demo Avatar Project [en-US] Failed",
+              status: "failed",
+              target_duration_seconds: 15,
+              aspect_ratio: "9:16",
+              shot_count: 1,
+              credits_settled: 0,
+              provisional: true,
+              derivation_kind: "multilingual_dub",
+              parent_project_id: PROJECT_ID,
+              error_code: "TALENT_LICENSE_EXPIRED",
+              created_at: "2026-12-31T00:00:00Z",
+              updated_at: "2026-12-31T00:00:00Z",
+            },
+          ],
+          next_cursor: null,
+          has_more: false,
+        }),
+      });
+    });
+
+    await login(page, `/projects/${PROJECT_ID}/locales`);
+    await expect(page.getByTestId("locale-derivation-page")).toBeVisible();
+    const failedErr = page.getByTestId(`derived-child-error-${FAILED_CHILD_ID}`);
+    await expect(failedErr).toBeVisible();
+    await expect(failedErr).toContainText("授权已过期");
+    await expect(failedErr.getByRole("button", { name: "更换音色" })).toBeVisible();
+
+    // Verify TARGET_REGION_NOT_ENABLED on AddShotDialog (POST /shots)
+    await page.route(`**/api/v1/studio/video-projects/${PROJECT_ID}`, async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          id: PROJECT_ID,
+          title: "Active Avatar Project",
+          status: "in_progress",
+          target_duration_seconds: 15,
+          aspect_ratio: "9:16",
+          product_id: PRODUCT_ID,
+          product_title: "Demo Product",
+          language: "zh-CN",
+          source_locale: null,
+          is_legacy_single_clip: false,
+          gates: [
+            { gate_key: "script", status: "approved", updated_at: "2026-12-31T00:00:00Z" },
+            { gate_key: "keyframes", status: "pending", updated_at: "2026-12-31T00:00:00Z" },
+            { gate_key: "clips", status: "pending", updated_at: "2026-12-31T00:00:00Z" },
+            { gate_key: "final", status: "pending", updated_at: "2026-12-31T00:00:00Z" },
+          ],
+          credits_reserved: 0,
+          credits_settled: 0,
+          credits_released: 0,
+          provisional: true,
+          latest_event_sequence: 0,
+          final_video_url: null,
+          delivery_envelope_ready: false,
+          context_pointers: {
+            tenant_id: "t-1",
+            scope_id: null,
+            matter_id: null,
+            case_id: null,
+            metric_version: null,
+          },
+          error_code: null,
+          created_at: "2026-12-31T00:00:00Z",
+          updated_at: "2026-12-31T00:00:00Z",
+        }),
+      });
+    });
+    await page.route(`**/api/v1/video-projects/${PROJECT_ID}/shots`, async (route) => {
+      if (route.request().method() === "POST") {
+        await route.fulfill({
+          status: 422,
+          contentType: "application/problem+json",
+          body: JSON.stringify({
+            type: "/problems/target-region-not-enabled",
+            title: "Target region not enabled",
+            status: 422,
+            detail: "Raw English region error must not leak",
+            code: "TARGET_REGION_NOT_ENABLED",
+            request_id: "req-add-shot-reg",
+          }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+
+    await page.goto(`/projects/${PROJECT_ID}`);
+    await expect(page.getByTestId("project-workspace-page")).toBeVisible();
+    await page.getByTestId("btn-add-shot").click();
+    await page.getByRole("button", { name: "添加镜头" }).click();
+    await expect(page.getByRole("alert").first()).toContainText("该地区暂未开放数字人与多语言投放。");
   });
 
   test("hides all entries and returns 404 on /projects/:id/locales when avatar_dubbing is off", async ({

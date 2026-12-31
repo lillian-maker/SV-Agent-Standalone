@@ -21,18 +21,25 @@ import { VideoPlayer, type VideoAspectRatio } from "../../components/ui/VideoPla
 import { useI18n } from "../../i18n/useI18n";
 import { generateClientId } from "../operationRecovery";
 import { useDocumentHidden } from "../polling/useVisibilityPolling";
-import { filterEligibleTalentAssets, formatLicenseExpiryDate, talentApi } from "../talent/api";
+import {
+  filterEligibleTalentAssets,
+  formatLicenseExpiryDate,
+  talentApi,
+  type UpdateAiDisclosureInput,
+} from "../talent/api";
 import { AiDisclosureControl } from "../talent/components/AiDisclosureControl";
-import { mapB9Error, mapB9UnknownError } from "../talent/errorMap";
-import { getTalentMessages } from "../talent/messages";
 import {
   SUPPORTED_LOCALES,
   TARGET_REGION_OPTIONS,
-  type DeriveLocalesOutputCompat,
-  type ProjectDerivationCompat,
-  type UpdateAiDisclosureInput,
-} from "../talent/w4Fix2Compat";
-import { localesApi, type StudioProjectSummary } from "./api";
+  type SupportedLocaleCode,
+} from "../talent/constants";
+import { mapB9Error, mapB9UnknownError } from "../talent/errorMap";
+import { getTalentMessages } from "../talent/messages";
+import {
+  localesApi,
+  type DeriveLocalesDryRunOutput,
+  type StudioProjectSummary,
+} from "./api";
 import { getLocalesMessages } from "./messages";
 import { isDerivedProjectTerminal, mapDerivedProjectStatus } from "./statusMap";
 
@@ -65,16 +72,19 @@ export function LocaleDerivationPage() {
     enabled: Boolean(projectId) && avatarEnabled,
   });
 
-  const sourceProject = sourceProjectQuery.data as
-    | (typeof sourceProjectQuery.data & ProjectDerivationCompat)
-    | undefined;
-  const sourceLocale = "zh-CN";
+  const sourceProject = sourceProjectQuery.data;
+  const sourceLocale = sourceProject?.language || sourceProject?.source_locale || "zh-CN";
   const targetLocaleOptions = useMemo(
     () => SUPPORTED_LOCALES.filter((loc) => loc !== sourceLocale),
     [sourceLocale],
   );
 
-  const [targetLocale, setTargetLocale] = useState<string>(targetLocaleOptions[0] ?? "en-US");
+  const [targetLocale, setTargetLocale] = useState<string>("");
+  const effectiveTargetLocale = targetLocaleOptions.includes(
+    targetLocale as SupportedLocaleCode,
+  )
+    ? targetLocale
+    : (targetLocaleOptions[0] ?? "");
   const [targetRegion, setTargetRegion] = useState<string>("US");
   const [mode, setMode] = useState<"dub_only" | "dub_and_lipsync">("dub_only");
   const [voiceAssetId, setVoiceAssetId] = useState<string>("");
@@ -84,7 +94,7 @@ export function LocaleDerivationPage() {
     acknowledge_disclosure_responsibility: false,
   });
 
-  const [estimate, setEstimate] = useState<DeriveLocalesOutputCompat | null>(null);
+  const [estimate, setEstimate] = useState<DeriveLocalesDryRunOutput | null>(null);
   const [isEstimating, setIsEstimating] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState<{ code: string; headline: string; action: string } | null>(null);
@@ -97,16 +107,16 @@ export function LocaleDerivationPage() {
   const formCardRef = useRef<HTMLDivElement | null>(null);
 
   const assetsQuery = useQuery({
-    queryKey: ["studio", "talent-assets", "derive", targetLocale, targetRegion, mode],
+    queryKey: ["studio", "talent-assets", "derive", effectiveTargetLocale, targetRegion, mode],
     queryFn: ({ signal }) =>
       talentApi.listTalentAssets(
         {
-          locale: targetLocale,
+          locale: effectiveTargetLocale,
           region: targetRegion,
         },
         { signal },
       ),
-    enabled: avatarEnabled && Boolean(targetRegion),
+    enabled: avatarEnabled && Boolean(targetRegion) && Boolean(effectiveTargetLocale),
     staleTime: 60_000,
   });
 
@@ -114,21 +124,21 @@ export function LocaleDerivationPage() {
     () =>
       filterEligibleTalentAssets(assetsQuery.data?.items ?? [], {
         subjectType: "voice",
-        locale: targetLocale,
+        locale: effectiveTargetLocale,
         region: targetRegion,
       }),
-    [assetsQuery.data?.items, targetLocale, targetRegion],
+    [assetsQuery.data?.items, effectiveTargetLocale, targetRegion],
   );
 
   const eligibleAvatars = useMemo(
     () =>
       filterEligibleTalentAssets(assetsQuery.data?.items ?? [], {
         subjectType: "avatar_likeness",
-        locale: targetLocale,
+        locale: effectiveTargetLocale,
         region: targetRegion,
         shotKind: "avatar_talking_head",
       }),
-    [assetsQuery.data?.items, targetLocale, targetRegion],
+    [assetsQuery.data?.items, effectiveTargetLocale, targetRegion],
   );
 
   const derivedQueryKey = ["studio", "derived-locales", projectId] as const;
@@ -173,7 +183,7 @@ export function LocaleDerivationPage() {
     setIsEstimating(true);
     try {
       const res = await localesApi.estimateLocaleDerivation(projectId, {
-        target_locale: targetLocale,
+        target_locale: effectiveTargetLocale,
         target_region: targetRegion,
         derivation_mode: mode,
         voice_asset_id: voiceAssetId,
@@ -219,7 +229,7 @@ export function LocaleDerivationPage() {
       await localesApi.deriveProjectLocales(
         projectId,
         {
-          target_locale: targetLocale,
+          target_locale: effectiveTargetLocale,
           target_region: targetRegion,
           derivation_mode: mode,
           voice_asset_id: voiceAssetId,
@@ -345,7 +355,7 @@ export function LocaleDerivationPage() {
                   <CustomSelect
                     ariaLabel={m.targetLocaleLabel}
                     options={targetLocaleOptions.map((loc) => ({ value: loc, label: loc }))}
-                    value={targetLocale}
+                    value={effectiveTargetLocale}
                     onChange={(next) => {
                       setTargetLocale(next);
                       setVoiceAssetId("");
@@ -453,7 +463,7 @@ export function LocaleDerivationPage() {
                 headingLevel="h2"
                 targetRegion={targetRegion}
                 visibleBadge={disclosure.visible_badge}
-                badgeText={targetLocale === "zh-CN" ? "AI 生成" : "AI-generated"}
+                badgeText={effectiveTargetLocale === "zh-CN" ? "AI 生成" : "AI-generated"}
                 onChange={(next) => {
                   setDisclosure(next);
                   invalidateEstimate();
@@ -493,7 +503,7 @@ export function LocaleDerivationPage() {
                     <CreditEstimateBar
                       estimatedCredits={estimate.estimated_credits}
                       provisional={estimate.provisional}
-                      availableCredits={estimate.available_credits ?? null}
+                      availableCredits={null}
                     />
                   ) : (
                     <p className="m-0 text-body-sm text-on-surface-body">

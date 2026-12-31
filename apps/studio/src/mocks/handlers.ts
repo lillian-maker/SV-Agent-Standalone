@@ -324,6 +324,10 @@ const handledKeys = new Set([
   "GET /api/v1/video-projects/{project_id}/shots",
   "GET /api/v1/video-projects/{project_id}/review",
   "GET /api/v1/video-projects/{project_id}/delivery-envelope",
+  "POST /api/v1/credits/estimate",
+  "POST /api/v1/studio/video-projects/{project_id}/derive-locales",
+  "POST /api/v1/studio/video-projects/{project_id}/derive-aspect-ratios",
+  "PUT /api/v1/studio/video-projects/{project_id}/ai-disclosure",
 ]);
 
 interface MockStoryboardJob {
@@ -925,6 +929,193 @@ export const handlers = [
       headers: { "Content-Type": "video/mp4" },
     });
   }),
+  http.post("/api/v1/credits/estimate", async ({ request }) => {
+    if (!signedIn) return problemResponse("auth-session-err");
+    if (request.headers.get("X-CSRF-Token") !== currentCsrfToken) {
+      return csrfInvalidResponse();
+    }
+    const body = (await request.json().catch(() => ({}))) as {
+      scope?: "project" | "shots";
+      target_duration_seconds?: number;
+      shot_specs?: Array<{ duration_seconds?: number }>;
+    };
+    const scope = body.scope ?? "project";
+    const shotSpecs = Array.isArray(body.shot_specs) ? body.shot_specs : null;
+    if (scope === "shots") {
+      if (!shotSpecs || shotSpecs.length === 0) {
+        return HttpResponse.json(
+          {
+            type: "/problems/request-validation",
+            title: "Request validation failed",
+            status: 422,
+            detail: "shot_specs is required when scope=shots.",
+            code: "REQUEST_VALIDATION_FAILED",
+            request_id: "req-msw-est-shots-422",
+          },
+          { status: 422, headers: { "Content-Type": "application/problem+json" } },
+        );
+      }
+      const sample = findMockSample("credits-estimate-single-shot-ok");
+      return HttpResponse.json(sample.response as Record<string, unknown>, { status: 200 });
+    }
+    if (shotSpecs && shotSpecs.length > 0) {
+      const total = shotSpecs.reduce((sum, item) => sum + Number(item?.duration_seconds ?? 0), 0);
+      const target = Number(body.target_duration_seconds);
+      if (Number.isFinite(target) && total !== target) {
+        return HttpResponse.json(
+          {
+            type: "/problems/request-validation",
+            title: "Request validation failed",
+            status: 422,
+            detail: "Sum of shot_specs durations must equal target_duration_seconds when scope=project.",
+            code: "REQUEST_VALIDATION_FAILED",
+            request_id: "req-msw-est-sum-422",
+          },
+          { status: 422, headers: { "Content-Type": "application/problem+json" } },
+        );
+      }
+    }
+    const sample = findMockSample("credits-estimate-ok");
+    return HttpResponse.json(sample.response as Record<string, unknown>, { status: sample.status });
+  }),
+  http.post("/api/v1/studio/video-projects/:projectId/derive-locales", async ({ params, request }) => {
+    if (!signedIn) return problemResponse("auth-session-err");
+    if (request.headers.get("X-CSRF-Token") !== currentCsrfToken) {
+      return csrfInvalidResponse();
+    }
+    const projectId = String(params.projectId ?? "");
+    const body = (await request.clone().json().catch(() => ({}))) as {
+      dry_run?: boolean;
+      target_locale?: string;
+      target_region?: string;
+      derivation_mode?: "dub_only" | "dub_and_lipsync";
+      voice_asset_id?: string | null;
+      avatar_asset_id?: string | null;
+      visible_badge?: boolean | null;
+      acknowledge_disclosure_responsibility?: boolean;
+    };
+    const normRegion = typeof body.target_region === "string" ? body.target_region.trim().toUpperCase() : "";
+    if (normRegion && !["CN", "US"].includes(normRegion)) {
+      return problemResponse("derive-locales-region-not-enabled-err");
+    }
+    const base = findMockSample("derive-locales-ok").response as Record<string, unknown>;
+    const targetRegion = normRegion || String(base.target_region ?? "US");
+    const targetLocale = body.target_locale ?? String(base.target_locale ?? "en-US");
+    const visibleBadge = targetRegion === "CN" ? true : body.visible_badge !== false;
+    const aiDisclosure = {
+      required: true,
+      implicit_metadata_applied: true,
+      visible_badge_applied: visibleBadge,
+      badge_text: visibleBadge ? (targetLocale === "zh-CN" ? "AI 生成" : "AI-generated") : null,
+      policy_version: "avatar-rights-v1",
+      target_region: targetRegion,
+      locale: targetLocale,
+      user_opted_out_visible_badge: !visibleBadge,
+    };
+    if (body.dry_run === true) {
+      return HttpResponse.json(
+        {
+          ...base,
+          project_id: null,
+          parent_project_id: projectId,
+          target_locale: targetLocale,
+          target_region: targetRegion,
+          derivation_mode: body.derivation_mode ?? base.derivation_mode ?? "dub_only",
+          voice_asset_id: body.voice_asset_id ?? base.voice_asset_id ?? null,
+          avatar_asset_id: body.avatar_asset_id ?? null,
+          status: "dry_run",
+          dry_run: true,
+          ai_disclosure: aiDisclosure,
+        },
+        { status: 200 },
+      );
+    }
+    const idemError = await checkRequiredIdempotencyKey(request);
+    if (idemError) return idemError;
+    return HttpResponse.json(
+      {
+        ...base,
+        parent_project_id: projectId,
+        target_locale: targetLocale,
+        target_region: targetRegion,
+        derivation_mode: body.derivation_mode ?? base.derivation_mode ?? "dub_only",
+        voice_asset_id: body.voice_asset_id ?? base.voice_asset_id ?? null,
+        avatar_asset_id: body.avatar_asset_id ?? null,
+        dry_run: false,
+        ai_disclosure: aiDisclosure,
+      },
+      { status: 201 },
+    );
+  }),
+  http.post("/api/v1/studio/video-projects/:projectId/derive-aspect-ratios", async ({ params, request }) => {
+    if (!signedIn) return problemResponse("auth-session-err");
+    if (request.headers.get("X-CSRF-Token") !== currentCsrfToken) {
+      return csrfInvalidResponse();
+    }
+    const projectId = String(params.projectId ?? "");
+    const body = (await request.clone().json().catch(() => ({}))) as {
+      dry_run?: boolean;
+      mode?: "crop_reframe" | "regenerate";
+      target_aspect_ratios?: Array<"9:16" | "16:9" | "1:1">;
+    };
+    const ratios =
+      Array.isArray(body.target_aspect_ratios) && body.target_aspect_ratios.length > 0
+        ? body.target_aspect_ratios
+        : (["16:9", "1:1"] as const);
+    const mode = body.mode ?? "crop_reframe";
+    const dims: Record<string, { w: number; h: number }> = {
+      "16:9": { w: 1280, h: 720 },
+      "1:1": { w: 720, h: 720 },
+      "9:16": { w: 720, h: 1280 },
+    };
+    const base = findMockSample("derive-aspect-ratios-ok").response as Record<string, unknown>;
+    const perExport = 20;
+    const total = perExport * ratios.length;
+    if (body.dry_run === true) {
+      return HttpResponse.json(
+        {
+          source_project_id: projectId,
+          derived: ratios.map((ratio) => ({
+            project_id: null,
+            parent_project_id: projectId,
+            aspect_ratio: ratio,
+            mode,
+            status: "dry_run",
+            estimated_credits: perExport,
+            width: dims[ratio]?.w ?? 1280,
+            height: dims[ratio]?.h ?? 720,
+          })),
+          total_estimated_credits: total,
+          price_card_version: String(base.price_card_version ?? "sell-provisional-v2"),
+          provisional: true,
+          dry_run: true,
+        },
+        { status: 200 },
+      );
+    }
+    const idemError = await checkRequiredIdempotencyKey(request);
+    if (idemError) return idemError;
+    return HttpResponse.json(
+      {
+        source_project_id: projectId,
+        derived: ratios.map((ratio, idx) => ({
+          project_id: `11111111-1111-4111-8111-11111111120${idx + 1}`,
+          parent_project_id: projectId,
+          aspect_ratio: ratio,
+          mode,
+          status: "completed",
+          estimated_credits: perExport,
+          width: dims[ratio]?.w ?? 1280,
+          height: dims[ratio]?.h ?? 720,
+        })),
+        total_estimated_credits: total,
+        price_card_version: String(base.price_card_version ?? "sell-provisional-v2"),
+        provisional: true,
+        dry_run: false,
+      },
+      { status: 201 },
+    );
+  }),
   http.put("/api/v1/studio/video-projects/:projectId/ai-disclosure", async ({ request }) => {
     if (!signedIn) return problemResponse("auth-session-err");
     if (request.headers.get("X-CSRF-Token") !== currentCsrfToken) {
@@ -952,8 +1143,9 @@ export const handlers = [
       required: true,
       implicit_metadata_applied: true,
       visible_badge_applied: visible,
-      badge_text: visible ? "AI 生成" : null,
+      badge_text: visible ? "AI-generated" : null,
       target_region: "US",
+      locale: "en-US",
       policy_version: "avatar-rights-v1",
       user_opted_out_visible_badge: !visible,
     });

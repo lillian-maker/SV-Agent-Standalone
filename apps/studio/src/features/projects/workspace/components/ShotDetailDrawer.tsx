@@ -40,7 +40,7 @@ import type {
 import { interpolate, useWorkspaceMessages, type WorkspaceMessages } from "../workspaceMessages";
 import { AuthorizedWorkspacePlayer } from "./AuthorizedWorkspacePlayer";
 import { isB9ErrorCode, mapB9Error } from "../../../talent/errorMap";
-import type { ShotB9Fields } from "../../../talent/w4Fix2Compat";
+import type { ShotB9Fields } from "../../../talent/api";
 
 const LazyShotTalentSection = lazy(() => import("../../../talent/components/ShotTalentSection"));
 const LazyShotKindBadge = lazy(() => import("../../../talent/components/ShotKindBadge"));

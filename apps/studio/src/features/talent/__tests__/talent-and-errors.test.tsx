@@ -9,12 +9,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "../../../i18n/I18nContext";
 import { resetStudioMockState } from "../../../mocks/handlers";
 import { server } from "../../../mocks/server";
-import { filterEligibleTalentAssets } from "../api";
+import { filterEligibleTalentAssets, type TalentAssetItem } from "../api";
 import { AiDisclosureControl } from "../components/AiDisclosureControl";
 import { ShotTalentSection } from "../components/ShotTalentSection";
+import { TARGET_REGION_OPTIONS } from "../constants";
 import { mapB9Error } from "../errorMap";
-import type { TalentAssetItem } from "../w4Fix2Compat";
-import { TARGET_REGION_OPTIONS } from "../w4Fix2Compat";
 
 function makeClient() {
   return new QueryClient({
@@ -147,14 +146,22 @@ describe("F6 talent eligibility filter, error map, ShotTalentSection, and AiDisc
         }),
       ),
       http.post("/api/v1/credits/estimate", async ({ request }) => {
-        const body = (await request.json()) as { shot_specs?: Array<{ shot_kind: string }> };
+        const body = (await request.json()) as {
+          scope?: string;
+          shot_specs?: Array<{ shot_kind: string }>;
+        };
+        expect(body.scope).toBe("shots");
         expect(body.shot_specs?.[0]?.shot_kind).toBe("avatar_talking_head");
         return HttpResponse.json({
-          estimated_credits: 300,
-          breakdown: [{ item_key: "avatar_video", label: "Avatar", credits: 300 }],
+          estimated_credits: 304,
+          breakdown: [
+            { item_key: "avatar_talking_head_shots", label: "1 个数字人口播镜头", credits: 200 },
+            { item_key: "lip_sync", label: "1 个口型同步", credits: 100 },
+            { item_key: "assembly_voiceover", label: "合成与配音字幕", credits: 4 },
+          ],
           price_card_version: "sell-provisional-v3",
           provisional: true,
-          available_credits: 1000,
+          available_credits: 2480,
           sufficient_balance: true,
         });
       }),
@@ -175,7 +182,7 @@ describe("F6 talent eligibility filter, error map, ShotTalentSection, and AiDisc
 
     expect(await screen.findByTestId("talent-avatars-empty")).toHaveTextContent("该地区与语言暂无可用形象");
     expect(await screen.findByTestId("talent-voices-empty")).toHaveTextContent("该地区与语言暂无可用音色");
-    expect(await screen.findByTestId("shot-talent-estimate")).toHaveTextContent("300");
+    expect(await screen.findByTestId("shot-talent-estimate")).toHaveTextContent("304");
     expect(screen.getByTestId("shot-talent-estimate")).toHaveTextContent("暂定");
     expect(container.textContent).not.toContain("sell-provisional-v3");
     expect(container.textContent).not.toContain("待法务审定");
@@ -245,5 +252,38 @@ describe("F6 talent eligibility filter, error map, ShotTalentSection, and AiDisc
       ]);
     });
     expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("displays TARGET_REGION_NOT_ENABLED error copy on AiDisclosureControl without leaking detail", async () => {
+    const user = userEvent.setup();
+    server.use(
+      http.put("/api/v1/studio/video-projects/proj-region/ai-disclosure", () =>
+        HttpResponse.json(
+          {
+            type: "/problems/target-region-not-enabled",
+            title: "Target region not enabled",
+            status: 422,
+            detail: "Raw English region error must not appear",
+            code: "TARGET_REGION_NOT_ENABLED",
+            request_id: "req-region-1",
+          },
+          { status: 422, headers: { "Content-Type": "application/problem+json" } },
+        ),
+      ),
+    );
+    wrap(
+      <AiDisclosureControl
+        projectId="proj-region"
+        targetRegion="US"
+        visibleBadge={true}
+        badgeText="AI-generated"
+      />,
+    );
+    await user.click(screen.getByRole("checkbox"));
+    await user.click(await screen.findByRole("button", { name: "我确认自行承担披露责任并关闭" }));
+    const err = await screen.findByTestId("ai-disclosure-error");
+    expect(err).toHaveTextContent("该地区暂未开放数字人与多语言投放。");
+    expect(err).toHaveTextContent("请选择中国或美国");
+    expect(err.textContent).not.toContain("Raw English region error must not appear");
   });
 });

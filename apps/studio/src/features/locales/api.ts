@@ -1,24 +1,16 @@
 import type { components } from "../../api/generated/openapi";
 import { encodePathSegment, request } from "../../api/http";
 import type { RequestOptions } from "../../api/types";
-import type {
-  DeriveLocalesInputCompat,
-  DeriveLocalesOutputCompat,
-  ProjectDerivationCompat,
-} from "../talent/w4Fix2Compat";
 
 export type FactTranslationItem = components["schemas"]["FactTranslationItemOutput"];
 export type FactTranslationListOutput = components["schemas"]["FactTranslationListOutput"];
 export type GenerateFactTranslationsInput = components["schemas"]["GenerateFactTranslationsInput"];
 export type ConfirmFactTranslationInput = components["schemas"]["ConfirmFactTranslationInput"];
-export type StudioProjectSummary = components["schemas"]["StudioProjectSummary"] &
-  ProjectDerivationCompat;
-
-interface StudioProjectPageCompat {
-  items: StudioProjectSummary[];
-  next_cursor: string | null;
-  has_more: boolean;
-}
+export type DeriveLocalesInput = components["schemas"]["DeriveLocalesInput"];
+export type DeriveLocalesDryRunOutput = components["schemas"]["DeriveLocalesDryRunOutput"];
+export type DeriveLocalesOutput = components["schemas"]["DeriveLocalesOutput"];
+export type StudioProjectSummary = components["schemas"]["StudioProjectSummary"];
+export type StudioProjectPage = components["schemas"]["StudioProjectPage"];
 
 export const localesApi = {
   listFactTranslations: (
@@ -68,10 +60,10 @@ export const localesApi = {
 
   estimateLocaleDerivation: (
     projectId: string,
-    input: Omit<DeriveLocalesInputCompat, "dry_run">,
+    input: Omit<DeriveLocalesInput, "dry_run">,
     options?: RequestOptions,
   ) =>
-    request<DeriveLocalesOutputCompat>(
+    request<DeriveLocalesDryRunOutput>(
       `/api/v1/studio/video-projects/${encodePathSegment(projectId)}/derive-locales`,
       {
         method: "POST",
@@ -82,11 +74,11 @@ export const localesApi = {
 
   deriveProjectLocales: (
     projectId: string,
-    input: Omit<DeriveLocalesInputCompat, "dry_run">,
+    input: Omit<DeriveLocalesInput, "dry_run">,
     idempotencyKey: string,
     options?: RequestOptions,
   ) =>
-    request<DeriveLocalesOutputCompat>(
+    request<DeriveLocalesOutput>(
       `/api/v1/studio/video-projects/${encodePathSegment(projectId)}/derive-locales`,
       {
         method: "POST",
@@ -100,7 +92,7 @@ export const localesApi = {
     parentProjectId: string,
     options?: RequestOptions,
   ): Promise<StudioProjectSummary[]> => {
-    const page = await request<StudioProjectPageCompat>(
+    const page = await request<StudioProjectPage>(
       `/api/v1/studio/video-projects?parent_project_id=${encodeURIComponent(parentProjectId)}`,
       { signal: options?.signal },
     );

@@ -29,7 +29,7 @@ import type {
 import { getAspectMessages } from "../aspectMessages";
 import { interpolate, useWorkspaceMessages } from "../workspaceMessages";
 import { AuthorizedWorkspacePlayer } from "./AuthorizedWorkspacePlayer";
-import type { AiDisclosureInfo, ProjectDerivationCompat } from "../../../talent/w4Fix2Compat";
+import type { AiDisclosureOutput } from "../../../talent/api";
 
 const LazyAiDisclosureControl = lazy(() => import("../../../talent/components/AiDisclosureControl"));
 const LazyLocaleDeriveLink = lazy(() => import("../../../talent/components/LocaleDeriveLink"));
@@ -65,9 +65,8 @@ export function FinalDeliverySection({
   const m = useWorkspaceMessages();
   const [downloadingVideo, setDownloadingVideo] = useState(false);
   const [downloadingBundle, setDownloadingBundle] = useState(false);
-  const initialDisclosure = (project as StudioProjectDetailOutput & ProjectDerivationCompat)
-    .ai_disclosure ?? null;
-  const [disclosureOverride, setDisclosureOverride] = useState<AiDisclosureInfo | null>(null);
+  const initialDisclosure = project.ai_disclosure ?? null;
+  const [disclosureOverride, setDisclosureOverride] = useState<AiDisclosureOutput | null>(null);
   const activeDisclosure = disclosureOverride ?? initialDisclosure;
 
   const checks = review?.checks ?? [];

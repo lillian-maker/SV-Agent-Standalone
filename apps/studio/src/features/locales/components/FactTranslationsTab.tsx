@@ -14,7 +14,7 @@ import { useI18n } from "../../../i18n/useI18n";
 import { generateClientId } from "../../operationRecovery";
 import { mapB9UnknownError } from "../../talent/errorMap";
 import { getTalentMessages } from "../../talent/messages";
-import { SUPPORTED_LOCALES, TARGET_REGION_OPTIONS } from "../../talent/w4Fix2Compat";
+import { SUPPORTED_LOCALES, TARGET_REGION_OPTIONS } from "../../talent/constants";
 import { localesApi, type FactTranslationItem } from "../api";
 import { getLocalesMessages } from "../messages";
 import { mapTranslationOrigin, mapTranslationStatus } from "../statusMap";

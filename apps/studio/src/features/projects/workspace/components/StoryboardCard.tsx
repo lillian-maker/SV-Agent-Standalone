@@ -24,7 +24,7 @@ import { formatCreditsUnit } from "../../../shared/pluralize";
 import type { ShotOutput } from "../../shared/types";
 import { interpolate, useWorkspaceMessages, type WorkspaceMessages } from "../workspaceMessages";
 import { AuthorizedWorkspacePlayer } from "./AuthorizedWorkspacePlayer";
-import type { ShotB9Fields } from "../../../talent/w4Fix2Compat";
+import type { ShotB9Fields } from "../../../talent/api";
 
 const LazyShotKindBadge = lazy(() => import("../../../talent/components/ShotKindBadge"));
 

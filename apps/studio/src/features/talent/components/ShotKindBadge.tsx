@@ -1,7 +1,7 @@
 import { StatusBadge } from "../../../components/ui/StatusBadge";
 import { useI18n } from "../../../i18n/useI18n";
+import type { ShotKind } from "../api";
 import { getTalentMessages } from "../messages";
-import type { ShotKind } from "../w4Fix2Compat";
 
 export interface ShotKindBadgeProps {
   shotKind: ShotKind | string | null | undefined;

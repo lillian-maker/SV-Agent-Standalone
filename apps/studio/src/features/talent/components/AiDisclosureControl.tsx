@@ -6,21 +6,24 @@ import { CustomCheckbox } from "../../../components/ui/CustomCheckbox";
 import { StatusBadge } from "../../../components/ui/StatusBadge";
 import { SurfaceWell } from "../../../components/ui/SurfaceWell";
 import { useI18n } from "../../../i18n/useI18n";
-import { talentApi } from "../api";
+import {
+  talentApi,
+  type AiDisclosureOutput,
+  type UpdateAiDisclosureInput,
+} from "../api";
 import { mapB9UnknownError } from "../errorMap";
 import { getTalentMessages } from "../messages";
-import type { AiDisclosureInfo, UpdateAiDisclosureInput } from "../w4Fix2Compat";
 
 export interface AiDisclosureControlProps {
   targetRegion: string | null | undefined;
   visibleBadge: boolean;
   badgeText?: string | null;
-  policyInfo?: AiDisclosureInfo | null;
+  policyInfo?: AiDisclosureOutput | null;
   projectId?: string;
   showNextAssemblyNotice?: boolean;
   disabled?: boolean;
   headingLevel?: "h2" | "h3";
-  onChange?: (next: UpdateAiDisclosureInput, updated?: AiDisclosureInfo) => void;
+  onChange?: (next: UpdateAiDisclosureInput, updated?: AiDisclosureOutput) => void;
 }
 
 /**

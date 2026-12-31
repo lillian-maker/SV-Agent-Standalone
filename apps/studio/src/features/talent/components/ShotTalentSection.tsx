@@ -9,15 +9,16 @@ import { CustomSelect } from "../../../components/ui/CustomSelect";
 import { SkeletonCard } from "../../../components/ui/SkeletonCard";
 import { SurfaceWell } from "../../../components/ui/SurfaceWell";
 import { useI18n } from "../../../i18n/useI18n";
-import { filterEligibleTalentAssets, formatLicenseExpiryDate, talentApi } from "../api";
-import { mapB9UnknownError } from "../errorMap";
-import { getTalentMessages } from "../messages";
 import {
-  SUPPORTED_LOCALES,
-  TARGET_REGION_OPTIONS,
+  filterEligibleTalentAssets,
+  formatLicenseExpiryDate,
+  talentApi,
   type ShotB9Fields,
   type ShotKind,
-} from "../w4Fix2Compat";
+} from "../api";
+import { SUPPORTED_LOCALES, TARGET_REGION_OPTIONS } from "../constants";
+import { mapB9UnknownError } from "../errorMap";
+import { getTalentMessages } from "../messages";
 
 export interface ShotTalentSectionProps {
   value: ShotB9Fields;

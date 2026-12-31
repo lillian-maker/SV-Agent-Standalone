@@ -25,7 +25,7 @@ import type {
   TransitionType,
 } from "../../shared/types";
 import { interpolate, useWorkspaceMessages } from "../workspaceMessages";
-import type { ShotB9Fields } from "../../../talent/w4Fix2Compat";
+import type { ShotB9Fields } from "../../../talent/api";
 
 const LazyShotTalentSection = lazy(() => import("../../../talent/components/ShotTalentSection"));
 
@@ -378,7 +378,12 @@ export function AddShotDialog({
           caption_text: captionText.trim(),
           duration_seconds: dur,
           transition_type: transitionType,
-          ...(showAvatarFeatures ? talentFields : {}),
+          ...(showAvatarFeatures
+            ? {
+                ...talentFields,
+                locale: talentFields.locale ?? undefined,
+              }
+            : {}),
         });
         setVisualPrompt("");
         setVoiceoverText("");

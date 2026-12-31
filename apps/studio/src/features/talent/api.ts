@@ -1,14 +1,29 @@
+import type { components } from "../../api/generated/openapi";
 import { encodePathSegment, request } from "../../api/http";
 import type { CreditEstimateOutput, RequestOptions } from "../../api/types";
-import type {
-  AiDisclosureInfo,
-  ShotEstimateSpec,
-  ShotKind,
-  TalentAssetItem,
-  TalentAssetListOutput,
-  TalentSubjectType,
-  UpdateAiDisclosureInput,
-} from "./w4Fix2Compat";
+
+export type ShotOutput = components["schemas"]["ShotOutput"];
+export type ShotKind = NonNullable<ShotOutput["shot_kind"]>;
+export type TalentOwnerScope = NonNullable<ShotOutput["avatar_owner_scope"]>;
+export type TalentAssetItem = components["schemas"]["TalentAssetItemOutput"];
+export type TalentAssetListOutput = components["schemas"]["TalentAssetListOutput"];
+export type TalentSubjectType = TalentAssetItem["subject_type"];
+export type AiDisclosureOutput = components["schemas"]["AiDisclosureOutput"];
+export type UpdateAiDisclosureInput = components["schemas"]["UpdateAiDisclosureInput"];
+export type CreditEstimateInput = components["schemas"]["CreditEstimateInput"];
+export type CreditEstimateShotSpecInput = components["schemas"]["CreditEstimateShotSpecInput"];
+
+export type ShotB9Fields = Pick<
+  ShotOutput,
+  | "shot_kind"
+  | "avatar_asset_id"
+  | "avatar_owner_scope"
+  | "voice_asset_id"
+  | "voice_owner_scope"
+  | "locale"
+  | "target_region"
+  | "lip_sync_enabled"
+>;
 
 export interface TalentAssetsFilter {
   subject_type?: TalentSubjectType;
@@ -94,7 +109,7 @@ export const talentApi = {
     input: UpdateAiDisclosureInput,
     options?: RequestOptions,
   ) =>
-    request<AiDisclosureInfo>(
+    request<AiDisclosureOutput>(
       `/api/v1/studio/video-projects/${encodePathSegment(projectId)}/ai-disclosure`,
       {
         method: "PUT",
@@ -104,19 +119,14 @@ export const talentApi = {
     ),
 
   estimateShotsWithSpecs: (
-    input: {
-      target_duration_seconds: 15 | 30;
-      aspect_ratio: "9:16" | "16:9" | "1:1";
-      shot_count: number;
-      quality_tier?: "standard" | "high";
-      include_voiceover?: boolean;
-      shot_specs: ShotEstimateSpec[];
+    input: Omit<CreditEstimateInput, "scope"> & {
+      shot_specs: CreditEstimateShotSpecInput[];
     },
     options?: RequestOptions,
   ) =>
     request<CreditEstimateOutput>("/api/v1/credits/estimate", {
       method: "POST",
-      body: JSON.stringify(input),
+      body: JSON.stringify({ ...input, scope: "shots" }),
       signal: options?.signal,
     }),
 };
