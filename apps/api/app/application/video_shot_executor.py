@@ -574,7 +574,16 @@ class VideoShotExecutor:
                                 "credits_settled": total_settled,
                             },
                         )
-                    if project.batch_id is not None and eff_tid is not None:
+                    from app.domain.video.avatar_rights import shot_requires_licensed_voice
+
+                    requires_b9_voice = version.voice_asset_id is not None or shot_requires_licensed_voice(
+                        shot_kind=version.shot_kind.value,
+                        lip_sync_enabled=version.lip_sync_enabled,
+                        locale=version.locale or "zh-CN",
+                        derivation_kind=project.derivation_kind,
+                        brief=project.brief,
+                    )
+                    if project.batch_id is not None and eff_tid is not None and not requires_b9_voice:
                         if (
                             await self._get_batch_status(project.batch_id, tenant_id=eff_tid)
                             == "paused_insufficient_credits"
@@ -1948,9 +1957,23 @@ class VideoShotExecutor:
                     raise StepBlocked(exc.code, str(exc)) from exc
 
         # 2. TTS preflight (provider, dubbing voice rights / voice_id, and bound fact gate)
+        from app.domain.video.avatar_rights import shot_requires_licensed_voice
+
+        eff_locale = version.locale or "zh-CN"
+        requires_licensed_voice = shot_requires_licensed_voice(
+            shot_kind=version.shot_kind.value,
+            lip_sync_enabled=version.lip_sync_enabled,
+            locale=eff_locale,
+            derivation_kind=project.derivation_kind,
+            brief=project.brief,
+        )
+        if requires_licensed_voice and version.voice_asset_id is None:
+            raise StepBlocked(
+                "TALENT_LICENSE_NOT_FOUND",
+                "Licensed voice_asset_id is required for avatar, lip-sync, and multilingual shots (no default voice fallback).",
+            )
         if needs_tts and self.tts_provider is not None:
-            eff_locale = version.locale or "zh-CN"
-            use_dubbing = eff_locale != "zh-CN" or version.voice_asset_id is not None
+            use_dubbing = requires_licensed_voice or version.voice_asset_id is not None
             active_tts = (
                 self.dubbing_tts_provider
                 if (use_dubbing and self.dubbing_tts_provider is not None)
@@ -2026,8 +2049,19 @@ class VideoShotExecutor:
         shot_dir: Path,
         tenant_id: UUID | None = None,
     ) -> dict[str, Any]:
+        from app.domain.video.avatar_rights import shot_requires_licensed_voice
+
         eff_locale = version.locale or "zh-CN"
-        use_dubbing = eff_locale != "zh-CN" or version.voice_asset_id is not None
+        use_dubbing = (
+            shot_requires_licensed_voice(
+                shot_kind=version.shot_kind.value,
+                lip_sync_enabled=version.lip_sync_enabled,
+                locale=eff_locale,
+                derivation_kind=project.derivation_kind,
+                brief=project.brief,
+            )
+            or version.voice_asset_id is not None
+        )
         active_tts = (
             self.dubbing_tts_provider
             if (use_dubbing and self.dubbing_tts_provider is not None)

@@ -294,7 +294,11 @@ def estimate_studio_credits(
                 shot_kind=s.shot_kind,
                 lip_sync_enabled=s.lip_sync_enabled,
                 include_voiceover=include_voiceover and s.include_voiceover,
-                use_dubbing_tts=s.use_dubbing_tts,
+                use_dubbing_tts=(
+                    s.use_dubbing_tts
+                    or s.shot_kind != "standard_gen"
+                    or s.lip_sync_enabled
+                ),
                 reuse_source_clip=s.reuse_source_clip,
             )
             for s in shot_specs

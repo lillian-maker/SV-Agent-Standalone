@@ -42,6 +42,7 @@ from app.application.points_ledger import (
     ArtifactWaivedNotDeliverableError,
     PointsLedgerService,
 )
+from app.application.talent_rights import TalentRightsService
 from app.application.tenant_quotas import TenantQuotaService
 from app.domain.billing.sell_price_card import (
     DEFAULT_B8_SELL_PRICE_CARD_VERSION,
@@ -56,15 +57,20 @@ from app.domain.video.aspect_ratio import (
 from app.domain.video.avatar_rights import (
     AiDisclosureError,
     AiDisclosurePolicy,
+    TalentLicenseError,
+    evaluate_talent_rights,
     resolve_ai_disclosure_policy,
     resolve_project_ai_disclosure_policy,
+    shot_requires_licensed_voice,
 )
 from app.domain.video.contracts import video_model, video_route
 from app.domain.video.locales import (
+    LocaleNotSupportedError,
     TargetRegionInvalidError,
     TargetRegionNotEnabledError,
     TargetRegionRequiredError,
     validate_enabled_target_region,
+    validate_supported_dubbing_locale,
     validate_target_region,
 )
 from app.domain.video.projects import (
@@ -387,6 +393,135 @@ async def derive_aspect_ratios(
     root = (output_root or Path(settings.video_project_output_dir)).resolve()
     sell_registry = load_sell_price_card_registry()
     has_b9 = _project_has_b9_shots(source, shots)
+    brief_target_region = (
+        str(source.brief.get("target_region")).strip()
+        if isinstance(source.brief, dict) and source.brief.get("target_region")
+        else None
+    )
+    # W4-ACC-004: validate enabled target region (BOTH modes, incl. dry_run)
+    # and talent licenses (regenerate mode, incl. dry_run) BEFORE any child project
+    # creation, tenant lock, quota check, or ledger reserve.
+    try:
+        reframe_policy = _resolve_reframe_ai_disclosure_policy(source, shots)
+        if reframe_policy is not None:
+            validate_enabled_target_region(reframe_policy.target_region, required=True)
+        if brief_target_region:
+            validate_enabled_target_region(brief_target_region, required=True)
+        for s in shots:
+            shot_is_b9 = (
+                s.shot_kind is not ShotKind.STANDARD_GEN
+                or s.avatar_asset_id is not None
+                or s.voice_asset_id is not None
+                or bool(s.lip_sync_enabled)
+                or (bool(s.locale) and s.locale != "zh-CN")
+            )
+            if s.target_region or shot_is_b9:
+                validate_enabled_target_region(
+                    s.target_region or brief_target_region, required=shot_is_b9
+                )
+        if mode == "regenerate":
+            rights_svc = TalentRightsService(session, tenant_id=tenant_id)
+            for s in shots:
+                requires_avatar = (
+                    s.shot_kind is not ShotKind.STANDARD_GEN or s.avatar_asset_id is not None
+                )
+                requires_voice = (
+                    shot_requires_licensed_voice(
+                        shot_kind=s.shot_kind.value,
+                        lip_sync_enabled=bool(s.lip_sync_enabled),
+                        locale=s.locale,
+                        derivation_kind=source.derivation_kind,
+                        brief=source.brief,
+                    )
+                    or s.voice_asset_id is not None
+                )
+                if not requires_avatar and not requires_voice:
+                    continue
+                eff_region = validate_enabled_target_region(
+                    s.target_region or brief_target_region, required=True
+                )
+                eff_locale = validate_supported_dubbing_locale(s.locale or "zh-CN")
+                rights_shot_kind = (
+                    ShotKind.AVATAR_TALKING_HEAD.value
+                    if (s.shot_kind is ShotKind.STANDARD_GEN and s.lip_sync_enabled)
+                    else s.shot_kind.value
+                )
+                if requires_avatar:
+                    if dry_run:
+                        if s.avatar_asset_id is None:
+                            raise TalentLicenseError(
+                                "TALENT_LICENSE_NOT_FOUND",
+                                422,
+                                "Licensed avatar_asset_id is required.",
+                            )
+                        a_scope: Literal["platform", "tenant"] = (
+                            "tenant" if s.avatar_owner_scope == "tenant" else "platform"
+                        )
+                        a_asset = await rights_svc.get_asset(s.avatar_asset_id, owner_scope=a_scope)
+                        evaluate_talent_rights(
+                            a_asset,
+                            expected_subject_type="avatar_likeness",
+                            target_region=eff_region,
+                            locale=eff_locale,
+                            shot_kind=rights_shot_kind,
+                        )
+                    else:
+                        await rights_svc.assert_authorized(
+                            asset_id=s.avatar_asset_id,
+                            owner_scope=s.avatar_owner_scope or "platform",
+                            expected_subject_type="avatar_likeness",
+                            target_region=eff_region,
+                            locale=eff_locale,
+                            shot_kind=rights_shot_kind,
+                            actor_id=actor_user_id or "studio",
+                            actor_channel=channel,
+                            action="aspect_regenerate_avatar_rights_check",
+                        )
+                if requires_voice:
+                    if dry_run:
+                        if s.voice_asset_id is None:
+                            raise TalentLicenseError(
+                                "TALENT_LICENSE_NOT_FOUND",
+                                422,
+                                "Licensed voice_asset_id is required.",
+                            )
+                        v_scope: Literal["platform", "tenant"] = (
+                            "tenant" if s.voice_owner_scope == "tenant" else "platform"
+                        )
+                        v_asset = await rights_svc.get_asset(s.voice_asset_id, owner_scope=v_scope)
+                        evaluate_talent_rights(
+                            v_asset,
+                            expected_subject_type="voice",
+                            target_region=eff_region,
+                            locale=eff_locale,
+                            shot_kind=rights_shot_kind,
+                        )
+                    else:
+                        await rights_svc.assert_authorized(
+                            asset_id=s.voice_asset_id,
+                            owner_scope=s.voice_owner_scope or "platform",
+                            expected_subject_type="voice",
+                            target_region=eff_region,
+                            locale=eff_locale,
+                            shot_kind=rights_shot_kind,
+                            actor_id=actor_user_id or "studio",
+                            actor_channel=channel,
+                            action="aspect_regenerate_voice_rights_check",
+                        )
+    except (
+        TalentLicenseError,
+        AiDisclosureError,
+        LocaleNotSupportedError,
+        TargetRegionRequiredError,
+        TargetRegionInvalidError,
+        TargetRegionNotEnabledError,
+    ) as exc:
+        raise AspectDerivationError(
+            exc.code,
+            getattr(exc, "http_status", 422),
+            str(exc),
+        ) from exc
+
     effective_card_version = (
         settings.avatar_dubbing_sell_price_card_version
         if has_b9
@@ -439,7 +574,14 @@ async def derive_aspect_ratios(
             has_vo = bool((s.voiceover_text or "").strip())
             needs_tts = has_vo and not bool(reused_tts_path)
             use_dubbing = needs_tts and (
-                (bool(s.locale) and s.locale != "zh-CN") or s.voice_asset_id is not None
+                s.voice_asset_id is not None
+                or shot_requires_licensed_voice(
+                    shot_kind=s.shot_kind.value,
+                    lip_sync_enabled=bool(s.lip_sync_enabled),
+                    locale=s.locale,
+                    derivation_kind=source.derivation_kind,
+                    brief=source.brief,
+                )
             )
             shot_specs.append(
                 ShotEstimateSpec(
@@ -1056,7 +1198,7 @@ async def execute_aspect_reframe_project(
 def _project_has_b9_shots(source: VideoProject, shots: Sequence[VideoShot]) -> bool:
     """Return True when source project uses avatar, lip-sync, licensed voice, or multilingual dubbing."""
     brief = source.brief if isinstance(source.brief, dict) else {}
-    if brief.get("derivation_kind") == "multilingual_dub":
+    if source.derivation_kind == "multilingual_dub" or brief.get("derivation_kind") == "multilingual_dub":
         return True
     for s in shots:
         if (

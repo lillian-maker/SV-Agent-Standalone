@@ -875,10 +875,15 @@ class McpService:
         except AiDisclosureError as exc:
             return _err(exc.code, str(exc), exc.http_status)
 
-        bind = session.get_bind()
+        raw_bind = session.bind
+        async_engine = (
+            raw_bind
+            if isinstance(raw_bind, AsyncEngine)
+            else getattr(raw_bind, "engine", None)
+        )
         audit_factory = (
-            async_sessionmaker(bind, expire_on_commit=False)
-            if isinstance(bind, AsyncEngine)
+            async_sessionmaker(async_engine, expire_on_commit=False)
+            if isinstance(async_engine, AsyncEngine)
             else None
         )
         rights_svc = TalentRightsService(
@@ -909,19 +914,18 @@ class McpService:
                     actor_channel="mcp",
                     action=f"mcp_{action}_avatar_rights_check",
                 )
-                if inputs.get("voice_asset_id") is not None:
-                    voice_id = _parse_opt_uuid(inputs.get("voice_asset_id"))
-                    await rights_svc.assert_authorized(
-                        asset_id=voice_id,
-                        owner_scope=str(inputs.get("voice_owner_scope") or "platform"),
-                        expected_subject_type="voice",
-                        target_region=region,
-                        locale=norm_locale,
-                        shot_kind=str(inputs.get("shot_kind") or "avatar_talking_head"),
-                        actor_id=principal.actor_id,
-                        actor_channel="mcp",
-                        action=f"mcp_{action}_voice_rights_check",
-                    )
+                voice_id = _parse_opt_uuid(inputs.get("voice_asset_id"))
+                await rights_svc.assert_authorized(
+                    asset_id=voice_id,
+                    owner_scope=str(inputs.get("voice_owner_scope") or "platform"),
+                    expected_subject_type="voice",
+                    target_region=region,
+                    locale=norm_locale,
+                    shot_kind=str(inputs.get("shot_kind") or "avatar_talking_head"),
+                    actor_id=principal.actor_id,
+                    actor_channel="mcp",
+                    action=f"mcp_{action}_voice_rights_check",
+                )
             except (TalentLicenseError, ValueError) as exc:
                 code = getattr(exc, "code", "TALENT_LICENSE_NOT_FOUND")
                 http_st = getattr(exc, "http_status", 422)
@@ -946,28 +950,43 @@ class McpService:
                     f"Target locale {norm_locale} must differ from source locale {src_locale}.",
                     422,
                 )
-            if inputs.get("voice_asset_id") is not None:
-                try:
-                    voice_id = _parse_opt_uuid(inputs.get("voice_asset_id"))
+            try:
+                voice_id = _parse_opt_uuid(inputs.get("voice_asset_id"))
+                await rights_svc.assert_authorized(
+                    asset_id=voice_id,
+                    owner_scope=str(inputs.get("voice_owner_scope") or "platform"),
+                    expected_subject_type="voice",
+                    target_region=region,
+                    locale=norm_locale,
+                    shot_kind=(
+                        "avatar_talking_head"
+                        if inputs.get("derivation_mode") == "dub_and_lipsync"
+                        else "standard_gen"
+                    ),
+                    actor_id=principal.actor_id,
+                    actor_channel="mcp",
+                    action=f"mcp_{action}_voice_rights_check",
+                )
+                if (
+                    inputs.get("derivation_mode") == "dub_and_lipsync"
+                    or inputs.get("avatar_asset_id") is not None
+                ):
+                    avatar_id = _parse_opt_uuid(inputs.get("avatar_asset_id"))
                     await rights_svc.assert_authorized(
-                        asset_id=voice_id,
-                        owner_scope=str(inputs.get("voice_owner_scope") or "platform"),
-                        expected_subject_type="voice",
+                        asset_id=avatar_id,
+                        owner_scope=str(inputs.get("avatar_owner_scope") or "platform"),
+                        expected_subject_type="avatar_likeness",
                         target_region=region,
                         locale=norm_locale,
-                        shot_kind=(
-                            "avatar_talking_head"
-                            if inputs.get("derivation_mode") == "dub_and_lipsync"
-                            else "standard_gen"
-                        ),
+                        shot_kind="avatar_talking_head",
                         actor_id=principal.actor_id,
                         actor_channel="mcp",
-                        action=f"mcp_{action}_voice_rights_check",
+                        action=f"mcp_{action}_avatar_rights_check",
                     )
-                except (TalentLicenseError, ValueError) as exc:
-                    code = getattr(exc, "code", "TALENT_LICENSE_NOT_FOUND")
-                    http_st = getattr(exc, "http_status", 422)
-                    return _err(str(code), str(exc), int(http_st))
+            except (TalentLicenseError, ValueError) as exc:
+                code = getattr(exc, "code", "TALENT_LICENSE_NOT_FOUND")
+                http_st = getattr(exc, "http_status", 422)
+                return _err(str(code), str(exc), int(http_st))
             if (
                 src_proj.fact_binding_mode is FactBindingMode.BOUND
                 and src_proj.fact_snapshot_id is not None

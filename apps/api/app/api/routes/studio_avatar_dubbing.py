@@ -397,7 +397,9 @@ async def generate_product_fact_translations(
             latest_snap = (
                 None
                 if cached is not None
-                else await ProductRepository(session).get_latest_snapshot(product_id)
+                else await ProductRepository(
+                    session, tenant_id=account_context.tenant_id
+                ).get_latest_snapshot(product_id)
             )
         if cached is not None:
             st, body = cached
