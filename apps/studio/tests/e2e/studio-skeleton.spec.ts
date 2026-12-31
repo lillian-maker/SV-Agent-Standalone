@@ -51,11 +51,30 @@ async function assertCleanBrowserStorage(page: Page) {
   expect(findings).toEqual([]);
 }
 
-test("unauthenticated redirect, login round-trip, 5 menus, tenant switch, logout, storage & request hygiene", async ({
+async function assertRedlines(page: Page) {
+  const metrics = await page.evaluate(() => ({
+    overflow: document.documentElement.scrollWidth > window.innerWidth,
+    scrollWidth: document.documentElement.scrollWidth,
+    innerWidth: window.innerWidth,
+    nativeControls: document.querySelectorAll('select, input[type="checkbox"], input[type="radio"]').length,
+    reservedText: /敬请期待|Coming Soon|爆款复刻|批量任务|Reference Remake|Batch Runs/i.test(
+      document.body.innerText,
+    ),
+  }));
+  expect(metrics.overflow, `horizontal overflow: ${metrics.scrollWidth} > ${metrics.innerWidth}`).toBe(false);
+  expect(metrics.nativeControls).toBe(0);
+  expect(metrics.reservedText).toBe(false);
+  await assertZeroAxeViolations(page);
+}
+
+test("unauthenticated redirect, login round-trip, responsive shell, tenant switch via CustomSelect, logout, storage & request hygiene", async ({
   page,
 }) => {
   const forbiddenRequests: string[] = [];
   const authHeaderRequests: string[] = [];
+  const consoleErrors: string[] = [];
+  const pageErrors: string[] = [];
+  let expectAuthProbes = true;
 
   page.on("request", (req) => {
     const url = req.url();
@@ -67,52 +86,99 @@ test("unauthenticated redirect, login round-trip, 5 menus, tenant switch, logout
       authHeaderRequests.push(url);
     }
   });
+  page.on("console", (msg) => {
+    if (msg.type() !== "error") return;
+    const text = msg.text();
+    if (
+      expectAuthProbes &&
+      text === "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+    ) {
+      return;
+    }
+    consoleErrors.push(text);
+  });
+  page.on("pageerror", (err) => pageErrors.push(String(err)));
 
-  // 1. Open protected route unauthenticated -> redirected to /login preserving return_to.
+  // 1. Desktop 1440x900: protected route redirects to /login preserving return_to.
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/projects");
   await expect(page).toHaveURL(/\/login\?return_to=%2Fprojects/);
   await assertCleanBrowserStorage(page);
-  await assertZeroAxeViolations(page);
+  await assertRedlines(page);
 
   // 2. Sign in via mock BFF OIDC redirect -> lands back on /projects.
   await page.getByRole("link", { name: "使用 Sage 账号登录" }).click();
   await expect(page).toHaveURL(/\/projects$/);
+  expectAuthProbes = false;
   await assertCleanBrowserStorage(page);
-  await assertZeroAxeViolations(page);
 
-  // 3. Verify shell and all 5 primary menus.
+  // 3. Verify 68px SidebarRail at 1440x900 and all 5 primary menus.
+  const rail = page.locator("aside");
+  await expect(rail).toBeVisible();
+  const railBox = await rail.boundingBox();
+  expect(Math.round(railBox?.width ?? 0)).toBe(68);
   const nav = page.getByRole("navigation", { name: "主导航" });
   for (const label of ["创作", "项目", "商品", "资产库", "用量与点数"]) {
-    await expect(nav.getByRole("link", { name: label })).toBeVisible();
+    await expect(nav.getByRole("link", { name: new RegExp(label) })).toBeVisible();
   }
+  await assertRedlines(page);
 
-  // 4. Switch tenant via CSRF-protected POST.
+  // 4. Verify 56px TopbarNarrow at 1024x768 (zero overflow, zero axe, zero native controls).
+  await page.setViewportSize({ width: 1024, height: 768 });
+  const header = page.locator("header").first();
+  await expect(header).toBeVisible();
+  const headerBox = await header.boundingBox();
+  expect(Math.round(headerBox?.height ?? 0)).toBe(56);
+  await expect(page.locator("aside")).toHaveCount(0);
+  await assertRedlines(page);
+
+  // Switch back to 1440x900 and open account menu -> switch tenant via CustomSelect.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole("button", { name: /打开账户菜单/ }).click();
   await expect(page.getByTestId("active-tenant-name")).toHaveText("Northwind Home");
-  await page.getByLabel("切换工作区").selectOption("11111111-1111-4111-8111-111111111102");
+  await page.getByTestId("tenant-switcher").click();
+  await page.getByRole("option", { name: "个人工作区" }).click();
   await expect(page.getByTestId("active-tenant-name")).toHaveText("个人工作区");
   await assertCleanBrowserStorage(page);
 
-  // 5. Log out -> redirected to /login, revisiting /projects redirects back to login.
-  await page.getByRole("button", { name: "退出登录" }).click();
+  // Switch language to English and check both viewports for zero overflow & axe.
+  await page.getByRole("button", { name: "English" }).click();
+  await page.keyboard.press("Escape");
+  await assertRedlines(page);
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await assertRedlines(page);
+
+  // Switch back to Chinese and log out via account menu.
+  await page.getByRole("button", { name: /Open account menu/ }).click();
+  expectAuthProbes = true;
+  await page.getByRole("button", { name: "Sign out" }).click();
   await expect(page).toHaveURL(/\/login$/);
   await page.goto("/projects");
   await expect(page).toHaveURL(/\/login\?return_to=%2Fprojects/);
   await assertCleanBrowserStorage(page);
 
-  // 6. Status pages render cleanly and pass axe.
+  // 5. Status pages render cleanly and pass redlines.
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/does-not-exist");
   await expect(page.getByRole("heading", { name: /404/ })).toBeVisible();
-  await assertZeroAxeViolations(page);
+  await assertRedlines(page);
 
   await page.goto("/403");
   await expect(page.getByRole("heading", { name: /403/ })).toBeVisible();
-  await assertZeroAxeViolations(page);
+  await assertRedlines(page);
 
   await page.goto("/session-expired?return_to=%2Fcreate");
   await expect(page.getByRole("heading", { name: "会话已过期" })).toBeVisible();
-  await assertZeroAxeViolations(page);
+  await assertRedlines(page);
 
-  // 7. Zero forbidden endpoints or Authorization headers across the entire session.
+  // 6. Production build must NOT serve /dev/components (falls through to 404).
+  await page.goto("/dev/components");
+  await expect(page.getByRole("heading", { name: /404/ })).toBeVisible();
+  await expect(page.getByTestId("studio-component-showcase")).toHaveCount(0);
+
+  // 7. Zero forbidden endpoints, Authorization headers, console errors, or page errors.
   expect(forbiddenRequests).toEqual([]);
   expect(authHeaderRequests).toEqual([]);
+  expect(consoleErrors).toEqual([]);
+  expect(pageErrors).toEqual([]);
 });

@@ -1,0 +1,30 @@
+import { expect, test } from "@playwright/test";
+
+const devBaseURL = process.env.STUDIO_VISUAL_DEV_BASE_URL ?? "http://127.0.0.1:15276";
+
+test("visual regression: shell at 1440x900 and 1024x768", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/create");
+  await page.getByRole("link", { name: "使用 Sage 账号登录" }).click();
+  await expect(page).toHaveURL(/\/create$/);
+  await expect(page.locator("aside")).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  await expect(page).toHaveScreenshot("shell-1440x900.png");
+
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await expect(page.locator("header").first()).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  await expect(page).toHaveScreenshot("shell-1024x768.png");
+});
+
+test("visual regression: component showcase at 1440x900 and 1024x768", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`${devBaseURL}/dev/components`);
+  await expect(page.getByTestId("studio-component-showcase")).toBeVisible();
+  await page.evaluate(() => document.fonts.ready);
+  await expect(page).toHaveScreenshot("showcase-1440x900.png", { fullPage: true });
+
+  await page.setViewportSize({ width: 1024, height: 768 });
+  await page.evaluate(() => document.fonts.ready);
+  await expect(page).toHaveScreenshot("showcase-1024x768.png", { fullPage: true });
+});

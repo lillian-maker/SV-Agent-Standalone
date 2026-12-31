@@ -1,7 +1,11 @@
 import { defineConfig, devices } from "@playwright/test";
 
 const port = Number(process.env.STUDIO_E2E_PORT ?? 15175);
+const devPort = Number(process.env.STUDIO_DEV_E2E_PORT ?? 15176);
 const baseURL = process.env.STUDIO_E2E_BASE_URL ?? `http://127.0.0.1:${port}`;
+const devBaseURL = process.env.STUDIO_DEV_E2E_BASE_URL ?? `http://127.0.0.1:${devPort}`;
+
+process.env.STUDIO_DEV_E2E_BASE_URL = devBaseURL;
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -21,14 +25,24 @@ export default defineConfig({
   },
   webServer: process.env.STUDIO_E2E_BASE_URL
     ? undefined
-    : {
-        command: "node scripts/serve-dist.mjs",
-        url: `${baseURL}/login`,
-        reuseExistingServer: false,
-        env: {
-          STUDIO_E2E_PORT: String(port),
+    : [
+        {
+          command: "node scripts/serve-dist.mjs",
+          url: `${baseURL}/login`,
+          reuseExistingServer: false,
+          env: {
+            STUDIO_E2E_PORT: String(port),
+          },
         },
-      },
+        {
+          command: `npx vite --host 127.0.0.1 --port ${devPort} --strictPort`,
+          url: `${devBaseURL}/dev/components`,
+          reuseExistingServer: false,
+          env: {
+            STUDIO_DEV_PORT: String(devPort),
+          },
+        },
+      ],
   projects: [
     {
       name: "chromium",

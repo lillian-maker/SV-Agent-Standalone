@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { createContext, useCallback, useContext, useEffect, useMemo, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 
 import { authApi, validateReturnTo } from "../../api/auth";
@@ -10,21 +10,9 @@ import {
   type UnauthorizedEvent,
 } from "../../api/http";
 import type { StudioSession } from "../../api/types";
+import { AuthContext, SESSION_QUERY_KEY, type AuthContextValue } from "./useAuth";
 
-export const SESSION_QUERY_KEY = ["studio", "auth", "session"] as const;
 const EXPIRED_CODES = new Set(["WEB_SESSION_EXPIRED", "WEB_SESSION_REVOKED"]);
-
-interface AuthContextValue {
-  session: StudioSession | null;
-  isLoading: boolean;
-  isAuthenticated: boolean;
-  error: unknown;
-  switchTenant: (tenantId: string) => Promise<StudioSession>;
-  logout: (allDevices?: boolean) => Promise<void>;
-  refreshSession: () => Promise<void>;
-}
-
-const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
@@ -87,8 +75,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         }
       } finally {
         clearCsrfToken();
-        queryClient.clear();
         navigate("/login", { replace: true });
+        queryClient.clear();
       }
     },
     [navigate, queryClient],
@@ -116,12 +104,4 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
-}
-
-export function useAuth(): AuthContextValue {
-  const ctx = useContext(AuthContext);
-  if (!ctx) {
-    throw new Error("useAuth must be used within AuthProvider");
-  }
-  return ctx;
 }

@@ -1,4 +1,169 @@
 /*
- * 由任务 B 生成：此文件为 apps/studio 唯一的设计令牌占位文件。
- * SKELETON_ONLY 阶段禁止在此写入任何颜色、字号、圆角、阴影或间距数值。
+ * GENERATED FILE — DO NOT EDIT MANUALLY.
+ * Source: docs/product/studio/design/tokens.json
+ * Regenerate: npm --prefix apps/studio run tokens:generate
  */
+
+@theme {
+  /* Disable Tailwind default palettes/radii/shadows so only approved tokens exist (G-14: zero green). */
+  --color-*: initial;
+  --radius-*: initial;
+  --shadow-*: initial;
+
+  /* Colors — source/DESIGN.md §2 */
+  --color-primary: #396397;
+  --color-primary-hover: #2E5280;
+  --color-primary-active: #284A74;
+  --color-primary-soft: #EEF4FB;
+  --color-on-primary: #FFFFFF;
+  --color-chart-steel-primary: #628BB8;
+  --color-chart-steel-stroke: #4E79A8;
+  --color-chart-steel-secondary: #96B5D6;
+  --color-chart-steel-tertiary: #C5D7EA;
+  --color-comp-neutral-mid: #C6D1DD;
+  --color-comp-neutral-soft: #E2E8F0;
+  --color-ch-review: #628BB8;
+  --color-ch-social: #96B5D6;
+  --color-ch-ticket: #CBD5E1;
+  --color-risk-fill: #E88373;
+  --color-risk: #C24838;
+  --color-risk-soft: #FFF4F2;
+  --color-risk-line: #FCDFD9;
+  --color-nps-det: #F3BEB5;
+  --color-surface: #FFFFFF;
+  --color-surface-canvas: #F8F9FB;
+  --color-surface-soft: #F3F4F6;
+  --color-on-surface: #0F172A;
+  --color-on-surface-body: #334155;
+  --color-on-surface-muted: #64748B;
+  --color-border: #ECEEF2;
+  --color-border-strong: #E2E8F0;
+
+  /* Font family — source/DESIGN.md §3 (no network fonts) */
+  --font-sans: 'Inter Variable', 'Inter', 'PingFang SC', 'Noto Sans SC', 'Microsoft YaHei', system-ui;
+
+  /* Typography scale — source/DESIGN.md §3 */
+  --text-kpi-xl: 28px;
+  --text-kpi-xl--line-height: 34px;
+  --text-kpi-xl--letter-spacing: -0.02em;
+  --text-kpi-xl--font-weight: 700;
+  --text-kpi-lg: 24px;
+  --text-kpi-lg--line-height: 29px;
+  --text-kpi-lg--letter-spacing: -0.015em;
+  --text-kpi-lg--font-weight: 700;
+  --text-kpi-md: 20px;
+  --text-kpi-md--line-height: 26px;
+  --text-kpi-md--letter-spacing: -0.01em;
+  --text-kpi-md--font-weight: 700;
+  --text-page-title: 18px;
+  --text-page-title--line-height: 25px;
+  --text-page-title--letter-spacing: 0;
+  --text-page-title--font-weight: 600;
+  --text-card-title: 15px;
+  --text-card-title--line-height: 21px;
+  --text-card-title--letter-spacing: 0;
+  --text-card-title--font-weight: 600;
+  --text-section-title: 14px;
+  --text-section-title--line-height: 20px;
+  --text-section-title--letter-spacing: 0;
+  --text-section-title--font-weight: 600;
+  --text-body: 13.5px;
+  --text-body--line-height: 21px;
+  --text-body--letter-spacing: 0;
+  --text-body--font-weight: 400;
+  --text-body-sm: 12.5px;
+  --text-body-sm--line-height: 19px;
+  --text-body-sm--letter-spacing: 0;
+  --text-body-sm--font-weight: 400;
+  --text-label: 13px;
+  --text-label--line-height: 19px;
+  --text-label--letter-spacing: 0;
+  --text-label--font-weight: 500;
+  --text-label-sm: 12px;
+  --text-label-sm--line-height: 17px;
+  --text-label-sm--letter-spacing: 0;
+  --text-label-sm--font-weight: 500;
+  --text-caption: 11px;
+  --text-caption--line-height: 15px;
+  --text-caption--letter-spacing: 0;
+  --text-caption--font-weight: 500;
+  --text-badge: 11px;
+  --text-badge--line-height: 14px;
+  --text-badge--letter-spacing: 0;
+  --text-badge--font-weight: 600;
+  --text-micro: 10px;
+  --text-micro--line-height: 13px;
+  --text-micro--letter-spacing: 0;
+  --text-micro--font-weight: 500;
+
+  /* Radius — source/DESIGN.md §4 */
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-full: 9999px;
+
+  /* Spacing — source/DESIGN.md §5 */
+  --spacing: 4px;
+  --spacing-xs: 4px;
+  --spacing-sm: 8px;
+  --spacing-md: 14px;
+  --spacing-lg: 16px;
+  --spacing-xl: 20px;
+  --spacing-2xl: 24px;
+  --spacing-rail-width: 68px;
+  --spacing-topbar-height-narrow: 56px;
+  --spacing-filter-bar-height: 50px;
+  --spacing-page-padding: 20px;
+  --spacing-card-padding: 20px;
+  --spacing-card-gap: 16px;
+  --spacing-top-card-height: 214px;
+  --spacing-bar-height: 5px;
+  --spacing-touch-target: 36px;
+
+  /* Component dimensions — source/DESIGN.md §4 components */
+  --spacing-btn-height: 36px;
+  --spacing-segment-height: 28px;
+  --spacing-segment-pad: 3px;
+  --spacing-select-height: 32px;
+  --spacing-select-popover-pad: 6px;
+  --spacing-checkbox-size: 16px;
+  --spacing-badge-height: 20px;
+  --spacing-well-py: 12px;
+  --spacing-well-px: 14px;
+  --spacing-tooltip-py: 8px;
+  --spacing-tooltip-px: 10px;
+  /* Select popover max-height — source/DESIGN.md §7 */
+  --spacing-select-max-h: 256px;
+
+  /* Shadows — source/DESIGN.md §4 */
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.025), 0 10px 26px -14px rgba(15, 23, 42, 0.08);
+  --shadow-none: none;
+
+  /* Motion easing — source/DESIGN.md §7 */
+  --ease-spring: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+:root {
+  /* 出处：F0 G-16 补充（协调人 2026-12-30 批准，非 DESIGN.md 原文） */
+  --z-sticky: 20;
+  --z-drawer: 40;
+  --z-modal: 60;
+  --z-popover: 80;
+  --z-toast: 100;
+  --duration-fast: 140ms;
+  --duration-base: 220ms;
+  --duration-skeleton: 1400ms;
+  --backdrop-color: var(--color-on-surface);
+  --backdrop-opacity: 0.32;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    /* 出处：F0 G-16 补充（协调人 2026-12-30 批准，非 DESIGN.md 原文） */
+    --duration-fast: 0ms;
+    --duration-base: 0ms;
+    --duration-skeleton: 0ms;
+  }
+}

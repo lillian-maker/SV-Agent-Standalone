@@ -6,13 +6,27 @@ import {
   isAbortError,
   type MediaResource,
 } from "../api/client";
-import { useI18n } from "../i18n/I18nContext";
+import { useI18n } from "../i18n/useI18n";
+import { SecondaryButton } from "./ui/Button";
+import { VideoPlayer, type VideoAspectRatio } from "./ui/VideoPlayer";
 
 type TicketState =
   | { key: string; status: "ready"; url: string }
   | { key: string; status: "error" };
 
-export function AuthorizedVideo({ resource }: { resource: MediaResource }) {
+export function AuthorizedVideo({
+  resource,
+  aspectRatio = "16:9",
+  poster,
+  durationSeconds,
+  captionText,
+}: {
+  resource: MediaResource;
+  aspectRatio?: VideoAspectRatio;
+  poster?: string;
+  durationSeconds?: number;
+  captionText?: string;
+}) {
   const { t } = useI18n();
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<TicketState | null>(null);
@@ -47,18 +61,40 @@ export function AuthorizedVideo({ resource }: { resource: MediaResource }) {
 
   if (current?.status === "error") {
     return (
-      <div role="alert">
-        <span>{t("common.videoTicketError")}</span>{" "}
-        <button type="button" onClick={() => setAttempt((value) => value + 1)}>
+      <div
+        role="alert"
+        className="flex flex-wrap items-center justify-between gap-sm rounded-lg border border-risk-line bg-risk-soft px-md py-well-py text-body-sm text-risk"
+      >
+        <span>{t("common.videoTicketError")}</span>
+        <SecondaryButton
+          variant="destructive"
+          size="sm"
+          onClick={() => setAttempt((value) => value + 1)}
+        >
           {t("common.videoRetry")}
-        </button>
+        </SecondaryButton>
       </div>
     );
   }
 
   if (current?.status !== "ready") {
-    return <p>{t("common.videoLoading")}</p>;
+    return (
+      <div
+        role="status"
+        className="rounded-lg bg-surface-canvas px-well-px py-well-py text-body-sm text-on-surface-muted"
+      >
+        {t("common.videoLoading")}
+      </div>
+    );
   }
 
-  return <video controls src={current.url} />;
+  return (
+    <VideoPlayer
+      src={current.url}
+      poster={poster}
+      aspectRatio={aspectRatio}
+      durationSeconds={durationSeconds}
+      captionText={captionText}
+    />
+  );
 }
