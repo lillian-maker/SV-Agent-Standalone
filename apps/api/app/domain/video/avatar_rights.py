@@ -256,6 +256,7 @@ class AiDisclosurePolicy:
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            "required": True,
             "implicit_metadata_applied": self.implicit_metadata_applied,
             "visible_badge_applied": self.visible_badge_applied,
             "badge_text": self.badge_text,
@@ -322,4 +323,82 @@ def resolve_ai_disclosure_policy(
         policy_version=CURRENT_AVATAR_RIGHTS_POLICY_VERSION,
         user_opted_out_visible_badge=opted_out,
         acknowledge_disclosure_responsibility=bool(acknowledge_disclosure_responsibility),
+    )
+
+
+def project_ai_disclosure_trigger_shots(project: Any, shots: Any) -> list[Any]:
+    """Return shots that trigger mandatory AI disclosure (avatar, lip-sync, or foreign dubbing)."""
+    brief = project.brief if isinstance(getattr(project, "brief", None), dict) else {}
+    raw_src = str(brief.get("source_locale") or brief.get("language") or "zh-CN")
+    source_locale = normalize_locale_bcp47(raw_src)
+    triggers: list[Any] = []
+    for shot in shots:
+        shot_kind = getattr(shot, "shot_kind", None)
+        kind_val = (
+            str(shot_kind.value)
+            if shot_kind is not None and hasattr(shot_kind, "value")
+            else str(shot_kind or "standard_gen")
+        )
+        lip_sync = bool(getattr(shot, "lip_sync_enabled", False))
+        shot_locale = normalize_locale_bcp47(str(getattr(shot, "locale", None) or source_locale))
+        if kind_val != "standard_gen" or lip_sync or shot_locale != source_locale:
+            triggers.append(shot)
+    return triggers
+
+
+def resolve_project_ai_disclosure_target_region(trigger_shots: Any) -> str:
+    """Resolve strictest target_region from triggering shots (CN wins; missing raises)."""
+    ordered = sorted(trigger_shots, key=lambda s: getattr(s, "position", 0))
+    regions: list[str] = []
+    for shot in ordered:
+        raw = getattr(shot, "target_region", None)
+        if isinstance(raw, str) and raw.strip():
+            validated = validate_target_region(raw.strip(), required=True)
+            assert validated is not None
+            regions.append(validated)
+    if not regions:
+        validate_target_region(None, required=True)
+    if "CN" in regions:
+        return "CN"
+    return regions[0]
+
+
+def resolve_project_ai_disclosure_policy(
+    *,
+    project: Any,
+    shots: Any,
+    visible_badge: bool | None = None,
+    acknowledge_disclosure_responsibility: bool | None = None,
+) -> AiDisclosurePolicy | None:
+    """Resolve project-level AI disclosure policy for projects with synthetic/dubbing shots.
+
+    Returns None for pure standard_gen projects so baseline assembly stays byte-for-byte unchanged.
+    """
+    triggers = project_ai_disclosure_trigger_shots(project, shots)
+    if not triggers:
+        return None
+    brief = project.brief if isinstance(getattr(project, "brief", None), dict) else {}
+    region = resolve_project_ai_disclosure_target_region(triggers)
+    raw_locale = str(brief.get("language") or getattr(triggers[0], "locale", None) or "zh-CN")
+    locale = normalize_locale_bcp47(raw_locale)
+    existing = brief.get("ai_disclosure") if isinstance(brief.get("ai_disclosure"), dict) else None
+    if visible_badge is None:
+        if (
+            existing is not None
+            and existing.get("user_opted_out_visible_badge") is True
+            and existing.get("visible_badge_applied") is False
+        ):
+            eff_visible: bool | None = False
+            eff_ack = True if acknowledge_disclosure_responsibility is None else bool(acknowledge_disclosure_responsibility)
+        else:
+            eff_visible = None
+            eff_ack = False if acknowledge_disclosure_responsibility is None else bool(acknowledge_disclosure_responsibility)
+    else:
+        eff_visible = bool(visible_badge)
+        eff_ack = False if acknowledge_disclosure_responsibility is None else bool(acknowledge_disclosure_responsibility)
+    return resolve_ai_disclosure_policy(
+        target_region=region,
+        locale=locale,
+        visible_badge=eff_visible,
+        acknowledge_disclosure_responsibility=eff_ack,
     )

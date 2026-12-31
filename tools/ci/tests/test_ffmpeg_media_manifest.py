@@ -18,8 +18,8 @@ class FfmpegMediaManifestTests(unittest.TestCase):
         errors = validate_manifest(DEFAULT_MANIFEST, REPO_ROOT)
         self.assertEqual(errors, [])
         files, required = load_manifest(DEFAULT_MANIFEST)
-        self.assertEqual(len(files), 7)
-        self.assertEqual(len(required), 19)
+        self.assertEqual(len(files), 8)
+        self.assertEqual(len(required), 22)
 
     def test_detects_missing_test_name_and_missing_file(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

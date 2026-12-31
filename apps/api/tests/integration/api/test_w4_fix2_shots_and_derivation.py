@@ -431,6 +431,7 @@ async def test_project_derivation_filtering_and_cross_tenant_isolation(
             loc1_body = r_loc1.json()
             assert loc1_body["voice_asset_id"] == str(voice_id)
             assert loc1_body["avatar_asset_id"] is None
+            assert loc1_body["derivation_kind"] == "multilingual_dub"
             loc1_child_id = loc1_body["project_id"]
 
             # Derive locale child with both voice and avatar echoed.
@@ -451,7 +452,21 @@ async def test_project_derivation_filtering_and_cross_tenant_isolation(
             loc2_body = r_loc2.json()
             assert loc2_body["voice_asset_id"] == str(voice_id)
             assert loc2_body["avatar_asset_id"] == str(avatar_id)
+            assert loc2_body["derivation_kind"] == "multilingual_dub"
             loc2_child_id = loc2_body["project_id"]
+
+            # DB column video_projects.derivation_kind MUST also store "multilingual_dub".
+            async with factory() as s:
+                db_kind_1 = await s.scalar(
+                    text("SELECT derivation_kind FROM video_projects WHERE id = :id"),
+                    {"id": UUID(loc1_child_id)},
+                )
+                db_kind_2 = await s.scalar(
+                    text("SELECT derivation_kind FROM video_projects WHERE id = :id"),
+                    {"id": UUID(loc2_child_id)},
+                )
+            assert db_kind_1 == "multilingual_dub"
+            assert db_kind_2 == "multilingual_dub"
 
             # List filtered by parent_project_id returns children only with derivation_kind.
             r_filtered = await client.get(
@@ -464,9 +479,9 @@ async def test_project_derivation_filtering_and_cross_tenant_isolation(
             assert items_by_id[ar_child_id]["parent_project_id"] == str(source_id)
             assert items_by_id[ar_child_id]["derivation_kind"] == "aspect_ratio"
             assert items_by_id[loc1_child_id]["parent_project_id"] == str(source_id)
-            assert items_by_id[loc1_child_id]["derivation_kind"] == "locale"
+            assert items_by_id[loc1_child_id]["derivation_kind"] == "multilingual_dub"
             assert items_by_id[loc2_child_id]["parent_project_id"] == str(source_id)
-            assert items_by_id[loc2_child_id]["derivation_kind"] == "locale"
+            assert items_by_id[loc2_child_id]["derivation_kind"] == "multilingual_dub"
 
             # Detail matches summary.
             r_ar_det = await client.get(f"/api/v1/studio/video-projects/{ar_child_id}")
@@ -477,7 +492,7 @@ async def test_project_derivation_filtering_and_cross_tenant_isolation(
             r_loc_det = await client.get(f"/api/v1/studio/video-projects/{loc1_child_id}")
             assert r_loc_det.status_code == 200
             assert r_loc_det.json()["parent_project_id"] == str(source_id)
-            assert r_loc_det.json()["derivation_kind"] == "locale"
+            assert r_loc_det.json()["derivation_kind"] == "multilingual_dub"
 
             # Cross-tenant filter returns empty list with no leak.
             client.cookies.set(WEB_SESSION_COOKIE_NAME, sid_b)

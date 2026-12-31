@@ -453,3 +453,61 @@ async def test_facc_r2_002_insufficient_credits_pauses_queue_and_resumes_cleanly
             assert summary.credits_reserved_active == 0
     finally:
         await engine.dispose()
+
+
+async def test_advance_queued_shots_requeues_on_concurrency_limit_and_drops_on_submit_active(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """W4-FIX2 Item 5: ShotConcurrencyLimitError keeps shot queued & stops dispatching; ShotSubmitActiveError drops it."""
+    from app.application.video_shots import ShotConcurrencyLimitError, ShotSubmitActiveError
+
+    engine = create_async_engine(_db_url(), poolclass=NullPool)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        tid, proj, shots = await _create_multishot_project(
+            factory, shot_count=5, shot_duration=6, target_duration_seconds=30, title="requeue test"
+        )
+        q_ids = [str(shots[2].id), str(shots[3].id), str(shots[4].id)]
+        async with factory() as s, s.begin():
+            bind_session_tenant(s, tid)
+            await s.execute(
+                text(
+                    "UPDATE video_projects "
+                    "SET brief = jsonb_set(brief, '{generate_all_queue}', "
+                    "jsonb_build_object('shot_ids', CAST(:ids AS jsonb), 'paused_reason', CAST(NULL AS text))) "
+                    "WHERE id = :pid"
+                ),
+                {"ids": __import__("json").dumps(q_ids), "pid": proj.id},
+            )
+
+        calls: list[UUID] = []
+
+        async def _fake_dispatch(self, project_id: UUID, shot_id: UUID, **_kw):
+            calls.append(shot_id)
+            if shot_id == shots[2].id:
+                raise ShotSubmitActiveError("already active")
+            if shot_id == shots[3].id:
+                raise ShotConcurrencyLimitError("cap hit")
+            raise AssertionError(f"Should not try to dispatch shot {shot_id} after concurrency cap")
+
+        monkeypatch.setattr(VideoShotService, "dispatch_shot_generation", _fake_dispatch)
+
+        async with factory() as s, s.begin():
+            bind_session_tenant(s, tid)
+            res = await VideoShotService(s, tenant_id=tid).advance_queued_shots(proj.id)
+            assert res == []
+
+        assert calls == [shots[2].id, shots[3].id]
+        async with factory() as s:
+            bind_session_tenant(s, tid)
+            brief = await s.scalar(
+                text("SELECT brief FROM video_projects WHERE id = :id"), {"id": proj.id}
+            )
+            assert isinstance(brief, dict)
+            q_meta = brief.get("generate_all_queue")
+            assert isinstance(q_meta, dict), f"Queue was wrongly cleared: {brief}"
+            # shot[2] dropped (ShotSubmitActiveError); shot[3] & shot[4] kept queued!
+            assert q_meta.get("shot_ids") == [str(shots[3].id), str(shots[4].id)]
+    finally:
+        await engine.dispose()
+

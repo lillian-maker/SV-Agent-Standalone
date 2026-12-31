@@ -833,6 +833,7 @@ class VideoShotService:
             voice_owner_scope=data.voice_owner_scope,
             locale=data.locale,
             target_region=data.target_region,
+            lip_sync_enabled=data.lip_sync_enabled,
             action="shot_create_rights_check",
         )
         now = datetime.now(UTC)
@@ -996,6 +997,7 @@ class VideoShotService:
                 voice_owner_scope=eff_voice_scope,
                 locale=eff_locale,
                 target_region=eff_region_in,
+                lip_sync_enabled=eff_lip_sync,
                 action="shot_update_rights_check",
             )
             values.update(
@@ -1200,6 +1202,7 @@ class VideoShotService:
                 voice_owner_scope=shot.voice_owner_scope,
                 locale=shot.locale,
                 target_region=shot.target_region,
+                lip_sync_enabled=shot.lip_sync_enabled,
                 action="shot_dispatch_rights_check",
             )
         validate_shot_voiceover_duration(
@@ -1500,19 +1503,6 @@ class VideoShotService:
             queued_shot_ids=tuple(s.id for s in queued_shots),
         )
 
-    async def dispatch_generate_all_shots(
-        self,
-        project_id: UUID,
-        *,
-        only_pending_or_failed: bool = True,
-    ) -> list[ShotDispatchResult]:
-        plan = await self.dispatch_generate_all_shots_with_queue(
-            project_id,
-            only_pending_or_failed=only_pending_or_failed,
-            enqueue_overflow=False,
-        )
-        return plan.dispatched
-
     async def pause_queued_shots(self, project_id: UUID, *, reason: str) -> bool:
         """Pause queued shots on balance/quota exhaustion without marking them failed."""
         project = await self._projects.get_for_update(project_id)
@@ -1615,9 +1605,11 @@ class VideoShotService:
             if available > 0:
                 try:
                     res = await self.dispatch_shot_generation(project_id, sid)
-                except (ShotSubmitActiveError, ShotConcurrencyLimitError):
-                    if available <= 0:
-                        remaining_ids.append(sid)
+                except ShotSubmitActiveError:
+                    continue
+                except ShotConcurrencyLimitError:
+                    remaining_ids.append(sid)
+                    available = 0
                     continue
                 dispatched.append(res)
                 available -= 1
@@ -1883,6 +1875,7 @@ class VideoShotService:
         voice_owner_scope: str | None,
         locale: str,
         target_region: str | None,
+        lip_sync_enabled: bool = False,
         action: str,
     ) -> str | None:
         from app.application.talent_rights import TalentRightsService
@@ -1909,6 +1902,11 @@ class VideoShotService:
             return validate_target_region(eff_region, required=False)
 
         validated_region = validate_target_region(eff_region, required=True)
+        rights_shot_kind = (
+            ShotKind.AVATAR_TALKING_HEAD.value
+            if (shot_kind is ShotKind.STANDARD_GEN and lip_sync_enabled)
+            else shot_kind.value
+        )
         rights_svc = TalentRightsService(self._session, tenant_id=self._projects._tenant_id)
         if shot_kind is not ShotKind.STANDARD_GEN or avatar_asset_id is not None:
             await rights_svc.assert_authorized(
@@ -1917,7 +1915,7 @@ class VideoShotService:
                 expected_subject_type="avatar_likeness",
                 target_region=validated_region,
                 locale=norm_locale,
-                shot_kind=shot_kind.value,
+                shot_kind=rights_shot_kind,
                 actor_id=project.created_by_user_id or "studio",
                 actor_channel="studio",
                 action=action,
@@ -1929,7 +1927,7 @@ class VideoShotService:
                 expected_subject_type="voice",
                 target_region=validated_region,
                 locale=norm_locale,
-                shot_kind=shot_kind.value,
+                shot_kind=rights_shot_kind,
                 actor_id=project.created_by_user_id or "studio",
                 actor_channel="studio",
                 action=action,

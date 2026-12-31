@@ -7,7 +7,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Request, status
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
@@ -139,12 +139,26 @@ class DeriveAspectRatiosInput(BaseModel):
     target_aspect_ratios: list[AspectRatioLiteral] = Field(min_length=1, max_length=2)
     mode: Literal["crop_reframe", "regenerate"] = "crop_reframe"
     crop_anchor: Literal["center", "top", "bottom"] = "center"
+    dry_run: bool = False
 
 
 class DerivedProjectSummaryOutput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     project_id: UUID
+    parent_project_id: UUID
+    aspect_ratio: AspectRatioLiteral
+    mode: Literal["crop_reframe", "regenerate"]
+    status: str
+    estimated_credits: int = Field(ge=0)
+    width: int = Field(ge=1)
+    height: int = Field(ge=1)
+
+
+class DerivedProjectDryRunSummaryOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    project_id: UUID | None = None
     parent_project_id: UUID
     aspect_ratio: AspectRatioLiteral
     mode: Literal["crop_reframe", "regenerate"]
@@ -162,6 +176,18 @@ class DeriveAspectRatiosOutput(BaseModel):
     total_estimated_credits: int = Field(ge=0)
     price_card_version: str
     provisional: bool
+    dry_run: bool = False
+
+
+class DeriveAspectRatiosDryRunOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source_project_id: UUID
+    derived: list[DerivedProjectDryRunSummaryOutput]
+    total_estimated_credits: int = Field(ge=0)
+    price_card_version: str
+    provisional: bool
+    dry_run: bool = True
 
 
 def _require_idempotency_key(raw: str | None) -> str:
@@ -536,6 +562,7 @@ async def stream_studio_batch_events(
 @router.post(
     "/api/v1/studio/video-projects/{project_id}/derive-aspect-ratios",
     response_model=DeriveAspectRatiosOutput,
+    responses={200: {"model": DeriveAspectRatiosDryRunOutput}},
     status_code=status.HTTP_201_CREATED,
 )
 async def derive_project_aspect_ratios(
@@ -544,7 +571,50 @@ async def derive_project_aspect_ratios(
     session: SessionDependency,
     account_context: AccountContextDependency,
     idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key")] = None,
-) -> DeriveAspectRatiosOutput:
+) -> DeriveAspectRatiosOutput | JSONResponse:
+    if payload.dry_run:
+        try:
+            derived_dry = await derive_aspect_ratios(
+                session,
+                tenant_id=account_context.tenant_id,
+                source_project_id=project_id,
+                target_aspect_ratios=list(payload.target_aspect_ratios),
+                mode=payload.mode,
+                crop_anchor=payload.crop_anchor,
+                actor_user_id=account_context.user_id,
+                channel="studio",
+                dry_run=True,
+            )
+        except AspectDerivationError as exc:
+            raise ApiProblem(
+                status=exc.http_status,
+                code=exc.code,
+                title="Aspect derivation error",
+                detail=str(exc),
+            ) from exc
+        summaries_dry = [
+            DerivedProjectDryRunSummaryOutput(
+                project_id=None,
+                parent_project_id=d.parent_project_id,
+                aspect_ratio=d.aspect_ratio,  # type: ignore[arg-type]
+                mode=d.mode,
+                status="dry_run",
+                estimated_credits=d.estimated_credits,
+                width=d.width,
+                height=d.height,
+            )
+            for d in derived_dry
+        ]
+        dry_out = DeriveAspectRatiosDryRunOutput(
+            source_project_id=project_id,
+            derived=summaries_dry,
+            total_estimated_credits=sum(s.estimated_credits for s in summaries_dry),
+            price_card_version=DEFAULT_B8_SELL_PRICE_CARD_VERSION,
+            provisional=True,
+            dry_run=True,
+        )
+        return JSONResponse(status_code=200, content=dry_out.model_dump(mode="json"))
+
     idem_key = _require_idempotency_key(idempotency_key)
     try:
         await enforce_tenant_rate_limit_committed(
@@ -587,19 +657,22 @@ async def derive_project_aspect_ratios(
             )
             for d in derived_list:
                 enqueued_outbox_ids.extend(d.outbox_ids)
-            summaries = [
-                DerivedProjectSummaryOutput(
-                    project_id=d.project_id,
-                    parent_project_id=d.parent_project_id,
-                    aspect_ratio=d.aspect_ratio,  # type: ignore[arg-type]
-                    mode=d.mode,
-                    status=d.status,
-                    estimated_credits=d.estimated_credits,
-                    width=d.width,
-                    height=d.height,
+            summaries: list[DerivedProjectSummaryOutput] = []
+            for d in derived_list:
+                if d.project_id is None:
+                    raise RuntimeError("Non-dry-run aspect derivation returned null project_id.")
+                summaries.append(
+                    DerivedProjectSummaryOutput(
+                        project_id=d.project_id,
+                        parent_project_id=d.parent_project_id,
+                        aspect_ratio=d.aspect_ratio,  # type: ignore[arg-type]
+                        mode=d.mode,
+                        status=d.status,
+                        estimated_credits=d.estimated_credits,
+                        width=d.width,
+                        height=d.height,
+                    )
                 )
-                for d in derived_list
-            ]
             out = DeriveAspectRatiosOutput(
                 source_project_id=project_id,
                 derived=summaries,

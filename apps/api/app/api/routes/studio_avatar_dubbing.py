@@ -12,6 +12,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Request, status
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -37,9 +38,18 @@ from app.application.studio_limits import (
     enforce_tenant_rate_limit_committed,
 )
 from app.application.talent_rights import TalentRightsService
-from app.domain.billing.price_card import CostCapExceeded
-from app.domain.billing.sell_price_card import get_default_sell_price_card_registry
-from app.domain.video.avatar_rights import AiDisclosureError, TalentLicenseError
+from app.domain.billing.price_card import CostCapExceeded, PriceCardError
+from app.domain.billing.sell_price_card import (
+    SellPriceSpecNotFound,
+    get_default_sell_price_card_registry,
+)
+from app.domain.video.avatar_rights import (
+    AiDisclosureError,
+    TalentLicenseError,
+    project_ai_disclosure_trigger_shots,
+    resolve_ai_disclosure_policy,
+    resolve_project_ai_disclosure_target_region,
+)
 from app.domain.video.locales import (
     LocaleNotSupportedError,
     TargetRegionInvalidError,
@@ -136,6 +146,7 @@ class DeriveLocalesInput(BaseModel):
     avatar_owner_scope: Literal["platform", "tenant"] | None = None
     visible_badge: bool | None = None
     acknowledge_disclosure_responsibility: bool = False
+    dry_run: bool = False
 
 
 class DeriveLocalesOutput(BaseModel):
@@ -155,6 +166,47 @@ class DeriveLocalesOutput(BaseModel):
     ai_disclosure: dict[str, Any]
     voice_asset_id: UUID | None = None
     avatar_asset_id: UUID | None = None
+    dry_run: bool = False
+
+
+class DeriveLocalesDryRunOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    project_id: UUID | None = None
+    parent_project_id: UUID
+    source_locale: str
+    target_locale: str
+    target_region: str
+    derivation_kind: str
+    derivation_mode: Literal["dub_only", "dub_and_lipsync"]
+    status: str
+    estimated_credits: int = Field(ge=0)
+    price_card_version: str
+    provisional: bool
+    ai_disclosure: dict[str, Any]
+    voice_asset_id: UUID | None = None
+    avatar_asset_id: UUID | None = None
+    dry_run: bool = True
+
+
+class UpdateAiDisclosureInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    visible_badge: bool
+    acknowledge_disclosure_responsibility: bool = False
+
+
+class AiDisclosureOutput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    required: bool
+    implicit_metadata_applied: bool
+    policy_version: str
+    target_region: str | None = None
+    locale: str
+    visible_badge_applied: bool
+    badge_text: str | None = None
+    user_opted_out_visible_badge: bool
 
 
 def _require_feature_enabled() -> None:
@@ -213,6 +265,13 @@ def _map_b9_error(exc: Exception) -> ApiProblem:
         return ApiProblem(status=429, code=exc.code, title=exc.code, detail=str(exc))
     if isinstance(exc, CostCapExceeded):
         return ApiProblem(status=422, code=exc.code, title=exc.code, detail=str(exc))
+    if isinstance(exc, (SellPriceSpecNotFound, PriceCardError)):
+        return ApiProblem(
+            status=422,
+            code="PRICE_SPEC_NOT_FOUND",
+            title="Price specification missing",
+            detail=str(exc),
+        )
     if isinstance(exc, TranslationProviderError):
         return ApiProblem(status=502, code=exc.code, title=exc.code, detail=str(exc))
     raise exc
@@ -451,6 +510,7 @@ async def confirm_product_fact_translation(
 @router.post(
     "/api/v1/studio/video-projects/{project_id}/derive-locales",
     response_model=DeriveLocalesOutput,
+    responses={200: {"model": DeriveLocalesDryRunOutput}},
     status_code=status.HTTP_201_CREATED,
 )
 async def derive_project_locales(
@@ -458,10 +518,53 @@ async def derive_project_locales(
     payload: DeriveLocalesInput,
     session: SessionDependency,
     account_context: AccountContextDependency,
-    idempotency_key: Annotated[str, Header(alias="Idempotency-Key", min_length=1, max_length=255)],
-) -> DeriveLocalesOutput:
+    idempotency_key: Annotated[str | None, Header(alias="Idempotency-Key", max_length=255)] = None,
+) -> DeriveLocalesOutput | JSONResponse:
     _require_feature_enabled()
     try:
+        if payload.dry_run:
+            # Zero DB writes: no rate limit counter, no idempotency record, no audit row, no child project.
+            est = await MultilingualDubbingService(
+                session, tenant_id=account_context.tenant_id
+            ).estimate_derive_multilingual_project(
+                source_project_id=project_id,
+                target_locale=payload.target_locale,
+                target_region=payload.target_region,
+                derivation_mode=payload.derivation_mode,
+                voice_asset_id=payload.voice_asset_id,
+                voice_owner_scope=payload.voice_owner_scope,
+                avatar_asset_id=payload.avatar_asset_id,
+                avatar_owner_scope=payload.avatar_owner_scope or "platform",
+                visible_ai_badge=payload.visible_badge,
+                acknowledge_disclosure_responsibility=payload.acknowledge_disclosure_responsibility,
+            )
+            dry_out = DeriveLocalesDryRunOutput(
+                project_id=None,
+                parent_project_id=project_id,
+                source_locale=est["source_locale"],
+                target_locale=est["target_locale"],
+                target_region=est["target_region"],
+                derivation_kind="multilingual_dub",
+                derivation_mode=payload.derivation_mode,
+                status="dry_run",
+                estimated_credits=int(est["estimated_credits"]),
+                price_card_version=est["price_card_version"],
+                provisional=bool(est["provisional"]),
+                ai_disclosure=dict(est["ai_disclosure"]),
+                voice_asset_id=payload.voice_asset_id,
+                avatar_asset_id=payload.avatar_asset_id,
+                dry_run=True,
+            )
+            return JSONResponse(status_code=200, content=dry_out.model_dump(mode="json"))
+
+        idem_clean = (idempotency_key or "").strip()
+        if not idem_clean:
+            raise ApiProblem(
+                status=422,
+                code="INVALID_REQUEST",
+                title="Idempotency key required",
+                detail="Idempotency-Key header is required when dry_run is false.",
+            )
         await enforce_tenant_rate_limit_committed(
             session,
             tenant_id=account_context.tenant_id,
@@ -475,16 +578,29 @@ async def derive_project_locales(
                 session,
                 tenant_id=account_context.tenant_id,
                 operation=route_key,
-                idempotency_key=idempotency_key,
+                idempotency_key=idem_clean,
                 request_payload=req_body,
             )
             if cached is not None:
                 _st, body = cached
                 return DeriveLocalesOutput(**body)
 
-            derived = await MultilingualDubbingService(
+            svc = MultilingualDubbingService(
                 session, tenant_id=account_context.tenant_id
-            ).derive_multilingual_project(
+            )
+            est = await svc.estimate_derive_multilingual_project(
+                source_project_id=project_id,
+                target_locale=payload.target_locale,
+                target_region=payload.target_region,
+                derivation_mode=payload.derivation_mode,
+                voice_asset_id=payload.voice_asset_id,
+                voice_owner_scope=payload.voice_owner_scope,
+                avatar_asset_id=payload.avatar_asset_id,
+                avatar_owner_scope=payload.avatar_owner_scope or "platform",
+                visible_ai_badge=payload.visible_badge,
+                acknowledge_disclosure_responsibility=payload.acknowledge_disclosure_responsibility,
+            )
+            derived = await svc.derive_multilingual_project(
                 source_project_id=project_id,
                 target_locales=[payload.target_locale],
                 target_region=payload.target_region,
@@ -498,40 +614,134 @@ async def derive_project_locales(
                 actor_id=account_context.user_id or "studio",
             )
             child = derived[0]
-            card = get_default_sell_price_card_registry().get_card(
-                settings.avatar_dubbing_sell_price_card_version
-            )
             brief = child.brief if isinstance(child.brief, dict) else {}
-            est_credits = (
-                card.mcp_workflow_credits.get("multilingual-dubbing", 120)
-                if card.mcp_workflow_credits
-                else 120
-            )
             out = DeriveLocalesOutput(
                 project_id=child.id,
                 parent_project_id=project_id,
-                source_locale=str(brief.get("source_locale") or "zh-CN"),
+                source_locale=str(brief.get("source_locale") or est["source_locale"]),
                 target_locale=str(brief.get("language") or payload.target_locale),
                 target_region=str(brief.get("target_region") or payload.target_region),
-                derivation_kind=str(brief.get("derivation_kind") or "multilingual_dub"),
+                derivation_kind="multilingual_dub",
                 derivation_mode=payload.derivation_mode,
                 status=child.status.value,
-                estimated_credits=int(est_credits),
-                price_card_version=card.version,
-                provisional=card.provisional,
-                ai_disclosure=dict(brief.get("ai_disclosure") or {}),
+                estimated_credits=int(est["estimated_credits"]),
+                price_card_version=est["price_card_version"],
+                provisional=bool(est["provisional"]),
+                ai_disclosure=dict(brief.get("ai_disclosure") or est["ai_disclosure"]),
                 voice_asset_id=payload.voice_asset_id,
                 avatar_asset_id=payload.avatar_asset_id,
+                dry_run=False,
             )
             await store_idempotency_record(
                 session,
                 tenant_id=account_context.tenant_id,
                 operation=route_key,
-                idempotency_key=idempotency_key,
+                idempotency_key=idem_clean,
                 request_payload=req_body,
                 response_status=201,
                 response_body=out.model_dump(mode="json"),
             )
         return out
+    except ApiProblem:
+        raise
+    except Exception as exc:
+        raise _map_b9_error(exc) from exc
+
+
+@router.put(
+    "/api/v1/studio/video-projects/{project_id}/ai-disclosure",
+    response_model=AiDisclosureOutput,
+)
+async def update_project_ai_disclosure(
+    project_id: UUID,
+    payload: UpdateAiDisclosureInput,
+    session: SessionDependency,
+    account_context: AccountContextDependency,
+) -> AiDisclosureOutput:
+    """Update AI disclosure visible badge policy for subsequent assemblies (W4-FIX2 item 2).
+
+    Policy when project is already assembled or running: updates brief.ai_disclosure for the
+    next assembly only and marks assembly_stale/review_stale if a final artifact already exists,
+    leaving existing delivered artifacts and their minted envelopes untouched.
+    """
+    _require_feature_enabled()
+    from app.adapters.db.video_project_repository import VideoProjectRepository
+    from app.adapters.db.video_shot_repository import VideoShotRepository
+    from app.domain.video.locales import normalize_locale_bcp47
+    from app.domain.video.scenes import StepKey
+
+    try:
+        async with session.begin():
+            proj_repo = VideoProjectRepository(session, tenant_id=account_context.tenant_id)
+            project = await proj_repo.get_for_update(project_id)
+            if project is None:
+                raise ApiProblem(
+                    status=404,
+                    code="VIDEO_PROJECT_NOT_FOUND",
+                    title="Project not found",
+                    detail="The requested video project does not exist.",
+                )
+            if project.cancelled_at is not None or project.cancel_requested_at is not None:
+                raise ApiProblem(
+                    status=409,
+                    code="PROJECT_CANCELLED",
+                    title="Project cancelled",
+                    detail="Cancelled projects cannot update AI disclosure settings.",
+                )
+            if project.archived_at is not None:
+                raise ApiProblem(
+                    status=409,
+                    code="PROJECT_ARCHIVED",
+                    title="Project archived",
+                    detail="Archived projects cannot update AI disclosure settings.",
+                )
+            shots = await VideoShotRepository(
+                session, tenant_id=account_context.tenant_id
+            ).list_shots(project_id)
+            brief = project.brief if isinstance(project.brief, dict) else {}
+            triggers = project_ai_disclosure_trigger_shots(project, shots)
+            if triggers:
+                region = resolve_project_ai_disclosure_target_region(triggers)
+            else:
+                validated_region = validate_target_region(
+                    str(brief.get("target_region")) if brief.get("target_region") else None,
+                    required=True,
+                )
+                assert validated_region is not None
+                region = validated_region
+            locale = normalize_locale_bcp47(
+                str(brief.get("language") or (triggers[0].locale if triggers else "zh-CN"))
+            )
+            policy = resolve_ai_disclosure_policy(
+                target_region=region,
+                locale=locale,
+                visible_badge=payload.visible_badge,
+                acknowledge_disclosure_responsibility=payload.acknowledge_disclosure_responsibility,
+            )
+            policy_dict = policy.to_dict()
+            await proj_repo.update_brief_fields(project_id, {"ai_disclosure": policy_dict})
+            has_final = any(
+                st.key is StepKey.ASSEMBLE_FINAL
+                and isinstance(st.output, dict)
+                and isinstance(st.output.get("data"), dict)
+                and isinstance(st.output["data"].get("storage_path"), str)
+                for st in project.steps
+            )
+            if has_final:
+                await proj_repo.update_stale_flags(
+                    project_id, assembly_stale=True, review_stale=True
+                )
+            if policy.user_opted_out_visible_badge:
+                await TalentRightsService(
+                    session, tenant_id=account_context.tenant_id
+                ).record_ai_disclosure_opt_out_audit(
+                    policy=policy,
+                    project_id=project_id,
+                    actor_id=account_context.user_id or "studio",
+                    actor_channel="studio",
+                )
+            return AiDisclosureOutput(**policy_dict)
+    except ApiProblem:
+        raise
     except Exception as exc:
         raise _map_b9_error(exc) from exc

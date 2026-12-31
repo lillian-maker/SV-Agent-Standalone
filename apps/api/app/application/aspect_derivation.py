@@ -91,7 +91,7 @@ class AspectDerivationError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class DerivedAspectResult:
-    project_id: UUID
+    project_id: UUID | None
     parent_project_id: UUID
     aspect_ratio: str
     mode: DerivationMode
@@ -293,6 +293,7 @@ async def derive_aspect_ratios(
     actor_user_id: str | None = None,
     output_root: Path | None = None,
     channel: str = "studio",
+    dry_run: bool = False,
 ) -> list[DerivedAspectResult]:
     """Reserve/validate and enqueue async child projects for derived aspect ratios.
 
@@ -395,17 +396,62 @@ async def derive_aspect_ratios(
                 409,
                 "Source project has no shots available for regenerate derivation.",
             )
-        total_secs = sum(max(1, s.duration_seconds) for s in shots)
+        from app.application.studio_credits import ShotEstimateSpec, quote_shot_specs
+
+        model_id = video_route(source.scene).primary
+        shot_specs = [
+            ShotEstimateSpec(
+                duration_seconds=max(1, int(s.duration_seconds)),
+                shot_kind=(
+                    "avatar_talking_head"
+                    if s.shot_kind.value == "avatar_talking_head"
+                    else (
+                        "product_holding_live"
+                        if s.shot_kind.value == "product_holding_live"
+                        else "standard_gen"
+                    )
+                ),
+                lip_sync_enabled=bool(s.lip_sync_enabled),
+                include_voiceover=False,
+            )
+            for s in shots
+        ]
         for ratio in cleaned_ratios:
-            quote = sell_registry.quote_shot_video(
-                provider_duration_seconds=total_secs,
-                quality_tier=quality_tier,
+            sq = quote_shot_specs(
+                shot_specs,
                 aspect_ratio=ratio,
+                quality_tier=quality_tier,
+                model_id=model_id,
+                registry=sell_registry,
                 version=DEFAULT_B8_SELL_PRICE_CARD_VERSION,
             )
-            per_ratio_credits[ratio] = quote.credits
+            per_ratio_credits[ratio] = int(sq.total_credits)
 
     total_credits = sum(per_ratio_credits.values())
+    if dry_run:
+        dry_results: list[DerivedAspectResult] = []
+        for ratio in cleaned_ratios:
+            width, height = resolve_output_dimensions(
+                None, aspect_ratio=ratio, quality_tier=quality_tier
+            )
+            dry_results.append(
+                DerivedAspectResult(
+                    project_id=None,
+                    parent_project_id=source.id,
+                    aspect_ratio=ratio,
+                    mode=mode,
+                    crop_anchor=anchor,
+                    status="dry_run",
+                    credits_charged=0,
+                    estimated_credits=per_ratio_credits[ratio],
+                    outbox_ids=(),
+                    sell_price_card_version=DEFAULT_B8_SELL_PRICE_CARD_VERSION,
+                    width=width,
+                    height=height,
+                )
+            )
+        return dry_results
+
     await PointsLedgerRepository(session, tenant_id=tenant_id).lock_tenant_account()
     quota_svc = TenantQuotaService(session, tenant_id=tenant_id)
     await quota_svc.enforce_concurrent_projects(additional=len(cleaned_ratios), channel=channel)

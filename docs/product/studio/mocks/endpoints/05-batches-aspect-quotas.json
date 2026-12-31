@@ -280,7 +280,8 @@
         ],
         "total_estimated_credits": 40,
         "price_card_version": "sell-provisional-v2",
-        "provisional": true
+        "provisional": true,
+        "dry_run": false
       }
     },
     {

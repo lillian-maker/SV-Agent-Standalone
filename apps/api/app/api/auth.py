@@ -425,6 +425,9 @@ ROUTE_AUTH_POLICIES: dict[tuple[str, str], RouteAuthPolicy] = {
     ("POST", "/api/v1/studio/video-projects/{project_id}/derive-locales"): RouteAuthPolicy(
         None, "required_fail_closed", allowed_channels=_WEB_ONLY
     ),
+    ("PUT", "/api/v1/studio/video-projects/{project_id}/ai-disclosure"): RouteAuthPolicy(
+        None, "required_fail_closed", allowed_channels=_WEB_ONLY
+    ),
     # --- Seller-facing Credits API (3 web-only routes, B4 / AD-6) ---
     ("GET", "/api/v1/credits/balance"): RouteAuthPolicy(
         None, "required_fail_closed", allowed_channels=_WEB_ONLY
