@@ -1,4 +1,0 @@
-{"job": "S02-image", "state": "PROCESSING", "error_code": 0, "error_code_ext": "", "query_count": 1, "elapsed_seconds": 0.134, "billing_state": "unknown"}
-{"job": "S02-image", "state": "PROCESSING", "error_code": 0, "error_code_ext": "", "query_count": 2, "elapsed_seconds": 10.328, "billing_state": "unknown"}
-{"job": "S02-image", "state": "PROCESSING", "error_code": 0, "error_code_ext": "", "query_count": 3, "elapsed_seconds": 20.504, "billing_state": "unknown"}
-{"job": "S02-image", "state": "FINISH", "error_code": 0, "error_code_ext": "", "query_count": 4, "elapsed_seconds": 30.697, "billing_state": "unknown"}

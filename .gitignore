@@ -24,9 +24,9 @@ test-results/
 .serena/
 **/.openai/hosting.json
 
-# The viral replication workbench is a reviewed public static release surface.
-!sites/viral-replication-workbench/dist/
-!sites/viral-replication-workbench/dist/**
+# M3-7 / ADR 0006 amendment: viral-replication-workbench/dist is archived to
+# private versioned object storage and no longer tracked in Git.
+# (No negation rule here; **/dist/ above ignores it.)
 
 *.db
 *.sqlite3
@@ -38,16 +38,8 @@ work/
 outputs/*
 !outputs/oumomo-reverse-engineering/
 !outputs/oumomo-reverse-engineering/**
-!outputs/pink-console-server-patches/
-!outputs/pink-console-server-patches/**
-# Owner decision 2026-12-05: the private repo also tracks the commercial media
-# library, the kleanpal replication case and past image-generation archives.
-!outputs/momcozy-content-assets/
-!outputs/momcozy-content-assets/**
-!outputs/kleanpal-pro-replication/
-!outputs/kleanpal-pro-replication/**
-!outputs/other_img/
-!outputs/other_img/**
+# M3-7 (Q2=A): keep 45 clean-room text evidence files tracked, exclude binary PNG fixture.
+outputs/oumomo-reverse-engineering/evidence/fixtures/pulse-mix.png
 
 # Local commercial/evidence data may be ignored but is not disposable. Never
 # use a broad ignored-file clean against outputs/; inspect manifests, hashes,

@@ -1,9 +1,0 @@
-{
-  "created_at": "2026-10-03T17:53:42.008318+00:00",
-  "method": "POST",
-  "path": "/api/v1/products",
-  "request_sha256": "d7b0ed4b55b65b3474c5b842b25bd4631a480763d7807a7c741859c59ecfcc63",
-  "attempt_limit": 1,
-  "provenance": "user_assertion/manual-form",
-  "initial_fact_status": "proposed"
-}

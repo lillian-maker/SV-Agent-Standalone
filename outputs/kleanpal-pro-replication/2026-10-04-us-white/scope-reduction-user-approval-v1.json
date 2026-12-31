@@ -1,7 +1,0 @@
-{
-  "artifact_type": "local_user_scope_approval",
-  "date": "2026-10-07",
-  "proposal_quoted": "改为保留加水、装载和产品展示，去掉精确投片与启动演示，回到日常体验片的主线；这一调整需要你确认。",
-  "user_reply": "确认",
-  "effect": "storyboard-silent-v1.json保持不变；新增storyboard-silent-v2.json删除S03与S05，重排为6镜头22秒；review-film-v4按v2组装。"
-}

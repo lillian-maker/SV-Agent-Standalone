@@ -1,7 +1,0 @@
-{
-  "previous_revision": "product-production-v1",
-  "reason": "S08 image showed drainage end outside sink",
-  "change": "only master hose route corrected; subsequent jobs use accepted master",
-  "old_artifacts": "retained",
-  "parent_plan_sha256": "a89eeee05f9464d10e66ebf054d159ba22695cfdd040b85e2087c073d10a646b"
-}

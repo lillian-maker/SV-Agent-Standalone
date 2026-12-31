@@ -1,9 +1,0 @@
-{
-  "asset": "S01-generated.mp4",
-  "asset_sha256": "df31fae39ec8c43c6c0679b1b0922710c8a78177bca26cf4e55f6f3fd565fc8c",
-  "request_sha256": "1e12c1445ed84df167099a6cd36e33255e2aba018fd45bb03550ca27caf7c299",
-  "request_bytes": 6293504,
-  "model": "gemini-3.8-flash",
-  "max_tokens": 2400,
-  "socket_denied": true
-}

@@ -1,8 +1,0 @@
-{"shot": "S01", "state": "PROCESSING", "progress": 0, "error_code": 0, "error_code_ext": "", "query_number": 1, "elapsed_seconds": 0.251, "billing_state": "unknown"}
-{"shot": "S01", "state": "PROCESSING", "progress": 0, "error_code": 0, "error_code_ext": "", "query_number": 2, "elapsed_seconds": 10.431, "billing_state": "unknown"}
-{"shot": "S01", "state": "PROCESSING", "progress": 0, "error_code": 0, "error_code_ext": "", "query_number": 3, "elapsed_seconds": 20.632, "billing_state": "unknown"}
-{"shot": "S01", "state": "PROCESSING", "progress": 0, "error_code": 0, "error_code_ext": "", "query_number": 4, "elapsed_seconds": 30.81, "billing_state": "unknown"}
-{"shot": "S01", "state": "PROCESSING", "progress": 0, "error_code": 0, "error_code_ext": "", "query_number": 5, "elapsed_seconds": 41.048, "billing_state": "unknown"}
-{"shot": "S01", "state": "PROCESSING", "progress": 0, "error_code": 0, "error_code_ext": "", "query_number": 6, "elapsed_seconds": 51.249, "billing_state": "unknown"}
-{"shot": "S01", "state": "PROCESSING", "progress": 0, "error_code": 0, "error_code_ext": "", "query_number": 7, "elapsed_seconds": 61.43, "billing_state": "unknown"}
-{"shot": "S01", "state": "FINISH", "progress": 100, "error_code": 0, "error_code_ext": "", "query_number": 8, "elapsed_seconds": 71.565, "billing_state": "unknown"}

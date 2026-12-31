@@ -1,7 +1,0 @@
-{
-  "request_sha256": "47ce62fb4c9f71010f275e01809d6c414666d3f53210ec6ab24e923284c03f6c",
-  "request_bytes_without_account": 2439600,
-  "runner_sha256": "102752cff5e0203ccfa525a88eb21b9728e564f1368f28c558e7043f9f8eff18",
-  "job": "S07-rest",
-  "socket_denied": true
-}

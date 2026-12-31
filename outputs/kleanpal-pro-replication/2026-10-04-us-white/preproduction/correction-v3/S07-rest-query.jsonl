@@ -1,3 +1,0 @@
-{"state": "PROCESSING", "error_code": 0, "error_code_ext": "", "query_count": 1, "elapsed_seconds": 0.251, "billing_state": "unknown"}
-{"state": "PROCESSING", "error_code": 0, "error_code_ext": "", "query_count": 2, "elapsed_seconds": 10.516, "billing_state": "unknown"}
-{"state": "FINISH", "error_code": 0, "error_code_ext": "", "query_count": 3, "elapsed_seconds": 20.723, "billing_state": "unknown"}

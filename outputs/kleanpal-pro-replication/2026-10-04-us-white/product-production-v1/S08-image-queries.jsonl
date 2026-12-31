@@ -1,2 +1,0 @@
-{"job": "S08-image", "state": "PROCESSING", "error_code": 0, "error_code_ext": "", "query_count": 1, "elapsed_seconds": 0.195, "billing_state": "unknown"}
-{"job": "S08-image", "state": "FINISH", "error_code": 0, "error_code_ext": "", "query_count": 2, "elapsed_seconds": 10.431, "billing_state": "unknown"}
