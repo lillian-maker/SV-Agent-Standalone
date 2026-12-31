@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import axe from "axe-core";
 import { http, HttpResponse } from "msw";
@@ -373,5 +373,55 @@ describe("CreatePage", () => {
     await waitFor(() => {
       expect(screen.getByText("当前团队无权查看最近项目。")).toBeInTheDocument();
     });
+  });
+
+  it("shows partial failure badge for partially completed failed recent project and plain failed when 0 shots done", async () => {
+    const { unmount } = renderCreate();
+    await waitFor(() => {
+      expect(screen.getByText("Northwind 露营茶壶 15秒方版")).toBeInTheDocument();
+    });
+
+    const partialCard = screen.getByText("Northwind 露营茶壶 15秒方版").closest("article");
+    expect(partialCard).not.toBeNull();
+    expect(within(partialCard as HTMLElement).getByText("部分失败")).toBeInTheDocument();
+    expect(within(partialCard as HTMLElement).queryByText("失败")).not.toBeInTheDocument();
+    unmount();
+
+    server.use(
+      http.get("/api/v1/studio/video-projects", () =>
+        HttpResponse.json({
+          items: [
+            {
+              id: "proj-failed-zero",
+              title: "零完成失败项目",
+              status: "failed",
+              thumbnail_url: null,
+              target_duration_seconds: 15,
+              aspect_ratio: "9:16",
+              shot_count: 3,
+              completed_shot_count: 0,
+              credits_used: 0,
+              provisional: true,
+              product_title: "测试商品",
+              fast_mode: false,
+              is_archived: false,
+              updated_at: "2026-12-27T08:00:00Z",
+            },
+          ],
+          next_cursor: null,
+          has_more: false,
+        }),
+      ),
+    );
+
+    renderCreate();
+    await waitFor(() => {
+      expect(screen.getByText("零完成失败项目")).toBeInTheDocument();
+    });
+
+    const zeroCard = screen.getByText("零完成失败项目").closest("article");
+    expect(zeroCard).not.toBeNull();
+    expect(within(zeroCard as HTMLElement).getByText("失败")).toBeInTheDocument();
+    expect(within(zeroCard as HTMLElement).queryByText("部分失败")).not.toBeInTheDocument();
   });
 });

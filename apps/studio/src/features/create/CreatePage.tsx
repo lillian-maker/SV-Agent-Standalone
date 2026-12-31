@@ -35,6 +35,7 @@ import { StatusBadge } from "../../components/ui/StatusBadge";
 import { SurfaceWell } from "../../components/ui/SurfaceWell";
 import { Textarea, TextInput } from "../../components/ui/TextField";
 import { isUnknownOperationFailure } from "../operationRecovery";
+import { resolveProjectStatusBadge } from "../projects/list/projectStatusBadge";
 import { MultiImageUploader, type ManagedUploadItem } from "./components/MultiImageUploader";
 import { SafeThumbnail } from "./components/SafeThumbnail";
 import { resolveImageUploadLimits } from "./directUpload";
@@ -59,29 +60,6 @@ type DurationSeconds = 15 | 30;
 type ProjectSummaryItem = StudioProjectListOutput["items"][number];
 
 const DEFAULT_SHOT_COUNT = 5;
-
-function statusBadgeMeta(status: string): {
-  labelKey: CreateMessageKey;
-  kind: "success" | "risk" | "neutral";
-} {
-  switch (status) {
-    case "completed":
-      return { labelKey: "statusCompleted", kind: "success" };
-    case "failed":
-    case "blocked":
-      return { labelKey: status === "blocked" ? "statusBlocked" : "statusFailed", kind: "risk" };
-    case "running":
-      return { labelKey: "statusRunning", kind: "neutral" };
-    case "awaiting_gate":
-      return { labelKey: "statusAwaitingGate", kind: "neutral" };
-    case "cancelled":
-      return { labelKey: "statusCancelled", kind: "neutral" };
-    case "pending_reconciliation":
-      return { labelKey: "statusReconciling", kind: "neutral" };
-    default:
-      return { labelKey: "statusDraft", kind: "neutral" };
-  }
-}
 
 function linkErrorTitleKey(category: LinkImportErrorCategory): CreateMessageKey {
   switch (category) {
@@ -137,7 +115,7 @@ function navigateFromIntent(
 
 function RecentProjectCard({ project }: { project: ProjectSummaryItem }) {
   const { t, formatCredits } = useCreateMessages();
-  const meta = statusBadgeMeta(project.status);
+  const badge = resolveProjectStatusBadge(project);
 
   return (
     <Link
@@ -156,14 +134,14 @@ function RecentProjectCard({ project }: { project: ProjectSummaryItem }) {
             <h3 className="m-0 line-clamp-2 text-section-title text-on-surface">
               {project.title}
             </h3>
-            {meta.kind === "success" ? (
+            {badge.kind === "success" ? (
               <StatusBadge variant="success" className="shrink-0">
-                {t(meta.labelKey)}
+                {t(badge.labelKey)}
               </StatusBadge>
-            ) : meta.kind === "risk" ? (
-              <RiskBadge className="shrink-0">{t(meta.labelKey)}</RiskBadge>
+            ) : badge.kind === "risk" ? (
+              <RiskBadge className="shrink-0">{t(badge.labelKey)}</RiskBadge>
             ) : (
-              <NeutralBadge className="shrink-0">{t(meta.labelKey)}</NeutralBadge>
+              <NeutralBadge className="shrink-0">{t(badge.labelKey)}</NeutralBadge>
             )}
           </div>
           {project.product_title ? (

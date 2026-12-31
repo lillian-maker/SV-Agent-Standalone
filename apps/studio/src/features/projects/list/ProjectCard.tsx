@@ -9,31 +9,8 @@ import { GlassTooltip } from "../../../components/ui/GlassTooltip";
 import { ProgressBar } from "../../../components/ui/ProgressBar";
 import { StatusBadge } from "../../../components/ui/StatusBadge";
 import { ProjectThumbnail } from "./ProjectThumbnail";
-import { formatProjectDate, useProjectListMessages, type ProjectListMessageKey } from "./messages";
-
-function statusMeta(status: string): {
-  labelKey: ProjectListMessageKey;
-  kind: "success" | "risk" | "neutral";
-} {
-  switch (status) {
-    case "completed":
-      return { labelKey: "statusCompleted", kind: "success" };
-    case "failed":
-      return { labelKey: "statusFailed", kind: "risk" };
-    case "blocked":
-      return { labelKey: "statusBlocked", kind: "risk" };
-    case "running":
-      return { labelKey: "statusRunning", kind: "neutral" };
-    case "awaiting_gate":
-      return { labelKey: "statusAwaitingGate", kind: "neutral" };
-    case "cancelled":
-      return { labelKey: "statusCancelled", kind: "neutral" };
-    case "pending_reconciliation":
-      return { labelKey: "statusReconciling", kind: "neutral" };
-    default:
-      return { labelKey: "statusDraft", kind: "neutral" };
-  }
-}
+import { formatProjectDate, useProjectListMessages } from "./messages";
+import { resolveProjectStatusBadge } from "./projectStatusBadge";
 
 export interface ProjectCardProps {
   project: StudioProjectItem;
@@ -49,11 +26,7 @@ export function ProjectCard({
   isArchiving = false,
 }: ProjectCardProps) {
   const { t, formatCredits } = useProjectListMessages();
-  const meta = statusMeta(project.status);
-  const isPartialFailure =
-    project.status === "failed" &&
-    project.completed_shot_count > 0 &&
-    project.completed_shot_count < project.shot_count;
+  const badge = resolveProjectStatusBadge(project);
   const isArchived = Boolean(project.is_archived);
   const progressPercent =
     project.shot_count > 0
@@ -88,16 +61,14 @@ export function ProjectCard({
             <h2 className="m-0 line-clamp-2 flex-1 text-card-title text-on-surface">
               {project.title}
             </h2>
-            {isPartialFailure ? (
-              <RiskBadge className="shrink-0">{t("partialFailureBadge")}</RiskBadge>
-            ) : meta.kind === "success" ? (
+            {badge.kind === "success" ? (
               <StatusBadge variant="success" className="shrink-0">
-                {t(meta.labelKey)}
+                {t(badge.labelKey)}
               </StatusBadge>
-            ) : meta.kind === "risk" ? (
-              <RiskBadge className="shrink-0">{t(meta.labelKey)}</RiskBadge>
+            ) : badge.kind === "risk" ? (
+              <RiskBadge className="shrink-0">{t(badge.labelKey)}</RiskBadge>
             ) : (
-              <NeutralBadge className="shrink-0">{t(meta.labelKey)}</NeutralBadge>
+              <NeutralBadge className="shrink-0">{t(badge.labelKey)}</NeutralBadge>
             )}
           </div>
 
