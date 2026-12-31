@@ -5,6 +5,7 @@ import {
   formatCredits,
   sanitizeSellerText,
 } from "../../shared/statusMap";
+import { buildWorkspaceGlobalTaskItem } from "../hooks/useWorkspaceData";
 import { enWorkspace, zhWorkspace } from "../workspaceMessages";
 
 const FORBIDDEN_COPY = [
@@ -75,6 +76,78 @@ describe("workspaceMessages and statusMap guards", () => {
       expect(view.creditImpact.length).toBeGreaterThan(0);
       expect(view.nextAction.length).toBeGreaterThan(0);
       expect(view.headline).not.toMatch(/TokenHub|worker\.ts/i);
+    }
+  });
+
+  it("builds localized full-sentence GlobalTaskBar summaries for all four states", () => {
+    const baseProject = { id: "proj-1", title: "Demo", status: "running" };
+    const bareNumberOrRatio = /^[\d/]+$/;
+
+    const cases = [
+      {
+        name: "running",
+        project: { ...baseProject, status: "running" },
+        shots: [{ status: "succeeded" }, { status: "generating" }],
+        isRunning: true,
+        expectedStatus: "running",
+        zhKeywords: ["正在生成", "1/2", "个镜头"],
+        enKeywords: ["Generating", "1 of 2", "shots"],
+      },
+      {
+        name: "pending_reconciliation",
+        project: { ...baseProject, status: "awaiting_gate" },
+        shots: [{ status: "succeeded" }, { status: "pending_reconciliation" }],
+        isRunning: false,
+        expectedStatus: "pending_reconciliation",
+        zhKeywords: ["1", "个镜头", "核对扣点"],
+        enKeywords: ["1", "shots", "reconciliation"],
+      },
+      {
+        name: "failed",
+        project: { ...baseProject, status: "failed" },
+        shots: [{ status: "succeeded" }, { status: "failed" }],
+        isRunning: false,
+        expectedStatus: "failed",
+        zhKeywords: ["1", "个镜头", "生成失败", "重试"],
+        enKeywords: ["1", "shots", "failed", "retry"],
+      },
+      {
+        name: "completed",
+        project: { ...baseProject, status: "completed" },
+        shots: [{ status: "succeeded" }, { status: "completed" }],
+        isRunning: false,
+        expectedStatus: "completed",
+        zhKeywords: ["全部", "2", "个镜头", "已完成"],
+        enKeywords: ["All", "2", "shots", "completed"],
+      },
+    ] as const;
+
+    for (const c of cases) {
+      const zhTask = buildWorkspaceGlobalTaskItem({
+        project: c.project,
+        shots: c.shots,
+        isRunning: c.isRunning,
+        msg: zhWorkspace,
+      });
+      expect(zhTask, `zh ${c.name}`).not.toBeNull();
+      expect(zhTask?.status).toBe(c.expectedStatus);
+      expect(zhTask?.summary).not.toMatch(bareNumberOrRatio);
+      for (const kw of c.zhKeywords) {
+        expect(zhTask?.summary, `zh ${c.name} missing "${kw}"`).toContain(kw);
+      }
+
+      const enTask = buildWorkspaceGlobalTaskItem({
+        project: c.project,
+        shots: c.shots,
+        isRunning: c.isRunning,
+        msg: enWorkspace,
+      });
+      expect(enTask, `en ${c.name}`).not.toBeNull();
+      expect(enTask?.status).toBe(c.expectedStatus);
+      expect(enTask?.summary).not.toMatch(bareNumberOrRatio);
+      for (const kw of c.enKeywords) {
+        expect(enTask?.summary, `en ${c.name} missing "${kw}"`).toContain(kw);
+      }
     }
   });
 });

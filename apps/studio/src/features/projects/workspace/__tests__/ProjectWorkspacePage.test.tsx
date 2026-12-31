@@ -796,9 +796,53 @@ describe("ProjectWorkspacePage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "leave-to-assets" }));
     await waitFor(() => expect(screen.getByTestId("assets-stub")).toBeInTheDocument());
-    expect(screen.getByRole("region", { name: "后台任务状态" })).toBeInTheDocument();
+    const taskRegion = screen.getByRole("region", { name: "后台任务状态" });
+    expect(taskRegion).toBeInTheDocument();
+    expect(taskRegion).toHaveTextContent("正在生成，已完成 0/1 个镜头");
+    expect(taskRegion.querySelector("p")?.textContent).not.toMatch(/^[\d/]+$/);
 
     fireEvent.click(screen.getByRole("button", { name: "return-workspace" }));
     await waitFor(() => expect(screen.getByTestId("shot-detail-drawer")).toBeInTheDocument());
+  });
+
+  it("renders a full localized failure sentence in GlobalTaskBar instead of a bare number", async () => {
+    const failedShot = makeShot(0, { status: "failed", credits_used: 0 });
+    server.use(
+      makeEmptySse(),
+      http.get("/api/v1/studio/video-projects/:id", () =>
+        HttpResponse.json(makeProject({ status: "failed" })),
+      ),
+      http.get("/api/v1/video-projects/:id/shots", () =>
+        HttpResponse.json({
+          project_id: PROJECT_ID,
+          total_duration_seconds: 3,
+          is_legacy_single_clip: false,
+          items: [failedShot],
+        }),
+      ),
+    );
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <I18nProvider initialLocale="zh-CN">
+          <GlobalTaskProvider>
+            <MemoryRouter initialEntries={[`/projects/${PROJECT_ID}`]}>
+              <Routes>
+                <Route path="/projects/:projectId" element={<ProjectWorkspacePage />} />
+              </Routes>
+              <GlobalTaskBarHost />
+            </MemoryRouter>
+          </GlobalTaskProvider>
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId(`shot-card-${failedShot.id}`)).toBeInTheDocument());
+    const taskRegion = await screen.findByRole("region", { name: "后台任务状态" });
+    expect(taskRegion).toHaveTextContent("1 个镜头生成失败，可在项目内单独重试");
+    expect(taskRegion.querySelector("p")?.textContent).not.toMatch(/^[\d/]+$/);
   });
 });

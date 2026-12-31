@@ -29,6 +29,12 @@ export const zhWorkspace = {
   inflightRecoverRetry: "安全重试",
   inflightRecoverDismiss: "已知晓",
 
+  // Global task bar summaries
+  globalTaskRunningSummary: "正在生成，已完成 {done}/{total} 个镜头",
+  globalTaskReconcilingSummary: "{count} 个镜头正在核对扣点",
+  globalTaskFailedSummary: "{count} 个镜头生成失败，可在项目内单独重试",
+  globalTaskCompletedSummary: "全部 {total} 个镜头已完成",
+
   // Status labels
   statusDraft: "草稿",
   statusPending: "待生成",
@@ -288,6 +294,12 @@ export const enWorkspace: WorkspaceMessages = {
   inflightRecoverNotice: "A previous submission may have been interrupted. Checking status, or retry safely with the same request.",
   inflightRecoverRetry: "Safe retry",
   inflightRecoverDismiss: "Dismiss",
+
+  // Global task bar summaries
+  globalTaskRunningSummary: "Generating: {done} of {total} shots done",
+  globalTaskReconcilingSummary: "{count} shots awaiting credit reconciliation",
+  globalTaskFailedSummary: "{count} shots failed; retry them individually in the project",
+  globalTaskCompletedSummary: "All {total} shots completed",
 
   statusDraft: "Draft",
   statusPending: "Pending",

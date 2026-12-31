@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { ProjectStreamEvent } from "../../../../api/types";
 import { useGlobalTasks } from "../../../../app/useGlobalTasks";
+import type { GlobalTaskItem } from "../../../../components/ui/GlobalTaskBar";
 import { useProjectEventStream } from "../../../events/useProjectEventStream";
 import { generateClientId } from "../../../operationRecovery";
 import { useDocumentHidden, useRefetchOnVisible } from "../../../polling/useVisibilityPolling";
@@ -24,15 +25,92 @@ import type {
   StudioProjectDetailOutput,
 } from "../../shared/types";
 import {
+  interpolate,
+  useWorkspaceMessages,
+  type WorkspaceMessages,
+} from "../workspaceMessages";
+import {
   clearWorkspaceInflight,
   readWorkspaceInflight,
   writeWorkspaceInflight,
   type WorkspaceInflightRecord,
 } from "../workspaceStateStorage";
 
+export function buildWorkspaceGlobalTaskItem({
+  project,
+  shots,
+  isRunning,
+  msg,
+}: {
+  project: Pick<StudioProjectDetailOutput, "id" | "title" | "status">;
+  shots: ReadonlyArray<Pick<ShotOutput, "status">>;
+  isRunning: boolean;
+  msg: WorkspaceMessages;
+}): GlobalTaskItem | null {
+  const reconcilingCount = shots.filter(
+    (s) => s.status === "reconciling" || s.status === "pending_reconciliation",
+  ).length;
+  const completedCount = shots.filter(
+    (s) => s.status === "succeeded" || s.status === "completed",
+  ).length;
+  const failedCount = shots.filter((s) => s.status === "failed").length;
+
+  if (isRunning) {
+    const pct =
+      shots.length > 0 ? Math.round((completedCount / shots.length) * 100) : 10;
+    return {
+      id: project.id,
+      projectId: project.id,
+      title: project.title,
+      summary: interpolate(msg.globalTaskRunningSummary, {
+        done: completedCount,
+        total: shots.length,
+      }),
+      progress: pct,
+      status: "running",
+    };
+  }
+  if (reconcilingCount > 0) {
+    return {
+      id: project.id,
+      projectId: project.id,
+      title: project.title,
+      summary: interpolate(msg.globalTaskReconcilingSummary, {
+        count: reconcilingCount,
+      }),
+      status: "pending_reconciliation",
+    };
+  }
+  if (failedCount > 0) {
+    return {
+      id: project.id,
+      projectId: project.id,
+      title: project.title,
+      summary: interpolate(msg.globalTaskFailedSummary, {
+        count: failedCount,
+      }),
+      status: "failed",
+    };
+  }
+  if (project.status === "completed") {
+    return {
+      id: project.id,
+      projectId: project.id,
+      title: project.title,
+      summary: interpolate(msg.globalTaskCompletedSummary, {
+        total: shots.length,
+      }),
+      progress: 100,
+      status: "completed",
+    };
+  }
+  return null;
+}
+
 export function useWorkspaceData(projectId: string) {
   const queryClient = useQueryClient();
   const hidden = useDocumentHidden();
+  const msg = useWorkspaceMessages();
   const { trackProject, untrackProject, upsertTask } = useGlobalTasks();
 
   const [shotProgress, setShotProgress] = useState<Record<string, number>>({});
@@ -279,52 +357,11 @@ export function useWorkspaceData(projectId: string) {
 
   useEffect(() => {
     if (!project) return;
-    const reconcilingCount = shots.filter(
-      (s) => s.status === "reconciling" || s.status === "pending_reconciliation",
-    ).length;
-    const completedCount = shots.filter(
-      (s) => s.status === "succeeded" || s.status === "completed",
-    ).length;
-    const failedCount = shots.filter((s) => s.status === "failed").length;
-
-    if (isRunning) {
-      const pct =
-        shots.length > 0 ? Math.round((completedCount / shots.length) * 100) : 10;
-      upsertTask({
-        id: project.id,
-        projectId: project.id,
-        title: project.title,
-        summary: `${completedCount}/${shots.length}`,
-        progress: pct,
-        status: "running",
-      });
-    } else if (reconcilingCount > 0) {
-      upsertTask({
-        id: project.id,
-        projectId: project.id,
-        title: project.title,
-        summary: `${reconcilingCount}`,
-        status: "pending_reconciliation",
-      });
-    } else if (failedCount > 0) {
-      upsertTask({
-        id: project.id,
-        projectId: project.id,
-        title: project.title,
-        summary: `${failedCount}`,
-        status: "failed",
-      });
-    } else if (project.status === "completed") {
-      upsertTask({
-        id: project.id,
-        projectId: project.id,
-        title: project.title,
-        summary: `${completedCount}/${shots.length}`,
-        progress: 100,
-        status: "completed",
-      });
+    const task = buildWorkspaceGlobalTaskItem({ project, shots, isRunning, msg });
+    if (task) {
+      upsertTask(task);
     }
-  }, [project, shots, isRunning, upsertTask]);
+  }, [project, shots, isRunning, msg, upsertTask]);
 
   // Optimistic mutations with rollback on error.
   const updateShotMutation = useMutation({
