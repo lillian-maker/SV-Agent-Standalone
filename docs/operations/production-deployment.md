@@ -506,7 +506,7 @@ location ~ ^/api/v1/video-projects/[^/]+/events/stream$ {
 
 | 源 | 容器 / 配置 | 监听端口 | 允许路径 | 拒绝 / 边界 |
 | :--- | :--- | :--- | :--- | :--- |
-| 网页源 | `web`（`apps/web/nginx.conf`） | `8080` | `/`（占位页，F1 切 `apps/studio/dist`）、`/ops/`（旧调试台，真实 IP 白名单）、`/embed/{review,timeline-diff,media-upload,assets}`（相对 `302` 至 `/ops/embed/*`）、`/api/`（剥 `Authorization`、保 Cookie）、`/api/desktop/`（保 `Authorization`、剥 Cookie）、SSE（无缓冲） | 全部 `/mcp/*` 返回 `404`；非白名单 `/embed/*` 返回 `404` |
+| 网页源 | `web`（`apps/web/nginx.conf`） | `8080` | `/`（`apps/studio/dist`，`VITE_USE_MOCKS=false`）、`/_studio/`（带哈希静态资源长缓存，缺失 `404`）、`/ops/`（旧调试台，真实 IP 白名单）、`/embed/{review,timeline-diff,media-upload,assets}`（相对 `302` 至 `/ops/embed/*`）、`/api/`（剥 `Authorization`、保 Cookie）、`/api/desktop/`（保 `Authorization`、剥 Cookie）、SSE（无缓冲） | 全部 `/mcp/*` 返回 `404`；非白名单 `/embed/*` 返回 `404` |
 | MCP 独立源 | `mcp-gateway`（`infra/nginx-mcp.conf`） | `8081` | `= /mcp/v1`、`^~ /mcp/v1/`（保 `Authorization`、剥 Cookie）、`/.well-known/oauth-protected-resource*`、`/health/live` | 任意带 `Origin` 请求（含 `OPTIONS`）默认 `403` 且无 `Access-Control-Allow-*`；`/api/*`、`/ops/`、静态资源返回 `404` |
 
 `infra/reverse-proxy.example.conf` 提供包含两个独立 `server` 块的边缘反向代理参考配置。
@@ -523,9 +523,16 @@ location ~ ^/api/v1/video-projects/[^/]+/events/stream$ {
   - 若未配置 `REM_WEB_TRUSTED_PROXY_CIDRS`，不信任任何 `X-Forwarded-For`；`REM_WEB_OPS_ALLOWED_CIDRS` 默认仅允许回环 `127.0.0.1/32` 与 `::1/128`，其余一律 `deny all;`（失败即关闭）。
 - **每增加一层反向代理必须将 `REM_TRUSTED_PROXY_HOPS` 加 `1`**（默认 `1`）。B1 的限流与审计从 `X-Forwarded-For` 右侧按可信跳数取真实客户端 IP，漏加会导致限流误伤或客户端 IP 伪造风险。
 
-### 19.4 F1 阶段切换方式
+### 19.4 新前端镜像打包与验证
 
-当前 `/` 指向 `infra/studio-placeholder/index.html`。F1 就绪后，无需修改 `apps/web/nginx.conf` 路由结构，只需在构建/挂载阶段将 `apps/studio/dist` 产物放入镜像或卷的 `/usr/share/nginx/html/` 即可平滑切换；`/ops/` 下旧调试台继续独立运行直至退役。
+`apps/web/Dockerfile` 已内置 `studio-build` 阶段，使用 `apps/studio/package-lock.json` 与 `VITE_USE_MOCKS=false` 构建 `apps/studio/dist` 并复制至 `/usr/share/nginx/html/`（不再打入占位页）。`apps/studio` 静态资源目录设为 `/_studio/`，避免与 `/assets` 资产库路由撞名；根路由 `location /` 使用 `try_files $uri /index.html;`（不含 `$uri/`），`location ^~ /_studio/` 缺失文件返回 `404`；`server` 级 `map $uri $sage_cache_control` 为 `/_studio/*` 与 `/ops/assets/*` 设置 `public, max-age=31536000, immutable`，为 `/index.html` 与 `/ops/index.html` 设置 `no-store, no-cache, must-revalidate`。`/ops/` 下旧调试台继续独立运行直至退役。
+
+构建后可执行仓内断言脚本核验：
+
+```bash
+docker build -f apps/web/Dockerfile -t sv-agent-web:local .
+apps/web/scripts/verify-web-image.sh sv-agent-web:local 27180
+```
 
 ---
 

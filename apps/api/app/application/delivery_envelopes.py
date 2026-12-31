@@ -324,6 +324,9 @@ class DeliveryEnvelopeService:
                 raise DeliveryContentHashMismatch(
                     "The final video content fingerprint does not match the delivery record."
                 )
+            await PointsLedgerService(
+                self._session, tenant_id=self._tenant_id
+            ).assert_project_artifact_deliverable(project_id, file_path=artifact_path)
             return envelope, artifact_path
 
         # No envelope yet: mint if technical review passed (keeps fail-closed semantics).

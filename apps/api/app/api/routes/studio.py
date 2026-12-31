@@ -18,7 +18,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Request, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import func, select, tuple_
 from sqlalchemy import update as sa_update
@@ -254,6 +254,8 @@ def _shot_domain_problem(exc: Exception) -> ApiProblem:
             StoryboardStaleError,
             StoryboardBindingMismatchError,
             ShotsIncompleteError,
+            InvalidVideoProjectTransition,
+            VideoProjectRevisionConflict,
         ),
     ):
         return ApiProblem(status=409, code=exc.code, title="Conflict", detail=str(exc))
@@ -1002,11 +1004,25 @@ def _artifact_exists(project: VideoProject) -> bool:
     return False
 
 
+def _shot_media_url(
+    project_id: UUID,
+    shot_id: UUID,
+    version_number: int,
+    media_kind: Literal["clip", "keyframe"],
+) -> str:
+    return (
+        f"/api/v1/video-projects/{project_id}/shots/{shot_id}"
+        f"/versions/{version_number}/media/{media_kind}"
+    )
+
+
 def _shot_out(
     shot: VideoShot,
     *,
     latest_error_code: str | None = None,
     bound_facts: Sequence[ShotBoundFactItem] = (),
+    keyframe_url: str | None = None,
+    clip_url: str | None = None,
 ) -> ShotOutput:
     return ShotOutput(
         id=shot.id,
@@ -1020,8 +1036,8 @@ def _shot_out(
         bound_facts=list(bound_facts),
         status=shot.status.value,
         current_version=shot.current_version_number,
-        keyframe_url=None,
-        clip_url=None,
+        keyframe_url=keyframe_url,
+        clip_url=clip_url,
         credits_used=shot.credits_settled,
         invalidated_downstream=shot.invalidated_downstream,
         latest_error_code=latest_error_code,
@@ -1088,7 +1104,40 @@ async def _build_shot_outputs(
         bound_items = [
             fact_map[fid] for fid in shot.bound_fact_ids if fid in fact_map
         ]
-        out.append(_shot_out(shot, latest_error_code=latest_err, bound_facts=bound_items))
+        kf_path = (
+            cur_ver.keyframe_storage_path
+            if cur_ver is not None
+            else shot.keyframe_storage_path
+        )
+        cl_path = (
+            cur_ver.clip_storage_path
+            if cur_ver is not None
+            else shot.clip_storage_path
+        )
+        ver_num = (
+            cur_ver.version_number
+            if cur_ver is not None
+            else shot.current_version_number
+        )
+        kf_url = (
+            _shot_media_url(shot.project_id, shot.id, ver_num, "keyframe")
+            if kf_path and ver_num >= 1
+            else None
+        )
+        cl_url = (
+            _shot_media_url(shot.project_id, shot.id, ver_num, "clip")
+            if cl_path and ver_num >= 1
+            else None
+        )
+        out.append(
+            _shot_out(
+                shot,
+                latest_error_code=latest_err,
+                bound_facts=bound_items,
+                keyframe_url=kf_url,
+                clip_url=cl_url,
+            )
+        )
     return out
 
 
@@ -1590,6 +1639,34 @@ async def list_studio_video_projects(
     product_titles = await _resolve_product_titles(
         session, tenant_id=account_context.tenant_id, projects=loaded_projects
     )
+    proj_ids = [p.id for p in loaded_projects]
+    asset_thumb_by_project: dict[UUID, str] = {}
+    if proj_ids:
+        fb_rows = await session.execute(
+            select(
+                MediaAssetRecord.source_project_id,
+                MediaAssetRecord.id,
+                MediaAssetRecord.asset_kind,
+                MediaAssetRecord.created_at,
+            )
+            .where(
+                MediaAssetRecord.tenant_id == account_context.tenant_id,
+                MediaAssetRecord.source_project_id.in_(proj_ids),
+                MediaAssetRecord.asset_kind.in_(("thumbnail_image", "keyframe_image")),
+                MediaAssetRecord.archived_at.is_(None),
+                MediaAssetRecord.storage_status != "missing_artifact",
+            )
+            .order_by(MediaAssetRecord.created_at.desc(), MediaAssetRecord.id.desc())
+        )
+        by_proj_kind: dict[tuple[UUID, str], UUID] = {}
+        for pid, aid, kind, _ts in fb_rows.all():
+            by_proj_kind.setdefault((pid, str(kind)), aid)
+        for pid in proj_ids:
+            chosen = by_proj_kind.get((pid, "thumbnail_image")) or by_proj_kind.get(
+                (pid, "keyframe_image")
+            )
+            if chosen is not None:
+                asset_thumb_by_project[pid] = f"/api/v1/media-assets/{chosen}/file"
     items: list[StudioProjectSummary] = []
     for proj in loaded_projects:
         shots = await shot_repo.list_shots(proj.id)
@@ -1602,12 +1679,26 @@ async def list_studio_video_projects(
             ar = "9:16"
         td = int(proj.target_duration_seconds) if proj.target_duration_seconds in (15, 30) else 15
         completed_shots = sum(1 for s in shots if s.status is ShotStatus.SUCCEEDED)
+        thumb_url = asset_thumb_by_project.get(proj.id)
+        if thumb_url is None:
+            kf_shot = next(
+                (
+                    s
+                    for s in sorted(shots, key=lambda x: x.position)
+                    if s.keyframe_storage_path and s.current_version_number >= 1
+                ),
+                None,
+            )
+            if kf_shot is not None:
+                thumb_url = _shot_media_url(
+                    proj.id, kf_shot.id, kf_shot.current_version_number, "keyframe"
+                )
         items.append(
             StudioProjectSummary(
                 id=proj.id,
                 title=proj.title,
                 status=derived_status,
-                thumbnail_url=None,
+                thumbnail_url=thumb_url,
                 target_duration_seconds=td,
                 aspect_ratio=ar,
                 shot_count=len(shots),
@@ -2665,8 +2756,16 @@ async def list_shot_versions(
         ShotVersionOutput(
             version=v.version_number,
             status=v.status.value,
-            clip_url=None,
-            keyframe_url=None,
+            clip_url=(
+                _shot_media_url(project_id, shot_id, v.version_number, "clip")
+                if v.clip_storage_path
+                else None
+            ),
+            keyframe_url=(
+                _shot_media_url(project_id, shot_id, v.version_number, "keyframe")
+                if v.keyframe_storage_path
+                else None
+            ),
             credits_charged=v.credits_settled,
             error_code=v.error_code,
             created_at=_utc_iso(v.created_at) or "",
@@ -2675,6 +2774,128 @@ async def list_shot_versions(
     ]
     next_cursor = encode_cursor({"v": page[-1].version_number}) if has_more and page else None
     return ShotVersionPage(items=items, next_cursor=next_cursor, has_more=has_more)
+
+
+@router.get(
+    "/api/v1/video-projects/{project_id}/shots/{shot_id}/versions/{version_number}/media/{media_kind}"
+)
+async def get_shot_version_media(
+    project_id: UUID,
+    shot_id: UUID,
+    version_number: int,
+    media_kind: Literal["clip", "keyframe"],
+    session: SessionDependency,
+    account_context: AccountContextDependency,
+) -> FileResponse:
+    """Stream tenant-isolated, waiver-guarded clip or keyframe bytes for a shot version (F-ACC-009)."""
+    from app.adapters.storage.tenant_paths import (
+        resolve_within_subdir,
+        validate_project_storage_path,
+    )
+    from app.application.points_ledger import (
+        ArtifactWaivedNotDeliverableError,
+        PointsLedgerService,
+    )
+
+    project = await VideoProjectRepository(session, tenant_id=account_context.tenant_id).get(
+        project_id
+    )
+    if project is None:
+        raise ApiProblem(
+            status=404,
+            code="VIDEO_PROJECT_NOT_FOUND",
+            title="Project not found",
+            detail="The requested video project does not exist.",
+        )
+    all_versions = await VideoShotRepository(
+        session, tenant_id=account_context.tenant_id
+    ).list_shot_versions(project_id, shot_id, limit=200)
+    target = next((v for v in all_versions if v.version_number == version_number), None)
+    if target is None:
+        raise ApiProblem(
+            status=404,
+            code="MEDIA_ASSET_NOT_FOUND",
+            title="Shot media not found",
+            detail="The requested shot version does not exist.",
+        )
+    rel_path = (
+        target.clip_storage_path if media_kind == "clip" else target.keyframe_storage_path
+    )
+    stored_sha = target.clip_sha256 if media_kind == "clip" else target.keyframe_sha256
+    if not rel_path:
+        raise ApiProblem(
+            status=404,
+            code="MEDIA_ASSET_NOT_FOUND",
+            title="Shot media not found",
+            detail="No media file is available for this shot version.",
+        )
+    safe_rel = validate_project_storage_path(
+        rel_path,
+        tenant_id=account_context.tenant_id,
+        project_id=project_id,
+    )
+    if safe_rel is None:
+        raise ApiProblem(
+            status=404,
+            code="MEDIA_ASSET_NOT_FOUND",
+            title="Shot media not found",
+            detail="The requested shot media is unavailable.",
+        )
+    output_root = Path(settings.video_project_output_dir).resolve()
+    expected_subdir = (
+        f"tenants/{account_context.tenant_id}/{project_id}"
+        if safe_rel.startswith("tenants/")
+        else f"{project_id}"
+    )
+    materialized = await _object_store(output_root).materialize(safe_rel)
+    resolved = (
+        resolve_within_subdir(output_root, expected_subdir, materialized)
+        if materialized is not None
+        else None
+    )
+    if resolved is None:
+        raise ApiProblem(
+            status=404,
+            code="MEDIA_ASSET_NOT_FOUND",
+            title="Shot media not found",
+            detail="The requested shot media is unavailable.",
+        )
+    try:
+        await PointsLedgerService(
+            session, tenant_id=account_context.tenant_id
+        ).assert_shot_version_media_deliverable(
+            project_id,
+            shot_version_id=target.id,
+            file_path=resolved,
+            stored_sha256=stored_sha,
+        )
+    except ArtifactWaivedNotDeliverableError as exc:
+        raise ApiProblem(
+            status=409,
+            code=exc.code,
+            title="Artifact not deliverable",
+            detail=str(exc),
+        ) from exc
+    if media_kind == "clip":
+        media_type = "video/mp4"
+    else:
+        suffix = resolved.suffix.lower()
+        media_type = {
+            ".png": "image/png",
+            ".jpg": "image/jpeg",
+            ".jpeg": "image/jpeg",
+            ".webp": "image/webp",
+        }.get(suffix, "image/png")
+    return FileResponse(
+        resolved,
+        media_type=media_type,
+        filename=resolved.name,
+        content_disposition_type="inline",
+        headers={
+            "Cache-Control": "private, max-age=300",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
 
 
 # =========================================================================
@@ -2808,26 +3029,25 @@ async def assemble_final_video(
                         detail=str(exc),
                     ) from exc
 
-            new_brief = dict(project.brief)
-            new_brief["multishot_assemble"] = True
+            brief_updates: dict[str, Any] = {"multishot_assemble": True}
             if payload is not None:
                 if payload.transition_type is not None:
-                    new_brief["transition_type"] = payload.transition_type
+                    brief_updates["transition_type"] = payload.transition_type
                 if payload.voice_id is not None:
-                    new_brief["voice_id"] = payload.voice_id
-                new_brief["enable_background_music"] = payload.enable_background_music
-            rec = await session.get(VideoProjectRecord, project_id)
-            if rec is not None:
-                rec.brief = new_brief
-                rec.updated_at = datetime.now(UTC)
-                await session.flush()
+                    brief_updates["voice_id"] = payload.voice_id
+                brief_updates["enable_background_music"] = payload.enable_background_music
+            started = project.start_multishot_assembly(brief_updates=brief_updates)
+            await repo.save(started)
 
-            outbox = await VideoProjectOutboxRepository(
+            outbox_repo = VideoProjectOutboxRepository(
                 session, tenant_id=account_context.tenant_id
-            ).enqueue(
+            )
+            dispatch_seq = await outbox_repo.next_dispatch_seq(project_id, started.revision)
+            outbox = await outbox_repo.enqueue(
                 project_id,
                 step_key=StepKey.ASSEMBLE_FINAL.value,
-                project_revision=project.revision,
+                project_revision=started.revision,
+                dispatch_seq=dispatch_seq,
                 task_name=VIDEO_PROJECT_TASK_NAME,
                 extra_payload={"multishot_assemble": True},
             )
@@ -2905,6 +3125,7 @@ def _studio_asset_item(
     source_project_title: str | None = None,
     thumbnail_url: str | None = None,
     aspect_ratio: str | None = None,
+    waiver_blocked: bool = False,
 ) -> StudioMediaAssetItem:
     downloadable, _db = check_asset_downloadable(
         storage_status=record.storage_status,
@@ -2923,6 +3144,9 @@ def _studio_asset_item(
         role=default_reuse_role_for_kind(record.asset_kind),
         now=now,
     )
+    if waiver_blocked:
+        downloadable = False
+        reusable = False
     return StudioMediaAssetItem(
         id=record.id,
         title=record.title,
@@ -3009,6 +3233,12 @@ async def _studio_asset_items(
             if chosen is not None:
                 fallback_thumb_by_project[pid] = chosen
 
+    from app.application.points_ledger import PointsLedgerService
+
+    waiver_blocked_ids = await PointsLedgerService(
+        session, tenant_id=tenant_id
+    ).batch_media_asset_waiver_blocked(records)
+
     out: list[StudioMediaAssetItem] = []
     for record in records:
         proj_info = proj_map.get(record.source_project_id)
@@ -3034,6 +3264,7 @@ async def _studio_asset_items(
                 source_project_title=proj_title,
                 thumbnail_url=thumb_url,
                 aspect_ratio=aspect,
+                waiver_blocked=record.id in waiver_blocked_ids,
             )
         )
     return out

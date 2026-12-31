@@ -1425,8 +1425,18 @@ class PointsLedgerService:
             results.append(row)
         return results
 
-    async def _is_single_project_waiver_blocked(self, project_id: UUID) -> bool:
-        """Check direct waivers, shot versions, legacy waivers, and tenant-wide SHA-256 fallback."""
+    async def _is_single_project_waiver_blocked(
+        self,
+        project_id: UUID,
+        *,
+        candidate_file_path: Path | None = None,
+    ) -> bool:
+        """Check direct waivers, shot versions, legacy waivers, and tenant-wide SHA-256 fallback.
+
+        F-ACC-008: fail closed when output.data.sha256 is missing on a project with
+        active waivers/freezes by hashing the target artifact file on disk (rejecting
+        if the file cannot be located or hashed).
+        """
         from app.adapters.db.video_project_repository import VideoProjectRepository
         from app.adapters.db.video_shot_repository import VideoShotRepository
         from app.domain.video.scenes import StepKey
@@ -1444,6 +1454,7 @@ class PointsLedgerService:
             self._session, tenant_id=self._repo.tenant_id
         ).get(project_id)
         current_sha256: str | None = None
+        current_storage_path: str | None = None
         assembled_sv_ids: set[UUID] | None = None
         assemble_finished_at: datetime | None = None
         if project is not None:
@@ -1451,8 +1462,10 @@ class PointsLedgerService:
                 if step.key is StepKey.ASSEMBLE_FINAL and isinstance(step.output, dict):
                     data = step.output.get("data")
                     if isinstance(data, dict):
-                        if isinstance(data.get("sha256"), str):
-                            current_sha256 = data["sha256"]
+                        if _is_sha256_hex(data.get("sha256")):
+                            current_sha256 = str(data["sha256"])
+                        if isinstance(data.get("storage_path"), str) and data["storage_path"].strip():
+                            current_storage_path = data["storage_path"].strip()
                         raw_sv_list = data.get("shot_version_ids")
                         if isinstance(raw_sv_list, list):
                             parsed: set[UUID] = set()
@@ -1466,11 +1479,51 @@ class PointsLedgerService:
                     assemble_finished_at = step.finished_at or project.updated_at
                     break
 
+        tenant_blocked_shas: set[str] | None = None
+        # F-ACC-008 fail-closed live-hash fallback when output.data.sha256 is missing.
+        if current_sha256 is None:
+            tenant_blocked_shas = await self._collect_tenant_blocked_sha256s()
+            has_any_waiver_risk = bool(blocked_shas or tenant_blocked_shas)
+            if has_any_waiver_risk:
+                target_path = candidate_file_path
+                if target_path is None and current_storage_path is not None:
+                    from app.adapters.storage.tenant_paths import (
+                        resolve_within_subdir,
+                        validate_project_storage_path,
+                    )
+                    from app.settings import settings
+
+                    safe_rel = validate_project_storage_path(
+                        current_storage_path,
+                        tenant_id=self._repo.tenant_id,
+                        project_id=project_id,
+                    )
+                    if safe_rel is not None:
+                        output_root = Path(settings.video_project_output_dir).resolve()
+                        expected_subdir = (
+                            f"tenants/{self._repo.tenant_id}/{project_id}"
+                            if safe_rel.startswith("tenants/")
+                            else f"{project_id}"
+                        )
+                        local = (output_root / safe_rel).resolve()
+                        target_path = resolve_within_subdir(output_root, expected_subdir, local)
+                if target_path is not None:
+                    try:
+                        current_sha256 = _compute_file_sha256(target_path)
+                    except OSError:
+                        if blocked_shas:
+                            return True
+                elif blocked_shas:
+                    # Active project waiver/freeze exists and output sha256 + file cannot be verified.
+                    return True
+
         # 1. Exact artifact sha256 matches a waived/frozen failed assembly (own or tenant-wide fallback).
         if current_sha256 is not None:
             if current_sha256 in blocked_shas:
                 return True
-            if current_sha256 in await self._collect_tenant_blocked_sha256s():
+            if tenant_blocked_shas is None:
+                tenant_blocked_shas = await self._collect_tenant_blocked_sha256s()
+            if current_sha256 in tenant_blocked_shas:
                 return True
 
         # 2. Any shot version used in the current assembly is still waived/frozen.
@@ -1495,7 +1548,12 @@ class PointsLedgerService:
 
         return False
 
-    async def is_project_artifact_blocked(self, project_id: UUID) -> bool:
+    async def is_project_artifact_blocked(
+        self,
+        project_id: UUID,
+        *,
+        file_path: Path | None = None,
+    ) -> bool:
         """Single authoritative predicate for whether a project's CURRENT artifact is blocked.
 
         Traces:
@@ -1514,7 +1572,10 @@ class PointsLedgerService:
             if cur_pid in visited or depth > _MAX_ASSET_LINEAGE_DEPTH:
                 continue
             visited.add(cur_pid)
-            if await self._is_single_project_waiver_blocked(cur_pid):
+            if await self._is_single_project_waiver_blocked(
+                cur_pid,
+                candidate_file_path=file_path if cur_pid == project_id else None,
+            ):
                 return True
             if depth >= _MAX_ASSET_LINEAGE_DEPTH:
                 continue
@@ -1562,14 +1623,19 @@ class PointsLedgerService:
 
         return False
 
-    async def assert_project_artifact_deliverable(self, project_id: UUID) -> None:
+    async def assert_project_artifact_deliverable(
+        self,
+        project_id: UUID,
+        *,
+        file_path: Path | None = None,
+    ) -> None:
         """SINGLE AUTHORITATIVE ARTIFACT DELIVERY GATE (B4 rework / AD-6).
 
         All seller/desktop/MCP artifact delivery endpoints MUST call this single
         function (or ``is_project_artifact_blocked``) before returning artifact bytes,
         issuing delivery envelopes, or building `.sagepack` bundles.
         """
-        if await self.is_project_artifact_blocked(project_id):
+        if await self.is_project_artifact_blocked(project_id, file_path=file_path):
             raise ArtifactWaivedNotDeliverableError(
                 "This artifact failed technical review and was waived or frozen; "
                 "delivery and download are blocked."
@@ -1622,16 +1688,58 @@ class PointsLedgerService:
             )
 
     async def assert_file_not_tenant_waiver_blocked(self, file_path: Path) -> None:
-        """Layer 2 fallback for file routes lacking stored SHA-256; skips disk read if tenant has no waivers."""
+        """Layer 2 fallback for file routes lacking stored SHA-256; fails closed on read error."""
         blocked = await self._collect_tenant_blocked_sha256s()
         if not blocked:
             return
-        digest = _compute_file_sha256(file_path)
+        try:
+            digest = _compute_file_sha256(file_path)
+        except OSError as exc:
+            raise ArtifactWaivedNotDeliverableError(
+                "Unable to verify media bytes against active waivers or freezes; "
+                "delivery and download are blocked."
+            ) from exc
         if digest in blocked:
             raise ArtifactWaivedNotDeliverableError(
                 "These media bytes match a waived or frozen artifact in this tenant; "
                 "delivery and download are blocked."
             )
+
+    async def assert_shot_version_media_deliverable(
+        self,
+        project_id: UUID,
+        *,
+        shot_version_id: UUID,
+        file_path: Path,
+        stored_sha256: str | None = None,
+    ) -> None:
+        """Single authoritative waiver gate for shot/version media downloads (F-ACC-009 / F-ACC-008)."""
+        waivers = await self._repo.list_waivers_for_project(project_id)
+        blocked_shas: set[str] = set()
+        active_blocked_sv_ids: set[UUID] = set()
+        legacy_unscoped_active: list[Any] = []
+        if waivers:
+            blocked_shas, active_blocked_sv_ids, legacy_unscoped_active = (
+                _compute_waiver_block_sets(waivers)
+            )
+        if shot_version_id in active_blocked_sv_ids or legacy_unscoped_active:
+            raise ArtifactWaivedNotDeliverableError(
+                "This shot version was waived or frozen; media preview and download are blocked."
+            )
+        effective_sha = stored_sha256 if _is_sha256_hex(stored_sha256) else None
+        tenant_blocked = await self._collect_tenant_blocked_sha256s()
+        if blocked_shas or tenant_blocked:
+            if effective_sha is None:
+                try:
+                    effective_sha = _compute_file_sha256(file_path)
+                except OSError as exc:
+                    raise ArtifactWaivedNotDeliverableError(
+                        "Unable to verify shot media against active waivers; access blocked."
+                    ) from exc
+            if effective_sha in blocked_shas or effective_sha in tenant_blocked:
+                raise ArtifactWaivedNotDeliverableError(
+                    "These shot media bytes match a waived or frozen artifact; access blocked."
+                )
 
     async def _assert_project_media_sha_deliverable(
         self,
@@ -1709,14 +1817,28 @@ class PointsLedgerService:
         asset_sha256: str | None,
         asset_id: UUID | None = None,
         extra_sha256s: Sequence[str | None] = (),
+        file_path: Path | None = None,
     ) -> None:
         """Block library media assets via Layer 1 (origin project & source_asset_id lineage) + Layer 2 (tenant SHA-256)."""
+        effective_sha = asset_sha256 if _is_sha256_hex(asset_sha256) else None
+        if effective_sha is None and file_path is not None:
+            has_risk = bool(
+                await self._repo.list_waivers_for_project(project_id)
+                or await self._collect_tenant_blocked_sha256s()
+            )
+            if has_risk:
+                try:
+                    effective_sha = _compute_file_sha256(file_path)
+                except OSError as exc:
+                    raise ArtifactWaivedNotDeliverableError(
+                        "Unable to verify media asset bytes against active waivers; download blocked."
+                    ) from exc
         # Layer 1a: direct owning project.
         await self._assert_project_media_sha_deliverable(
             project_id,
-            asset_sha256=asset_sha256,
+            asset_sha256=effective_sha,
         )
-        candidate_shas: list[str | None] = [asset_sha256, *extra_sha256s]
+        candidate_shas: list[str | None] = [effective_sha, *extra_sha256s]
         # Layer 1b: trace source_asset_id / content_duplicate_of_id lineage to root assets.
         if asset_id is not None:
             ancestors = await self._collect_media_asset_lineage(asset_id)
@@ -1727,30 +1849,93 @@ class PointsLedgerService:
                     anc.source_project_id,
                     asset_sha256=anc.sha256,
                 )
-                if asset_sha256 and asset_sha256 != anc.sha256:
+                if effective_sha and effective_sha != anc.sha256:
                     await self._assert_project_media_sha_deliverable(
                         anc.source_project_id,
-                        asset_sha256=asset_sha256,
+                        asset_sha256=effective_sha,
                     )
         # Layer 2: tenant-wide SHA-256 fallback across all blocking waivers.
         await self.assert_sha256_not_tenant_waiver_blocked(*candidate_shas)
+
+    async def is_media_asset_waiver_blocked(
+        self,
+        project_id: UUID | None,
+        *,
+        asset_sha256: str | None,
+        asset_id: UUID | None = None,
+        asset_kind: str | None = None,
+        extra_sha256s: Sequence[str | None] = (),
+    ) -> bool:
+        """Single source of truth for media-asset waiver/freeze projection (F-ACC-013)."""
+        try:
+            if project_id is not None and (
+                asset_kind in {"final_video", "video_clip", "voiceover_audio"}
+                or asset_id is not None
+            ):
+                await self.assert_media_asset_deliverable(
+                    project_id,
+                    asset_sha256=asset_sha256,
+                    asset_id=asset_id,
+                    extra_sha256s=extra_sha256s,
+                )
+            else:
+                await self.assert_sha256_not_tenant_waiver_blocked(asset_sha256, *extra_sha256s)
+        except ArtifactWaivedNotDeliverableError:
+            return True
+        return False
+
+    async def batch_media_asset_waiver_blocked(
+        self,
+        records: Sequence[Any],
+    ) -> set[UUID]:
+        """Return set of media_asset IDs blocked by waiver/freeze (same rules as 409 gate)."""
+        if not records:
+            return set()
+        if not await self._repo.list_all_waivers_for_tenant():
+            return set()
+        blocked: set[UUID] = set()
+        for rec in records:
+            if await self.is_media_asset_waiver_blocked(
+                rec.source_project_id,
+                asset_sha256=rec.sha256,
+                asset_id=rec.id,
+                asset_kind=rec.asset_kind,
+            ):
+                blocked.add(rec.id)
+        return blocked
 
     async def assert_project_asset_deliverable(
         self,
         project_id: UUID,
         *,
         asset_sha256: str | None,
+        file_path: Path | None = None,
     ) -> None:
         """Block project asset files via Layer 1 (project + reused brief/sha lineage) + Layer 2 (tenant SHA-256)."""
         from app.adapters.db.media_asset_models import MediaAssetRecord
         from app.adapters.db.video_project_repository import VideoProjectRepository
 
+        effective_sha = asset_sha256 if _is_sha256_hex(asset_sha256) else None
+        if effective_sha is None and file_path is not None:
+            has_risk = bool(
+                await self._repo.list_waivers_for_project(project_id)
+                or await self._collect_tenant_blocked_sha256s()
+            )
+            if has_risk:
+                try:
+                    effective_sha = _compute_file_sha256(file_path)
+                except OSError as exc:
+                    raise ArtifactWaivedNotDeliverableError(
+                        "Unable to verify project asset bytes against active waivers; download blocked."
+                    ) from exc
+
         # Layer 1a: owning project itself.
         await self._assert_project_media_sha_deliverable(
             project_id,
-            asset_sha256=asset_sha256,
+            asset_sha256=effective_sha,
         )
-        candidate_shas: list[str | None] = [asset_sha256]
+        candidate_shas: list[str | None] = [effective_sha]
+        asset_sha256 = effective_sha
         seed_asset_ids: set[UUID] = set()
         fallback_source_projects: set[UUID] = set()
 

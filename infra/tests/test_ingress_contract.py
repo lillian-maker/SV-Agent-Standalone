@@ -588,3 +588,42 @@ def test_root_cutover_nginx_enforces_dec_m2_15_and_explicit_legacy_mappings() ->
     assert len(wk_blocks) == 1
     assert "proxy_hide_header Cache-Control;" in wk_blocks[0]
 
+
+def test_web_dockerfile_builds_studio_without_mocks_or_placeholder() -> None:
+    dockerfile = (_REPO_ROOT / "apps" / "web" / "Dockerfile").read_text(encoding="utf-8")
+    assert "infra/studio-placeholder/index.html" not in dockerfile
+    assert "COPY apps/studio/package.json apps/studio/package-lock.json" in dockerfile
+    assert "VITE_USE_MOCKS=false" in dockerfile
+    assert "COPY config/product-identity.json /workspace/config/product-identity.json" in dockerfile
+    assert "/workspace/apps/studio/dist" in dockerfile
+    assert "/workspace/apps/web/dist" in dockerfile
+    assert "/usr/share/nginx/html/ops" in dockerfile
+
+
+def test_web_nginx_studio_routing_and_cache_policy() -> None:
+    raw = _strip_comments(WEB_NGINX_CONF.read_text(encoding="utf-8"))
+    blocks = _parse_location_blocks(raw)
+
+    studio_assets = [body for header, body in blocks if header == "^~ /_studio/"]
+    assert len(studio_assets) == 1, "missing location ^~ /_studio/"
+    assert "try_files $uri =404;" in studio_assets[0]
+    assert "add_header" not in studio_assets[0]
+
+    root_blocks = [body for header, body in blocks if header == "/"]
+    assert len(root_blocks) == 1, "missing location /"
+    assert "try_files $uri /index.html;" in root_blocks[0]
+    assert "$uri/" not in root_blocks[0]
+    assert "add_header" not in root_blocks[0]
+
+    cache_map_match = re.search(
+        r"map\s+\$uri\s+\$sage_cache_control\s*\{(.*?)\}",
+        raw,
+        flags=re.DOTALL,
+    )
+    assert cache_map_match is not None
+    cache_map = cache_map_match.group(1)
+    assert '/index.html "no-store, no-cache, must-revalidate";' in cache_map
+    assert '/ops/index.html "no-store, no-cache, must-revalidate";' in cache_map
+    assert '~^/_studio/ "public, max-age=31536000, immutable";' in cache_map
+    assert '~^/ops/assets/ "public, max-age=31536000, immutable";' in cache_map
+

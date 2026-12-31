@@ -4,7 +4,7 @@ import time
 from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from app.api.account_context import get_account_context
@@ -109,6 +109,20 @@ class ObservabilityMiddleware:
             clear_log_context()
 
 
+async def database_integrity_error_handler(request: Request, exc: IntegrityError) -> JSONResponse:
+    LOGGER.warning(
+        "unhandled database integrity conflict",
+        extra={"event": "database_integrity_conflict", "error_type": type(exc).__name__},
+    )
+    return problem_response(
+        request,
+        status=409,
+        code="IDEMPOTENCY_CONFLICT",
+        title="Resource conflict",
+        detail="The request conflicted with the current state of the resource. Please refresh and retry.",
+    )
+
+
 async def database_unavailable_handler(request: Request, exc: SQLAlchemyError) -> JSONResponse:
     return problem_response(
         request,
@@ -137,6 +151,7 @@ def create_app() -> FastAPI:
     application.add_middleware(ObservabilityMiddleware)
     application.add_exception_handler(ApiProblem, api_problem_handler)  # type: ignore[arg-type]
     application.add_exception_handler(RequestValidationError, validation_problem_handler)  # type: ignore[arg-type]
+    application.add_exception_handler(IntegrityError, database_integrity_error_handler)  # type: ignore[arg-type]
     application.add_exception_handler(SQLAlchemyError, database_unavailable_handler)  # type: ignore[arg-type]
     tenant_deps = [Depends(get_account_context)]
     application.include_router(health_router)

@@ -845,4 +845,288 @@ describe("ProjectWorkspacePage", () => {
     expect(taskRegion).toHaveTextContent("1 个镜头生成失败，可在项目内单独重试");
     expect(taskRegion.querySelector("p")?.textContent).not.toMatch(/^[\d/]+$/);
   });
+
+  it("opens 1 SSE stream for 3 completing shots and shows Assemble button without reload (F-ACC-007)", async () => {
+    const serverShots: ShotListOutput = {
+      project_id: PROJECT_ID,
+      total_duration_seconds: 9,
+      is_legacy_single_clip: false,
+      items: [0, 1, 2].map((i) => makeShot(i, { status: "generating", credits_used: 0 })),
+    };
+    const serverProject = makeProject({
+      status: "running",
+      target_duration_seconds: 15,
+      latest_event_sequence: 1,
+    });
+    let sseOpenCount = 0;
+    let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
+    const enc = new TextEncoder();
+    const pushEvt = (seq: number, type: string, payload: Record<string, unknown>) => {
+      serverProject.latest_event_sequence = seq;
+      const frame = `id: ${seq}\nevent: ${type}\nretry: 5000\ndata: ${JSON.stringify({
+        sequence: seq,
+        event_type: type,
+        project_id: PROJECT_ID,
+        occurred_at: "2026-12-31T08:00:00Z",
+        payload,
+      })}\n\n`;
+      streamController?.enqueue(enc.encode(frame));
+    };
+
+    server.use(
+      http.get("/api/v1/studio/video-projects/:id", () => HttpResponse.json({ ...serverProject })),
+      http.get("/api/v1/video-projects/:id/shots", () =>
+        HttpResponse.json({ ...serverShots, items: serverShots.items.map((s) => ({ ...s })) }),
+      ),
+      http.get("/api/v1/video-projects/:id/events/stream", () => {
+        sseOpenCount += 1;
+        if (sseOpenCount > 1) {
+          return HttpResponse.json(
+            {
+              type: "/problems/rate-limited",
+              title: "Too many active streams",
+              status: 429,
+              detail: "Maximum concurrent progress streams (5) reached.",
+              code: "RATE_LIMITED",
+              request_id: "req-facc-007-429",
+            },
+            { status: 429 },
+          );
+        }
+        const stream = new ReadableStream<Uint8Array>({
+          start(controller) {
+            streamController = controller;
+          },
+        });
+        return new HttpResponse(stream, {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream; charset=utf-8" },
+        });
+      }),
+    );
+
+    renderWorkspace();
+    await waitFor(() => expect(screen.getByTestId(`shot-card-${serverShots.items[0].id}`)).toBeInTheDocument());
+    await waitFor(() => expect(sseOpenCount).toBe(1));
+    expect(screen.queryByTestId("btn-assemble-video")).not.toBeInTheDocument();
+
+    let seq = 2;
+    for (let i = 0; i < 3; i += 1) {
+      const shot = serverShots.items[i];
+      pushEvt(seq++, "shot.generation_started", { shot_id: shot.id, version: 1, credits_reserved: 100 });
+      pushEvt(seq++, "shot.progress", { shot_id: shot.id, version: 1, stage: "video", progress_percent: 75 });
+      serverShots.items[i] = { ...shot, status: "succeeded", credits_used: 100 };
+      pushEvt(seq++, "shot.succeeded", {
+        shot_id: shot.id,
+        version: 1,
+        duration_seconds: 3,
+        credits_settled: 100,
+      });
+      await waitFor(() =>
+        expect(screen.getByTestId(`shot-card-${shot.id}`)).toHaveAttribute("data-shot-status", "succeeded"),
+      );
+    }
+
+    await waitFor(() => expect(screen.getByTestId("btn-assemble-video")).toBeVisible());
+    expect(sseOpenCount).toBe(1);
+  });
+
+  it("hands off SSE between workspace and GlobalTaskProvider without overlapping connections (F-ACC-007)", async () => {
+    const shot = makeShot(0, { status: "generating", credits_used: 0 });
+    let activeConnections = 0;
+    let maxConcurrent = 0;
+    const seenAfterSeqs: Array<string | null> = [];
+
+    server.use(
+      http.get("/api/v1/studio/video-projects/:id", () =>
+        HttpResponse.json(makeProject({ status: "running", latest_event_sequence: 5 })),
+      ),
+      http.get("/api/v1/video-projects/:id/shots", () =>
+        HttpResponse.json({
+          project_id: PROJECT_ID,
+          total_duration_seconds: 3,
+          is_legacy_single_clip: false,
+          items: [shot],
+        }),
+      ),
+      http.get("/api/v1/video-projects/:id/events/stream", ({ request }) => {
+        activeConnections += 1;
+        maxConcurrent = Math.max(maxConcurrent, activeConnections);
+        seenAfterSeqs.push(new URL(request.url).searchParams.get("after_sequence"));
+        const stream = new ReadableStream<Uint8Array>({
+          start() {
+            request.signal.addEventListener("abort", () => {
+              activeConnections = Math.max(0, activeConnections - 1);
+            });
+          },
+        });
+        return new HttpResponse(stream, {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream; charset=utf-8" },
+        });
+      }),
+    );
+
+    function NavControls() {
+      const navigate = useNavigate();
+      return (
+        <div>
+          <button type="button" onClick={() => navigate("/assets")}>leave</button>
+          <button type="button" onClick={() => navigate(`/projects/${PROJECT_ID}`)}>enter</button>
+        </div>
+      );
+    }
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <I18nProvider initialLocale="zh-CN">
+          <GlobalTaskProvider>
+            <MemoryRouter initialEntries={[`/projects/${PROJECT_ID}`]}>
+              <NavControls />
+              <Routes>
+                <Route path="/projects/:projectId" element={<ProjectWorkspacePage />} />
+                <Route path="/assets" element={<div data-testid="assets-stub">Assets</div>} />
+              </Routes>
+              <GlobalTaskBarHost />
+            </MemoryRouter>
+          </GlobalTaskProvider>
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => expect(seenAfterSeqs.length).toBeGreaterThanOrEqual(1));
+    fireEvent.click(screen.getByRole("button", { name: "leave" }));
+    await waitFor(() => expect(screen.getByTestId("assets-stub")).toBeInTheDocument());
+    await waitFor(() => expect(seenAfterSeqs.length).toBeGreaterThanOrEqual(2));
+
+    fireEvent.click(screen.getByRole("button", { name: "enter" }));
+    await waitFor(() => expect(screen.getByTestId(`shot-card-${shot.id}`)).toBeInTheDocument());
+    await waitFor(() => expect(seenAfterSeqs.length).toBeGreaterThanOrEqual(3));
+
+    expect(maxConcurrent).toBe(1);
+    expect(activeConnections).toBe(1);
+    expect(seenAfterSeqs[1]).toBe("5");
+  });
+
+  it("disables download buttons on failed review and shows friendly notice on 409 waived artifact (F-ACC-013)", async () => {
+    server.use(
+      makeEmptySse(),
+      http.get("/api/v1/studio/video-projects/:id", () =>
+        HttpResponse.json(
+          makeProject({
+            status: "completed",
+            final_video_url: `/api/v1/video-projects/${PROJECT_ID}/artifact`,
+            delivery_envelope_ready: true,
+          }),
+        ),
+      ),
+      http.get("/api/v1/video-projects/:id/shots", () =>
+        HttpResponse.json({
+          project_id: PROJECT_ID,
+          total_duration_seconds: 3,
+          is_legacy_single_clip: false,
+          items: [makeShot(0)],
+        }),
+      ),
+      http.get("/api/v1/video-projects/:id/review", () =>
+        HttpResponse.json({
+          project_id: PROJECT_ID,
+          scene_key: "product_direct",
+          verdict: "fail",
+          artifact_present: true,
+          subtitle_present: true,
+          created_at: "2026-12-31T08:00:00Z",
+          checks: [
+            {
+              key: "duration_check",
+              label: "Duration",
+              status: "fail",
+              detail: "Duration mismatch",
+              value: null,
+            },
+          ],
+          facts: { confirmed_count: 1, proposed_count: 0, locked_count: 0, rejected_count: 0 },
+          fact_traceability: { bound_fact_ids: [FACT_ID], fact_snapshot_id: null, mode: "bound" },
+          human_review: null,
+        }),
+      ),
+      http.get("/api/v1/video-projects/:id/delivery-envelope", () =>
+        HttpResponse.json({
+          schema_ver: "1.0",
+          artifact_id: "env-1",
+          source_project_id: PROJECT_ID,
+          stage_id: "final",
+          version: 1,
+          supersedes_artifact_id: null,
+          producer_role_label: "Studio",
+          content_hash: "a".repeat(64),
+          evidence_refs: [],
+          known_unknowns: [],
+          acceptance_status: "pending_review",
+          context_pointers: {
+            tenant_id: "11111111-1111-4111-8111-111111111101",
+            scope_id: null,
+            matter_id: null,
+            case_id: null,
+            metric_version: null,
+          },
+          created_at: "2026-12-31T08:00:00Z",
+        }),
+      ),
+    );
+
+    const { unmount } = renderWorkspace();
+    await waitFor(() => expect(screen.getByTestId("btn-download-video")).toBeDisabled());
+    expect(screen.getByTestId("btn-download-bundle")).toBeDisabled();
+    expect(screen.getByTestId("btn-download-video")).toHaveAttribute("aria-describedby");
+    unmount();
+
+    // Enabled download returns 409 ARTIFACT_WAIVED_NOT_DELIVERABLE on precheck
+    const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    server.use(
+      http.get("/api/v1/video-projects/:id/review", () =>
+        HttpResponse.json({
+          project_id: PROJECT_ID,
+          scene_key: "product_direct",
+          verdict: "pass",
+          artifact_present: true,
+          subtitle_present: true,
+          created_at: "2026-12-31T08:00:00Z",
+          checks: [],
+          facts: { confirmed_count: 1, proposed_count: 0, locked_count: 0, rejected_count: 0 },
+          fact_traceability: { bound_fact_ids: [FACT_ID], fact_snapshot_id: null, mode: "bound" },
+          human_review: null,
+        }),
+      ),
+      http.post("/api/v1/auth/resource-tickets", async ({ request }) => {
+        const body = (await request.json()) as { resource_path: string };
+        return HttpResponse.json({ resource_path: body.resource_path, expires_in_seconds: 120 });
+      }),
+      http.get("/api/v1/video-projects/:id/artifact", () =>
+        HttpResponse.json(
+          {
+            type: "/problems/artifact-waived",
+            title: "Not deliverable",
+            status: 409,
+            detail: "Waived artifact cannot be downloaded.",
+            code: "ARTIFACT_WAIVED_NOT_DELIVERABLE",
+            request_id: "req-waived-409",
+          },
+          { status: 409, headers: { "Content-Type": "application/problem+json" } },
+        ),
+      ),
+    );
+
+    renderWorkspace();
+    const downloadBtn = await screen.findByTestId("btn-download-video");
+    await waitFor(() => expect(downloadBtn).not.toBeDisabled());
+    fireEvent.click(downloadBtn);
+    const notice = await screen.findByTestId("workspace-notice");
+    expect(notice).toHaveTextContent(/免扣|冻结|不可下载/);
+    expect(anchorClick).not.toHaveBeenCalled();
+    anchorClick.mockRestore();
+  });
 });

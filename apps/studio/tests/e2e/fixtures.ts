@@ -5,9 +5,9 @@ const chunkDelayMs = Number(process.env.STUDIO_E2E_CHUNK_DELAY_MS ?? "0");
 export const test = base.extend({
   page: async ({ page }, use) => {
     if (Number.isFinite(chunkDelayMs) && chunkDelayMs > 0) {
-      await page.route("**/assets/*.js", async (route) => {
+      await page.route("**/_studio/*.js", async (route) => {
         const url = route.request().url();
-        if (/\/assets\/index-[^/]+\.js(?:$|\?)/.test(url)) {
+        if (/\/_studio\/index-[^/]+\.js(?:$|\?)/.test(url)) {
           await route.fallback();
           return;
         }

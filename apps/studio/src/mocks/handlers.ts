@@ -524,5 +524,29 @@ export const handlers = [
     const sample = findMockSample("studio-project-detail-ok");
     return HttpResponse.json(sample.response as Record<string, unknown>, { status: sample.status });
   }),
+  http.get("/api/v1/media-assets/:assetId/file", ({ request }) => {
+    if (!signedIn) return problemResponse("auth-session-err");
+    const isRange = request.headers.has("Range");
+    return new HttpResponse(new Uint8Array([0]), {
+      status: isRange ? 206 : 200,
+      headers: { "Content-Type": "application/octet-stream" },
+    });
+  }),
+  http.get("/api/v1/video-projects/:projectId/artifact", ({ request }) => {
+    if (!signedIn) return problemResponse("auth-session-err");
+    const isRange = request.headers.has("Range");
+    return new HttpResponse(new Uint8Array([0]), {
+      status: isRange ? 206 : 200,
+      headers: { "Content-Type": "video/mp4" },
+    });
+  }),
+  http.get("/api/v1/video-projects/:projectId/delivery-bundle", ({ request }) => {
+    if (!signedIn) return problemResponse("auth-session-err");
+    const isRange = request.headers.has("Range");
+    return new HttpResponse(new Uint8Array([0]), {
+      status: isRange ? 206 : 200,
+      headers: { "Content-Type": "application/octet-stream" },
+    });
+  }),
   ...genericHandlers,
 ];

@@ -20,7 +20,7 @@
 3. **默认拒绝与最小网页开放**：保持未登记路由一律 `403`。新增全路由通道矩阵测试枚举 `app.routes`，断言每一条注册路由都在策略表中显式声明 `allowed_channels`，且**B1 网页可达集合严格等于契约中已实现会话的 18 个操作**（7 个新增 `/api/v1/auth/*` 网页路由 + `POST /api/v1/auth/resource-tickets` + B1 归属的 10 个 `existing_reusable` 接口）。其余 77 个既有路由一律保持仅 `desktop_bearer`，由 B3/B4/B5 在各自 PR 按契约逐条开放。
 4. **面向卖家的契约隔离**：冻结的 `apps/web`（将迁 `/ops/`）与既有桌面测试依赖 `GET /api/v1/products`、`GET /api/v1/video-projects`（裸数组）以及 `/api/v1/billing/projects-usage`、`/api/v1/video-projects/{id}/ledger`（含供应商/模型/成本字段）。单对象且无敏感字段的接口原路径复用；列表游标分页与彻底脱敏的卖家视图统一落在 `/api/v1/studio/*` 与 `/api/v1/credits/*`，底层复用同一应用服务，不改变现有桌面端响应结构。
 5. **同域路径分工与 MCP 独立源隔离（B5）**：
-   - `video.sagegogo.com/` 托管新前端 `apps/studio` 静态产物（未就绪前指向静态占位页）；
+   - `video.sagegogo.com/` 托管新前端 `apps/studio` 静态产物（`VITE_USE_MOCKS=false`，静态资源目录 `/_studio/`）；
    - `video.sagegogo.com/api/v1/` 转发网页会话 API，`/api/desktop/v1/` 转发桌面 Bearer API；
    - `video.sagegogo.com/ops/` 托管冻结的旧调试台 `apps/web` 并限制仅内部访问；
    - `/mcp/v1` 从网页源彻底移除，部署于独立源（如独立子域名），并在反向代理层拒绝任何带浏览器 `Origin` 的 CORS 预检请求与非白名单来源访问。
@@ -40,7 +40,7 @@
 ## 实施说明（B5，2026-12-28）
 
 - **网页源（`apps/web/nginx.conf`、`infra/reverse-proxy.example.conf`）**：
-  - `/` 托管静态占位页 `infra/studio-placeholder/index.html`（F1 阶段切换为 `apps/studio/dist` 挂载至 `/usr/share/nginx/html/`）；
+  - `/` 打包并托管 `apps/studio/dist`（`VITE_USE_MOCKS=false` 构建，不再包含 `infra/studio-placeholder/index.html`）；静态哈希资源位于 `/_studio/`（长缓存 `immutable`，缺失文件返回 `404`），`/index.html` 设置 `no-store`，SPA 根路由使用 `try_files $uri /index.html;` 避免与 `/assets` 等前端路由撞名产生 `301 → 403`；
   - `/ops/` 托管冻结旧调试台 `apps/web`（`VITE_BASE_PATH=/ops/`），启用 `set_real_ip_from` / `real_ip_header X-Forwarded-For` / `real_ip_recursive on` 真实客户端 IP 内网白名单（由 `apps/web/25-ops-acl.sh` 渲染，未配置可信代理与白名单时 fail-closed `deny all`）；
   - `/embed/(review|timeline-diff|media-upload|assets)` 严格白名单同源相对 `302` 重定向至 `/ops/embed/$1$is_args$args`（`absolute_redirect off;`），`/ops/embed/`、`/ops/assets/`、`/embed-config.json` 豁免 `/ops/` 内网拦截；其余 `/embed/*` 返回 `404`；
   - `/api/` 与 `server` 级继续强制剥离 `Authorization` 头并透传网页会话 Cookie 与 `sv_rt_*` 资源票据 Cookie；`/api/desktop/` 恢复 `Authorization` 并剥离 `Cookie`；

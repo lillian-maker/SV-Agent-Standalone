@@ -177,4 +177,71 @@ describe("useProjectEventStream", () => {
     expect(callCount).toBe(1);
     expect(onUnauthorized).toHaveBeenCalledTimes(1);
   });
+
+  it("opens exactly 1 connection when initialSequence advances on every received event (F-ACC-007)", async () => {
+    const seq = getMockEventSequence();
+    const totalEvents = seq.events.slice(0, 8);
+    let callCount = 0;
+    let streamController: ReadableStreamDefaultController<Uint8Array> | null = null;
+    const seenLastEventIds: Array<string | null> = [];
+
+    server.use(
+      http.get("/api/v1/video-projects/:projectId/events/stream", ({ request }) => {
+        callCount += 1;
+        seenLastEventIds.push(request.headers.get("Last-Event-ID"));
+        if (callCount === 1) {
+          const stream = new ReadableStream<Uint8Array>({
+            start(controller) {
+              streamController = controller;
+            },
+          });
+          return new HttpResponse(stream, {
+            status: 200,
+            headers: { "Content-Type": "text/event-stream; charset=utf-8" },
+          });
+        }
+        return HttpResponse.json(
+          {
+            type: "/problems/rate-limited",
+            title: "Too many active streams",
+            status: 429,
+            detail: "Maximum concurrent progress streams (5) reached.",
+            code: "RATE_LIMITED",
+            request_id: "req-429",
+          },
+          { status: 429 },
+        );
+      }),
+    );
+
+    const queryClient = new QueryClient();
+    const { result, rerender } = renderHook(
+      ({ initialSequence }: { initialSequence: number }) =>
+        useProjectEventStream({
+          projectId: seq.project_id,
+          initialSequence,
+          baseReconnectMs: 5,
+          maxReconnectMs: 20,
+        }),
+      {
+        initialProps: { initialSequence: 0 },
+        wrapper: createWrapper(queryClient),
+      },
+    );
+
+    await waitFor(() => expect(result.current.status).toBe("connected"));
+
+    for (const evt of totalEvents) {
+      act(() => {
+        streamController?.enqueue(new TextEncoder().encode(encodeFrames([evt])));
+      });
+      await waitFor(() => expect(result.current.lastSequence).toBe(evt.sequence));
+      // Simulate React Query refetching project detail with bumped latest_event_sequence.
+      rerender({ initialSequence: evt.sequence });
+    }
+
+    expect(callCount).toBe(1);
+    expect(seenLastEventIds).toEqual([null]);
+    expect(result.current.events).toHaveLength(totalEvents.length);
+  });
 });

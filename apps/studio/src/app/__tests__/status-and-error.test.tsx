@@ -5,6 +5,7 @@ import axe from "axe-core";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
+import { reportNetworkOffline, reportNetworkOnline, resetNetworkStatusForTests } from "../../api/networkStatus";
 import { I18nProvider } from "../../i18n/I18nContext";
 import { ErrorBoundary } from "../ErrorBoundary";
 import { filterVisibleGlobalTasks } from "../globalTaskFilter";
@@ -144,6 +145,35 @@ describe("Status pages, ErrorBoundary, offline banner, and global task store", (
       });
       expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     } finally {
+      if (origOnLine) {
+        Object.defineProperty(window.navigator, "onLine", origOnLine);
+      }
+      resetNetworkStatusForTests();
+    }
+  });
+
+  it("shows OfflineBanner on transport failure even when navigator.onLine stays true (INFO-01)", () => {
+    const origOnLine = Object.getOwnPropertyDescriptor(window.navigator, "onLine");
+    Object.defineProperty(window.navigator, "onLine", { configurable: true, value: true });
+    try {
+      render(
+        <I18nProvider>
+          <OfflineBanner />
+        </I18nProvider>,
+      );
+      expect(screen.queryByTestId("offline-banner")).not.toBeInTheDocument();
+
+      act(() => {
+        reportNetworkOffline();
+      });
+      expect(screen.getByTestId("offline-banner")).toHaveTextContent("当前网络不可用");
+
+      act(() => {
+        reportNetworkOnline();
+      });
+      expect(screen.queryByTestId("offline-banner")).not.toBeInTheDocument();
+    } finally {
+      resetNetworkStatusForTests();
       if (origOnLine) {
         Object.defineProperty(window.navigator, "onLine", origOnLine);
       }

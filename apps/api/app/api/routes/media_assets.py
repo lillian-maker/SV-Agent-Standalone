@@ -138,7 +138,12 @@ def _asset_problem(exc: MediaAssetError) -> ApiProblem:
     )
 
 
-def _item_output(record: MediaAssetRecord, *, now: datetime | None = None) -> MediaAssetItemOutput:
+def _item_output(
+    record: MediaAssetRecord,
+    *,
+    now: datetime | None = None,
+    waiver_blocked: bool = False,
+) -> MediaAssetItemOutput:
     current = now or datetime.now(UTC)
     eff_rights = effective_rights_status(
         record.rights_status,
@@ -163,6 +168,11 @@ def _item_output(record: MediaAssetRecord, *, now: datetime | None = None) -> Me
         role=default_role,
         now=current,
     )
+    if waiver_blocked:
+        downloadable = False
+        download_block = download_block or "ARTIFACT_WAIVED_NOT_DELIVERABLE"
+        reusable = False
+        reuse_block = reuse_block or "ARTIFACT_WAIVED_NOT_DELIVERABLE"
     return MediaAssetItemOutput(
         id=record.id,
         asset_kind=MediaAssetKind(record.asset_kind),
@@ -213,8 +223,10 @@ def _detail_output(
     record: MediaAssetRecord,
     renditions: list[AssetRenditionRecord],
     events: list[MediaAssetEventRecord],
+    *,
+    waiver_blocked: bool = False,
 ) -> MediaAssetDetailOutput:
-    base = _item_output(record)
+    base = _item_output(record, waiver_blocked=waiver_blocked)
     return MediaAssetDetailOutput(
         **base.model_dump(),
         renditions=[
@@ -318,9 +330,17 @@ async def list_media_assets(
         )
     except MediaAssetError as exc:
         raise _asset_problem(exc) from exc
+    from app.application.points_ledger import PointsLedgerService
+
     now = datetime.now(UTC)
+    waiver_blocked_ids = await PointsLedgerService(session).batch_media_asset_waiver_blocked(
+        items
+    )
     return MediaAssetListOutput(
-        items=[_item_output(item, now=now) for item in items],
+        items=[
+            _item_output(item, now=now, waiver_blocked=item.id in waiver_blocked_ids)
+            for item in items
+        ],
         next_cursor=next_cursor,
         has_more=has_more,
     )
@@ -334,11 +354,16 @@ async def get_media_asset(
     asset_id: UUID,
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> MediaAssetDetailOutput:
+    from app.application.points_ledger import PointsLedgerService
+
     try:
         asset, renditions, events = await MediaAssetService(session).get_detail(asset_id)
     except MediaAssetError as exc:
         raise _asset_problem(exc) from exc
-    return _detail_output(asset, renditions, events)
+    waiver_blocked = bool(
+        await PointsLedgerService(session).batch_media_asset_waiver_blocked((asset,))
+    )
+    return _detail_output(asset, renditions, events, waiver_blocked=waiver_blocked)
 
 
 @router.get("/api/v1/media-assets/{asset_id}/file")
@@ -375,12 +400,15 @@ async def download_media_asset_file(
                 asset_sha256=resolved.asset.sha256,
                 asset_id=resolved.asset.id,
                 extra_sha256s=(resolved.rendition.sha256,),
+                file_path=resolved.file_path,
             )
-        else:
+        elif resolved.asset.sha256 or resolved.rendition.sha256:
             await ledger_svc.assert_sha256_not_tenant_waiver_blocked(
                 resolved.asset.sha256,
                 resolved.rendition.sha256,
             )
+        else:
+            await ledger_svc.assert_file_not_tenant_waiver_blocked(resolved.file_path)
     except ArtifactWaivedNotDeliverableError as exc:
         raise ApiProblem(
             status=409,

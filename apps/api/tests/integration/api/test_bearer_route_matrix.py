@@ -131,11 +131,11 @@ async def test_all_70_routes_declare_scope_and_enforce_contract_rejection_codes(
         | WEB_PUBLIC_AUTH_ROUTES
         | UPLOAD_SIGNATURE_SELF_GUARDED_ROUTES
     )
-    # 154 ROUTE_AUTH_POLICIES + 2 health GET + 2 /.well-known/oauth-protected-resource GET
+    # 155 ROUTE_AUTH_POLICIES + 2 health GET + 2 /.well-known/oauth-protected-resource GET
     # + 3 MCP self-guarded (/mcp/v1 POST, /mcp/v1/ POST, /mcp/v1/deliverables/{download_token} GET)
     # + 1 /metrics GET + 3 web public/ticket auth routes
-    # + 1 HMAC self-guarded PUT /api/v1/uploads/{upload_id}/content = 166
-    assert len(routes) == 166
+    # + 1 HMAC self-guarded PUT /api/v1/uploads/{upload_id}/content = 167
+    assert len(routes) == 167
     exempt_seen = 0
     public_oauth_seen = 0
     mcp_self_guarded_seen = 0
@@ -170,7 +170,7 @@ async def test_all_70_routes_declare_scope_and_enforce_contract_rejection_codes(
     assert metrics_self_guarded_seen == 1
     assert web_public_seen == 3
     assert upload_self_guarded_seen == 1
-    assert len(ROUTE_AUTH_POLICIES) == 154
+    assert len(ROUTE_AUTH_POLICIES) == 155
     assert ("POST", "/api/v1/studio/storyboard-generations") in ROUTE_AUTH_POLICIES
     assert ("GET", "/api/v1/studio/storyboard-generations/{job_id}") in ROUTE_AUTH_POLICIES
     assert ("POST", "/api/v1/diagnostics/bundle") in ROUTE_AUTH_POLICIES

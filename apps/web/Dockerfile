@@ -12,6 +12,19 @@ ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
 ENV VITE_SHOW_LEGACY_FACTORY_LINK=$VITE_SHOW_LEGACY_FACTORY_LINK
 RUN npm run build
 
+FROM node:22.22-alpine@sha256:e58326d0d441090181ac150dc2078d3e2cf6a0d42e809aebba3ef5880935ffdd AS studio-build
+WORKDIR /workspace/apps/studio
+COPY apps/studio/package.json apps/studio/package-lock.json ./
+RUN npm ci
+COPY config/product-identity.json /workspace/config/product-identity.json
+COPY apps/studio/ ./
+ARG VITE_STUDIO_BASE_PATH=/
+ARG VITE_API_BASE_URL=
+ENV VITE_BASE_PATH=$VITE_STUDIO_BASE_PATH
+ENV VITE_API_BASE_URL=$VITE_API_BASE_URL
+ENV VITE_USE_MOCKS=false
+RUN npm run build
+
 FROM nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
 ENV REM_WEB_FRAME_ANCESTORS="'none'"
 ENV REM_WEB_TRUSTED_PROXY_CIDRS=""
@@ -25,7 +38,7 @@ RUN sed -i 's|^user\s\+nginx;|# user nginx;|' /etc/nginx/nginx.conf \
 COPY --chown=nginx:nginx apps/web/nginx.conf /etc/nginx/templates/default.conf.template
 COPY --chown=nginx:nginx apps/web/25-ops-acl.sh /docker-entrypoint.d/25-ops-acl.sh
 COPY --chown=nginx:nginx apps/web/30-embed-config.sh /docker-entrypoint.d/30-embed-config.sh
-COPY --chown=nginx:nginx infra/studio-placeholder/index.html /usr/share/nginx/html/index.html
+COPY --from=studio-build --chown=nginx:nginx /workspace/apps/studio/dist /usr/share/nginx/html
 COPY --from=build --chown=nginx:nginx /workspace/apps/web/dist /usr/share/nginx/html/ops
 RUN chmod +x /docker-entrypoint.d/25-ops-acl.sh /docker-entrypoint.d/30-embed-config.sh \
  && /docker-entrypoint.d/25-ops-acl.sh \

@@ -1,4 +1,5 @@
 import { API_BASE_URL } from "../config/runtime";
+import { reportNetworkOffline, reportNetworkOnline } from "./networkStatus";
 import type { ProblemDetails } from "./types";
 
 const MUTATING_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
@@ -262,12 +263,22 @@ export async function ensureCsrfToken(options?: {
   }
 
   const fetchPromise = (async () => {
-    const response = await fetch(apiUrl(CSRF_PATH), {
-      method: "GET",
-      credentials: "same-origin",
-      headers: { Accept: "application/json" },
-      signal: options?.signal,
-    });
+    let response: Response;
+    try {
+      response = await fetch(apiUrl(CSRF_PATH), {
+        method: "GET",
+        credentials: "same-origin",
+        headers: { Accept: "application/json" },
+        signal: options?.signal,
+      });
+    } catch (error) {
+      if (isAbortError(error) || options?.signal?.aborted) {
+        throw createAbortError(options?.signal?.reason ?? error);
+      }
+      reportNetworkOffline();
+      throw new ApiTransportError();
+    }
+    reportNetworkOnline();
     if (!response.ok) {
       const problem = await parseProblemFromResponse(response, options?.signal);
       if (response.status === 401) {
@@ -334,8 +345,10 @@ async function sendRequest(
     if (isAbortError(error) || init?.signal?.aborted) {
       throw createAbortError(init?.signal?.reason ?? error);
     }
+    reportNetworkOffline();
     throw new ApiTransportError();
   }
+  reportNetworkOnline();
 
   if (!response.ok) {
     const problem = await parseProblemFromResponse(response, init?.signal ?? undefined);
@@ -371,6 +384,39 @@ async function sendRequest(
   }
 
   return response;
+}
+
+export async function probeAuthorizedResource(url: string, signal?: AbortSignal): Promise<void> {
+  const safeUrl = assertAllowedEndpoint(url);
+  let response: Response;
+  try {
+    response = await fetch(safeUrl, {
+      method: "GET",
+      headers: { Range: "bytes=0-0" },
+      credentials: "same-origin",
+      signal,
+    });
+  } catch (error) {
+    if (isAbortError(error) || signal?.aborted) {
+      throw createAbortError(signal?.reason ?? error);
+    }
+    reportNetworkOffline();
+    throw new ApiTransportError();
+  }
+  reportNetworkOnline();
+  if (!response.ok) {
+    const problem = await parseProblemFromResponse(response, signal);
+    if (response.status === 401) {
+      notifyUnauthorized({
+        status: 401,
+        code: problem.code,
+        detail: problem.detail,
+        reason: problem.reason,
+      });
+    }
+    throw new ApiProblem(problem);
+  }
+  void response.body?.cancel();
 }
 
 export async function requestVoid(path: string, init?: StudioRequestInit): Promise<void> {

@@ -6059,6 +6059,30 @@ export interface paths {
       };
     };
   };
+  "/api/v1/video-projects/{project_id}/shots/{shot_id}/versions/{version_number}/media/{media_kind}": {
+    get: {
+      parameters: {
+        path: {
+          media_kind: "clip" | "keyframe";
+          project_id: string;
+          shot_id: string;
+          version_number: number;
+        };
+      };
+      responses: {
+        "200": {
+          content: {
+            "application/json": unknown;
+          };
+        };
+        "422": {
+          content: {
+            "application/json": components["schemas"]["HTTPValidationError"];
+          };
+        };
+      };
+    };
+  };
   "/api/v1/video-projects/{project_id}/skip": {
     post: {
       parameters: {

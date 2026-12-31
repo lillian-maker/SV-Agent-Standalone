@@ -719,6 +719,12 @@ class VideoShotExecutor:
                             values={"status": ShotStatus.SUCCEEDED.value},
                             updated_at=now,
                         )
+                shot_thumb_url = (
+                    f"/api/v1/video-projects/{project_id}/shots/{version.shot_id}"
+                    f"/versions/{version.version_number}/media/keyframe"
+                    if version.keyframe_storage_path
+                    else None
+                )
                 await self.stream_event_writer.append(
                     project_id,
                     EVENT_SHOT_SUCCEEDED,
@@ -726,7 +732,7 @@ class VideoShotExecutor:
                         shot_id=version.shot_id,
                         version=version.version_number,
                         duration_seconds=version.duration_seconds,
-                        thumbnail_url=None,
+                        thumbnail_url=shot_thumb_url,
                         credits_settled=effective_settled,
                     ),
                 )
@@ -1713,11 +1719,15 @@ class VideoShotExecutor:
             attempt_id = b9_resv.attempt_id
             if b9_resv.credits_reserved is not None:
                 async with self.session_factory() as session, session.begin():
+                    cur_ver = await VideoShotRepository(
+                        session, tenant_id=tenant_id or self.tenant_id
+                    ).get_shot_version(version.id)
+                    prior = int(cur_ver.credits_reserved) if cur_ver is not None else int(version.credits_reserved)
                     await VideoShotRepository(
                         session, tenant_id=tenant_id or self.tenant_id
                     ).update_shot_version(
                         version.id,
-                        values={"credits_reserved": int(b9_resv.credits_reserved)},
+                        values={"credits_reserved": prior + int(b9_resv.credits_reserved)},
                     )
         else:
             try:
@@ -1746,11 +1756,15 @@ class VideoShotExecutor:
             attempt_id = reservation.attempt_id
             if reservation.credits_reserved is not None:
                 async with self.session_factory() as session, session.begin():
+                    cur_ver = await VideoShotRepository(
+                        session, tenant_id=tenant_id or self.tenant_id
+                    ).get_shot_version(version.id)
+                    prior = int(cur_ver.credits_reserved) if cur_ver is not None else int(version.credits_reserved)
                     await VideoShotRepository(
                         session, tenant_id=tenant_id or self.tenant_id
                     ).update_shot_version(
                         version.id,
-                        values={"credits_reserved": int(reservation.credits_reserved)},
+                        values={"credits_reserved": prior + int(reservation.credits_reserved)},
                     )
         try:
             await ensure_paid_calls_enabled(tts_op)
@@ -1802,13 +1816,33 @@ class VideoShotExecutor:
         audio_bytes = tts_result.audio
         audio_path.write_bytes(audio_bytes)
         sha = hashlib.sha256(audio_bytes).hexdigest()
-        media = await self.probe.probe(
-            DownloadedMedia(
-                path=audio_path,
-                sha256=sha,
-                size_bytes=len(audio_bytes),
-                mime_type=tts_result.mime_type,
-            )
+        downloaded_audio = DownloadedMedia(
+            path=audio_path,
+            sha256=sha,
+            size_bytes=len(audio_bytes),
+            mime_type=tts_result.mime_type,
+        )
+        try:
+            probe_audio_fn = getattr(self.probe, "probe_audio", None)
+            if callable(probe_audio_fn):
+                media = await probe_audio_fn(downloaded_audio)
+            else:
+                media = await self.probe.probe(downloaded_audio)
+        except MediaProbeError as exc:
+            if attempt_id is not None:
+                await self.journal.mark_submit_rejected(
+                    attempt_id,
+                    project_id=project.id,
+                    step_key=StepKey.TTS_AUDIO.value,
+                    operation="tts",
+                    error_code=exc.code,
+                    error_detail=str(exc),
+                )
+            raise StepExecutionFailed(exc.code, str(exc)) from exc
+        measured_duration = (
+            media.duration_seconds
+            if media.duration_seconds is not None
+            else float(tts_result.duration_seconds or 0.0)
         )
         rel_path = str(audio_path.relative_to(self.output_root))
         cost_receipt: dict[str, Any] = {}
@@ -1829,14 +1863,14 @@ class VideoShotExecutor:
                 "shot_version_id": str(version.id),
                 "storage_path": rel_path,
                 "sha256": sha,
-                "duration_seconds": media.duration_seconds,
+                "duration_seconds": measured_duration,
                 **cost_receipt,
             },
         )
         return {
             "storage_path": rel_path,
             "sha256": sha,
-            "duration_seconds": media.duration_seconds,
+            "duration_seconds": measured_duration,
             "credits_settled": int(cost_receipt.get("credits") or 0),
             "reservation_id": attempt_id,
         }
