@@ -16,10 +16,11 @@ import { StatusBadge } from "../../../../components/ui/StatusBadge";
 import { useI18n } from "../../../../i18n/useI18n";
 import { cn } from "../../../../lib/utils";
 import {
+  classifyWorkspaceFailure,
   formatCredits,
   getShotStatusVariant,
-  sanitizeSellerText,
 } from "../../shared/statusMap";
+import { formatCreditsUnit } from "../../../shared/pluralize";
 import type { ShotOutput } from "../../shared/types";
 import { interpolate, useWorkspaceMessages, type WorkspaceMessages } from "../workspaceMessages";
 import { AuthorizedWorkspacePlayer } from "./AuthorizedWorkspacePlayer";
@@ -126,7 +127,15 @@ function StoryboardCardInner({
   const isSucceeded = shot.status === "succeeded" || shot.status === "completed";
   const isCancelled = shot.status === "cancelled";
 
-  const safeError = sanitizeSellerText(shot.latest_user_message);
+  const failureHeadline =
+    isFailed || shot.latest_error_code || shot.latest_user_message
+      ? classifyWorkspaceFailure(
+          shot.latest_error_code,
+          shot.latest_user_message,
+          m,
+          locale,
+        ).headline
+      : null;
   const hasKeyframe = Boolean(shot.keyframe_url && inView && !imgFailed);
 
   const handleCardKeyDown = (event: KeyboardEvent<HTMLElement>) => {
@@ -263,7 +272,7 @@ function StoryboardCardInner({
           role="alert"
           className="flex flex-col gap-0.5 rounded-sm border border-risk-line bg-risk-soft px-sm py-xs text-caption text-risk"
         >
-          <span className="font-semibold">{safeError ?? m.failShotHeadline}</span>
+          <span className="font-semibold">{failureHeadline ?? m.failShotHeadline}</span>
           <span>{m.shotFailedReleasedHint}</span>
         </div>
       ) : null}
@@ -280,7 +289,7 @@ function StoryboardCardInner({
 
       {/* Meta footer */}
       <div className="flex items-center justify-between gap-xs text-caption text-on-surface-muted tabular-nums">
-        <span>{`${formatCredits(locale, shot.credits_used)} ${m.creditsUnit}`}</span>
+        <span>{`${formatCredits(locale, shot.credits_used)} ${formatCreditsUnit(locale, shot.credits_used)}`}</span>
         {shot.clip_url && inView ? (
           <button
             type="button"

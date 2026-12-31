@@ -6,6 +6,7 @@ import { Card } from "../../../../components/ui/Card";
 import { CustomCheckbox, type CheckboxState } from "../../../../components/ui/CustomCheckbox";
 import { EmptyStateBlock } from "../../../../components/ui/EmptyStateBlock";
 import type { ShotOutput } from "../../shared/types";
+import { pluralEn } from "../../../shared/pluralize";
 import { interpolate, useWorkspaceMessages } from "../workspaceMessages";
 import { StoryboardCard } from "./StoryboardCard";
 
@@ -100,6 +101,7 @@ export function StoryboardStrip({
           <span className="text-caption text-on-surface-muted tabular-nums">
             {interpolate(m.storyboardSubheading, {
               count: shots.length,
+              shotWord: pluralEn(shots.length, "shot"),
               seconds: totalDurationSeconds,
             })}
           </span>

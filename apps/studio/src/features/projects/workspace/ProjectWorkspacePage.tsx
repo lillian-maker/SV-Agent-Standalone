@@ -10,6 +10,7 @@ import { SkeletonCard } from "../../../components/ui/SkeletonCard";
 import { useI18n } from "../../../i18n/useI18n";
 import { cn } from "../../../lib/utils";
 import { classifyWorkspaceFailure, formatCredits } from "../shared/statusMap";
+import { formatCreditsUnit, pluralEn } from "../../shared/pluralize";
 import type { GateKey, ShotOutput, ShotUpdateRequest } from "../shared/types";
 import { FinalDeliverySection } from "./components/FinalDeliverySection";
 import { GateStepper } from "./components/GateStepper";
@@ -89,7 +90,7 @@ export function ProjectWorkspacePage() {
     (err: unknown) => {
       const code = err instanceof ApiProblem ? err.problem.code : "UNKNOWN_ERROR";
       const detail = err instanceof ApiProblem ? err.problem.detail : null;
-      const failure = classifyWorkspaceFailure(code, detail, m);
+      const failure = classifyWorkspaceFailure(code, detail, m, locale);
       setNotice({
         text: `${failure.headline} · ${failure.creditImpact} ${failure.nextAction}`,
         tone: "risk",
@@ -97,7 +98,7 @@ export function ProjectWorkspacePage() {
         linkLabel: failure.requiresBilling ? m.goBillingLink : undefined,
       });
     },
-    [m],
+    [locale, m],
   );
 
   const handleOpenDetail = useCallback((shotId: string, triggerEl: HTMLElement | null) => {
@@ -434,6 +435,7 @@ export function ProjectWorkspacePage() {
             completed: formatCredits(locale, cancelledDisplay.completedCount),
             cancelled: formatCredits(locale, cancelledDisplay.cancelledCount),
             released: formatCredits(locale, cancelledDisplay.creditsReleasedTotal ?? 0),
+            creditWord: formatCreditsUnit(locale, cancelledDisplay.creditsReleasedTotal ?? 0),
             reconciling: formatCredits(locale, cancelledDisplay.reconcilingCount),
           })}
         </div>
@@ -448,6 +450,8 @@ export function ProjectWorkspacePage() {
         >
           {interpolate(m.reconcilingBanner, {
             count: formatCredits(locale, reconcilingShots.length),
+            shotWord: pluralEn(reconcilingShots.length, "shot"),
+            beVerb: reconcilingShots.length === 1 ? "is" : "are",
           })}
         </div>
       ) : null}
@@ -461,7 +465,10 @@ export function ProjectWorkspacePage() {
         >
           {interpolate(m.partialFailureBanner, {
             failed: formatCredits(locale, failedShots.length),
+            failedShotWord: pluralEn(failedShots.length, "shot"),
             completed: formatCredits(locale, completedShots.length),
+            completedShotWord: pluralEn(completedShots.length, "shot"),
+            remainVerb: completedShots.length === 1 ? "remains" : "remain",
           })}
         </div>
       ) : null}
@@ -601,7 +608,10 @@ export function ProjectWorkspacePage() {
       <WorkspaceConfirmDialog
         open={batchDeleteOpen}
         onOpenChange={setBatchDeleteOpen}
-        title={interpolate(m.batchDeleteDialogTitle, { count: selectedShotIds.length })}
+        title={interpolate(m.batchDeleteDialogTitle, {
+          count: selectedShotIds.length,
+          shotWord: pluralEn(selectedShotIds.length, "shot"),
+        })}
         description={m.batchDeleteDialogDesc}
         variant="destructive"
         confirmLabel={m.deleteShotDialogConfirm}

@@ -18,6 +18,8 @@ import { useI18n } from "../../../../i18n/useI18n";
 import { cn } from "../../../../lib/utils";
 import { workspaceApi } from "../../shared/api";
 import { getReviewVerdictVariant } from "../../shared/statusMap";
+import { localizeProducerRole, localizeReviewCheck } from "../../../shared/backendI18n";
+import { localeColon } from "../../../shared/pluralize";
 import type {
   DeliveryEnvelopeOutput,
   StudioProjectDetailOutput,
@@ -224,6 +226,9 @@ export function FinalDeliverySection({
               {checks.map((check) => {
                 const isPass = check.status === "pass";
                 const isFail = check.status === "fail";
+                const localizedCheck = localizeReviewCheck(check, locale, {
+                  targetDurationSeconds: project.target_duration_seconds,
+                });
                 return (
                   <li
                     key={check.key}
@@ -251,7 +256,7 @@ export function FinalDeliverySection({
                       )}
                       <div className="min-w-0">
                         <div className="text-label font-semibold text-on-surface">
-                          {check.label}
+                          {localizedCheck.label}
                         </div>
                         <div
                           className={cn(
@@ -259,7 +264,7 @@ export function FinalDeliverySection({
                             isFail ? "text-risk" : "text-on-surface-body",
                           )}
                         >
-                          {check.detail}
+                          {localizedCheck.detail}
                         </div>
                       </div>
                     </div>
@@ -282,8 +287,8 @@ export function FinalDeliverySection({
 
           {envelope ? (
             <SurfaceWell className="flex flex-wrap items-center justify-between gap-xs text-caption text-on-surface-body">
-              <span>{`${m.deliveryVersionLabel}：v${envelope.version}`}</span>
-              <span>{envelope.producer_role_label}</span>
+              <span>{`${m.deliveryVersionLabel}${localeColon(locale)}v${envelope.version}`}</span>
+              <span>{localizeProducerRole(envelope, locale)}</span>
             </SurfaceWell>
           ) : null}
         </div>

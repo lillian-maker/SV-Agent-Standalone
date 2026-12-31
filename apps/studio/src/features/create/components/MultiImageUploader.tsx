@@ -13,6 +13,7 @@ import {
   type UploadLimitsConfig,
 } from "../directUpload";
 import { useCreateMessages } from "../messages";
+import { pluralEn } from "../../shared/pluralize";
 import { generateClientId } from "../../operationRecovery";
 
 export type ManagedUploadStatus = "uploading" | "uploaded" | "error";
@@ -206,7 +207,10 @@ export function MultiImageUploader({
 
       {uploadedCount > 0 ? (
         <p className="m-0 text-caption text-on-surface-body tabular-nums">
-          {t("uploadCountTemplate", { count: uploadedCount })}
+          {t("uploadCountTemplate", {
+            count: uploadedCount,
+            imageWord: pluralEn(uploadedCount, "image"),
+          })}
         </p>
       ) : null}
 

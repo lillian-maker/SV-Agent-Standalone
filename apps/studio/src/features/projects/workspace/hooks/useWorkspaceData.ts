@@ -13,6 +13,7 @@ import {
   applyStreamEventToProject,
   applyStreamEventToShots,
 } from "../../shared/statusMap";
+import { pluralEn } from "../../../shared/pluralize";
 import type {
   AssembleInput,
   BudgetOverrideInput,
@@ -65,6 +66,7 @@ export function buildWorkspaceGlobalTaskItem({
       summary: interpolate(msg.globalTaskRunningSummary, {
         done: completedCount,
         total: shots.length,
+        shotWord: pluralEn(shots.length, "shot"),
       }),
       progress: pct,
       status: "running",
@@ -77,6 +79,7 @@ export function buildWorkspaceGlobalTaskItem({
       title: project.title,
       summary: interpolate(msg.globalTaskReconcilingSummary, {
         count: reconcilingCount,
+        shotWord: pluralEn(reconcilingCount, "shot"),
       }),
       status: "pending_reconciliation",
     };
@@ -88,6 +91,8 @@ export function buildWorkspaceGlobalTaskItem({
       title: project.title,
       summary: interpolate(msg.globalTaskFailedSummary, {
         count: failedCount,
+        shotWord: pluralEn(failedCount, "shot"),
+        pronoun: failedCount === 1 ? "it" : "them",
       }),
       status: "failed",
     };
@@ -98,7 +103,9 @@ export function buildWorkspaceGlobalTaskItem({
       projectId: project.id,
       title: project.title,
       summary: interpolate(msg.globalTaskCompletedSummary, {
+        completedPrefix: shots.length === 1 ? "" : "All ",
         total: shots.length,
+        shotWord: pluralEn(shots.length, "shot"),
       }),
       progress: 100,
       status: "completed",

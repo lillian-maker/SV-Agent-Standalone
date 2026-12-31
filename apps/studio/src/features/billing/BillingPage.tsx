@@ -20,6 +20,7 @@ import { StatusBadge } from "../../components/ui/StatusBadge";
 import { SurfaceWell } from "../../components/ui/SurfaceWell";
 import { useI18n } from "../../i18n/useI18n";
 import { useAuth } from "../auth/useAuth";
+import { formatCreditsUnit } from "../shared/pluralize";
 import { isSafeExternalUrl, systemApi } from "../system/systemApi";
 import { billingApi } from "./billingApi";
 import {
@@ -420,7 +421,9 @@ export function BillingPage() {
                   <span className="text-kpi-xl text-on-surface tabular-nums">
                     {formatCredits(balance.available_credits, locale)}
                   </span>
-                  <span className="text-label-sm text-on-surface-muted">{m.unitCredits}</span>
+                  <span className="text-label-sm text-on-surface-muted">
+                    {formatCreditsUnit(locale, balance.available_credits)}
+                  </span>
                 </div>
                 <p className="m-0 text-caption text-on-surface-muted">
                   {m.availableCardHint} {m.updatedLabel} {formatIsoDate(balance.updated_at)}
@@ -439,7 +442,9 @@ export function BillingPage() {
                   <span className="text-kpi-xl text-on-surface tabular-nums">
                     {formatCredits(balance.reserved_credits, locale)}
                   </span>
-                  <span className="text-label-sm text-on-surface-muted">{m.unitCredits}</span>
+                  <span className="text-label-sm text-on-surface-muted">
+                    {formatCreditsUnit(locale, balance.reserved_credits)}
+                  </span>
                 </div>
                 <p className="m-0 text-caption text-on-surface-muted">
                   {balance.reserved_credits > 0 ? m.reservedCardHint : m.reservedCardIdle}
@@ -466,7 +471,9 @@ export function BillingPage() {
                   <span className="text-kpi-xl text-on-surface tabular-nums">
                     {formatCredits(balance.reconciling_credits, locale)}
                   </span>
-                  <span className="text-label-sm text-on-surface-muted">{m.unitCredits}</span>
+                  <span className="text-label-sm text-on-surface-muted">
+                    {formatCreditsUnit(locale, balance.reconciling_credits)}
+                  </span>
                 </div>
                 <p className="m-0 text-caption text-on-surface-muted">
                   {balance.reconciling_credits > 0

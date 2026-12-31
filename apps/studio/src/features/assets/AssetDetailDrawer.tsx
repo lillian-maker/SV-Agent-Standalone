@@ -25,7 +25,9 @@ import { PrimaryButton, SecondaryButton } from "../../components/ui/Button";
 import { SkeletonCard } from "../../components/ui/SkeletonCard";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { SurfaceWell } from "../../components/ui/SurfaceWell";
+import { useI18n } from "../../i18n/useI18n";
 import { formatIsoDate } from "../billing/formatters";
+import { localizeKnownUnknowns } from "../shared/backendI18n";
 import {
   assetsApi,
   downloadAssetWithTicket,
@@ -177,6 +179,7 @@ function assetKindLabel(kind: string, m: AssetsMessages): string {
 }
 
 export function AssetDetailDrawer({ assetId, tenantId, m, onClose }: AssetDetailDrawerProps) {
+  const { locale } = useI18n();
   const titleId = useId();
   const drawerRef = useRef<HTMLDivElement>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
@@ -266,9 +269,10 @@ export function AssetDetailDrawer({ assetId, tenantId, m, onClose }: AssetDetail
   const detail = detailQuery.data;
   const envelope = envelopeQuery.data;
   const fingerprint = envelope?.content_hash ?? detail?.content_hash ?? null;
-  const knownUnknowns = Array.from(
+  const rawKnownUnknowns = Array.from(
     new Set([...(envelope?.known_unknowns ?? []), ...(detail?.known_unknowns ?? [])]),
   );
+  const knownUnknowns = localizeKnownUnknowns(rawKnownUnknowns, locale);
   const evidenceLabels = Array.from(
     new Set((envelope?.evidence_refs ?? []).map((ref) => mapEvidenceRef(ref, m))),
   );
