@@ -16,6 +16,7 @@ import { EmbedStudioPage } from "../EmbedStudioPage";
 
 const HOST_ORIGIN = "https://shell.example.test";
 const TENANT_ID = "11111111-1111-4111-8111-111111111101";
+const OTHER_TENANT_ID = "99999999-9999-4999-8999-999999999909";
 const PROJECT_ID = "22222222-2222-4222-8222-222222222201";
 const CTX = {
   tenant_id: TENANT_ID,
@@ -24,6 +25,16 @@ const CTX = {
   case_id: "case-unit-01",
   metric_version: "v1.4",
 };
+
+function dispatchHostMessage(
+  source: unknown,
+  origin: string,
+  data: Record<string, unknown>,
+) {
+  const evt = new MessageEvent("message", { origin, data });
+  Object.defineProperty(evt, "source", { value: source });
+  window.dispatchEvent(evt);
+}
 
 function renderEmbed(initialEntry = "/embed-studio") {
   const queryClient = new QueryClient({
@@ -70,7 +81,9 @@ describe("EmbedStudioPage & ShellLayout embed mode", () => {
 
   it("completes handshake, ticket exchange, onboarding creation, and deliverable handback", async () => {
     const postMessage = vi.fn();
-    vi.spyOn(window, "parent", "get").mockReturnValue({ postMessage } as unknown as Window);
+    const fakeParent = { postMessage } as unknown as Window;
+    const otherWindow = { postMessage: vi.fn() } as unknown as Window;
+    vi.spyOn(window, "parent", "get").mockReturnValue(fakeParent);
     const consoleLog = vi.spyOn(console, "log").mockImplementation(() => undefined);
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined);
 
@@ -155,25 +168,25 @@ describe("EmbedStudioPage & ShellLayout embed mode", () => {
       );
     });
 
-    // Malformed / unauthorized messages are silently ignored.
-    window.dispatchEvent(
-      new MessageEvent("message", {
-        origin: "https://evil.example.test",
-        data: { protocol: EMBED_PROTOCOL, type: "sage.embed.session", ticket: ephemeralTicket },
-      }),
-    );
+    // Malformed, unauthorized-origin, and same-origin non-parent messages are silently ignored.
+    dispatchHostMessage(fakeParent, "https://evil.example.test", {
+      protocol: EMBED_PROTOCOL,
+      type: "sage.embed.session",
+      ticket: ephemeralTicket,
+    });
+    dispatchHostMessage(otherWindow, HOST_ORIGIN, {
+      protocol: EMBED_PROTOCOL,
+      type: "sage.embed.session",
+      ticket: "wrong-source-ticket-0123456789",
+      context_pointers: CTX,
+    });
 
-    window.dispatchEvent(
-      new MessageEvent("message", {
-        origin: HOST_ORIGIN,
-        data: {
-          protocol: EMBED_PROTOCOL,
-          type: "sage.embed.session",
-          ticket: ephemeralTicket,
-          context_pointers: CTX,
-        },
-      }),
-    );
+    dispatchHostMessage(fakeParent, HOST_ORIGIN, {
+      protocol: EMBED_PROTOCOL,
+      type: "sage.embed.session",
+      ticket: ephemeralTicket,
+      context_pointers: CTX,
+    });
 
     const titleInput = await screen.findByLabelText("项目标题");
     expect(screen.getByTestId("embed-source-summary")).toHaveTextContent("MAT-UNIT-01");
@@ -215,7 +228,8 @@ describe("EmbedStudioPage & ShellLayout embed mode", () => {
 
   it("shows expired card without redirecting to /login on ticket replay", async () => {
     const postMessage = vi.fn();
-    vi.spyOn(window, "parent", "get").mockReturnValue({ postMessage } as unknown as Window);
+    const fakeParent = { postMessage } as unknown as Window;
+    vi.spyOn(window, "parent", "get").mockReturnValue(fakeParent);
 
     server.use(
       http.get("/embed-config.json", () =>
@@ -239,20 +253,62 @@ describe("EmbedStudioPage & ShellLayout embed mode", () => {
     renderEmbed();
     await waitFor(() => expect(postMessage).toHaveBeenCalled());
 
-    window.dispatchEvent(
-      new MessageEvent("message", {
-        origin: HOST_ORIGIN,
-        data: {
-          protocol: EMBED_PROTOCOL,
-          type: "sage.embed.session",
-          ticket: "replayed-ticket-0123456789",
-          context_pointers: CTX,
-        },
-      }),
-    );
+    dispatchHostMessage(fakeParent, HOST_ORIGIN, {
+      protocol: EMBED_PROTOCOL,
+      type: "sage.embed.session",
+      ticket: "replayed-ticket-0123456789",
+      context_pointers: CTX,
+    });
 
     expect(await screen.findByRole("alert")).toHaveTextContent("嵌入凭证已失效，请从宿主重新打开");
     expect(screen.queryByTestId("login-page")).toBeNull();
+  });
+
+  it("logs out the newly issued session before displaying forbidden_tenant on tenant mismatch", async () => {
+    const postMessage = vi.fn();
+    const fakeParent = { postMessage } as unknown as Window;
+    vi.spyOn(window, "parent", "get").mockReturnValue(fakeParent);
+    const logoutBodies: unknown[] = [];
+
+    server.use(
+      http.get("/embed-config.json", () =>
+        HttpResponse.json({ allowed_frame_ancestors: [HOST_ORIGIN] }),
+      ),
+      http.post("/api/v1/auth/exchange", () =>
+        HttpResponse.json({
+          user_id: "usr-unit-1",
+          display_name: "Unit Tester",
+          email_masked: "u***@example.test",
+          active_tenant: { tenant_id: TENANT_ID, name: "Demo Team", kind: "team", role: "member" },
+          tenants: [{ tenant_id: TENANT_ID, name: "Demo Team", kind: "team", role: "member" }],
+          expires_at: "2027-01-01T00:00:00Z",
+        }),
+      ),
+      http.get("/api/v1/auth/csrf", () =>
+        HttpResponse.json({
+          csrf_token: "csrf-unit",
+          header_name: "X-CSRF-Token",
+          expires_at: "2027-01-01T00:00:00Z",
+        }),
+      ),
+      http.post("/api/v1/auth/logout", async ({ request }) => {
+        logoutBodies.push(await request.json());
+        return HttpResponse.json({ logged_out: true, redirect_url: null });
+      }),
+    );
+
+    renderEmbed();
+    await waitFor(() => expect(postMessage).toHaveBeenCalled());
+
+    dispatchHostMessage(fakeParent, HOST_ORIGIN, {
+      protocol: EMBED_PROTOCOL,
+      type: "sage.embed.session",
+      ticket: "mismatch-ticket-0123456789",
+      context_pointers: { ...CTX, tenant_id: OTHER_TENANT_ID },
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("当前账号无权访问此工单所属团队");
+    expect(logoutBodies).toEqual([{ all_devices: false }]);
   });
 
   it("hides sidebar, topbar, and account menu inside ShellLayout when isEmbedded is true", async () => {

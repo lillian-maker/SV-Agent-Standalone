@@ -246,6 +246,13 @@ export function EmbedStudioPage() {
             parsed.contextPointers?.tenant_id &&
             parsed.contextPointers.tenant_id !== session.active_tenant.tenant_id
           ) {
+            try {
+              await embedApi.logoutEmbedSession({ signal: controller.signal });
+            } catch {
+              // Best-effort cleanup of the newly issued mismatched session cookie.
+            }
+            if (!active) return;
+            activeTenantIdRef.current = null;
             setPhase("forbidden_tenant");
             return;
           }

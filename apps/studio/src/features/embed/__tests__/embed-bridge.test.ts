@@ -92,15 +92,47 @@ describe("embedBridge security & protocol", () => {
     const allowed = ["https://shell.example.test", "http://127.0.0.1:15486"];
 
     // Empty referrer and empty ancestorOrigins MUST NOT block.
-    expect(isAuxiliaryHostOriginMismatched(allowed, [], "")).toBe(false);
-    expect(isAuxiliaryHostOriginMismatched(allowed, undefined, undefined)).toBe(false);
+    expect(isAuxiliaryHostOriginMismatched(allowed, [], "", "https://studio.example.test")).toBe(
+      false,
+    );
+    expect(
+      isAuxiliaryHostOriginMismatched(allowed, undefined, undefined, "https://studio.example.test"),
+    ).toBe(false);
+
+    // Self-origin referrer (e.g. after in-frame redirect or reload) MUST be ignored.
+    expect(
+      isAuxiliaryHostOriginMismatched(
+        allowed,
+        [],
+        "https://studio.example.test/embed-studio",
+        "https://studio.example.test",
+      ),
+    ).toBe(false);
+    expect(
+      isAuxiliaryHostOriginMismatched(
+        allowed,
+        [],
+        "https://studio.example.test/projects/123",
+        "https://studio.example.test",
+      ),
+    ).toBe(false);
 
     // Explicit mismatched origin MUST block.
     expect(
-      isAuxiliaryHostOriginMismatched(allowed, ["https://evil.example.test"], ""),
+      isAuxiliaryHostOriginMismatched(
+        allowed,
+        ["https://evil.example.test"],
+        "",
+        "https://studio.example.test",
+      ),
     ).toBe(true);
     expect(
-      isAuxiliaryHostOriginMismatched(allowed, [], "https://evil.example.test/matter"),
+      isAuxiliaryHostOriginMismatched(
+        allowed,
+        [],
+        "https://evil.example.test/matter",
+        "https://studio.example.test",
+      ),
     ).toBe(true);
 
     // Matching origin passes.
@@ -109,6 +141,7 @@ describe("embedBridge security & protocol", () => {
         allowed,
         ["https://shell.example.test"],
         "https://shell.example.test/matter",
+        "https://studio.example.test",
       ),
     ).toBe(false);
 
@@ -120,12 +153,17 @@ describe("embedBridge security & protocol", () => {
     expect(resolveReadyTargetOrigins([...allowed, "*"], [])).toEqual(allowed);
   });
 
-  it("silently ignores postMessage from disallowed origins or malformed payloads", () => {
+  it("silently ignores postMessage from disallowed origins, non-parent sources, or malformed payloads", () => {
     const allowed = ["https://shell.example.test"];
+    const parentSource = {} as MessageEventSource;
+    const otherSameOriginWindow = {} as MessageEventSource;
+
+    // Same allowlisted origin, but sent by another window (popup / sibling iframe) MUST be ignored.
     expect(
       parseHostEmbedMessage(
         {
-          origin: "https://evil.example.test",
+          origin: "https://shell.example.test",
+          source: otherSameOriginWindow,
           data: {
             protocol: EMBED_PROTOCOL,
             type: "sage.embed.session",
@@ -133,6 +171,40 @@ describe("embedBridge security & protocol", () => {
           },
         },
         allowed,
+        parentSource,
+      ),
+    ).toBeNull();
+
+    // Missing source MUST be ignored.
+    expect(
+      parseHostEmbedMessage(
+        {
+          origin: "https://shell.example.test",
+          source: null,
+          data: {
+            protocol: EMBED_PROTOCOL,
+            type: "sage.embed.session",
+            ticket: "a".repeat(24),
+          },
+        },
+        allowed,
+        parentSource,
+      ),
+    ).toBeNull();
+
+    expect(
+      parseHostEmbedMessage(
+        {
+          origin: "https://evil.example.test",
+          source: parentSource,
+          data: {
+            protocol: EMBED_PROTOCOL,
+            type: "sage.embed.session",
+            ticket: "a".repeat(24),
+          },
+        },
+        allowed,
+        parentSource,
       ),
     ).toBeNull();
 
@@ -140,9 +212,11 @@ describe("embedBridge security & protocol", () => {
       parseHostEmbedMessage(
         {
           origin: "https://shell.example.test",
+          source: parentSource,
           data: { protocol: "unknown-proto", type: "sage.embed.cancel" },
         },
         allowed,
+        parentSource,
       ),
     ).toBeNull();
 
@@ -150,15 +224,18 @@ describe("embedBridge security & protocol", () => {
       parseHostEmbedMessage(
         {
           origin: "https://shell.example.test",
+          source: parentSource,
           data: { protocol: EMBED_PROTOCOL, type: "sage.embed.session", ticket: "short" },
         },
         allowed,
+        parentSource,
       ),
     ).toBeNull();
 
     const parsed = parseHostEmbedMessage(
       {
         origin: "https://shell.example.test",
+        source: parentSource,
         data: {
           protocol: EMBED_PROTOCOL,
           type: "sage.embed.session",
@@ -169,6 +246,7 @@ describe("embedBridge security & protocol", () => {
         },
       },
       allowed,
+      parentSource,
     );
     expect(parsed).toEqual({
       type: "session",

@@ -1,4 +1,4 @@
-import { apiUrl, encodePathSegment, ensureCsrfToken, request } from "./http";
+import { apiUrl, clearCsrfToken, encodePathSegment, ensureCsrfToken, request } from "./http";
 import type {
   DeliveryEnvelopeOutput,
   RequestOptions,
@@ -87,6 +87,19 @@ export function getEmbedDeliveryEnvelope(projectId: string, options?: RequestOpt
   );
 }
 
+export async function logoutEmbedSession(options?: RequestOptions) {
+  try {
+    await request<{ logged_out: boolean; redirect_url?: string | null }>("/api/v1/auth/logout", {
+      method: "POST",
+      body: JSON.stringify({ all_devices: false }),
+      skipAuthRedirect: true,
+      signal: options?.signal,
+    });
+  } finally {
+    clearCsrfToken();
+  }
+}
+
 export const embedApi = {
   createEmbedStudioProject,
   exchangeLaunchTicket,
@@ -95,4 +108,5 @@ export const embedApi = {
   getEmbedDeliveryEnvelope,
   getEmbedStudioProject,
   listEmbedProducts,
+  logoutEmbedSession,
 };

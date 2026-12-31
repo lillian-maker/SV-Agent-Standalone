@@ -150,6 +150,9 @@ export function isAuxiliaryHostOriginMismatched(
   allowedOrigins: readonly string[],
   ancestorOrigins: ArrayLike<string> | undefined | null,
   referrer: string | undefined | null,
+  selfOrigin: string | undefined | null = typeof window !== "undefined"
+    ? window.location.origin
+    : null,
 ): boolean {
   const firstAncestor =
     ancestorOrigins && ancestorOrigins.length > 0 ? normalizeOrigin(ancestorOrigins[0]) : null;
@@ -157,7 +160,8 @@ export function isAuxiliaryHostOriginMismatched(
     return true;
   }
   const refOrigin = tryOriginFromUrl(referrer);
-  if (refOrigin && !allowedOrigins.includes(refOrigin)) {
+  const normalizedSelf = normalizeOrigin(selfOrigin);
+  if (refOrigin && refOrigin !== normalizedSelf && !allowedOrigins.includes(refOrigin)) {
     return true;
   }
   return false;
@@ -234,9 +238,13 @@ export function formatVisibleContextParts(pointers: EmbedContextPointers | null)
 }
 
 export function parseHostEmbedMessage(
-  event: Pick<MessageEvent, "origin" | "data">,
+  event: Pick<MessageEvent, "origin" | "data" | "source">,
   allowedOrigins: readonly string[],
+  expectedSource: MessageEventSource | null = typeof window !== "undefined" ? window.parent : null,
 ): ParsedHostEmbedMessage | null {
+  if (!expectedSource || event.source !== expectedSource) {
+    return null;
+  }
   if (!event.origin || !allowedOrigins.includes(event.origin)) {
     return null;
   }
