@@ -7,6 +7,7 @@ const DEFAULT_MAX_ENTRY_JS_RAW_BYTES = 360_000;
 const DEFAULT_MAX_ENTRY_JS_GZIP_BYTES = 110_000;
 const DEFAULT_MAX_ENTRY_CSS_RAW_BYTES = 75_000;
 const DEFAULT_MAX_ENTRY_CSS_GZIP_BYTES = 14_000;
+const DEFAULT_MAX_LAZY_JS_GZIP_BYTES = 40_000;
 
 function parseArgs(argv) {
   const opts = {
@@ -15,6 +16,7 @@ function parseArgs(argv) {
     maxEntryJsGzip: DEFAULT_MAX_ENTRY_JS_GZIP_BYTES,
     maxEntryCssRaw: DEFAULT_MAX_ENTRY_CSS_RAW_BYTES,
     maxEntryCssGzip: DEFAULT_MAX_ENTRY_CSS_GZIP_BYTES,
+    maxLazyJsGzip: DEFAULT_MAX_LAZY_JS_GZIP_BYTES,
     json: false,
   };
   for (let i = 0; i < argv.length; i += 1) {
@@ -34,6 +36,9 @@ function parseArgs(argv) {
       i += 1;
     } else if (flag === "--max-css-gzip" && next) {
       opts.maxEntryCssGzip = Number(next);
+      i += 1;
+    } else if (flag === "--max-lazy-js-gzip" && next) {
+      opts.maxLazyJsGzip = Number(next);
       i += 1;
     } else if (flag === "--json") {
       opts.json = true;
@@ -115,6 +120,39 @@ export function scanDistCssForSpacingShadowing(cssContent, fileName = "dist.css"
   return violations;
 }
 
+const ENTRY_FEATURE_MESSAGES_RE = /src\/features\/.*(?:messages|Messages)[^/]*\.tsx?$/i;
+const ENTRY_EN_LOCALE_RE = /src\/i18n\/locales\/en-US\//i;
+
+export function checkLazyChunkBudgets(lazyJsChunks, maxLazyJsGzip = DEFAULT_MAX_LAZY_JS_GZIP_BYTES) {
+  const violations = [];
+  for (const chunk of lazyJsChunks) {
+    if (chunk.gzip > maxLazyJsGzip) {
+      violations.push(
+        `[lazy-chunk-budget] ${chunk.file}: ${formatKb(chunk.raw)} raw / ${formatKb(chunk.gzip)} gzip exceeds lazy chunk budget ${formatKb(maxLazyJsGzip)} gzip by ${chunk.gzip - maxLazyJsGzip} B`,
+      );
+    }
+  }
+  return violations;
+}
+
+export function scanEntrySourcemapSources(sources, entryFile = "entry.js") {
+  const violations = [];
+  for (const rawSource of sources) {
+    const normalized = String(rawSource).replaceAll("\\", "/");
+    if (ENTRY_FEATURE_MESSAGES_RE.test(normalized)) {
+      violations.push(
+        `[entry-feature-messages] ${entryFile}: entry bundle must not statically include feature messages: ${normalized}`,
+      );
+    }
+    if (ENTRY_EN_LOCALE_RE.test(normalized)) {
+      violations.push(
+        `[entry-en-locale] ${entryFile}: entry bundle must not statically include en-US locale pack: ${normalized}`,
+      );
+    }
+  }
+  return violations;
+}
+
 function main() {
   const opts = parseArgs(process.argv.slice(2));
   const indexPath = path.join(opts.distDir, "index.html");
@@ -170,7 +208,26 @@ function main() {
     .filter((name) => name.endsWith(".js") && !entry.js.includes(`assets/${name}`))
     .map((name) => ({ file: `assets/${name}`, ...measureFile(path.join(assetsDir, name)) }));
 
-  const violations = [...cssShadowingViolations];
+  const lazyChunkViolations = checkLazyChunkBudgets(lazyJsChunks, opts.maxLazyJsGzip);
+  const entrySourceViolations = [];
+  for (const rel of entry.js) {
+    const mapPath = path.join(opts.distDir, `${rel}.map`);
+    if (!fs.existsSync(mapPath)) {
+      entrySourceViolations.push(
+        `[entry-sourcemap-missing] ${rel}: missing ${rel}.map (enable build.sourcemap: "hidden" so entry content guards run)`,
+      );
+      continue;
+    }
+    const map = JSON.parse(fs.readFileSync(mapPath, "utf-8"));
+    const sources = Array.isArray(map.sources) ? map.sources : [];
+    entrySourceViolations.push(...scanEntrySourcemapSources(sources, rel));
+  }
+
+  const violations = [
+    ...cssShadowingViolations,
+    ...lazyChunkViolations,
+    ...entrySourceViolations,
+  ];
   if (entryJsDetails.length === 0) {
     violations.push("No entry JS asset found in index.html");
   }
@@ -200,6 +257,7 @@ function main() {
     entryJs: { raw: entryJsRaw, gzip: entryJsGzip, budgetRaw: opts.maxEntryJsRaw, budgetGzip: opts.maxEntryJsGzip, files: entryJsDetails },
     entryCss: { raw: entryCssRaw, gzip: entryCssGzip, budgetRaw: opts.maxEntryCssRaw, budgetGzip: opts.maxEntryCssGzip, files: entryCssDetails },
     lazyJsChunkCount: lazyJsChunks.length,
+    maxLazyJsGzip: opts.maxLazyJsGzip,
     lazyJsChunks,
     violations,
   };
@@ -215,7 +273,7 @@ function main() {
       `[bundle-budget] entry CSS: ${formatKb(entryCssRaw)} raw / ${formatKb(entryCssGzip)} gzip ` +
         `(budget: ${formatKb(opts.maxEntryCssRaw)} raw / ${formatKb(opts.maxEntryCssGzip)} gzip, files=${entryCssDetails.length})`,
     );
-    console.log(`[bundle-budget] lazy JS chunks: ${lazyJsChunks.length}`);
+    console.log(`[bundle-budget] lazy JS chunks: ${lazyJsChunks.length} (budget: <= ${formatKb(opts.maxLazyJsGzip)} gzip each)`);
     for (const chunk of lazyJsChunks) {
       console.log(`  - ${chunk.file}: ${formatKb(chunk.raw)} raw / ${formatKb(chunk.gzip)} gzip`);
     }

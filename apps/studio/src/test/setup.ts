@@ -4,10 +4,14 @@ import { afterAll, afterEach, beforeAll } from "vitest";
 
 import { clearCsrfToken, registerUnauthorizedHandler } from "../api/http";
 import { resetStorageDegradedForTests } from "../features/operationRecovery";
+import { loadLocaleMessages } from "../i18n/messages";
 import { resetStudioMockState } from "../mocks/handlers";
 import { server } from "../mocks/server";
 
-beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
+beforeAll(async () => {
+  server.listen({ onUnhandledRequest: "error" });
+  await loadLocaleMessages("en-US");
+});
 afterEach(() => {
   cleanup();
   server.resetHandlers();

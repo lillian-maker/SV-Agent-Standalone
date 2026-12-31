@@ -2,3 +2,13 @@ export declare function scanDistCssForSpacingShadowing(
   cssContent: string,
   fileName?: string,
 ): string[];
+
+export declare function checkLazyChunkBudgets(
+  lazyJsChunks: Array<{ file: string; raw: number; gzip: number }>,
+  maxLazyJsGzip?: number,
+): string[];
+
+export declare function scanEntrySourcemapSources(
+  sources: string[],
+  entryFile?: string,
+): string[];
