@@ -225,6 +225,56 @@ class StoryboardNotFoundError(Exception):
     code = "STORYBOARD_NOT_FOUND"
 
 
+def _estimate_shot_reserved_credits(
+    project: VideoProject,
+    shot: VideoShot,
+    *,
+    model: str | None,
+    resolution: str,
+    aspect_ratio: str,
+) -> int:
+    """Estimate integer credits reserved when a shot version starts or regenerates (F-ACC-010)."""
+    from app.domain.billing.sell_price_card import load_sell_price_card_registry
+    from app.domain.video.consistency import resolve_provider_duration
+    from app.domain.video.contracts import video_route
+    from app.settings import settings
+
+    registry = load_sell_price_card_registry()
+    version = project.sell_price_card_version or settings.sell_price_card_version
+    effective_model = model or video_route(project.scene).primary
+    provider_dur = resolve_provider_duration(effective_model, float(shot.duration_seconds))
+    tier = registry.quality_tier_for_resolution(resolution)
+    if shot.shot_kind in (ShotKind.AVATAR_TALKING_HEAD, ShotKind.PRODUCT_HOLDING_LIVE):
+        total = int(
+            registry.quote_avatar_video(
+                provider_duration_seconds=provider_dur,
+                quality_tier=tier,
+                version=version,
+            ).credits
+        )
+    else:
+        total = int(
+            registry.quote_shot_video(
+                provider_duration_seconds=provider_dur,
+                quality_tier=tier,
+                aspect_ratio=aspect_ratio,
+                version=version,
+            ).credits
+        )
+    if shot.voiceover_text.strip():
+        if shot.locale != "zh-CN":
+            total += int(registry.quote_dubbing_tts(version=version).credits)
+        else:
+            total += int(registry.quote_shot_tts_assembly(version=version).credits)
+    if shot.lip_sync_enabled:
+        total += int(
+            registry.quote_lip_sync(
+                provider_duration_seconds=provider_dur, version=version
+            ).credits
+        )
+    return max(0, total)
+
+
 class VideoShotService:
     """Commit-free domain service managing multi-shot projects, versions, and cancellation."""
 
@@ -1041,6 +1091,13 @@ class VideoShotService:
             project_revision=project.revision,
             task_name=VIDEO_PROJECT_TASK_NAME,
         )
+        reserved_credits = _estimate_shot_reserved_credits(
+            project,
+            shot,
+            model=model,
+            resolution=resolution or "720p",
+            aspect_ratio=aspect_ratio or str(project.brief.get("aspect_ratio") or "9:16"),
+        )
         if is_regen:
             await self._shots.append_stream_event(
                 project_id,
@@ -1049,7 +1106,7 @@ class VideoShotService:
                     shot_id=shot.id,
                     version=next_version,
                     previous_version=previous_version,
-                    credits_reserved=None,
+                    credits_reserved=reserved_credits,
                 ),
                 occurred_at=now,
             )
@@ -1060,7 +1117,7 @@ class VideoShotService:
                 build_shot_generation_started_payload(
                     shot_id=shot.id,
                     version=next_version,
-                    credits_reserved=None,
+                    credits_reserved=reserved_credits,
                     shot_kind=shot.shot_kind.value if shot.shot_kind is not ShotKind.STANDARD_GEN else None,
                     locale=shot.locale if shot.locale != "zh-CN" else None,
                 ),

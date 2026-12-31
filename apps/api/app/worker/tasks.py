@@ -461,6 +461,7 @@ async def _dead_letter_and_fail(
     retries: int,
     error_code: str,
     error_detail: str,
+    shot_version_id: UUID | None = None,
 ) -> None:
     safe_detail = error_detail[:4000]
     fallback_payload: dict[str, object] = {
@@ -473,10 +474,15 @@ async def _dead_letter_and_fail(
         "error_detail": safe_detail,
         "dead_lettered_at": datetime.now(UTC).isoformat(),
     }
+    if shot_version_id is not None:
+        fallback_payload["shot_version_id"] = str(shot_version_id)
     engine = create_async_engine(settings.database_url, poolclass=NullPool)
     factory = async_sessionmaker(engine, expire_on_commit=False)
     try:
         async with factory() as session, session.begin():
+            dl_payload: dict[str, object] = {"celery_task_id": celery_task_id}
+            if shot_version_id is not None:
+                dl_payload["shot_version_id"] = str(shot_version_id)
             await WorkerDeadLetterRepository(session).record(
                 task_name=task_name,
                 entity_type=entity_type,
@@ -485,7 +491,7 @@ async def _dead_letter_and_fail(
                 retries=retries,
                 error_code=error_code,
                 error_detail=safe_detail,
-                payload={"celery_task_id": celery_task_id},
+                payload=dl_payload,
             )
             if entity_type == "job":
                 jobs = JobRepository(session)
@@ -517,6 +523,19 @@ async def _dead_letter_and_fail(
                     vr_job.error_detail = safe_detail[:500]
                     vr_job.updated_at = datetime.now(UTC)
                     await session.flush()
+            elif shot_version_id is not None:
+                from app.application.outbox import dead_letter_shot_version
+
+                active_tid = get_active_tenant_id()
+                if active_tid is not None:
+                    await dead_letter_shot_version(
+                        session,
+                        tenant_id=active_tid,
+                        project_id=entity_id,
+                        shot_version_id=shot_version_id,
+                        error_code=error_code,
+                        error_detail=safe_detail,
+                    )
             else:
                 projects = VideoProjectRepository(session)
                 project = await projects.get_for_update(entity_id)
@@ -643,6 +662,7 @@ def _execute_bounded_task(
     entity_id: UUID,
     tenant_id: str | None,
     runner: Callable[[], Coroutine[Any, Any, str | None]],
+    shot_version_id: UUID | None = None,
 ) -> str | None:
     request = getattr(task, "request", None)
     retries = int(getattr(request, "retries", 0) or 0)
@@ -769,6 +789,7 @@ def _execute_bounded_task(
                     retries=retries,
                     error_code=timeout_code,
                     error_detail="Task exceeded soft time limit.",
+                    shot_version_id=shot_version_id,
                 )
             )
             return None
@@ -799,6 +820,7 @@ def _execute_bounded_task(
                             if entity_type == "viral_replication_job"
                             else f"{type(exc).__name__}: {exc}"
                         ),
+                        shot_version_id=shot_version_id,
                     )
                 )
                 return None
@@ -829,6 +851,7 @@ def _execute_bounded_task(
                         if entity_type == "viral_replication_job"
                         else f"{type(exc).__name__}: {exc}"
                     ),
+                    shot_version_id=shot_version_id,
                 )
             )
             return None
@@ -1319,8 +1342,10 @@ async def _run_video_project_step(
                 and project.current_step.key.value == "assemble_final"
                 and bool(project.brief.get("multishot_assemble"))
             ):
+                from app.application.video_project_executor import StepExecutionFailed
                 from app.application.video_shot_executor import VideoShotExecutor
-                from app.domain.video.shots import TransitionType
+                from app.domain.video.shots import ShotsIncompleteError, TransitionType
+                from app.ports.media_assembly import MediaAssemblyError
 
                 raw_trans = str(project.brief.get("transition_type") or "").strip().lower()
                 trans_override: TransitionType | None = None
@@ -1329,37 +1354,56 @@ async def _run_video_project_step(
                         trans_override = TransitionType(raw_trans)
                     except ValueError:
                         trans_override = None
-                assemble_output = await VideoShotExecutor(
-                    session_factory=factory,
-                    video_provider=video_provider,
-                    image_task_provider=image_task_provider,
-                    image_model=image_model,
-                    tts_provider=tts_provider,
-                    tts_model=tts_model,
-                    default_voice_id=settings.tencent_mps_voice_id,
-                    intake=HttpMediaIntake(
-                        client,
-                        max_bytes=settings.media_download_max_bytes,
-                        allow_private_urls=settings.private_provider_base_urls_allowed,
-                    ),
-                    probe=FfprobeMediaProbe(),
-                    assembler=FfmpegMediaAssembler(),
-                    quality_probe=FfmpegQualityProbe(),
-                    budget_limits=effective_budget_limits,
-                    journal=DbVideoProjectStepJournal(factory),
-                    output_root=output_root,
-                    object_store=object_store,
-                    poll_interval_seconds=settings.video_poll_interval_seconds,
-                    max_polls=settings.video_max_polls,
-                    max_polls_per_invocation=settings.video_polls_per_invocation,
-                    requeue_on_poll_pending=True,
-                    tenant_id=get_active_tenant_id(),
-                    fact_loader=_load_project_facts,  # type: ignore[arg-type]
-                ).assemble_multishot(
-                    project_id,
-                    enable_music_ducking=bool(project.brief.get("enable_background_music", True)),
-                    default_transition_override=trans_override,
-                )
+                try:
+                    assemble_output = await VideoShotExecutor(
+                        session_factory=factory,
+                        video_provider=video_provider,
+                        image_task_provider=image_task_provider,
+                        image_model=image_model,
+                        tts_provider=tts_provider,
+                        tts_model=tts_model,
+                        default_voice_id=settings.tencent_mps_voice_id,
+                        intake=HttpMediaIntake(
+                            client,
+                            max_bytes=settings.media_download_max_bytes,
+                            allow_private_urls=settings.private_provider_base_urls_allowed,
+                        ),
+                        probe=FfprobeMediaProbe(),
+                        assembler=FfmpegMediaAssembler(),
+                        quality_probe=FfmpegQualityProbe(),
+                        budget_limits=effective_budget_limits,
+                        journal=DbVideoProjectStepJournal(factory),
+                        output_root=output_root,
+                        object_store=object_store,
+                        poll_interval_seconds=settings.video_poll_interval_seconds,
+                        max_polls=settings.video_max_polls,
+                        max_polls_per_invocation=settings.video_polls_per_invocation,
+                        requeue_on_poll_pending=True,
+                        tenant_id=get_active_tenant_id(),
+                        fact_loader=_load_project_facts,  # type: ignore[arg-type]
+                    ).assemble_multishot(
+                        project_id,
+                        enable_music_ducking=bool(project.brief.get("enable_background_music", True)),
+                        default_transition_override=trans_override,
+                    )
+                except (
+                    StepBlocked,
+                    StepExecutionFailed,
+                    MediaAssemblyError,
+                    ShotsIncompleteError,
+                ) as exc:
+                    err_code = str(getattr(exc, "code", "MEDIA_ASSEMBLY_ERROR"))[:64]
+                    async with factory() as fail_session, fail_session.begin():
+                        p_repo = VideoProjectRepository(fail_session)
+                        cur_proj = await p_repo.get_for_update(project_id)
+                        if cur_proj is not None and cur_proj.status is VideoProjectStatus.RUNNING:
+                            await p_repo.save(
+                                cur_proj.fail_current_step(
+                                    error_code=err_code,
+                                    error_message=str(exc)[:500],
+                                )
+                            )
+                    return str(project_id)
                 async with factory() as asm_session, asm_session.begin():
                     p_repo = VideoProjectRepository(asm_session)
                     cur_proj = await p_repo.get_for_update(project_id)
@@ -1432,6 +1476,7 @@ def run_video_project_step(
         entity_type="video_project",
         entity_id=parsed_id,
         tenant_id=tenant_id,
+        shot_version_id=parsed_shot_version_id,
         runner=lambda: _run_video_project_step(
             parsed_id, shot_version_id=parsed_shot_version_id
         ),

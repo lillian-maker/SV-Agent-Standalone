@@ -91,22 +91,22 @@ SOUL_SELLER_MESSAGES: dict[str, str] = {
     "FORBIDDEN": '无权查看或操作该资源：请确认账号权限与所选资源归属。',
     "IDEMPOTENCY_CONFLICT": '回执幂等键已用于不同内容。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
     "INDEPENDENT_RECIPIENT_REQUIRED": '需由独立接收人确认验收：发起人不能自行确认接收验收，请转交独立接收人操作。',
-    "INPUT_INVALID": 'Store 申诉或动作输入非法。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
-    "INVALID_REQUEST": 'Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+    "INPUT_INVALID": '填写的内容不符合要求，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
+    "INVALID_REQUEST": '提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
     "MEMBER_SHARED_CAP_REACHED": '成员共享额度已用尽：请联系管理员调整共享额度或充值点数包。',
-    "NOT_FOUND": 'Store 子路径或草稿不存在。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+    "NOT_FOUND": '请求的资源或草稿不存在。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
     "PERMISSION_TIER_EXCEEDS_STORE_BOUNDARY": '请求权限超出只读边界：接入计划仅授予只读权限，请调整请求后重试。',
     "PLAN_ALREADY_FINALIZED": '接入计划已完成：该接入计划已进入终态，不能再次修改。',
     "PLAN_SNAPSHOT_MISMATCH": '接入计划快照已变化：预览确认后计划内容发生变化，请重新预览并确认。',
     "RATE_LIMITED": '操作过于频繁：请稍候再试。',
     "REVIEW_REQUIRED": '内容尚未通过复核：请等待复核通过后再导出。',
-    "RUN_FINISHED": 'Store 运行已结束，不能取消。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
-    "RUN_NOT_FOUND": 'Store 运行不存在或不属于当前账户。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
-    "RUN_NOT_RETRYABLE": 'Store 运行不满足重试条件。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+    "RUN_FINISHED": '该任务已结束，无法取消。请刷新页面查看最新状态；如问题持续，请联系支持并附上本次操作时间。',
+    "RUN_NOT_FOUND": '该任务不存在或不属于当前账户。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+    "RUN_NOT_RETRYABLE": '当前状态暂不支持此操作或重试。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
     "WORKFLOW_NOT_FOUND": '工作流不存在：请确认工作流编号或从发现目录重新进入。',
     "desktop-auth-unconfigured": '登录服务暂未配置：服务端尚未完成登录配置，请联系管理员。',
     "desktop-bearer-required": '请先登录：当前请求缺少有效登录凭证，请重新登录后重试。',
-    "desktop-request-too-large": 'governance POST 请求内容 超过 64KiB。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+    "desktop-request-too-large": '提交的内容过大，超出限制，请精简后重试；如问题持续，请联系支持并附上本次操作时间。',
     "desktop-token-expired": '登录已过期：请重新登录后继续操作。',
     "desktop-token-scope-denied": '登录凭证权限范围不足：请重新授权并确认开通所需权限。',
     "desktop-token-signature-invalid": '登录凭证签名校验失败：请退出后重新登录。',
@@ -120,7 +120,7 @@ SOUL_SELLER_MESSAGES: dict[str, str] = {
     "desktop-account-disabled": '账号已停用：当前账号处于停用或注销状态，请退出登录或联系支持。',
     "desktop-account-not-linked": '尚未绑定桌面账号：当前登录身份尚未关联账户；仅邮箱已验证时可自动创建个人账户，仅手机验证请先在网页端完成登录与绑定。',
     "desktop-jwks-unavailable": '登录密钥服务暂不可用：请稍后重试；若持续失败请联系支持。',
-    "desktop-request-invalid": '查询参数、JSON 请求内容、Content-Length 或其他请求形状非法：查询参数、JSON 请求内容、Content-Length 或其他请求形状非法。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+    "desktop-request-invalid": '提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
     "desktop-token-audience-mismatch": '登录凭证目标服务不匹配：请重新登录后重试。',
     "desktop-token-client-mismatch": '登录凭证来源客户端不匹配：请从官方客户端重新登录。',
     "desktop-token-issuer-mismatch": '登录凭证签发方不匹配：请确认使用正确入口登录。',
@@ -135,7 +135,7 @@ SOUL_SELLER_MESSAGES: dict[str, str] = {
     "semantic-replay-failed": '语义重放校验失败：事件流重放未通过语义一致性校验。',
     "stream-version-gap": '事件流版本不连续：事件版本出现跳号或乱序，已阻断重放。',
     "METHOD_NOT_ALLOWED": '请求方法不支持：请核对接入方式与操作方法后重试。',
-    "QUOTE_NOT_FOUND": 'Store 报价不存在或不可见。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+    "QUOTE_NOT_FOUND": '报价不存在或当前不可见。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
 }
 
 ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
@@ -224,7 +224,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "ADAPTATION_PAYLOAD_CARDINALITY_INVALID": ErrorCodeMapping(
@@ -232,7 +232,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "APPROVAL_ALREADY_DECIDED": ErrorCodeMapping(
@@ -256,7 +256,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="RUN_NOT_RETRYABLE",
         is_gap=False,
         default_http_status=409,
-        seller_message='Store 运行不满足重试条件。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='当前状态暂不支持此操作或重试。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="conflict",
     ),
     "APPROVAL_SET_TRUNCATED": ErrorCodeMapping(
@@ -320,7 +320,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "ARTIFACT_NUMBER_NON_FINITE": ErrorCodeMapping(
@@ -328,7 +328,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "ARTIFACT_REF_SCOPE_MISMATCH": ErrorCodeMapping(
@@ -336,7 +336,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "ARTIFACT_SCHEMA_INVALID": ErrorCodeMapping(
@@ -344,7 +344,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "ARTIFACT_STATUS_INVALID": ErrorCodeMapping(
@@ -352,7 +352,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "ARTIFACT_TASK_RUN_REQUIRED": ErrorCodeMapping(
@@ -360,7 +360,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "ARTIFACT_TYPE_MISMATCH": ErrorCodeMapping(
@@ -368,7 +368,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "ARTIFACT_TYPE_MISSING": ErrorCodeMapping(
@@ -376,7 +376,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "ARTIFACT_TYPE_UNSUPPORTED": ErrorCodeMapping(
@@ -384,7 +384,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "ASSET_EVIDENCE_UNAVAILABLE": ErrorCodeMapping(
@@ -400,7 +400,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "AUTHORIZATION_UNAVAILABLE": ErrorCodeMapping(
@@ -456,7 +456,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "COMPARISON_CONTRACT_UNAVAILABLE": ErrorCodeMapping(
@@ -480,7 +480,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="NOT_FOUND",
         is_gap=False,
         default_http_status=404,
-        seller_message='Store 子路径或草稿不存在。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='请求的资源或草稿不存在。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="not_found",
     ),
     "COMPARISON_UNEXPECTED_CHANGE": ErrorCodeMapping(
@@ -496,7 +496,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "CREATIVE_PATTERN_NOT_FOUND": ErrorCodeMapping(
@@ -504,7 +504,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="not_found",
     ),
     "CREDENTIAL_ENCRYPTION_UNAVAILABLE": ErrorCodeMapping(
@@ -528,7 +528,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "DECOMPOSITION_OBSERVATIONS_INVALID": ErrorCodeMapping(
@@ -536,7 +536,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "DEPENDENCY_UNAVAILABLE": ErrorCodeMapping(
@@ -552,7 +552,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "DIRECT_REF_TYPE_INVALID": ErrorCodeMapping(
@@ -560,7 +560,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "DURATION_NOT_SUPPORTED": ErrorCodeMapping(
@@ -568,7 +568,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "EVENT_DIGEST_MISMATCH": ErrorCodeMapping(
@@ -600,7 +600,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="RUN_NOT_RETRYABLE",
         is_gap=False,
         default_http_status=409,
-        seller_message='Store 运行不满足重试条件。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='当前状态暂不支持此操作或重试。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="conflict",
     ),
     "FACT_BINDING_INVALID": ErrorCodeMapping(
@@ -608,7 +608,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "FACT_BINDING_REQUIRED": ErrorCodeMapping(
@@ -616,7 +616,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "FACT_SELECTION_INVALID": ErrorCodeMapping(
@@ -624,7 +624,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "FACT_SETS_OVERLAP": ErrorCodeMapping(
@@ -632,7 +632,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "FACT_SNAPSHOT_MISMATCH": ErrorCodeMapping(
@@ -640,7 +640,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "FACT_SNAPSHOT_NOT_READY": ErrorCodeMapping(
@@ -648,7 +648,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "FACT_STATE_CONFLICT": ErrorCodeMapping(
@@ -656,7 +656,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="RUN_NOT_RETRYABLE",
         is_gap=False,
         default_http_status=409,
-        seller_message='Store 运行不满足重试条件。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='当前状态暂不支持此操作或重试。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="conflict",
     ),
     "FACT_STATE_DEGRADED": ErrorCodeMapping(
@@ -664,7 +664,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="RUN_NOT_RETRYABLE",
         is_gap=False,
         default_http_status=409,
-        seller_message='Store 运行不满足重试条件。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='当前状态暂不支持此操作或重试。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="conflict",
     ),
     "FROZEN_COMPONENTS_INVALID": ErrorCodeMapping(
@@ -672,7 +672,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "HUMAN_ACTOR_REQUIRED": ErrorCodeMapping(
@@ -704,7 +704,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "IMAGE_OUTPUT_INVALID": ErrorCodeMapping(
@@ -768,7 +768,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="RUN_NOT_RETRYABLE",
         is_gap=False,
         default_http_status=409,
-        seller_message='Store 运行不满足重试条件。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='当前状态暂不支持此操作或重试。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="conflict",
     ),
     "INTERNAL_ERROR": ErrorCodeMapping(
@@ -792,7 +792,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="RUN_NOT_RETRYABLE",
         is_gap=False,
         default_http_status=409,
-        seller_message='Store 运行不满足重试条件。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='当前状态暂不支持此操作或重试。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="conflict",
     ),
     "INVALID_VIDEO_PROJECT_TRANSITION": ErrorCodeMapping(
@@ -800,7 +800,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="RUN_NOT_RETRYABLE",
         is_gap=False,
         default_http_status=409,
-        seller_message='Store 运行不满足重试条件。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='当前状态暂不支持此操作或重试。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="conflict",
     ),
     "JOB_NOT_FOUND": ErrorCodeMapping(
@@ -808,7 +808,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="NOT_FOUND",
         is_gap=False,
         default_http_status=404,
-        seller_message='Store 子路径或草稿不存在。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='请求的资源或草稿不存在。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="not_found",
     ),
     "JOURNAL_INTEGRITY_ERROR": ErrorCodeMapping(
@@ -824,7 +824,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "MECHANISM_COMPONENT_INVALID": ErrorCodeMapping(
@@ -832,7 +832,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "MECHANISM_SAFETY_FIELDS_INVALID": ErrorCodeMapping(
@@ -840,7 +840,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "MEDIA_ASSEMBLY_ERROR": ErrorCodeMapping(
@@ -864,7 +864,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "MEDIA_ASSET_INVALID_CURSOR": ErrorCodeMapping(
@@ -880,7 +880,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="NOT_FOUND",
         is_gap=False,
         default_http_status=404,
-        seller_message='Store 子路径或草稿不存在。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='请求的资源或草稿不存在。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="not_found",
     ),
     "MEDIA_ASSET_REUSE_INCOMPATIBLE": ErrorCodeMapping(
@@ -912,7 +912,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="desktop-request-too-large",
         is_gap=False,
         default_http_status=413,
-        seller_message='governance POST 请求内容 超过 64KiB。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的内容过大，超出限制，请精简后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "MEDIA_ASSET_TYPE_UNSUPPORTED": ErrorCodeMapping(
@@ -920,7 +920,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INPUT_INVALID",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 申诉或动作输入非法。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='填写的内容不符合要求，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "MEDIA_ASSET_UNAVAILABLE": ErrorCodeMapping(
@@ -968,7 +968,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "MEDIA_INTAKE_UNAVAILABLE": ErrorCodeMapping(
@@ -984,7 +984,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "MEDIA_INTEGRITY_DISPOSITION_INVALID": ErrorCodeMapping(
@@ -992,7 +992,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "MEDIA_INTEGRITY_GATES_INVALID": ErrorCodeMapping(
@@ -1000,7 +1000,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "MEDIA_INTEGRITY_GATE_STATE_INVALID": ErrorCodeMapping(
@@ -1008,7 +1008,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "MEDIA_INTEGRITY_SCOPE_INVALID": ErrorCodeMapping(
@@ -1016,7 +1016,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "MEDIA_INTEGRITY_SUMMARY_INVALID": ErrorCodeMapping(
@@ -1024,7 +1024,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "MEDIA_PROBE_ERROR": ErrorCodeMapping(
@@ -1056,7 +1056,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "MOTION_INPUT_REQUIRED": ErrorCodeMapping(
@@ -1064,7 +1064,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "MOTION_PRESET_CONFLICT": ErrorCodeMapping(
@@ -1112,7 +1112,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "NOT_FOUND": ErrorCodeMapping(
@@ -1120,7 +1120,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="NOT_FOUND",
         is_gap=False,
         default_http_status=404,
-        seller_message='Store 子路径或草稿不存在。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='请求的资源或草稿不存在。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="exact",
     ),
     "PERFORMANCE_EVIDENCE_UNAVAILABLE": ErrorCodeMapping(
@@ -1152,7 +1152,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INPUT_INVALID",
         is_gap=False,
         default_http_status=400,
-        seller_message='Store 申诉或动作输入非法。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='填写的内容不符合要求，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "PRODUCT_IMPORT_FAILED": ErrorCodeMapping(
@@ -1168,7 +1168,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="NOT_FOUND",
         is_gap=False,
         default_http_status=404,
-        seller_message='Store 子路径或草稿不存在。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='请求的资源或草稿不存在。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="not_found",
     ),
     "PRODUCT_TRUTH_INTEGRITY_ERROR": ErrorCodeMapping(
@@ -1192,7 +1192,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="RUN_NOT_RETRYABLE",
         is_gap=False,
         default_http_status=409,
-        seller_message='Store 运行不满足重试条件。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='当前状态暂不支持此操作或重试。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="conflict",
     ),
     "PROMOTION_SELECTION_INVALID": ErrorCodeMapping(
@@ -1200,7 +1200,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "PROMOTION_VALUE_INVALID": ErrorCodeMapping(
@@ -1208,7 +1208,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "PROVIDER_CREDENTIAL_ERROR": ErrorCodeMapping(
@@ -1224,7 +1224,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "PROVIDER_CREDENTIAL_NOT_FOUND": ErrorCodeMapping(
@@ -1232,7 +1232,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="NOT_FOUND",
         is_gap=False,
         default_http_status=404,
-        seller_message='Store 子路径或草稿不存在。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='请求的资源或草稿不存在。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="not_found",
     ),
     "PROVIDER_ERROR": ErrorCodeMapping(
@@ -1280,7 +1280,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "PROVIDER_UNAVAILABLE": ErrorCodeMapping(
@@ -1296,7 +1296,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="RUN_FINISHED",
         is_gap=False,
         default_http_status=409,
-        seller_message='Store 运行已结束，不能取消。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='该任务已结束，无法取消。请刷新页面查看最新状态；如问题持续，请联系支持并附上本次操作时间。',
         category="reconcile_review",
     ),
     "RECONCILIATION_INVALID": ErrorCodeMapping(
@@ -1304,7 +1304,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="reconcile_review",
     ),
     "RECONCILIATION_TARGET_NOT_FOUND": ErrorCodeMapping(
@@ -1312,7 +1312,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="NOT_FOUND",
         is_gap=False,
         default_http_status=404,
-        seller_message='Store 子路径或草稿不存在。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='请求的资源或草稿不存在。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="not_found",
     ),
     "REFERENCE_RIGHTS_BLOCKED": ErrorCodeMapping(
@@ -1328,7 +1328,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "REQUEST_VALIDATION_FAILED": ErrorCodeMapping(
@@ -1336,7 +1336,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "RESOURCE_TICKET_EXPIRED": ErrorCodeMapping(
@@ -1360,7 +1360,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=400,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="auth_perm",
     ),
     "RESOURCE_TICKET_SCOPE_MISMATCH": ErrorCodeMapping(
@@ -1392,7 +1392,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="RUN_NOT_RETRYABLE",
         is_gap=False,
         default_http_status=409,
-        seller_message='Store 运行不满足重试条件。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='当前状态暂不支持此操作或重试。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="conflict",
     ),
     "RUN_NOT_FOUND": ErrorCodeMapping(
@@ -1400,7 +1400,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="RUN_NOT_FOUND",
         is_gap=False,
         default_http_status=404,
-        seller_message='Store 运行不存在或不属于当前账户。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='该任务不存在或不属于当前账户。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="exact",
     ),
     "RUN_NOT_STARTED": ErrorCodeMapping(
@@ -1408,7 +1408,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="RUN_NOT_RETRYABLE",
         is_gap=False,
         default_http_status=409,
-        seller_message='Store 运行不满足重试条件。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='当前状态暂不支持此操作或重试。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="conflict",
     ),
     "RUN_PLAN_INVALID": ErrorCodeMapping(
@@ -1416,7 +1416,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "RUN_REVISION_CONFLICT": ErrorCodeMapping(
@@ -1432,7 +1432,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "RUN_TECHNICAL_FAILURE": ErrorCodeMapping(
@@ -1448,7 +1448,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="RUN_NOT_RETRYABLE",
         is_gap=False,
         default_http_status=409,
-        seller_message='Store 运行不满足重试条件。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='当前状态暂不支持此操作或重试。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="conflict",
     ),
     "SCENE_INPUT_MISSING": ErrorCodeMapping(
@@ -1456,7 +1456,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "SCRIPT_EDIT_INVALID": ErrorCodeMapping(
@@ -1464,7 +1464,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "SCRIPT_NOT_FOUND": ErrorCodeMapping(
@@ -1472,7 +1472,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="NOT_FOUND",
         is_gap=False,
         default_http_status=404,
-        seller_message='Store 子路径或草稿不存在。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='请求的资源或草稿不存在。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="not_found",
     ),
     "SCRIPT_PARENT_NOT_ACCEPTABLE": ErrorCodeMapping(
@@ -1480,7 +1480,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="RUN_NOT_RETRYABLE",
         is_gap=False,
         default_http_status=409,
-        seller_message='Store 运行不满足重试条件。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='当前状态暂不支持此操作或重试。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="conflict",
     ),
     "SCRIPT_VERSION_NOT_FOUND": ErrorCodeMapping(
@@ -1488,7 +1488,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="NOT_FOUND",
         is_gap=False,
         default_http_status=404,
-        seller_message='Store 子路径或草稿不存在。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='请求的资源或草稿不存在。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="not_found",
     ),
     "SETTINGS_WRITE_FORBIDDEN": ErrorCodeMapping(
@@ -1504,7 +1504,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INPUT_INVALID",
         is_gap=False,
         default_http_status=400,
-        seller_message='Store 申诉或动作输入非法。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='填写的内容不符合要求，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "SOURCE_FETCH_BLOCKED": ErrorCodeMapping(
@@ -1512,7 +1512,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INPUT_INVALID",
         is_gap=False,
         default_http_status=400,
-        seller_message='Store 申诉或动作输入非法。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='填写的内容不符合要求，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "SOURCE_FETCH_TIMEOUT": ErrorCodeMapping(
@@ -1536,7 +1536,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "SOURCE_TOO_LARGE": ErrorCodeMapping(
@@ -1544,7 +1544,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="desktop-request-too-large",
         is_gap=False,
         default_http_status=413,
-        seller_message='governance POST 请求内容 超过 64KiB。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的内容过大，超出限制，请精简后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "SOURCE_TOO_MANY_REDIRECTS": ErrorCodeMapping(
@@ -1552,7 +1552,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INPUT_INVALID",
         is_gap=False,
         default_http_status=400,
-        seller_message='Store 申诉或动作输入非法。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='填写的内容不符合要求，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "SOURCE_UNAVAILABLE": ErrorCodeMapping(
@@ -1568,7 +1568,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INPUT_INVALID",
         is_gap=False,
         default_http_status=400,
-        seller_message='Store 申诉或动作输入非法。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='填写的内容不符合要求，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "STORYBOARD_APPROVAL_STALE": ErrorCodeMapping(
@@ -1584,7 +1584,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "STORYBOARD_LINEAGE_MISMATCH": ErrorCodeMapping(
@@ -1592,7 +1592,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "STORYBOARD_NOT_FOUND": ErrorCodeMapping(
@@ -1600,7 +1600,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="NOT_FOUND",
         is_gap=False,
         default_http_status=404,
-        seller_message='Store 子路径或草稿不存在。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='请求的资源或草稿不存在。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="not_found",
     ),
     "STORYBOARD_NOT_READY": ErrorCodeMapping(
@@ -1608,7 +1608,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="RUN_NOT_RETRYABLE",
         is_gap=False,
         default_http_status=409,
-        seller_message='Store 运行不满足重试条件。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='当前状态暂不支持此操作或重试。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="conflict",
     ),
     "SUBJECT_BINDING_INVALID": ErrorCodeMapping(
@@ -1616,7 +1616,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "TASK_BRIEF_INVALID": ErrorCodeMapping(
@@ -1624,7 +1624,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "TASK_NOT_FOUND": ErrorCodeMapping(
@@ -1632,7 +1632,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="NOT_FOUND",
         is_gap=False,
         default_http_status=404,
-        seller_message='Store 子路径或草稿不存在。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='请求的资源或草稿不存在。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="not_found",
     ),
     "TASK_REVISION_CONFLICT": ErrorCodeMapping(
@@ -1648,7 +1648,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "TENANT_CONTEXT_ERROR": ErrorCodeMapping(
@@ -1696,7 +1696,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "TEXT_OUTPUT_INVALID": ErrorCodeMapping(
@@ -1744,7 +1744,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "TOOL_NOT_REGISTERED": ErrorCodeMapping(
@@ -1760,7 +1760,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="NOT_FOUND",
         is_gap=False,
         default_http_status=404,
-        seller_message='Store 子路径或草稿不存在。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='请求的资源或草稿不存在。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="not_found",
     ),
     "TOOL_RUN_REVISION_CONFLICT": ErrorCodeMapping(
@@ -1792,7 +1792,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "TTS_OUTPUT_INVALID": ErrorCodeMapping(
@@ -1856,7 +1856,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "VIDEO_ARTIFACT_NOT_FOUND": ErrorCodeMapping(
@@ -1864,7 +1864,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="NOT_FOUND",
         is_gap=False,
         default_http_status=404,
-        seller_message='Store 子路径或草稿不存在。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='请求的资源或草稿不存在。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="not_found",
     ),
     "VIDEO_BUDGET_EXCEEDED": ErrorCodeMapping(
@@ -1880,7 +1880,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "VIDEO_GENERATIONS_RETIRED": ErrorCodeMapping(
@@ -1904,7 +1904,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="NOT_FOUND",
         is_gap=False,
         default_http_status=404,
-        seller_message='Store 子路径或草稿不存在。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='请求的资源或草稿不存在。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="not_found",
     ),
     "VIDEO_GENERATION_REVISION_CONFLICT": ErrorCodeMapping(
@@ -1928,7 +1928,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "VIDEO_OUTPUT_INVALID": ErrorCodeMapping(
@@ -1944,7 +1944,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="NOT_FOUND",
         is_gap=False,
         default_http_status=404,
-        seller_message='Store 子路径或草稿不存在。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='请求的资源或草稿不存在。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="not_found",
     ),
     "VIDEO_PROJECT_ASSET_ERROR": ErrorCodeMapping(
@@ -1960,7 +1960,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="NOT_FOUND",
         is_gap=False,
         default_http_status=404,
-        seller_message='Store 子路径或草稿不存在。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='请求的资源或草稿不存在。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="not_found",
     ),
     "VIDEO_PROJECT_CONFLICT": ErrorCodeMapping(
@@ -1976,7 +1976,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="NOT_FOUND",
         is_gap=False,
         default_http_status=404,
-        seller_message='Store 子路径或草稿不存在。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='请求的资源或草稿不存在。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="not_found",
     ),
     "VIDEO_PROJECT_REVISION_CONFLICT": ErrorCodeMapping(
@@ -2112,7 +2112,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "evidence_workspace_artifact_subject_invalid": ErrorCodeMapping(
@@ -2120,7 +2120,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "evidence_workspace_artifact_window_invalid": ErrorCodeMapping(
@@ -2128,7 +2128,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "evidence_workspace_task_window_invalid": ErrorCodeMapping(
@@ -2136,7 +2136,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "mission_control_artifact_content_digest_mismatch": ErrorCodeMapping(
@@ -2152,7 +2152,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=422,
-        seller_message='Store 请求参数或 JSON 请求内容 非法；部分路径返回 400。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
     ),
     "HOST_VERSION_UNSUPPORTED": ErrorCodeMapping(
@@ -2240,7 +2240,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="desktop-request-invalid",
         is_gap=False,
         default_http_status=400,
-        seller_message='查询参数、JSON 请求内容、Content-Length 或其他请求形状非法：查询参数、JSON 请求内容、Content-Length 或其他请求形状非法。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="auth_perm",
     ),
     "desktop-token-audience-mismatch": ErrorCodeMapping(
@@ -2649,7 +2649,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="INVALID_REQUEST",
         is_gap=False,
         default_http_status=415,
-        seller_message="换票请求必须使用 JSON 内容类型。",
+        seller_message="登录凭证交换格式不正确，请刷新页面后重新登录。",
         category="web_auth",
     ),
     "WEB_AUTH_DISABLED": ErrorCodeMapping(
@@ -3502,7 +3502,7 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         soul_code="QUOTE_NOT_FOUND",
         is_gap=False,
         default_http_status=404,
-        seller_message='Store 报价不存在或不可见。 请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
+        seller_message='报价不存在或当前不可见。请核对当前账户与操作内容后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="exact",
     ),
     "REVIEW_REQUIRED": ErrorCodeMapping(

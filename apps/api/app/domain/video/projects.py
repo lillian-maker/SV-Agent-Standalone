@@ -358,6 +358,84 @@ class VideoProject:
             timestamp=timestamp,
         )
 
+    def start_multishot_assembly(
+        self,
+        *,
+        brief_updates: dict[str, Any],
+        now: datetime | None = None,
+    ) -> "VideoProject":
+        """Transition a project directly into RUNNING ASSEMBLE_FINAL with a bumped revision.
+
+        Serializes concurrent multi-shot assembly requests under ``video_projects`` row lock,
+        prevents ``uq_vpoe_project_rev_seq`` collisions with prior shot dispatches, and allows
+        retrying after a failed assembly or re-assembling after shot regeneration.
+        """
+        self._require_not_cancelled()
+        if self.is_gate_rejected:
+            raise InvalidVideoProjectTransition(
+                "gate decision was rejected and the project is archived; "
+                "duplicate the project to start a new run"
+            )
+        if (
+            self.status is VideoProjectStatus.RUNNING
+            and self.current_step is not None
+            and self.current_step.status is VideoStepStatus.RUNNING
+        ):
+            raise InvalidVideoProjectTransition(
+                "Video assembly or another step is already running for this project."
+            )
+        assemble_idx = next(
+            (i for i, s in enumerate(self.steps) if s.key is StepKey.ASSEMBLE_FINAL),
+            None,
+        )
+        if assemble_idx is None:
+            raise InvalidVideoProjectTransition(
+                f"Scene {self.scene.value} has no assemble_final step."
+            )
+        timestamp = now or datetime.now(UTC)
+        new_steps: list[VideoProjectStep] = []
+        for idx, item in enumerate(self.steps):
+            if idx < assemble_idx:
+                if item.status is VideoStepStatus.PENDING:
+                    new_steps.append(
+                        replace(
+                            item,
+                            status=VideoStepStatus.SKIPPED,
+                            output={"skipped": True, "reason": "multishot_studio_assembly"},
+                            finished_at=timestamp,
+                        )
+                    )
+                else:
+                    new_steps.append(item)
+            elif idx == assemble_idx:
+                new_steps.append(
+                    VideoProjectStep(
+                        key=item.key,
+                        label=item.label,
+                        gate_after=item.gate_after,
+                        status=VideoStepStatus.RUNNING,
+                        started_at=timestamp,
+                    )
+                )
+            else:
+                new_steps.append(
+                    VideoProjectStep(
+                        key=item.key,
+                        label=item.label,
+                        gate_after=item.gate_after,
+                    )
+                )
+        merged_brief = {**deepcopy(self.brief), **deepcopy(brief_updates)}
+        return replace(
+            self,
+            brief=merged_brief,
+            steps=tuple(new_steps),
+            current_step_index=assemble_idx,
+            status=VideoProjectStatus.RUNNING,
+            revision=self.revision + 1,
+            updated_at=timestamp,
+        )
+
     def complete_current_step(
         self,
         output: dict[str, Any],
