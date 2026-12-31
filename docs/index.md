@@ -35,6 +35,7 @@
 - [Web auth local HTTPS guide](development/web-auth-local-https.md)：`__Host-` 网页会话 Cookie 的本地 HTTPS 开发与测试说明（B1）。
 - [D-77 acceptance ledger and sign-off governance](governance/acceptance/)：D-77 验收账本模板、四方签认名册模板与受信任私有门禁手册。
 - [Production deployment](operations/production-deployment.md)：生产 compose、双源部署拓扑、上传上限、访问边界、只读 smoke、付费验收、备份与回滚 runbook。
+- [Launch runbook](operations/launch-runbook.md)：上线运行总手册（部署入口、配置与开关清单、告警规则、故障处理、急停、回滚与备份恢复）。
 - [Pre-launch manual checklist](operations/pre-launch-manual-checklist.md)：DNS、TLS、真实 Logto、B1 D13 `sub`/`public_id` 租户对齐、`REM_TRUSTED_PROXY_HOPS`、Ed25519 密钥环、`/ops/` CIDR 与 F1 切换等上线前人工事项清单。
 - [Legacy pink console retirement](operations/legacy-pink-console-retirement.md)：旧版粉台四阶段零停机退役、切流/回滚脚本、14 天观察期与空白盘点/签认附件。
 - [Media archive upload runbook](operations/media-archive-upload-runbook.md)：商业媒体与 `sites/.../dist/` 清单生成、私有冷备上传与 fail-closed 摘要校验手册。

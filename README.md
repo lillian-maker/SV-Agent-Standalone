@@ -28,8 +28,8 @@
 
 ## 3. 生产与退役过渡状态
 
-- **当前过渡形态**：生产同域并存旧版粉台（根路径 `/`）与本仓新版工作台（`/console/`）。
-- **四阶段零停机切流退役**：仓内已备妥根路径切流模板（`infra/nginx-root-cutover.conf`）、退役说明页（`infra/legacy-retired-archive.html`）、原子切流/快速回滚脚本（`infra/ops/{cutover,rollback}_root_nginx.sh`）及完整手册 [`docs/operations/legacy-pink-console-retirement.md`](docs/operations/legacy-pink-console-retirement.md)。真实生产切流与停机为人工操作，需 14 天观察期与 `D-77` `release_signer` 签认。
+- **当前镜像形态（B5 / F-ACC）**：`apps/web/Dockerfile` 已内置 `studio-build` 阶段，将 `apps/studio/dist` 挂载在根路径 `/`，静态资源位于 `/_studio/`，内部旧调试台位于 `/ops/`（真实 IP 白名单隔离），MCP 协议由独立源 `mcp-gateway`（端口 `8081`）承载。
+- **历史过渡形态与四阶段零停机切流退役**：早期生产曾同域并存旧版粉台（根路径 `/`）与本仓控制台（`/console/`）；仓内仍保留根路径切流模板（`infra/nginx-root-cutover.conf`）、退役说明页（`infra/legacy-retired-archive.html`）、原子切流/快速回滚脚本（`infra/ops/{cutover,rollback}_root_nginx.sh`）及完整手册 [`docs/operations/legacy-pink-console-retirement.md`](docs/operations/legacy-pink-console-retirement.md)。真实生产切流与停机为人工操作，需 14 天观察期与 `D-77` `release_signer` 签认。
 - 只读探活（切流前默认 `console` 模式；切流后使用 `--mode root`）：
 
 ```bash
@@ -81,10 +81,10 @@ uv run --project apps/api celery -A app.worker.celery_app:celery_app worker --lo
 
 | 目录 | 职责 |
 | --- | --- |
-| `apps/api` · `apps/web` | FastAPI 后端 + React 工作台 |
-| `tools/` | `ci/`、`repo_slimming/`、`ops/`、`production_smoke.py`、`video_smoke/`、`viral_replication(+oracle)/`、`momcozy_assets/`、`oumomo_experiments/` |
-| `infra/` · `migrations/` | Docker Compose（开发/生产/边缘/演练）、Nginx 模板、运维脚本与 Alembic 迁移链（唯一 head `0032_data_align_mcp_idempotency`） |
-| `docs/` | 活文档：架构、产品、运维、研究、决策、ADR (`0001`–`0017`) |
+| `apps/api` · `apps/studio` · `apps/web` | FastAPI 后端 + 卖家端 Studio 前端（根路径 `/`）+ 冻结内部运维台（`/ops/`） |
+| `tools/` | `ci/`、`load/`（本地压测与浸泡）、`repo_slimming/`、`ops/`、`production_smoke.py`、`video_smoke/`、`viral_replication(+oracle)/`、`momcozy_assets/`、`oumomo_experiments/` |
+| `infra/` · `migrations/` | Docker Compose（开发/生产/边缘/演练）、双源 Nginx 模板（`web:8080` + `mcp-gateway:8081`）、运维脚本与 Alembic 迁移链（唯一 head `0042_project_cancelled_status`） |
+| `docs/` | 活文档：架构、产品、运维、研究、决策、ADR (`0001`–`0029`，其中 `0026` 预留给 F5) |
 | `sites/` · `.agents/` | 公开静态体验（`dist/` 过渡归档）· Agent skills 与 workflows |
 | `outputs/` | 净室文本台账（商业媒体与补丁快照按 `ADR 0006` 修订解除跟踪迁至私有冷备） |
 | `.ua/` | 能力图谱（仅导航，不是事实源） |
@@ -110,4 +110,5 @@ Agent 从 [`AGENTS.md`](AGENTS.md) 进入；人类读者从 [`docs/index.md`](do
 
 - **M1–M2 已封版**：安全兜底、防超扣租约/对账、Outbox 可靠投递、`video-generations` 退役、Epoch `1.4` 契约锁、多租户底座、Desktop Bearer、去代号化与 FactFrame 强绑定、受控嵌入与主题 Token 均已合入。
 - **M3 已合入核心能力**：点数账本与合成价卡（`0030`）、成片资产库（`0031`）、配置向导与 11-Provider 探活、数据层对齐与 MCP 幂等落库（`0032`，`alembic check` 0 漂移）、JSON 日志/`/metrics`/告警/`infra/ops/`、文档漂移清零与退役/瘦身方案准备。
-- **待人工与后续窗口**：真实 `outputs/` 清单生成与私有 COS 上传校验 → 合并解除跟踪草稿 PR → 批准窗口历史重写 → 生产根路径切流与 14 天观察 → `D-77` 签认退役；Decision Brief 已按 `ADR-REC-04` 延后至 M3+。
+- **W1–W4 网页端产品化已合入基线（标签 `web-w4`，head `0042_project_cancelled_status`）**：网页会话与 CSRF（`0033`）、统一分镜与多镜头合成（`0034`）、Studio API/SSE/直传/限流（`0035`）、交付信封与 `.sagepack`（`0036`）、售价卡与账本端口（`0037`）、MCP 持久化与 D-72 鉴权（`0038`）、爆款复刻运行时（`0039`）、批量多版本/多尺寸/租户配额（`0040`）、数字人授权与多语言配音（`0041`，生产硬锁关闭）、取消状态（`0042`）及 `apps/studio` 卖家端工作台。真实扣费 `REM_STORE_WORKFLOW_LIVE_CHARGE_ENABLED` 与数字人 `REM_STUDIO_FEATURE_AVATAR_DUBBING` / `REM_AVATAR_TENANT_UPLOAD_ENABLED` 在生产保持关闭。
+- **待人工与后续窗口**：真实 `outputs/` 清单生成与私有 COS 上传校验 → 合并解除跟踪草稿 PR → 批准窗口历史重写 → 生产上线前人工检查清单与真实供应商/法务验收；Decision Brief 已按 `ADR-REC-04` 延后至 M3+。

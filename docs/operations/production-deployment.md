@@ -1,8 +1,8 @@
 # 生产部署与验收
 
-> 更新日期：2026-12-26（M3-6 更新 §6 D-77 四方角色；M3-7 补全路径脱敏、路由计数与退役手册链接）
+> 更新日期：2027-01-01（W5-V2 按 `a214c6c2` 校准当前路由计数 `151`、pull-only 部署命令、必填变量与 `apps/studio` 双源拓扑；§9–§13 保留 2026-11 历史实测原文）
 >
-> 状态：当前生产过渡形态为 `<PUBLIC_DOMAIN>/` 旧粉台 + `<PUBLIC_DOMAIN>/console/` 本仓工作台（`S1–S5 + FAST` 六场景，历史验收记录见 §9–§12）。四阶段零停机根路径切流退役见 [legacy-pink-console-retirement.md](legacy-pink-console-retirement.md)；目标架构见 [production-architecture.md](production-architecture.md)。
+> 状态：当前 `web` 镜像由 `apps/web/Dockerfile` 内置 `studio-build` 阶段构建，将卖家端 `apps/studio/dist` 挂于根路径 `/`（静态资源 `/_studio/`），旧调试台隔离于 `/ops/`（真实 IP 白名单），MCP 协议由独立源 `mcp-gateway`（端口 `8081`）承载；详见 §19 与 [上线运行手册](launch-runbook.md)。旧版 `<PUBLIC_DOMAIN>/` + `<PUBLIC_DOMAIN>/console/` 过渡形态及四阶段零停机根路径切流退役见 [legacy-pink-console-retirement.md](legacy-pink-console-retirement.md)；目标架构见 [production-architecture.md](production-architecture.md)。
 
 ## 1. 入口与控制台
 
@@ -19,7 +19,7 @@
 
 应用层已启用 **Desktop Bearer v1.2 默认拒绝护栏**（M2-3 / ADR 0013，升级自 M1-1 / ADR 0010 与 M2-2 / ADR 0012）：
 
-- 除 `GET/HEAD /health/live`、`/health/ready` 及 4 条 RFC 9728 公开元数据探测（`/.well-known/oauth-protected-resource`）外，**全部业务接口（`ROUTE_AUTH_POLICIES` 已声明 88 条策略保护路由，另有 `/mcp/v1` 2 条与 `/metrics` 1 条自守卫路由）默认拒绝**；按 `DEC-M2-15`，**经网关的 Desktop Bearer 对外入口路径为 `/api/desktop/v1/*`**（后端 `DesktopPathAliasMiddleware` 在最外层精确改写为内部 `/api/v1/*` 并防穿越；边缘 Nginx 由 M2-4 配置仅在 `/api/desktop/`、`/mcp/v1`、`/mcp/v1/` 恢复 `Authorization`）。客户端通过 `Authorization: Bearer <jwt>` 携带经 Sage OIDC 签发的非对称 JWT（禁止通过 URL 或查询参数传递），并在账务/供给/治理请求中携带 `X-Billing-Account: <uuid>`；直连媒体/导出 Cookie URL 保持 `/api/v1/*`。
+- 除 `GET/HEAD /health/live`、`/health/ready` 及 4 条 RFC 9728 公开元数据探测（`/.well-known/oauth-protected-resource`）外，**全部业务接口（`ROUTE_AUTH_POLICIES` 已声明 151 条策略保护路由，另有 `/mcp/v1` 2 条与 `/metrics` 1 条自守卫路由）默认拒绝**；按 `DEC-M2-15`，**经网关的 Desktop Bearer 对外入口路径为 `/api/desktop/v1/*`**（后端 `DesktopPathAliasMiddleware` 在最外层精确改写为内部 `/api/v1/*` 并防穿越；边缘 Nginx 由 M2-4 配置仅在 `/api/desktop/`、`/mcp/v1`、`/mcp/v1/` 恢复 `Authorization`）。客户端通过 `Authorization: Bearer <jwt>` 携带经 Sage OIDC 签发的非对称 JWT（禁止通过 URL 或查询参数传递），并在账务/供给/治理请求中携带 `X-Billing-Account: <uuid>`；直连媒体/导出 Cookie URL 保持 `/api/v1/*`。
 - **M1 静态 `X-Access-Token` 已默认关闭**（`REM_BREAK_GLASS_ACCESS_ENABLED=false`）；仅在明确需要兼容无 Sage OIDC 的形态 A 部署时显式开启（见 §2.2）。
 - 验签仅允许 `RS256/384/512` 与 `ES256/384/512`（PyJWT + `SsrfGuard` JWKS 缓存），严格拒绝 `jku`/`x5u`/`jwk`/`x5c`、非 raw `r||s` ECDSA 签名及 `alg`/JWK 错配；每条路由按 `desktop.commerce.read`、`desktop.store`、`desktop.governance.write` 三档 scope 与租户角色（治理写要求 `owner`/`billing_admin`）强制校验。
 - 浏览器直载资源（成片 `<video>`、评审包 ZIP、素材文件、动作参考、脚本导出）通过受保护的 `POST /api/v1/auth/resource-tickets` 换取短时效（默认 120s）**`v3`** 资源绑定 `HttpOnly; SameSite=Strict` Cookie：
@@ -85,16 +85,20 @@ REM_RESOURCE_TICKET_SECRET="<strong-random-ticket-secret>"
 - 服务器 `.env`（权限 `0600`），至少包含：
   - `REM_DATABASE_URL`，指向独立生产数据库（不含开发默认密码）
   - `REM_POSTGRES_PASSWORD`（启用 `local-db` profile 或使用默认连接串模板时必填）
+  - `REM_REDIS_PASSWORD`（必填，Redis `requirepass` 强随机密码）
+  - `REM_METRICS_SCRAPE_TOKEN`（必填，内部 Prometheus 抓取 `/metrics` 专用随机令牌）
   - `REM_CREDENTIAL_ENCRYPTION_KEY`
   - `REM_IDENTITY_HASH_KEY`（HMAC-SHA256 隐私哈希密钥，必填）
   - `REM_RESOURCE_TICKET_SECRET`（`v3` 媒体票据独立签名密钥，必填；可选 `REM_RESOURCE_TICKET_SECRET_PREVIOUS`）
+  - `REM_API_IMAGE`、`REM_WEB_IMAGE`、`REM_MCP_IMAGE`、`REM_IMAGE_TAG`（指向私有镜像仓库与不可变 `sha-<commit>` 标签）
+  - 启用网页会话或 D13 票据时必填：`REM_WEB_SESSION_SECRET`、`REM_WEB_ALLOWED_ORIGINS`（以及 `REM_SAGE_WEB_OIDC_*` 或 `REM_WEB_TICKET_*`）
   - 默认 OIDC 模式：`REM_SAGE_DESKTOP_OIDC_ISSUER`、`REM_SAGE_DESKTOP_OIDC_JWKS_URI`（必须 `https://` 且非 `dev-oidc`）、`REM_SAGE_DESKTOP_OIDC_AUDIENCE`
   - 形态 A break-glass 模式（仅 `REM_BREAK_GLASS_ACCESS_ENABLED=true` 时）：`REM_ACCESS_TOKEN`、`REM_ACCESS_TOKEN_TENANT_ID`（或 `REM_ACCESS_TOKEN_TENANT_MAP`）、`REM_SETTINGS_WRITE_TOKEN`
   - `REM_LEGACY_TENANT_ID`（从 M1 升级执行回填时**必须显式设置**，严禁生产环境依赖回填脚本内部兼容默认值）
   - `REM_VIDEO_PROJECT_EXECUTION_LEASE_SECONDS`（默认 `900`，按 `DEC-M2-14` 透传至 API/Worker）
+  - `REM_TRUSTED_PROXY_HOPS`（默认 `1`，每增加一层反向代理同步 `+1`）
   - provider key 和云端 `REM_TENCENT_*` 凭据
-  - `VITE_BASE_PATH=/console/`
-  - `VITE_API_BASE_URL=/console/api`
+  - 历史 `/console/` 过渡构建参数：`VITE_BASE_PATH=/ops/`（当前 `apps/web/Dockerfile` 默认把 `apps/studio/dist` 挂 `/`、旧控制台挂 `/ops/`；仅历史过渡部署使用 `/console/`）
 - 数据库和输出卷的备份位置。
 - 一次受控付费运行窗口。
 
@@ -102,18 +106,25 @@ REM_RESOURCE_TICKET_SECRET="<strong-random-ticket-secret>"
 
 ## 4. 部署
 
+生产 `infra/docker-compose.prod.yml` 为严格 **pull-only**（不含 `build:` 段）。
+
 ```bash
 cp .env.example .env
-# 填写服务器 .env，不要提交
+# 填写服务器 .env（权限 0600），不要提交
 docker compose -p sv-agent-prod --env-file .env \
   -f infra/docker-compose.prod.yml \
-  -f infra/docker-compose.prod.edge.yml up -d --build
+  -f infra/docker-compose.prod.edge.yml pull
+docker compose -p sv-agent-prod --env-file .env \
+  -f infra/docker-compose.prod.yml \
+  -f infra/docker-compose.prod.edge.yml up -d --no-build
 docker compose -p sv-agent-prod --env-file .env \
   -f infra/docker-compose.prod.yml \
   -f infra/docker-compose.prod.edge.yml ps
 ```
 
-生产 compose 只把 web 绑定到 `127.0.0.1:${REM_WEB_BIND_PORT:-8080}`；PostgreSQL、Redis 和 API 不发布主机端口。`migrate` 服务在启动时执行 Alembic 到 `head`。使用外部数据库时不启用 `local-db` profile；本地演练可加 `--profile local-db` 和 `REM_POSTGRES_PASSWORD`。
+> 本地演练需要现场构建镜像时，叠加 `-f infra/docker-compose.prod.build.yml` 并使用 `up -d --build`。
+
+生产 compose 仅把 `web` 绑定到 `127.0.0.1:${REM_WEB_BIND_PORT:-8080}`、`mcp-gateway` 绑定到 `127.0.0.1:${REM_MCP_BIND_PORT:-8081}`；PostgreSQL、Redis 和 API 不发布主机端口。`migrate` 服务在启动时执行 Alembic 到 `head`（当前 `0042_project_cancelled_status`）。使用外部数据库时不启用 `local-db` profile；本地演练可加 `--profile local-db` 和 `REM_POSTGRES_PASSWORD`。
 
 主机反向代理需要加入 `/console/` 路由，确保 `sv-agent-web` 通过 `<EDGE_NETWORK>` 边缘网络暴露给 nginx（非特权端口 `8080`）：
 
