@@ -76,9 +76,6 @@ export default defineConfig({
   define: {
     __PRODUCT_IDENTITY__: JSON.stringify(productIdentity),
   },
-  build: {
-    modulePreload: false,
-  },
   server: {
     host: "0.0.0.0",
     port: Number(process.env.STUDIO_DEV_PORT ?? 15174),

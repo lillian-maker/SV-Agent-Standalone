@@ -72,14 +72,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const isUnauthorizedError =
     sessionQuery.error instanceof ApiProblem && sessionQuery.error.problem.status === 401;
   const session = isUnauthorizedError ? null : (sessionQuery.data ?? null);
+  const effectivelyLoggingOut = isLoggingOut && location.pathname !== "/login";
 
-  useEffect(() => {
-    setActiveRecoveryScope(
-      session
+  const activeScope = useMemo(
+    () =>
+      !effectivelyLoggingOut && session
         ? { tenant_id: session.active_tenant.tenant_id, user_id: session.user_id }
         : null,
-    );
-  }, [session]);
+    [effectivelyLoggingOut, session],
+  );
+  // Sync synchronously during render (idempotent) so any child render/useMemo/useEffect
+  // inside RequireAuth observes the authenticated scope on the very first frame.
+  setActiveRecoveryScope(activeScope);
+
+  useEffect(() => {
+    setActiveRecoveryScope(activeScope);
+  }, [activeScope]);
 
   const switchTenant = useCallback(
     async (tenantId: string) => {
@@ -128,8 +136,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const refreshSession = useCallback(async () => {
     await queryClient.invalidateQueries({ queryKey: SESSION_QUERY_KEY });
   }, [queryClient]);
-
-  const effectivelyLoggingOut = isLoggingOut && location.pathname !== "/login";
 
   const value = useMemo<AuthContextValue>(
     () => ({

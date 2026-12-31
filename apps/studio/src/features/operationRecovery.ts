@@ -61,9 +61,19 @@ function resolveScope(scope?: RecoverySessionScope | null): RecoverySessionScope
 }
 
 export function setActiveRecoveryScope(scope: RecoverySessionScope | null): void {
-  activeRecoveryScope = isValidScope(scope)
+  const next = isValidScope(scope)
     ? { tenant_id: scope.tenant_id, user_id: scope.user_id }
     : null;
+  if (activeRecoveryScope === null && next === null) return;
+  if (
+    activeRecoveryScope !== null &&
+    next !== null &&
+    activeRecoveryScope.tenant_id === next.tenant_id &&
+    activeRecoveryScope.user_id === next.user_id
+  ) {
+    return;
+  }
+  activeRecoveryScope = next;
 }
 
 export function getActiveRecoveryScope(): RecoverySessionScope | null {
@@ -240,12 +250,10 @@ export function readScopedRecoveryRecord<T extends Record<string, unknown>>(
   scope?: RecoverySessionScope | null,
 ): (T & RecoverySessionScope) | null {
   const effective = resolveScope(scope);
+  // While session is loading or unauthenticated, fail closed without deleting persisted records.
+  if (!effective) return null;
   const raw = safeSessionGetItem(key);
   if (!raw) return null;
-  if (!effective) {
-    safeSessionRemoveItem(key);
-    return null;
-  }
   try {
     const parsed = JSON.parse(raw) as unknown;
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
@@ -284,12 +292,10 @@ function fingerprint(value: unknown): string {
 
 function readRecords(scope?: RecoverySessionScope | null): OperationRecord[] {
   const effective = resolveScope(scope);
+  // While session is loading or unauthenticated, fail closed without deleting persisted records.
+  if (!effective) return [];
   const value = safeSessionGetItem(STORAGE_KEY);
   if (!value) return [];
-  if (!effective) {
-    safeSessionRemoveItem(STORAGE_KEY);
-    return [];
-  }
   try {
     const parsed = JSON.parse(value) as unknown;
     if (!Array.isArray(parsed)) {
