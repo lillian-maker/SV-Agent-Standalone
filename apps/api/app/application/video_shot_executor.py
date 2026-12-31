@@ -591,77 +591,90 @@ class VideoShotExecutor:
                                     "credits_settled": total_settled,
                                 },
                             )
-                        # Item #5: check shared TTS artifact before paying for TTS.
-                        from app.application.video_batches import (
-                            acquire_or_reuse_shared_artifact,
-                            compute_shared_artifact_digest,
-                            find_batch_shared_artifact,
-                        )
+                        from app.domain.video.avatar_rights import shot_requires_licensed_voice
 
-                        tts_voice_id = str(
-                            project.brief.get("voice_id") or self.default_voice_id
-                        ).strip()
-                        tts_speed = float(project.brief.get("tts_speed") or 1.0)
-                        tts_lang = str(project.brief.get("language") or "zh-CN").strip()
-                        tts_provider_label = getattr(
-                            self.tts_provider, "provider_label", DEFAULT_TTS_PROVIDER
-                        )
-                        tts_digest = compute_shared_artifact_digest(
-                            "tts",
-                            {
-                                "voiceover_text": version.voiceover_snapshot,
-                                "voice_id": tts_voice_id,
-                                "tts_speed": f"{tts_speed:.2f}",
-                                "language": tts_lang,
-                                "tts_model": self.tts_model,
-                                "provider": tts_provider_label,
-                            },
-                        )
-                        async with self.session_factory() as s_tts, s_tts.begin():
-                            tts_shared = await find_batch_shared_artifact(
-                                s_tts,
-                                tenant_id=eff_tid,
-                                batch_id=project.batch_id,
-                                artifact_kind="tts",
-                                input_digest=tts_digest,
+                        requires_b9_voice = (
+                            version.voice_asset_id is not None
+                            or shot_requires_licensed_voice(
+                                shot_kind=version.shot_kind.value,
+                                lip_sync_enabled=version.lip_sync_enabled,
+                                locale=version.locale or "zh-CN",
+                                derivation_kind=project.derivation_kind,
+                                brief=project.brief,
                             )
-                            tts_decision = (
-                                await acquire_or_reuse_shared_artifact(
+                        )
+                        if not requires_b9_voice:
+                            # Item #5: check shared TTS artifact before paying for TTS.
+                            from app.application.video_batches import (
+                                acquire_or_reuse_shared_artifact,
+                                compute_shared_artifact_digest,
+                                find_batch_shared_artifact,
+                            )
+
+                            tts_voice_id = str(
+                                project.brief.get("voice_id") or self.default_voice_id
+                            ).strip()
+                            tts_speed = float(project.brief.get("tts_speed") or 1.0)
+                            tts_lang = str(project.brief.get("language") or "zh-CN").strip()
+                            tts_provider_label = getattr(
+                                self.tts_provider, "provider_label", DEFAULT_TTS_PROVIDER
+                            )
+                            tts_digest = compute_shared_artifact_digest(
+                                "tts",
+                                {
+                                    "voiceover_text": version.voiceover_snapshot,
+                                    "voice_id": tts_voice_id,
+                                    "tts_speed": f"{tts_speed:.2f}",
+                                    "language": tts_lang,
+                                    "tts_model": self.tts_model,
+                                    "provider": tts_provider_label,
+                                },
+                            )
+                            async with self.session_factory() as s_tts, s_tts.begin():
+                                tts_shared = await find_batch_shared_artifact(
                                     s_tts,
                                     tenant_id=eff_tid,
-                                    shared_artifact_id=tts_shared.id,
-                                    project_id=project_id,
-                                    shot_id=version.shot_id,
-                                    shot_version_id=version.id,
+                                    batch_id=project.batch_id,
+                                    artifact_kind="tts",
+                                    input_digest=tts_digest,
                                 )
-                                if tts_shared is not None
-                                else None
-                            )
-                        if tts_decision is not None:
-                            active_tts_shared_id = tts_decision.artifact_id
-                            if tts_decision.reused and tts_decision.storage_path:
-                                tts_storage_path = tts_decision.storage_path
-                                tts_sha256 = tts_decision.sha256
-                                tts_duration = tts_decision.duration_seconds
-                            elif tts_decision.owner_timed_out:
-                                raise StepExecutionFailed(
-                                    "SHARED_ARTIFACT_OWNER_TIMEOUT",
-                                    "Shared TTS artifact owner timed out awaiting reconciliation.",
+                                tts_decision = (
+                                    await acquire_or_reuse_shared_artifact(
+                                        s_tts,
+                                        tenant_id=eff_tid,
+                                        shared_artifact_id=tts_shared.id,
+                                        project_id=project_id,
+                                        shot_id=version.shot_id,
+                                        shot_version_id=version.id,
+                                    )
+                                    if tts_shared is not None
+                                    else None
                                 )
-                            elif tts_decision.wait_for_owner:
-                                # Persist clip progress & revert to PENDING to free shot slot.
-                                return await self._revert_version_to_pending(
-                                    project_id,
-                                    version,
-                                    tenant_id=eff_tid,
-                                    extra_updates={
-                                        "clip_storage_path": clip_storage_path,
-                                        "clip_sha256": clip_sha256,
-                                        "clip_duration_seconds": clip_duration,
-                                        "requested_provider_duration_seconds": provider_duration,
-                                        "credits_settled": total_settled,
-                                    },
-                                )
+                            if tts_decision is not None:
+                                active_tts_shared_id = tts_decision.artifact_id
+                                if tts_decision.reused and tts_decision.storage_path:
+                                    tts_storage_path = tts_decision.storage_path
+                                    tts_sha256 = tts_decision.sha256
+                                    tts_duration = tts_decision.duration_seconds
+                                elif tts_decision.owner_timed_out:
+                                    raise StepExecutionFailed(
+                                        "SHARED_ARTIFACT_OWNER_TIMEOUT",
+                                        "Shared TTS artifact owner timed out awaiting reconciliation.",
+                                    )
+                                elif tts_decision.wait_for_owner:
+                                    # Persist clip progress & revert to PENDING to free shot slot.
+                                    return await self._revert_version_to_pending(
+                                        project_id,
+                                        version,
+                                        tenant_id=eff_tid,
+                                        extra_updates={
+                                            "clip_storage_path": clip_storage_path,
+                                            "clip_sha256": clip_sha256,
+                                            "clip_duration_seconds": clip_duration,
+                                            "requested_provider_duration_seconds": provider_duration,
+                                            "credits_settled": total_settled,
+                                        },
+                                    )
 
                     if tts_storage_path is None:
                         tts_res = await self._execute_shot_tts(
@@ -1948,9 +1961,23 @@ class VideoShotExecutor:
                     raise StepBlocked(exc.code, str(exc)) from exc
 
         # 2. TTS preflight (provider, dubbing voice rights / voice_id, and bound fact gate)
+        from app.domain.video.avatar_rights import shot_requires_licensed_voice
+
+        eff_locale = version.locale or "zh-CN"
+        requires_licensed_voice = shot_requires_licensed_voice(
+            shot_kind=version.shot_kind.value,
+            lip_sync_enabled=version.lip_sync_enabled,
+            locale=eff_locale,
+            derivation_kind=project.derivation_kind,
+            brief=project.brief,
+        )
+        if requires_licensed_voice and version.voice_asset_id is None:
+            raise StepBlocked(
+                "TALENT_LICENSE_NOT_FOUND",
+                "Licensed voice_asset_id is required for avatar, lip-sync, and multilingual shots (no default voice fallback).",
+            )
         if needs_tts and self.tts_provider is not None:
-            eff_locale = version.locale or "zh-CN"
-            use_dubbing = eff_locale != "zh-CN" or version.voice_asset_id is not None
+            use_dubbing = requires_licensed_voice or version.voice_asset_id is not None
             active_tts = (
                 self.dubbing_tts_provider
                 if (use_dubbing and self.dubbing_tts_provider is not None)
@@ -2026,8 +2053,19 @@ class VideoShotExecutor:
         shot_dir: Path,
         tenant_id: UUID | None = None,
     ) -> dict[str, Any]:
+        from app.domain.video.avatar_rights import shot_requires_licensed_voice
+
         eff_locale = version.locale or "zh-CN"
-        use_dubbing = eff_locale != "zh-CN" or version.voice_asset_id is not None
+        use_dubbing = (
+            shot_requires_licensed_voice(
+                shot_kind=version.shot_kind.value,
+                lip_sync_enabled=version.lip_sync_enabled,
+                locale=eff_locale,
+                derivation_kind=project.derivation_kind,
+                brief=project.brief,
+            )
+            or version.voice_asset_id is not None
+        )
         active_tts = (
             self.dubbing_tts_provider
             if (use_dubbing and self.dubbing_tts_provider is not None)

@@ -13,6 +13,11 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db.avatar_dubbing_models import ProductFactTranslationRecord
+from app.adapters.db.models import (
+    ProductFactRecord,
+    ProductSnapshotRecord,
+    ProductSourceRecord,
+)
 from app.adapters.db.repositories import ProductRepository
 from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.adapters.db.video_shot_repository import VideoShotRepository
@@ -30,6 +35,7 @@ from app.domain.billing.sell_price_card import get_default_sell_price_card_regis
 from app.domain.products.entities import FactStatus, ProductFact
 from app.domain.scripts.validation import validate_prohibited_text
 from app.domain.video.avatar_rights import (
+    TalentLicenseError,
     evaluate_talent_rights,
     resolve_ai_disclosure_policy,
 )
@@ -138,7 +144,7 @@ class MultilingualDubbingService:
     ) -> None:
         self._session = session
         self._tenant_id = tenant_id
-        self._products = ProductRepository(session)
+        self._products = ProductRepository(session, tenant_id=tenant_id)
         self._projects = VideoProjectRepository(session, tenant_id=tenant_id)
         self._shots = VideoShotRepository(session, tenant_id=tenant_id)
         self._rights = TalentRightsService(session, tenant_id=tenant_id)
@@ -165,8 +171,21 @@ class MultilingualDubbingService:
             if latest_snap is None:
                 return []
             eff_snapshot_id = latest_snap.id
-        stmt = select(ProductFactTranslationRecord).where(
-            ProductFactTranslationRecord.snapshot_id == eff_snapshot_id
+        stmt = (
+            select(ProductFactTranslationRecord)
+            .join(
+                ProductSnapshotRecord,
+                ProductSnapshotRecord.id == ProductFactTranslationRecord.snapshot_id,
+            )
+            .join(
+                ProductSourceRecord,
+                ProductSourceRecord.id == ProductSnapshotRecord.source_id,
+            )
+            .where(
+                ProductFactTranslationRecord.snapshot_id == eff_snapshot_id,
+                ProductSnapshotRecord.source_id == product_id,
+                ProductSourceRecord.tenant_id == self._tenant_id,
+            )
         )
         if locale:
             stmt = stmt.where(
@@ -252,6 +271,30 @@ class MultilingualDubbingService:
                     if cached is not None:
                         raise FactTranslationIdempotentReplay(cached[0], cached[1])
 
+                owned_snap = await self._session.scalar(
+                    select(ProductSnapshotRecord.id)
+                    .join(
+                        ProductSourceRecord,
+                        ProductSourceRecord.id == ProductSnapshotRecord.source_id,
+                    )
+                    .where(
+                        ProductSnapshotRecord.id == snapshot_id,
+                        ProductSnapshotRecord.source_id == product_id,
+                        ProductSourceRecord.tenant_id == self._tenant_id,
+                    )
+                )
+                if owned_snap is None:
+                    raise MultilingualDubbingError(
+                        "PRODUCT_NOT_FOUND",
+                        404,
+                        f"Product {product_id} snapshot not found.",
+                    )
+                if project_id is not None and await self._projects.get(project_id) is None:
+                    raise MultilingualDubbingError(
+                        "VIDEO_PROJECT_NOT_FOUND",
+                        404,
+                        f"Video project {project_id} not found.",
+                    )
                 all_facts = await self._products.list_facts(snapshot_id)
                 if fact_ids:
                     wanted = set(fact_ids)
@@ -453,8 +496,24 @@ class MultilingualDubbingService:
         """Append a new human-reviewed translation version (never mutates prior rows)."""
         self.assert_feature_enabled()
         prior = await self._session.scalar(
-            select(ProductFactTranslationRecord).where(
-                ProductFactTranslationRecord.id == translation_id
+            select(ProductFactTranslationRecord)
+            .join(
+                ProductFactRecord,
+                ProductFactRecord.id == ProductFactTranslationRecord.fact_id,
+            )
+            .join(
+                ProductSnapshotRecord,
+                ProductSnapshotRecord.id == ProductFactTranslationRecord.snapshot_id,
+            )
+            .join(
+                ProductSourceRecord,
+                ProductSourceRecord.id == ProductSnapshotRecord.source_id,
+            )
+            .where(
+                ProductFactTranslationRecord.id == translation_id,
+                ProductFactRecord.snapshot_id == ProductSnapshotRecord.id,
+                ProductSnapshotRecord.source_id == product_id,
+                ProductSourceRecord.tenant_id == self._tenant_id,
             )
         )
         if prior is None:
@@ -525,9 +584,18 @@ class MultilingualDubbingService:
         rows = (
             await self._session.scalars(
                 select(ProductFactTranslationRecord)
+                .join(
+                    ProductSnapshotRecord,
+                    ProductSnapshotRecord.id == ProductFactTranslationRecord.snapshot_id,
+                )
+                .join(
+                    ProductSourceRecord,
+                    ProductSourceRecord.id == ProductSnapshotRecord.source_id,
+                )
                 .where(
                     ProductFactTranslationRecord.snapshot_id == snapshot_id,
                     ProductFactTranslationRecord.locale == norm_locale,
+                    ProductSourceRecord.tenant_id == self._tenant_id,
                 )
                 .order_by(
                     ProductFactTranslationRecord.fact_id.asc(),
@@ -657,27 +725,34 @@ class MultilingualDubbingService:
             visible_badge=visible_ai_badge,
             acknowledge_disclosure_responsibility=acknowledge_disclosure_responsibility,
         )
-        if voice_asset_id is not None:
-            v_scope = "tenant" if voice_owner_scope == "tenant" else "platform"
-            v_asset = await self._rights.get_asset(voice_asset_id, owner_scope=v_scope)  # type: ignore[arg-type]
-            evaluate_talent_rights(
-                v_asset,
-                expected_subject_type="voice",
-                target_region=validated_region,
-                locale=norm_target,
-                shot_kind=(
-                    ShotKind.AVATAR_TALKING_HEAD.value
-                    if derivation_mode == "dub_and_lipsync"
-                    else ShotKind.STANDARD_GEN.value
-                ),
+        if voice_asset_id is None:
+            raise TalentLicenseError(
+                "TALENT_LICENSE_NOT_FOUND",
+                422,
+                "Licensed voice_asset_id is required.",
             )
+        v_scope = "tenant" if voice_owner_scope == "tenant" else "platform"
+        v_asset = await self._rights.get_asset(voice_asset_id, owner_scope=v_scope)  # type: ignore[arg-type]
+        evaluate_talent_rights(
+            v_asset,
+            expected_subject_type="voice",
+            target_region=validated_region,
+            locale=norm_target,
+            shot_kind=(
+                ShotKind.AVATAR_TALKING_HEAD.value
+                if derivation_mode == "dub_and_lipsync"
+                else ShotKind.STANDARD_GEN.value
+            ),
+        )
         if derivation_mode == "dub_and_lipsync" or avatar_asset_id is not None:
+            if avatar_asset_id is None:
+                raise TalentLicenseError(
+                    "TALENT_LICENSE_NOT_FOUND",
+                    422,
+                    "Licensed avatar_asset_id is required for dub_and_lipsync.",
+                )
             a_scope = "tenant" if avatar_owner_scope == "tenant" else "platform"
-            a_asset = (
-                await self._rights.get_asset(avatar_asset_id, owner_scope=a_scope)  # type: ignore[arg-type]
-                if avatar_asset_id is not None
-                else None
-            )
+            a_asset = await self._rights.get_asset(avatar_asset_id, owner_scope=a_scope)  # type: ignore[arg-type]
             evaluate_talent_rights(
                 a_asset,
                 expected_subject_type="avatar_likeness",
@@ -812,22 +887,21 @@ class MultilingualDubbingService:
                 visible_badge=visible_ai_badge,
                 acknowledge_disclosure_responsibility=acknowledge_disclosure_responsibility,
             )
-            if voice_asset_id is not None:
-                await self._rights.assert_authorized(
-                    asset_id=voice_asset_id,
-                    owner_scope=voice_owner_scope,
-                    expected_subject_type="voice",
-                    target_region=validated_region,
-                    locale=target_locale,
-                    shot_kind=(
-                        ShotKind.AVATAR_TALKING_HEAD.value
-                        if derivation_mode == "dub_and_lipsync"
-                        else ShotKind.STANDARD_GEN.value
-                    ),
-                    actor_id=actor_id,
-                    actor_channel="studio",
-                    action="derive_locale_voice_rights_check",
-                )
+            await self._rights.assert_authorized(
+                asset_id=voice_asset_id,
+                owner_scope=voice_owner_scope,
+                expected_subject_type="voice",
+                target_region=validated_region,
+                locale=target_locale,
+                shot_kind=(
+                    ShotKind.AVATAR_TALKING_HEAD.value
+                    if derivation_mode == "dub_and_lipsync"
+                    else ShotKind.STANDARD_GEN.value
+                ),
+                actor_id=actor_id,
+                actor_channel="studio",
+                action="derive_locale_voice_rights_check",
+            )
             if derivation_mode == "dub_and_lipsync" or avatar_asset_id is not None:
                 await self._rights.assert_authorized(
                     asset_id=avatar_asset_id,

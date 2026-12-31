@@ -730,9 +730,26 @@ async def test_bound_translated_locale_shot_voiceover_fact_gate(
         )
         en_claim = "Double-wall stainless insulation"
         now = datetime.now(UTC)
+        from app.application.talent_rights import upsert_platform_talent_asset
+
         # Store human-confirmed en-US translation for confirmed fact #0 only.
         async with factory() as session, session.begin():
             bind_session_tenant(session, tid)
+            en_voice = await upsert_platform_talent_asset(
+                session,
+                asset_code=f"r1-en-vc-{uuid4().hex[:6]}",
+                subject_type="voice",
+                source_kind="platform_stock_licensed",
+                provider_catalog_ref="en-voice-1",
+                display_label="R1 EN Voice",
+                supported_locales=["en-US"],
+                allowed_shot_kinds=["standard_gen"],
+                allowed_regions=["US"],
+                rights_status="authorized",
+                review_status="approved",
+                actor_age_verified_adult=True,
+                actor_id="ops",
+            )
             session.add(
                 ProductFactTranslationRecord(
                     id=uuid4(),
@@ -750,7 +767,6 @@ async def test_bound_translated_locale_shot_voiceover_fact_gate(
                     created_at=now,
                 )
             )
-            # Point shot 0 to en-US with a voice asset bypass using direct shot version update below.
             s_repo = VideoShotRepository(session, tenant_id=tid)
             await s_repo.update_shot(
                 project_id,
@@ -761,16 +777,14 @@ async def test_bound_translated_locale_shot_voiceover_fact_gate(
                     "bound_fact_ids": [str(cids[0])],
                     "locale": "en-US",
                     "target_region": "US",
+                    "voice_asset_id": en_voice.id,
+                    "voice_owner_scope": "platform",
                 },
             )
-            # Direct version seed to test fact gate independently of talent catalog fixture.
             disp = await VideoShotService(session, tenant_id=tid).dispatch_shot_generation(
                 project_id, shot_ids[0]
             )
             ver_id = disp.version.id
-            await s_repo.update_shot_version(
-                ver_id, values={"voice_asset_id": uuid4(), "voice_owner_scope": "platform"}
-            )
 
         from types import SimpleNamespace
 
@@ -820,6 +834,8 @@ async def test_bound_translated_locale_shot_voiceover_fact_gate(
                         "bound_fact_ids": [str(cids[1])],
                         "locale": "en-US",
                         "target_region": "US",
+                        "voice_asset_id": en_voice.id,
+                        "voice_owner_scope": "platform",
                     },
                 )
                 d_bad = await VideoShotService(session, tenant_id=tid).dispatch_shot_generation(

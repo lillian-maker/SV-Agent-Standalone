@@ -216,8 +216,8 @@ def _build_workflow_catalog() -> tuple[dict[str, Any], ...]:
         "available": False,
         "provisional": True,
         "inputs": {
-            "required": ["product_id", "product_name", "selling_points", "avatar_asset_id", "target_region"],
-            "optional": ["voice_asset_id", "locale", "visible_ai_badge", "acknowledge_disclosure_responsibility", "context_pointers"],
+            "required": ["product_id", "product_name", "selling_points", "avatar_asset_id", "voice_asset_id", "target_region"],
+            "optional": ["locale", "visible_ai_badge", "acknowledge_disclosure_responsibility", "context_pointers"],
         },
         "deliverables": ["final.mp4", "delivery.sagepack", "review.json"],
         "large_media_note": "Requires approved platform-licensed avatar asset; tenant uploads disabled.",
@@ -238,8 +238,8 @@ def _build_workflow_catalog() -> tuple[dict[str, Any], ...]:
         "available": False,
         "provisional": True,
         "inputs": {
-            "required": ["project_id", "target_locale", "target_region"],
-            "optional": ["voice_asset_id", "derivation_mode", "visible_ai_badge", "acknowledge_disclosure_responsibility", "context_pointers"],
+            "required": ["project_id", "target_locale", "target_region", "voice_asset_id"],
+            "optional": ["avatar_asset_id", "derivation_mode", "visible_ai_badge", "acknowledge_disclosure_responsibility", "context_pointers"],
         },
         "deliverables": ["final.mp4", "delivery.sagepack", "review.json"],
         "large_media_note": "First batch supports zh-CN and en-US only; fact translations must be human-confirmed.",

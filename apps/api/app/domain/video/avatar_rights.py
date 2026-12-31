@@ -326,6 +326,34 @@ def resolve_ai_disclosure_policy(
     )
 
 
+def shot_requires_licensed_voice(
+    *,
+    shot_kind: str,
+    lip_sync_enabled: bool = False,
+    locale: str | None = None,
+    derivation_kind: str | None = None,
+    brief: dict[str, Any] | None = None,
+) -> bool:
+    """Return True when a shot MUST use an authorized voice_asset_id (no default voice fallback).
+
+    Applies to:
+    - Any non-standard shot (shot_kind != 'standard_gen'),
+    - Any lip-sync-enabled shot (lip_sync_enabled=True),
+    - Any non-zh-CN shot (locale != 'zh-CN'),
+    - Any shot inside a multilingual_dub derived project.
+    """
+    if (shot_kind or "standard_gen") != "standard_gen":
+        return True
+    if bool(lip_sync_enabled):
+        return True
+    eff_locale = (str(locale or "zh-CN").strip() or "zh-CN")
+    if normalize_locale_bcp47(eff_locale) != "zh-CN":
+        return True
+    if derivation_kind == "multilingual_dub":
+        return True
+    return isinstance(brief, dict) and brief.get("derivation_kind") == "multilingual_dub"
+
+
 def project_ai_disclosure_trigger_shots(project: Any, shots: Any) -> list[Any]:
     """Return shots that trigger mandatory AI disclosure (avatar, lip-sync, or foreign dubbing)."""
     brief = project.brief if isinstance(getattr(project, "brief", None), dict) else {}

@@ -377,7 +377,7 @@ async def test_estimate_shot_specs_matches_actual_ledger_reserves_for_avatar_and
             app, factory, provider, label="w4f2estav"
         )
         await _grant_credits(factory, tid)
-        av_id, _vc_id = await _seed_talent(factory)
+        av_id, vc_id = await _seed_talent(factory)
 
         async with AsyncClient(transport=ASGITransport(app=app), base_url=HTTPS_ORIGIN) as client:
             client.cookies.set(WEB_SESSION_COOKIE_NAME, sid)
@@ -423,11 +423,11 @@ async def test_estimate_shot_specs_matches_actual_ledger_reserves_for_avatar_and
             # Expected:
             # avatar_talking_head 5s*40*2 = 400
             # standard_gen 5s*25 = 125
-            # tts: 3*4 = 12 (zh-CN)
+            # dubbing_tts: 3*8 = 24 (licensed voice required for avatar/lip-sync shots)
             # lip_sync: 5s*20*2 = 200
-            # total = 737
-            assert est_body["estimated_credits"] == 737
-            assert sum(b["credits"] for b in est_body["breakdown"]) == 737
+            # total = 749
+            assert est_body["estimated_credits"] == 749
+            assert sum(b["credits"] for b in est_body["breakdown"]) == 749
 
             # Now execute those exact 3 shots and verify actual ledger reserves equal estimate!
             r_p = await client.post(
@@ -450,6 +450,8 @@ async def test_estimate_shot_specs_matches_actual_ledger_reserves_for_avatar_and
                     "duration_seconds": spec["duration_seconds"],
                     "shot_kind": spec["shot_kind"],
                     "lip_sync_enabled": spec["lip_sync_enabled"],
+                    "voice_asset_id": str(vc_id),
+                    "voice_owner_scope": "platform",
                     "locale": "zh-CN",
                     "target_region": "CN",
                 }
@@ -948,7 +950,7 @@ async def test_regenerate_b9_avatar_lipsync_preserves_fields_card_parity_and_blo
                 assert asm_step.output["data"]["ai_disclosure"]["target_region"] == "CN"
                 assert asm_step.output["data"]["ai_disclosure"]["visible_badge_applied"] is True
 
-        # 3. Revoke avatar license -> child 1:1 regenerate dispatch AND worker execution blocked with 0 ledger entries
+        # 3. Revoke avatar license -> entry blocks 1:1 regenerate (dry_run & non-dry_run) with 0 children & 0 ledger
         async with factory() as s, s.begin():
             await s.execute(
                 text("UPDATE platform_licensed_talent_assets SET rights_status = 'revoked' WHERE id = :id"),
@@ -956,41 +958,53 @@ async def test_regenerate_b9_avatar_lipsync_preserves_fields_card_parity_and_blo
             )
         async with AsyncClient(transport=ASGITransport(app=app), base_url=HTTPS_ORIGIN) as client:
             client.cookies.set(WEB_SESSION_COOKIE_NAME, sid)
+            r_rev_dry = await client.post(
+                f"/api/v1/studio/video-projects/{proj.id}/derive-aspect-ratios",
+                headers=_csrf(csrf, idem=f"r2revdry-{uuid4().hex}"),
+                json={"target_aspect_ratios": ["1:1"], "mode": "regenerate", "dry_run": True},
+            )
+            assert r_rev_dry.status_code == 422, r_rev_dry.text
+            assert r_rev_dry.json()["code"] == "TALENT_LICENSE_NOT_AUTHORIZED"
+
             r_rev = await client.post(
                 f"/api/v1/studio/video-projects/{proj.id}/derive-aspect-ratios",
                 headers=_csrf(csrf, idem=f"r2rev-{uuid4().hex}"),
                 json={"target_aspect_ratios": ["1:1"], "mode": "regenerate"},
             )
-            assert r_rev.status_code == 201, r_rev.text
-            rev_child_id = UUID(r_rev.json()["derived"][0]["project_id"])
+            assert r_rev.status_code == 422, r_rev.text
+            assert r_rev.json()["code"] == "TALENT_LICENSE_NOT_AUTHORIZED"
 
+            # Verify no 1:1 child project was created
+            r_list = await client.get(
+                f"/api/v1/studio/video-projects?parent_project_id={proj.id}"
+            )
+            assert r_list.status_code == 200
+            ratios = {item["aspect_ratio"] for item in r_list.json()["items"]}
+            assert "1:1" not in ratios
+
+        # Verify worker execution & re-dispatch also block if a shot somehow reaches them
         with tenant_scope(tid):
             async with factory() as s:
-                rev_shots = await VideoShotRepository(s, tenant_id=tid).list_shots(rev_child_id)
-                assert len(rev_shots) == 1
-                rev_ver_id = rev_shots[0].current_version_id
-                assert rev_ver_id is not None
-            # Worker execution blocks with zero ledger entries (StepBlocked -> FAILED with TALENT_LICENSE_NOT_AUTHORIZED)
-            rev_res = await executor.execute_shot_version(rev_child_id, rev_ver_id, tenant_id=tid)
-            assert rev_res.status is ShotStatus.FAILED
-            assert rev_res.error_code == "TALENT_LICENSE_NOT_AUTHORIZED"
-            # Verify shot_dispatch_rights_check also blocks re-dispatch cleanly
+                child_shots = await VideoShotRepository(s, tenant_id=tid).list_shots(child_id)
+                assert len(child_shots) == 1
             async with factory() as s, s.begin():
                 with pytest.raises(TalentLicenseError) as exc_disp:
                     await VideoShotService(s, tenant_id=tid).dispatch_shot_generation(
-                        rev_child_id, rev_shots[0].id
+                        child_id, child_shots[0].id
                     )
                 assert exc_disp.value.code == "TALENT_LICENSE_NOT_AUTHORIZED"
             async with factory() as s:
-                entries = list(
+                rev_children = list(
                     await s.scalars(
-                        select(PointsLedgerEntryRecord).where(
-                            PointsLedgerEntryRecord.tenant_id == tid,
-                            PointsLedgerEntryRecord.project_id == rev_child_id,
-                        )
+                        text(
+                            "SELECT id FROM video_projects "
+                            "WHERE parent_project_id = :pid AND crop_anchor IS NOT NULL "
+                            "AND brief->>'aspect_ratio' = '1:1'"
+                        ),
+                        {"pid": proj.id},
                     )
                 )
-            assert entries == []
+            assert rev_children == []
     finally:
         await engine.dispose()
 
@@ -1038,7 +1052,7 @@ async def test_estimate_scope_shots_single_avatar_lipsync_matches_actual_reserve
             app, factory, provider, label="w4f2r6est"
         )
         await _grant_credits(factory, tid)
-        av_id, _vc_id = await _seed_talent(factory)
+        av_id, vc_id = await _seed_talent(factory)
 
         single_spec = [
             {"duration_seconds": 5, "shot_kind": "avatar_talking_head", "lip_sync_enabled": True}
@@ -1136,9 +1150,9 @@ async def test_estimate_scope_shots_single_avatar_lipsync_matches_actual_reserve
             est_body = r_est.json()
             assert est_body["price_card_version"] == "sell-provisional-v3"
             assert est_body["provisional"] is True
-            # 5s avatar_talking_head (200) + 5s lip_sync (100) + zh-CN TTS (4) = 304
-            assert est_body["estimated_credits"] == 304
-            assert sum(b["credits"] for b in est_body["breakdown"]) == 304
+            # 5s avatar_talking_head (200) + 5s lip_sync (100) + dubbing_tts (8) = 308
+            assert est_body["estimated_credits"] == 308
+            assert sum(b["credits"] for b in est_body["breakdown"]) == 308
 
             # Execute that single shot and verify actual reserve_sell total matches estimate
             r_p = await client.post(
@@ -1165,6 +1179,8 @@ async def test_estimate_scope_shots_single_avatar_lipsync_matches_actual_reserve
                     "lip_sync_enabled": True,
                     "avatar_asset_id": str(av_id),
                     "avatar_owner_scope": "platform",
+                    "voice_asset_id": str(vc_id),
+                    "voice_owner_scope": "platform",
                     "locale": "zh-CN",
                     "target_region": "CN",
                 },
@@ -1197,7 +1213,7 @@ async def test_estimate_scope_shots_single_avatar_lipsync_matches_actual_reserve
             assert ver.status is ShotStatus.SUCCEEDED, f"{ver.error_code}: {ver.error_detail}"
 
         actual_reserved = await _ledger_reserved_sum(factory, tid, pid)
-        assert actual_reserved == est_body["estimated_credits"] == 304
+        assert actual_reserved == est_body["estimated_credits"] == 308
     finally:
         await engine.dispose()
 

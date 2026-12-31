@@ -342,7 +342,15 @@ def _estimate_shot_reserved_credits(
             ).credits
         )
     if shot.voiceover_text.strip():
-        if shot.locale != "zh-CN":
+        from app.domain.video.avatar_rights import shot_requires_licensed_voice
+
+        if shot.voice_asset_id is not None or shot_requires_licensed_voice(
+            shot_kind=shot.shot_kind.value,
+            lip_sync_enabled=shot.lip_sync_enabled,
+            locale=shot.locale,
+            derivation_kind=project.derivation_kind,
+            brief=project.brief,
+        ):
             total += int(registry.quote_dubbing_tts(version=version).credits)
         else:
             total += int(registry.quote_shot_tts_assembly(version=version).credits)
@@ -1188,12 +1196,20 @@ class VideoShotService:
             await verify_bound_facts_for_update(self._session, project)
         if shot.bound_fact_ids:
             await self._verify_shot_fact_ids(project, shot.bound_fact_ids)
+        from app.domain.video.avatar_rights import shot_requires_licensed_voice
+
         if (
             shot.shot_kind is not ShotKind.STANDARD_GEN
             or shot.avatar_asset_id is not None
             or shot.voice_asset_id is not None
             or shot.lip_sync_enabled
-            or shot.locale != "zh-CN"
+            or shot_requires_licensed_voice(
+                shot_kind=shot.shot_kind.value,
+                lip_sync_enabled=shot.lip_sync_enabled,
+                locale=shot.locale,
+                derivation_kind=project.derivation_kind,
+                brief=project.brief,
+            )
         ):
             await self._validate_b9_shot_fields(
                 project,
@@ -1881,17 +1897,25 @@ class VideoShotService:
         action: str,
     ) -> str | None:
         from app.application.talent_rights import TalentRightsService
+        from app.domain.video.avatar_rights import shot_requires_licensed_voice
         from app.domain.video.locales import (
             validate_enabled_target_region,
             validate_supported_dubbing_locale,
             validate_target_region,
         )
 
-        needs_talent = (
-            shot_kind is not ShotKind.STANDARD_GEN
-            or avatar_asset_id is not None
+        requires_voice = (
+            shot_requires_licensed_voice(
+                shot_kind=shot_kind.value,
+                lip_sync_enabled=lip_sync_enabled,
+                locale=locale,
+                derivation_kind=project.derivation_kind,
+                brief=project.brief,
+            )
             or voice_asset_id is not None
         )
+        requires_avatar = shot_kind is not ShotKind.STANDARD_GEN or avatar_asset_id is not None
+        needs_talent = requires_avatar or requires_voice
         if not needs_talent and not lip_sync_enabled and locale == "zh-CN" and target_region is None:
             return None
 
@@ -1913,7 +1937,7 @@ class VideoShotService:
             else shot_kind.value
         )
         rights_svc = TalentRightsService(self._session, tenant_id=self._projects._tenant_id)
-        if shot_kind is not ShotKind.STANDARD_GEN or avatar_asset_id is not None:
+        if requires_avatar:
             await rights_svc.assert_authorized(
                 asset_id=avatar_asset_id,
                 owner_scope=avatar_owner_scope or "platform",
@@ -1925,7 +1949,7 @@ class VideoShotService:
                 actor_channel="studio",
                 action=action,
             )
-        if voice_asset_id is not None:
+        if requires_voice:
             await rights_svc.assert_authorized(
                 asset_id=voice_asset_id,
                 owner_scope=voice_owner_scope or "platform",

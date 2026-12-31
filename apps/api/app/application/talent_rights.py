@@ -261,6 +261,12 @@ class TalentRightsService:
         if asset_id is not None:
             asset = await self.get_asset(asset_id, owner_scope=scope)
         try:
+            if asset_id is None:
+                raise TalentLicenseError(
+                    TalentLicenseCode.NOT_FOUND.value,
+                    422,
+                    f"Licensed {expected_subject_type} asset_id is required.",
+                )
             evaluate_talent_rights(
                 asset,
                 expected_subject_type=expected_subject_type,
