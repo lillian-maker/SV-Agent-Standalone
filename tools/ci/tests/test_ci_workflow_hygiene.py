@@ -146,6 +146,7 @@ class CiWorkflowHygieneTests(unittest.TestCase):
             "contracts-backend",
             "contracts-frontend",
             "contracts-infra",
+            "load-tools",
         ):
             entries = suites.get(suite_name)
             self.assertIsInstance(entries, list)
@@ -158,6 +159,7 @@ class CiWorkflowHygieneTests(unittest.TestCase):
             "contracts-backend",
             "contracts-frontend",
             "contracts-infra",
+            "load-tools",
         ):
             self.assertEqual(suites.get(contract_suite), [])
 
@@ -235,6 +237,27 @@ class CiWorkflowHygieneTests(unittest.TestCase):
         self.assertIn("tools.ci.pip_audit_ignores", pip_audit_run)
         self.assertNotIn("--ignore-vuln", pip_audit_run)
         self.assertIn('exit "$audit_rc"', pip_audit_run)
+
+    def test_ci_enforces_load_tools_tests_and_gate_result_accounting(self) -> None:
+        workflow = _load_workflow()
+        for job_name in ("pr-quick", "main-full"):
+            runs = "\n".join(
+                step.get("run", "")
+                for step in workflow["jobs"][job_name]["steps"]
+                if isinstance(step.get("run"), str)
+            )
+            with self.subTest(job=job_name):
+                self.assertIn(
+                    "python -m pytest tools/load/tests",
+                    runs,
+                )
+                self.assertIn(
+                    "--junitxml=test-results/load-tools-junit.xml",
+                    runs,
+                )
+                self.assertIn("--suite load-tools", runs)
+                self.assertIn("--report test-results/load-tools-junit.xml", runs)
+                self.assertIn("load-tools=test-results/load-tools-junit.xml", runs)
 
     def test_pip_audit_ignores_file_is_valid_and_empty(self) -> None:
         self.assertEqual(load_and_validate_ignores(DEFAULT_IGNORES_PATH), [])

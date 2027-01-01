@@ -7,6 +7,7 @@
     "e2e": [],
     "contracts-backend": [],
     "contracts-frontend": [],
-    "contracts-infra": []
+    "contracts-infra": [],
+    "load-tools": []
   }
 }
