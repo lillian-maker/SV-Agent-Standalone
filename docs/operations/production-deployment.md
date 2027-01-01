@@ -1,6 +1,6 @@
 # 生产部署与验收
 
-> 更新日期：2027-01-01（W5-V2 按 `a214c6c2` 校准当前路由计数 `151`、pull-only 部署命令、必填变量与 `apps/studio` 双源拓扑；§9–§13 保留 2026-11 历史实测原文）
+> 更新日期：2027-01-01（W5-FIX2 按 `06747958` 校准 `ROUTE_AUTH_POLICIES` 路由计数 `156` 与回滚默认 MCP 健康检查；§9–§13 保留 2026-11 历史实测原文）
 >
 > 状态：当前 `web` 镜像由 `apps/web/Dockerfile` 内置 `studio-build` 阶段构建，将卖家端 `apps/studio/dist` 挂于根路径 `/`（静态资源 `/_studio/`），旧调试台隔离于 `/ops/`（真实 IP 白名单），MCP 协议由独立源 `mcp-gateway`（端口 `8081`）承载；详见 §19 与 [上线运行手册](launch-runbook.md)。旧版 `<PUBLIC_DOMAIN>/` + `<PUBLIC_DOMAIN>/console/` 过渡形态及四阶段零停机根路径切流退役见 [legacy-pink-console-retirement.md](legacy-pink-console-retirement.md)；目标架构见 [production-architecture.md](production-architecture.md)。
 
@@ -19,7 +19,7 @@
 
 应用层已启用 **Desktop Bearer v1.2 默认拒绝护栏**（M2-3 / ADR 0013，升级自 M1-1 / ADR 0010 与 M2-2 / ADR 0012）：
 
-- 除 `GET/HEAD /health/live`、`/health/ready` 及 4 条 RFC 9728 公开元数据探测（`/.well-known/oauth-protected-resource`）外，**全部业务接口（`ROUTE_AUTH_POLICIES` 已声明 151 条策略保护路由，另有 `/mcp/v1` 2 条与 `/metrics` 1 条自守卫路由）默认拒绝**；按 `DEC-M2-15`，**经网关的 Desktop Bearer 对外入口路径为 `/api/desktop/v1/*`**（后端 `DesktopPathAliasMiddleware` 在最外层精确改写为内部 `/api/v1/*` 并防穿越；边缘 Nginx 由 M2-4 配置仅在 `/api/desktop/`、`/mcp/v1`、`/mcp/v1/` 恢复 `Authorization`）。客户端通过 `Authorization: Bearer <jwt>` 携带经 Sage OIDC 签发的非对称 JWT（禁止通过 URL 或查询参数传递），并在账务/供给/治理请求中携带 `X-Billing-Account: <uuid>`；直连媒体/导出 Cookie URL 保持 `/api/v1/*`。
+- 除 `EXEMPT_ROUTES`（4 条：`GET/HEAD /health/live`、`/health/ready`）、`PUBLIC_OAUTH_METADATA_ROUTES`（4 条：`/.well-known/oauth-protected-resource` 与 `{subpath:path}`）、`WEB_PUBLIC_AUTH_ROUTES`（5 条：`GET/HEAD /api/v1/auth/login`、`GET/HEAD /api/v1/auth/callback`、`POST /api/v1/auth/exchange`）外，**全部业务接口（`ROUTE_AUTH_POLICIES` 已声明 156 条策略保护路由：65 `web_session` + 77 `desktop_bearer` + 14 `both`，另有自守卫路由：`MCP_SELF_GUARDED_ROUTES` 5 条、`METRICS_SELF_GUARDED_ROUTES` 2 条、`UPLOAD_SIGNATURE_SELF_GUARDED_ROUTES` 1 条）默认拒绝**；按 `DEC-M2-15`，**经网关的 Desktop Bearer 对外入口路径为 `/api/desktop/v1/*`**（后端 `DesktopPathAliasMiddleware` 在最外层精确改写为内部 `/api/v1/*` 并防穿越；边缘 Nginx 由 M2-4 配置仅在 `/api/desktop/`、`/mcp/v1`、`/mcp/v1/` 恢复 `Authorization`）。客户端通过 `Authorization: Bearer <jwt>` 携带经 Sage OIDC 签发的非对称 JWT（禁止通过 URL 或查询参数传递），并在账务/供给/治理请求中携带 `X-Billing-Account: <uuid>`；直连媒体/导出 Cookie URL 保持 `/api/v1/*`。
 - **M1 静态 `X-Access-Token` 已默认关闭**（`REM_BREAK_GLASS_ACCESS_ENABLED=false`）；仅在明确需要兼容无 Sage OIDC 的形态 A 部署时显式开启（见 §2.2）。
 - 验签仅允许 `RS256/384/512` 与 `ES256/384/512`（PyJWT + `SsrfGuard` JWKS 缓存），严格拒绝 `jku`/`x5u`/`jwk`/`x5c`、非 raw `r||s` ECDSA 签名及 `alg`/JWK 错配；每条路由按 `desktop.commerce.read`、`desktop.store`、`desktop.governance.write` 三档 scope 与租户角色（治理写要求 `owner`/`billing_admin`）强制校验。
 - 浏览器直载资源（成片 `<video>`、评审包 ZIP、素材文件、动作参考、脚本导出）通过受保护的 `POST /api/v1/auth/resource-tickets` 换取短时效（默认 120s）**`v3`** 资源绑定 `HttpOnly; SameSite=Strict` Cookie：
@@ -389,6 +389,7 @@ S1-S6 六个场景均已完成技术门和人工验收；技术 warn、人工结
   ```bash
   ./infra/ops/rollback_release.sh --to-tag sha-<上一提交哈希> --env-file .env
   ```
+  当 compose 编排包含 `mcp-gateway` 且未传 `--mcp-health-url` 时，脚本默认读取 `--env-file` 中的 `REM_MCP_BIND_PORT`（缺失或为空时回退 `8081`）并校验 `http://127.0.0.1:${REM_MCP_BIND_PORT:-8081}/health/live`；显式传入 `--mcp-health-url` 时以参数为准。
 - **单项配置回退**：
   - 容器 `healthcheck` 只检查 `/health/live`，不会因数据库或 COS 短暂抖动重启容器。
   - `REM_HEALTH_READY_REQUIRE_WORKER=false` 可临时关闭 Worker 探针（仅应急排障用）。

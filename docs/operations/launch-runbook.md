@@ -18,8 +18,8 @@
 
 | 变量名 | 用途 | 默认值 / 要求 |
 | --- | --- | --- |
-| `REM_DATABASE_URL` | PostgreSQL 异步连接串 | 必填，不含开发默认密码 |
-| `REM_POSTGRES_PASSWORD` | `local-db` profile 或模板连接串密码 | 使用模板或 `local-db` 时必填 |
+| `REM_DATABASE_URL` | PostgreSQL 异步连接串 | 外部库必填，不含开发默认密码。**`--profile local-db` 注意**：内置 `postgres` 服务的 `POSTGRES_USER` 与 `POSTGRES_DB` 均固定为 `reverse_engineer_mode`；启用 `local-db` 时建议省略本项（复用内置模板），或确保显式值中的用户名、库名均为 `reverse_engineer_mode`、主机为 `postgres:5432` 且密码与 `REM_POSTGRES_PASSWORD` 一致（否则 `migrate` 鉴权失败） |
+| `REM_POSTGRES_PASSWORD` | `local-db` profile 或模板连接串密码 | 使用模板或 `local-db` 时必填；若复用内置 `REM_DATABASE_URL` 模板，避免使用含 `/`、`+`、`@`、`:`、`#` 等 URL 保留字符（推荐 `token_hex` 或 `token_urlsafe`） |
 | `REM_REDIS_PASSWORD` | Redis `requirepass` 密码 | 必填，强随机 |
 | `REM_CREDENTIAL_ENCRYPTION_KEY` | Provider 密钥 Fernet 加密键 | 必填；轮换配合 `*_PREVIOUS` |
 | `REM_IDENTITY_HASH_KEY` | 邮箱/手机/IP/UA/Store API Key HMAC-SHA256 密钥 | 必填，强随机 |
@@ -34,6 +34,12 @@
 | `REM_COS_BUCKET` / `REGION` / `SECRET_ID` / `SECRET_KEY` / `PREFIX` | 私有腾讯云 COS 对象存储 | 使用最小权限 CAM 子账号；**注意**：客户端采用 COS v5 SHA-1 签名，不兼容 S3 SigV4（MinIO） |
 
 部署前核验前端镜像：`apps/web/scripts/verify-web-image.sh <web-image-tag> <host-port>`。
+
+> **本地从零部署（`--profile local-db`）踩坑提示（W5-FIX2 实测）**：
+> - `infra/docker-compose.prod.yml` 为严格 pull-only，本地构建演练**必须**叠加 `-f infra/docker-compose.prod.build.yml` 并使用 `up -d --build`，同时将 `REM_API_IMAGE` / `REM_WEB_IMAGE` / `REM_MCP_IMAGE` / `REM_IMAGE_TAG` 设为本地标签（否则默认 `sv-agent-*:prod` 会在无仓库时拉取失败）。
+> - `REM_POSTGRES_PASSWORD`、`REM_REDIS_PASSWORD`、`REM_CREDENTIAL_ENCRYPTION_KEY`、`REM_IDENTITY_HASH_KEY`、`REM_RESOURCE_TICKET_SECRET`、`REM_METRICS_SCRAPE_TOKEN` 缺任一项会在 `docker compose config` 阶段即被 `:?` 阻断；而 `REM_SAGE_DESKTOP_OIDC_{ISSUER,JWKS_URI,AUDIENCE}` 在 compose 中默认空串，会在 **`api` 容器启动校验阶段** fail-closed（`REM_BREAK_GLASS_ACCESS_ENABLED=false` 时必填）。
+> - `REM_WEB_BIND_PORT` / `REM_MCP_BIND_PORT` 默认绑定回环 `8080` / `8081`；本机若已有其他服务占用，请在 `.env` 中改用未占用端口（如隔离演练 `16xxx`）。
+> - 在 `REM_SAGE_WEB_AUTH_ENABLED=false` 且 `REM_WEB_TICKET_AUTH_ENABLED=false` 的最小配置下，可不填 `REM_WEB_SESSION_SECRET` 启动至 `/health/ready=200`（启用网页登录或 D13 票据时必填）；宿主机若开启代理，执行本地 compose 与 `curl` 前须去掉代理环境变量（见 §9）。
 
 ## 3. 功能开关与硬锁清单
 
@@ -120,11 +126,11 @@ docker compose -p sv-agent-prod -f infra/docker-compose.prod.yml \
 **推荐原则：只回滚镜像，不做数据库降级（expand-only / forward-only）**。
 
 ```bash
-./infra/ops/rollback_release.sh --to-tag sha-<上一提交哈希> --env-file .env \
-  --mcp-health-url http://127.0.0.1:8081/health/live
+./infra/ops/rollback_release.sh --to-tag sha-<上一提交哈希> --env-file .env
 ```
 
-- 脚本已覆盖 `api`、`worker`、`reconciler`、`web` 与（若编排存在）`mcp-gateway`（W5-V2 修复了原脚本遗漏 `mcp-gateway` / `REM_MCP_IMAGE` 的缺陷；本地仓库回滚演练 `infra/ops/drill_registry_rollback.sh` 实测 `build_push_s=7s`、`deploy_v2_s=36s`、回滚 `19s`、`api` 与 `mcp-gateway` 均切回 `sha-drill-v1`）。
+- 当编排包含 `mcp-gateway` 且未传 `--mcp-health-url` 时，脚本默认从 `--env-file` 读取 `REM_MCP_BIND_PORT`（缺失或为空时回退 `8081`）并校验 `http://127.0.0.1:${REM_MCP_BIND_PORT:-8081}/health/live`；显式传入 `--mcp-health-url` 时以参数为准。
+- 脚本已覆盖 `api`、`worker`、`reconciler`、`web` 与（若编排存在）`mcp-gateway`（W5-V2 修复了原脚本遗漏 `mcp-gateway` / `REM_MCP_IMAGE` 的缺陷，W5-FIX2 补齐默认检查 `mcp-gateway` 健康探针与 `--help` 说明，并修复未传 `--profile` 时 Bash 3.2 空数组展开报错；本地仓库回滚演练 `infra/ops/drill_registry_rollback.sh` 实测 `api` 与 `mcp-gateway` 均切回 `sha-drill-v1`）。
 - `/health/ready` 的 `alembic_head` 探针允许数据库版本**等于或新于**旧镜像代码 head。
 - **跨 `0042` 回滚的重要限制（W5-V2 B.3 实测）**：将 `a214c6c2` 镜像无降级回滚至 `be4399b` 时，容器启动与 `/health/ready` 虽为 `200`（`20.9s`），但 `be4399b` 的 `VideoProjectRepository.get()` / `list_recent()` 读取 `0042` 写入的 `status='cancelled'` 行会抛出 `ValueError: 'cancelled' is not a valid VideoProjectStatus`。若线上已存在 `cancelled` 项目，应**向前修复**或仅回滚至支持 `0042` 的镜像版本。
 - **严禁盲目执行 `alembic downgrade`**：迁移 `0041_avatar_licensing_dubbing` 在存在任意 B9 数据（账本/提交/对账 B9 操作或 4 张 B9 表非空）时**按设计拒绝降级**（实测报错 `Refusing downgrade 0041->0040: platform_licensed_talent_assets contains 1 rows...`，事务回滚后停留在 `0042`）；即使无 B9 数据，降级 `0042→0032`（实测 `1.914s`）也会将 `cancelled` 改写为 `failed` 并**删除 33 张表**。

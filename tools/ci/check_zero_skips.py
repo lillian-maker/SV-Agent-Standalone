@@ -343,6 +343,7 @@ def main(argv: list[str] | None = None) -> int:
             "contracts-backend",
             "contracts-frontend",
             "contracts-infra",
+            "load-tools",
         ),
     )
     parser.add_argument(

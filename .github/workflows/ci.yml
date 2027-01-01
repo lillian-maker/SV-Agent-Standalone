@@ -90,6 +90,14 @@ jobs:
           uv run --project apps/api ruff format --check tools/ci tools/repo_slimming
           MYPYPATH=apps/api uv run --project apps/api python -m mypy --explicit-package-bases tools/ci tools/repo_slimming
           uv run --project apps/api python -m unittest discover -s tools/repo_slimming/tests -v
+          mkdir -p test-results
+          uv run --project apps/api python -m pytest tools/load/tests -q -rs --junitxml=test-results/load-tools-junit.xml
+          uv run --project apps/api python -m tools.ci.check_zero_skips \
+            --suite load-tools \
+            --format junit \
+            --report test-results/load-tools-junit.xml \
+            --allowlist tools/ci/allowed_skips.json \
+            --summary-file "$GITHUB_STEP_SUMMARY"
           uv run --project apps/api python -m tools.ci.check_config_parity
           uv run --project apps/api python -m tools.ci.ffmpeg_media_manifest --check
           uv run --project apps/api python -m tools.ci.check_acceptance_ledger --check-template
@@ -220,6 +228,7 @@ jobs:
             --frontend-json apps/web/test-results/contracts-frontend-report.json \
             --infra-junit test-results/contracts-infra-junit.xml \
             --extra-junit backend-quick=test-results/backend-quick-junit.xml \
+            --extra-junit load-tools=test-results/load-tools-junit.xml \
             --extra-vitest frontend-unit=apps/web/test-results/frontend-report.json \
             --stage bundle-budget=pass \
             --stage prod-compose-config=pass \
@@ -352,6 +361,14 @@ jobs:
           uv run --project apps/api ruff format --check tools/ci tools/repo_slimming
           MYPYPATH=apps/api uv run --project apps/api python -m mypy --explicit-package-bases tools/ci tools/repo_slimming
           uv run --project apps/api python -m unittest discover -s tools/repo_slimming/tests -v
+          mkdir -p test-results
+          uv run --project apps/api python -m pytest tools/load/tests -q -rs --junitxml=test-results/load-tools-junit.xml
+          uv run --project apps/api python -m tools.ci.check_zero_skips \
+            --suite load-tools \
+            --format junit \
+            --report test-results/load-tools-junit.xml \
+            --allowlist tools/ci/allowed_skips.json \
+            --summary-file "$GITHUB_STEP_SUMMARY"
           uv run --project apps/api python -m tools.ci.check_config_parity
           uv run --project apps/api python -m tools.ci.ffmpeg_media_manifest --check
           uv run --project apps/api python -m tools.ci.check_acceptance_ledger --check-template
@@ -621,6 +638,7 @@ jobs:
           if [ -f test-results/contracts-backend-junit.xml ] && [ -f test-results/contracts-frontend-report.json ] && [ -f test-results/contracts-infra-junit.xml ]; then
             extra_args=()
             [ -f test-results/backend-junit.xml ] && extra_args+=(--extra-junit "backend-full=test-results/backend-junit.xml")
+            [ -f test-results/load-tools-junit.xml ] && extra_args+=(--extra-junit "load-tools=test-results/load-tools-junit.xml")
             [ -f test-results/frontend-report.json ] && extra_args+=(--extra-vitest "frontend-unit=test-results/frontend-report.json")
             for run_idx in 1 2 3; do
               [ -f "test-results/e2e-run-${run_idx}.json" ] && extra_args+=(--extra-playwright "e2e-run-${run_idx}=test-results/e2e-run-${run_idx}.json")
