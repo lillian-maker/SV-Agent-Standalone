@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "gitCommitHash": "5454d1f157c43c0df770202bf16c7b28e895be63",
-  "generatedAt": "2027-01-01T00:49:17.162206Z",
+  "gitCommitHash": "c660382cd67d670bacb8b7bf4a0c4a9038bc077d",
+  "generatedAt": "2027-01-01T01:28:20.551370Z",
   "files": {
     ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md": {
       "filePath": ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md",
@@ -115785,7 +115785,7 @@
     },
     "apps/studio/src/features/events/__tests__/useProjectEventStream.test.tsx": {
       "filePath": "apps/studio/src/features/events/__tests__/useProjectEventStream.test.tsx",
-      "contentHash": "6db86a4a25080044daf0de1b491b86ff87262ccd43d674298ddfb8c47e1e8eef",
+      "contentHash": "11c392c489db92c27da14748909b6ac7a2d479c12ad5e5a6f0fea9210896fa56",
       "functions": [
         {
           "name": "createWrapper",
@@ -115870,12 +115870,12 @@
         }
       ],
       "exports": [],
-      "totalLines": 248,
+      "totalLines": 399,
       "hasStructuralAnalysis": true
     },
     "apps/studio/src/features/events/useProjectEventStream.ts": {
       "filePath": "apps/studio/src/features/events/useProjectEventStream.ts",
-      "contentHash": "30f810ccbb05295aef438309f6eb0669d57da33c59337a630921c25b0c29574b",
+      "contentHash": "8db4f6857b80c7482d84036fe87f524b04360a7af7458b4c73ecf2ea96f6048d",
       "functions": [
         {
           "name": "parseSseChunk",
@@ -115901,7 +115901,7 @@
           ],
           "returnType": "UseProjectEventStreamResult",
           "exported": true,
-          "lineCount": 255
+          "lineCount": 275
         }
       ],
       "classes": [],
@@ -115954,7 +115954,7 @@
       "exports": [
         "useProjectEventStream"
       ],
-      "totalLines": 355,
+      "totalLines": 374,
       "hasStructuralAnalysis": true
     },
     "apps/studio/src/features/locales/LocaleDerivationPage.tsx": {
@@ -118701,7 +118701,7 @@
     },
     "apps/studio/src/features/projects/shared/statusMap.ts": {
       "filePath": "apps/studio/src/features/projects/shared/statusMap.ts",
-      "contentHash": "79800596fed82fdbfaf55f4731d1f6ee1d1ce0c7fd8156f404fe1a167ca9e4dd",
+      "contentHash": "bc3f0ae04cc956eeded99a92abe89677de82851aa6a19f867bf144bf72de8475",
       "functions": [
         {
           "name": "formatCredits",
@@ -118886,7 +118886,7 @@
         "applyStreamEventToProject",
         "applyStreamEventToShots"
       ],
-      "totalLines": 660,
+      "totalLines": 661,
       "hasStructuralAnalysis": true
     },
     "apps/studio/src/features/projects/shared/types.ts": {
@@ -119230,7 +119230,7 @@
     },
     "apps/studio/src/features/projects/workspace/__tests__/ProjectWorkspacePage.test.tsx": {
       "filePath": "apps/studio/src/features/projects/workspace/__tests__/ProjectWorkspacePage.test.tsx",
-      "contentHash": "a76155cece489fa2a0088313fe46217facc1cdb1695195ee8ec859204cab4b15",
+      "contentHash": "091c8d2c7ae035b7e11847490fc0fcaa82e7ccb5aa084af2d67d488fa6453666",
       "functions": [
         {
           "name": "makeShot",
@@ -119413,7 +119413,7 @@
         }
       ],
       "exports": [],
-      "totalLines": 1188,
+      "totalLines": 1349,
       "hasStructuralAnalysis": true
     },
     "apps/studio/src/features/projects/workspace/__tests__/StoryboardReviewFlow.test.tsx": {
@@ -121124,7 +121124,7 @@
     },
     "apps/studio/src/features/projects/workspace/hooks/useWorkspaceData.ts": {
       "filePath": "apps/studio/src/features/projects/workspace/hooks/useWorkspaceData.ts",
-      "contentHash": "9874cdeec97394b9327315008e515aa21fa57ad000152d0337513977d94fbdf0",
+      "contentHash": "55a8a58fe082187899ffdb5955dcb03f81cd1f95796d0aa1dbe332247d9489e3",
       "functions": [
         {
           "name": "buildWorkspaceGlobalTaskItem",
@@ -121141,7 +121141,7 @@
             "projectId"
           ],
           "exported": true,
-          "lineCount": 660
+          "lineCount": 668
         }
       ],
       "classes": [],
@@ -121262,7 +121262,7 @@
         "buildWorkspaceGlobalTaskItem",
         "useWorkspaceData"
       ],
-      "totalLines": 777,
+      "totalLines": 784,
       "hasStructuralAnalysis": true
     },
     "apps/studio/src/features/projects/workspace/workspaceMessages.ts": {
@@ -151056,6 +151056,65 @@
       "imports": [],
       "exports": [],
       "totalLines": 291,
+      "hasStructuralAnalysis": true
+    },
+    "apps/studio/src/features/projects/shared/__tests__/statusMap.test.ts": {
+      "filePath": "apps/studio/src/features/projects/shared/__tests__/statusMap.test.ts",
+      "contentHash": "098243a8a40576aac86961acc9f704a1dfaf14515086be8ece84b9b59c364bee",
+      "functions": [
+        {
+          "name": "makeShot",
+          "params": [
+            "id",
+            "position",
+            "overrides"
+          ],
+          "returnType": "ShotOutput"
+        },
+        {
+          "name": "makeEvent",
+          "params": [
+            "sequence",
+            "event_type",
+            "payload"
+          ],
+          "returnType": "ProjectStreamEvent"
+        }
+      ],
+      "classes": [],
+      "imports": [
+        {
+          "source": "vitest",
+          "specifiers": [
+            "describe",
+            "expect",
+            "it"
+          ]
+        },
+        {
+          "source": "../../../../api/types",
+          "specifiers": [
+            "ProjectStreamEvent"
+          ]
+        },
+        {
+          "source": "../statusMap",
+          "specifiers": [
+            "applyStreamEventToProject",
+            "applyStreamEventToShots"
+          ]
+        },
+        {
+          "source": "../types",
+          "specifiers": [
+            "ShotListOutput",
+            "ShotOutput",
+            "StudioProjectDetailOutput"
+          ]
+        }
+      ],
+      "exports": [],
+      "totalLines": 124,
       "hasStructuralAnalysis": true
     }
   }
