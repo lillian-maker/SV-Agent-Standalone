@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "gitCommitHash": "38435a9f42a9e18e485112b272c010a76ffc892c",
-  "generatedAt": "2027-01-01T06:48:41.325265Z",
+  "gitCommitHash": "e7c5bfbe65d8e0e2a2bf825cc9f05418e970a055",
+  "generatedAt": "2027-01-01T10:13:59.786298Z",
   "files": {
     ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md": {
       "filePath": ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md",
@@ -11071,7 +11071,7 @@
     },
     "apps/api/app/adapters/providers/openai_compatible.py": {
       "filePath": "apps/api/app/adapters/providers/openai_compatible.py",
-      "contentHash": "e372ffcc369df9f4384abfaf53c2efa405fa6969e79ec2b279db3a53daa16de1",
+      "contentHash": "109d21f3ef85756c0bc3403dc3c4767bb88c4ecc8436f8e767664861a8215a6f",
       "functions": [
         {
           "name": "_strict_json_schema",
@@ -11103,9 +11103,8 @@
             "_schema_text",
             "_request_completion"
           ],
-          "properties": [],
           "exported": true,
-          "lineCount": 132
+          "lineCount": 138
         }
       ],
       "imports": [
@@ -11156,7 +11155,7 @@
         "OpenAICompatibleScriptProvider",
         "_strip_json_fence"
       ],
-      "totalLines": 171,
+      "totalLines": 176,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/adapters/providers/tencent_billing.py": {
@@ -11858,7 +11857,7 @@
     },
     "apps/api/app/adapters/providers/tokenhub_text.py": {
       "filePath": "apps/api/app/adapters/providers/tokenhub_text.py",
-      "contentHash": "05672826d6d91c2085713b6d4bb781785dcdbba2c38e235cb815f0e5cd86d64d",
+      "contentHash": "4232488120c7ea44adbf93b8676034c883e71715957affc3d8558ba0efeb9f38",
       "functions": [
         {
           "name": "_raise_for_status",
@@ -11867,7 +11866,7 @@
           ],
           "returnType": "None",
           "exported": true,
-          "lineCount": 25
+          "lineCount": 40
         },
         {
           "name": "_provider_message",
@@ -11877,6 +11876,24 @@
           "returnType": "str",
           "exported": true,
           "lineCount": 16
+        },
+        {
+          "name": "_usage_token_counts",
+          "params": [
+            "usage"
+          ],
+          "returnType": "tuple[int | None, int | None, int | None]",
+          "exported": true,
+          "lineCount": 24
+        },
+        {
+          "name": "_safe_token_int",
+          "params": [
+            "value"
+          ],
+          "returnType": "int | None",
+          "exported": true,
+          "lineCount": 4
         },
         {
           "name": "_strip_json_fence",
@@ -11895,9 +11912,8 @@
             "__init__",
             "generate"
           ],
-          "properties": [],
           "exported": true,
-          "lineCount": 93
+          "lineCount": 183
         }
       ],
       "imports": [
@@ -11946,7 +11962,7 @@
         "_provider_message",
         "_strip_json_fence"
       ],
-      "totalLines": 187,
+      "totalLines": 311,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/adapters/providers/tokenhub_video.py": {
@@ -39036,7 +39052,7 @@
     },
     "apps/api/app/application/video_project_executor.py": {
       "filePath": "apps/api/app/application/video_project_executor.py",
-      "contentHash": "449a278a9066c30242e12a827736cefdb17bc8c10344cc14ec71521868f9b60a",
+      "contentHash": "e266e35521187011322ae3629e24ea28ef3fb9c599171dc2d722b1ab23c4a419",
       "functions": [
         {
           "name": "_short_idempotency_key",
@@ -39052,9 +39068,7 @@
         {
           "name": "_build_tts_request",
           "params": [
-            "project",
-            "tts_model",
-            "default_voice_id"
+            "project"
           ],
           "returnType": "TtsRequest",
           "exported": true,
@@ -39063,9 +39077,7 @@
         {
           "name": "compute_tts_input_digest",
           "params": [
-            "project",
-            "tts_model",
-            "default_voice_id"
+            "project"
           ],
           "returnType": "str | None",
           "exported": true,
@@ -39075,10 +39087,7 @@
           "name": "_tts_output_from_receipt",
           "params": [
             "receipt",
-            "output_root",
-            "fallback_text",
-            "fallback_voice_id",
-            "fallback_model"
+            "output_root"
           ],
           "returnType": "dict[str, Any] | None",
           "exported": true,
@@ -39094,6 +39103,15 @@
           "lineCount": 6
         },
         {
+          "name": "_extract_reasoning_tokens",
+          "params": [
+            "usage"
+          ],
+          "returnType": "int | None",
+          "exported": true,
+          "lineCount": 10
+        },
+        {
           "name": "_resolve_text_model_hint",
           "params": [
             "provider"
@@ -39104,13 +39122,7 @@
         },
         {
           "name": "_price_card_cost_fallback",
-          "params": [
-            "operation",
-            "model",
-            "units",
-            "resolution",
-            "usage_estimated"
-          ],
+          "params": [],
           "returnType": "dict[str, Any]",
           "exported": true,
           "lineCount": 32
@@ -39278,8 +39290,7 @@
           "params": [
             "project",
             "output_root",
-            "expected_duration",
-            "project_dir"
+            "expected_duration"
           ],
           "returnType": "tuple[Path | None, int]",
           "exported": true,
@@ -39392,8 +39403,7 @@
         {
           "name": "_schema_for",
           "params": [
-            "step_key",
-            "fact_bound"
+            "step_key"
           ],
           "returnType": "dict[str, Any]",
           "exported": true,
@@ -39412,8 +39422,7 @@
           "name": "_text_prompt",
           "params": [
             "project",
-            "step",
-            "fact_bundle"
+            "step"
           ],
           "returnType": "str",
           "exported": true,
@@ -39474,7 +39483,6 @@
           "methods": [
             "__init__"
           ],
-          "properties": [],
           "exported": true,
           "lineCount": 11
         },
@@ -39483,7 +39491,6 @@
           "methods": [
             "__init__"
           ],
-          "properties": [],
           "exported": true,
           "lineCount": 11
         },
@@ -39492,7 +39499,6 @@
           "methods": [
             "__init__"
           ],
-          "properties": [],
           "exported": true,
           "lineCount": 20
         },
@@ -39527,9 +39533,8 @@
             "_tts",
             "_assemble"
           ],
-          "properties": [],
           "exported": true,
-          "lineCount": 2072
+          "lineCount": 2144
         }
       ],
       "imports": [
@@ -39868,7 +39873,7 @@
         "_video_defaults",
         "_clip_paths"
       ],
-      "totalLines": 3432,
+      "totalLines": 3517,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/application/video_project_facts.py": {
@@ -40012,7 +40017,7 @@
     },
     "apps/api/app/application/video_project_journal.py": {
       "filePath": "apps/api/app/application/video_project_journal.py",
-      "contentHash": "44e731a2ba84825e8150223371afa9cf786b7c5d36874184e76b92e46a6533e6",
+      "contentHash": "ebd73fa63d19fd23122250beb0a544e16bef50adc9458c3130b51dea8505e379",
       "functions": [
         {
           "name": "find_legacy_unreconciled_items",
@@ -40039,8 +40044,7 @@
           "params": [
             "session",
             "project_id",
-            "step_key",
-            "tts_input_digest"
+            "step_key"
           ],
           "returnType": "UnreconciledSubmit | None",
           "exported": true,
@@ -40088,9 +40092,8 @@
             "_tts_completed",
             "_append"
           ],
-          "properties": [],
           "exported": true,
-          "lineCount": 1290
+          "lineCount": 1292
         }
       ],
       "imports": [
@@ -40239,7 +40242,7 @@
         "find_unreconciled_for_step",
         "DbVideoProjectStepJournal"
       ],
-      "totalLines": 1487,
+      "totalLines": 1488,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/application/video_project_reconciliation.py": {
@@ -45880,8 +45883,37 @@
     },
     "apps/api/app/domain/providers/model_routes.py": {
       "filePath": "apps/api/app/domain/providers/model_routes.py",
-      "contentHash": "e1ba2d6212c63a037a9b688ef2be2141b9b08f801215a97bda12b69e94208e84",
+      "contentHash": "e21807a81a3d4518d103ff55da9fc8428a15e67f2556ab25962bc8ad0d8274da",
       "functions": [
+        {
+          "name": "resolve_tokenhub_text_model",
+          "params": [
+            "environment"
+          ],
+          "returnType": "str",
+          "exported": true,
+          "lineCount": 7
+        },
+        {
+          "name": "effective_candidate_model",
+          "params": [
+            "candidate",
+            "credential"
+          ],
+          "returnType": "str",
+          "exported": true,
+          "lineCount": 13
+        },
+        {
+          "name": "effective_candidate_thinking",
+          "params": [
+            "candidate",
+            "effective_model"
+          ],
+          "returnType": "ThinkingMode | None",
+          "exported": true,
+          "lineCount": 13
+        },
         {
           "name": "model_route",
           "params": [
@@ -45889,37 +45921,25 @@
           ],
           "returnType": "ModelRoute",
           "exported": true,
-          "lineCount": 5
+          "lineCount": 22
         }
       ],
       "classes": [
         {
           "name": "JsonMode",
           "methods": [],
-          "properties": [],
           "exported": true,
           "lineCount": 3
         },
         {
           "name": "ModelCandidate",
           "methods": [],
-          "properties": [
-            "provider_key",
-            "model",
-            "json_mode",
-            "max_tokens",
-            "temperature"
-          ],
           "exported": true,
-          "lineCount": 6
+          "lineCount": 7
         },
         {
           "name": "ModelRoute",
           "methods": [],
-          "properties": [
-            "role",
-            "candidates"
-          ],
           "exported": true,
           "lineCount": 3
         }
@@ -45950,7 +45970,7 @@
         "ModelRoute",
         "model_route"
       ],
-      "totalLines": 129,
+      "totalLines": 150,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/domain/sage_contracts/__init__.py": {
@@ -56836,33 +56856,18 @@
     },
     "apps/api/app/ports/text_provider.py": {
       "filePath": "apps/api/app/ports/text_provider.py",
-      "contentHash": "8f0806382f57b52dae6dfa72ff02f26d9859152f0febeb5f806d4b0f64fb67e2",
+      "contentHash": "1ffde07128251c199ec61cb6b4b626648e87707294abc843368090217281eb02",
       "functions": [],
       "classes": [
         {
           "name": "TextGenerationRequest",
           "methods": [],
-          "properties": [
-            "model",
-            "system_prompt",
-            "user_prompt",
-            "json_schema",
-            "json_mode",
-            "max_tokens",
-            "temperature",
-            "image_data_uris"
-          ],
           "exported": true,
-          "lineCount": 11
+          "lineCount": 12
         },
         {
           "name": "TextGenerationResult",
           "methods": [],
-          "properties": [
-            "model",
-            "content",
-            "usage"
-          ],
           "exported": true,
           "lineCount": 6
         },
@@ -56871,70 +56876,58 @@
           "methods": [
             "__init__"
           ],
-          "properties": [
-            "default_allow_fallback",
-            "default_submit_outcome"
-          ],
           "exported": true,
           "lineCount": 21
         },
         {
           "name": "TextProviderRateLimited",
           "methods": [],
-          "properties": [
-            "default_allow_fallback",
-            "default_submit_outcome"
-          ],
           "exported": true,
           "lineCount": 4
         },
         {
           "name": "TextProviderUnavailable",
           "methods": [],
-          "properties": [
-            "default_allow_fallback",
-            "default_submit_outcome"
-          ],
           "exported": true,
           "lineCount": 4
         },
         {
           "name": "TextProviderAuthError",
           "methods": [],
-          "properties": [
-            "default_allow_fallback",
-            "default_submit_outcome"
-          ],
           "exported": true,
           "lineCount": 4
         },
         {
           "name": "TextInputUnsupported",
           "methods": [],
-          "properties": [
-            "default_allow_fallback",
-            "default_submit_outcome"
-          ],
           "exported": true,
           "lineCount": 4
         },
         {
           "name": "TextOutputInvalid",
-          "methods": [],
-          "properties": [
-            "default_allow_fallback",
-            "default_submit_outcome"
+          "methods": [
+            "__init__"
           ],
           "exported": true,
-          "lineCount": 4
+          "lineCount": 27
+        },
+        {
+          "name": "TextOutputTruncated",
+          "methods": [
+            "__init__"
+          ],
+          "exported": true,
+          "lineCount": 26
         },
         {
           "name": "TextBudgetExceeded",
           "methods": [],
-          "properties": [
-            "default_allow_fallback",
-            "default_submit_outcome"
-          ],
+          "exported": true,
+          "lineCount": 4
+        },
+        {
+          "name": "TextProviderAccountNotReady",
+          "methods": [],
           "exported": true,
           "lineCount": 4
         },
@@ -56943,7 +56936,6 @@
           "methods": [
             "generate"
           ],
-          "properties": [],
           "exported": true,
           "lineCount": 2
         }
@@ -56978,7 +56970,7 @@
         "TextBudgetExceeded",
         "TextProvider"
       ],
-      "totalLines": 96,
+      "totalLines": 150,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/ports/translation_provider.py": {
@@ -58539,7 +58531,7 @@
     },
     "apps/api/app/worker/tasks.py": {
       "filePath": "apps/api/app/worker/tasks.py",
-      "contentHash": "202db460a17e91c3e0a4b7dbd0cf71740ede7f741e9fe8012d9983d39fd1ec5f",
+      "contentHash": "98e1fd0f9e81cea5d53b18583a56d1c3689a8f3895cd1e8a5e0c2ae2129c7329",
       "functions": [
         {
           "name": "_script_provider_chain",
@@ -58549,23 +58541,21 @@
           ],
           "returnType": "tuple[list[OpenAICompatibleScriptProvider], list[str]]",
           "exported": true,
-          "lineCount": 23
+          "lineCount": 25
         },
         {
           "name": "_run_generation",
           "params": [
-            "job_id",
-            "allow_retry"
+            "job_id"
           ],
           "returnType": "str | None",
           "exported": true,
-          "lineCount": 87
+          "lineCount": 105
         },
         {
           "name": "_run_import",
           "params": [
-            "job_id",
-            "allow_retry"
+            "job_id"
           ],
           "returnType": "str | None",
           "exported": true,
@@ -58591,42 +58581,21 @@
         },
         {
           "name": "_dead_letter_and_fail",
-          "params": [
-            "task_name",
-            "entity_type",
-            "entity_id",
-            "celery_task_id",
-            "retries",
-            "error_code",
-            "error_detail",
-            "shot_version_id"
-          ],
+          "params": [],
           "returnType": "None",
           "exported": true,
           "lineCount": 118
         },
         {
           "name": "_validate_worker_entity_tenant",
-          "params": [
-            "entity_type",
-            "entity_id",
-            "expected_tenant_id"
-          ],
+          "params": [],
           "returnType": "tuple[bool, UUID | None]",
           "exported": true,
           "lineCount": 34
         },
         {
           "name": "_record_tenant_mismatch_dead_letter",
-          "params": [
-            "task_name",
-            "entity_type",
-            "entity_id",
-            "owner_tenant_id",
-            "presented_tenant_id",
-            "celery_task_id",
-            "retries"
-          ],
+          "params": [],
           "returnType": "None",
           "exported": true,
           "lineCount": 44
@@ -58634,13 +58603,7 @@
         {
           "name": "_execute_bounded_task",
           "params": [
-            "task",
-            "task_name",
-            "entity_type",
-            "entity_id",
-            "tenant_id",
-            "runner",
-            "shot_version_id"
+            "task"
           ],
           "returnType": "str | None",
           "exported": true,
@@ -58673,9 +58636,7 @@
           "params": [
             "task_name",
             "project_id",
-            "tenant_id",
-            "shot_version_id",
-            "queue_name"
+            "tenant_id"
           ],
           "returnType": "None",
           "exported": true,
@@ -58717,12 +58678,11 @@
         {
           "name": "_run_video_project_step",
           "params": [
-            "project_id",
-            "shot_version_id"
+            "project_id"
           ],
           "returnType": "str | None",
           "exported": true,
-          "lineCount": 473
+          "lineCount": 497
         },
         {
           "name": "run_video_project_step",
@@ -58781,7 +58741,6 @@
             "_mark_failed",
             "_proposed_facts"
           ],
-          "properties": [],
           "exported": true,
           "lineCount": 210
         }
@@ -59222,7 +59181,7 @@
         "run_viral_replication_decompose",
         "run_viral_replication_adapt"
       ],
-      "totalLines": 1632,
+      "totalLines": 1640,
       "hasStructuralAnalysis": true
     },
     "apps/api/pyproject.toml": {
@@ -151398,12 +151357,12 @@
     },
     "docs/ops/tokenhub-text-model-override.md": {
       "filePath": "docs/ops/tokenhub-text-model-override.md",
-      "contentHash": "e126e5725818a2950bc0ec059cb78d00721a8b1e7053a683be2a307cd84c2cc9",
+      "contentHash": "cf93ef1a772382d8f285966d490ca8a964f634fb6c0b8432acac1219db3c3a20",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 25,
+      "totalLines": 32,
       "hasStructuralAnalysis": true
     },
     "apps/api/tests/unit/providers/test_w5_fix7_mps_vod_account_not_ready.py": {
@@ -151986,6 +151945,168 @@
       "exports": [],
       "totalLines": 44,
       "hasStructuralAnalysis": true
+    },
+    "apps/api/tests/unit/providers/test_w5_fix9_text_thinking_and_truncation.py": {
+      "filePath": "apps/api/tests/unit/providers/test_w5_fix9_text_thinking_and_truncation.py",
+      "contentHash": "d60f698c835d6860443592e1be9b482f43b6ceb30b2336d6d74ccb7b5014c134",
+      "functions": [
+        {
+          "name": "_text_request",
+          "params": [],
+          "returnType": "TextGenerationRequest",
+          "exported": true,
+          "lineCount": 13
+        },
+        {
+          "name": "_script_request",
+          "params": [],
+          "returnType": "ScriptGenerationRequest",
+          "exported": true,
+          "lineCount": 17
+        },
+        {
+          "name": "test_model_routes_default_thinking_disabled_for_tokenhub_deepseek_only",
+          "params": [
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 28
+        },
+        {
+          "name": "test_tokenhub_text_sends_thinking_disabled_when_configured_and_omits_when_none",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 45
+        },
+        {
+          "name": "test_openai_compatible_script_provider_thinking_optional",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 32
+        },
+        {
+          "name": "test_worker_tasks_passes_thinking_to_text_and_script_providers",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 16
+        },
+        {
+          "name": "test_tokenhub_text_finish_reason_length_with_empty_content_raises_truncated_accepted",
+          "params": [
+            "caplog"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 51
+        },
+        {
+          "name": "test_tokenhub_text_finish_reason_length_with_partial_content_raises_truncated_accepted",
+          "params": [
+            "caplog"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 50
+        },
+        {
+          "name": "test_tokenhub_text_parseable_200_empty_content_stop_is_accepted_failure",
+          "params": [
+            "caplog"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 38
+        },
+        {
+          "name": "test_tokenhub_text_unparseable_200_body_remains_unknown",
+          "params": [
+            "response_factory"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 15
+        },
+        {
+          "name": "test_fallback_text_does_not_fallback_on_accepted_truncation",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 23
+        },
+        {
+          "name": "test_executor_text_truncated_empty_content_settles_without_freezing_and_maps_step_output_invalid",
+          "params": [
+            "tmp_path",
+            "caplog"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 75
+        },
+        {
+          "name": "test_executor_text_unparseable_200_remains_text_submit_unreconciled",
+          "params": [
+            "tmp_path"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 35
+        }
+      ],
+      "classes": [],
+      "totalLines": 517
+    },
+    "apps/api/tests/integration/video/test_w5_fix9_text_truncation_flow.py": {
+      "filePath": "apps/api/tests/integration/video/test_w5_fix9_text_truncation_flow.py",
+      "contentHash": "1f0646614200f9071041f2e0b934750f78517f0dd4c421532026cb605d77da99",
+      "functions": [
+        {
+          "name": "_allow_paid",
+          "params": [
+            "_op"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 2
+        },
+        {
+          "name": "_mark_outbox_published",
+          "params": [
+            "factory",
+            "tid",
+            "proj_id"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 22
+        },
+        {
+          "name": "test_truncated_empty_content_settles_by_usage_without_freezing_and_allows_retry",
+          "params": [
+            "tmp_path",
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 124
+        },
+        {
+          "name": "test_unparseable_200_body_freezes_as_text_submit_unreconciled",
+          "params": [
+            "tmp_path",
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 72
+        }
+      ],
+      "classes": [],
+      "totalLines": 274
     }
   }
 }
