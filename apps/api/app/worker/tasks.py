@@ -86,7 +86,11 @@ from app.domain.providers.errors import (
     CredentialEncryptionUnavailable,
     ProviderCredentialInvalid,
 )
-from app.domain.providers.model_routes import effective_candidate_model, model_route
+from app.domain.providers.model_routes import (
+    effective_candidate_model,
+    effective_candidate_thinking,
+    model_route,
+)
 from app.domain.sage_contracts.error_codes import (
     GENERIC_ASSEMBLY_USER_MESSAGE,
     seller_user_message,
@@ -318,22 +322,23 @@ async def _script_provider_chain(
     route = model_route("script.generate")
     async with factory() as config_session:
         resolved = await build_provider_credential_service(config_session).resolve_route(route)
-    providers = [
-        OpenAICompatibleScriptProvider(
-            client=client,
-            base_url=credential.base_url,
-            model=effective_candidate_model(candidate, credential),
-            api_key=credential.api_key,
-            json_mode=candidate.json_mode.value,
-            max_tokens=candidate.max_tokens,
-            temperature=candidate.temperature,
+    providers = []
+    labels = []
+    for candidate, credential in resolved:
+        model = effective_candidate_model(candidate, credential)
+        providers.append(
+            OpenAICompatibleScriptProvider(
+                client=client,
+                base_url=credential.base_url,
+                model=model,
+                api_key=credential.api_key,
+                json_mode=candidate.json_mode.value,
+                max_tokens=candidate.max_tokens,
+                temperature=candidate.temperature,
+                thinking=effective_candidate_thinking(candidate, model),
+            )
         )
-        for candidate, credential in resolved
-    ]
-    labels = [
-        f"{candidate.provider_key.value}/{effective_candidate_model(candidate, credential)}"
-        for candidate, credential in resolved
-    ]
+        labels.append(f"{candidate.provider_key.value}/{model}")
     return providers, labels
 
 
@@ -1188,6 +1193,9 @@ async def _run_video_project_step(
                         json_mode=candidate.json_mode.value,
                         max_tokens=candidate.max_tokens,
                         temperature=candidate.temperature,
+                        thinking=effective_candidate_thinking(
+                            candidate, effective_candidate_model(candidate, credential)
+                        ),
                     ),
                     effective_candidate_model(candidate, credential),
                 )
