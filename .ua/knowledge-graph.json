@@ -36,8 +36,8 @@
       "GitHub Actions"
     ],
     "description": "商品短视频工作台（Product Video Workbench，历史内部代号 SV-Agent）：覆盖 S1–S5 + FAST 六场景视频流水线、商品事实账本、点数账本与资产库、Desktop Bearer 与 Web BFF 会话/D13 多租户安全底座、Studio 工作台与多镜头合成、独立 MCP 网关、批量多比例公平调度、压测工具链及上线运维 runbook。",
-    "analyzedAt": "2027-01-01T00:49:23.903784Z",
-    "gitCommitHash": "5454d1f157c43c0df770202bf16c7b28e895be63"
+    "analyzedAt": "2027-01-01T01:28:20.551370Z",
+    "gitCommitHash": "c660382cd67d670bacb8b7bf4a0c4a9038bc077d"
   },
   "nodes": [
     {
@@ -51024,7 +51024,7 @@
       "type": "file",
       "name": "useProjectEventStream.test.tsx",
       "filePath": "apps/studio/src/features/events/__tests__/useProjectEventStream.test.tsx",
-      "summary": "针对 useProjectEventStream Hook 的测试文件，使用 MSW 模拟 SSE 帧流并验证事件接收与未授权回调处理。",
+      "summary": "针对 useProjectEventStream Hook 的测试文件，验证断点续传去重、可见性暂停、401 处理、单连接约束、突发帧合并失效与 429/重连快照同步（W5-FIX4）。",
       "tags": [
         "react",
         "test",
@@ -51074,7 +51074,7 @@
       "type": "file",
       "name": "useProjectEventStream.ts",
       "filePath": "apps/studio/src/features/events/useProjectEventStream.ts",
-      "summary": "项目级 SSE 事件流 Hook useProjectEventStream，结合页面可见性与网络状态管理流解析、重连及 React Query 缓存更新。",
+      "summary": "项目级 SSE 事件流 Hook useProjectEventStream，按 chunk 合并 queryClient.invalidateQueries、在 429/503 与重连成功时 resync 快照，并结合页面可见性与网络状态管理重连。",
       "tags": [
         "react",
         "hooks",
@@ -51127,9 +51127,9 @@
       "filePath": "apps/studio/src/features/events/useProjectEventStream.ts",
       "lineRange": [
         100,
-        354
+        374
       ],
-      "summary": "函数 useProjectEventStream（定义于 apps/studio/src/features/events/useProjectEventStream.ts:100-354）。",
+      "summary": "函数 useProjectEventStream（定义于 apps/studio/src/features/events/useProjectEventStream.ts:100-374）。",
       "tags": [
         "typescript",
         "code",
@@ -52999,12 +52999,13 @@
       "type": "file",
       "name": "statusMap.ts",
       "filePath": "apps/studio/src/features/projects/shared/statusMap.ts",
-      "summary": "项目工作台共享状态映射与事件处理工具，涵盖状态徽章样式、失败分类、文案脱敏及 SSE 流事件合并。",
+      "summary": "项目工作台共享状态映射与事件处理工具，涵盖状态徽章样式、失败分类、文案脱敏及 SSE 流事件合并（镜头缓存未就绪时非 progress 事件返回 needsRefetch: true）。",
       "tags": [
         "typescript",
         "工作台",
         "状态映射",
-        "SSE"
+        "SSE",
+        "tested"
       ],
       "complexity": "complex"
     },
@@ -53358,7 +53359,7 @@
       "type": "file",
       "name": "ProjectWorkspacePage.test.tsx",
       "filePath": "apps/studio/src/features/projects/workspace/__tests__/ProjectWorkspacePage.test.tsx",
-      "summary": "ProjectWorkspacePage 的集成与无障碍测试，使用 MSW 与模拟 SSE 流验证工作台核心流程与全局任务栏交互。",
+      "summary": "ProjectWorkspacePage 集成测试，覆盖工作台四道闸门、SSE 合并与断线续传、project 先于 shots 返回时的 F-ACC-007 竞态回归及 429 冷却期轮询收敛（W5-FIX4）。",
       "tags": [
         "test",
         "vitest",
@@ -54303,7 +54304,7 @@
       "type": "file",
       "name": "useWorkspaceData.ts",
       "filePath": "apps/studio/src/features/projects/workspace/hooks/useWorkspaceData.ts",
-      "summary": "工作台核心数据管理 Hook，整合 React Query、项目 SSE 事件流、全局任务状态同步及各类项目与镜头变更操作。",
+      "summary": "工作台核心数据管理 Hook，等待 project 与 shots 快照就绪后建立项目 SSE、在 error 与 reconnecting 状态启用可见性轮询兜底，并同步全局任务状态。",
       "tags": [
         "react",
         "hooks",
@@ -54338,9 +54339,9 @@
       "filePath": "apps/studio/src/features/projects/workspace/hooks/useWorkspaceData.ts",
       "lineRange": [
         117,
-        776
+        784
       ],
-      "summary": "函数 useWorkspaceData（定义于 apps/studio/src/features/projects/workspace/hooks/useWorkspaceData.ts:117-776）。",
+      "summary": "函数 useWorkspaceData（定义于 apps/studio/src/features/projects/workspace/hooks/useWorkspaceData.ts:117-784）。",
       "tags": [
         "typescript",
         "code",
@@ -132221,6 +132222,20 @@
         "pytest"
       ],
       "complexity": "moderate"
+    },
+    {
+      "id": "file:apps/studio/src/features/projects/shared/__tests__/statusMap.test.ts",
+      "type": "file",
+      "name": "statusMap.test.ts",
+      "filePath": "apps/studio/src/features/projects/shared/__tests__/statusMap.test.ts",
+      "summary": "statusMap SSE 事件合并 reducer 单元测试，覆盖缓存未就绪时 shot.succeeded/shot.failed 触发 needsRefetch、shot.progress 不触发重拉及兄弟镜头引用稳定性（W5-FIX4）。",
+      "tags": [
+        "test",
+        "vitest",
+        "状态映射",
+        "SSE"
+      ],
+      "complexity": "simple"
     }
   ],
   "edges": [
@@ -294349,6 +294364,21 @@
       "source": "file:apps/api/app/adapters/db/video_shot_repository.py",
       "target": "file:apps/api/tests/integration/video/test_w5_fix3_submit_attempt_lock_deadlock.py",
       "type": "tested_by"
+    },
+    {
+      "source": "file:apps/studio/src/features/projects/shared/__tests__/statusMap.test.ts",
+      "target": "file:apps/studio/src/features/projects/shared/statusMap.ts",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.7
+    },
+    {
+      "source": "file:apps/studio/src/features/projects/shared/statusMap.ts",
+      "target": "file:apps/studio/src/features/projects/shared/__tests__/statusMap.test.ts",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5,
+      "description": "Path-based pairing (deterministic)"
     }
   ],
   "layers": [

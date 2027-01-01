@@ -192,27 +192,30 @@ export function useProjectEventStream({
       }, computed);
     };
 
-    const handleFrame = (frame: ParsedFrame) => {
+    const handleFrame = (
+      frame: ParsedFrame,
+    ): { invalidateProject: boolean; invalidateShots: boolean } => {
       if (frame.retry !== undefined) {
         serverRetryMs = frame.retry;
       }
-      if (!frame.data) return;
+      if (!frame.data) {
+        return { invalidateProject: false, invalidateShots: false };
+      }
       let parsed: unknown;
       try {
         parsed = JSON.parse(frame.data);
       } catch {
-        return;
+        return { invalidateProject: false, invalidateShots: false };
       }
-      if (!isProjectStreamEvent(parsed)) return;
+      if (!isProjectStreamEvent(parsed)) {
+        return { invalidateProject: false, invalidateShots: false };
+      }
 
       if (parsed.sequence <= lastSeqRef.current || seenSeqsRef.current.has(parsed.sequence)) {
-        return;
+        return { invalidateProject: false, invalidateShots: false };
       }
 
-      if (lastSeqRef.current > 0 && parsed.sequence > lastSeqRef.current + 1) {
-        void queryClient.invalidateQueries({ queryKey: ["studio", "project", projectId] });
-        void queryClient.invalidateQueries({ queryKey: ["studio", "shots", projectId] });
-      }
+      const hasGap = lastSeqRef.current > 0 && parsed.sequence > lastSeqRef.current + 1;
 
       seenSeqsRef.current.add(parsed.sequence);
       lastSeqRef.current = parsed.sequence;
@@ -223,16 +226,15 @@ export function useProjectEventStream({
       }));
       onEventRef.current?.(parsed);
 
-      void queryClient.invalidateQueries({ queryKey: ["studio", "project", projectId] });
-      if (parsed.event_type.startsWith("shot.")) {
-        void queryClient.invalidateQueries({ queryKey: ["studio", "shots", projectId] });
-      }
+      const invalidateShots = hasGap || parsed.event_type.startsWith("shot.");
 
       if (TERMINAL_EVENT_TYPES.has(parsed.event_type)) {
         disposed = true;
         patchState((prev) => ({ ...prev, status: "closed" }));
         activeController?.abort();
       }
+
+      return { invalidateProject: true, invalidateShots };
     };
 
     const connect = async () => {
@@ -286,6 +288,9 @@ export function useProjectEventStream({
             problem.retry_after_seconds !== undefined
               ? Math.min(problem.retry_after_seconds * 1000, maxReconnectMs)
               : undefined;
+          patchState((prev) => ({ ...prev, errorCode: problem.code }));
+          void queryClient.invalidateQueries({ queryKey: ["studio", "project", projectId] });
+          void queryClient.invalidateQueries({ queryKey: ["studio", "shots", projectId] });
           scheduleReconnect(delayMs);
           return;
         }
@@ -295,8 +300,13 @@ export function useProjectEventStream({
           return;
         }
 
+        const wasReconnect = attempt > 1;
         attempt = 0;
         patchState((prev) => ({ ...prev, errorCode: null, status: "connected" }));
+        if (wasReconnect) {
+          void queryClient.invalidateQueries({ queryKey: ["studio", "project", projectId] });
+          void queryClient.invalidateQueries({ queryKey: ["studio", "shots", projectId] });
+        }
 
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
@@ -308,9 +318,19 @@ export function useProjectEventStream({
           buffer += decoder.decode(value, { stream: true });
           const parsed = parseSseChunk(buffer);
           buffer = parsed.rest;
+          let chunkInvalidateProject = false;
+          let chunkInvalidateShots = false;
           for (const frame of parsed.frames) {
-            handleFrame(frame);
+            const flags = handleFrame(frame);
+            if (flags.invalidateProject) chunkInvalidateProject = true;
+            if (flags.invalidateShots) chunkInvalidateShots = true;
             if (disposed) break;
+          }
+          if (chunkInvalidateProject) {
+            void queryClient.invalidateQueries({ queryKey: ["studio", "project", projectId] });
+          }
+          if (chunkInvalidateShots) {
+            void queryClient.invalidateQueries({ queryKey: ["studio", "shots", projectId] });
           }
         }
 

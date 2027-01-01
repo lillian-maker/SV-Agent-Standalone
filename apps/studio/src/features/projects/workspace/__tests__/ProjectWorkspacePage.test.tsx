@@ -1184,4 +1184,166 @@ describe("ProjectWorkspacePage", () => {
     const cardEn = await screen.findByTestId("shot-card-shot-queued-01");
     expect(within(cardEn).getByText("Queued")).toBeInTheDocument();
   });
+
+  it("reveals Assemble button on a single SSE connection when project resolves before shots (W5-FIX4 F-ACC-007 race)", async () => {
+    const serverProject = makeProject({
+      status: "running",
+      gates: [
+        { gate_key: "script", status: "approved", updated_at: "2026-12-31T08:00:00Z" },
+        { gate_key: "keyframes", status: "approved", updated_at: "2026-12-31T08:00:00Z" },
+        { gate_key: "clips", status: "pending", updated_at: null },
+        { gate_key: "final", status: "pending", updated_at: null },
+      ],
+      credits_reserved: 300,
+      credits_settled: 0,
+      credits_released: 0,
+      latest_event_sequence: 1,
+    });
+    const serverShots: ShotListOutput = {
+      project_id: PROJECT_ID,
+      total_duration_seconds: 9,
+      is_legacy_single_clip: false,
+      items: [0, 1, 2].map((i) => makeShot(i, { status: "generating", credits_used: 0 })),
+    };
+    let sseOpenCount = 0;
+    let shotsCallCount = 0;
+
+    server.use(
+      http.get("/api/v1/studio/video-projects/:id", () => HttpResponse.json({ ...serverProject })),
+      http.get("/api/v1/video-projects/:id/shots", async () => {
+        shotsCallCount += 1;
+        const snapshot = serverShots.items.map((s) => ({ ...s }));
+        if (shotsCallCount === 1) {
+          // Delay initial shots response so project resolves first and SSE fires while shots is in-flight.
+          await new Promise((resolve) => setTimeout(resolve, 60));
+        }
+        return HttpResponse.json({ ...serverShots, items: snapshot });
+      }),
+      http.get("/api/v1/video-projects/:id/events/stream", () => {
+        sseOpenCount += 1;
+        if (sseOpenCount > 1) {
+          return HttpResponse.json(
+            {
+              type: "/problems/rate-limited",
+              title: "Too many active streams",
+              status: 429,
+              detail: "Maximum concurrent progress streams (5) reached.",
+              code: "RATE_LIMITED",
+              request_id: "req-w5fix4-race-429",
+            },
+            { status: 429 },
+          );
+        }
+        let seq = 2;
+        const frames: string[] = [];
+        for (const shot of serverShots.items) {
+          const evts = [
+            {
+              sequence: seq++,
+              event_type: "shot.generation_started",
+              project_id: PROJECT_ID,
+              occurred_at: "2026-12-31T08:00:01Z",
+              payload: { shot_id: shot.id, version: 1 },
+            },
+            {
+              sequence: seq++,
+              event_type: "shot.progress",
+              project_id: PROJECT_ID,
+              occurred_at: "2026-12-31T08:00:02Z",
+              payload: { shot_id: shot.id, version: 1, stage: "video", progress_percent: 75 },
+            },
+            {
+              sequence: seq++,
+              event_type: "shot.succeeded",
+              project_id: PROJECT_ID,
+              occurred_at: "2026-12-31T08:00:03Z",
+              payload: { shot_id: shot.id, version: 1, duration_seconds: 3, credits_settled: 100 },
+            },
+          ];
+          shot.status = "succeeded";
+          shot.credits_used = 100;
+          serverProject.latest_event_sequence = evts[2].sequence;
+          for (const e of evts) {
+            frames.push(`id: ${e.sequence}\nevent: ${e.event_type}\nretry: 5000\ndata: ${JSON.stringify(e)}\n\n`);
+          }
+        }
+        return new HttpResponse(frames.join(""), {
+          status: 200,
+          headers: { "Content-Type": "text/event-stream; charset=utf-8" },
+        });
+      }),
+    );
+
+    renderWorkspace();
+    await waitFor(
+      () => expect(screen.getByTestId("btn-assemble-video")).toBeVisible(),
+      { timeout: 2500 },
+    );
+    for (const shot of serverShots.items) {
+      expect(screen.getByTestId(`shot-card-${shot.id}`)).toHaveAttribute("data-shot-status", "succeeded");
+    }
+    expect(sseOpenCount).toBe(1);
+  });
+
+  it("converges to server state via polling while SSE stays in 429 reconnecting cooldown (W5-FIX4)", async () => {
+    const serverProject = makeProject({
+      status: "running",
+      gates: [
+        { gate_key: "script", status: "approved", updated_at: "2026-12-31T08:00:00Z" },
+        { gate_key: "keyframes", status: "approved", updated_at: "2026-12-31T08:00:00Z" },
+        { gate_key: "clips", status: "pending", updated_at: null },
+        { gate_key: "final", status: "pending", updated_at: null },
+      ],
+      credits_reserved: 300,
+      credits_settled: 0,
+      credits_released: 0,
+      latest_event_sequence: 1,
+    });
+    const shots = [0, 1, 2].map((i) => makeShot(i, { status: "generating", credits_used: 0 }));
+    let shotsCallCount = 0;
+
+    server.use(
+      http.get("/api/v1/studio/video-projects/:id", () => HttpResponse.json({ ...serverProject })),
+      http.get("/api/v1/video-projects/:id/shots", () => {
+        shotsCallCount += 1;
+        // Call 1 = initial snapshot, Call 2 = immediate resync on 429 (still generating),
+        // Call 3+ = periodic polling fallback during 429 cooldown (now succeeded).
+        const items =
+          shotsCallCount >= 3
+            ? shots.map((s) => ({ ...s, status: "succeeded" as const, credits_used: 100 }))
+            : shots.map((s) => ({ ...s }));
+        return HttpResponse.json({
+          project_id: PROJECT_ID,
+          total_duration_seconds: 9,
+          is_legacy_single_clip: false,
+          items,
+        });
+      }),
+      http.get("/api/v1/video-projects/:id/events/stream", () =>
+        HttpResponse.json(
+          {
+            type: "/problems/rate-limited",
+            title: "Too many active streams",
+            status: 429,
+            detail: "Maximum concurrent progress streams (5) reached.",
+            code: "RATE_LIMITED",
+            request_id: "req-w5fix4-429-poll",
+          },
+          { status: 429, headers: { "Retry-After": "60" } },
+        ),
+      ),
+    );
+
+    renderWorkspace();
+    await waitFor(() =>
+      expect(screen.getByTestId("stream-status-label")).toHaveTextContent(/连接短暂中断|Reconnecting/),
+    );
+    expect(screen.queryByTestId("btn-assemble-video")).not.toBeInTheDocument();
+
+    await waitFor(
+      () => expect(screen.getByTestId("btn-assemble-video")).toBeVisible(),
+      { timeout: 6000 },
+    );
+    expect(shotsCallCount).toBeGreaterThanOrEqual(3);
+  }, 10_000);
 });

@@ -339,14 +339,22 @@ export function useWorkspaceData(projectId: string) {
       project?.latest_event_sequence ?? 0,
       getTrackedSequence(projectId),
     ),
-    // Wait until GlobalTaskProvider releases tracking for this project so two streams never overlap (F-ACC-007).
-    enabled: Boolean(project && !isTerminal && trackedProjectId !== projectId),
+    // Wait until both project & shots initial snapshots are cached (contract §5.1)
+    // and GlobalTaskProvider releases tracking for this project so two streams never overlap (F-ACC-007).
+    enabled: Boolean(project && shotsData && !isTerminal && trackedProjectId !== projectId),
     onEvent: handleStreamEvent,
   });
 
-  // Polling fallback when SSE hits error state (visibility-aware).
+  // Polling fallback when SSE hits error or reconnecting state (visibility-aware, contract §5.3).
   useEffect(() => {
-    if (stream.status !== "error" || hidden || !project || isTerminal) return;
+    if (
+      (stream.status !== "error" && stream.status !== "reconnecting") ||
+      hidden ||
+      !project ||
+      isTerminal
+    ) {
+      return;
+    }
     const timer = setInterval(() => {
       void queryClient.invalidateQueries({ queryKey: projectQueryKeys.projectDetail(projectId) });
       void queryClient.invalidateQueries({ queryKey: projectQueryKeys.projectShots(projectId) });

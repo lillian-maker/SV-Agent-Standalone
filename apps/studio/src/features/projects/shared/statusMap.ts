@@ -532,7 +532,9 @@ export function applyStreamEventToShots(
   shotList: ShotListOutput | undefined,
   event: ProjectStreamEvent,
 ): StreamMergeResult<ShotListOutput | undefined> {
-  if (!shotList) return { next: shotList, needsRefetch: false };
+  if (!shotList) {
+    return { next: shotList, needsRefetch: event.event_type !== "shot.progress" };
+  }
   const p = event.payload;
   const shotId = readStr(p, "shot_id");
   if (!shotId) return { next: shotList, needsRefetch: false };
