@@ -253,6 +253,11 @@ class MetricsRegistry:
             "Total non-fatal reconciler phase failures skipped to keep the pass running.",
             ("phase",),
         )
+        self.provider_account_not_ready_total = CounterMetric(
+            "sv_agent_provider_account_not_ready_total",
+            "Total upstream provider HTTP 402 / account-not-ready rejections.",
+            ("provider", "operation"),
+        )
         self.paid_calls_enabled.set(1.0)
         self.readiness_status.set(1.0)
         self.reconciler_last_heartbeat_age_seconds.set(-1.0)
@@ -340,6 +345,13 @@ class MetricsRegistry:
         with self._lock:
             self.reconciler_phase_failures_total.inc(phase=phase or "unknown")
 
+    def inc_provider_account_not_ready(self, *, provider: str, operation: str) -> None:
+        with self._lock:
+            self.provider_account_not_ready_total.inc(
+                provider=provider or "unknown",
+                operation=operation or "unknown",
+            )
+
     def render(self) -> str:
         with self._lock:
             sections: tuple[CounterMetric | GaugeMetric | HistogramMetric, ...] = (
@@ -358,6 +370,7 @@ class MetricsRegistry:
                 self.reference_video_purge_failures_total,
                 self.stalled_assembly_recovered_total,
                 self.reconciler_phase_failures_total,
+                self.provider_account_not_ready_total,
             )
             lines: list[str] = []
             for metric in sections:

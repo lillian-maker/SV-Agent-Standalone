@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import os
 from collections.abc import Mapping
 
 import redis as redis_client
@@ -23,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.adapters.db.platform_credential_repository import PlatformCredentialRepository
 from app.domain.providers.credentials import (
+    ProviderDefinition,
     ProviderKey,
     ResolvedCredential,
     provider_definition,
@@ -152,10 +154,27 @@ class PlatformCredentialService:
         return ResolvedCredential(
             provider_key=provider_key,
             base_url=definition.default_base_url,
-            model=definition.default_model,
+            model=self._env_model_for(provider_key, definition),
             api_key=env_secret,
             source="platform_managed",
         )
+
+    def _env_model_for(
+        self,
+        provider_key: ProviderKey,
+        definition: ProviderDefinition,
+    ) -> str:
+        candidates = [f"REM_PLATFORM_MANAGED_{provider_key.value.upper()}_MODEL"]
+        if provider_key is ProviderKey.TOKENHUB:
+            candidates.extend(["REM_TOKENHUB_TEXT_MODEL", "REM_TOKENHUB_MODEL"])
+        for env_name in candidates:
+            val = self._environment.get(env_name, "").strip()
+            if val:
+                return val
+            proc_val = os.environ.get(env_name, "").strip()
+            if proc_val:
+                return proc_val
+        return definition.default_model
 
     def _env_secret_for(self, provider_key: ProviderKey) -> str:
         mapping = {

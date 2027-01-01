@@ -6,10 +6,10 @@ import pytest
 
 from app.adapters.providers.tokenhub_text import TokenHubTextProvider
 from app.ports.text_provider import (
-    TextBudgetExceeded,
     TextGenerationRequest,
     TextInputUnsupported,
     TextOutputInvalid,
+    TextProviderAccountNotReady,
     TextProviderAuthError,
     TextProviderRateLimited,
     TextProviderUnavailable,
@@ -100,7 +100,7 @@ async def test_text_provider_strips_a_markdown_fence() -> None:
     [
         (400, TextInputUnsupported, False),
         (401, TextProviderAuthError, False),
-        (402, TextBudgetExceeded, False),
+        (402, TextProviderAccountNotReady, False),
         (403, TextProviderAuthError, False),
         (422, TextInputUnsupported, False),
         (429, TextProviderRateLimited, True),

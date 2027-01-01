@@ -86,9 +86,14 @@ from app.domain.providers.errors import (
     CredentialEncryptionUnavailable,
     ProviderCredentialInvalid,
 )
-from app.domain.providers.model_routes import model_route
+from app.domain.providers.model_routes import effective_candidate_model, model_route
+from app.domain.sage_contracts.error_codes import (
+    GENERIC_ASSEMBLY_USER_MESSAGE,
+    seller_user_message,
+)
 from app.domain.video.contracts import video_route
 from app.domain.video.projects import VideoProjectStatus, VideoStepStatus
+from app.observability.logging import redact_text
 from app.ports.product_connector import ProductConnector
 from app.settings import settings
 from app.worker.celery_app import celery_app
@@ -317,7 +322,7 @@ async def _script_provider_chain(
         OpenAICompatibleScriptProvider(
             client=client,
             base_url=credential.base_url,
-            model=candidate.model,
+            model=effective_candidate_model(candidate, credential),
             api_key=credential.api_key,
             json_mode=candidate.json_mode.value,
             max_tokens=candidate.max_tokens,
@@ -326,7 +331,8 @@ async def _script_provider_chain(
         for candidate, credential in resolved
     ]
     labels = [
-        f"{candidate.provider_key.value}/{candidate.model}" for candidate, _credential in resolved
+        f"{candidate.provider_key.value}/{effective_candidate_model(candidate, credential)}"
+        for candidate, credential in resolved
     ]
     return providers, labels
 
@@ -339,12 +345,21 @@ async def _run_generation(job_id: UUID, *, allow_retry: bool = False) -> str | N
             try:
                 await ensure_paid_calls_enabled("text")
             except StepBlocked as exc:
+                LOGGER.warning(
+                    "script generation blocked before provider",
+                    extra={
+                        "event": "script_generation_blocked",
+                        "job_id": str(job_id),
+                        "error_code": exc.code,
+                        "raw_error": redact_text(str(exc))[:1000],
+                    },
+                )
                 await GenerationWorker(
                     factory, DeterministicScriptProvider()
                 ).fail_before_provider(
                     job_id,
                     code=exc.code,
-                    detail=str(exc),
+                    detail=seller_user_message(exc.code),
                     allow_retry=allow_retry,
                 )
                 return None
@@ -360,12 +375,21 @@ async def _run_generation(job_id: UUID, *, allow_retry: bool = False) -> str | N
                         if isinstance(exc, PlatformManagedCredentialsDisabledError)
                         else CREDENTIAL_RESOLUTION_ERROR_CODE
                     )
+                    LOGGER.warning(
+                        "script provider credential resolution failed",
+                        extra={
+                            "event": "script_credential_resolution_failed",
+                            "job_id": str(job_id),
+                            "error_code": error_code,
+                            "raw_error": redact_text(str(exc))[:1000],
+                        },
+                    )
                     await GenerationWorker(
                         factory, DeterministicScriptProvider()
                     ).fail_before_provider(
                         job_id,
                         code=error_code,
-                        detail=str(exc) or "Provider credential resolution failed.",
+                        detail=seller_user_message(error_code),
                         allow_retry=allow_retry,
                     )
                     return None
@@ -1110,9 +1134,18 @@ async def _run_video_project_step(
                     and current.current_step is not None
                     and current.current_step.status is VideoStepStatus.RUNNING
                 ):
+                    LOGGER.warning(
+                        "video project credential resolution failed",
+                        extra={
+                            "event": "video_project_credential_resolution_failed",
+                            "project_id": str(project_id),
+                            "error_code": error_code,
+                            "raw_error": redact_text(str(exc))[:1000],
+                        },
+                    )
                     failed = current.fail_current_step(
                         error_code=error_code,
-                        error_message=str(exc) or "Provider credential resolution failed.",
+                        error_message=seller_user_message(error_code),
                     )
                     await repository.save(failed)
                     await repository.append_event(
@@ -1156,7 +1189,7 @@ async def _run_video_project_step(
                         max_tokens=candidate.max_tokens,
                         temperature=candidate.temperature,
                     ),
-                    candidate.model,
+                    effective_candidate_model(candidate, credential),
                 )
                 for candidate, credential in text_candidates
             ]
@@ -1414,6 +1447,15 @@ async def _run_video_project_step(
                     ShotsIncompleteError,
                 ) as exc:
                     err_code = str(getattr(exc, "code", "MEDIA_ASSEMBLY_ERROR"))[:64]
+                    LOGGER.warning(
+                        "multishot assembly failed",
+                        extra={
+                            "event": "multishot_assembly_failed",
+                            "project_id": str(project_id),
+                            "error_code": err_code,
+                            "raw_error": redact_text(str(exc))[:1000],
+                        },
+                    )
                     async with factory() as fail_session, fail_session.begin():
                         p_repo = VideoProjectRepository(fail_session)
                         cur_proj = await p_repo.get_for_update(project_id)
@@ -1421,7 +1463,10 @@ async def _run_video_project_step(
                             await p_repo.save(
                                 cur_proj.fail_current_step(
                                     error_code=err_code,
-                                    error_message=str(exc)[:500],
+                                    error_message=seller_user_message(
+                                        err_code,
+                                        default=GENERIC_ASSEMBLY_USER_MESSAGE,
+                                    ),
                                 )
                             )
                     return str(project_id)

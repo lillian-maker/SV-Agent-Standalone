@@ -13,7 +13,12 @@ from app.adapters.db.tenant_guard import get_active_tenant_id, tenant_scope
 from app.adapters.db.video_project_outbox_repository import VideoProjectOutboxRepository
 from app.adapters.db.video_project_repository import VideoProjectRepository
 from app.domain.jobs.entities import JobType
+from app.domain.sage_contracts.error_codes import (
+    GENERIC_SHOT_USER_MESSAGE,
+    seller_user_message,
+)
 from app.domain.video.projects import VideoProjectStatus, VideoStepStatus
+from app.observability.logging import redact_text
 from app.settings import settings
 
 TaskDispatcher = Callable[..., Any]
@@ -524,13 +529,29 @@ async def dead_letter_shot_version(
 
     resolved_shot_id = shot_id if shot_id is not None else ver.shot_id
 
+    safe_error_detail = redact_text(error_detail)
+    safe_user_message = user_message
+    try:
+        build_shot_failed_payload(
+            shot_id=ver.shot_id,
+            version=ver.version_number,
+            error_code=error_code,
+            user_message=safe_user_message,
+            credits_released=None,
+            retryable=True,
+        )
+    except ValueError:
+        safe_user_message = seller_user_message(
+            error_code, default=GENERIC_SHOT_USER_MESSAGE
+        )
+
     closure = await close_open_shot_version_attempts(
         session,
         tenant_id=tenant_id,
         project_id=project_id,
         shot_version_id=shot_version_id,
         error_code=error_code,
-        error_detail=error_detail,
+        error_detail=safe_error_detail,
         release_source="dead_letter",
         now=now_dl,
     )
@@ -543,7 +564,7 @@ async def dead_letter_shot_version(
             values={
                 "status": ShotStatus.RECONCILING.value,
                 "error_code": error_code[:64],
-                "error_detail": error_detail[:2000],
+                "error_detail": safe_error_detail[:2000],
                 "execution_lease_token": None,
                 "execution_lease_expires_at": None,
             },
@@ -574,7 +595,7 @@ async def dead_letter_shot_version(
         values={
             "status": ShotStatus.FAILED.value,
             "error_code": error_code[:64],
-            "error_detail": error_detail[:2000],
+            "error_detail": safe_error_detail[:2000],
             "credits_settled": closure.settled_credits,
             "credits_released": closure.released_credits,
             "finished_at": now_dl,
@@ -597,7 +618,7 @@ async def dead_letter_shot_version(
             shot_id=ver.shot_id,
             version=ver.version_number,
             error_code=error_code,
-            user_message=user_message,
+            user_message=safe_user_message,
             credits_released=closure.released_credits if closure.released_credits > 0 else None,
             retryable=True,
         ),

@@ -471,6 +471,10 @@ class ProviderCredentialService:
             configured = self._environment.get("REM_PROVIDER_MODEL", "")
             if configured.strip():
                 return configured.strip()
+        if definition.key is ProviderKey.TOKENHUB:
+            configured = self._environment.get("REM_TOKENHUB_TEXT_MODEL", "")
+            if configured.strip():
+                return configured.strip()
         configured = self._environment.get(f"REM_{definition.key.value.upper()}_MODEL", "")
         return configured.strip() or definition.default_model
 

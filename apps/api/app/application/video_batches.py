@@ -81,6 +81,7 @@ from app.domain.video.shots import (
     VideoShot,
     VideoShotVersion,
 )
+from app.domain.video.stream_events import _walk_sanitize_check
 from app.observability.metrics import METRICS_REGISTRY
 from app.ports.points_ledger import InsufficientCreditsError
 from app.settings import settings
@@ -321,6 +322,7 @@ async def _append_batch_event(
     payload: dict[str, Any],
     now: datetime | None = None,
 ) -> int:
+    _walk_sanitize_check(payload, path="payload")
     current = now or datetime.now(UTC)
     next_seq = int(batch.latest_stream_event_seq or 0) + 1
     batch.latest_stream_event_seq = next_seq

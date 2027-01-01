@@ -49,9 +49,10 @@ PROVIDER_CATALOG: tuple[ProviderDefinition, ...] = (
         kinds=(ProviderKind.TEXT, ProviderKind.IMAGE, ProviderKind.VIDEO),
         env_name="TOKENHUB_API_KEY",
         default_base_url="https://tokenhub.tencentmaas.com/v1",
-        default_model="deepseek-v4-flash",
+        default_model="deepseek-v4.1-flash",
         candidate_models=(
-            "deepseek-v4-flash",
+            "deepseek-v4.1-flash",
+            "deepseek-v4.1-flash-1214",
             "deepseek-v4-pro",
             "kimi-k3",
             "glm-5.2",
@@ -114,7 +115,7 @@ PROVIDER_CATALOG: tuple[ProviderDefinition, ...] = (
         env_name="DEEPSEEK_API_KEY",
         default_base_url="https://api.deepseek.com/v1",
         default_model="deepseek-v4-pro",
-        candidate_models=("deepseek-v4-pro", "deepseek-v4-flash"),
+        candidate_models=("deepseek-v4-pro", "deepseek-v4.1-flash"),
         required_for_production=True,
     ),
     ProviderDefinition(

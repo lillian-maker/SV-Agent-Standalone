@@ -16,6 +16,7 @@ Accordingly:
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -1210,6 +1211,14 @@ ERROR_CODE_MAPPINGS: dict[str, ErrorCodeMapping] = {
         default_http_status=422,
         seller_message='提交的参数或内容格式不正确，请检查后重试；如问题持续，请联系支持并附上本次操作时间。',
         category="validation",
+    ),
+    "PROVIDER_ACCOUNT_NOT_READY": ErrorCodeMapping(
+        internal_code="PROVIDER_ACCOUNT_NOT_READY",
+        soul_code=None,
+        is_gap=True,
+        default_http_status=503,
+        seller_message="服务暂不可用，请稍后重试；如问题持续，请联系支持。",
+        category="upstream_unavailable",
     ),
     "PROVIDER_CREDENTIAL_ERROR": ErrorCodeMapping(
         internal_code="PROVIDER_CREDENTIAL_ERROR",
@@ -3745,6 +3754,38 @@ def resolve_error_mapping(internal_code: str) -> ErrorCodeMapping:
         seller_message="系统内部处理异常，请稍后重试。",
         category="unmapped",
     )
+
+
+GENERIC_SELLER_ERROR_MESSAGE = "操作未能完成，请稍后重试；如问题持续，请联系支持。"
+GENERIC_SHOT_USER_MESSAGE = "镜头生成未能完成，请稍后重试；如问题持续，请联系支持。"
+GENERIC_ASSEMBLY_USER_MESSAGE = "成片合成未能完成，请稍后重试；如问题持续，请联系支持。"
+
+_FORBIDDEN_SELLER_USER_MSG_RE = re.compile(
+    r"(?:\b(?:tokenhub|tencent(?:cloud)?|qcloud|pixverse|kling|seedance|seedream|vidu|"
+    r"hunyuan|elevenlabs|estimated_cost_cny|cost_per_credit_cny|unit_price)\b|"
+    r"https?://|/(?:Users|private|tmp|var|home)/|[A-Za-z]:\\)",
+    re.IGNORECASE,
+)
+
+
+def seller_user_message(
+    error_code: str | None,
+    *,
+    default: str = GENERIC_SELLER_ERROR_MESSAGE,
+) -> str:
+    """Map an error code to a fixed seller-safe Chinese message without URLs/paths/provider terms."""
+    if not error_code:
+        return default
+    mapping = ERROR_CODE_MAPPINGS.get(error_code)
+    if mapping is not None and mapping.seller_message.strip():
+        candidate = mapping.seller_message.strip()
+    elif error_code in SOUL_SELLER_MESSAGES and SOUL_SELLER_MESSAGES[error_code].strip():
+        candidate = SOUL_SELLER_MESSAGES[error_code].strip()
+    else:
+        return default
+    if _FORBIDDEN_SELLER_USER_MSG_RE.search(candidate):
+        return default
+    return candidate
 
 
 def build_sage_error_payload(

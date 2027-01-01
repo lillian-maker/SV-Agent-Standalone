@@ -109,6 +109,12 @@ class VideoBudgetExceeded(VideoProviderError):
     default_allow_fallback: bool = False
 
 
+class VideoProviderAccountNotReady(VideoProviderError):
+    code = "PROVIDER_ACCOUNT_NOT_READY"
+    default_submit_outcome: SubmitOutcome = "not_accepted"
+    default_allow_fallback: bool = False
+
+
 class VideoOutputInvalid(VideoProviderError):
     code = "VIDEO_OUTPUT_INVALID"
     default_submit_outcome: SubmitOutcome = "unknown"

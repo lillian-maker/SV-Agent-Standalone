@@ -8,10 +8,10 @@ from app.adapters.connectors.ssrf import SsrfGuard
 from app.adapters.providers.tokenhub_video import TokenHubVideoProvider
 from app.domain.video.contracts import VideoTaskState
 from app.ports.video_provider import (
-    VideoBudgetExceeded,
     VideoGenerationRequest,
     VideoInputUnsupported,
     VideoOutputInvalid,
+    VideoProviderAccountNotReady,
     VideoProviderAuthError,
     VideoProviderRateLimited,
     VideoProviderUnavailable,
@@ -189,7 +189,7 @@ async def test_pixverse_moderation_failure_is_failed() -> None:
     [
         (400, VideoInputUnsupported, "not_accepted", False),
         (401, VideoProviderAuthError, "not_accepted", False),
-        (402, VideoBudgetExceeded, "not_accepted", False),
+        (402, VideoProviderAccountNotReady, "not_accepted", False),
         (403, VideoProviderAuthError, "not_accepted", False),
         (408, VideoProviderUnavailable, "unknown", False),
         (409, VideoProviderUnavailable, "unknown", False),

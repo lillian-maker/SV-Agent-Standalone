@@ -1,7 +1,19 @@
+import os
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 
-from app.domain.providers.credentials import ProviderKey
+from app.domain.providers.credentials import (
+    ProviderKey,
+    ResolvedCredential,
+    provider_definition,
+)
+
+DEFAULT_TOKENHUB_TEXT_MODEL = "deepseek-v4.1-flash"
+TOKENHUB_TEXT_MODEL_ENV_VARS: tuple[str, ...] = (
+    "REM_TOKENHUB_TEXT_MODEL",
+    "REM_TOKENHUB_MODEL",
+)
 
 
 class JsonMode(StrEnum):
@@ -36,7 +48,7 @@ SCRIPT_GENERATION_ROUTE = ModelRoute(
         ),
         ModelCandidate(
             provider_key=ProviderKey.TOKENHUB,
-            model="deepseek-v4-flash",
+            model=DEFAULT_TOKENHUB_TEXT_MODEL,
             json_mode=JsonMode.STRICT,
             max_tokens=2500,
             temperature=0.0,
@@ -56,7 +68,7 @@ TEXT_GENERATION_ROUTE = ModelRoute(
         ),
         ModelCandidate(
             provider_key=ProviderKey.TOKENHUB,
-            model="deepseek-v4-flash",
+            model=DEFAULT_TOKENHUB_TEXT_MODEL,
             json_mode=JsonMode.STRICT,
             max_tokens=2500,
             temperature=0.2,
@@ -70,8 +82,48 @@ MODEL_ROUTES: dict[str, ModelRoute] = {
 }
 
 
-def model_route(role: str) -> ModelRoute:
+def resolve_tokenhub_text_model(environment: Mapping[str, str] | None = None) -> str:
+    env: Mapping[str, str] = os.environ if environment is None else environment
+    for key in TOKENHUB_TEXT_MODEL_ENV_VARS:
+        raw = env.get(key, "").strip()
+        if raw:
+            return raw
+    return DEFAULT_TOKENHUB_TEXT_MODEL
+
+
+def effective_candidate_model(
+    candidate: ModelCandidate,
+    credential: ResolvedCredential,
+    *,
+    environment: Mapping[str, str] | None = None,
+) -> str:
+    if candidate.provider_key is ProviderKey.TOKENHUB:
+        cred_model = credential.model.strip()
+        default_model = provider_definition(ProviderKey.TOKENHUB).default_model
+        if cred_model and cred_model != default_model:
+            return cred_model
+        return resolve_tokenhub_text_model(environment) if environment is not None else candidate.model
+    return candidate.model
+
+
+def model_route(role: str, *, environment: Mapping[str, str] | None = None) -> ModelRoute:
     try:
-        return MODEL_ROUTES[role]
+        base = MODEL_ROUTES[role]
     except KeyError as exc:
         raise KeyError(f"unknown model route: {role}") from exc
+    tokenhub_model = resolve_tokenhub_text_model(environment)
+    candidates = tuple(
+        ModelCandidate(
+            provider_key=candidate.provider_key,
+            model=tokenhub_model,
+            json_mode=candidate.json_mode,
+            max_tokens=candidate.max_tokens,
+            temperature=candidate.temperature,
+        )
+        if candidate.provider_key is ProviderKey.TOKENHUB and candidate.model != tokenhub_model
+        else candidate
+        for candidate in base.candidates
+    )
+    if candidates == base.candidates:
+        return base
+    return ModelRoute(role=base.role, candidates=candidates)
