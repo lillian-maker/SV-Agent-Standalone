@@ -15,11 +15,18 @@ from app.observability.logging import REDACTED, redact_text
 from app.observability.metrics import METRICS_REGISTRY
 from app.ports.image_provider import (
     ImageGenerationRequest,
+    ImageInputUnsupported,
+    ImageOutputInvalid,
     ImageProviderAccountNotReady,
+    ImageProviderAuthError,
+    ImageProviderRateLimited,
     ImageProviderUnavailable,
 )
 from app.ports.tts_provider import (
+    TtsInputUnsupported,
     TtsProviderAccountNotReady,
+    TtsProviderAuthError,
+    TtsProviderRateLimited,
     TtsProviderUnavailable,
     TtsRequest,
 )
@@ -451,12 +458,14 @@ async def test_vod_aigc_image_task_error_not_ready_codes(
 @pytest.mark.parametrize(
     "error_code",
     [
-        "FailedOperation.NetWorkError",
+        "ResourceNotFound.FileNotExist",
         "ResourceUnavailable.MasterPlaylist",
+        "ResourceInUse.Something",
     ],
 )
-async def test_vod_aigc_image_unrelated_resource_errors_not_misclassified(
+async def test_vod_aigc_image_non_account_resource_errors_submit_path_are_input_unsupported(
     error_code: str,
+    caplog: pytest.LogCaptureFixture,
 ) -> None:
     before = METRICS_REGISTRY.provider_account_not_ready_total.get(
         provider="tencent_vod_aigc", operation="image"
@@ -468,24 +477,216 @@ async def test_vod_aigc_image_unrelated_resource_errors_not_misclassified(
                 "Response": {
                     "Error": {
                         "Code": error_code,
-                        "Message": f"unrelated error {error_code}",
+                        "Message": f"resource error {error_code}",
                     }
                 }
             },
         )
     )
 
-    with pytest.raises(ImageProviderUnavailable) as exc_info:
+    with caplog.at_level(logging.ERROR), pytest.raises(ImageInputUnsupported) as exc_info:
         await provider.submit(_image_request())
 
-    assert not isinstance(exc_info.value, ImageProviderAccountNotReady)
-    assert exc_info.value.submit_outcome == "unknown"
+    err = exc_info.value
+    assert not isinstance(err, ImageProviderAccountNotReady)
+    assert err.code == "IMAGE_INPUT_UNSUPPORTED"
+    assert err.submit_outcome == "not_accepted"
     assert (
         METRICS_REGISTRY.provider_account_not_ready_total.get(
             provider="tencent_vod_aigc", operation="image"
         )
         == before
     )
+    assert not any(
+        getattr(rec, "event", None) == "provider_account_not_ready"
+        and rec.levelno == logging.ERROR
+        for rec in caplog.records
+    )
+
+
+@pytest.mark.parametrize(
+    "err_code_ext",
+    [
+        "ResourceNotFound.FileNotExist",
+        "ResourceUnavailable.MasterPlaylist",
+        "ResourceInUse.Something",
+    ],
+)
+async def test_vod_aigc_image_non_account_resource_errors_task_path_are_input_unsupported(
+    err_code_ext: str,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    before = METRICS_REGISTRY.provider_account_not_ready_total.get(
+        provider="tencent_vod_aigc", operation="image"
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.headers["x-tc-action"] == "CreateAigcImageTask":
+            return httpx.Response(200, json={"Response": {"TaskId": "task-w5fix7-res"}})
+        return httpx.Response(
+            200,
+            json={
+                "Response": {
+                    "Status": "FINISH",
+                    "AigcImageTask": {
+                        "ErrCode": 1,
+                        "ErrCodeExt": err_code_ext,
+                        "Message": f"resource error {err_code_ext}",
+                    },
+                }
+            },
+        )
+
+    with caplog.at_level(logging.ERROR), pytest.raises(ImageInputUnsupported) as exc_info:
+        await _vod_provider(handler).generate(_image_request())
+
+    err = exc_info.value
+    assert not isinstance(err, ImageProviderAccountNotReady)
+    assert err.code == "IMAGE_INPUT_UNSUPPORTED"
+    assert err.submit_outcome == "not_accepted"
+    assert (
+        METRICS_REGISTRY.provider_account_not_ready_total.get(
+            provider="tencent_vod_aigc", operation="image"
+        )
+        == before
+    )
+    assert not any(
+        getattr(rec, "event", None) == "provider_account_not_ready"
+        and rec.levelno == logging.ERROR
+        for rec in caplog.records
+    )
+
+
+async def test_vod_aigc_image_network_error_remains_unavailable_unknown() -> None:
+    before = METRICS_REGISTRY.provider_account_not_ready_total.get(
+        provider="tencent_vod_aigc", operation="image"
+    )
+    submit_provider = _vod_provider(
+        lambda _request: httpx.Response(
+            200,
+            json={
+                "Response": {
+                    "Error": {
+                        "Code": "FailedOperation.NetWorkError",
+                        "Message": "network error",
+                    }
+                }
+            },
+        )
+    )
+    with pytest.raises(ImageProviderUnavailable) as submit_exc:
+        await submit_provider.submit(_image_request())
+    assert not isinstance(submit_exc.value, ImageProviderAccountNotReady)
+    assert submit_exc.value.submit_outcome == "unknown"
+
+    def task_handler(request: httpx.Request) -> httpx.Response:
+        if request.headers["x-tc-action"] == "CreateAigcImageTask":
+            return httpx.Response(200, json={"Response": {"TaskId": "task-w5fix7-net"}})
+        return httpx.Response(
+            200,
+            json={
+                "Response": {
+                    "Status": "FINISH",
+                    "AigcImageTask": {
+                        "ErrCode": 1,
+                        "ErrCodeExt": "FailedOperation.NetWorkError",
+                        "Message": "network error",
+                    },
+                }
+            },
+        )
+
+    with pytest.raises(ImageProviderUnavailable) as task_exc:
+        await _vod_provider(task_handler).generate(_image_request())
+    assert not isinstance(task_exc.value, ImageProviderAccountNotReady)
+    assert task_exc.value.submit_outcome == "unknown"
+    assert (
+        METRICS_REGISTRY.provider_account_not_ready_total.get(
+            provider="tencent_vod_aigc", operation="image"
+        )
+        == before
+    )
+
+
+@pytest.mark.parametrize(
+    ("error_code", "expected_cls", "expected_outcome"),
+    [
+        ("RequestLimitExceeded", TtsProviderRateLimited, "not_accepted"),
+        ("AuthFailure.SignatureFailure", TtsProviderAuthError, "not_accepted"),
+        ("UnauthorizedOperation", TtsProviderAuthError, "not_accepted"),
+        ("InvalidParameterValue", TtsInputUnsupported, "not_accepted"),
+        ("MissingParameter", TtsInputUnsupported, "not_accepted"),
+        ("InsufficientBalance", TtsProviderAccountNotReady, "not_accepted"),
+    ],
+)
+async def test_mps_tts_baseline_not_accepted_provider_errors_preserved(
+    error_code: str,
+    expected_cls: type[Exception],
+    expected_outcome: str,
+) -> None:
+    provider = _mps_provider(
+        lambda _request: httpx.Response(
+            200,
+            json={"Response": {"Error": {"Code": error_code, "Message": error_code}}},
+        )
+    )
+    with pytest.raises(expected_cls) as exc_info:
+        await provider.synthesize(_tts_request())
+    assert exc_info.value.submit_outcome == expected_outcome
+
+
+@pytest.mark.parametrize(
+    ("path", "error_code", "expected_cls", "expected_outcome"),
+    [
+        ("submit", "RequestLimitExceeded", ImageProviderRateLimited, "not_accepted"),
+        ("submit", "AuthFailure.SignatureFailure", ImageProviderAuthError, "not_accepted"),
+        ("submit", "UnauthorizedOperation", ImageProviderAuthError, "not_accepted"),
+        ("submit", "InvalidParameterValue", ImageInputUnsupported, "not_accepted"),
+        ("submit", "MissingParameter", ImageInputUnsupported, "not_accepted"),
+        ("task", "RequestLimitExceeded", ImageProviderRateLimited, "not_accepted"),
+        ("task", "InvalidParameterValue", ImageInputUnsupported, "not_accepted"),
+        ("task", "ContentModerationFailed", ImageInputUnsupported, "not_accepted"),
+        ("task", "ModelGenerateFailed", ImageOutputInvalid, "unknown"),
+    ],
+)
+async def test_vod_aigc_image_baseline_not_accepted_provider_and_task_errors_preserved(
+    path: str,
+    error_code: str,
+    expected_cls: type[Exception],
+    expected_outcome: str,
+) -> None:
+    if path == "submit":
+        provider = _vod_provider(
+            lambda _request: httpx.Response(
+                200,
+                json={"Response": {"Error": {"Code": error_code, "Message": error_code}}},
+            )
+        )
+        with pytest.raises(expected_cls) as exc_info:
+            await provider.submit(_image_request())
+        assert exc_info.value.submit_outcome == expected_outcome
+        return
+
+    def task_handler(request: httpx.Request) -> httpx.Response:
+        if request.headers["x-tc-action"] == "CreateAigcImageTask":
+            return httpx.Response(200, json={"Response": {"TaskId": "task-w5fix7-parity"}})
+        return httpx.Response(
+            200,
+            json={
+                "Response": {
+                    "Status": "FINISH",
+                    "AigcImageTask": {
+                        "ErrCode": 1,
+                        "ErrCodeExt": error_code,
+                        "Message": error_code,
+                    },
+                }
+            },
+        )
+
+    with pytest.raises(expected_cls) as exc_info:
+        await _vod_provider(task_handler).generate(_image_request())
+    assert exc_info.value.submit_outcome == expected_outcome
 
 
 def test_redact_text_redacts_tencent_appid_and_subappid() -> None:

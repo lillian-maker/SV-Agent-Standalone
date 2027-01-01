@@ -508,12 +508,13 @@ def _raise_task_error_code(code: str | None, message: str | None) -> NoReturn:
             provider_error_code=code,
         )
     if (
-        "invalidparameter" in normalized
+        "resource" in normalized
+        or "invalidparameter" in normalized
         or "contentmoderation" in normalized
         or "violation" in normalized
         or "mediaformat" in normalized
     ):
-        raise ImageInputUnsupported(detail)
+        raise ImageInputUnsupported(detail, submit_outcome="not_accepted")
     if "modelgeneratefailed" in normalized or "output" in normalized:
         raise ImageOutputInvalid(detail)
     raise ImageProviderUnavailable(detail)
@@ -555,7 +556,11 @@ def _raise_provider_error(code: str | None, message: str | None) -> NoReturn:
             status_code=200,
             provider_error_code=code,
         )
-    if "invalidparameter" in normalized or "missingparameter" in normalized:
+    if (
+        "resource" in normalized
+        or "invalidparameter" in normalized
+        or "missingparameter" in normalized
+    ):
         raise ImageInputUnsupported(detail, submit_outcome="not_accepted")
     raise ImageProviderUnavailable(detail, submit_outcome="unknown")
 
