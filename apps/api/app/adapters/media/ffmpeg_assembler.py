@@ -588,11 +588,18 @@ class FfmpegMediaAssembler(MediaAssembler):
                 raise MediaAssemblyError(
                     f"Unsupported subtitle format: {suffix or '(none)'}"
                 )
+            from app.domain.video.aspect_ratio import build_subtitle_force_style
+
             font_name = await self._ensure_subtitle_font(request.subtitle_locale)
             subtitle_name = f"subs{suffix}"
             shutil.copyfile(request.subtitles_path, work_dir / subtitle_name)
+            force_style = build_subtitle_force_style(
+                font_name=font_name,
+                width=request.width,
+                height=request.height,
+            )
             video_filters.append(
-                f"subtitles=filename={subtitle_name}:force_style='FontName={font_name}'"
+                f"subtitles=filename={subtitle_name}:force_style='{force_style}'"
             )
 
         if request.ai_disclosure_badge_text:

@@ -78,6 +78,12 @@ from app.domain.video.stream_events import (
     build_shot_reconcile_required_payload,
     build_shot_succeeded_payload,
 )
+from app.domain.video.subject_prompt import (
+    ProductSubjectSpec,
+    build_product_subject_spec,
+    compose_bound_video_prompt,
+    resolve_locked_appearance_text,
+)
 from app.observability.logging import redact_text
 from app.ports.avatar_provider import (
     AvatarGenerationRequest,
@@ -540,6 +546,15 @@ class VideoShotExecutor:
                     provider_duration = int(res["provider_duration_seconds"])
                     settled_clip_credits = int(res.get("credits_settled") or 0)
                     total_settled += settled_clip_credits
+                    clip_consistency_updates: dict[str, Any] = {}
+                    if res.get("consistency_mode"):
+                        clip_consistency_updates["consistency_mode"] = str(
+                            res["consistency_mode"]
+                        )
+                    if res.get("degraded_fields") is not None:
+                        clip_consistency_updates["degraded_fields"] = list(
+                            res["degraded_fields"]
+                        )
                     # F-ACC-R1-003: persist paid video clip immediately so subsequent TTS/lip-sync
                     # failure or crash never loses the already-paid clip and retry can reuse it.
                     async with self.session_factory() as s_clip, s_clip.begin():
@@ -556,6 +571,7 @@ class VideoShotExecutor:
                                 "clip_sha256": clip_sha256,
                                 "clip_duration_seconds": clip_duration,
                                 "credits_settled": max(total_settled, version.credits_settled),
+                                **clip_consistency_updates,
                             },
                         )
                     if version.shared_artifact_id is not None:
@@ -1098,6 +1114,89 @@ class VideoShotExecutor:
                     session, tenant_id=tenant_id or self.tenant_id
                 ).release_shot_version_lease(version.id, lease_token=lease_token)
 
+    async def _load_bound_product_subject(
+        self,
+        project: VideoProject,
+        *,
+        tenant_id: UUID | None = None,
+    ) -> tuple[ProductSubjectSpec | None, str | None]:
+        """Load bound product identity, confirmed specs, primary image, and locked appearance text."""
+        raw_pending_pid = project.brief.get("pending_product_id")
+        has_pending = isinstance(raw_pending_pid, str) and bool(raw_pending_pid.strip())
+        is_bound = (
+            project.fact_binding_mode is FactBindingMode.BOUND
+            or (project.product_id is not None and project.fact_snapshot_id is not None)
+            or has_pending
+        )
+        if not is_bound:
+            return None, None
+
+        snapshot = None
+        selected_facts: list[Any] = []
+        excluded_facts: dict[UUID, Any] = {}
+
+        if self.fact_loader is not None and (
+            project.fact_binding_mode is FactBindingMode.BOUND or has_pending
+        ):
+            try:
+                bundle = await self.fact_loader(project)
+            except (LookupError, ValueError, RuntimeError):
+                bundle = None
+            if bundle is not None:
+                snapshot = bundle.snapshot
+                selected_facts = list(bundle.selected_facts.values())
+                excluded_facts = dict(bundle.excluded_facts)
+
+        eff_tid = tenant_id or self.tenant_id
+        if snapshot is None and eff_tid is not None:
+            from app.adapters.db.repositories import ProductRepository
+
+            async with self.session_factory() as s_prod:
+                prod_repo = ProductRepository(s_prod, tenant_id=eff_tid)
+                if project.fact_snapshot_id is not None:
+                    snapshot = await prod_repo.get_snapshot(project.fact_snapshot_id)
+                elif has_pending and isinstance(raw_pending_pid, str):
+                    try:
+                        pending_uuid = UUID(raw_pending_pid.strip())
+                    except ValueError:
+                        pending_uuid = None
+                    if pending_uuid is not None:
+                        snapshot = await prod_repo.get_latest_snapshot(pending_uuid)
+                if snapshot is not None:
+                    all_facts = {f.id: f for f in await prod_repo.list_facts(snapshot.id)}
+                    if project.selected_fact_ids:
+                        selected_facts = [
+                            all_facts[fid]
+                            for fid in project.selected_fact_ids
+                            if fid in all_facts
+                        ]
+                    else:
+                        from app.domain.products.entities import FactStatus
+
+                        selected_facts = [
+                            f
+                            for f in all_facts.values()
+                            if f.claim_type != "promotion"
+                            and f.status in {FactStatus.CONFIRMED, FactStatus.LOCKED}
+                        ]
+                    excluded_facts = {
+                        fid: all_facts[fid]
+                        for fid in project.excluded_fact_ids
+                        if fid in all_facts
+                    }
+
+        spec = build_product_subject_spec(
+            snapshot=snapshot,
+            selected_facts=selected_facts,
+            excluded_facts=excluded_facts,
+            brief=project.brief,
+            is_bound=True,
+        )
+        if spec is None:
+            return None, None
+        appearance_lock = resolve_locked_appearance_text(spec, brief=project.brief)
+        return spec, appearance_lock
+
     async def _execute_shot_video(
         self,
         *,
@@ -1113,22 +1212,43 @@ class VideoShotExecutor:
     ) -> dict[str, Any] | None:
         spec = video_model(model_id)
         provider_duration = resolve_provider_duration(spec.model_id, float(version.duration_seconds))
+        subject_spec, appearance_lock = await self._load_bound_product_subject(
+            project, tenant_id=tenant_id
+        )
+        if subject_spec is not None and appearance_lock is not None:
+            effective_prompt = compose_bound_video_prompt(
+                base_prompt=version.prompt_snapshot,
+                appearance_lock=appearance_lock,
+                product_name=subject_spec.product_name,
+            )
+            required_product_name: str | None = subject_spec.product_name
+            product_primary_image_url: str | None = subject_spec.primary_image_url
+        else:
+            effective_prompt = version.prompt_snapshot
+            required_product_name = None
+            product_primary_image_url = None
         decision = resolve_shot_video_request(
             model=spec.model_id,
             duration_seconds=provider_duration,
             resolution=resolution,
             aspect_ratio=aspect_ratio,
+            product_primary_image_url=product_primary_image_url,
             seed=version.seed,
             audio=False,  # Coordinator approval B2 item (7): native audio defaults OFF.
+        )
+        fallback_reason = decision.fallback_reason or (
+            subject_spec.image_unavailable_reason if subject_spec is not None else None
         )
         digest_payload = {
             "shot_id": str(version.shot_id),
             "version": version.version_number,
             "model": spec.model_id,
-            "prompt": version.prompt_snapshot,
+            "prompt": effective_prompt,
             "duration_seconds": provider_duration,
             "resolution": resolution,
             "aspect_ratio": aspect_ratio,
+            "first_frame_url": decision.first_frame_url,
+            "reference_image_urls": list(decision.reference_image_urls),
             "consistency_mode": decision.mode,
             "audio": decision.audio,
         }
@@ -1136,7 +1256,7 @@ class VideoShotExecutor:
         idem_key = version.idempotency_key
         request = VideoGenerationRequest(
             model=spec.model_id,
-            prompt=version.prompt_snapshot,
+            prompt=effective_prompt,
             duration_seconds=provider_duration,
             resolution=resolution,
             aspect_ratio=aspect_ratio,
@@ -1146,6 +1266,7 @@ class VideoShotExecutor:
             last_frame_url=decision.last_frame_url,
             reference_image_urls=list(decision.reference_image_urls),
             idempotency_key=idem_key,
+            required_product_name=required_product_name,
         )
         service = VideoPollService(
             self.video_provider,
@@ -1427,6 +1548,10 @@ class VideoShotExecutor:
                 "units": {"seconds": float(provider_duration)},
                 "storage_path": rel_path,
                 "sha256": result.artifact.sha256,
+                "consistency_mode": decision.mode,
+                "degraded_fields": list(decision.degraded_fields),
+                "reference_image_count": len(decision.reference_image_urls),
+                "reference_image_fallback_reason": fallback_reason,
                 "status": "succeeded",
                 **cost_receipt,
             },
@@ -1439,6 +1564,9 @@ class VideoShotExecutor:
             "provider_duration_seconds": provider_duration,
             "credits_settled": int(cost_receipt.get("credits") or 0),
             "reservation_id": attempt_id,
+            "consistency_mode": decision.mode,
+            "degraded_fields": list(decision.degraded_fields),
+            "reference_image_fallback_reason": fallback_reason,
         }
 
     async def _execute_avatar_shot(

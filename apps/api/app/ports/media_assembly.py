@@ -35,7 +35,7 @@ class MediaAssemblyRequest:
     enable_music_ducking: bool = True
     music_fade_in_seconds: float = 0.5
     music_fade_out_seconds: float = 1.0
-    fit_mode: Literal["pad", "crop"] = "pad"
+    fit_mode: Literal["pad", "crop", "blur_pad"] = "pad"
     crop_anchor: Literal["center", "top", "bottom"] = "center"
     subtitle_locale: str = "zh-CN"
     ai_disclosure_metadata: dict[str, str] | None = None

@@ -76,8 +76,17 @@ def _spoken_units(text: str, language: str) -> int:
     return len(re.findall(r"\b[\w'-]+\b", text))
 
 
+_TRAILING_CLAIM_PUNCTUATION = "。．.！!？?；;，,、… \t\r\n\u3000\u00a0"
+
+
 def normalize_claim(value: str) -> str:
-    return " ".join(value.casefold().split())
+    """Normalize outer/collapsed whitespace and trailing sentence punctuation only.
+
+    Leading punctuation and any mid-sentence character or punctuation differences
+    remain distinct so claim verification never loosens exact factual matching.
+    """
+    collapsed = " ".join(value.casefold().split())
+    return collapsed.rstrip(_TRAILING_CLAIM_PUNCTUATION).rstrip()
 
 
 _normalize_claim = normalize_claim

@@ -2170,6 +2170,23 @@ async def create_studio_video_project(
                         bound_product_id = product_view.product_id
                         bound_snapshot_id = product_view.snapshot.id
                         bound_fact_ids = eligible
+                        from app.domain.video.subject_prompt import (
+                            build_product_subject_spec,
+                            resolve_locked_appearance_text,
+                        )
+
+                        subject_spec = build_product_subject_spec(
+                            snapshot=product_view.snapshot,
+                            selected_facts=[
+                                f for f in product_view.facts if f.id in set(eligible)
+                            ],
+                            brief=brief,
+                            is_bound=True,
+                        )
+                        if subject_spec is not None and not brief.get("product_appearance_lock"):
+                            brief["product_appearance_lock"] = resolve_locked_appearance_text(
+                                subject_spec, brief=brief
+                            )
                 now = datetime.now(UTC)
                 project = VideoProject.create(
                     scene=scene,

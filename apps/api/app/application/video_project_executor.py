@@ -65,6 +65,12 @@ from app.domain.video.scenes import (
     scene_definition,
     scene_step_definition,
 )
+from app.domain.video.subject_prompt import (
+    ProductSubjectSpec,
+    build_product_subject_spec,
+    compose_bound_video_prompt,
+    resolve_locked_appearance_text,
+)
 from app.observability.logging import redact_text
 from app.ports.image_provider import (
     ImageGenerationRequest,
@@ -333,7 +339,10 @@ _FAST_SCHEMA = {
 _BOUND_SCRIPT_SCHEMA = {
     "type": "object",
     "properties": {
-        "voiceover": {"type": "string"},
+        "voiceover": {
+            "type": "string",
+            "description": "Exact space-joined concatenation of every shot's verbatim voiceover.",
+        },
         "shots": {
             "type": "array",
             "items": {
@@ -342,8 +351,22 @@ _BOUND_SCRIPT_SCHEMA = {
                     "index": {"type": "integer"},
                     "duration_seconds": {"type": "number"},
                     "visual": {"type": "string"},
-                    "voiceover": {"type": "string"},
-                    "product_claims": {"type": "array", "items": {"type": "string"}},
+                    "voiceover": {
+                        "type": "string",
+                        "description": (
+                            "Must copy exactly one item verbatim from this shot's "
+                            "product_claims (no paraphrasing, abbreviating, combining "
+                            "multiple claims, or adding trailing punctuation)."
+                        ),
+                    },
+                    "product_claims": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": (
+                            "Exact verbatim confirmed product fact claim strings referenced "
+                            "in this shot."
+                        ),
+                    },
                     "supported_fact_ids": {"type": "array", "items": {"type": "string"}},
                 },
                 "required": [
@@ -375,10 +398,30 @@ _BOUND_STORYBOARD_SCHEMA = {
                     "index": {"type": "integer"},
                     "duration_seconds": {"type": "number"},
                     "visual": {"type": "string"},
-                    "voiceover": {"type": "string"},
+                    "voiceover": {
+                        "type": "string",
+                        "description": (
+                            "Must preserve the approved script shot voiceover verbatim and "
+                            "equal one item in this shot's product_claims (no paraphrasing, "
+                            "abbreviating, combining, or trailing punctuation)."
+                        ),
+                    },
                     "camera": {"type": "string"},
-                    "on_screen_text": {"type": "string"},
-                    "product_claims": {"type": "array", "items": {"type": "string"}},
+                    "on_screen_text": {
+                        "type": "string",
+                        "description": (
+                            "Must match one item in this shot's product_claims verbatim "
+                            "without paraphrasing or trailing punctuation."
+                        ),
+                    },
+                    "product_claims": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                        "description": (
+                            "Exact verbatim confirmed product fact claim strings referenced "
+                            "in this shot."
+                        ),
+                    },
                     "supported_fact_ids": {"type": "array", "items": {"type": "string"}},
                 },
                 "required": [
@@ -847,7 +890,9 @@ class VideoProjectStepExecutor:
             await self._require_step_asset(project, step)
             return await self._assemble(project, fact_bundle=fact_bundle)
         if step.key is StepKey.SEEDANCE_CLIPS:
-            return await self._video(project, step, lease_token=lease_token)
+            return await self._video(
+                project, step, lease_token=lease_token, fact_bundle=fact_bundle
+            )
         return await self._text(
             project, step, lease_token=lease_token, fact_bundle=fact_bundle
         )
@@ -872,6 +917,18 @@ class VideoProjectStepExecutor:
             "Return only JSON matching the schema. Use only the supplied brief "
             "and previous step outputs. Do not invent product claims."
         )
+        if step.key in {StepKey.SCRIPTS, StepKey.REMIX_SCRIPT, StepKey.STORYBOARDS}:
+            system_prompt += (
+                " Each shot's voiceover (and on_screen_text when present) MUST copy ONE "
+                "confirmed selling point verbatim character-for-character from product_claims, "
+                "without paraphrasing, abbreviating, combining multiple selling points, or "
+                "adding trailing punctuation "
+                "(卖点原文要逐字照抄，不要加句末标点；每个镜头的 voiceover 必须逐字等于一条已确认卖点，"
+                "不得改写、缩写或合并多条卖点。"
+                "正例：已确认卖点为“12小时长效保温保冷”和“整杯仅重180克轻便随行”时，"
+                "shots[0].voiceover 写“12小时长效保温保冷”；"
+                "反例：改写或合并成“纯钛双层，轻180克，保温12小时”均不合规，会被事实校验拦截)."
+            )
         user_prompt = _text_prompt(project, step, fact_bundle=fact_bundle)
         request = TextGenerationRequest(
             system_prompt=system_prompt,
@@ -1399,6 +1456,7 @@ class VideoProjectStepExecutor:
         step: VideoProjectStep,
         *,
         lease_token: UUID | None = None,
+        fact_bundle: FactSnapshotBundle | None = None,
     ) -> dict[str, Any]:
         route = video_route(project.scene)
         spec = video_model(route.primary)
@@ -1423,28 +1481,62 @@ class VideoProjectStepExecutor:
                     "Upload a source_video asset or provide a keyframe image for motion control.",
                 )
         duration, resolution, aspect_ratio = _video_defaults(project, spec.model_id)
-        prompt = _video_prompt(project)
-        digest_payload = {
-            "model": spec.model_id,
-            "prompt": prompt,
-            "duration_seconds": duration,
-            "resolution": resolution,
-            "aspect_ratio": aspect_ratio,
-            "has_first_frame": first_frame_url is not None,
-            # Anchor idempotency on stable object_key rather than volatile JIT URLs (DEC-M2-02).
-            "motion_reference": motion_reference_digest,
-        }
-        input_digest = canonical_digest(digest_payload)
-        idempotency_key = _short_idempotency_key(project.id, StepKey.SEEDANCE_CLIPS.value, input_digest)
+        raw_prompt = _video_prompt(project)
+        subject_spec: ProductSubjectSpec | None = None
+        if fact_bundle is not None:
+            subject_spec = build_product_subject_spec(
+                snapshot=fact_bundle.snapshot,
+                selected_facts=list(fact_bundle.selected_facts.values()),
+                excluded_facts=fact_bundle.excluded_facts,
+                brief=project.brief,
+                is_bound=True,
+            )
+        elif project.fact_binding_mode is FactBindingMode.BOUND:
+            subject_spec = build_product_subject_spec(
+                snapshot=None,
+                brief=project.brief,
+                is_bound=True,
+            )
+        if subject_spec is not None:
+            appearance_lock = resolve_locked_appearance_text(subject_spec, brief=project.brief)
+            prompt = compose_bound_video_prompt(
+                base_prompt=raw_prompt,
+                appearance_lock=appearance_lock,
+                product_name=subject_spec.product_name,
+            )
+            required_product_name: str | None = subject_spec.product_name
+            product_primary_image_url: str | None = subject_spec.primary_image_url
+        else:
+            prompt = raw_prompt
+            required_product_name = None
+            product_primary_image_url = None
         consistency = resolve_shot_video_request(
             model=spec.model_id,
             duration_seconds=duration,
             resolution=resolution,
             aspect_ratio=aspect_ratio,
             first_frame_url=first_frame_url,
+            product_primary_image_url=product_primary_image_url,
             motion_video_url=motion_video_url,
             audio=False,
         )
+        fallback_reason = consistency.fallback_reason or (
+            subject_spec.image_unavailable_reason if subject_spec is not None else None
+        )
+        digest_payload = {
+            "model": spec.model_id,
+            "prompt": prompt,
+            "duration_seconds": duration,
+            "resolution": resolution,
+            "aspect_ratio": aspect_ratio,
+            "has_first_frame": consistency.first_frame_url is not None,
+            "reference_image_urls": list(consistency.reference_image_urls),
+            "consistency_mode": consistency.mode,
+            # Anchor idempotency on stable object_key rather than volatile JIT URLs (DEC-M2-02).
+            "motion_reference": motion_reference_digest,
+        }
+        input_digest = canonical_digest(digest_payload)
+        idempotency_key = _short_idempotency_key(project.id, StepKey.SEEDANCE_CLIPS.value, input_digest)
         request = VideoGenerationRequest(
             model=spec.model_id,
             prompt=prompt,
@@ -1458,6 +1550,7 @@ class VideoProjectStepExecutor:
             reference_image_urls=list(consistency.reference_image_urls),
             motion_video_url=motion_video_url,
             idempotency_key=idempotency_key,
+            required_product_name=required_product_name,
         )
         clips_dir = self._project_root(project.id) / "clips"
         service = VideoPollService(
@@ -1653,6 +1746,10 @@ class VideoProjectStepExecutor:
                 "storage_path": clip_storage_path,
                 "sha256": result.artifact.sha256,
                 "storage_sync": storage_sync,
+                "consistency_mode": consistency.mode,
+                "degraded_fields": list(consistency.degraded_fields),
+                "reference_image_count": len(consistency.reference_image_urls),
+                "reference_image_fallback_reason": fallback_reason,
                 "status": "succeeded",
                 **cost_receipt,
             },
@@ -1671,6 +1768,10 @@ class VideoProjectStepExecutor:
                 "height": result.artifact.height,
                 "has_audio": result.artifact.has_audio,
                 "storage_sync": storage_sync,
+                "consistency_mode": consistency.mode,
+                "degraded_fields": list(consistency.degraded_fields),
+                "reference_image_count": len(consistency.reference_image_urls),
+                "reference_image_fallback_reason": fallback_reason,
             },
         }
 

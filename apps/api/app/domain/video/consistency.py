@@ -101,6 +101,7 @@ class ConsistencyDecision:
     seed: int | None
     audio: bool
     degraded_fields: tuple[str, ...]
+    fallback_reason: str | None = None
 
 
 def resolve_provider_duration(model_id: str, required_seconds: float) -> int:
@@ -151,6 +152,7 @@ def resolve_shot_video_request(
     first_frame_url: str | None = None,
     last_frame_url: str | None = None,
     reference_image_urls: Sequence[str] = (),
+    product_primary_image_url: str | None = None,
     motion_video_url: str | None = None,
     seed: int | None = None,
     audio: bool = False,
@@ -177,6 +179,7 @@ def resolve_shot_video_request(
         )
 
     degraded: list[str] = []
+    fallback_reason: str | None = None
     effective_audio = False
     if audio:
         if caps.supports_native_audio:
@@ -188,7 +191,39 @@ def resolve_shot_video_request(
     if seed is not None and not caps.supports_seed:
         degraded.append("seed")
 
-    clean_refs = tuple(url for url in reference_image_urls if url and url.strip())
+    clean_product_img = (
+        product_primary_image_url.strip()
+        if isinstance(product_primary_image_url, str) and product_primary_image_url.strip()
+        else None
+    )
+    clean_refs_list = [url.strip() for url in reference_image_urls if url and url.strip()]
+    eff_first_input = first_frame_url if (first_frame_url and caps.supports_first_frame) else None
+
+    if clean_product_img is not None:
+        if caps.supports_motion_control:
+            fallback_reason = "motion_control_does_not_support_reference_images"
+            degraded.append("reference_image_urls")
+        elif caps.supports_reference_images:
+            if caps.frames_and_refs_mutually_exclusive and (eff_first_input or last_frame_url):
+                fallback_reason = "first_frame_takes_precedence_on_exclusive_model"
+                degraded.append("reference_image_urls")
+            else:
+                if clean_product_img not in clean_refs_list:
+                    clean_refs_list.insert(0, clean_product_img)
+        elif caps.supports_first_frame:
+            if eff_first_input is None:
+                eff_first_input = clean_product_img
+                fallback_reason = f"{model}_supports_first_frame_only_used_as_first_frame"
+            else:
+                fallback_reason = (
+                    f"{model}_does_not_support_reference_images_and_first_frame_set"
+                )
+                degraded.append("reference_image_urls")
+        else:
+            fallback_reason = f"{model}_does_not_support_reference_images_or_first_frame"
+            degraded.append("reference_image_urls")
+
+    clean_refs = tuple(clean_refs_list)
     if len(clean_refs) > caps.max_reference_images and caps.max_reference_images > 0:
         clean_refs = clean_refs[: caps.max_reference_images]
         degraded.append("reference_image_urls_truncated")
@@ -201,18 +236,19 @@ def resolve_shot_video_request(
                 degraded.append("last_frame_url")
             if clean_refs:
                 degraded.append("reference_image_urls")
-            if first_frame_url and motion_video_url:
+            if eff_first_input and motion_video_url:
                 return ConsistencyDecision(
                     mode="motion_control",
-                    first_frame_url=first_frame_url,
+                    first_frame_url=eff_first_input,
                     last_frame_url=None,
                     reference_image_urls=(),
                     seed=effective_seed,
                     audio=False,
-                    degraded_fields=tuple(degraded),
+                    degraded_fields=tuple(dict.fromkeys(degraded)),
+                    fallback_reason=fallback_reason,
                 )
 
-    eff_first = first_frame_url if (first_frame_url and caps.supports_first_frame) else None
+    eff_first = eff_first_input
     eff_last: str | None = None
     if last_frame_url:
         if eff_first and caps.supports_last_frame:
@@ -224,9 +260,13 @@ def resolve_shot_video_request(
     if clean_refs:
         if not caps.supports_reference_images:
             degraded.append("reference_image_urls")
+            if fallback_reason is None:
+                fallback_reason = f"{model}_does_not_support_reference_images"
         elif caps.frames_and_refs_mutually_exclusive and (eff_first or eff_last):
             # Prefer explicit frame anchoring when both are supplied on exclusive models.
             degraded.append("reference_image_urls")
+            if fallback_reason is None:
+                fallback_reason = "first_frame_takes_precedence_on_exclusive_model"
         else:
             eff_refs = clean_refs
 
@@ -255,6 +295,8 @@ def resolve_shot_video_request(
     )
     if incompatibility is not None and eff_refs:
         degraded.append("reference_image_urls")
+        if fallback_reason is None:
+            fallback_reason = incompatibility
         eff_refs = ()
         mode = "first_last_frame" if (eff_first and eff_last) else ("first_frame" if eff_first else "text_only")
     return ConsistencyDecision(
@@ -265,4 +307,5 @@ def resolve_shot_video_request(
         seed=effective_seed,
         audio=effective_audio,
         degraded_fields=tuple(dict.fromkeys(degraded)),
+        fallback_reason=fallback_reason,
     )

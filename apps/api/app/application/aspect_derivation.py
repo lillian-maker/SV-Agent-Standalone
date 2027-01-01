@@ -55,6 +55,7 @@ from app.domain.video.aspect_ratio import (
     ALLOWED_ASPECT_RATIOS,
     ALLOWED_CROP_ANCHORS,
     resolve_output_dimensions,
+    resolve_reframe_fit_mode,
 )
 from app.domain.video.avatar_rights import (
     AiDisclosureError,
@@ -649,16 +650,28 @@ async def derive_aspect_ratios(
     )
 
     now = datetime.now(UTC)
+    src_w, src_h = resolve_output_dimensions(source.brief, aspect_ratio=source_ratio)
     results: list[DerivedAspectResult] = []
     for ratio in cleaned_ratios:
         width, height = resolve_output_dimensions(
             None, aspect_ratio=ratio, quality_tier=quality_tier
         )
+        reframe_fit_mode = (
+            resolve_reframe_fit_mode(
+                source_width=src_w,
+                source_height=src_h,
+                target_width=width,
+                target_height=height,
+            )
+            if mode == "crop_reframe"
+            else "pad"
+        )
         child_brief = dict(source.brief)
         child_brief["aspect_ratio"] = ratio
+        child_brief["source_aspect_ratio"] = source_ratio
         child_brief["width"] = width
         child_brief["height"] = height
-        child_brief["fit_mode"] = "crop" if mode == "crop_reframe" else "pad"
+        child_brief["fit_mode"] = reframe_fit_mode
         child_brief["crop_anchor"] = anchor
         child_brief["parent_project_id"] = str(source.id)
 
@@ -729,7 +742,53 @@ async def derive_aspect_ratios(
                 )
             )
         else:
-            # Regenerate mode: clone shots with routed model, preserve B9 fields, reuse TTS at 0 cr, enqueue shots.
+            # Regenerate mode: clone shots with routed model, preserve B9 fields and appearance lock,
+            # reuse TTS at 0 cr, enqueue shots.
+            if (
+                source.product_id is not None
+                and source.fact_snapshot_id is not None
+                and (
+                    not child_brief.get("product_appearance_lock")
+                    or not child_brief.get("product_images")
+                )
+            ):
+                from app.adapters.db.repositories import ProductRepository
+                from app.domain.video.subject_prompt import (
+                    build_product_subject_spec,
+                    resolve_locked_appearance_text,
+                )
+
+                prod_repo = ProductRepository(session, tenant_id=tenant_id)
+                snap = await prod_repo.get_snapshot(source.fact_snapshot_id)
+                if snap is not None:
+                    all_snap_facts = {
+                        f.id: f for f in await prod_repo.list_facts(snap.id)
+                    }
+                    sel_facts = [
+                        all_snap_facts[fid]
+                        for fid in source.selected_fact_ids
+                        if fid in all_snap_facts
+                    ]
+                    excl_facts = {
+                        fid: all_snap_facts[fid]
+                        for fid in source.excluded_fact_ids
+                        if fid in all_snap_facts
+                    }
+                    spec = build_product_subject_spec(
+                        snapshot=snap,
+                        selected_facts=sel_facts,
+                        excluded_facts=excl_facts,
+                        brief=child_brief,
+                        is_bound=True,
+                    )
+                    if spec is not None:
+                        child_brief.setdefault("product_name", spec.product_name)
+                        if snap.images and not child_brief.get("product_images"):
+                            child_brief["product_images"] = list(snap.images)
+                        if not child_brief.get("product_appearance_lock"):
+                            child_brief["product_appearance_lock"] = (
+                                resolve_locked_appearance_text(spec, brief=child_brief)
+                            )
             child_brief["multishot_assemble"] = True
             if not has_b9:
                 child_brief.setdefault(
@@ -958,11 +1017,19 @@ async def execute_aspect_reframe_project(
 
     raw_res_id = child.brief.get("aspect_reframe_reservation_id")
     res_id = UUID(str(raw_res_id)) if raw_res_id else None
+    source_ratio = _extract_source_aspect_ratio(source)
+    src_w, src_h = resolve_output_dimensions(source.brief, aspect_ratio=source_ratio)
     ratio = str(child.brief.get("aspect_ratio") or "9:16")
     anchor = str(child.crop_anchor or child.brief.get("crop_anchor") or "center")
     width = int(child.brief.get("width") or 720)
     height = int(child.brief.get("height") or 1280)
     fps = int(child.brief.get("fps") or 30)
+    reframe_fit_mode = resolve_reframe_fit_mode(
+        source_width=src_w,
+        source_height=src_h,
+        target_width=width,
+        target_height=height,
+    )
 
     settled = False
     child_card_version = child.sell_price_card_version or DEFAULT_B8_SELL_PRICE_CARD_VERSION
@@ -1010,7 +1077,7 @@ async def execute_aspect_reframe_project(
                     shot_audio_tracks=timed_vo,
                     voiceover_path=legacy_vo,
                     subtitles_path=subtitle_path,
-                    fit_mode="crop",
+                    fit_mode=reframe_fit_mode,
                     crop_anchor=anchor,  # type: ignore[arg-type]
                     ai_disclosure_metadata=ai_meta,
                     ai_disclosure_badge_text=ai_badge,
@@ -1090,7 +1157,7 @@ async def execute_aspect_reframe_project(
             "width": assembled.width or width,
             "height": assembled.height or height,
             "aspect_ratio": ratio,
-            "fit_mode": "crop",
+            "fit_mode": reframe_fit_mode,
             "crop_anchor": anchor,
             "has_audio": bool(assembled.has_audio),
             "has_subtitles": subtitle_path is not None,

@@ -662,13 +662,40 @@ class ViralReplicationService:
             raise ViralReplicationError("STORYBOARD_NOT_FOUND", 404, "Storyboard was not found.")
 
         selling_points: list[str] = []
+        product_brief_extra: dict[str, Any] = {}
         contract = await self._repo.get_contract(job.id)
         if contract is not None and job.snapshot_id is not None:
+            from app.domain.video.subject_prompt import (
+                build_product_subject_spec,
+                resolve_locked_appearance_text,
+            )
+
+            snapshot = await self._products.get_snapshot(job.snapshot_id)
             all_facts = {f.id: f for f in await self._products.list_facts(job.snapshot_id)}
+            selected_facts = []
             for raw_fid in contract.selected_fact_ids:
                 fact = all_facts.get(UUID(raw_fid))
                 if fact is not None and fact.claim.strip():
                     selling_points.append(fact.claim.strip())
+                    selected_facts.append(fact)
+            excluded_facts = {
+                UUID(raw_fid): all_facts[UUID(raw_fid)]
+                for raw_fid in contract.excluded_fact_ids
+                if UUID(raw_fid) in all_facts
+            }
+            subject_spec = build_product_subject_spec(
+                snapshot=snapshot,
+                selected_facts=selected_facts,
+                excluded_facts=excluded_facts,
+                is_bound=True,
+            )
+            if subject_spec is not None:
+                product_brief_extra["product_name"] = subject_spec.product_name
+                if snapshot is not None and snapshot.images:
+                    product_brief_extra["product_images"] = list(snapshot.images)
+                product_brief_extra["product_appearance_lock"] = (
+                    resolve_locked_appearance_text(subject_spec)
+                )
         if not selling_points:
             raise ViralReplicationError(
                 "VIRAL_REPLICATION_STATE_INVALID",
@@ -684,6 +711,7 @@ class ViralReplicationService:
                 scene=SceneKey.S1_PRODUCT_DIRECT,
                 title=title or "爆款复刻结构视频项目",
                 brief={
+                    **product_brief_extra,
                     "selling_points": selling_points,
                     "usage_scene": "日常使用场景",
                     "tone": "factual",

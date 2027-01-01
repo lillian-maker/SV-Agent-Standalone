@@ -764,14 +764,40 @@ async def create_batch(
     p_repo = VideoProjectRepository(session, tenant_id=tenant_id)
     s_repo = VideoShotRepository(session, tenant_id=tenant_id)
 
+    from app.adapters.db.repositories import ProductRepository
+    from app.domain.video.subject_prompt import (
+        build_product_subject_spec,
+        resolve_locked_appearance_text,
+    )
+
+    prod_repo = ProductRepository(session)
+    snapshot = await prod_repo.get_snapshot(snapshot_id)
+    all_snap_facts = {f.id: f for f in await prod_repo.list_facts(snapshot_id)}
     shared_by_key: dict[tuple[str, str], BatchSharedArtifactRecord] = {}
     for variant_idx, spec in enumerate(specs):
         width, height = resolve_output_dimensions(
             None, aspect_ratio=spec.aspect_ratio, quality_tier=quality_tier
         )
         confirmed_claims = [facts_text[fid] for fid in spec.selected_fact_ids if fid in facts_text]
+        sel_facts = [
+            all_snap_facts[fid] for fid in spec.selected_fact_ids if fid in all_snap_facts
+        ]
+        subject_spec = build_product_subject_spec(
+            snapshot=snapshot,
+            selected_facts=sel_facts,
+            is_bound=True,
+        )
+        appearance_lock = (
+            resolve_locked_appearance_text(subject_spec)
+            if subject_spec is not None
+            else None
+        )
         brief: dict[str, Any] = {
-            "product_name": title.strip()[:200] or "批量商品",
+            "product_name": (
+                subject_spec.product_name
+                if subject_spec is not None
+                else (snapshot.title if snapshot is not None else title.strip()[:200] or "批量商品")
+            ),
             "selling_points": confirmed_claims,
             "usage_scene": spec.style,
             "tone": spec.style,
@@ -786,6 +812,10 @@ async def create_batch(
             "language": _DEFAULT_LANGUAGE,
             "multishot_assemble": True,
         }
+        if snapshot is not None and snapshot.images:
+            brief["product_images"] = list(snapshot.images)
+        if appearance_lock is not None:
+            brief["product_appearance_lock"] = appearance_lock
         project = VideoProject.create(
             scene=SceneKey.S1_PRODUCT_DIRECT,
             title=f"{batch.title} · {spec.label}"[:200],
