@@ -127,6 +127,47 @@ class VideoProjectService:
             excluded_fact_ids=command.excluded_fact_ids,
         )
         effective_brief = dict(command.brief)
+        if (
+            binding.mode is FactBindingMode.BOUND
+            and binding.fact_snapshot_id is not None
+            and (
+                not effective_brief.get("product_appearance_lock")
+                or not effective_brief.get("product_images")
+            )
+        ):
+            from app.adapters.db.repositories import ProductRepository
+            from app.domain.video.subject_prompt import (
+                build_product_subject_spec,
+                resolve_locked_appearance_text,
+            )
+
+            prod_repo = ProductRepository(self._session)
+            snap = await prod_repo.get_snapshot(binding.fact_snapshot_id)
+            if snap is not None:
+                all_facts = {f.id: f for f in await prod_repo.list_facts(snap.id)}
+                sel_facts = [
+                    all_facts[fid] for fid in binding.selected_fact_ids if fid in all_facts
+                ]
+                excl_facts = {
+                    fid: all_facts[fid]
+                    for fid in binding.excluded_fact_ids
+                    if fid in all_facts
+                }
+                subject_spec = build_product_subject_spec(
+                    snapshot=snap,
+                    selected_facts=sel_facts,
+                    excluded_facts=excl_facts,
+                    brief=effective_brief,
+                    is_bound=True,
+                )
+                if subject_spec is not None:
+                    effective_brief.setdefault("product_name", subject_spec.product_name)
+                    if snap.images and not effective_brief.get("product_images"):
+                        effective_brief["product_images"] = list(snap.images)
+                    effective_brief.setdefault(
+                        "product_appearance_lock",
+                        resolve_locked_appearance_text(subject_spec, brief=effective_brief),
+                    )
         resolved_reused = []
         if command.reused_assets:
             asset_service = MediaAssetService(

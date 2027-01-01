@@ -27,9 +27,9 @@ FactGateStage = Literal["preflight", "script", "voiceover", "subtitle"]
 
 
 def normalize_localized_claim(value: str, *, locale: str | None = None) -> str:
-    """Exact-match claim normalization with NFKC for target locales (never relaxes matching)."""
+    """Exact-match claim normalization with NFKC and shared trailing punctuation stripping."""
     del locale
-    return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
+    return normalize_claim(unicodedata.normalize("NFKC", value))
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,6 +121,7 @@ class FactGateResult:
     claims: tuple[FactGateClaim, ...]
     findings: tuple[FactGateFinding, ...]
     binding_mode: str = "bound"
+    warnings: tuple[FactGateFinding, ...] = ()
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -132,6 +133,7 @@ class FactGateResult:
             "confirm_path": self.confirm_path,
             "claims": [claim.to_dict() for claim in self.claims],
             "findings": [finding.to_dict() for finding in self.findings],
+            "warnings": [warning.to_dict() for warning in self.warnings],
         }
 
 
@@ -280,23 +282,27 @@ def _parse_fact_ids(
     return parsed, findings
 
 
-def _collect_text_fields_for_script(data: Mapping[str, Any]) -> list[tuple[str, str]]:
+def _collect_consumer_visible_text_fields_for_script(
+    data: Mapping[str, Any],
+) -> list[tuple[str, str]]:
+    """Fields that can be spoken, rendered, displayed, or published to consumers."""
     fields: list[tuple[str, str]] = []
-    for key in ("voiceover", "prompt", "summary", "notes"):
+    for key in ("voiceover", "prompt", "title", "caption", "on_screen_text"):
         val = data.get(key)
         if isinstance(val, str) and val.strip():
             fields.append((key, val))
-    items = data.get("items")
-    if isinstance(items, list):
-        for idx, item in enumerate(items):
-            if isinstance(item, str) and item.strip():
-                fields.append((f"items[{idx}]", item))
+    for list_key in ("titles", "tags", "product_claims"):
+        values = data.get(list_key)
+        if isinstance(values, list):
+            for idx, item in enumerate(values):
+                if isinstance(item, str) and item.strip():
+                    fields.append((f"{list_key}[{idx}]", item))
     shots = data.get("shots")
     if isinstance(shots, list):
         for idx, shot in enumerate(shots):
             if not isinstance(shot, Mapping):
                 continue
-            for key in ("voiceover", "visual", "on_screen_text"):
+            for key in ("voiceover", "caption", "on_screen_text", "visual"):
                 val = shot.get(key)
                 if isinstance(val, str) and val.strip():
                     fields.append((f"shots[{idx}].{key}", val))
@@ -305,12 +311,31 @@ def _collect_text_fields_for_script(data: Mapping[str, Any]) -> list[tuple[str, 
                 for cidx, claim in enumerate(claims):
                     if isinstance(claim, str) and claim.strip():
                         fields.append((f"shots[{idx}].product_claims[{cidx}]", claim))
-    top_claims = data.get("product_claims")
-    if isinstance(top_claims, list):
-        for cidx, claim in enumerate(top_claims):
-            if isinstance(claim, str) and claim.strip():
-                fields.append((f"product_claims[{cidx}]", claim))
     return fields
+
+
+def _collect_internal_note_fields_for_script(
+    data: Mapping[str, Any],
+) -> list[tuple[str, str]]:
+    """Internal planning/commentary fields not rendered directly to consumers."""
+    fields: list[tuple[str, str]] = []
+    for key in ("summary", "notes"):
+        val = data.get(key)
+        if isinstance(val, str) and val.strip():
+            fields.append((key, val))
+    items = data.get("items")
+    if isinstance(items, list):
+        for idx, item in enumerate(items):
+            if isinstance(item, str) and item.strip():
+                fields.append((f"items[{idx}]", item))
+    return fields
+
+
+def _collect_text_fields_for_script(data: Mapping[str, Any]) -> list[tuple[str, str]]:
+    return [
+        *_collect_consumer_visible_text_fields_for_script(data),
+        *_collect_internal_note_fields_for_script(data),
+    ]
 
 
 def _matching_fact_for_claim(
@@ -531,9 +556,13 @@ def validate_script_step_output(
             if step_key in {StepKey.SCRIPTS, StepKey.REMIX_SCRIPT}:
                 top_vo = data.get("voiceover")
                 joined_vo = " ".join(shot_voiceovers)
-                if isinstance(top_vo, str) and normalize_claim(top_vo) != normalize_claim(
-                    joined_vo
-                ):
+                joined_norm_vo = " ".join(
+                    norm for part in shot_voiceovers if (norm := normalize_claim(part))
+                )
+                if isinstance(top_vo, str) and normalize_claim(top_vo) not in {
+                    normalize_claim(joined_vo),
+                    normalize_claim(joined_norm_vo),
+                }:
                     findings.append(
                         FactGateFinding(
                             stage=stage,
@@ -551,11 +580,17 @@ def validate_script_step_output(
                         )
                     )
 
-    visible_fields = _collect_text_fields_for_script(data)
-    for item in validate_excluded_text(visible_fields, bundle.excluded_facts):
+    consumer_fields = _collect_consumer_visible_text_fields_for_script(data)
+    internal_fields = _collect_internal_note_fields_for_script(data)
+    all_fields = [*consumer_fields, *internal_fields]
+    for item in validate_excluded_text(all_fields, bundle.excluded_facts):
         findings.append(_enrich_finding(item, stage=stage, bundle=bundle))
-    for item in validate_prohibited_text(visible_fields):
+    for item in validate_prohibited_text(consumer_fields):
         findings.append(_enrich_finding(item, stage=stage, bundle=bundle))
+    warnings = [
+        _enrich_finding(item, stage=stage, bundle=bundle)
+        for item in validate_prohibited_text(internal_fields)
+    ]
 
     return FactGateResult(
         passed=not findings,
@@ -565,6 +600,7 @@ def validate_script_step_output(
         confirm_path=bundle.confirm_path,
         claims=() if findings else tuple(claims),
         findings=tuple(findings),
+        warnings=tuple(warnings),
     )
 
 
@@ -573,9 +609,12 @@ def validate_exempt_text_output(
     step_key: StepKey,
     data: Mapping[str, Any],
 ) -> FactGateResult:
-    """Validate FAST exempt output against prohibited claims only."""
-    visible_fields = _collect_text_fields_for_script(data)
-    raw_findings = validate_prohibited_text(visible_fields)
+    """Validate FAST exempt output against prohibited claims (warn-only on internal notes)."""
+    del step_key
+    consumer_fields = _collect_consumer_visible_text_fields_for_script(data)
+    internal_fields = _collect_internal_note_fields_for_script(data)
+    raw_findings = validate_prohibited_text(consumer_fields)
+    raw_warnings = validate_prohibited_text(internal_fields)
     findings = tuple(
         FactGateFinding(
             stage="script",
@@ -590,6 +629,20 @@ def validate_exempt_text_output(
         )
         for item in raw_findings
     )
+    warnings = tuple(
+        FactGateFinding(
+            stage="script",
+            path=item.path,
+            rule_id=item.rule_id,
+            message=item.message,
+            offending_text=item.evidence,
+            missing_fact_id=None,
+            missing_fact_claim=None,
+            missing_fact_status=None,
+            confirm_path=None,
+        )
+        for item in raw_warnings
+    )
     return FactGateResult(
         passed=not findings,
         stage="script",
@@ -599,6 +652,7 @@ def validate_exempt_text_output(
         claims=(),
         findings=findings,
         binding_mode="exempt",
+        warnings=warnings,
     )
 
 

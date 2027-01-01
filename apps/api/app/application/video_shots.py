@@ -473,6 +473,36 @@ class VideoShotService:
 
         brief = dict(command.brief or {})
         brief.setdefault("product_name", snapshot.title)
+        if snapshot.images and not brief.get("product_images"):
+            brief["product_images"] = list(snapshot.images)
+        if not brief.get("product_appearance_lock"):
+            from app.domain.video.subject_prompt import (
+                build_product_subject_spec,
+                resolve_locked_appearance_text,
+            )
+
+            all_snap_facts = {f.id: f for f in await self._products.list_facts(snapshot.id)}
+            sel_facts = [
+                all_snap_facts[fid]
+                for fid in binding.selected_fact_ids
+                if fid in all_snap_facts
+            ]
+            excl_facts = {
+                fid: all_snap_facts[fid]
+                for fid in binding.excluded_fact_ids
+                if fid in all_snap_facts
+            }
+            subject_spec = build_product_subject_spec(
+                snapshot=snapshot,
+                selected_facts=sel_facts,
+                excluded_facts=excl_facts,
+                brief=brief,
+                is_bound=True,
+            )
+            if subject_spec is not None:
+                brief["product_appearance_lock"] = resolve_locked_appearance_text(
+                    subject_spec, brief=brief
+                )
         brief.setdefault("duration_seconds", command.target_duration_seconds)
         brief.setdefault("aspect_ratio", str(raw_draft.get("aspect_ratio") or "9:16"))
         if raw_draft.get("language"):

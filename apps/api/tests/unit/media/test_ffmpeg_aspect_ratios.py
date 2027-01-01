@@ -161,3 +161,148 @@ def test_crop_reframe_anchors_center_top_bottom_and_reburns_subtitles(tmp_path: 
     assert avgs["top"][0] > avgs["top"][1] and avgs["top"][0] > avgs["top"][2]
     assert avgs["center"][1] > avgs["center"][0] and avgs["center"][1] > avgs["center"][2]
     assert avgs["bottom"][2] > avgs["bottom"][0] and avgs["bottom"][2] > avgs["bottom"][1]
+
+
+def _extract_rgb_frame(video_path: Path, width: int, height: int, at_seconds: float = 0.5) -> bytes:
+    raw = subprocess.run(
+        [
+            "ffmpeg",
+            "-loglevel",
+            "error",
+            "-ss",
+            f"{at_seconds:.3f}",
+            "-i",
+            str(video_path),
+            "-frames:v",
+            "1",
+            "-f",
+            "rawvideo",
+            "-pix_fmt",
+            "rgb24",
+            "pipe:1",
+        ],
+        check=True,
+        capture_output=True,
+    ).stdout
+    assert len(raw) == width * height * 3
+    return raw
+
+
+def _pixel(frame: bytes, width: int, x: int, y: int) -> tuple[int, int, int]:
+    idx = (y * width + x) * 3
+    return frame[idx], frame[idx + 1], frame[idx + 2]
+
+
+def _subtitle_vertical_span(
+    no_sub_frame: bytes,
+    with_sub_frame: bytes,
+    *,
+    width: int,
+    height: int,
+) -> int:
+    diff_rows: list[int] = []
+    start_y = int(height * 0.55)
+    for y in range(start_y, height):
+        row_has_diff = False
+        for x in range(0, width, 2):
+            r0, g0, b0 = _pixel(no_sub_frame, width, x, y)
+            r1, g1, b1 = _pixel(with_sub_frame, width, x, y)
+            if abs(r1 - r0) + abs(g1 - g0) + abs(b1 - b0) > 60:
+                row_has_diff = True
+                break
+        if row_has_diff:
+            diff_rows.append(y)
+    assert diff_rows, "Expected visible subtitle pixels in lower frame"
+    return diff_rows[-1] - diff_rows[0] + 1
+
+
+def test_blur_pad_vertical_to_horizontal_preserves_edges_and_subtitle_ratio(tmp_path: Path) -> None:
+    """W5-FIX8 Item 3: 9:16 -> 16:9 blur_pad keeps top red & bottom blue bands and preserves subtitle height ratio."""
+    src = _banded_vertical_clip(tmp_path / "banded_9x16.mp4", width=360, height=640, duration=1.5)
+    srt = tmp_path / "zh_caption.srt"
+    srt.write_text("1\n00:00:00,000 --> 00:00:01,500\n12小时长效保温保冷\n", encoding="utf-8")
+    assembler = FfmpegMediaAssembler()
+
+    out_16x9_nosub = tmp_path / "blur_16x9_nosub.mp4"
+    out_16x9_sub = tmp_path / "blur_16x9_sub.mp4"
+    out_9x16_nosub = tmp_path / "ref_9x16_nosub.mp4"
+    out_9x16_sub = tmp_path / "ref_9x16_sub.mp4"
+
+    asyncio.run(
+        assembler.compose(
+            MediaAssemblyRequest(
+                clips=(src,),
+                output_path=out_16x9_nosub,
+                width=1280,
+                height=720,
+                fps=24,
+                fit_mode="blur_pad",  # type: ignore[arg-type]
+            )
+        )
+    )
+    asyncio.run(
+        assembler.compose(
+            MediaAssemblyRequest(
+                clips=(src,),
+                output_path=out_16x9_sub,
+                width=1280,
+                height=720,
+                fps=24,
+                subtitles_path=srt,
+                fit_mode="blur_pad",  # type: ignore[arg-type]
+            )
+        )
+    )
+    asyncio.run(
+        assembler.compose(
+            MediaAssemblyRequest(
+                clips=(src,),
+                output_path=out_9x16_nosub,
+                width=720,
+                height=1280,
+                fps=24,
+                fit_mode="pad",
+            )
+        )
+    )
+    asyncio.run(
+        assembler.compose(
+            MediaAssemblyRequest(
+                clips=(src,),
+                output_path=out_9x16_sub,
+                width=720,
+                height=1280,
+                fps=24,
+                subtitles_path=srt,
+                fit_mode="pad",
+            )
+        )
+    )
+
+    assert _probe_dims(out_16x9_nosub) == (1280, 720)
+    assert _probe_dims(out_16x9_sub) == (1280, 720)
+
+    f16_no = _extract_rgb_frame(out_16x9_nosub, 1280, 720, 0.5)
+    f16_sub = _extract_rgb_frame(out_16x9_sub, 1280, 720, 0.5)
+    f9_no = _extract_rgb_frame(out_9x16_nosub, 720, 1280, 0.5)
+    f9_sub = _extract_rgb_frame(out_9x16_sub, 720, 1280, 0.5)
+
+    # Top center must keep red edge band; bottom center must keep blue edge band.
+    top_r, top_g, top_b = _pixel(f16_no, 1280, 640, 20)
+    bot_r, bot_g, bot_b = _pixel(f16_no, 1280, 640, 700)
+    assert top_r > top_g + 40 and top_r > top_b + 40, f"Top red band missing: {(top_r, top_g, top_b)}"
+    assert bot_b > bot_r + 40 and bot_b > bot_g + 40, f"Bottom blue band missing: {(bot_r, bot_g, bot_b)}"
+
+    # Left/right margins must show non-black blurred fill from the source frame.
+    left_r, left_g, left_b = _pixel(f16_no, 1280, 40, 360)
+    right_r, right_g, right_b = _pixel(f16_no, 1280, 1240, 360)
+    assert max(left_r, left_g, left_b) > 20, f"Left blur fill unexpectedly black: {(left_r, left_g, left_b)}"
+    assert max(right_r, right_g, right_b) > 20, f"Right blur fill unexpectedly black: {(right_r, right_g, right_b)}"
+
+    # Subtitle height ratio relative to frame height must not noticeably shrink in 16:9.
+    sub_h_16 = _subtitle_vertical_span(f16_no, f16_sub, width=1280, height=720)
+    sub_h_9 = _subtitle_vertical_span(f9_no, f9_sub, width=720, height=1280)
+    assert (sub_h_16 / 720.0) >= 0.85 * (sub_h_9 / 1280.0), (
+        f"Subtitle shrank too much: 16:9={sub_h_16}/720 ({sub_h_16/720:.4f}) "
+        f"vs 9:16={sub_h_9}/1280 ({sub_h_9/1280:.4f})"
+    )

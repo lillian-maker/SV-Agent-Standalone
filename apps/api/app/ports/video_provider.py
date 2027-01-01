@@ -1,6 +1,6 @@
 from typing import Any, Literal, Protocol
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.domain.video.contracts import VideoTaskState
 
@@ -26,6 +26,16 @@ class VideoGenerationRequest(BaseModel):
     motion_video_url: str | None = None
     character_orientation: Literal["image", "video"] = "video"
     idempotency_key: str = Field(min_length=1, max_length=255)
+    required_product_name: str | None = Field(default=None, exclude=True)
+
+    @model_validator(mode="after")
+    def _validate_required_product_name(self) -> "VideoGenerationRequest":
+        required = (self.required_product_name or "").strip()
+        if required and required not in self.prompt:
+            raise ValueError(
+                f"Bound video request prompt must contain product name {required!r}."
+            )
+        return self
 
 
 class VideoSubmission(BaseModel):

@@ -314,7 +314,8 @@ async def test_crop_reframe_async_tenant_path_and_deliverable_via_http(
         for req in spy.requests:
             assert req.clips == (raw_clip.resolve(),)
             assert final_mp4.resolve() not in req.clips
-            assert req.fit_mode == "crop"
+            expected_fit = "blur_pad" if (req.width, req.height) == (1280, 720) else "crop"
+            assert req.fit_mode == expected_fit
             assert req.crop_anchor == "top"
             assert req.subtitles_path is not None and req.subtitles_path.is_file()
             assert "304 stainless steel liner" in req.subtitles_path.read_text(encoding="utf-8")

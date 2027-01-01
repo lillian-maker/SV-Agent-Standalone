@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any, Literal
 
-FitMode = Literal["pad", "crop"]
+FitMode = Literal["pad", "crop", "blur_pad"]
 CropAnchor = Literal["center", "top", "bottom"]
 
 _STANDARD_DIMENSIONS_BY_RATIO: dict[str, tuple[int, int]] = {
@@ -22,7 +22,51 @@ _HIGH_DIMENSIONS_BY_RATIO: dict[str, tuple[int, int]] = {
 
 ALLOWED_ASPECT_RATIOS: frozenset[str] = frozenset(_STANDARD_DIMENSIONS_BY_RATIO.keys())
 ALLOWED_CROP_ANCHORS: frozenset[str] = frozenset({"center", "top", "bottom"})
-ALLOWED_FIT_MODES: frozenset[str] = frozenset({"pad", "crop"})
+ALLOWED_FIT_MODES: frozenset[str] = frozenset({"pad", "crop", "blur_pad"})
+
+
+def is_opposite_orientation(
+    source_width: int,
+    source_height: int,
+    target_width: int,
+    target_height: int,
+) -> bool:
+    """Return True when source and target have opposite orientations (portrait <-> landscape)."""
+    return (source_height > source_width and target_width > target_height) or (
+        source_width > source_height and target_height > target_width
+    )
+
+
+def resolve_reframe_fit_mode(
+    *,
+    source_width: int,
+    source_height: int,
+    target_width: int,
+    target_height: int,
+) -> FitMode:
+    """Use blur_pad for opposite orientations (9:16<->16:9); keep crop for same/square ratios."""
+    if is_opposite_orientation(source_width, source_height, target_width, target_height):
+        return "blur_pad"
+    return "crop"
+
+
+def build_subtitle_force_style(
+    *,
+    font_name: str,
+    width: int,
+    height: int,
+) -> str:
+    """Build libass force_style keeping subtitle height ratio consistent across portrait/landscape.
+
+    Libass normalizes SRT coordinates to PlayResY=288; slightly larger FontSize in landscape
+    prevents subtitles from shrinking visually when reframing 9:16 -> 16:9.
+    """
+    font_size = 20 if width > height else 18
+    return (
+        f"FontName={font_name},FontSize={font_size},"
+        "Alignment=2,MarginV=18,MarginL=16,MarginR=16,"
+        "Outline=1.5,Shadow=0.5,WrapStyle=0"
+    )
 
 
 def _positive_int_or_none(value: object) -> int | None:
@@ -77,7 +121,15 @@ def build_video_fit_filter(
     fit_mode: FitMode = "pad",
     crop_anchor: CropAnchor = "center",
 ) -> str:
-    """Build ffmpeg scale+pad or scale+crop filter string preserving aspect ratio."""
+    """Build ffmpeg scale+pad, scale+crop, or blur-background fill filter string."""
+    if fit_mode == "blur_pad":
+        return (
+            "split=2[bg][fg];"
+            f"[bg]scale={width}:{height}:force_original_aspect_ratio=increase,"
+            f"crop={width}:{height}:(iw-ow)/2:(ih-oh)/2,gblur=sigma=20[bgb];"
+            f"[fg]scale={width}:{height}:force_original_aspect_ratio=decrease[fgs];"
+            "[bgb][fgs]overlay=(W-w)/2:(H-h)/2,setsar=1"
+        )
     if fit_mode == "crop":
         if crop_anchor == "top":
             y_expr = "0"
