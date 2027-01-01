@@ -1758,6 +1758,12 @@ class VideoShotService:
             active_ver = await self._shots.get_active_version_for_shot(shot.id)
             if active_ver is not None:
                 if active_ver.status is ShotStatus.PENDING:
+                    # Fixed lock order: video_projects (held) -> video_project_shots -> video_project_shot_versions.
+                    locked_shot = await self._shots.get_shot(
+                        project_id, shot.id, for_update=True
+                    )
+                    if locked_shot is None:
+                        continue
                     _act_cr, _set_cr, rel_cr = await self._ledger.get_shot_version_credit_totals(
                         project_id, active_ver.id
                     )

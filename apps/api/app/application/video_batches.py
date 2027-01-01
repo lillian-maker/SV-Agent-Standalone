@@ -1880,6 +1880,7 @@ async def cancel_batch(
                 VideoProjectRecord.tenant_id == tenant_id,
                 VideoProjectRecord.batch_id == batch.id,
             )
+            .order_by(VideoProjectRecord.id.asc())
             .with_for_update()
         )
     ).all()
@@ -1891,14 +1892,7 @@ async def cancel_batch(
         proj.cancel_requested_at = proj.cancel_requested_at or now
         proj.cancelled_at = proj.cancelled_at or now
         proj.updated_at = now
-        await session.execute(
-            update(VideoProjectShotVersionRecord)
-            .where(
-                VideoProjectShotVersionRecord.project_id == proj.id,
-                VideoProjectShotVersionRecord.status.in_(("pending", "generating")),
-            )
-            .values(status=ShotStatus.CANCELLED.value, updated_at=now, finished_at=now)
-        )
+        # Fixed lock order: video_batches -> video_projects -> video_project_shots -> video_project_shot_versions.
         await session.execute(
             update(VideoProjectShotRecord)
             .where(
@@ -1906,6 +1900,14 @@ async def cancel_batch(
                 VideoProjectShotRecord.status.in_(("pending", "generating")),
             )
             .values(status=ShotStatus.CANCELLED.value, updated_at=now)
+        )
+        await session.execute(
+            update(VideoProjectShotVersionRecord)
+            .where(
+                VideoProjectShotVersionRecord.project_id == proj.id,
+                VideoProjectShotVersionRecord.status.in_(("pending", "generating")),
+            )
+            .values(status=ShotStatus.CANCELLED.value, updated_at=now, finished_at=now)
         )
         await handoff_or_cancel_owned_shared_artifacts(
             session, tenant_id=tenant_id, cancelled_project_id=proj.id
@@ -2163,9 +2165,17 @@ async def reconcile_timed_out_shared_artifacts(
                     except ValueError:
                         continue
                 target_pids = list({*consumer_uuids, rec.owner_project_id})
-                stmt = select(VideoProjectShotVersionRecord).where(
-                    VideoProjectShotVersionRecord.project_id.in_(target_pids),
-                    VideoProjectShotVersionRecord.status == ShotStatus.PENDING.value,
+                stmt = (
+                    select(VideoProjectShotVersionRecord)
+                    .where(
+                        VideoProjectShotVersionRecord.project_id.in_(target_pids),
+                        VideoProjectShotVersionRecord.status == ShotStatus.PENDING.value,
+                    )
+                    .order_by(
+                        VideoProjectShotVersionRecord.project_id.asc(),
+                        VideoProjectShotVersionRecord.shot_id.asc(),
+                        VideoProjectShotVersionRecord.id.asc(),
+                    )
                 )
                 if rec.owner_shot_version_id is not None:
                     stmt = stmt.where(
@@ -2208,6 +2218,13 @@ async def reconcile_timed_out_shared_artifacts(
                             outcome="failed",
                             reason_code="SHARED_ARTIFACT_OWNER_TIMEOUT",
                         )
+                    # Fixed lock order: video_project_shots -> video_project_shot_versions.
+                    cur_shot = await s_repo.get_shot(
+                        ver.project_id,
+                        ver.shot_id,
+                        for_update=True,
+                        include_archived=True,
+                    )
                     await s_repo.update_shot_version(
                         ver.id,
                         values={
@@ -2217,9 +2234,6 @@ async def reconcile_timed_out_shared_artifacts(
                             "finished_at": current,
                         },
                         updated_at=current,
-                    )
-                    cur_shot = await s_repo.get_shot(
-                        ver.project_id, ver.shot_id, include_archived=True
                     )
                     if cur_shot is not None and cur_shot.current_version_id == ver.id:
                         await s_repo.update_shot(

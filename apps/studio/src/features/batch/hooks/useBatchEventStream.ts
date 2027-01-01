@@ -60,6 +60,9 @@ function parseSseFrames(buffer: string): { frames: ParsedSseFrame[]; rest: strin
 }
 
 export const BATCH_STREAM_INVALIDATE_DELAY_MS = 600;
+export const BATCH_FALLBACK_POLL_INTERVAL_MS = 3000;
+const DEFAULT_BASE_RECONNECT_MS = 1000;
+const DEFAULT_MAX_RECONNECT_MS = 30_000;
 
 /**
  * Single batch-level SSE subscription with after_sequence resume, trailing-throttled invalidation,
@@ -71,16 +74,21 @@ export function useBatchEventStream(params: {
   initialSequence?: number;
   enabled?: boolean;
   invalidateDelayMs?: number;
+  baseReconnectMs?: number;
+  maxReconnectMs?: number;
 }) {
   const {
     batchId,
     initialSequence = 0,
     enabled = true,
     invalidateDelayMs = BATCH_STREAM_INVALIDATE_DELAY_MS,
+    baseReconnectMs = DEFAULT_BASE_RECONNECT_MS,
+    maxReconnectMs = DEFAULT_MAX_RECONNECT_MS,
   } = params;
   const queryClient = useQueryClient();
   const [status, setStatus] = useState<BatchStreamStatus>("idle");
   const [lastSequence, setLastSequence] = useState(initialSequence);
+  const [errorCode, setErrorCode] = useState<string | null>(null);
 
   const initialSeqRef = useRef(initialSequence);
   const lastSeqRef = useRef(initialSequence);
@@ -97,6 +105,7 @@ export function useBatchEventStream(params: {
       initializedBatchRef.current = batchId;
       lastSeqRef.current = initialSeqRef.current;
       setLastSequence(initialSeqRef.current);
+      setErrorCode(null);
     }
 
     let disposed = false;
@@ -104,6 +113,7 @@ export function useBatchEventStream(params: {
     let timer: ReturnType<typeof setTimeout> | null = null;
     let invalidateTimer: ReturnType<typeof setTimeout> | null = null;
     let attempt = 0;
+    let hasConnectedOnce = false;
     let serverRetryMs: number | null = null;
 
     const clearInvalidateTimer = () => {
@@ -130,7 +140,12 @@ export function useBatchEventStream(params: {
 
     const scheduleReconnect = (delayOverride?: number) => {
       if (disposed) return;
-      const delay = delayOverride ?? Math.min(serverRetryMs ?? 1000 * 2 ** Math.max(0, attempt - 1), 30_000);
+      const delay =
+        delayOverride ??
+        Math.min(
+          serverRetryMs ?? baseReconnectMs * 2 ** Math.max(0, attempt - 1),
+          maxReconnectMs,
+        );
       setStatus("reconnecting");
       timer = setTimeout(() => {
         void connect();
@@ -167,7 +182,7 @@ export function useBatchEventStream(params: {
       if (disposed) return;
       attempt += 1;
       controller = new AbortController();
-      setStatus(attempt === 1 ? "connecting" : "reconnecting");
+      setStatus(attempt === 1 && !hasConnectedOnce ? "connecting" : "reconnecting");
 
       try {
         const res = await openBatchEventStream(batchId, lastSeqRef.current, controller.signal);
@@ -176,20 +191,26 @@ export function useBatchEventStream(params: {
         if (res.status === 401) {
           const problem = await parseProblemFromResponse(res, controller.signal);
           disposed = true;
+          setErrorCode(problem.code);
           setStatus("error");
           notifyUnauthorized({ status: 401, code: problem.code, detail: problem.detail, reason: problem.reason });
           return;
         }
         if (res.status === 403 || res.status === 404) {
+          const problem = await parseProblemFromResponse(res, controller.signal);
           disposed = true;
+          setErrorCode(problem.code);
           setStatus("error");
           return;
         }
         if (res.status === 429 || res.status === 503) {
           const problem = await parseProblemFromResponse(res, controller.signal);
           const delayMs = problem.retry_after_seconds !== undefined
-            ? Math.min(problem.retry_after_seconds * 1000, 30_000)
+            ? Math.min(problem.retry_after_seconds * 1000, maxReconnectMs)
             : undefined;
+          setErrorCode(problem.code);
+          // Resync immediately on rate-limit/unavailable cooldown (matches W5-FIX4 workspace contract).
+          flushInvalidateNow();
           scheduleReconnect(delayMs);
           return;
         }
@@ -198,12 +219,15 @@ export function useBatchEventStream(params: {
           return;
         }
 
-        if (attempt > 1) {
+        const wasReconnect = attempt > 1 || hasConnectedOnce;
+        hasConnectedOnce = true;
+        attempt = 0;
+        setErrorCode(null);
+        setStatus("connected");
+        if (wasReconnect) {
           // Self-heal state whenever a reconnect succeeds.
           flushInvalidateNow();
         }
-        attempt = 0;
-        setStatus("connected");
 
         const reader = res.body.getReader();
         const decoder = new TextDecoder();
@@ -238,10 +262,11 @@ export function useBatchEventStream(params: {
       clearInvalidateTimer();
       controller?.abort();
     };
-  }, [batchId, enabled, invalidateDelayMs, queryClient]);
+  }, [batchId, enabled, invalidateDelayMs, baseReconnectMs, maxReconnectMs, queryClient]);
 
   return {
     status: !enabled || !batchId ? "idle" : status,
     lastSequence,
+    errorCode: !enabled || !batchId ? null : errorCode,
   };
 }

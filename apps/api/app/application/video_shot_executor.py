@@ -366,6 +366,7 @@ class VideoShotExecutor:
                     from app.ports.tenant_quota import QuotaExceededError
 
                     deferred_by_shot_cap = False
+                    already_terminal: VideoShotVersion | None = None
                     async with self.session_factory() as session, session.begin():
                         if eff_tid is not None:
                             await PointsLedgerRepository(
@@ -408,17 +409,39 @@ class VideoShotExecutor:
                                     extra_payload=extra,
                                 )
                         if not deferred_by_shot_cap:
+                            # Fixed lock order: video_project_shots -> video_project_shot_versions
+                            # (do not lock video_projects here to avoid W5-FIX3 FK FOR KEY SHARE conflicts).
                             s_repo = VideoShotRepository(session, tenant_id=eff_tid)
-                            updated = await s_repo.update_shot_version(
-                                version.id, values={"status": ShotStatus.GENERATING.value}
-                            )
-                            if updated is not None:
-                                version = updated
-                            await s_repo.update_shot(
+                            cur_shot = await s_repo.get_shot(
                                 project_id,
                                 version.shot_id,
-                                values={"status": ShotStatus.GENERATING.value},
+                                for_update=True,
+                                include_archived=True,
                             )
+                            cur_ver = await s_repo.get_shot_version(version.id, for_update=True)
+                            if cur_ver is None or cur_ver.status in (
+                                ShotStatus.SUCCEEDED,
+                                ShotStatus.FAILED,
+                                ShotStatus.CANCELLED,
+                            ):
+                                already_terminal = cur_ver or version
+                            else:
+                                updated = await s_repo.update_shot_version(
+                                    version.id, values={"status": ShotStatus.GENERATING.value}
+                                )
+                                if updated is not None:
+                                    version = updated
+                                if cur_shot is not None and (
+                                    cur_shot.current_version_id is None
+                                    or cur_shot.current_version_id == version.id
+                                ):
+                                    await s_repo.update_shot(
+                                        project_id,
+                                        version.shot_id,
+                                        values={"status": ShotStatus.GENERATING.value},
+                                    )
+                    if already_terminal is not None:
+                        return already_terminal
                     if deferred_by_shot_cap:
                         return version
 
@@ -753,38 +776,52 @@ class VideoShotExecutor:
                 effective_settled = settled_cr if settled_cr > 0 else total_settled
                 effective_released = released_cr if released_cr > 0 else total_released
                 now = datetime.now(UTC)
+                cancelled_before_finalize: VideoShotVersion | None = None
+                updated_ver: VideoShotVersion | None = None
                 async with self.session_factory() as session, session.begin():
+                    # Fixed lock order: video_project_shots -> video_project_shot_versions.
                     s_repo = VideoShotRepository(session, tenant_id=tenant_id or self.tenant_id)
-                    updated_ver = await s_repo.update_shot_version(
-                        version.id,
-                        values={
-                            "status": ShotStatus.SUCCEEDED.value,
-                            "model": model_id,
-                            "resolution": resolution,
-                            "aspect_ratio": aspect_ratio,
-                            "requested_provider_duration_seconds": provider_duration,
-                            "clip_storage_path": clip_storage_path,
-                            "clip_sha256": clip_sha256,
-                            "clip_duration_seconds": clip_duration,
-                            "tts_storage_path": tts_storage_path,
-                            "tts_sha256": tts_sha256,
-                            "tts_duration_seconds": tts_duration,
-                            "lip_sync_storage_path": lip_sync_storage_path,
-                            "lip_sync_sha256": lip_sync_sha256,
-                            "credits_settled": effective_settled,
-                            "credits_released": effective_released,
-                            "finished_at": now,
-                        },
-                        updated_at=now,
+                    cur_shot = await s_repo.get_shot(
+                        project_id,
+                        version.shot_id,
+                        for_update=True,
+                        include_archived=True,
                     )
-                    cur_shot = await s_repo.get_shot(project_id, version.shot_id, include_archived=True)
-                    if cur_shot is not None and cur_shot.current_version_id == version.id:
-                        await s_repo.update_shot(
-                            project_id,
-                            version.shot_id,
-                            values={"status": ShotStatus.SUCCEEDED.value},
+                    cur_ver = await s_repo.get_shot_version(version.id, for_update=True)
+                    if cur_ver is not None and cur_ver.status is ShotStatus.CANCELLED:
+                        cancelled_before_finalize = cur_ver
+                    else:
+                        updated_ver = await s_repo.update_shot_version(
+                            version.id,
+                            values={
+                                "status": ShotStatus.SUCCEEDED.value,
+                                "model": model_id,
+                                "resolution": resolution,
+                                "aspect_ratio": aspect_ratio,
+                                "requested_provider_duration_seconds": provider_duration,
+                                "clip_storage_path": clip_storage_path,
+                                "clip_sha256": clip_sha256,
+                                "clip_duration_seconds": clip_duration,
+                                "tts_storage_path": tts_storage_path,
+                                "tts_sha256": tts_sha256,
+                                "tts_duration_seconds": tts_duration,
+                                "lip_sync_storage_path": lip_sync_storage_path,
+                                "lip_sync_sha256": lip_sync_sha256,
+                                "credits_settled": effective_settled,
+                                "credits_released": effective_released,
+                                "finished_at": now,
+                            },
                             updated_at=now,
                         )
+                        if cur_shot is not None and cur_shot.current_version_id == version.id:
+                            await s_repo.update_shot(
+                                project_id,
+                                version.shot_id,
+                                values={"status": ShotStatus.SUCCEEDED.value},
+                                updated_at=now,
+                            )
+                if cancelled_before_finalize is not None:
+                    return cancelled_before_finalize
                 shot_thumb_url = (
                     f"/api/v1/video-projects/{project_id}/shots/{version.shot_id}"
                     f"/versions/{version.version_number}/media/keyframe"
@@ -893,7 +930,15 @@ class VideoShotExecutor:
                         ).get_shot_version_credit_totals(project_id, version.id)
                         is_reconcile = active_cr > 0
                     target_status = ShotStatus.RECONCILING if is_reconcile else ShotStatus.FAILED
+                    # Fixed lock order: video_project_shots -> video_project_shot_versions
+                    # (never lock video_projects after close_open_shot_version_attempts).
                     s_repo = VideoShotRepository(session, tenant_id=tenant_id or self.tenant_id)
+                    cur_shot = await s_repo.get_shot(
+                        project_id,
+                        version.shot_id,
+                        for_update=True,
+                        include_archived=True,
+                    )
                     updated_ver = await s_repo.update_shot_version(
                         version.id,
                         values={
@@ -907,7 +952,6 @@ class VideoShotExecutor:
                         },
                         updated_at=now,
                     )
-                    cur_shot = await s_repo.get_shot(project_id, version.shot_id, include_archived=True)
                     if cur_shot is not None and cur_shot.current_version_id == version.id:
                         await s_repo.update_shot(
                             project_id,
@@ -2666,9 +2710,16 @@ class VideoShotExecutor:
             values["credits_released"] = released_cr
             if requires_reconcile:
                 values["finished_at"] = None
+            # Fixed lock order: video_project_shots -> video_project_shot_versions
+            # (never lock video_projects after close_open_shot_version_attempts).
             s_repo = VideoShotRepository(session, tenant_id=tenant_id or self.tenant_id)
+            cur_shot = await s_repo.get_shot(
+                project_id,
+                version.shot_id,
+                for_update=True,
+                include_archived=True,
+            )
             updated = await s_repo.update_shot_version(version.id, values=values, updated_at=now)
-            cur_shot = await s_repo.get_shot(project_id, version.shot_id, include_archived=True)
             if cur_shot is not None and cur_shot.current_version_id == version.id:
                 await s_repo.update_shot(
                     project_id,
@@ -2840,9 +2891,22 @@ class VideoShotExecutor:
         }
         if extra_updates:
             values.update(extra_updates)
+        # Fixed lock order: video_project_shots -> video_project_shot_versions.
         s_repo = VideoShotRepository(session, tenant_id=tenant_id or self.tenant_id)
+        cur_shot = await s_repo.get_shot(
+            project_id,
+            version.shot_id,
+            for_update=True,
+            include_archived=True,
+        )
+        cur_ver = await s_repo.get_shot_version(version.id, for_update=True)
+        if cur_ver is not None and cur_ver.status in (
+            ShotStatus.SUCCEEDED,
+            ShotStatus.FAILED,
+            ShotStatus.CANCELLED,
+        ):
+            return cur_ver
         updated = await s_repo.update_shot_version(version.id, values=values, updated_at=now)
-        cur_shot = await s_repo.get_shot(project_id, version.shot_id, include_archived=True)
         if cur_shot is not None and cur_shot.current_version_id == version.id:
             await s_repo.update_shot(
                 project_id,

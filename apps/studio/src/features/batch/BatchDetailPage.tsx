@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AlertCircle, ArrowLeft, Layers } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 
 import { ApiProblem } from "../../api/http";
@@ -13,13 +13,17 @@ import { SkeletonCard } from "../../components/ui/SkeletonCard";
 import { StatusBadge } from "../../components/ui/StatusBadge";
 import { SurfaceWell } from "../../components/ui/SurfaceWell";
 import { useI18n } from "../../i18n/useI18n";
+import { useDocumentHidden, useRefetchOnVisible } from "../polling/useVisibilityPolling";
 import { QuotaExceededAlert } from "../shared/QuotaExceededAlert";
 import { isQuotaErrorCode } from "../shared/quotaErrors";
 import { batchApi } from "./api";
 import { BatchGate } from "./components/BatchGate";
 import { VariantCardGrid } from "./components/VariantCardGrid";
 import { VariantComparePanel } from "./components/VariantComparePanel";
-import { useBatchEventStream } from "./hooks/useBatchEventStream";
+import {
+  BATCH_FALLBACK_POLL_INTERVAL_MS,
+  useBatchEventStream,
+} from "./hooks/useBatchEventStream";
 import { getBatchMessages, localizeBatchError } from "./messages";
 import { resolveBatchStatus } from "./statusMap";
 
@@ -44,14 +48,38 @@ function BatchDetailContent() {
     retry: false,
   });
 
+  const hidden = useDocumentHidden();
   const batch = detailQuery.data;
   const batchStatus = batch ? resolveBatchStatus(batch.status, m) : null;
+  const activeBatchId = batch?.id ?? null;
+  const isTerminal = Boolean(batchStatus?.isTerminal);
 
   // Strictly 1 SSE connection per batch detail page.
   const stream = useBatchEventStream({
-    batchId: batch?.id ?? null,
+    batchId: activeBatchId,
     initialSequence: batch?.latest_event_sequence ?? 0,
-    enabled: Boolean(batch && batchStatus && !batchStatus.isTerminal),
+    enabled: Boolean(activeBatchId && batchStatus && !isTerminal),
+  });
+
+  // Visibility-aware polling fallback when SSE hits error or reconnecting cooldown (W5-FIX5 / FU-W5-05).
+  useEffect(() => {
+    if (
+      (stream.status !== "error" && stream.status !== "reconnecting") ||
+      hidden ||
+      !activeBatchId ||
+      isTerminal
+    ) {
+      return;
+    }
+    const timer = setInterval(() => {
+      void queryClient.invalidateQueries({ queryKey: ["studio", "batch", activeBatchId] });
+    }, BATCH_FALLBACK_POLL_INTERVAL_MS);
+    return () => clearInterval(timer);
+  }, [stream.status, hidden, activeBatchId, isTerminal, queryClient]);
+
+  useRefetchOnVisible(hidden, Boolean(activeBatchId && !isTerminal), () => {
+    if (!activeBatchId) return;
+    void queryClient.invalidateQueries({ queryKey: ["studio", "batch", activeBatchId] });
   });
 
   const selectedVariants = useMemo(
