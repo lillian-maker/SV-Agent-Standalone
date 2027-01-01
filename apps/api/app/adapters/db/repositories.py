@@ -630,6 +630,9 @@ class OutboxRepository:
             .join(JobRecord, JobRecord.id == OutboxEventRecord.job_id)
             .where(*conditions)
             .order_by(OutboxEventRecord.delivery_cycle_started_at, OutboxEventRecord.id)
+            # Intentionally locks both OutboxEventRecord and 1:1 JobRecord (lock order:
+            # outbox+job together; callers in application/outbox.py immediately lock
+            # JobRecord and require state == QUEUED).
             .with_for_update(skip_locked=True)
             .limit(1)
             .execution_options(**self._exec_opts())
@@ -677,6 +680,9 @@ class OutboxRepository:
             .where(*conditions)
             .where(JobRecord.state == JobState.QUEUED.value)
             .order_by(OutboxEventRecord.available_at, OutboxEventRecord.id)
+            # Intentionally locks both OutboxEventRecord and 1:1 JobRecord (lock order:
+            # outbox+job together; callers in application/outbox.py immediately lock
+            # JobRecord and require state == QUEUED).
             .with_for_update(skip_locked=True)
             .limit(1)
             .execution_options(**self._exec_opts())
@@ -764,6 +770,9 @@ class OutboxRepository:
             select(OutboxEventRecord)
             .join(JobRecord, JobRecord.id == OutboxEventRecord.job_id)
             .where(*conditions)
+            # Intentionally locks both OutboxEventRecord and 1:1 JobRecord (lock order:
+            # outbox+job together; callers in application/outbox.py immediately lock
+            # JobRecord and require state == QUEUED).
             .with_for_update()
             .execution_options(**self._exec_opts())
         )

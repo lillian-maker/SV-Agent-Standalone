@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "gitCommitHash": "66789e041f1214c80a51001b5affb18bc8e7223e",
-  "generatedAt": "2027-01-01T00:09:09.391971Z",
+  "gitCommitHash": "5454d1f157c43c0df770202bf16c7b28e895be63",
+  "generatedAt": "2027-01-01T00:49:17.162206Z",
   "files": {
     ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md": {
       "filePath": ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md",
@@ -4221,7 +4221,7 @@
     },
     "apps/api/app/adapters/db/repositories.py": {
       "filePath": "apps/api/app/adapters/db/repositories.py",
-      "contentHash": "0c36818e64a062cf396d37dc83fac9a95c5ef9308ce5623c65eb89ceb24a53ad",
+      "contentHash": "d23546d39b19c5261ee386ad2a68d750401fde504ce55ee27a9ce3b989190b59",
       "functions": [
         {
           "name": "_source_from_record",
@@ -4457,7 +4457,7 @@
         "_fact_from_record",
         "_job_from_record"
       ],
-      "totalLines": 1206,
+      "totalLines": 1214,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/adapters/db/session.py": {
@@ -6779,7 +6779,7 @@
     },
     "apps/api/app/adapters/db/video_project_submit_repository.py": {
       "filePath": "apps/api/app/adapters/db/video_project_submit_repository.py",
-      "contentHash": "4d48c59bb431dc8887b11d84d81df0d578d9d1e946b4b4c90c1b154577c907a1",
+      "contentHash": "08782e8a26c8bc406f3fc8ef40824043d1ca108c6a446b363ee960bee245578c",
       "functions": [],
       "classes": [
         {
@@ -6855,7 +6855,7 @@
       "exports": [
         "VideoProjectSubmitRepository"
       ],
-      "totalLines": 315,
+      "totalLines": 317,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/adapters/db/video_shot_models.py": {
@@ -7049,7 +7049,7 @@
     },
     "apps/api/app/adapters/db/video_shot_repository.py": {
       "filePath": "apps/api/app/adapters/db/video_shot_repository.py",
-      "contentHash": "061edde02b96dc8e2d9ee1e4fc2932e675e93b0b904ac9a7aebd6265bf5260a6",
+      "contentHash": "e4e8f5663cc013c8f892b1bc9ee87151ef84ad68b1a54e7abba42a5bb89641dc",
       "functions": [
         {
           "name": "_shot_record",
@@ -7213,7 +7213,7 @@
         "_version_record",
         "_version_entity"
       ],
-      "totalLines": 752,
+      "totalLines": 755,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/adapters/db/viral_replication_models.py": {
@@ -151015,6 +151015,47 @@
         "test_skips_mcp_health_check_when_compose_omits_mcp_gateway"
       ],
       "totalLines": 244,
+      "hasStructuralAnalysis": true
+    },
+    "apps/api/tests/integration/video/test_w5_fix3_submit_attempt_lock_deadlock.py": {
+      "filePath": "apps/api/tests/integration/video/test_w5_fix3_submit_attempt_lock_deadlock.py",
+      "contentHash": "7873e4007433fba649f15fe07e35ab28629b2b83dc16105ce52b3f2e5a48b7b3",
+      "functions": [
+        {
+          "name": "_conc_url",
+          "startLine": 43,
+          "endLine": 44
+        },
+        {
+          "name": "_seed_two_shot_accepted_attempts",
+          "startLine": 47,
+          "endLine": 119
+        },
+        {
+          "name": "test_w5_fix3_concurrent_settle_then_update_attempt_does_not_deadlock",
+          "startLine": 122,
+          "endLine": 173
+        },
+        {
+          "name": "test_w5_fix3_concurrent_release_then_update_shot_version_does_not_deadlock",
+          "startLine": 176,
+          "endLine": 227
+        },
+        {
+          "name": "test_w5_fix3_get_for_update_helpers_do_not_lock_project_row",
+          "startLine": 230,
+          "endLine": 271
+        },
+        {
+          "name": "test_w5_fix3_for_update_of_preserves_tenant_isolation",
+          "startLine": 274,
+          "endLine": 291
+        }
+      ],
+      "classes": [],
+      "imports": [],
+      "exports": [],
+      "totalLines": 291,
       "hasStructuralAnalysis": true
     }
   }

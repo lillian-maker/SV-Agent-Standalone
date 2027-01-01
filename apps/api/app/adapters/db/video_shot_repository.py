@@ -191,7 +191,8 @@ class VideoShotRepository:
             .where(*conditions)
         )
         if for_update:
-            query = query.with_for_update()
+            # Lock only the shot row; VideoProjectRecord is joined solely for tenant scoping.
+            query = query.with_for_update(of=VideoProjectShotRecord)
         record = await self._session.scalar(query)
         if record is None:
             return None
@@ -223,7 +224,8 @@ class VideoShotRepository:
             )
         )
         if for_update:
-            query = query.with_for_update()
+            # Lock only the shot row; VideoProjectRecord is joined solely for tenant scoping.
+            query = query.with_for_update(of=VideoProjectShotRecord)
         record = await self._session.scalar(query)
         if record is None:
             return None
@@ -358,7 +360,9 @@ class VideoShotRepository:
             )
         )
         if for_update:
-            query = query.with_for_update()
+            # Lock only the shot version row; VideoProjectRecord is joined solely for tenant
+            # scoping (matches acquire_shot_version_lease and avoids FOR KEY SHARE deadlocks).
+            query = query.with_for_update(of=VideoProjectShotVersionRecord)
         record = await self._session.scalar(query)
         return _version_entity(record) if record is not None else None
 

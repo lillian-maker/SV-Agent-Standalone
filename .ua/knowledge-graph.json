@@ -36,8 +36,8 @@
       "GitHub Actions"
     ],
     "description": "商品短视频工作台（Product Video Workbench，历史内部代号 SV-Agent）：覆盖 S1–S5 + FAST 六场景视频流水线、商品事实账本、点数账本与资产库、Desktop Bearer 与 Web BFF 会话/D13 多租户安全底座、Studio 工作台与多镜头合成、独立 MCP 网关、批量多比例公平调度、压测工具链及上线运维 runbook。",
-    "analyzedAt": "2027-01-01T00:09:09.391971Z",
-    "gitCommitHash": "66789e041f1214c80a51001b5affb18bc8e7223e"
+    "analyzedAt": "2027-01-01T00:49:23.903784Z",
+    "gitCommitHash": "5454d1f157c43c0df770202bf16c7b28e895be63"
   },
   "nodes": [
     {
@@ -8234,11 +8234,12 @@
       "type": "file",
       "name": "video_project_submit_repository.py",
       "filePath": "apps/api/app/adapters/db/video_project_submit_repository.py",
-      "summary": "video_project_submit_repository.py（python，0 行）——类：VideoProjectSubmitRepository。",
+      "summary": "实现付费提交尝试与不可变对账记录的无自动提交仓储；get_attempt(for_update=True) 显式使用 of=VideoProjectSubmitAttemptRecord 避免对租户关联的 video_projects 加排他锁引发死锁。",
       "tags": [
         "python",
         "code",
-        "backend"
+        "backend",
+        "tested"
       ],
       "complexity": "simple"
     },
@@ -8333,7 +8334,7 @@
       "type": "file",
       "name": "video_shot_repository.py",
       "filePath": "apps/api/app/adapters/db/video_shot_repository.py",
-      "summary": "实现视频分镜、仅追加版本记录及单调递增流式事件的无自动提交仓储与实体映射逻辑。",
+      "summary": "实现视频分镜、仅追加版本记录及单调递增流式事件的无自动提交仓储与实体映射逻辑；get_shot/get_shot_by_id/get_shot_version(for_update=True) 均显式使用 of= 仅锁子表。",
       "tags": [
         "sqlalchemy",
         "repository",
@@ -57238,7 +57239,7 @@
       "type": "file",
       "name": "repositories.py",
       "filePath": "apps/api/app/adapters/db/repositories.py",
-      "summary": "repositories.py（python，0 行）——类：ProductRepository, JobRepository, OutboxRepository, ImportAttemptRepository；函数：_source_from_record, _snapshot_from_record, _fact_from_record, _job_from_record。",
+      "summary": "repositories.py：ProductRepository、JobRepository、OutboxRepository（显式注释刻意联锁 1:1 JobRecord 的锁顺序）、ImportAttemptRepository 与 ScriptRepository。",
       "tags": [
         "python",
         "code",
@@ -132204,6 +132205,22 @@
         "infra"
       ],
       "complexity": "simple"
+    },
+    {
+      "id": "file:apps/api/tests/integration/video/test_w5_fix3_submit_attempt_lock_deadlock.py",
+      "type": "file",
+      "name": "test_w5_fix3_submit_attempt_lock_deadlock.py",
+      "filePath": "apps/api/tests/integration/video/test_w5_fix3_submit_attempt_lock_deadlock.py",
+      "summary": "W5-FIX3 确定性屏障回归测试：验证并发 settle→update_attempt 与 release→update_shot_version 不再在 video_projects 上死锁，lock_timeout 断言不锁父表，以及租户隔离保持完整。",
+      "tags": [
+        "python",
+        "code",
+        "test",
+        "video",
+        "concurrency",
+        "pytest"
+      ],
+      "complexity": "moderate"
     }
   ],
   "edges": [
@@ -294322,6 +294339,16 @@
       "source": "file:infra/ops/rollback_release.sh",
       "target": "file:infra/tests/test_rollback_release.py",
       "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/adapters/db/video_project_submit_repository.py",
+      "target": "file:apps/api/tests/integration/video/test_w5_fix3_submit_attempt_lock_deadlock.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/adapters/db/video_shot_repository.py",
+      "target": "file:apps/api/tests/integration/video/test_w5_fix3_submit_attempt_lock_deadlock.py",
+      "type": "tested_by"
     }
   ],
   "layers": [
@@ -295607,7 +295634,8 @@
         "file:tools/oumomo_experiments/tests/test_contracts.py",
         "file:tools/oumomo_experiments/tests/test_create_degradations.py",
         "file:tools/oumomo_experiments/tests/test_media_probe.py",
-        "file:tools/repo_slimming/tests/test_repo_slimming.py"
+        "file:tools/repo_slimming/tests/test_repo_slimming.py",
+        "file:apps/api/tests/integration/video/test_w5_fix3_submit_attempt_lock_deadlock.py"
       ]
     },
     {

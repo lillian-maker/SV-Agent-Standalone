@@ -89,7 +89,10 @@ class VideoProjectSubmitRepository:
             )
         )
         if for_update:
-            query = query.with_for_update()
+            # Lock only the submit attempt row; VideoProjectRecord is joined solely for tenant
+            # scoping and must not be locked FOR UPDATE (avoids deadlocking with FOR KEY SHARE
+            # acquired by points_ledger_entries.project_id FK checks).
+            query = query.with_for_update(of=VideoProjectSubmitAttemptRecord)
         return await self._session.scalar(query)
 
     async def find_active_attempt(
