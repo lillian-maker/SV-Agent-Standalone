@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "gitCommitHash": "7469683d7e196a3fc68cd0c57e08388bb1dffe0f",
-  "generatedAt": "2026-12-31T22:50:09.756Z",
+  "gitCommitHash": "66789e041f1214c80a51001b5affb18bc8e7223e",
+  "generatedAt": "2027-01-01T00:09:09.391971Z",
   "files": {
     ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md": {
       "filePath": ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md",
@@ -745,12 +745,12 @@
     },
     ".github/workflows/ci.yml": {
       "filePath": ".github/workflows/ci.yml",
-      "contentHash": "fdf9612431ac4f0f1e50bf8fcc86d7868281e857bee9ccabdf82c18b1e5ceb1b",
+      "contentHash": "57f2c93917a69f9ade8ddabf71445ccf0d356d17359b4baefe5d5b39eee9528f",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 683,
+      "totalLines": 701,
       "hasStructuralAnalysis": true
     },
     ".github/workflows/release-images.yml": {
@@ -135672,12 +135672,12 @@
     },
     "docs/operations/launch-runbook.md": {
       "filePath": "docs/operations/launch-runbook.md",
-      "contentHash": "b8fde1b3c8d32c76c33bf6354c8fc202c3ec729fcc8b3d81de57b6c070a70119",
+      "contentHash": "eca69565163186274d72dadf59376d2a4c8645a6af38773a097a6d8ef639d15e",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 149,
+      "totalLines": 155,
       "hasStructuralAnalysis": true
     },
     "docs/operations/leak-detection.md": {
@@ -135732,12 +135732,12 @@
     },
     "docs/operations/production-deployment.md": {
       "filePath": "docs/operations/production-deployment.md",
-      "contentHash": "48bbf41e2f8432162858f29675a6156ec7b4538dbd620255496eeff7a120496f",
+      "contentHash": "9dcbfdf374aad6bb71992175e7efb08ca16d58f05f5084dcf047c2ddb3451164",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 558,
+      "totalLines": 559,
       "hasStructuralAnalysis": true
     },
     "docs/operations/slo-oncall-runbook.md": {
@@ -137479,12 +137479,12 @@
     },
     "infra/ops/rollback_release.sh": {
       "filePath": "infra/ops/rollback_release.sh",
-      "contentHash": "78bc0a302cf54178c467426d308914dbe82a4f09433b4bc2f4b11141b5a64aeb",
+      "contentHash": "75925a63c796f10cd89cc69f073d2d52309baeeeca26f6094ae97061ce0af865",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 95,
+      "totalLines": 150,
       "hasStructuralAnalysis": true
     },
     "infra/ops/rollback_root_cutover.sh": {
@@ -140207,12 +140207,12 @@
     },
     "tools/ci/allowed_skips.json": {
       "filePath": "tools/ci/allowed_skips.json",
-      "contentHash": "1e920602127f686fe4e475e98520c4e3a107cb659b14712f0a35a040851ffaea",
+      "contentHash": "64c3546f6b2ca5171b41736b902dc763f7cfd0653e2258b7cc3f01fc44fbf327",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 13,
+      "totalLines": 14,
       "hasStructuralAnalysis": true
     },
     "tools/ci/check_acceptance_ledger.py": {
@@ -140925,7 +140925,7 @@
     },
     "tools/ci/check_zero_skips.py": {
       "filePath": "tools/ci/check_zero_skips.py",
-      "contentHash": "0724c43bd7809dda1b0c1ea240ebcb6108a9b3f18c9212f7c2066c1f4465aa81",
+      "contentHash": "9567cfabeb5372013f532b17e1a67b55d3c54c17091e46a0f8b00d60837e2631",
       "functions": [
         {
           "name": "_normalize_path",
@@ -141116,7 +141116,7 @@
         "_append_summary",
         "main"
       ],
-      "totalLines": 456,
+      "totalLines": 457,
       "hasStructuralAnalysis": true
     },
     "tools/ci/emit_gate_result.py": {
@@ -142554,7 +142554,7 @@
     },
     "tools/ci/tests/test_ci_workflow_hygiene.py": {
       "filePath": "tools/ci/tests/test_ci_workflow_hygiene.py",
-      "contentHash": "d9814aab4847f85171cc0004dcc34c078f6bef058b5542265cdad0513c7a010f",
+      "contentHash": "ae98c96b47002c0b552ccc1b990a0f5d80ceea99b19b321434c7421c72116ab3",
       "functions": [
         {
           "name": "_load_workflow",
@@ -142644,7 +142644,7 @@
         "_collect_uses",
         "CiWorkflowHygieneTests"
       ],
-      "totalLines": 245,
+      "totalLines": 268,
       "hasStructuralAnalysis": true
     },
     "tools/ci/tests/test_config_parity.py": {
@@ -150885,6 +150885,136 @@
         "FixtureOracleTests"
       ],
       "totalLines": 326,
+      "hasStructuralAnalysis": true
+    },
+    "infra/tests/test_rollback_release.py": {
+      "filePath": "infra/tests/test_rollback_release.py",
+      "contentHash": "7e480051d1e814962d0b7e846b7e1125591927983528425098286f30f6daa476",
+      "functions": [
+        {
+          "name": "_make_executable",
+          "params": [
+            "path",
+            "content"
+          ],
+          "returnType": "Path",
+          "exported": false,
+          "lineCount": 4
+        },
+        {
+          "name": "_setup_shims",
+          "params": [
+            "tmp_path"
+          ],
+          "returnType": "tuple[dict[str, str], Path]",
+          "exported": false,
+          "lineCount": 43
+        },
+        {
+          "name": "_write_env_file",
+          "params": [
+            "tmp_path",
+            "content"
+          ],
+          "returnType": "Path",
+          "exported": false,
+          "lineCount": 4
+        },
+        {
+          "name": "test_help_documents_default_mcp_health_check",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 13
+        },
+        {
+          "name": "test_defaults_mcp_health_url_from_env_file_bind_port",
+          "params": [
+            "tmp_path"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 34
+        },
+        {
+          "name": "test_defaults_mcp_health_url_to_8081_when_port_absent_or_empty",
+          "params": [
+            "tmp_path"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 30
+        },
+        {
+          "name": "test_explicit_mcp_health_url_overrides_env_file_port",
+          "params": [
+            "tmp_path"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 30
+        },
+        {
+          "name": "test_rollback_fails_when_default_mcp_health_check_fails",
+          "params": [
+            "tmp_path"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 30
+        },
+        {
+          "name": "test_skips_mcp_health_check_when_compose_omits_mcp_gateway",
+          "params": [
+            "tmp_path"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 28
+        }
+      ],
+      "classes": [],
+      "imports": [
+        {
+          "source": "__future__",
+          "specifiers": [
+            "annotations"
+          ]
+        },
+        {
+          "source": "os",
+          "specifiers": [
+            "os"
+          ]
+        },
+        {
+          "source": "stat",
+          "specifiers": [
+            "stat"
+          ]
+        },
+        {
+          "source": "subprocess",
+          "specifiers": [
+            "subprocess"
+          ]
+        },
+        {
+          "source": "pathlib",
+          "specifiers": [
+            "Path"
+          ]
+        }
+      ],
+      "exports": [
+        "test_help_documents_default_mcp_health_check",
+        "test_defaults_mcp_health_url_from_env_file_bind_port",
+        "test_defaults_mcp_health_url_to_8081_when_port_absent_or_empty",
+        "test_explicit_mcp_health_url_overrides_env_file_port",
+        "test_rollback_fails_when_default_mcp_health_check_fails",
+        "test_skips_mcp_health_check_when_compose_omits_mcp_gateway"
+      ],
+      "totalLines": 244,
       "hasStructuralAnalysis": true
     }
   }

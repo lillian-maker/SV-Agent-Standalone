@@ -36,8 +36,8 @@
       "GitHub Actions"
     ],
     "description": "商品短视频工作台（Product Video Workbench，历史内部代号 SV-Agent）：覆盖 S1–S5 + FAST 六场景视频流水线、商品事实账本、点数账本与资产库、Desktop Bearer 与 Web BFF 会话/D13 多租户安全底座、Studio 工作台与多镜头合成、独立 MCP 网关、批量多比例公平调度、压测工具链及上线运维 runbook。",
-    "analyzedAt": "2026-12-31T22:50:06.264623Z",
-    "gitCommitHash": "7469683d7e196a3fc68cd0c57e08388bb1dffe0f"
+    "analyzedAt": "2027-01-01T00:09:09.391971Z",
+    "gitCommitHash": "66789e041f1214c80a51001b5affb18bc8e7223e"
   },
   "nodes": [
     {
@@ -114318,7 +114318,7 @@
       "type": "pipeline",
       "name": "ci.yml",
       "filePath": ".github/workflows/ci.yml",
-      "summary": "GitHub Actions CI 工作流，拆分 pr-quick 与 main-full 双门禁，接入文档/图谱检查、repo_slimming、3 连跑硬化栈 E2E 与非阻塞 pip-audit。",
+      "summary": "GitHub Actions CI 工作流，拆分 pr-quick 与 main-full 双门禁，接入文档/图谱检查、tools/load/tests（load-tools 零跳过并计入 gate-result）、repo_slimming、3 连跑硬化栈 E2E 与阻塞式高危依赖审计。",
       "tags": [
         "yaml",
         "infra",
@@ -116247,7 +116247,7 @@
       "type": "document",
       "name": "production-deployment.md",
       "filePath": "docs/operations/production-deployment.md",
-      "summary": "生产部署与验收手册，含 D-77 四方角色付费验收、脱敏路径占位符与 M3-4/M3-5 上线检查单。",
+      "summary": "生产部署与验收手册，已按 06747958 校准 ROUTE_AUTH_POLICIES 156 条及豁免/公开/自守卫路由计数、回滚默认 MCP 健康检查说明、D-77 四方角色付费验收与上线检查单。",
       "tags": [
         "markdown",
         "docs"
@@ -117508,11 +117508,12 @@
       "type": "file",
       "name": "rollback_release.sh",
       "filePath": "infra/ops/rollback_release.sh",
-      "summary": "rollback_release.sh（shell / script，0 行）。",
+      "summary": "一键镜像回滚脚本（不降级数据库），含 --help、Bash 3.2 空数组兼容，以及在编排含 mcp-gateway 且未显式传参时默认探测 REM_MCP_BIND_PORT 或 8081 的 /health/live。",
       "tags": [
         "shell",
         "script",
-        "infra"
+        "infra",
+        "tested"
       ],
       "complexity": "simple"
     },
@@ -132065,7 +132066,7 @@
       "type": "document",
       "name": "launch-runbook.md",
       "filePath": "docs/operations/launch-runbook.md",
-      "summary": "上线与值班运行总手册，汇总网页源与 MCP 独立源双源拓扑、生产编排、开关、监控告警、故障处置及回滚恢复操作。",
+      "summary": "上线与值班运行总手册，汇总双源拓扑、local-db 固定 reverse_engineer_mode 用户名/库名与从零部署踩坑提示、开关、告警、急停、回滚（默认 MCP 探针）及备份恢复操作。",
       "tags": [
         "ops",
         "docs",
@@ -132187,6 +132188,20 @@
         "test",
         "backend",
         "function"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:infra/tests/test_rollback_release.py",
+      "type": "file",
+      "name": "test_rollback_release.py",
+      "filePath": "infra/tests/test_rollback_release.py",
+      "summary": "rollback_release.sh 单元测试（mock docker/curl），验证 --help、按 REM_MCP_BIND_PORT/8081 默认探测 mcp-gateway /health/live、显式参数覆盖、失败超时与无 mcp-gateway 跳过。",
+      "tags": [
+        "python",
+        "code",
+        "test",
+        "infra"
       ],
       "complexity": "simple"
     }
@@ -294302,6 +294317,11 @@
       "direction": "forward",
       "weight": 0.7,
       "recoveredFromImportMap": true
+    },
+    {
+      "source": "file:infra/ops/rollback_release.sh",
+      "target": "file:infra/tests/test_rollback_release.py",
+      "type": "tested_by"
     }
   ],
   "layers": [
@@ -295860,7 +295880,8 @@
         "service:infra/docker-compose.prod.edge.yml",
         "service:infra/docker-compose.prod.yml",
         "service:infra/docker-compose.yml",
-        "service:infra/mcp-gateway.Dockerfile"
+        "service:infra/mcp-gateway.Dockerfile",
+        "file:infra/tests/test_rollback_release.py"
       ]
     }
   ],
