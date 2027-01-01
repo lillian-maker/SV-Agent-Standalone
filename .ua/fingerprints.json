@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "gitCommitHash": "0182dcb65e76b7c0812a71d821ff8963c1624cce",
-  "generatedAt": "2027-01-01T03:29:17.651442Z",
+  "gitCommitHash": "16c63b8fe847c31d5ac223d23d6151a4ed2fb111",
+  "generatedAt": "2027-01-01T04:39:32.725177Z",
   "files": {
     ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md": {
       "filePath": ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md",
@@ -11742,7 +11742,7 @@
     },
     "apps/api/app/adapters/providers/tokenhub_text.py": {
       "filePath": "apps/api/app/adapters/providers/tokenhub_text.py",
-      "contentHash": "d0b41148f008b38734e45ebbb3ae3c05fbe82134debb9abd8582d543699d6e21",
+      "contentHash": "05672826d6d91c2085713b6d4bb781785dcdbba2c38e235cb815f0e5cd86d64d",
       "functions": [
         {
           "name": "_raise_for_status",
@@ -11830,12 +11830,12 @@
         "_provider_message",
         "_strip_json_fence"
       ],
-      "totalLines": 168,
+      "totalLines": 187,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/adapters/providers/tokenhub_video.py": {
       "filePath": "apps/api/app/adapters/providers/tokenhub_video.py",
-      "contentHash": "e321fd1137b93f32a5a13db27d9112ca1ee195fb0ab32a4c596029f22a2891d2",
+      "contentHash": "2aed02015e36529f433919f0216b3ffdcfd32a78a8db535882742752ea9d3159",
       "functions": [
         {
           "name": "_kling_payload",
@@ -12029,7 +12029,7 @@
         "_text",
         "_first_url"
       ],
-      "totalLines": 644,
+      "totalLines": 663,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/adapters/sagepack/__init__.py": {
@@ -16406,7 +16406,7 @@
     },
     "apps/api/app/api/routes/provider_settings.py": {
       "filePath": "apps/api/app/api/routes/provider_settings.py",
-      "contentHash": "4a7e20e7e2e667857515711408afc2ead121095def4385e077ba531f57f65b98",
+      "contentHash": "a5c64c209936fc87c21ecacf787a8a78027beebeabdccb9e093175b8ba343b1c",
       "functions": [
         {
           "name": "get_probe_store",
@@ -16697,7 +16697,7 @@
         "list_tencent_mps_voices",
         "_voice_list"
       ],
-      "totalLines": 459,
+      "totalLines": 469,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/api/routes/sagepack.py": {
@@ -16822,7 +16822,7 @@
     },
     "apps/api/app/api/routes/scripts.py": {
       "filePath": "apps/api/app/api/routes/scripts.py",
-      "contentHash": "f0d2015f8b21282e535ef0ba2c6f916613cc4f816884de0ab9809e65e73e643b",
+      "contentHash": "3c398b0925c2786de0578f8f3c1911581ec57b8f964ad311562c9ddb6a5b3a30",
       "functions": [
         {
           "name": "_generation_output",
@@ -17297,12 +17297,12 @@
         "export_script_version",
         "list_creative_patterns"
       ],
-      "totalLines": 795,
+      "totalLines": 794,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/api/routes/studio.py": {
       "filePath": "apps/api/app/api/routes/studio.py",
-      "contentHash": "6aa19b6d9a5a2b1a590e9944859182924dd91c75b7c7034ac84d13d4fcbbb878",
+      "contentHash": "c6306841c0241bb2124ea094708741f10d490864fce32efd1dc6cc8ff3fa4d3d",
       "functions": [
         {
           "name": "_utc_iso",
@@ -19232,12 +19232,12 @@
         "estimate_credits",
         "get_studio_metadata"
       ],
-      "totalLines": 3981,
+      "totalLines": 3968,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/api/routes/studio_avatar_dubbing.py": {
       "filePath": "apps/api/app/api/routes/studio_avatar_dubbing.py",
-      "contentHash": "d77892b4012fe7725a67db555fa7f94b5e675305dec150c83cfed4720d1bfec8",
+      "contentHash": "8acc2c18492a09701df048b9195dfd2fb012346ab4fd3111055dcc73f36d3a13",
       "functions": [
         {
           "name": "_require_feature_enabled",
@@ -19717,7 +19717,7 @@
         "derive_project_locales",
         "update_project_ai_disclosure"
       ],
-      "totalLines": 758,
+      "totalLines": 773,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/api/routes/studio_batches.py": {
@@ -26715,7 +26715,7 @@
     },
     "apps/api/app/application/aspect_derivation.py": {
       "filePath": "apps/api/app/application/aspect_derivation.py",
-      "contentHash": "e3ac9b31f050e0184bfbd0a587e37e3af293e4d394a2c39d7bf8547cd3c06d99",
+      "contentHash": "6ff219f0f883831619fe052d4c87353b912aea6d1411a1d395a9e2652b46a36a",
       "functions": [
         {
           "name": "_srt_timestamp",
@@ -27118,7 +27118,7 @@
         "_resolve_reframe_ai_disclosure_policy",
         "list_derived_projects"
       ],
-      "totalLines": 1308,
+      "totalLines": 1328,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/application/budget_overrides.py": {
@@ -28930,7 +28930,7 @@
     },
     "apps/api/app/application/generations.py": {
       "filePath": "apps/api/app/application/generations.py",
-      "contentHash": "e22fa9e7073147c1e757b0315e073ead05c9ef536cecc8cef769534c734e80c8",
+      "contentHash": "ee875d43c528e73709d6abbc6e84dc75113ef5e1414ff03053f72628a8a334e2",
       "functions": [
         {
           "name": "_extract_studio_draft_project_id",
@@ -29277,7 +29277,7 @@
         "GenerationWorker",
         "_load_generation_promotion"
       ],
-      "totalLines": 732,
+      "totalLines": 754,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/application/governance_signoffs.py": {
@@ -30060,7 +30060,7 @@
     },
     "apps/api/app/application/outbox.py": {
       "filePath": "apps/api/app/application/outbox.py",
-      "contentHash": "80ed3c6b80c536380e76bd1cb1d23fcf892c87a6e55001aa6de2ffb8aff8c117",
+      "contentHash": "15e04c755cfc6d8e84ea680872556a681d691499c1889fe783171ad75e653a65",
       "functions": [
         {
           "name": "task_name_for",
@@ -30416,7 +30416,7 @@
         "publish_pending_viral_replication_outbox",
         "reconcile_viral_replication_outbox"
       ],
-      "totalLines": 1060,
+      "totalLines": 1081,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/application/paid_calls_guard.py": {
@@ -30528,7 +30528,7 @@
     },
     "apps/api/app/application/platform_credentials.py": {
       "filePath": "apps/api/app/application/platform_credentials.py",
-      "contentHash": "b2656ad1d0510dd5429725507b83dbdde19078afb3f004fed84cebf6e087d3b0",
+      "contentHash": "1b30dd10ef940403753c4177ab8202db585c2b5459ccd85ef35e22eec4f0b05c",
       "functions": [
         {
           "name": "_read_redis_override_sync",
@@ -30657,7 +30657,7 @@
         "_secret_value",
         "PlatformCredentialService"
       ],
-      "totalLines": 174,
+      "totalLines": 192,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/application/points_ledger.py": {
@@ -31516,7 +31516,7 @@
     },
     "apps/api/app/application/provider_credentials.py": {
       "filePath": "apps/api/app/application/provider_credentials.py",
-      "contentHash": "f805f2aa861871ced52c8be3939421305f11b3f2318a0cce7d79f2e18507e186",
+      "contentHash": "305f01e31d1bcd4863da5d716bea8b6e84414df3542edbb37f6351054e710a25",
       "functions": [
         {
           "name": "_secret_last4",
@@ -31746,7 +31746,7 @@
         "_validate_base_url",
         "_validate_model"
       ],
-      "totalLines": 510,
+      "totalLines": 513,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/application/provider_probe_store.py": {
@@ -37846,7 +37846,7 @@
     },
     "apps/api/app/application/video_batches.py": {
       "filePath": "apps/api/app/application/video_batches.py",
-      "contentHash": "4cbed78f3c12a0a99feaa566d1ac87ddc532e98a0db338e024966a2afe0fce7d",
+      "contentHash": "95eaf3854650d5383183081629827673bc229f44f05406816b8e77f1ba2e5367",
       "functions": [
         {
           "name": "_default_batch_voice_id",
@@ -38546,7 +38546,7 @@
         "reconcile_timed_out_shared_artifacts",
         "reconcile_stalled_auto_assemblies"
       ],
-      "totalLines": 2363,
+      "totalLines": 2365,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/application/video_generations.py": {
@@ -38920,7 +38920,7 @@
     },
     "apps/api/app/application/video_project_executor.py": {
       "filePath": "apps/api/app/application/video_project_executor.py",
-      "contentHash": "f80abf366139dac4b610a318735204822a6b717b9b5a9d1a1126a9d998a44560",
+      "contentHash": "449a278a9066c30242e12a827736cefdb17bc8c10344cc14ec71521868f9b60a",
       "functions": [
         {
           "name": "_short_idempotency_key",
@@ -40848,7 +40848,7 @@
     },
     "apps/api/app/application/video_projects.py": {
       "filePath": "apps/api/app/application/video_projects.py",
-      "contentHash": "c11a51afeb4f854f8ee7cf4ec7bbc8a33eb4c62edf021d0f5f0fa60592acc268",
+      "contentHash": "58c38ac9ed3cb2c111e4761cd300eda5b323da6a369d12c2e311427f8c366fa8",
       "functions": [],
       "classes": [
         {
@@ -41103,12 +41103,12 @@
         "VideoProjectRunner",
         "VideoProjectWorker"
       ],
-      "totalLines": 689,
+      "totalLines": 702,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/application/video_shot_executor.py": {
       "filePath": "apps/api/app/application/video_shot_executor.py",
-      "contentHash": "a4b2cd72e9c5a5ee44823f23ef214dbc9be5c4f82465370fab61acee0b27075c",
+      "contentHash": "16562463d53c1783465ddd4cfba0b8461f5c2857ea9ea48064adfa63b7181e46",
       "functions": [],
       "classes": [
         {
@@ -41436,7 +41436,7 @@
       "exports": [
         "VideoShotExecutor"
       ],
-      "totalLines": 3089,
+      "totalLines": 3136,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/application/video_shots.py": {
@@ -42306,7 +42306,7 @@
     },
     "apps/api/app/application/viral_replication_executor.py": {
       "filePath": "apps/api/app/application/viral_replication_executor.py",
-      "contentHash": "5714e9b6459fd4f19d15427f78836ea2da72d015ef93127b6f15f0adcb233022",
+      "contentHash": "4ed66c0cc65b92ec132cac5d4c6bd4691457b244cd449a75e07e3df8e889fc7a",
       "functions": [],
       "classes": [
         {
@@ -42504,7 +42504,7 @@
       "exports": [
         "ViralReplicationExecutor"
       ],
-      "totalLines": 644,
+      "totalLines": 645,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/application/web_sessions.py": {
@@ -43416,12 +43416,12 @@
     },
     "apps/api/app/domain/billing/synthetic_price_cards.json": {
       "filePath": "apps/api/app/domain/billing/synthetic_price_cards.json",
-      "contentHash": "f343f49ad21a2d5d58351c3e115c55e16d40fd8e78b2224a21770769bf64c319",
+      "contentHash": "1b21c266ff305cf58c17cb6af0df8ad8284b4e6a07d81951d62177b8480cc330",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 103,
+      "totalLines": 106,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/domain/common/__init__.py": {
@@ -45543,7 +45543,7 @@
     },
     "apps/api/app/domain/providers/credentials.py": {
       "filePath": "apps/api/app/domain/providers/credentials.py",
-      "contentHash": "b34768c0cb0bec844753daac545e3eca87fdbdb7d37b3006492a68e850d557bd",
+      "contentHash": "2031910bfd89013fd785f4293b2f3631be0c8d5b792447f3e37ee9dc37069e7b",
       "functions": [
         {
           "name": "provider_definition",
@@ -45764,7 +45764,7 @@
     },
     "apps/api/app/domain/providers/model_routes.py": {
       "filePath": "apps/api/app/domain/providers/model_routes.py",
-      "contentHash": "ef189c99b8c5d524e4ab18b070be9857aa8a6d4027e568b0ffa8d2949b9da345",
+      "contentHash": "e1ba2d6212c63a037a9b688ef2be2141b9b08f801215a97bda12b69e94208e84",
       "functions": [
         {
           "name": "model_route",
@@ -45834,7 +45834,7 @@
         "ModelRoute",
         "model_route"
       ],
-      "totalLines": 78,
+      "totalLines": 129,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/domain/sage_contracts/__init__.py": {
@@ -45912,7 +45912,7 @@
     },
     "apps/api/app/domain/sage_contracts/error_codes.py": {
       "filePath": "apps/api/app/domain/sage_contracts/error_codes.py",
-      "contentHash": "5afeb25329ea5035b221a2b7997825a69a52967f0946f1de7131a9fb31761785",
+      "contentHash": "73bd5dfca9f961fd59119cef484675020fa3801a1afc2e05cb87431b6e7676db",
       "functions": [
         {
           "name": "resolve_error_mapping",
@@ -45973,7 +45973,7 @@
         "resolve_error_mapping",
         "build_sage_error_payload"
       ],
-      "totalLines": 3795,
+      "totalLines": 3835,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/domain/scripts/__init__.py": {
@@ -55024,7 +55024,7 @@
     },
     "apps/api/app/observability/metrics.py": {
       "filePath": "apps/api/app/observability/metrics.py",
-      "contentHash": "f481cb39c6897980dbdc9a7c799fd14d4d2edcb9abe27e223fd6ee512d8ac827",
+      "contentHash": "e1d64ee4c05bfb491967dd80e5b09a69c5e968289e9810fa81a5e947048e8d8e",
       "functions": [
         {
           "name": "_escape_label_value",
@@ -55229,7 +55229,7 @@
         "write_reconciler_heartbeat_sync",
         "read_reconciler_heartbeat_age_sync"
       ],
-      "totalLines": 459,
+      "totalLines": 471,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/ports/__init__.py": {
@@ -56744,7 +56744,7 @@
     },
     "apps/api/app/ports/text_provider.py": {
       "filePath": "apps/api/app/ports/text_provider.py",
-      "contentHash": "d14db064e908d01a376e749db5eb56231e386f39f0b083b9e6c5a6f8c8f56b2d",
+      "contentHash": "8f0806382f57b52dae6dfa72ff02f26d9859152f0febeb5f806d4b0f64fb67e2",
       "functions": [],
       "classes": [
         {
@@ -56886,7 +56886,7 @@
         "TextBudgetExceeded",
         "TextProvider"
       ],
-      "totalLines": 91,
+      "totalLines": 96,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/ports/translation_provider.py": {
@@ -57374,7 +57374,7 @@
     },
     "apps/api/app/ports/video_provider.py": {
       "filePath": "apps/api/app/ports/video_provider.py",
-      "contentHash": "06e2abe00bc53c463e000245d8eeed304b4458822732c52a265f62d4e4191747",
+      "contentHash": "80da2552c9a700858db2cb7ea7a9f183e3d0c2f908b656249d7211a20e4e33c3",
       "functions": [],
       "classes": [
         {
@@ -57560,7 +57560,7 @@
         "VideoOutputInvalid",
         "VideoProvider"
       ],
-      "totalLines": 122,
+      "totalLines": 127,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/ports/viral_replication.py": {
@@ -58465,7 +58465,7 @@
     },
     "apps/api/app/worker/tasks.py": {
       "filePath": "apps/api/app/worker/tasks.py",
-      "contentHash": "e5602cee3c89cb357cb031097b02de948d2e4c4dba3b296fd4c07b012cd52c33",
+      "contentHash": "202db460a17e91c3e0a4b7dbd0cf71740ede7f741e9fe8012d9983d39fd1ec5f",
       "functions": [
         {
           "name": "_script_provider_chain",
@@ -59148,7 +59148,7 @@
         "run_viral_replication_decompose",
         "run_viral_replication_adapt"
       ],
-      "totalLines": 1588,
+      "totalLines": 1632,
       "hasStructuralAnalysis": true
     },
     "apps/api/pyproject.toml": {
@@ -59872,7 +59872,7 @@
     },
     "apps/api/tests/contracts/test_error_codes_contract.py": {
       "filePath": "apps/api/tests/contracts/test_error_codes_contract.py",
-      "contentHash": "b6194028c01920159406f48be51a3ac03f7e660d04005b6a44b33a70d8399e61",
+      "contentHash": "8d78c82661734b1ca5f7fe86c0cd73b2116c59e75f981543bd0c5ebca8e862b1",
       "functions": [
         {
           "name": "_extract_strings",
@@ -60035,7 +60035,7 @@
         "test_no_legacy_domain_in_app_or_web_src",
         "test_dual_track_error_envelope_negotiation_and_desktop_alias"
       ],
-      "totalLines": 396,
+      "totalLines": 395,
       "hasStructuralAnalysis": true
     },
     "apps/api/tests/contracts/test_gate_result_contract.py": {
@@ -96405,7 +96405,7 @@
     },
     "apps/api/tests/unit/providers/test_model_routes.py": {
       "filePath": "apps/api/tests/unit/providers/test_model_routes.py",
-      "contentHash": "0984baedfef1c51bc22456b8e1906e9d51a5d3f148b07326e3f30f08a9edf9f4",
+      "contentHash": "e1c65ecfe37c5ecc8e4fb0c58c13239176f2a9ad982142aeacc779085909e7e0",
       "functions": [
         {
           "name": "test_script_route_prefers_vod_quality_then_falls_back",
@@ -96434,7 +96434,7 @@
       "exports": [
         "test_script_route_prefers_vod_quality_then_falls_back"
       ],
-      "totalLines": 19,
+      "totalLines": 18,
       "hasStructuralAnalysis": true
     },
     "apps/api/tests/unit/providers/test_openai_compatible.py": {
@@ -97367,7 +97367,7 @@
     },
     "apps/api/tests/unit/providers/test_tokenhub_text.py": {
       "filePath": "apps/api/tests/unit/providers/test_tokenhub_text.py",
-      "contentHash": "d98f19d980e90eb3f40b42b6af13d287ac081ba0fbd7be17d11a956b75167b02",
+      "contentHash": "1671fe8a40024f7ffab03b1084e61ae4e477f829f4a15df2664ab3c9c7e851a4",
       "functions": [
         {
           "name": "_provider",
@@ -97495,12 +97495,12 @@
         "test_text_provider_plain_json_mode_max_tokens_and_temperature",
         "test_text_provider_uses_configured_temperature"
       ],
-      "totalLines": 182,
+      "totalLines": 181,
       "hasStructuralAnalysis": true
     },
     "apps/api/tests/unit/providers/test_tokenhub_video.py": {
       "filePath": "apps/api/tests/unit/providers/test_tokenhub_video.py",
-      "contentHash": "74f52b6120b2af1c32b13214efb4330491218262c9c73acec3787e77f9e71dfb",
+      "contentHash": "79948c692b2b18e41c53d9c1ffb18ccf53da1b03e471748abf3096e21acaf1a2",
       "functions": [
         {
           "name": "_request",
@@ -97756,7 +97756,7 @@
         "test_idempotency_key_header_sent_on_all_video_families",
         "test_pixverse_nonzero_errcode_is_not_accepted_no_fallback"
       ],
-      "totalLines": 518,
+      "totalLines": 517,
       "hasStructuralAnalysis": true
     },
     "apps/api/tests/unit/test_alert_rules.py": {
@@ -151172,6 +151172,164 @@
       "imports": [],
       "exports": [],
       "totalLines": 643,
+      "hasStructuralAnalysis": true
+    },
+    "apps/api/tests/integration/video/test_w5_fix6_provider_error_sanitization.py": {
+      "filePath": "apps/api/tests/integration/video/test_w5_fix6_provider_error_sanitization.py",
+      "contentHash": "a65dcd7d85785a83dba45e55ac269d3fad1cbc8f6e2389949f568128168bbcb2",
+      "functions": [
+        {
+          "name": "_assert_no_leak",
+          "startLine": 77,
+          "endLine": 81
+        },
+        {
+          "name": "_make_shot_executor",
+          "startLine": 137,
+          "endLine": 158
+        },
+        {
+          "name": "_seed_single_pending_shot",
+          "startLine": 161,
+          "endLine": 187
+        },
+        {
+          "name": "_allow_paid",
+          "startLine": 190,
+          "endLine": 191
+        },
+        {
+          "name": "test_shot_executor_402_sanitizes_stream_event_and_releases_credits",
+          "startLine": 194,
+          "endLine": 239
+        },
+        {
+          "name": "test_shot_executor_unknown_outcome_marks_reconciling_without_leak",
+          "startLine": 242,
+          "endLine": 280
+        },
+        {
+          "name": "test_shot_executor_assembly_failure_sanitizes_event",
+          "startLine": 283,
+          "endLine": 357
+        },
+        {
+          "name": "test_traditional_step_executor_sanitizes_step_error_message_and_releases_credits",
+          "startLine": 360,
+          "endLine": 415
+        },
+        {
+          "name": "test_batch_variant_shot_failure_sanitizes_event_and_step_error",
+          "startLine": 418,
+          "endLine": 522
+        },
+        {
+          "name": "test_viral_replication_decompose_and_project_shot_sanitize_errors",
+          "startLine": 525,
+          "endLine": 634
+        },
+        {
+          "name": "test_generation_worker_and_api_error_handlers_sanitize_raw_provider_errors",
+          "startLine": 637,
+          "endLine": 753
+        }
+      ],
+      "classes": [
+        {
+          "name": "_RaisingVideoProvider",
+          "startLine": 84,
+          "endLine": 90
+        },
+        {
+          "name": "_RaisingTextProvider",
+          "startLine": 93,
+          "endLine": 98
+        },
+        {
+          "name": "_RaisingAssembler",
+          "startLine": 101,
+          "endLine": 106
+        },
+        {
+          "name": "_RaisingAsrProvider",
+          "startLine": 109,
+          "endLine": 111
+        },
+        {
+          "name": "_NoopVisualProvider",
+          "startLine": 114,
+          "endLine": 116
+        },
+        {
+          "name": "_FakeSceneDetector",
+          "startLine": 119,
+          "endLine": 134
+        }
+      ],
+      "imports": [],
+      "exports": [],
+      "totalLines": 753,
+      "hasStructuralAnalysis": true
+    },
+    "apps/api/tests/unit/providers/test_w5_fix6_tokenhub_402_and_text_model.py": {
+      "filePath": "apps/api/tests/unit/providers/test_w5_fix6_tokenhub_402_and_text_model.py",
+      "contentHash": "e32ad0915ab1227e56602590b5664b0515e6f854970fd8b10d337f2b87e6ef13",
+      "functions": [
+        {
+          "name": "_video_provider",
+          "startLine": 41,
+          "endLine": 51
+        },
+        {
+          "name": "_text_provider",
+          "startLine": 54,
+          "endLine": 64
+        },
+        {
+          "name": "test_tokenhub_video_402_classified_as_provider_account_not_ready",
+          "startLine": 74,
+          "endLine": 106
+        },
+        {
+          "name": "test_tokenhub_text_402_classified_as_provider_account_not_ready",
+          "startLine": 116,
+          "endLine": 145
+        },
+        {
+          "name": "test_provider_account_not_ready_mapping_and_seller_message",
+          "startLine": 148,
+          "endLine": 160
+        },
+        {
+          "name": "test_tokenhub_default_text_model_candidates_and_env_override",
+          "startLine": 163,
+          "endLine": 199
+        },
+        {
+          "name": "test_platform_and_provider_credentials_env_model_override",
+          "startLine": 202,
+          "endLine": 289
+        },
+        {
+          "name": "test_synthetic_price_cards_include_new_and_legacy_deepseek_models",
+          "startLine": 292,
+          "endLine": 307
+        }
+      ],
+      "classes": [],
+      "imports": [],
+      "exports": [],
+      "totalLines": 307,
+      "hasStructuralAnalysis": true
+    },
+    "docs/ops/tokenhub-text-model-override.md": {
+      "filePath": "docs/ops/tokenhub-text-model-override.md",
+      "contentHash": "e126e5725818a2950bc0ec059cb78d00721a8b1e7053a683be2a307cd84c2cc9",
+      "functions": [],
+      "classes": [],
+      "imports": [],
+      "exports": [],
+      "totalLines": 25,
       "hasStructuralAnalysis": true
     }
   }

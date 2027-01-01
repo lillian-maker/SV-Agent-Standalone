@@ -1,19 +1,24 @@
 import json
+import logging
 from typing import Any, Literal
 
 import httpx
 
+from app.observability.logging import redact_text
+from app.observability.metrics import METRICS_REGISTRY
 from app.ports.text_provider import (
-    TextBudgetExceeded,
     TextGenerationRequest,
     TextGenerationResult,
     TextInputUnsupported,
     TextOutputInvalid,
+    TextProviderAccountNotReady,
     TextProviderAuthError,
     TextProviderRateLimited,
     TextProviderUnavailable,
 )
 from app.settings import settings
+
+LOGGER = logging.getLogger(__name__)
 
 _UNSET = object()
 
@@ -122,7 +127,22 @@ def _raise_for_status(response: httpx.Response) -> None:
             message, allow_fallback=True, submit_outcome="not_accepted"
         )
     if response.status_code == 402:
-        raise TextBudgetExceeded(
+        LOGGER.error(
+            "upstream provider account not ready (HTTP 402)",
+            extra={
+                "event": "provider_account_not_ready",
+                "provider": "tokenhub",
+                "operation": "text",
+                "error_code": "PROVIDER_ACCOUNT_NOT_READY",
+                "status_code": 402,
+                "raw_error": redact_text(message),
+            },
+        )
+        METRICS_REGISTRY.inc_provider_account_not_ready(
+            provider="tokenhub",
+            operation="text",
+        )
+        raise TextProviderAccountNotReady(
             message, allow_fallback=False, submit_outcome="not_accepted"
         )
     if response.status_code in (400, 422):

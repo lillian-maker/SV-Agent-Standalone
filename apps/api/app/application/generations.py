@@ -1,3 +1,4 @@
+import logging
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID, uuid4
@@ -20,6 +21,7 @@ from app.domain.common.canonical import canonical_digest
 from app.domain.jobs.entities import TERMINAL_STATES, Job, JobState, JobType
 from app.domain.products.entities import FactStatus, ProductFact
 from app.domain.products.promotion import PromotionRender, promotion_is_active, render_promotion
+from app.domain.sage_contracts.error_codes import seller_user_message
 from app.domain.scripts.audience import audience_context
 from app.domain.scripts.creative_contract import enforce_creative_contract
 from app.domain.scripts.models import ScriptDraft
@@ -30,12 +32,15 @@ from app.domain.scripts.patterns import (
     load_persisted_pattern_definition,
 )
 from app.domain.scripts.validation import validate_script
+from app.observability.logging import redact_text
 from app.ports.script_provider import (
     ProviderError,
     ScriptGenerationRequest,
     ScriptProvider,
     SupportedFact,
 )
+
+LOGGER = logging.getLogger(__name__)
 
 
 class GenerationProductNotFoundError(Exception):
@@ -376,18 +381,36 @@ class GenerationWorker:
             )
             return None
         except DraftProjectInactiveError as exc:
+            LOGGER.warning(
+                "script generation blocked by inactive draft project",
+                extra={
+                    "event": "script_generation_draft_inactive",
+                    "job_id": str(job_id),
+                    "error_code": exc.code,
+                    "raw_error": redact_text(str(exc))[:1000],
+                },
+            )
             await self._mark_failed(
                 job_id,
                 exc.code,
-                str(exc),
+                seller_user_message(exc.code),
                 attempt_token=attempt_token,
             )
             return None
         except ProviderError as exc:
+            LOGGER.warning(
+                "script generation provider failed",
+                extra={
+                    "event": "script_generation_provider_failed",
+                    "job_id": str(job_id),
+                    "error_code": exc.code,
+                    "raw_error": redact_text(str(exc))[:1000],
+                },
+            )
             await self._mark_failed(
                 job_id,
                 exc.code,
-                str(exc),
+                seller_user_message(exc.code),
                 attempt_token=attempt_token,
                 additional_attempts=max(0, exc.attempt_count - 1),
             )

@@ -19,6 +19,7 @@ Rules (Coordinator approval Q1=A, M1=A + PR #13 rework items #10, #11, #12):
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -49,6 +50,7 @@ from app.domain.billing.sell_price_card import (
     load_sell_price_card_registry,
 )
 from app.domain.common.canonical import canonical_digest
+from app.domain.sage_contracts.error_codes import seller_user_message
 from app.domain.video.aspect_ratio import (
     ALLOWED_ASPECT_RATIOS,
     ALLOWED_CROP_ANCHORS,
@@ -88,6 +90,7 @@ from app.domain.video.shots import (
     VideoShotVersion,
     compute_multishot_timeline,
 )
+from app.observability.logging import redact_text
 from app.ports.media_assembly import (
     MediaAssembler,
     MediaAssemblyError,
@@ -1022,6 +1025,15 @@ async def execute_aspect_reframe_project(
             AiDisclosureError,
         ) as exc:
             err_code = getattr(exc, "code", "MEDIA_ASSEMBLY_ERROR")
+            logging.getLogger(__name__).warning(
+                "aspect reframe derivation failed",
+                extra={
+                    "event": "aspect_reframe_failed",
+                    "project_id": str(child.id),
+                    "error_code": str(err_code)[:64],
+                    "raw_error": redact_text(str(exc))[:1000],
+                },
+            )
             async with session_factory() as rw, rw.begin():
                 if res_id is not None:
                     await PointsLedgerService(
@@ -1038,7 +1050,7 @@ async def execute_aspect_reframe_project(
                 if cur is not None and cur.status is VideoProjectStatus.RUNNING:
                     failed = cur.fail_current_step(
                         error_code=str(err_code)[:64],
-                        error_message=str(exc)[:500],
+                        error_message=seller_user_message(str(err_code)),
                     )
                     await p_repo.save(failed)
                     return failed
@@ -1168,6 +1180,15 @@ async def execute_aspect_reframe_project(
         # error (e.g. OSError / disk full in put_file) releases the hold, fails the child with
         # ASPECT_DERIVATION_FAILED, and re-raises for dead-letter visibility.
         if not settled:
+            logging.getLogger(__name__).warning(
+                "unexpected aspect derivation failure",
+                extra={
+                    "event": "aspect_derivation_unexpected_error",
+                    "project_id": str(child.id),
+                    "error_code": "ASPECT_DERIVATION_FAILED",
+                    "raw_error": redact_text(str(exc))[:1000],
+                },
+            )
             async with session_factory() as rw, rw.begin():
                 if res_id is not None:
                     await PointsLedgerService(
@@ -1184,7 +1205,7 @@ async def execute_aspect_reframe_project(
                 if cur is not None and cur.status is VideoProjectStatus.RUNNING:
                     failed = cur.fail_current_step(
                         error_code="ASPECT_DERIVATION_FAILED",
-                        error_message=str(exc)[:500],
+                        error_message=seller_user_message("ASPECT_DERIVATION_FAILED"),
                     )
                     await p_repo.save(failed)
         raise

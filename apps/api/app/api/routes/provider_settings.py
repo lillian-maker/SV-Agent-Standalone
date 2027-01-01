@@ -1,3 +1,4 @@
+import logging
 from datetime import UTC, datetime
 from typing import Annotated, Any
 
@@ -42,7 +43,9 @@ from app.domain.providers.errors import (
     ProviderCredentialInvalid,
     ProviderTestUnsupported,
 )
+from app.domain.sage_contracts.error_codes import seller_user_message
 from app.domain.video.scenes import SCENE_CATALOG, SceneKey
+from app.observability.logging import redact_text
 from app.ports.tts_provider import TtsProviderError
 from app.settings import settings
 
@@ -407,11 +410,19 @@ async def list_tencent_mps_voices(
         try:
             raw_voices = await provider.describe_voices(page_size=50)
         except TtsProviderError as exc:
+            logging.getLogger(__name__).warning(
+                "TTS voice listing failed",
+                extra={
+                    "event": "tts_voices_unavailable",
+                    "error_code": "TTS_VOICES_UNAVAILABLE",
+                    "raw_error": redact_text(str(exc))[:1000],
+                },
+            )
             raise ApiProblem(
                 status=502,
                 code="TTS_VOICES_UNAVAILABLE",
                 title="TTS voices unavailable",
-                detail=str(exc),
+                detail=seller_user_message("TTS_VOICES_UNAVAILABLE"),
             ) from exc
     return _voice_list(raw_voices, settings.tencent_mps_voice_id)
 

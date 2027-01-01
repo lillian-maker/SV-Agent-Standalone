@@ -65,6 +65,7 @@ from app.domain.video.scenes import (
     scene_definition,
     scene_step_definition,
 )
+from app.observability.logging import redact_text
 from app.ports.image_provider import (
     ImageGenerationRequest,
     ImageGenerationResult,
@@ -552,7 +553,7 @@ class VideoProjectStepExecutor:
                     "step": step_key,
                     "relative_path": relative_path,
                     "error_code": exc.code,
-                    "error_detail": str(exc)[:500],
+                    "error_detail": redact_text(str(exc))[:500],
                 },
             )
             if project_id is not None and step_key is not None:
@@ -565,7 +566,7 @@ class VideoProjectStepExecutor:
                             "relative_path": relative_path,
                             "storage_sync": "local_only_degraded",
                             "error_code": exc.code,
-                            "error_detail": str(exc)[:500],
+                            "error_detail": redact_text(str(exc))[:500],
                         },
                     )
             return "local_only_degraded"
@@ -928,14 +929,14 @@ class VideoProjectStepExecutor:
                         step_key=step.key.value,
                         operation="text",
                         error_code=exc.code,
-                        error_detail=str(exc),
+                        error_detail=redact_text(str(exc)),
                     )
                 raise StepExecutionFailed(exc.code, str(exc)) from exc
             if attempt_id is not None:
                 await self.journal.mark_submit_unreconciled(
                     attempt_id,
                     error_code=exc.code,
-                    error_detail=str(exc),
+                    error_detail=redact_text(str(exc)),
                 )
             raise StepBlocked(
                 "TEXT_SUBMIT_UNRECONCILED",
@@ -946,7 +947,7 @@ class VideoProjectStepExecutor:
                 await self.journal.mark_submit_unreconciled(
                     attempt_id,
                     error_code="TEXT_SUBMIT_UNRECONCILED",
-                    error_detail=str(exc),
+                    error_detail=redact_text(str(exc)),
                 )
             raise
 
@@ -1510,7 +1511,7 @@ class VideoProjectStepExecutor:
                         step_key=step.key.value,
                         operation="video",
                         error_code=exc.code,
-                        error_detail=str(exc),
+                        error_detail=redact_text(str(exc)),
                     )
                 raise
             try:
@@ -1524,14 +1525,14 @@ class VideoProjectStepExecutor:
                             step_key=step.key.value,
                             operation="video",
                             error_code=exc.code,
-                            error_detail=str(exc),
+                            error_detail=redact_text(str(exc)),
                         )
                     raise StepExecutionFailed(exc.code, str(exc)) from exc
                 if attempt_id is not None:
                     await self.journal.mark_submit_unreconciled(
                         attempt_id,
                         error_code=exc.code,
-                        error_detail=str(exc),
+                        error_detail=redact_text(str(exc)),
                     )
                 raise StepBlocked(
                     "VIDEO_SUBMIT_UNRECONCILED",
@@ -1542,7 +1543,7 @@ class VideoProjectStepExecutor:
                     await self.journal.mark_submit_unreconciled(
                         attempt_id,
                         error_code="VIDEO_SUBMIT_UNRECONCILED",
-                        error_detail=str(exc),
+                        error_detail=redact_text(str(exc)),
                     )
                 raise
             if attempt_id is not None:
@@ -1604,7 +1605,7 @@ class VideoProjectStepExecutor:
             fail_receipt = await self._fail_after_accept_receipt(
                 attempt_id=video_attempt_id,
                 error_code=exc.code,
-                error_detail=str(exc),
+                error_detail=redact_text(str(exc)),
                 settle_instead_of_release=False,
             )
             await self.journal.record_provider_completed(
@@ -1779,14 +1780,14 @@ class VideoProjectStepExecutor:
                             step_key=step.key.value,
                             operation="image",
                             error_code=exc.code,
-                            error_detail=str(exc),
+                            error_detail=redact_text(str(exc)),
                         )
                     raise StepExecutionFailed(exc.code, str(exc)) from exc
                 if image_attempt_id is not None:
                     await self.journal.mark_submit_unreconciled(
                         image_attempt_id,
                         error_code=exc.code,
-                        error_detail=str(exc),
+                        error_detail=redact_text(str(exc)),
                     )
                 raise StepBlocked(
                     "IMAGE_SUBMIT_UNRECONCILED",
@@ -1797,7 +1798,7 @@ class VideoProjectStepExecutor:
                     await self.journal.mark_submit_unreconciled(
                         image_attempt_id,
                         error_code="IMAGE_SUBMIT_UNRECONCILED",
-                        error_detail=str(exc),
+                        error_detail=redact_text(str(exc)),
                     )
                 raise
             if image_attempt_id is not None:
@@ -1911,7 +1912,7 @@ class VideoProjectStepExecutor:
                         step_key=step.key.value,
                         operation="image",
                         error_code=exc.code,
-                        error_detail=str(exc),
+                        error_detail=redact_text(str(exc)),
                     )
                 raise
             try:
@@ -1925,14 +1926,14 @@ class VideoProjectStepExecutor:
                             step_key=step.key.value,
                             operation="image",
                             error_code=exc.code,
-                            error_detail=str(exc),
+                            error_detail=redact_text(str(exc)),
                         )
                     raise StepExecutionFailed(exc.code, str(exc)) from exc
                 if attempt_id is not None:
                     await self.journal.mark_submit_unreconciled(
                         attempt_id,
                         error_code=exc.code,
-                        error_detail=str(exc),
+                        error_detail=redact_text(str(exc)),
                     )
                 raise StepBlocked(
                     "IMAGE_SUBMIT_UNRECONCILED",
@@ -1943,7 +1944,7 @@ class VideoProjectStepExecutor:
                     await self.journal.mark_submit_unreconciled(
                         attempt_id,
                         error_code="IMAGE_SUBMIT_UNRECONCILED",
-                        error_detail=str(exc),
+                        error_detail=redact_text(str(exc)),
                     )
                 raise
             if attempt_id is not None:
@@ -2007,7 +2008,7 @@ class VideoProjectStepExecutor:
             fail_receipt = await self._fail_after_accept_receipt(
                 attempt_id=attempt_id if not resumed else None,
                 error_code=exc.code,
-                error_detail=str(exc),
+                error_detail=redact_text(str(exc)),
                 settle_instead_of_release=False,
             )
             await self.journal.record_provider_completed(
@@ -2187,7 +2188,7 @@ class VideoProjectStepExecutor:
                     step_key=StepKey.TTS_AUDIO.value,
                     operation="tts",
                     error_code=exc.code,
-                    error_detail=str(exc),
+                    error_detail=redact_text(str(exc)),
                 )
             raise
         target_duration = target_video_duration(project)
@@ -2202,14 +2203,14 @@ class VideoProjectStepExecutor:
                         step_key=StepKey.TTS_AUDIO.value,
                         operation="tts",
                         error_code=exc.code,
-                        error_detail=str(exc),
+                        error_detail=redact_text(str(exc)),
                     )
                 raise StepExecutionFailed(exc.code, str(exc)) from exc
             if attempt_id is not None:
                 await self.journal.mark_submit_unreconciled(
                     attempt_id,
                     error_code=exc.code,
-                    error_detail=str(exc),
+                    error_detail=redact_text(str(exc)),
                 )
             raise StepBlocked(
                 "TTS_SUBMIT_UNRECONCILED",
@@ -2220,7 +2221,7 @@ class VideoProjectStepExecutor:
                 await self.journal.mark_submit_unreconciled(
                     attempt_id,
                     error_code="TTS_SUBMIT_UNRECONCILED",
-                    error_detail=str(exc),
+                    error_detail=redact_text(str(exc)),
                 )
             raise
         if attempt_id is not None:

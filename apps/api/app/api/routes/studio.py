@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import logging
 import math
-import re
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
@@ -108,7 +107,10 @@ from app.application.video_shots import (
     active_queued_shot_ids,
 )
 from app.domain.products.entities import FactStatus, ProductFact
-from app.domain.sage_contracts.error_codes import ERROR_CODE_MAPPINGS, SOUL_SELLER_MESSAGES
+from app.domain.sage_contracts.error_codes import (
+    GENERIC_SHOT_USER_MESSAGE,
+    seller_user_message,
+)
 from app.domain.studio.cursors import (
     StudioCursorInvalidError,
     decode_cursor,
@@ -797,12 +799,7 @@ class StudioMetadataOutput(BaseModel):
 # =========================================================================
 
 
-_GENERIC_SHOT_USER_MESSAGE = "镜头生成未能完成，请稍后重试；如问题持续，请联系支持。"
-_FORBIDDEN_USER_MSG_RE = re.compile(
-    r"\b(?:tokenhub|tencent(?:cloud)?|qcloud|pixverse|kling|seedance|seedream|vidu|"
-    r"hunyuan|elevenlabs|estimated_cost_cny|cost_per_credit_cny|unit_price)\b",
-    re.IGNORECASE,
-)
+_GENERIC_SHOT_USER_MESSAGE = GENERIC_SHOT_USER_MESSAGE
 
 
 def _derive_fast_mode(project: VideoProject) -> bool:
@@ -819,16 +816,7 @@ def _derive_fast_mode(project: VideoProject) -> bool:
 def _shot_error_user_message(error_code: str | None) -> str | None:
     if not error_code:
         return None
-    mapping = ERROR_CODE_MAPPINGS.get(error_code)
-    if mapping is not None and mapping.seller_message.strip():
-        candidate = mapping.seller_message.strip()
-    elif error_code in SOUL_SELLER_MESSAGES and SOUL_SELLER_MESSAGES[error_code].strip():
-        candidate = SOUL_SELLER_MESSAGES[error_code].strip()
-    else:
-        return _GENERIC_SHOT_USER_MESSAGE
-    if _FORBIDDEN_USER_MSG_RE.search(candidate):
-        return _GENERIC_SHOT_USER_MESSAGE
-    return candidate
+    return seller_user_message(error_code, default=_GENERIC_SHOT_USER_MESSAGE)
 
 
 async def _resolve_product_titles(

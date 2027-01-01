@@ -51,6 +51,7 @@ from app.domain.viral_replication.script_adapter import (
     AdaptationValidationError,
     build_adapted_script_draft,
 )
+from app.observability.logging import redact_text
 from app.ports.viral_replication import (
     AsrTranscriptionPort,
     AsrTranscriptionRequest,
@@ -255,10 +256,11 @@ class ViralReplicationExecutor:
             )
         except Exception as exc:  # noqa: BLE001 - fail closed: freeze reservation on any unknown provider error
             LOGGER.warning(
-                "viral decomposition provider error job_id=%s ref_sha=%s error_type=%s",
+                "viral decomposition provider error job_id=%s ref_sha=%s error_type=%s raw_error=%s",
                 job.id,
                 job.reference_sha256,
                 type(exc).__name__,
+                redact_text(str(exc))[:1000],
             )
             job.status = "reconciling"
             job.error_code = "VIRAL_REPLICATION_UNRECONCILED"
@@ -527,7 +529,7 @@ class ViralReplicationExecutor:
             )
             job.status = "failed"
             job.error_code = exc.code
-            job.error_detail = str(exc)[:400]
+            job.error_detail = redact_text(str(exc))[:400]
             job.updated_at = now
             await self._session.flush()
             return "failed"

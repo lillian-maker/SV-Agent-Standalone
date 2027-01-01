@@ -82,7 +82,7 @@ from app.application.storyboards import (
 )
 from app.application.version_diff import diff_versions
 from app.domain.providers.errors import CredentialEncryptionUnavailable
-from app.domain.providers.model_routes import model_route
+from app.domain.providers.model_routes import effective_candidate_model, model_route
 from app.domain.scripts.models import ScriptDraft, ValidationReport
 from app.domain.scripts.patterns import (
     CREATIVE_PATTERNS,
@@ -245,7 +245,7 @@ async def create_script_generation(
                 title="Script provider misconfigured",
                 detail="No script provider route has a configured API key.",
             )
-        model = resolved[0][0].model
+        model = effective_candidate_model(resolved[0][0], resolved[0][1])
     try:
         async with session.begin():
             queued = await GenerationService(session).queue(

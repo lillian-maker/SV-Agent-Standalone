@@ -86,5 +86,11 @@ class TextBudgetExceeded(TextProviderError):
     default_submit_outcome: SubmitOutcome = "not_accepted"
 
 
+class TextProviderAccountNotReady(TextProviderError):
+    code = "PROVIDER_ACCOUNT_NOT_READY"
+    default_allow_fallback: bool = False
+    default_submit_outcome: SubmitOutcome = "not_accepted"
+
+
 class TextProvider(Protocol):
     async def generate(self, request: TextGenerationRequest) -> TextGenerationResult: ...

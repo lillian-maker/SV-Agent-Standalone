@@ -132252,6 +132252,51 @@
         "pytest"
       ],
       "complexity": "moderate"
+    },
+    {
+      "id": "file:apps/api/tests/unit/providers/test_w5_fix6_tokenhub_402_and_text_model.py",
+      "type": "file",
+      "name": "test_w5_fix6_tokenhub_402_and_text_model.py",
+      "filePath": "apps/api/tests/unit/providers/test_w5_fix6_tokenhub_402_and_text_model.py",
+      "summary": "W5-FIX6 单测：覆盖 TokenHub 视频/文本 HTTP 402 归类为 PROVIDER_ACCOUNT_NOT_READY（无免费额度、未开后付费）、指标与 ERROR 日志、seller_user_message 映射、deepseek-v4.1-flash 默认与环境变量覆盖及价目卡新旧 ID 共存。",
+      "tags": [
+        "python",
+        "code",
+        "test",
+        "providers",
+        "pytest"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:apps/api/tests/integration/video/test_w5_fix6_provider_error_sanitization.py",
+      "type": "file",
+      "name": "test_w5_fix6_provider_error_sanitization.py",
+      "filePath": "apps/api/tests/integration/video/test_w5_fix6_provider_error_sanitization.py",
+      "summary": "W5-FIX6 集成回归：覆盖执行器镜头 402/unknown、多镜合成失败、传统步骤执行器、批次变体失败、爆款复刻拆解与 dead_letter、GenerationWorker 与 API 路由错误响应脱敏（不泄露 URL/路径/凭据，积分正确 release/freeze）。",
+      "tags": [
+        "python",
+        "code",
+        "test",
+        "video",
+        "security",
+        "pytest"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:docs/ops/tokenhub-text-model-override.md",
+      "type": "file",
+      "name": "tokenhub-text-model-override.md",
+      "filePath": "docs/ops/tokenhub-text-model-override.md",
+      "summary": "TokenHub 文本模型默认值（deepseek-v4.1-flash）、候选列表与在线切换环境变量优先级运维说明。",
+      "tags": [
+        "markdown",
+        "docs",
+        "ops",
+        "providers"
+      ],
+      "complexity": "simple"
     }
   ],
   "edges": [
@@ -294410,6 +294455,66 @@
       "source": "file:apps/api/app/application/outbox.py",
       "target": "file:apps/api/tests/integration/video/test_w5_fix5_shot_lock_order.py",
       "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/adapters/providers/tokenhub_video.py",
+      "target": "file:apps/api/tests/unit/providers/test_w5_fix6_tokenhub_402_and_text_model.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/adapters/providers/tokenhub_text.py",
+      "target": "file:apps/api/tests/unit/providers/test_w5_fix6_tokenhub_402_and_text_model.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/domain/providers/model_routes.py",
+      "target": "file:apps/api/tests/unit/providers/test_w5_fix6_tokenhub_402_and_text_model.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/domain/providers/credentials.py",
+      "target": "file:apps/api/tests/unit/providers/test_w5_fix6_tokenhub_402_and_text_model.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/domain/sage_contracts/error_codes.py",
+      "target": "file:apps/api/tests/unit/providers/test_w5_fix6_tokenhub_402_and_text_model.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/application/video_shot_executor.py",
+      "target": "file:apps/api/tests/integration/video/test_w5_fix6_provider_error_sanitization.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/application/video_projects.py",
+      "target": "file:apps/api/tests/integration/video/test_w5_fix6_provider_error_sanitization.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/application/generations.py",
+      "target": "file:apps/api/tests/integration/video/test_w5_fix6_provider_error_sanitization.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/application/outbox.py",
+      "target": "file:apps/api/tests/integration/video/test_w5_fix6_provider_error_sanitization.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/application/viral_replication_executor.py",
+      "target": "file:apps/api/tests/integration/video/test_w5_fix6_provider_error_sanitization.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/api/routes/provider_settings.py",
+      "target": "file:apps/api/tests/integration/video/test_w5_fix6_provider_error_sanitization.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/api/routes/studio_avatar_dubbing.py",
+      "target": "file:apps/api/tests/integration/video/test_w5_fix6_provider_error_sanitization.py",
+      "type": "tested_by"
     }
   ],
   "layers": [
@@ -295697,7 +295802,9 @@
         "file:tools/oumomo_experiments/tests/test_media_probe.py",
         "file:tools/repo_slimming/tests/test_repo_slimming.py",
         "file:apps/api/tests/integration/video/test_w5_fix3_submit_attempt_lock_deadlock.py",
-        "file:apps/api/tests/integration/video/test_w5_fix5_shot_lock_order.py"
+        "file:apps/api/tests/integration/video/test_w5_fix5_shot_lock_order.py",
+        "file:apps/api/tests/unit/providers/test_w5_fix6_tokenhub_402_and_text_model.py",
+        "file:apps/api/tests/integration/video/test_w5_fix6_provider_error_sanitization.py"
       ]
     },
     {

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import logging
 import shutil
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -33,6 +34,11 @@ from app.application.video_project_executor import (
 )
 from app.application.video_stream_events import DbCancellationCheck, DbStreamEventWriter
 from app.domain.common.canonical import canonical_digest
+from app.domain.sage_contracts.error_codes import (
+    GENERIC_ASSEMBLY_USER_MESSAGE,
+    GENERIC_SHOT_USER_MESSAGE,
+    seller_user_message,
+)
 from app.domain.video.budget import BudgetLimits
 from app.domain.video.consistency import resolve_provider_duration, resolve_shot_video_request
 from app.domain.video.contracts import VideoTaskState, video_model, video_route
@@ -72,6 +78,7 @@ from app.domain.video.stream_events import (
     build_shot_reconcile_required_payload,
     build_shot_succeeded_payload,
 )
+from app.observability.logging import redact_text
 from app.ports.avatar_provider import (
     AvatarGenerationRequest,
     AvatarProvider,
@@ -890,7 +897,7 @@ class VideoShotExecutor:
                             ).pause_queued_shots(project_id, reason=exc.code)
                     extra_clip: dict[str, Any] = {
                         "error_code": exc.code[:64],
-                        "error_detail": str(exc)[:2000],
+                        "error_detail": redact_text(str(exc))[:2000],
                         "finished_at": None,
                     }
                     if clip_storage_path is not None:
@@ -924,6 +931,10 @@ class VideoShotExecutor:
 
                 from app.adapters.db.tenant_guard import get_active_tenant_id
 
+                redacted_raw = redact_text(str(exc))
+                safe_user_msg = seller_user_message(
+                    exc.code, default=GENERIC_SHOT_USER_MESSAGE
+                )
                 is_reconcile = False
                 async with self.session_factory() as session, session.begin():
                     eff_close_tid = eff_tid or self.tenant_id or get_active_tenant_id()
@@ -934,7 +945,7 @@ class VideoShotExecutor:
                             project_id=project_id,
                             shot_version_id=version.id,
                             error_code=exc.code,
-                            error_detail=str(exc),
+                            error_detail=redacted_raw,
                             release_source="shot_failure",
                             now=now,
                         )
@@ -962,7 +973,7 @@ class VideoShotExecutor:
                         values={
                             "status": target_status.value,
                             "error_code": exc.code[:64],
-                            "error_detail": str(exc)[:2000],
+                            "error_detail": redacted_raw[:2000],
                             "credits_settled": settled_cr,
                             "credits_released": released_cr,
                             "finished_at": None if is_reconcile else now,
@@ -977,6 +988,18 @@ class VideoShotExecutor:
                             values={"status": target_status.value},
                             updated_at=now,
                         )
+                logging.getLogger(__name__).warning(
+                    "shot version execution failed",
+                    extra={
+                        "event": "shot_version_failed",
+                        "project_id": str(project_id),
+                        "shot_id": str(version.shot_id),
+                        "shot_version_id": str(version.id),
+                        "error_code": exc.code,
+                        "reconciling": is_reconcile,
+                        "raw_error": redacted_raw[:1000],
+                    },
+                )
                 if not is_reconcile and eff_tid is not None:
                     # Item #4: hand off unaccepted shared artifacts on owner shot failure.
                     from app.application.video_batches import (
@@ -1016,7 +1039,7 @@ class VideoShotExecutor:
                                     await p_repo.save(cur_proj)
                                 failed_proj = cur_proj.fail_current_step(
                                     error_code=exc.code[:64],
-                                    error_message=str(exc)[:500],
+                                    error_message=safe_user_msg,
                                 )
                                 await p_repo.save(failed_proj)
                             await reconcile_batch_status(
@@ -1039,7 +1062,7 @@ class VideoShotExecutor:
                                 await p_repo.save(
                                     cur_proj.fail_current_step(
                                         error_code=exc.code[:64],
-                                        error_message=str(exc)[:500],
+                                        error_message=safe_user_msg,
                                     )
                                 )
                 if is_reconcile:
@@ -1061,7 +1084,7 @@ class VideoShotExecutor:
                             shot_id=version.shot_id,
                             version=version.version_number,
                             error_code=exc.code,
-                            user_message=str(exc),
+                            user_message=safe_user_msg,
                             credits_released=released_cr if released_cr > 0 else None,
                             retryable=exc.code not in {"BUDGET_EXCEEDED", "FACT_GATE_BLOCKED"},
                         ),
@@ -1184,7 +1207,7 @@ class VideoShotExecutor:
                         step_key=StepKey.SEEDANCE_CLIPS.value,
                         operation="video",
                         error_code=exc.code,
-                        error_detail=str(exc),
+                        error_detail=redact_text(str(exc)),
                     )
                 raise
             try:
@@ -1198,12 +1221,12 @@ class VideoShotExecutor:
                             step_key=StepKey.SEEDANCE_CLIPS.value,
                             operation="video",
                             error_code=exc.code,
-                            error_detail=str(exc),
+                            error_detail=redact_text(str(exc)),
                         )
                     raise StepExecutionFailed(exc.code, str(exc)) from exc
                 if attempt_id is not None:
                     await self.journal.mark_submit_unreconciled(
-                        attempt_id, error_code=exc.code, error_detail=str(exc)
+                        attempt_id, error_code=exc.code, error_detail=redact_text(str(exc))
                     )
                 raise StepBlocked(
                     "VIDEO_SUBMIT_UNRECONCILED",
@@ -1346,7 +1369,7 @@ class VideoShotExecutor:
                 await self.journal.mark_submit_unreconciled(
                     attempt_id,
                     error_code="VIDEO_POLL_TIMEOUT",
-                    error_detail=str(exc),
+                    error_detail=redact_text(str(exc)),
                 )
             raise StepBlocked("VIDEO_POLL_TIMEOUT", str(exc)) from exc
         except (VideoProviderError, MediaIntakeError, MediaProbeError):
@@ -1357,7 +1380,7 @@ class VideoShotExecutor:
                 await self.journal.mark_submit_failed_after_accept(
                     attempt_id,
                     error_code=exc.code,
-                    error_detail=str(exc),
+                    error_detail=redact_text(str(exc)),
                     settle_instead_of_release=False,
                 )
             await self.journal.record_provider_completed(
@@ -1530,7 +1553,7 @@ class VideoShotExecutor:
                     step_key=StepKey.SEEDANCE_CLIPS.value,
                     operation="avatar_video",
                     error_code=exc.code,
-                    error_detail=str(exc),
+                    error_detail=redact_text(str(exc)),
                 )
             raise
         req = AvatarGenerationRequest(
@@ -1556,11 +1579,11 @@ class VideoShotExecutor:
                         step_key=StepKey.SEEDANCE_CLIPS.value,
                         operation="avatar_video",
                         error_code=exc.code,
-                        error_detail=str(exc),
+                        error_detail=redact_text(str(exc)),
                     )
                 else:
                     await self.journal.mark_submit_unreconciled(
-                        attempt_id, error_code=exc.code, error_detail=str(exc)
+                        attempt_id, error_code=exc.code, error_detail=redact_text(str(exc))
                     )
             raise StepExecutionFailed(exc.code, str(exc)) from exc
 
@@ -1714,7 +1737,7 @@ class VideoShotExecutor:
                     step_key=StepKey.SEEDANCE_CLIPS.value,
                     operation="lip_sync",
                     error_code=exc.code,
-                    error_detail=str(exc),
+                    error_detail=redact_text(str(exc)),
                 )
             raise
 
@@ -1740,11 +1763,11 @@ class VideoShotExecutor:
                         step_key=StepKey.SEEDANCE_CLIPS.value,
                         operation="lip_sync",
                         error_code=exc.code,
-                        error_detail=str(exc),
+                        error_detail=redact_text(str(exc)),
                     )
                 else:
                     await self.journal.mark_submit_unreconciled(
-                        attempt_id, error_code=exc.code, error_detail=str(exc)
+                        attempt_id, error_code=exc.code, error_detail=redact_text(str(exc))
                     )
             raise StepExecutionFailed(exc.code, str(exc)) from exc
 
@@ -2297,7 +2320,7 @@ class VideoShotExecutor:
                     step_key=StepKey.TTS_AUDIO.value,
                     operation=tts_op,
                     error_code=exc.code,
-                    error_detail=str(exc),
+                    error_detail=redact_text(str(exc)),
                 )
             raise
         try:
@@ -2311,12 +2334,12 @@ class VideoShotExecutor:
                         step_key=StepKey.TTS_AUDIO.value,
                         operation="tts",
                         error_code=exc.code,
-                        error_detail=str(exc),
+                        error_detail=redact_text(str(exc)),
                     )
                 raise StepExecutionFailed(exc.code, str(exc)) from exc
             if attempt_id is not None:
                 await self.journal.mark_submit_unreconciled(
-                    attempt_id, error_code=exc.code, error_detail=str(exc)
+                    attempt_id, error_code=exc.code, error_detail=redact_text(str(exc))
                 )
             raise StepBlocked(
                 "TTS_SUBMIT_UNRECONCILED",
@@ -2357,7 +2380,7 @@ class VideoShotExecutor:
                     step_key=StepKey.TTS_AUDIO.value,
                     operation="tts",
                     error_code=exc.code,
-                    error_detail=str(exc),
+                    error_detail=redact_text(str(exc)),
                 )
             raise StepExecutionFailed(exc.code, str(exc)) from exc
         measured_duration = (
@@ -2612,16 +2635,29 @@ class VideoShotExecutor:
                 )
             )
         except MediaAssemblyError as exc:
+            redacted_asm = redact_text(str(exc))
+            safe_asm_msg = seller_user_message(
+                exc.code, default=GENERIC_ASSEMBLY_USER_MESSAGE
+            )
+            logging.getLogger(__name__).warning(
+                "multishot assembly failed",
+                extra={
+                    "event": "assembly_failed",
+                    "project_id": str(project_id),
+                    "error_code": exc.code,
+                    "raw_error": redacted_asm[:1000],
+                },
+            )
             await self.stream_event_writer.append(
                 project_id,
                 EVENT_ASSEMBLY_FAILED,
                 build_assembly_failed_payload(
                     error_code=exc.code,
-                    user_message=str(exc),
+                    user_message=safe_asm_msg,
                     credits_released=0,
                 ),
             )
-            raise StepExecutionFailed(exc.code, str(exc)) from exc
+            raise StepExecutionFailed(exc.code, safe_asm_msg) from exc
 
         quality: dict[str, Any] = {"available": False}
         if self.quality_probe is not None:
@@ -2993,15 +3029,26 @@ class VideoShotExecutor:
         try:
             assemble_output = await self.assemble_multishot(project_id, tenant_id=eff_tid)
         except (StepBlocked, StepExecutionFailed, MediaAssemblyError, ShotsIncompleteError) as exc:
+            err_code = str(getattr(exc, "code", "MEDIA_ASSEMBLY_ERROR"))[:64]
+            logging.getLogger(__name__).warning(
+                "auto assembly failed",
+                extra={
+                    "event": "auto_assembly_failed",
+                    "project_id": str(project_id),
+                    "error_code": err_code,
+                    "raw_error": redact_text(str(exc))[:1000],
+                },
+            )
             async with self.session_factory() as session, session.begin():
                 p_repo = VideoProjectRepository(session, tenant_id=eff_tid)
                 cur_proj = await p_repo.get_for_update(project_id)
                 if cur_proj is not None and cur_proj.status is VideoProjectStatus.RUNNING:
-                    err_code = getattr(exc, "code", "MEDIA_ASSEMBLY_ERROR")
                     await p_repo.save(
                         cur_proj.fail_current_step(
-                            error_code=str(err_code)[:64],
-                            error_message=str(exc)[:500],
+                            error_code=err_code,
+                            error_message=seller_user_message(
+                                err_code, default=GENERIC_ASSEMBLY_USER_MESSAGE
+                            ),
                         )
                     )
                 if batch_id is not None and eff_tid is not None:

@@ -1,3 +1,4 @@
+import logging
 import shutil
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -26,6 +27,7 @@ from app.application.video_project_facts import (
     verify_bound_facts_for_update,
 )
 from app.application.video_project_journal import find_unreconciled_for_step
+from app.domain.sage_contracts.error_codes import seller_user_message
 from app.domain.video.assets import AssetKind, VideoProjectAsset
 from app.domain.video.context_pointers import (
     EcosystemContextPointers,
@@ -44,7 +46,10 @@ from app.domain.video.projects import (
     VideoStepStatus,
 )
 from app.domain.video.scenes import DEFAULT_TTS_MODEL, SceneKey, StepKey
+from app.observability.logging import redact_text
 from app.ports.object_store import ObjectStore
+
+LOGGER = logging.getLogger(__name__)
 
 
 class VideoProjectNotFound(Exception):
@@ -542,10 +547,19 @@ class VideoProjectWorker:
         except StepPollPending as pending:
             return await self._defer_poll(project_id, pending, lease_token=lease_token)
         except (StepBlocked, StepExecutionFailed) as exc:
+            LOGGER.warning(
+                "video project step failed",
+                extra={
+                    "event": "video_project_step_failed",
+                    "project_id": str(project_id),
+                    "error_code": exc.code,
+                    "raw_error": redact_text(str(exc))[:1000],
+                },
+            )
             return await self._fail(
                 project_id,
                 exc.code,
-                str(exc),
+                seller_user_message(exc.code),
                 output=getattr(exc, "output", None),
                 lease_token=lease_token,
             )

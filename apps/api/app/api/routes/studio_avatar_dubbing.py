@@ -8,6 +8,7 @@ Compliance rules (Q-L1, Q-T1, Correction #5):
 
 from __future__ import annotations
 
+import logging
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
@@ -43,6 +44,7 @@ from app.domain.billing.sell_price_card import (
     SellPriceSpecNotFound,
     get_default_sell_price_card_registry,
 )
+from app.domain.sage_contracts.error_codes import seller_user_message
 from app.domain.video.avatar_rights import (
     AiDisclosureError,
     TalentLicenseError,
@@ -58,6 +60,7 @@ from app.domain.video.locales import (
     validate_enabled_target_region,
     validate_target_region,
 )
+from app.observability.logging import redact_text
 from app.ports.points_ledger import InsufficientCreditsError
 from app.ports.tenant_quota import QuotaExceededError
 from app.ports.translation_provider import TranslationProviderError
@@ -280,7 +283,20 @@ def _map_b9_error(exc: Exception) -> ApiProblem:
             detail=str(exc),
         )
     if isinstance(exc, TranslationProviderError):
-        return ApiProblem(status=502, code=exc.code, title=exc.code, detail=str(exc))
+        logging.getLogger(__name__).warning(
+            "translation provider error",
+            extra={
+                "event": "translation_provider_error",
+                "error_code": exc.code,
+                "raw_error": redact_text(str(exc))[:1000],
+            },
+        )
+        return ApiProblem(
+            status=502,
+            code=exc.code,
+            title=exc.code,
+            detail=seller_user_message(exc.code),
+        )
     raise exc
 
 

@@ -1,4 +1,5 @@
 import json
+import logging
 from typing import Any
 from urllib.parse import quote
 
@@ -16,11 +17,13 @@ from app.domain.video.contracts import (
     validate_task_id,
     video_model,
 )
+from app.observability.logging import redact_text
+from app.observability.metrics import METRICS_REGISTRY
 from app.ports.video_provider import (
-    VideoBudgetExceeded,
     VideoGenerationRequest,
     VideoInputUnsupported,
     VideoOutputInvalid,
+    VideoProviderAccountNotReady,
     VideoProviderAuthError,
     VideoProviderRateLimited,
     VideoProviderUnavailable,
@@ -28,6 +31,8 @@ from app.ports.video_provider import (
     VideoTaskStatus,
 )
 from app.settings import settings
+
+LOGGER = logging.getLogger(__name__)
 
 
 class TokenHubVideoProvider:
@@ -322,7 +327,22 @@ class TokenHubVideoProvider:
                 allow_fallback=True,
             )
         if response.status_code == 402:
-            raise VideoBudgetExceeded(
+            LOGGER.error(
+                "upstream provider account not ready (HTTP 402)",
+                extra={
+                    "event": "provider_account_not_ready",
+                    "provider": "tokenhub",
+                    "operation": "video",
+                    "error_code": "PROVIDER_ACCOUNT_NOT_READY",
+                    "status_code": 402,
+                    "raw_error": redact_text(message),
+                },
+            )
+            METRICS_REGISTRY.inc_provider_account_not_ready(
+                provider="tokenhub",
+                operation="video",
+            )
+            raise VideoProviderAccountNotReady(
                 message,
                 submit_outcome="not_accepted",
                 allow_fallback=False,
