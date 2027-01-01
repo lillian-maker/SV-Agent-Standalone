@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "gitCommitHash": "16c63b8fe847c31d5ac223d23d6151a4ed2fb111",
-  "generatedAt": "2027-01-01T04:39:32.725177Z",
+  "gitCommitHash": "35ac56a713087a7cfa2997536407b4b08f5bd19c",
+  "generatedAt": "2027-01-01T06:35:17.800877Z",
   "files": {
     ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md": {
       "filePath": ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md",
@@ -11364,7 +11364,7 @@
     },
     "apps/api/app/adapters/providers/tencent_mps_tts.py": {
       "filePath": "apps/api/app/adapters/providers/tencent_mps_tts.py",
-      "contentHash": "b9aba319ace3347ac0f8c36b457170656b6dfa7bae22a28fc63773744f3dfd63",
+      "contentHash": "126893420403daad4acd4c111086e0eaf4130a84ba49ec815b9a07c6f9f75d77",
       "functions": [
         {
           "name": "_duration_seconds",
@@ -11376,23 +11376,62 @@
           "lineCount": 18
         },
         {
+          "name": "_redact_mps_detail",
+          "params": [
+            "detail"
+          ],
+          "returnType": "str",
+          "exported": true,
+          "lineCount": 2
+        },
+        {
+          "name": "_is_mps_account_not_ready_message",
+          "params": [
+            "message"
+          ],
+          "returnType": "bool",
+          "exported": true,
+          "lineCount": 7
+        },
+        {
+          "name": "_is_mps_account_not_ready_error",
+          "params": [
+            "code",
+            "message"
+          ],
+          "returnType": "bool",
+          "exported": true,
+          "lineCount": 7
+        },
+        {
+          "name": "_raise_account_not_ready",
+          "params": [
+            "detail",
+            "status_code",
+            "provider_error_code"
+          ],
+          "returnType": "NoReturn",
+          "exported": true,
+          "lineCount": 28
+        },
+        {
           "name": "_raise_error_code",
           "params": [
             "error_code",
             "message"
           ],
-          "returnType": "None",
+          "returnType": "NoReturn",
           "exported": true,
-          "lineCount": 14
+          "lineCount": 18
         },
         {
           "name": "_raise_for_status",
           "params": [
             "response"
           ],
-          "returnType": "None",
+          "returnType": "NoReturn",
           "exported": true,
-          "lineCount": 14
+          "lineCount": 18
         },
         {
           "name": "_raise_provider_error",
@@ -11400,9 +11439,9 @@
             "code",
             "message"
           ],
-          "returnType": "None",
+          "returnType": "NoReturn",
           "exported": true,
-          "lineCount": 15
+          "lineCount": 19
         },
         {
           "name": "_provider_message",
@@ -11464,9 +11503,16 @@
           ]
         },
         {
+          "source": "re",
+          "specifiers": [
+            "re"
+          ]
+        },
+        {
           "source": "typing",
           "specifiers": [
-            "Any"
+            "Any",
+            "NoReturn"
           ]
         },
         {
@@ -11510,11 +11556,24 @@
           ]
         },
         {
+          "source": "app.observability.logging",
+          "specifiers": [
+            "REDACTED",
+            "redact_text"
+          ]
+        },
+        {
+          "source": "app.observability.metrics",
+          "specifiers": [
+            "METRICS_REGISTRY"
+          ]
+        },
+        {
           "source": "app.ports.tts_provider",
           "specifiers": [
-            "TtsBudgetExceeded",
             "TtsInputUnsupported",
             "TtsOutputInvalid",
+            "TtsProviderAccountNotReady",
             "TtsProviderAuthError",
             "TtsProviderRateLimited",
             "TtsProviderUnavailable",
@@ -11526,17 +11585,21 @@
       "exports": [
         "TencentMpsTtsProvider",
         "_duration_seconds",
+        "_redact_mps_detail",
+        "_is_mps_account_not_ready_message",
+        "_is_mps_account_not_ready_error",
+        "_raise_account_not_ready",
         "_raise_error_code",
         "_raise_for_status",
         "_raise_provider_error",
         "_provider_message"
       ],
-      "totalLines": 339,
+      "totalLines": 473,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/adapters/providers/tencent_vod_aigc_image.py": {
       "filePath": "apps/api/app/adapters/providers/tencent_vod_aigc_image.py",
-      "contentHash": "6f151de4dfa47f70bca0c3e5206c242146b571054dcd7a18a7e44a4b4fee1fb6",
+      "contentHash": "3d2815ad30302236f6c03bbc044a84b8173d2667d5a768fc619435c8b9ac5917",
       "functions": [
         {
           "name": "_parse_model",
@@ -11595,23 +11658,53 @@
           "lineCount": 10
         },
         {
+          "name": "_redact_vod_detail",
+          "params": [
+            "detail"
+          ],
+          "returnType": "str",
+          "exported": true,
+          "lineCount": 2
+        },
+        {
+          "name": "_is_vod_account_not_ready",
+          "params": [
+            "code",
+            "message"
+          ],
+          "returnType": "bool",
+          "exported": true,
+          "lineCount": 15
+        },
+        {
+          "name": "_raise_account_not_ready",
+          "params": [
+            "detail",
+            "status_code",
+            "provider_error_code"
+          ],
+          "returnType": "NoReturn",
+          "exported": true,
+          "lineCount": 28
+        },
+        {
           "name": "_raise_task_error_code",
           "params": [
             "code",
             "message"
           ],
-          "returnType": "None",
+          "returnType": "NoReturn",
           "exported": true,
-          "lineCount": 17
+          "lineCount": 21
         },
         {
           "name": "_raise_for_status",
           "params": [
             "response"
           ],
-          "returnType": "None",
+          "returnType": "NoReturn",
           "exported": true,
-          "lineCount": 14
+          "lineCount": 18
         },
         {
           "name": "_raise_provider_error",
@@ -11619,9 +11712,9 @@
             "code",
             "message"
           ],
-          "returnType": "None",
+          "returnType": "NoReturn",
           "exported": true,
-          "lineCount": 15
+          "lineCount": 19
         },
         {
           "name": "_provider_message",
@@ -11665,6 +11758,12 @@
           ]
         },
         {
+          "source": "logging",
+          "specifiers": [
+            "logging"
+          ]
+        },
+        {
           "source": "re",
           "specifiers": [
             "re"
@@ -11673,7 +11772,8 @@
         {
           "source": "typing",
           "specifiers": [
-            "Any"
+            "Any",
+            "NoReturn"
           ]
         },
         {
@@ -11708,14 +11808,27 @@
           ]
         },
         {
+          "source": "app.observability.logging",
+          "specifiers": [
+            "REDACTED",
+            "redact_text"
+          ]
+        },
+        {
+          "source": "app.observability.metrics",
+          "specifiers": [
+            "METRICS_REGISTRY"
+          ]
+        },
+        {
           "source": "app.ports.image_provider",
           "specifiers": [
-            "ImageBudgetExceeded",
             "ImageGenerationItem",
             "ImageGenerationRequest",
             "ImageGenerationResult",
             "ImageInputUnsupported",
             "ImageOutputInvalid",
+            "ImageProviderAccountNotReady",
             "ImageProviderAuthError",
             "ImageProviderNetworkError",
             "ImageProviderRateLimited",
@@ -11732,12 +11845,15 @@
         "_file_infos",
         "_result",
         "_raise_task_error",
+        "_redact_vod_detail",
+        "_is_vod_account_not_ready",
+        "_raise_account_not_ready",
         "_raise_task_error_code",
         "_raise_for_status",
         "_raise_provider_error",
         "_provider_message"
       ],
-      "totalLines": 447,
+      "totalLines": 581,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/adapters/providers/tokenhub_text.py": {
@@ -54867,7 +54983,7 @@
     },
     "apps/api/app/observability/logging.py": {
       "filePath": "apps/api/app/observability/logging.py",
-      "contentHash": "38ede421951aa59684554d43c2af365c66f5e992df3acceaf142f3b98f08f7e7",
+      "contentHash": "e7ceb1e66ae159075b612610219798da660a962f86ee2e6094bc284596df92e8",
       "functions": [
         {
           "name": "_is_sensitive_key",
@@ -54959,6 +55075,12 @@
       ],
       "imports": [
         {
+          "source": "__future__",
+          "specifiers": [
+            "annotations"
+          ]
+        },
+        {
           "source": "json",
           "specifiers": [
             "json"
@@ -55019,7 +55141,7 @@
         "_is_pytest_capture_handler",
         "configure_logging"
       ],
-      "totalLines": 272,
+      "totalLines": 275,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/observability/metrics.py": {
@@ -55502,56 +55624,34 @@
     },
     "apps/api/app/ports/image_provider.py": {
       "filePath": "apps/api/app/ports/image_provider.py",
-      "contentHash": "704a5bf4ebedcdcff2bb27c2afef3d094d5eb5fb2826aefef53fdd5e093d0874",
+      "contentHash": "83fa05a35421c5b05fc19111aad128307398c83f0689c63ad3d63a4d6a3ddc9f",
       "functions": [],
       "classes": [
         {
           "name": "ImageGenerationRequest",
           "methods": [],
-          "properties": [
-            "model",
-            "prompt",
-            "size",
-            "n",
-            "response_format",
-            "seed",
-            "reference_images",
-            "idempotency_key"
-          ],
+          "properties": [],
           "exported": true,
           "lineCount": 11
         },
         {
           "name": "ImageGenerationItem",
           "methods": [],
-          "properties": [
-            "b64_json",
-            "url",
-            "revised_prompt"
-          ],
+          "properties": [],
           "exported": true,
           "lineCount": 6
         },
         {
           "name": "ImageGenerationResult",
           "methods": [],
-          "properties": [
-            "model",
-            "images",
-            "usage",
-            "provider_task_id"
-          ],
+          "properties": [],
           "exported": true,
           "lineCount": 7
         },
         {
           "name": "ImageSubmission",
           "methods": [],
-          "properties": [
-            "provider",
-            "model",
-            "task_id"
-          ],
+          "properties": [],
           "exported": true,
           "lineCount": 6
         },
@@ -55560,72 +55660,63 @@
           "methods": [
             "__init__"
           ],
-          "properties": [
-            "default_submit_outcome"
-          ],
+          "properties": [],
           "exported": true,
-          "lineCount": 16
+          "lineCount": 21
         },
         {
           "name": "ImageProviderRateLimited",
           "methods": [],
-          "properties": [
-            "default_submit_outcome"
-          ],
+          "properties": [],
           "exported": true,
           "lineCount": 3
         },
         {
           "name": "ImageProviderUnavailable",
           "methods": [],
-          "properties": [
-            "default_submit_outcome"
-          ],
+          "properties": [],
           "exported": true,
           "lineCount": 3
         },
         {
           "name": "ImageProviderAuthError",
           "methods": [],
-          "properties": [
-            "default_submit_outcome"
-          ],
+          "properties": [],
           "exported": true,
           "lineCount": 3
         },
         {
           "name": "ImageProviderNetworkError",
           "methods": [],
-          "properties": [
-            "default_submit_outcome"
-          ],
+          "properties": [],
           "exported": true,
           "lineCount": 3
         },
         {
           "name": "ImageInputUnsupported",
           "methods": [],
-          "properties": [
-            "default_submit_outcome"
-          ],
+          "properties": [],
           "exported": true,
           "lineCount": 3
         },
         {
           "name": "ImageBudgetExceeded",
           "methods": [],
-          "properties": [
-            "default_submit_outcome"
-          ],
+          "properties": [],
           "exported": true,
           "lineCount": 3
         },
         {
+          "name": "ImageProviderAccountNotReady",
+          "methods": [],
+          "properties": [],
+          "exported": true,
+          "lineCount": 4
+        },
+        {
           "name": "ImageOutputInvalid",
           "methods": [],
-          "properties": [
-            "default_submit_outcome"
-          ],
+          "properties": [],
           "exported": true,
           "lineCount": 3
         },
@@ -55678,11 +55769,12 @@
         "ImageProviderNetworkError",
         "ImageInputUnsupported",
         "ImageBudgetExceeded",
+        "ImageProviderAccountNotReady",
         "ImageOutputInvalid",
         "ImageProvider",
         "ImageTaskProvider"
       ],
-      "totalLines": 111,
+      "totalLines": 122,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/ports/media_assembly.py": {
@@ -57006,7 +57098,7 @@
     },
     "apps/api/app/ports/tts_provider.py": {
       "filePath": "apps/api/app/ports/tts_provider.py",
-      "contentHash": "e4d2835d74aeabea57c80183f4215f136bb92219ff857b4273b7f8e5e177755d",
+      "contentHash": "9332d57800d8afe4c1aa6de9d28b47d1e7c0fcb174ce172e2381bed11a6fb740",
       "functions": [],
       "classes": [
         {
@@ -57014,26 +57106,14 @@
           "methods": [
             "digest_payload"
           ],
-          "properties": [
-            "model",
-            "text",
-            "voice",
-            "response_format",
-            "speed",
-            "language"
-          ],
+          "properties": [],
           "exported": true,
           "lineCount": 20
         },
         {
           "name": "TtsResult",
           "methods": [],
-          "properties": [
-            "model",
-            "audio",
-            "mime_type",
-            "duration_seconds"
-          ],
+          "properties": [],
           "exported": true,
           "lineCount": 7
         },
@@ -57042,63 +57122,56 @@
           "methods": [
             "__init__"
           ],
-          "properties": [
-            "default_submit_outcome"
-          ],
+          "properties": [],
           "exported": true,
-          "lineCount": 16
+          "lineCount": 21
         },
         {
           "name": "TtsProviderRateLimited",
           "methods": [],
-          "properties": [
-            "default_submit_outcome"
-          ],
+          "properties": [],
           "exported": true,
           "lineCount": 3
         },
         {
           "name": "TtsProviderUnavailable",
           "methods": [],
-          "properties": [
-            "default_submit_outcome"
-          ],
+          "properties": [],
           "exported": true,
           "lineCount": 3
         },
         {
           "name": "TtsProviderAuthError",
           "methods": [],
-          "properties": [
-            "default_submit_outcome"
-          ],
+          "properties": [],
           "exported": true,
           "lineCount": 3
         },
         {
           "name": "TtsInputUnsupported",
           "methods": [],
-          "properties": [
-            "default_submit_outcome"
-          ],
+          "properties": [],
           "exported": true,
           "lineCount": 3
         },
         {
           "name": "TtsBudgetExceeded",
           "methods": [],
-          "properties": [
-            "default_submit_outcome"
-          ],
+          "properties": [],
           "exported": true,
           "lineCount": 3
         },
         {
+          "name": "TtsProviderAccountNotReady",
+          "methods": [],
+          "properties": [],
+          "exported": true,
+          "lineCount": 4
+        },
+        {
           "name": "TtsOutputInvalid",
           "methods": [],
-          "properties": [
-            "default_submit_outcome"
-          ],
+          "properties": [],
           "exported": true,
           "lineCount": 3
         },
@@ -57139,10 +57212,11 @@
         "TtsProviderAuthError",
         "TtsInputUnsupported",
         "TtsBudgetExceeded",
+        "TtsProviderAccountNotReady",
         "TtsOutputInvalid",
         "TtsProvider"
       ],
-      "totalLines": 90,
+      "totalLines": 101,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/ports/video_execution_hooks.py": {
@@ -96951,7 +97025,7 @@
     },
     "apps/api/tests/unit/providers/test_tencent_mps_tts.py": {
       "filePath": "apps/api/tests/unit/providers/test_tencent_mps_tts.py",
-      "contentHash": "9fdf2962f3c0768b200be0461d62c4b8dd088518ac1399fec40133d930db0725",
+      "contentHash": "53e7bda6e3c1f5c9c47e35e81d19e0d2b86954c6079c8f6f77a39c770d0a205b",
       "functions": [
         {
           "name": "_provider",
@@ -97148,9 +97222,9 @@
         {
           "source": "app.ports.tts_provider",
           "specifiers": [
-            "TtsBudgetExceeded",
             "TtsInputUnsupported",
             "TtsOutputInvalid",
+            "TtsProviderAccountNotReady",
             "TtsProviderAuthError",
             "TtsProviderRateLimited",
             "TtsProviderUnavailable",
@@ -97183,7 +97257,7 @@
     },
     "apps/api/tests/unit/providers/test_tencent_vod_aigc_image.py": {
       "filePath": "apps/api/tests/unit/providers/test_tencent_vod_aigc_image.py",
-      "contentHash": "0b038287641586f0f307831b3a2e92256ecef95040b305768e53e2b8d605ff83",
+      "contentHash": "1894c9a3777b13204b7ca47104cccaf4b57d7f009173d75feba45550cdf06ced",
       "functions": [
         {
           "name": "_provider",
@@ -97335,10 +97409,10 @@
         {
           "source": "app.ports.image_provider",
           "specifiers": [
-            "ImageBudgetExceeded",
             "ImageGenerationRequest",
             "ImageInputUnsupported",
             "ImageOutputInvalid",
+            "ImageProviderAccountNotReady",
             "ImageProviderAuthError",
             "ImageProviderRateLimited",
             "ImageProviderUnavailable"
@@ -151330,6 +151404,535 @@
       "imports": [],
       "exports": [],
       "totalLines": 25,
+      "hasStructuralAnalysis": true
+    },
+    "apps/api/tests/unit/providers/test_w5_fix7_mps_vod_account_not_ready.py": {
+      "filePath": "apps/api/tests/unit/providers/test_w5_fix7_mps_vod_account_not_ready.py",
+      "contentHash": "0d7af1d77a125ed828da869b4a930bdc4febcfe9983462e822466bd76434c7e0",
+      "functions": [
+        {
+          "name": "_mps_provider",
+          "params": [
+            "handler"
+          ],
+          "returnType": "TencentMpsTtsProvider",
+          "exported": true,
+          "lineCount": 7
+        },
+        {
+          "name": "_tts_request",
+          "params": [],
+          "returnType": "TtsRequest",
+          "exported": true,
+          "lineCount": 10
+        },
+        {
+          "name": "_vod_provider",
+          "params": [
+            "handler"
+          ],
+          "returnType": "TencentVodAigcImageProvider",
+          "exported": true,
+          "lineCount": 8
+        },
+        {
+          "name": "_image_request",
+          "params": [],
+          "returnType": "ImageGenerationRequest",
+          "exported": true,
+          "lineCount": 11
+        },
+        {
+          "name": "_assert_not_ready_log",
+          "params": [
+            "records",
+            "provider",
+            "operation",
+            "forbidden_ids"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 23
+        },
+        {
+          "name": "test_mps_tts_get_mps_id_failed_code_105_error_code_envelope",
+          "params": [
+            "error_code",
+            "caplog"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 30
+        },
+        {
+          "name": "test_mps_tts_get_mps_id_failed_provider_error_envelope",
+          "params": [
+            "caplog"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 36
+        },
+        {
+          "name": "test_mps_tts_official_not_ready_and_arrears_error_codes",
+          "params": [
+            "error_code",
+            "caplog"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 36
+        },
+        {
+          "name": "test_mps_tts_transient_failed_operation_remains_unknown",
+          "params": [
+            "error_code"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 31
+        },
+        {
+          "name": "test_mps_tts_402_and_error_code_balance_classified_as_account_not_ready",
+          "params": [
+            "payload",
+            "caplog"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 25
+        },
+        {
+          "name": "test_vod_aigc_image_402_classified_as_account_not_ready",
+          "params": [
+            "caplog"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 35
+        },
+        {
+          "name": "test_vod_aigc_image_provider_error_not_ready_codes",
+          "params": [
+            "error_code",
+            "caplog"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 36
+        },
+        {
+          "name": "test_vod_aigc_image_task_error_not_ready_codes",
+          "params": [
+            "err_code_ext",
+            "caplog"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 40
+        },
+        {
+          "name": "test_vod_aigc_image_unrelated_resource_errors_not_misclassified",
+          "params": [
+            "error_code"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 31
+        },
+        {
+          "name": "test_redact_text_redacts_tencent_appid_and_subappid",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 10
+        }
+      ],
+      "classes": [
+        {
+          "name": "_StaticResolver",
+          "methods": [
+            "resolve"
+          ],
+          "properties": [],
+          "exported": true,
+          "lineCount": 3
+        }
+      ],
+      "imports": [
+        {
+          "source": "__future__",
+          "specifiers": [
+            "annotations"
+          ]
+        },
+        {
+          "source": "logging",
+          "specifiers": [
+            "logging"
+          ]
+        },
+        {
+          "source": "typing",
+          "specifiers": [
+            "Any"
+          ]
+        },
+        {
+          "source": "httpx",
+          "specifiers": [
+            "httpx"
+          ]
+        },
+        {
+          "source": "pytest",
+          "specifiers": [
+            "pytest"
+          ]
+        },
+        {
+          "source": "app.adapters.connectors.ssrf",
+          "specifiers": [
+            "SsrfGuard"
+          ]
+        },
+        {
+          "source": "app.adapters.providers.tencent_mps_tts",
+          "specifiers": [
+            "TencentMpsTtsProvider"
+          ]
+        },
+        {
+          "source": "app.adapters.providers.tencent_vod_aigc_image",
+          "specifiers": [
+            "TencentVodAigcImageProvider"
+          ]
+        },
+        {
+          "source": "app.observability.logging",
+          "specifiers": [
+            "REDACTED",
+            "redact_text"
+          ]
+        },
+        {
+          "source": "app.observability.metrics",
+          "specifiers": [
+            "METRICS_REGISTRY"
+          ]
+        },
+        {
+          "source": "app.ports.image_provider",
+          "specifiers": [
+            "ImageGenerationRequest",
+            "ImageProviderAccountNotReady",
+            "ImageProviderUnavailable"
+          ]
+        },
+        {
+          "source": "app.ports.tts_provider",
+          "specifiers": [
+            "TtsProviderAccountNotReady",
+            "TtsProviderUnavailable",
+            "TtsRequest"
+          ]
+        }
+      ],
+      "exports": [
+        "_StaticResolver",
+        "_mps_provider",
+        "_tts_request",
+        "_vod_provider",
+        "_image_request",
+        "_assert_not_ready_log",
+        "test_mps_tts_get_mps_id_failed_code_105_error_code_envelope",
+        "test_mps_tts_get_mps_id_failed_provider_error_envelope",
+        "test_mps_tts_official_not_ready_and_arrears_error_codes",
+        "test_mps_tts_transient_failed_operation_remains_unknown",
+        "test_mps_tts_402_and_error_code_balance_classified_as_account_not_ready",
+        "test_vod_aigc_image_402_classified_as_account_not_ready",
+        "test_vod_aigc_image_provider_error_not_ready_codes",
+        "test_vod_aigc_image_task_error_not_ready_codes",
+        "test_vod_aigc_image_unrelated_resource_errors_not_misclassified",
+        "test_redact_text_redacts_tencent_appid_and_subappid"
+      ],
+      "totalLines": 501,
+      "hasStructuralAnalysis": true
+    },
+    "apps/api/tests/integration/video/test_w5_fix7_mps_vod_account_not_ready_flow.py": {
+      "filePath": "apps/api/tests/integration/video/test_w5_fix7_mps_vod_account_not_ready_flow.py",
+      "contentHash": "acf96d0cf0d392242aa0d6afb7fcf4202a06919a82be78e14c6aa25596b9191f",
+      "functions": [
+        {
+          "name": "_allow_paid",
+          "params": [
+            "_op"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 2
+        },
+        {
+          "name": "_mps_code_105_provider",
+          "params": [
+            "calls"
+          ],
+          "returnType": "TencentMpsTtsProvider",
+          "exported": true,
+          "lineCount": 14
+        },
+        {
+          "name": "_vod_402_provider",
+          "params": [
+            "calls"
+          ],
+          "returnType": "TencentVodAigcImageProvider",
+          "exported": true,
+          "lineCount": 22
+        },
+        {
+          "name": "_seed_pending_shot",
+          "params": [
+            "factory"
+          ],
+          "returnType": "tuple[UUID, UUID, UUID, UUID]",
+          "exported": true,
+          "lineCount": 27
+        },
+        {
+          "name": "test_shot_executor_mps_code_105_releases_credits_and_emits_fixed_seller_message",
+          "params": [
+            "tmp_path",
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 87
+        },
+        {
+          "name": "test_project_executor_vod_402_and_mps_code_105_release_credits",
+          "params": [
+            "tmp_path",
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 105
+        }
+      ],
+      "classes": [
+        {
+          "name": "_StaticResolver",
+          "methods": [
+            "resolve"
+          ],
+          "properties": [],
+          "exported": true,
+          "lineCount": 3
+        }
+      ],
+      "imports": [
+        {
+          "source": "__future__",
+          "specifiers": [
+            "annotations"
+          ]
+        },
+        {
+          "source": "datetime",
+          "specifiers": [
+            "UTC",
+            "datetime"
+          ]
+        },
+        {
+          "source": "pathlib",
+          "specifiers": [
+            "Path"
+          ]
+        },
+        {
+          "source": "uuid",
+          "specifiers": [
+            "UUID"
+          ]
+        },
+        {
+          "source": "httpx",
+          "specifiers": [
+            "httpx"
+          ]
+        },
+        {
+          "source": "pytest",
+          "specifiers": [
+            "pytest"
+          ]
+        },
+        {
+          "source": "sqlalchemy",
+          "specifiers": [
+            "select",
+            "update"
+          ]
+        },
+        {
+          "source": "sqlalchemy.ext.asyncio",
+          "specifiers": [
+            "AsyncSession",
+            "async_sessionmaker",
+            "create_async_engine"
+          ]
+        },
+        {
+          "source": "sqlalchemy.pool",
+          "specifiers": [
+            "NullPool"
+          ]
+        },
+        {
+          "source": "app.adapters.connectors.ssrf",
+          "specifiers": [
+            "SsrfGuard"
+          ]
+        },
+        {
+          "source": "app.adapters.db.points_ledger_repository",
+          "specifiers": [
+            "PointsLedgerRepository"
+          ]
+        },
+        {
+          "source": "app.adapters.db.tenant_guard",
+          "specifiers": [
+            "bind_session_tenant",
+            "tenant_scope"
+          ]
+        },
+        {
+          "source": "app.adapters.db.video_project_models",
+          "specifiers": [
+            "VideoProjectOutboxEventRecord",
+            "VideoProjectSubmitAttemptRecord"
+          ]
+        },
+        {
+          "source": "app.adapters.providers.tencent_mps_tts",
+          "specifiers": [
+            "TencentMpsTtsProvider"
+          ]
+        },
+        {
+          "source": "app.adapters.providers.tencent_vod_aigc_image",
+          "specifiers": [
+            "TencentVodAigcImageProvider"
+          ]
+        },
+        {
+          "source": "app.application.video_project_executor",
+          "specifiers": [
+            "StepExecutionFailed",
+            "VideoProjectStepExecutor"
+          ]
+        },
+        {
+          "source": "app.application.video_project_journal",
+          "specifiers": [
+            "DbVideoProjectStepJournal"
+          ]
+        },
+        {
+          "source": "app.application.video_projects",
+          "specifiers": [
+            "VideoProjectCommand",
+            "VideoProjectRunner",
+            "VideoProjectService"
+          ]
+        },
+        {
+          "source": "app.application.video_shot_executor",
+          "specifiers": [
+            "VideoShotExecutor"
+          ]
+        },
+        {
+          "source": "app.application.video_shots",
+          "specifiers": [
+            "StoryboardProjectCreateCommand",
+            "VideoShotService"
+          ]
+        },
+        {
+          "source": "app.application.video_stream_events",
+          "specifiers": [
+            "VideoStreamEventService"
+          ]
+        },
+        {
+          "source": "app.domain.sage_contracts.error_codes",
+          "specifiers": [
+            "GENERIC_SHOT_USER_MESSAGE",
+            "seller_user_message"
+          ]
+        },
+        {
+          "source": "app.domain.video.budget",
+          "specifiers": [
+            "BudgetLimits"
+          ]
+        },
+        {
+          "source": "app.domain.video.scenes",
+          "specifiers": [
+            "SceneKey",
+            "StepKey"
+          ]
+        },
+        {
+          "source": "app.domain.video.shots",
+          "specifiers": [
+            "ShotStatus"
+          ]
+        },
+        {
+          "source": "app.ports.image_provider",
+          "specifiers": [
+            "ImageGenerationRequest"
+          ]
+        },
+        {
+          "source": "tests.integration.video.test_multishot_pipeline_integration",
+          "specifiers": [
+            "_db_url",
+            "_FakeAssembler",
+            "_FakeIntake",
+            "_FakeProbe",
+            "_FakeVideoProvider",
+            "_seed_storyboard",
+            "_seed_tenant_with_credits"
+          ]
+        }
+      ],
+      "exports": [
+        "_StaticResolver",
+        "_allow_paid",
+        "_mps_code_105_provider",
+        "_vod_402_provider",
+        "_seed_pending_shot",
+        "test_shot_executor_mps_code_105_releases_credits_and_emits_fixed_seller_message",
+        "test_project_executor_vod_402_and_mps_code_105_release_credits"
+      ],
+      "totalLines": 329,
+      "hasStructuralAnalysis": true
+    },
+    "docs/ops/dev-fake-ip-dns-and-ssrf-guard.md": {
+      "filePath": "docs/ops/dev-fake-ip-dns-and-ssrf-guard.md",
+      "contentHash": "aa745cc3f203f383bdad4f2e246c200f89f6f85150aea7996047ae180d43ac0e",
+      "functions": [],
+      "classes": [],
+      "imports": [],
+      "exports": [],
+      "totalLines": 44,
       "hasStructuralAnalysis": true
     }
   }

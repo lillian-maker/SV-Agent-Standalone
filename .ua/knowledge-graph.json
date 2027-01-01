@@ -132297,6 +132297,51 @@
         "providers"
       ],
       "complexity": "simple"
+    },
+    {
+      "id": "file:apps/api/tests/unit/providers/test_w5_fix7_mps_vod_account_not_ready.py",
+      "type": "file",
+      "name": "test_w5_fix7_mps_vod_account_not_ready.py",
+      "filePath": "apps/api/tests/unit/providers/test_w5_fix7_mps_vod_account_not_ready.py",
+      "summary": "W5-FIX7 单测：覆盖腾讯云 MPS get mps id failed/code 105、官方 MPS/VOD 未开通与欠费错误码、HTTP 402 归类为 PROVIDER_ACCOUNT_NOT_READY（not_accepted、不降级、ERROR 日志与指标）及 AppId/SubAppId 脱敏。",
+      "tags": [
+        "python",
+        "code",
+        "test",
+        "providers",
+        "pytest"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:apps/api/tests/integration/video/test_w5_fix7_mps_vod_account_not_ready_flow.py",
+      "type": "file",
+      "name": "test_w5_fix7_mps_vod_account_not_ready_flow.py",
+      "filePath": "apps/api/tests/integration/video/test_w5_fix7_mps_vod_account_not_ready_flow.py",
+      "summary": "W5-FIX7 集成测试：覆盖 VideoShotExecutor 与 VideoProjectStepExecutor 遇到 MPS code 105 及 VOD 402 时标记 rejected_not_charged、全额 release 积分、不进入 UNKNOWN 对账、AppId 脱敏并输出固定中文文案。",
+      "tags": [
+        "python",
+        "code",
+        "test",
+        "video",
+        "providers",
+        "pytest"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:docs/ops/dev-fake-ip-dns-and-ssrf-guard.md",
+      "type": "file",
+      "name": "dev-fake-ip-dns-and-ssrf-guard.md",
+      "filePath": "docs/ops/dev-fake-ip-dns-and-ssrf-guard.md",
+      "summary": "开发机代理 Fake-IP DNS 触发 SsrfGuard 拦截的现象、原因、安全边界（不放宽 SSRF）与处理办法说明。",
+      "tags": [
+        "markdown",
+        "docs",
+        "ops",
+        "security"
+      ],
+      "complexity": "simple"
     }
   ],
   "edges": [
@@ -294515,6 +294560,51 @@
       "source": "file:apps/api/app/api/routes/studio_avatar_dubbing.py",
       "target": "file:apps/api/tests/integration/video/test_w5_fix6_provider_error_sanitization.py",
       "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/adapters/providers/tencent_mps_tts.py",
+      "target": "file:apps/api/tests/unit/providers/test_w5_fix7_mps_vod_account_not_ready.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/adapters/providers/tencent_vod_aigc_image.py",
+      "target": "file:apps/api/tests/unit/providers/test_w5_fix7_mps_vod_account_not_ready.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/ports/tts_provider.py",
+      "target": "file:apps/api/tests/unit/providers/test_w5_fix7_mps_vod_account_not_ready.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/ports/image_provider.py",
+      "target": "file:apps/api/tests/unit/providers/test_w5_fix7_mps_vod_account_not_ready.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/observability/logging.py",
+      "target": "file:apps/api/tests/unit/providers/test_w5_fix7_mps_vod_account_not_ready.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/adapters/providers/tencent_mps_tts.py",
+      "target": "file:apps/api/tests/integration/video/test_w5_fix7_mps_vod_account_not_ready_flow.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/adapters/providers/tencent_vod_aigc_image.py",
+      "target": "file:apps/api/tests/integration/video/test_w5_fix7_mps_vod_account_not_ready_flow.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/application/video_shot_executor.py",
+      "target": "file:apps/api/tests/integration/video/test_w5_fix7_mps_vod_account_not_ready_flow.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/application/video_project_executor.py",
+      "target": "file:apps/api/tests/integration/video/test_w5_fix7_mps_vod_account_not_ready_flow.py",
+      "type": "tested_by"
     }
   ],
   "layers": [
@@ -295804,7 +295894,9 @@
         "file:apps/api/tests/integration/video/test_w5_fix3_submit_attempt_lock_deadlock.py",
         "file:apps/api/tests/integration/video/test_w5_fix5_shot_lock_order.py",
         "file:apps/api/tests/unit/providers/test_w5_fix6_tokenhub_402_and_text_model.py",
-        "file:apps/api/tests/integration/video/test_w5_fix6_provider_error_sanitization.py"
+        "file:apps/api/tests/integration/video/test_w5_fix6_provider_error_sanitization.py",
+        "file:apps/api/tests/unit/providers/test_w5_fix7_mps_vod_account_not_ready.py",
+        "file:apps/api/tests/integration/video/test_w5_fix7_mps_vod_account_not_ready_flow.py"
       ]
     },
     {
