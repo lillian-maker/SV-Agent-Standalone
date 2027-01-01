@@ -132342,6 +132342,37 @@
         "security"
       ],
       "complexity": "simple"
+    },
+    {
+      "id": "file:apps/api/tests/unit/providers/test_w5_fix9_text_thinking_and_truncation.py",
+      "type": "file",
+      "name": "test_w5_fix9_text_thinking_and_truncation.py",
+      "filePath": "apps/api/tests/unit/providers/test_w5_fix9_text_thinking_and_truncation.py",
+      "summary": "W5-FIX9 单测：覆盖 model_routes 对 TokenHub deepseek-v4.1-flash* 默认关闭思考、其他模型不发 thinking、finish_reason=length 与可解析空正文归类为 accepted 确定失败及 ERROR 日志（不含正文），不可解析 HTTP 200 保持 unknown。",
+      "tags": [
+        "python",
+        "code",
+        "test",
+        "providers",
+        "pytest"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:apps/api/tests/integration/video/test_w5_fix9_text_truncation_flow.py",
+      "type": "file",
+      "name": "test_w5_fix9_text_truncation_flow.py",
+      "filePath": "apps/api/tests/integration/video/test_w5_fix9_text_truncation_flow.py",
+      "summary": "W5-FIX9 集成测试：覆盖真实 PG 下截断空正文按 usage 结算（reconciled_charged、零冻结、可重试）以及不可解析 HTTP 200 保持 TEXT_SUBMIT_UNRECONCILED 冻结。",
+      "tags": [
+        "python",
+        "code",
+        "test",
+        "video",
+        "providers",
+        "pytest"
+      ],
+      "complexity": "moderate"
     }
   ],
   "edges": [
@@ -294605,6 +294636,51 @@
       "source": "file:apps/api/app/application/video_project_executor.py",
       "target": "file:apps/api/tests/integration/video/test_w5_fix7_mps_vod_account_not_ready_flow.py",
       "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/domain/providers/model_routes.py",
+      "target": "file:apps/api/tests/unit/providers/test_w5_fix9_text_thinking_and_truncation.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/ports/text_provider.py",
+      "target": "file:apps/api/tests/unit/providers/test_w5_fix9_text_thinking_and_truncation.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/adapters/providers/tokenhub_text.py",
+      "target": "file:apps/api/tests/unit/providers/test_w5_fix9_text_thinking_and_truncation.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/adapters/providers/openai_compatible.py",
+      "target": "file:apps/api/tests/unit/providers/test_w5_fix9_text_thinking_and_truncation.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/worker/tasks.py",
+      "target": "file:apps/api/tests/unit/providers/test_w5_fix9_text_thinking_and_truncation.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/application/video_project_executor.py",
+      "target": "file:apps/api/tests/unit/providers/test_w5_fix9_text_thinking_and_truncation.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/adapters/providers/tokenhub_text.py",
+      "target": "file:apps/api/tests/integration/video/test_w5_fix9_text_truncation_flow.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/application/video_project_executor.py",
+      "target": "file:apps/api/tests/integration/video/test_w5_fix9_text_truncation_flow.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/application/video_project_journal.py",
+      "target": "file:apps/api/tests/integration/video/test_w5_fix9_text_truncation_flow.py",
+      "type": "tested_by"
     }
   ],
   "layers": [
@@ -295896,7 +295972,9 @@
         "file:apps/api/tests/unit/providers/test_w5_fix6_tokenhub_402_and_text_model.py",
         "file:apps/api/tests/integration/video/test_w5_fix6_provider_error_sanitization.py",
         "file:apps/api/tests/unit/providers/test_w5_fix7_mps_vod_account_not_ready.py",
-        "file:apps/api/tests/integration/video/test_w5_fix7_mps_vod_account_not_ready_flow.py"
+        "file:apps/api/tests/integration/video/test_w5_fix7_mps_vod_account_not_ready_flow.py",
+        "file:apps/api/tests/unit/providers/test_w5_fix9_text_thinking_and_truncation.py",
+        "file:apps/api/tests/integration/video/test_w5_fix9_text_truncation_flow.py"
       ]
     },
     {
