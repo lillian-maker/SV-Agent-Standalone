@@ -778,6 +778,21 @@ class VideoShotExecutor:
                 now = datetime.now(UTC)
                 cancelled_before_finalize: VideoShotVersion | None = None
                 updated_ver: VideoShotVersion | None = None
+                finalize_values: dict[str, Any] = {
+                    "model": model_id,
+                    "resolution": resolution,
+                    "aspect_ratio": aspect_ratio,
+                    "requested_provider_duration_seconds": provider_duration,
+                    "clip_storage_path": clip_storage_path,
+                    "clip_duration_seconds": clip_duration,
+                    "tts_storage_path": tts_storage_path,
+                    "tts_sha256": tts_sha256,
+                    "tts_duration_seconds": tts_duration,
+                    "lip_sync_storage_path": lip_sync_storage_path,
+                    "lip_sync_sha256": lip_sync_sha256,
+                    "credits_settled": effective_settled,
+                    "credits_released": effective_released,
+                }
                 async with self.session_factory() as session, session.begin():
                     # Fixed lock order: video_project_shots -> video_project_shot_versions.
                     s_repo = VideoShotRepository(session, tenant_id=tenant_id or self.tenant_id)
@@ -789,26 +804,29 @@ class VideoShotExecutor:
                     )
                     cur_ver = await s_repo.get_shot_version(version.id, for_update=True)
                     if cur_ver is not None and cur_ver.status is ShotStatus.CANCELLED:
-                        cancelled_before_finalize = cur_ver
+                        # Keep status=CANCELLED, but backfill settled credits and already-produced
+                        # artifacts so version records match the ledger. Respect trg_vpsv_append_only_guard
+                        # (clip_sha256 cannot change once terminal) and only fill finished_at if unset.
+                        backfill_values: dict[str, Any] = {**finalize_values}
+                        if clip_sha256 == cur_ver.clip_sha256:
+                            backfill_values["clip_sha256"] = clip_sha256
+                        if cur_ver.finished_at is None:
+                            backfill_values["finished_at"] = now
+                        cancelled_before_finalize = (
+                            await s_repo.update_shot_version(
+                                version.id,
+                                values=backfill_values,
+                                updated_at=now,
+                            )
+                            or cur_ver
+                        )
                     else:
                         updated_ver = await s_repo.update_shot_version(
                             version.id,
                             values={
+                                **finalize_values,
                                 "status": ShotStatus.SUCCEEDED.value,
-                                "model": model_id,
-                                "resolution": resolution,
-                                "aspect_ratio": aspect_ratio,
-                                "requested_provider_duration_seconds": provider_duration,
-                                "clip_storage_path": clip_storage_path,
                                 "clip_sha256": clip_sha256,
-                                "clip_duration_seconds": clip_duration,
-                                "tts_storage_path": tts_storage_path,
-                                "tts_sha256": tts_sha256,
-                                "tts_duration_seconds": tts_duration,
-                                "lip_sync_storage_path": lip_sync_storage_path,
-                                "lip_sync_sha256": lip_sync_sha256,
-                                "credits_settled": effective_settled,
-                                "credits_released": effective_released,
                                 "finished_at": now,
                             },
                             updated_at=now,

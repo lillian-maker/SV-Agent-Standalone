@@ -477,3 +477,167 @@ async def test_w5_fix5_dead_letter_and_cancel_project_lock_order(
         assert ops == [("lock_shot", shot_id2), ("update_version", ver_id2)], ops
     finally:
         await engine.dispose()
+
+
+async def test_w5_fix5_tx2_cancelled_by_batch_persists_settled_credits_and_artifacts(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """When cancel_batch cancels a version before Tx 2, status stays CANCELLED while settled credits and artifacts backfill."""
+    from datetime import UTC, datetime
+    from uuid import uuid4
+
+    from sqlalchemy import update
+
+    from app.adapters.db.batch_quota_models import VideoBatchRecord
+    from app.adapters.db.points_ledger_repository import PointsLedgerRepository
+    from app.adapters.db.video_project_models import VideoProjectRecord
+    from app.application.video_batches import cancel_batch
+    from app.application.video_shots import GENERATE_ALL_QUEUE_KEY
+    from app.application.video_stream_events import VideoStreamEventService
+    from app.domain.video.stream_events import EVENT_SHOT_SUCCEEDED
+
+    async def _allow_paid(_op: str) -> None:
+        return None
+
+    monkeypatch.setattr("app.application.video_shot_executor.ensure_paid_calls_enabled", _allow_paid)
+    engine = create_async_engine(_conc_url(), poolclass=NullPool)
+    factory = async_sessionmaker(engine, expire_on_commit=False)
+    try:
+        async with factory() as s, s.begin():
+            tid = await _seed_tenant_with_credits(s, credits=50_000)
+            sb_id, src_id, snap_id, _fact, _pf = await _seed_storyboard(
+                s, tid, shot_count=5, shot_duration=3
+            )
+            svc = VideoShotService(s, tenant_id=tid)
+            proj, shots = await svc.create_project_from_storyboard(
+                StoryboardProjectCreateCommand(
+                    storyboard_id=sb_id,
+                    title="W5-FIX5 Tx2 cancel_batch backfill",
+                    brief={
+                        "voice_id": "voice-uniform-1",
+                        "tts_speed": 1.0,
+                        "aspect_ratio": "9:16",
+                        "selling_points": ["12 hours insulation"],
+                        "usage_scene": "commute",
+                        "tone": "warm",
+                    },
+                    target_duration_seconds=15,
+                    skip_script_gate=True,
+                )
+            )
+            batch_id = uuid4()
+            now = datetime.now(UTC)
+            s.add(
+                VideoBatchRecord(
+                    id=batch_id,
+                    tenant_id=tid,
+                    product_id=src_id,
+                    fact_snapshot_id=snap_id,
+                    title="W5-FIX5 cancel batch",
+                    status="running",
+                    target_duration_seconds=15,
+                    variant_count=1,
+                    sell_price_card_version="sell-provisional-v2",
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+            await s.flush()
+            queued_shot_id = shots[1].id
+            updated_brief = {
+                **(proj.brief if isinstance(proj.brief, dict) else {}),
+                GENERATE_ALL_QUEUE_KEY: {"shot_ids": [str(queued_shot_id)], "paused_reason": None},
+            }
+            await s.execute(
+                update(VideoProjectRecord)
+                .where(VideoProjectRecord.id == proj.id)
+                .values(batch_id=batch_id, brief=updated_brief)
+            )
+            dispatched = await svc.dispatch_shot_generation(proj.id, shots[0].id)
+            proj_id = proj.id
+            shot_id = dispatched.shot.id
+            ver_id = dispatched.version.id
+
+        executor = _make_executor(factory, tmp_path, tid)
+        orig_ledger_totals = executor._ledger_credit_totals
+        cancel_finished_at_holder: list[datetime | None] = []
+        tx2_lock_order: list[str] = []
+        orig_get_shot = VideoShotRepository.get_shot
+        orig_get_shot_ver = VideoShotRepository.get_shot_version
+        orig_update_ver = VideoShotRepository.update_shot_version
+        in_tx2 = False
+
+        async def _cancel_right_before_tx2(
+            target_project_id: UUID,
+            target_version_id: UUID,
+            *,
+            tenant_id: UUID | None = None,
+        ) -> tuple[int, int, int]:
+            nonlocal in_tx2
+            totals = await orig_ledger_totals(
+                target_project_id, target_version_id, tenant_id=tenant_id
+            )
+            async with factory() as s_cancel, s_cancel.begin():
+                bind_session_tenant(s_cancel, tid)
+                await cancel_batch(s_cancel, tenant_id=tid, batch_id=batch_id)
+                cancelled_ver = await VideoShotRepository(s_cancel, tenant_id=tid).get_shot_version(
+                    ver_id
+                )
+                assert cancelled_ver is not None and cancelled_ver.status is ShotStatus.CANCELLED
+                cancel_finished_at_holder.append(cancelled_ver.finished_at)
+            in_tx2 = True
+            return totals
+
+        async def _rec_get_shot(self: VideoShotRepository, *args: Any, **kwargs: Any) -> Any:
+            if in_tx2 and kwargs.get("for_update") and len(args) >= 2 and args[1] == shot_id:
+                tx2_lock_order.append("lock_shot")
+            return await orig_get_shot(self, *args, **kwargs)
+
+        async def _rec_get_ver(self: VideoShotRepository, version_id: UUID, *args: Any, **kwargs: Any) -> Any:
+            if in_tx2 and kwargs.get("for_update") and version_id == ver_id:
+                tx2_lock_order.append("lock_version")
+            return await orig_get_shot_ver(self, version_id, *args, **kwargs)
+
+        async def _rec_upd_ver(self: VideoShotRepository, version_id: UUID, *args: Any, **kwargs: Any) -> Any:
+            if in_tx2 and version_id == ver_id:
+                tx2_lock_order.append("update_version")
+            return await orig_update_ver(self, version_id, *args, **kwargs)
+
+        monkeypatch.setattr(executor, "_ledger_credit_totals", _cancel_right_before_tx2)
+        monkeypatch.setattr(VideoShotRepository, "get_shot", _rec_get_shot)
+        monkeypatch.setattr(VideoShotRepository, "get_shot_version", _rec_get_ver)
+        monkeypatch.setattr(VideoShotRepository, "update_shot_version", _rec_upd_ver)
+
+        with tenant_scope(tid):
+            result_ver = await executor.execute_shot_version(proj_id, ver_id, tenant_id=tid)
+
+        assert result_ver.status is ShotStatus.CANCELLED
+        assert tx2_lock_order[:2] == ["lock_shot", "lock_version"], tx2_lock_order
+
+        async with factory() as s:
+            bind_session_tenant(s, tid)
+            shot_repo = VideoShotRepository(s, tenant_id=tid)
+            final_shot = await shot_repo.get_shot(proj_id, shot_id, include_archived=True)
+            final_ver = await shot_repo.get_shot_version(ver_id)
+            _act_cr, settled_cr, released_cr = await PointsLedgerRepository(
+                s, tenant_id=tid
+            ).get_shot_version_credit_totals(proj_id, ver_id)
+            events = await VideoStreamEventService(s, tenant_id=tid).list_after(proj_id)
+            queued_vers = await shot_repo.list_shot_versions(proj_id, queued_shot_id)
+
+        assert final_shot is not None and final_ver is not None
+        assert final_ver.status is ShotStatus.CANCELLED
+        assert final_shot.status is ShotStatus.CANCELLED
+        assert settled_cr > 0
+        assert final_ver.credits_settled == settled_cr
+        assert final_ver.credits_released == released_cr
+        assert final_ver.clip_storage_path
+        assert final_ver.tts_storage_path
+        assert final_ver.finished_at is not None
+        if cancel_finished_at_holder and cancel_finished_at_holder[0] is not None:
+            assert final_ver.finished_at == cancel_finished_at_holder[0]
+        assert not [e for e in events if e.event_type == EVENT_SHOT_SUCCEEDED]
+        assert queued_vers == []
+    finally:
+        await engine.dispose()
