@@ -9,9 +9,9 @@ import pytest
 from app.adapters.connectors.ssrf import SsrfGuard
 from app.adapters.providers.tencent_mps_tts import TencentMpsTtsProvider
 from app.ports.tts_provider import (
-    TtsBudgetExceeded,
     TtsInputUnsupported,
     TtsOutputInvalid,
+    TtsProviderAccountNotReady,
     TtsProviderAuthError,
     TtsProviderRateLimited,
     TtsProviderUnavailable,
@@ -147,7 +147,7 @@ async def test_tts_rejects_speed_outside_the_mps_range() -> None:
     [
         (400, TtsInputUnsupported, "not_accepted"),
         (401, TtsProviderAuthError, "not_accepted"),
-        (402, TtsBudgetExceeded, "not_accepted"),
+        (402, TtsProviderAccountNotReady, "not_accepted"),
         (403, TtsProviderAuthError, "not_accepted"),
         (408, TtsProviderUnavailable, "unknown"),
         (409, TtsProviderUnavailable, "unknown"),
