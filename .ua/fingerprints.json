@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "gitCommitHash": "c660382cd67d670bacb8b7bf4a0c4a9038bc077d",
-  "generatedAt": "2027-01-01T01:28:20.551370Z",
+  "gitCommitHash": "dacdc12e9ffc2afd0b448b70cb3c4c7318142732",
+  "generatedAt": "2027-01-01T03:09:36.957396Z",
   "files": {
     ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md": {
       "filePath": ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md",
@@ -30060,7 +30060,7 @@
     },
     "apps/api/app/application/outbox.py": {
       "filePath": "apps/api/app/application/outbox.py",
-      "contentHash": "868faa71a2a91aae9074c37ab9e4e7d6eaee039416758b49a23ecd4c0a2fdc28",
+      "contentHash": "80ed3c6b80c536380e76bd1cb1d23fcf892c87a6e55001aa6de2ffb8aff8c117",
       "functions": [
         {
           "name": "task_name_for",
@@ -30416,7 +30416,7 @@
         "publish_pending_viral_replication_outbox",
         "reconcile_viral_replication_outbox"
       ],
-      "totalLines": 1051,
+      "totalLines": 1060,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/application/paid_calls_guard.py": {
@@ -37846,7 +37846,7 @@
     },
     "apps/api/app/application/video_batches.py": {
       "filePath": "apps/api/app/application/video_batches.py",
-      "contentHash": "f5cd7c1520af4d9ae9a129c103aeddca7cb4218a55c78bea0c5da07d082749eb",
+      "contentHash": "4cbed78f3c12a0a99feaa566d1ac87ddc532e98a0db338e024966a2afe0fce7d",
       "functions": [
         {
           "name": "_default_batch_voice_id",
@@ -38546,7 +38546,7 @@
         "reconcile_timed_out_shared_artifacts",
         "reconcile_stalled_auto_assemblies"
       ],
-      "totalLines": 2350,
+      "totalLines": 2363,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/application/video_generations.py": {
@@ -40128,7 +40128,7 @@
     },
     "apps/api/app/application/video_project_reconciliation.py": {
       "filePath": "apps/api/app/application/video_project_reconciliation.py",
-      "contentHash": "0c867dd4c108666d5e6023466f9d7c7d5b8a51f56b2964c2d445ae93d92dd068",
+      "contentHash": "3a73b89830c4ca84d5959d43404ec2ee200cce6458933c394b3a9ac939b34bd8",
       "functions": [],
       "classes": [
         {
@@ -40317,7 +40317,7 @@
         "ReconciliationState",
         "VideoProjectReconciliationService"
       ],
-      "totalLines": 453,
+      "totalLines": 455,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/application/video_project_reviews.py": {
@@ -41108,7 +41108,7 @@
     },
     "apps/api/app/application/video_shot_executor.py": {
       "filePath": "apps/api/app/application/video_shot_executor.py",
-      "contentHash": "bfb44c4b07ae69ed5b7d43650ae534a4ea7c8d3ec2519b0b800ad3ff2cf27a4b",
+      "contentHash": "68b020122d10e18a08024e696c642737efef6af4484ad93ea598cc0a0d2663e9",
       "functions": [],
       "classes": [
         {
@@ -41436,12 +41436,12 @@
       "exports": [
         "VideoShotExecutor"
       ],
-      "totalLines": 3008,
+      "totalLines": 3071,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/application/video_shots.py": {
       "filePath": "apps/api/app/application/video_shots.py",
-      "contentHash": "85822416a4593e432d00beeee4b8d1c2c3e30f47d6ee4098f6167d847dc1105e",
+      "contentHash": "bf1a643f328e8bf2a05b950885dafb8dceedf1275f24b092005fec001b5b70e3",
       "functions": [
         {
           "name": "compute_shot_version_input_digest",
@@ -41908,7 +41908,7 @@
         "_safe_float",
         "attempt_status_is_active"
       ],
-      "totalLines": 2025,
+      "totalLines": 2030,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/application/video_stream_events.py": {
@@ -112342,7 +112342,7 @@
     },
     "apps/studio/src/features/batch/BatchDetailPage.tsx": {
       "filePath": "apps/studio/src/features/batch/BatchDetailPage.tsx",
-      "contentHash": "dfcc8d273e58faf9a41def5d00ac0c749c4fc0010ac452dbcdc7ee3a8c5a5c0d",
+      "contentHash": "c1d245bc3e167210dbade7463815f7f9a00ea4faabd8224d08a325dccc142001",
       "functions": [
         {
           "name": "BatchDetailContent",
@@ -112511,7 +112511,7 @@
       "exports": [
         "BatchDetailPage"
       ],
-      "totalLines": 333,
+      "totalLines": 360,
       "hasStructuralAnalysis": true
     },
     "apps/studio/src/features/batch/BatchListPage.tsx": {
@@ -112642,7 +112642,7 @@
     },
     "apps/studio/src/features/batch/__tests__/batch.test.tsx": {
       "filePath": "apps/studio/src/features/batch/__tests__/batch.test.tsx",
-      "contentHash": "c9380e07c6aef17b8a581e2c03750dd95c0592c0a01e49c4f1f0bd3c618498c7",
+      "contentHash": "6a512f191135b206d7be56b493b6fa97b305fe21cb4070b25cb7fc0d85a01f19",
       "functions": [
         {
           "name": "renderBatch",
@@ -112728,12 +112728,12 @@
         }
       ],
       "exports": [],
-      "totalLines": 174,
+      "totalLines": 361,
       "hasStructuralAnalysis": true
     },
     "apps/studio/src/features/batch/__tests__/useBatchEventStream.test.tsx": {
       "filePath": "apps/studio/src/features/batch/__tests__/useBatchEventStream.test.tsx",
-      "contentHash": "e829cf516ab907ac1a4f46a7b435c47a9403916274f68604bf2102c4210424fa",
+      "contentHash": "94d39ff854c446586687625e9d2361ea9ebf59f8b8b423aacde9c71239a46e48",
       "functions": [
         {
           "name": "makeSseController",
@@ -112778,7 +112778,7 @@
         }
       ],
       "exports": [],
-      "totalLines": 174,
+      "totalLines": 324,
       "hasStructuralAnalysis": true
     },
     "apps/studio/src/features/batch/api.ts": {
@@ -113187,7 +113187,7 @@
     },
     "apps/studio/src/features/batch/hooks/useBatchEventStream.ts": {
       "filePath": "apps/studio/src/features/batch/hooks/useBatchEventStream.ts",
-      "contentHash": "77a249fb3c090c9b9db06d609446a0f5ce68826feb496957bfa5847a3b891e10",
+      "contentHash": "63383084aa8354680d85ffb013fe855bc76efcc2558fc8f17994b6dd4c2719d4",
       "functions": [
         {
           "name": "parseSseFrames",
@@ -113249,7 +113249,7 @@
         "BATCH_STREAM_INVALIDATE_DELAY_MS",
         "useBatchEventStream"
       ],
-      "totalLines": 248,
+      "totalLines": 272,
       "hasStructuralAnalysis": true
     },
     "apps/studio/src/features/batch/messages.ts": {
@@ -151115,6 +151115,58 @@
       ],
       "exports": [],
       "totalLines": 124,
+      "hasStructuralAnalysis": true
+    },
+    "apps/api/tests/integration/video/test_w5_fix5_shot_lock_order.py": {
+      "filePath": "apps/api/tests/integration/video/test_w5_fix5_shot_lock_order.py",
+      "contentHash": "9a21b8ad3607db5f31fc45b10cb27737108eca8641044b0ccded26ad0ea30f58",
+      "functions": [
+        {
+          "name": "_conc_url",
+          "startLine": 51,
+          "endLine": 52
+        },
+        {
+          "name": "_make_executor",
+          "startLine": 60,
+          "endLine": 80
+        },
+        {
+          "name": "_seed_single_pending_shot",
+          "startLine": 83,
+          "endLine": 109
+        },
+        {
+          "name": "test_w5_fix5_cancel_shot_vs_executor_pending_to_generating_does_not_deadlock",
+          "startLine": 112,
+          "endLine": 190
+        },
+        {
+          "name": "test_w5_fix5_cancel_shot_vs_executor_finalize_succeeded_does_not_deadlock",
+          "startLine": 193,
+          "endLine": 297
+        },
+        {
+          "name": "test_w5_fix5_executor_finalize_paths_lock_shot_before_version",
+          "startLine": 301,
+          "endLine": 399
+        },
+        {
+          "name": "test_w5_fix5_dead_letter_and_cancel_project_lock_order",
+          "startLine": 402,
+          "endLine": 479
+        }
+      ],
+      "classes": [
+        {
+          "name": "_FailingVideoProvider",
+          "startLine": 55,
+          "endLine": 57
+        }
+      ],
+      "imports": [],
+      "exports": [],
+      "totalLines": 479,
       "hasStructuralAnalysis": true
     }
   }
