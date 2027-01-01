@@ -1,6 +1,7 @@
 import base64
 import binascii
 import hashlib
+import inspect
 import json
 import logging
 import shutil
@@ -989,6 +990,75 @@ class VideoProjectStepExecutor:
                         error_detail=redact_text(str(exc)),
                     )
                 raise StepExecutionFailed(exc.code, str(exc)) from exc
+            if outcome == "accepted":
+                used_in, used_out, usage_estimated = extract_text_usage_tokens(
+                    getattr(exc, "usage", None),
+                    prompt_text=f"{system_prompt}\n{user_prompt}",
+                    output_text="",
+                )
+                text_units = {
+                    "prompt_tokens": used_in,
+                    "completion_tokens": used_out,
+                }
+                effective_model = getattr(exc, "model", None) or model_hint
+                finish_reason = getattr(exc, "finish_reason", None)
+                reasoning_tokens = _extract_reasoning_tokens(getattr(exc, "usage", None))
+                user_error_code = "STEP_OUTPUT_INVALID"
+                LOGGER.error(
+                    "text step output invalid after provider acceptance",
+                    extra={
+                        "event": "text_step_output_invalid_after_accept",
+                        "project_id": str(project.id),
+                        "step": step.key.value,
+                        "provider": provider_label,
+                        "model": effective_model,
+                        "error_code": user_error_code,
+                        "provider_error_code": exc.code,
+                        "reason": getattr(exc, "reason", None),
+                        "finish_reason": finish_reason,
+                        "prompt_tokens": used_in,
+                        "completion_tokens": used_out,
+                        "reasoning_tokens": reasoning_tokens,
+                        "usage_estimated": usage_estimated,
+                    },
+                )
+                if attempt_id is not None:
+                    await self.journal.mark_submit_accepted(attempt_id)
+                cost_receipt = await self._fail_after_accept_receipt(
+                    attempt_id=attempt_id,
+                    error_code=user_error_code,
+                    error_detail=redact_text(str(exc)),
+                    settle_instead_of_release=True,
+                    actual_units=text_units,
+                    usage_estimated=usage_estimated,
+                )
+                if not cost_receipt:
+                    cost_receipt = _price_card_cost_fallback(
+                        operation="text",
+                        model=effective_model,
+                        units=text_units,
+                        usage_estimated=usage_estimated,
+                    )
+                await self.journal.record_provider_completed(
+                    project.id,
+                    step.key.value,
+                    {
+                        "operation": "text",
+                        "provider": provider_label,
+                        "model": effective_model,
+                        "task_id": None,
+                        "units": text_units,
+                        "status": "failed",
+                        "error_code": user_error_code,
+                        "finish_reason": finish_reason,
+                        **cost_receipt,
+                    },
+                )
+                raise StepExecutionFailed(
+                    user_error_code,
+                    f"{step.key.value} returned invalid or truncated output "
+                    f"(finish_reason={finish_reason or 'unknown'}).",
+                ) from exc
             if attempt_id is not None:
                 await self.journal.mark_submit_unreconciled(
                     attempt_id,
@@ -1140,16 +1210,19 @@ class VideoProjectStepExecutor:
         error_detail: str,
         settle_instead_of_release: bool,
         actual_units: dict[str, Any] | None = None,
+        usage_estimated: bool = False,
     ) -> dict[str, Any]:
         mark_failed = getattr(self.journal, "mark_submit_failed_after_accept", None)
         if attempt_id is not None and callable(mark_failed):
-            receipt = await mark_failed(
-                attempt_id,
-                error_code=error_code,
-                error_detail=error_detail,
-                settle_instead_of_release=settle_instead_of_release,
-                actual_units=actual_units,
-            )
+            kwargs: dict[str, Any] = {
+                "error_code": error_code,
+                "error_detail": error_detail,
+                "settle_instead_of_release": settle_instead_of_release,
+                "actual_units": actual_units,
+            }
+            if "usage_estimated" in inspect.signature(mark_failed).parameters:
+                kwargs["usage_estimated"] = usage_estimated
+            receipt = await mark_failed(attempt_id, **kwargs)
             if isinstance(receipt, dict):
                 return receipt
         return {}
@@ -2713,6 +2786,18 @@ def _aggregate_storage_sync(states: list[StorageSyncState]) -> StorageSyncState:
     if states and all(state == "synced" for state in states):
         return "synced"
     return "local_only"
+
+
+def _extract_reasoning_tokens(usage: Any) -> int | None:
+    if not isinstance(usage, dict):
+        return None
+    details = usage.get("completion_tokens_details")
+    raw = details.get("reasoning_tokens") if isinstance(details, dict) else None
+    if raw is None:
+        raw = usage.get("reasoning_tokens")
+    if isinstance(raw, int) and not isinstance(raw, bool) and raw >= 0:
+        return raw
+    return None
 
 
 def _resolve_text_model_hint(provider: object) -> str:

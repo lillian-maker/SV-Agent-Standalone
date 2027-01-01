@@ -39,9 +39,12 @@ class OpenAICompatibleScriptProvider:
         json_mode: JsonMode = "strict",
         max_tokens: int | None = None,
         temperature: float | None = 0.0,
+        thinking: Literal["disabled", "enabled"] | None = None,
     ) -> None:
         if json_mode not in {"strict", "plain"}:
             raise ValueError("json_mode must be 'strict' or 'plain'")
+        if thinking is not None and thinking not in {"disabled", "enabled"}:
+            raise ValueError("thinking must be 'disabled', 'enabled', or None")
         self.client = client
         self.base_url = base_url.rstrip("/")
         self.model = model
@@ -49,6 +52,7 @@ class OpenAICompatibleScriptProvider:
         self.json_mode = json_mode
         self.max_tokens = max_tokens
         self.temperature = temperature
+        self.thinking = thinking
         self.last_attempt_count = 0
         self.last_usage: dict[str, Any] | None = None
         self.provider_label = "openai_compatible"
@@ -135,6 +139,8 @@ class OpenAICompatibleScriptProvider:
             payload["max_tokens"] = self.max_tokens
         if self.temperature is not None:
             payload["temperature"] = self.temperature
+        if self.thinking is not None:
+            payload["thinking"] = {"type": self.thinking}
         try:
             response = await self.client.post(
                 f"{self.base_url}/chat/completions",

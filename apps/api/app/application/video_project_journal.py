@@ -1062,6 +1062,7 @@ class DbVideoProjectStepJournal:
         error_detail: str,
         settle_instead_of_release: bool = False,
         actual_units: dict[str, Any] | None = None,
+        usage_estimated: bool = False,
     ) -> dict[str, Any] | None:
         """Post-acceptance terminal failure: NEVER refunds paid_submits/text_calls.
 
@@ -1088,6 +1089,7 @@ class DbVideoProjectStepJournal:
                     actual_units=actual_units,
                     outcome="failed_charged",
                     reason_code=error_code,
+                    usage_estimated=usage_estimated,
                 )
                 if settled is None:
                     return None

@@ -2,6 +2,7 @@ import os
 from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
+from typing import Literal
 
 from app.domain.providers.credentials import (
     ProviderKey,
@@ -14,6 +15,7 @@ TOKENHUB_TEXT_MODEL_ENV_VARS: tuple[str, ...] = (
     "REM_TOKENHUB_TEXT_MODEL",
     "REM_TOKENHUB_MODEL",
 )
+ThinkingMode = Literal["disabled", "enabled"]
 
 
 class JsonMode(StrEnum):
@@ -28,6 +30,7 @@ class ModelCandidate:
     json_mode: JsonMode = JsonMode.STRICT
     max_tokens: int = 2500
     temperature: float | None = 0.0
+    thinking: ThinkingMode | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +55,7 @@ SCRIPT_GENERATION_ROUTE = ModelRoute(
             json_mode=JsonMode.STRICT,
             max_tokens=2500,
             temperature=0.0,
+            thinking="disabled",
         ),
     ),
 )
@@ -72,6 +76,7 @@ TEXT_GENERATION_ROUTE = ModelRoute(
             json_mode=JsonMode.STRICT,
             max_tokens=2500,
             temperature=0.2,
+            thinking="disabled",
         ),
     ),
 )
@@ -106,6 +111,21 @@ def effective_candidate_model(
     return candidate.model
 
 
+def effective_candidate_thinking(
+    candidate: ModelCandidate,
+    effective_model: str,
+) -> ThinkingMode | None:
+    if candidate.provider_key is not ProviderKey.TOKENHUB or candidate.thinking is None:
+        return None
+    normalized = effective_model.strip()
+    if (
+        normalized == DEFAULT_TOKENHUB_TEXT_MODEL
+        or normalized.startswith(f"{DEFAULT_TOKENHUB_TEXT_MODEL}-")
+    ):
+        return candidate.thinking
+    return None
+
+
 def model_route(role: str, *, environment: Mapping[str, str] | None = None) -> ModelRoute:
     try:
         base = MODEL_ROUTES[role]
@@ -119,6 +139,7 @@ def model_route(role: str, *, environment: Mapping[str, str] | None = None) -> M
             json_mode=candidate.json_mode,
             max_tokens=candidate.max_tokens,
             temperature=candidate.temperature,
+            thinking=effective_candidate_thinking(candidate, tokenhub_model),
         )
         if candidate.provider_key is ProviderKey.TOKENHUB and candidate.model != tokenhub_model
         else candidate
