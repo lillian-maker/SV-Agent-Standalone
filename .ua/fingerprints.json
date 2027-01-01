@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "gitCommitHash": "35ac56a713087a7cfa2997536407b4b08f5bd19c",
-  "generatedAt": "2027-01-01T06:35:17.800877Z",
+  "gitCommitHash": "38435a9f42a9e18e485112b272c010a76ffc892c",
+  "generatedAt": "2027-01-01T06:48:41.325265Z",
   "files": {
     ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md": {
       "filePath": ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md",
@@ -11599,7 +11599,7 @@
     },
     "apps/api/app/adapters/providers/tencent_vod_aigc_image.py": {
       "filePath": "apps/api/app/adapters/providers/tencent_vod_aigc_image.py",
-      "contentHash": "3d2815ad30302236f6c03bbc044a84b8173d2667d5a768fc619435c8b9ac5917",
+      "contentHash": "bb6fdda9977be7d2d0e94d7e15f5c716c02f659be251fd651225c9807e3c55f6",
       "functions": [
         {
           "name": "_parse_model",
@@ -11695,7 +11695,7 @@
           ],
           "returnType": "NoReturn",
           "exported": true,
-          "lineCount": 21
+          "lineCount": 22
         },
         {
           "name": "_raise_for_status",
@@ -11714,7 +11714,7 @@
           ],
           "returnType": "NoReturn",
           "exported": true,
-          "lineCount": 19
+          "lineCount": 23
         },
         {
           "name": "_provider_message",
@@ -11853,7 +11853,7 @@
         "_raise_provider_error",
         "_provider_message"
       ],
-      "totalLines": 581,
+      "totalLines": 586,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/adapters/providers/tokenhub_text.py": {
@@ -151408,7 +151408,7 @@
     },
     "apps/api/tests/unit/providers/test_w5_fix7_mps_vod_account_not_ready.py": {
       "filePath": "apps/api/tests/unit/providers/test_w5_fix7_mps_vod_account_not_ready.py",
-      "contentHash": "0d7af1d77a125ed828da869b4a930bdc4febcfe9983462e822466bd76434c7e0",
+      "contentHash": "eebf038747e408fac8dd20522950e41d4c4adf4a8a805f4d2f2aa94ca3fcf559",
       "functions": [
         {
           "name": "_mps_provider",
@@ -151532,13 +151532,54 @@
           "lineCount": 40
         },
         {
-          "name": "test_vod_aigc_image_unrelated_resource_errors_not_misclassified",
+          "name": "test_vod_aigc_image_non_account_resource_errors_submit_path_are_input_unsupported",
           "params": [
-            "error_code"
+            "error_code",
+            "caplog"
           ],
           "returnType": "None",
           "exported": true,
-          "lineCount": 31
+          "lineCount": 39
+        },
+        {
+          "name": "test_vod_aigc_image_non_account_resource_errors_task_path_are_input_unsupported",
+          "params": [
+            "err_code_ext",
+            "caplog"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 43
+        },
+        {
+          "name": "test_vod_aigc_image_network_error_remains_unavailable_unknown",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 49
+        },
+        {
+          "name": "test_mps_tts_baseline_not_accepted_provider_errors_preserved",
+          "params": [
+            "error_code",
+            "expected_cls",
+            "expected_outcome"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 14
+        },
+        {
+          "name": "test_vod_aigc_image_baseline_not_accepted_provider_and_task_errors_preserved",
+          "params": [
+            "path",
+            "error_code",
+            "expected_cls",
+            "expected_outcome"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 38
         },
         {
           "name": "test_redact_text_redacts_tencent_appid_and_subappid",
@@ -151625,14 +151666,21 @@
           "source": "app.ports.image_provider",
           "specifiers": [
             "ImageGenerationRequest",
+            "ImageInputUnsupported",
+            "ImageOutputInvalid",
             "ImageProviderAccountNotReady",
+            "ImageProviderAuthError",
+            "ImageProviderRateLimited",
             "ImageProviderUnavailable"
           ]
         },
         {
           "source": "app.ports.tts_provider",
           "specifiers": [
+            "TtsInputUnsupported",
             "TtsProviderAccountNotReady",
+            "TtsProviderAuthError",
+            "TtsProviderRateLimited",
             "TtsProviderUnavailable",
             "TtsRequest"
           ]
@@ -151653,10 +151701,14 @@
         "test_vod_aigc_image_402_classified_as_account_not_ready",
         "test_vod_aigc_image_provider_error_not_ready_codes",
         "test_vod_aigc_image_task_error_not_ready_codes",
-        "test_vod_aigc_image_unrelated_resource_errors_not_misclassified",
+        "test_vod_aigc_image_non_account_resource_errors_submit_path_are_input_unsupported",
+        "test_vod_aigc_image_non_account_resource_errors_task_path_are_input_unsupported",
+        "test_vod_aigc_image_network_error_remains_unavailable_unknown",
+        "test_mps_tts_baseline_not_accepted_provider_errors_preserved",
+        "test_vod_aigc_image_baseline_not_accepted_provider_and_task_errors_preserved",
         "test_redact_text_redacts_tencent_appid_and_subappid"
       ],
-      "totalLines": 501,
+      "totalLines": 702,
       "hasStructuralAnalysis": true
     },
     "apps/api/tests/integration/video/test_w5_fix7_mps_vod_account_not_ready_flow.py": {
