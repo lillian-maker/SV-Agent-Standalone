@@ -36,8 +36,8 @@
       "GitHub Actions"
     ],
     "description": "商品短视频工作台（Product Video Workbench，历史内部代号 SV-Agent）：覆盖 S1–S5 + FAST 六场景视频流水线、商品事实账本、点数账本与资产库、Desktop Bearer 与 Web BFF 会话/D13 多租户安全底座、Studio 工作台与多镜头合成、独立 MCP 网关、批量多比例公平调度、压测工具链及上线运维 runbook。",
-    "analyzedAt": "2027-01-01T01:28:20.551370Z",
-    "gitCommitHash": "c660382cd67d670bacb8b7bf4a0c4a9038bc077d"
+    "analyzedAt": "2027-01-01T03:29:17.651442Z",
+    "gitCommitHash": "0182dcb65e76b7c0812a71d821ff8963c1624cce"
   },
   "nodes": [
     {
@@ -18200,7 +18200,7 @@
       "type": "file",
       "name": "video_batches.py",
       "filePath": "apps/api/app/application/video_batches.py",
-      "summary": "实现批量视频变体展开、基于全输入摘要的 video_clip 与 TTS 共享产物去重、报价估算及暂停/恢复编排服务。",
+      "summary": "批量任务与共享产物：cancel_batch 按 project.id 排序且先更新镜头再更新版本；reconcile_timed_out_shared_artifacts 排序并先锁镜头再更新版本。",
       "tags": [
         "批量生成",
         "产物去重",
@@ -20133,7 +20133,7 @@
       "type": "file",
       "name": "video_project_reconciliation.py",
       "filePath": "apps/api/app/application/video_project_reconciliation.py",
-      "summary": "video_project_reconciliation.py（python，0 行）——类：ReconciliationNotFound, ReconciliationInvalid, ReconciliationAlreadyResolved, ReconciliationIdempotencyConflict。",
+      "summary": "人工对账服务：reconcile 统一按项目→镜头→版本锁顺序更新状态。",
       "tags": [
         "python",
         "code",
@@ -20429,7 +20429,7 @@
       "type": "file",
       "name": "video_shot_executor.py",
       "filePath": "apps/api/app/application/video_shot_executor.py",
-      "summary": "实现单分镜媒体执行（关键帧→视频→TTS）及多分镜 FFmpeg 合成编排引擎 VideoShotExecutor。",
+      "summary": "镜头执行器：统一 Tx 1–5 锁顺序为镜头→镜头版本（不锁 video_projects）；Tx 1/Tx 5 跳过终态，Tx 2 已取消时保留 CANCELLED 并补写已结算点数与产物。",
       "tags": [
         "视频执行器",
         "ffmpeg",
@@ -20461,7 +20461,7 @@
       "type": "file",
       "name": "video_shots.py",
       "filePath": "apps/api/app/application/video_shots.py",
-      "summary": "实现统一分镜剧本到分镜执行的无自动提交编排服务 VideoShotService，涵盖分镜增改、队列读取与项目取消。",
+      "summary": "视频镜头应用服务：cancel_shot 与 cancel_project 的 PENDING 分支均统一为项目→镜头→镜头版本锁顺序。",
       "tags": [
         "分镜编排",
         "视频生成",
@@ -49020,7 +49020,7 @@
       "type": "file",
       "name": "BatchDetailPage.tsx",
       "filePath": "apps/studio/src/features/batch/BatchDetailPage.tsx",
-      "summary": "实现基于路由参数查询并展示批量任务详情的 `BatchDetailPage` 页面组件。",
+      "summary": "批次详情页：对齐 W5-FIX4，在 SSE reconnecting/error 期间启用可见性感知的 3 秒定时轮询及回到前台自动刷新。",
       "tags": [
         "react",
         "批量任务",
@@ -49325,7 +49325,7 @@
       "type": "file",
       "name": "useBatchEventStream.ts",
       "filePath": "apps/studio/src/features/batch/hooks/useBatchEventStream.ts",
-      "summary": "批量任务 SSE 事件流 Hook useBatchEventStream 与帧解析器 parseSseFrames，管理流连接状态、网络离线/在线上报及 React Query 缓存失效。",
+      "summary": "批次级单连接 SSE 钩子：在 429/503 与重连成功（含流中断重连）时立即失效刷新，暴露 errorCode 并导出 BATCH_FALLBACK_POLL_INTERVAL_MS。",
       "tags": [
         "react",
         "hooks",
@@ -60219,7 +60219,7 @@
       "type": "file",
       "name": "outbox.py",
       "filePath": "apps/api/app/application/outbox.py",
-      "summary": "outbox.py（python，0 行）——类：PublishResult；函数：task_name_for, _invoke_dispatcher, _backoff_seconds, _transaction, publish_pending_outbox。",
+      "summary": "视频项目 Outbox 与 dead_letter_shot_version：统一入口先锁 video_projects，再关闭开放尝试，最后按镜头→版本更新并发布事件。",
       "tags": [
         "python",
         "code",
@@ -132236,6 +132236,22 @@
         "SSE"
       ],
       "complexity": "simple"
+    },
+    {
+      "id": "file:apps/api/tests/integration/video/test_w5_fix5_shot_lock_order.py",
+      "type": "file",
+      "name": "test_w5_fix5_shot_lock_order.py",
+      "filePath": "apps/api/tests/integration/video/test_w5_fix5_shot_lock_order.py",
+      "summary": "W5-FIX5 (FU-W5-04) 回归测试（7 条）：覆盖 cancel_shot vs Tx 1/Tx 2 屏障死锁、Tx 3/4/5 与 dead_letter 锁顺序、cancel_project 顺序，以及 Tx 2 取消后补写已结算点数与产物。",
+      "tags": [
+        "python",
+        "code",
+        "test",
+        "video",
+        "concurrency",
+        "pytest"
+      ],
+      "complexity": "moderate"
     }
   ],
   "edges": [
@@ -294379,6 +294395,21 @@
       "direction": "forward",
       "weight": 0.5,
       "description": "Path-based pairing (deterministic)"
+    },
+    {
+      "source": "file:apps/api/app/application/video_shot_executor.py",
+      "target": "file:apps/api/tests/integration/video/test_w5_fix5_shot_lock_order.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/application/video_shots.py",
+      "target": "file:apps/api/tests/integration/video/test_w5_fix5_shot_lock_order.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/application/outbox.py",
+      "target": "file:apps/api/tests/integration/video/test_w5_fix5_shot_lock_order.py",
+      "type": "tested_by"
     }
   ],
   "layers": [
@@ -295665,7 +295696,8 @@
         "file:tools/oumomo_experiments/tests/test_create_degradations.py",
         "file:tools/oumomo_experiments/tests/test_media_probe.py",
         "file:tools/repo_slimming/tests/test_repo_slimming.py",
-        "file:apps/api/tests/integration/video/test_w5_fix3_submit_attempt_lock_deadlock.py"
+        "file:apps/api/tests/integration/video/test_w5_fix3_submit_attempt_lock_deadlock.py",
+        "file:apps/api/tests/integration/video/test_w5_fix5_shot_lock_order.py"
       ]
     },
     {

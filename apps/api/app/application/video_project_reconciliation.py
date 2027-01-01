@@ -294,10 +294,13 @@ class VideoProjectReconciliationService:
                 }
                 if next_shot_status in (ShotStatus.CANCELLED.value, ShotStatus.FAILED.value):
                     ver_updates["finished_at"] = now_rec
+                # Fixed lock order: video_projects (held) -> video_project_shots -> video_project_shot_versions.
+                shot = await shots_repo.get_shot(
+                    project_id, shot_id, for_update=True, include_archived=True
+                )
                 await shots_repo.update_shot_version(
                     shot_version_id, values=ver_updates, updated_at=now_rec
                 )
-                shot = await shots_repo.get_shot(project_id, shot_id, include_archived=True)
                 if shot is not None and shot.current_version_id == shot_version_id:
                     await shots_repo.update_shot(
                         project_id, shot_id, values={"status": next_shot_status}, updated_at=now_rec

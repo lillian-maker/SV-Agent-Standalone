@@ -505,6 +505,14 @@ async def dead_letter_shot_version(
         build_shot_reconcile_required_payload,
     )
 
+    # Fixed lock order: video_projects -> close_open_shot_version_attempts ->
+    # video_project_shots -> video_project_shot_versions.
+    # Lock video_projects up front because append_stream_event and advance_queued_shots
+    # lock video_projects FOR UPDATE later in this same transaction after ledger writes.
+    project = await VideoProjectRepository(session, tenant_id=tenant_id).get_for_update(project_id)
+    if project is None:
+        return
+
     shots_repo = VideoShotRepository(session, tenant_id=tenant_id)
     now_dl = datetime.now(UTC)
 
@@ -515,7 +523,6 @@ async def dead_letter_shot_version(
         return
 
     resolved_shot_id = shot_id if shot_id is not None else ver.shot_id
-    shot = await shots_repo.get_shot(project_id, resolved_shot_id, include_archived=True)
 
     closure = await close_open_shot_version_attempts(
         session,
@@ -526,6 +533,9 @@ async def dead_letter_shot_version(
         error_detail=error_detail,
         release_source="dead_letter",
         now=now_dl,
+    )
+    shot = await shots_repo.get_shot(
+        project_id, resolved_shot_id, for_update=True, include_archived=True
     )
     if closure.requires_reconcile:
         await shots_repo.update_shot_version(
