@@ -36,8 +36,8 @@
       "GitHub Actions"
     ],
     "description": "商品短视频工作台（Product Video Workbench，历史内部代号 SV-Agent）：覆盖 S1–S5 + FAST 六场景视频流水线、商品事实账本、点数账本与资产库、Desktop Bearer 与 Web BFF 会话/D13 多租户安全底座、Studio 工作台与多镜头合成、独立 MCP 网关、批量多比例公平调度、压测工具链及上线运维 runbook。",
-    "analyzedAt": "2027-01-01T03:09:36.957396Z",
-    "gitCommitHash": "dacdc12e9ffc2afd0b448b70cb3c4c7318142732"
+    "analyzedAt": "2027-01-01T03:29:17.651442Z",
+    "gitCommitHash": "0182dcb65e76b7c0812a71d821ff8963c1624cce"
   },
   "nodes": [
     {
@@ -20429,7 +20429,7 @@
       "type": "file",
       "name": "video_shot_executor.py",
       "filePath": "apps/api/app/application/video_shot_executor.py",
-      "summary": "镜头执行器：统一 Tx 1–5 锁顺序为镜头→镜头版本（不锁 video_projects 以避免 W5-FIX3 外键死锁），并在 Tx 1/Tx 2/revert 防止覆盖已取消或终态版本。",
+      "summary": "镜头执行器：统一 Tx 1–5 锁顺序为镜头→镜头版本（不锁 video_projects）；Tx 1/Tx 5 跳过终态，Tx 2 已取消时保留 CANCELLED 并补写已结算点数与产物。",
       "tags": [
         "视频执行器",
         "ffmpeg",
@@ -132242,7 +132242,7 @@
       "type": "file",
       "name": "test_w5_fix5_shot_lock_order.py",
       "filePath": "apps/api/tests/integration/video/test_w5_fix5_shot_lock_order.py",
-      "summary": "W5-FIX5 (FU-W5-04) 确定性屏障与 lock_timeout 回归测试：验证 cancel_shot vs 执行器 Tx 1/Tx 2 不死锁、Tx 3/4/5 与 dead_letter_shot_version 先锁镜头再锁版本，以及 cancel_project 遵循项目→镜头→版本顺序。",
+      "summary": "W5-FIX5 (FU-W5-04) 回归测试（7 条）：覆盖 cancel_shot vs Tx 1/Tx 2 屏障死锁、Tx 3/4/5 与 dead_letter 锁顺序、cancel_project 顺序，以及 Tx 2 取消后补写已结算点数与产物。",
       "tags": [
         "python",
         "code",

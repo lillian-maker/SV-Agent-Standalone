@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "gitCommitHash": "dacdc12e9ffc2afd0b448b70cb3c4c7318142732",
-  "generatedAt": "2027-01-01T03:09:36.957396Z",
+  "gitCommitHash": "0182dcb65e76b7c0812a71d821ff8963c1624cce",
+  "generatedAt": "2027-01-01T03:29:17.651442Z",
   "files": {
     ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md": {
       "filePath": ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md",
@@ -41108,7 +41108,7 @@
     },
     "apps/api/app/application/video_shot_executor.py": {
       "filePath": "apps/api/app/application/video_shot_executor.py",
-      "contentHash": "68b020122d10e18a08024e696c642737efef6af4484ad93ea598cc0a0d2663e9",
+      "contentHash": "a4b2cd72e9c5a5ee44823f23ef214dbc9be5c4f82465370fab61acee0b27075c",
       "functions": [],
       "classes": [
         {
@@ -41436,7 +41436,7 @@
       "exports": [
         "VideoShotExecutor"
       ],
-      "totalLines": 3071,
+      "totalLines": 3089,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/application/video_shots.py": {
@@ -151119,7 +151119,7 @@
     },
     "apps/api/tests/integration/video/test_w5_fix5_shot_lock_order.py": {
       "filePath": "apps/api/tests/integration/video/test_w5_fix5_shot_lock_order.py",
-      "contentHash": "9a21b8ad3607db5f31fc45b10cb27737108eca8641044b0ccded26ad0ea30f58",
+      "contentHash": "d3d66c9f22269c725a47ea5687e6f3aefb8b15c768c61e81fb396cceb745414c",
       "functions": [
         {
           "name": "_conc_url",
@@ -151155,6 +151155,11 @@
           "name": "test_w5_fix5_dead_letter_and_cancel_project_lock_order",
           "startLine": 402,
           "endLine": 479
+        },
+        {
+          "name": "test_w5_fix5_tx2_cancelled_by_batch_persists_settled_credits_and_artifacts",
+          "startLine": 482,
+          "endLine": 643
         }
       ],
       "classes": [
@@ -151166,7 +151171,7 @@
       ],
       "imports": [],
       "exports": [],
-      "totalLines": 479,
+      "totalLines": 643,
       "hasStructuralAnalysis": true
     }
   }
