@@ -132342,6 +132342,48 @@
         "security"
       ],
       "complexity": "simple"
+    },
+    {
+      "id": "file:apps/api/app/domain/video/subject_prompt.py",
+      "type": "file",
+      "name": "subject_prompt.py",
+      "filePath": "apps/api/app/domain/video/subject_prompt.py",
+      "summary": "绑定商品主体提示词构建、主图选择与外观锁定工具（W5-FIX8）。",
+      "tags": [
+        "python",
+        "video",
+        "product-identity",
+        "prompt"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:apps/api/tests/unit/video/test_w5_fix8_subject_and_punct.py",
+      "type": "file",
+      "name": "test_w5_fix8_subject_and_punct.py",
+      "filePath": "apps/api/tests/unit/video/test_w5_fix8_subject_and_punct.py",
+      "summary": "W5-FIX8 单元测试：句末标点归一、逐字卖点配音约束、消费者可见/内部说明禁用词分级、商品主体守卫与主图能力路由。",
+      "tags": [
+        "python",
+        "video",
+        "fact-gate",
+        "unit-test"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:apps/api/tests/integration/video/test_w5_fix8_video_prompt_and_reframe.py",
+      "type": "file",
+      "name": "test_w5_fix8_video_prompt_and_reframe.py",
+      "filePath": "apps/api/tests/integration/video/test_w5_fix8_video_prompt_and_reframe.py",
+      "summary": "W5-FIX8 集成测试：B7 复刻商品注入、三镜/M2/M3b 外观锁定一致、B8 批次变体主体注入与异方向 blur_pad 重构图。",
+      "tags": [
+        "python",
+        "video",
+        "integration-test",
+        "reframe"
+      ],
+      "complexity": "moderate"
     }
   ],
   "edges": [
