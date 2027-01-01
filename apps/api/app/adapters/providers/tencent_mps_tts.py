@@ -3,7 +3,8 @@ import base64
 import binascii
 import json
 import logging
-from typing import Any
+import re
+from typing import Any, NoReturn
 from urllib.parse import urlparse
 
 import httpx
@@ -20,10 +21,12 @@ from app.adapters.providers.tencent_cloud import (
 )
 from app.domain.providers.credentials import parse_tencent_mps_secret
 from app.domain.providers.errors import ProviderCredentialInvalid
+from app.observability.logging import REDACTED, redact_text
+from app.observability.metrics import METRICS_REGISTRY
 from app.ports.tts_provider import (
-    TtsBudgetExceeded,
     TtsInputUnsupported,
     TtsOutputInvalid,
+    TtsProviderAccountNotReady,
     TtsProviderAuthError,
     TtsProviderRateLimited,
     TtsProviderUnavailable,
@@ -266,13 +269,136 @@ def _duration_seconds(value: object) -> float | None:
         return None
 
 
-def _raise_error_code(error_code: object, message: str | None) -> None:
+_TENCENT_ACCOUNT_ID_RE = re.compile(r"(?<!\d)\d{8,15}(?!\d)")
+_MPS_CODE_105_RE = re.compile(r"\bcode\s*:\s*105\b", re.IGNORECASE)
+
+# Official Tencent Cloud MPS SDK (tencentcloud/mps/v20190612/errorcodes.py)
+# and Tencent Cloud API 3.0 common service-not-activated / arrears codes.
+_MPS_ACCOUNT_NOT_READY_CODES: frozenset[str] = frozenset(
+    {
+        "failedoperation.invalidmpsuser",
+        "failedoperation.invaliduser",
+        "failedoperation.userarrears",
+        "failedoperation.appidoverdue",
+        "failedoperation.cosstatusinavlid",
+        "failedoperation.cosstatusinvalid",
+        "failedoperation.arrearserror",
+        "failedoperation.unopenerror",
+        "failedoperation.serviceunopened",
+        "failedoperation.balanceinsufficient",
+        "resourceunavailable.noavailableaccount",
+        "resourceunavailable.servicenotopened",
+        "resourceunavailable.servicenotactivated",
+        "resourceunavailable.notopened",
+        "resourceunavailable.notready",
+        "resourceunavailable.lowbalance",
+        "resourceunavailable.balanceinsufficient",
+        "resourceunavailable.indebt",
+        "resourceunavailable.accountfrozen",
+        "resourceinsufficient",
+        "resourcenotfound.servicenotexist",
+    }
+)
+_MPS_ACCOUNT_NOT_READY_CODE_TOKENS: tuple[str, ...] = (
+    "insufficient",
+    "balance",
+    "arrears",
+    "overdue",
+    "invalidmpsuser",
+    "noavailableaccount",
+    "servicenotexist",
+    "servicenotopen",
+    "servicenotactivated",
+    "unopen",
+    "indebt",
+    "accountfrozen",
+)
+_MPS_ACCOUNT_NOT_READY_MSG_MARKERS: tuple[str, ...] = (
+    "get mps id failed",
+    "insufficient",
+    "balance",
+    "quota",
+    "arrears",
+    "overdue",
+    "not activated",
+    "not open",
+    "service not exist",
+    "postpaid",
+    "invalid mps user",
+    "invalidmpsuser",
+    "userarrears",
+    "appidoverdue",
+    "noavailableaccount",
+    "未开通",
+    "欠费",
+    "余额不足",
+    "已停服",
+)
+
+
+def _redact_mps_detail(detail: str) -> str:
+    return _TENCENT_ACCOUNT_ID_RE.sub(REDACTED, redact_text(detail))
+
+
+def _is_mps_account_not_ready_message(message: str | None) -> bool:
+    if not message:
+        return False
+    normalized = message.lower()
+    if _MPS_CODE_105_RE.search(normalized):
+        return True
+    return any(marker in normalized for marker in _MPS_ACCOUNT_NOT_READY_MSG_MARKERS)
+
+
+def _is_mps_account_not_ready_error(code: str | None, message: str | None) -> bool:
+    normalized_code = (code or "").strip().lower()
+    if normalized_code in _MPS_ACCOUNT_NOT_READY_CODES:
+        return True
+    if any(token in normalized_code for token in _MPS_ACCOUNT_NOT_READY_CODE_TOKENS):
+        return True
+    return _is_mps_account_not_ready_message(message)
+
+
+def _raise_account_not_ready(
+    detail: str,
+    *,
+    status_code: int,
+    provider_error_code: str | None = None,
+) -> NoReturn:
+    redacted = _redact_mps_detail(detail)
+    LOGGER.error(
+        "upstream provider account not ready",
+        extra={
+            "event": "provider_account_not_ready",
+            "provider": "tencent_mps",
+            "operation": "tts",
+            "error_code": "PROVIDER_ACCOUNT_NOT_READY",
+            "status_code": status_code,
+            "provider_error_code": provider_error_code,
+            "raw_error": redacted,
+        },
+    )
+    METRICS_REGISTRY.inc_provider_account_not_ready(
+        provider="tencent_mps",
+        operation="tts",
+    )
+    raise TtsProviderAccountNotReady(
+        redacted,
+        submit_outcome="not_accepted",
+        allow_fallback=False,
+    )
+
+
+def _raise_error_code(error_code: object, message: str | None) -> NoReturn:
     detail = message or f"Tencent MPS returned error {error_code}."
     normalized = detail.lower()
     if "rate limit" in normalized or "rpm" in normalized or "throttl" in normalized:
         raise TtsProviderRateLimited(detail, submit_outcome="not_accepted")
-    if "quota" in normalized or "insufficient" in normalized or "balance" in normalized:
-        raise TtsBudgetExceeded(detail, submit_outcome="not_accepted")
+    if str(error_code).strip() == "105" or _is_mps_account_not_ready_message(detail):
+        _raise_account_not_ready(
+            detail,
+            status_code=200,
+            provider_error_code=str(error_code),
+        )
     if (
         "invalid params" in normalized
         or "not have model" in normalized
@@ -282,12 +408,16 @@ def _raise_error_code(error_code: object, message: str | None) -> None:
     raise TtsProviderUnavailable(detail, submit_outcome="unknown")
 
 
-def _raise_for_status(response: httpx.Response) -> None:
+def _raise_for_status(response: httpx.Response) -> NoReturn:
     message = _provider_message(response)
     if response.status_code == 429:
         raise TtsProviderRateLimited(message, submit_outcome="not_accepted")
     if response.status_code == 402:
-        raise TtsBudgetExceeded(message, submit_outcome="not_accepted")
+        _raise_account_not_ready(
+            message,
+            status_code=402,
+            provider_error_code=None,
+        )
     if response.status_code in (400, 422):
         raise TtsInputUnsupported(message, submit_outcome="not_accepted")
     if response.status_code in (401, 403):
@@ -298,17 +428,21 @@ def _raise_for_status(response: httpx.Response) -> None:
     raise TtsProviderUnavailable(message, submit_outcome="unknown")
 
 
-def _raise_provider_error(code: str | None, message: str | None) -> None:
+def _raise_provider_error(code: str | None, message: str | None) -> NoReturn:
     detail = message or code or "Tencent MPS rejected the request."
     normalized = (code or "").lower()
     if "requestlimit" in normalized or "throttl" in normalized:
         raise TtsProviderRateLimited(detail, submit_outcome="not_accepted")
-    if "insufficient" in normalized or "balance" in normalized:
-        raise TtsBudgetExceeded(detail, submit_outcome="not_accepted")
     if "auth" in normalized or "unauthorized" in normalized or "forbidden" in normalized:
         raise TtsProviderAuthError(
             "Tencent MPS authentication failed.",
             submit_outcome="not_accepted",
+        )
+    if _is_mps_account_not_ready_error(code, message):
+        _raise_account_not_ready(
+            detail,
+            status_code=200,
+            provider_error_code=code,
         )
     if "invalidparameter" in normalized or "missingparameter" in normalized:
         raise TtsInputUnsupported(detail, submit_outcome="not_accepted")

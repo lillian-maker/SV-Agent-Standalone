@@ -46,6 +46,7 @@ class ImageSubmission(BaseModel):
 class ImageProviderError(Exception):
     code = "IMAGE_PROVIDER_ERROR"
     default_submit_outcome: SubmitOutcome = "unknown"
+    default_allow_fallback: bool = False
 
     def __init__(
         self,
@@ -53,11 +54,15 @@ class ImageProviderError(Exception):
         *,
         attempt_count: int = 1,
         submit_outcome: SubmitOutcome | None = None,
+        allow_fallback: bool | None = None,
     ) -> None:
         super().__init__(message)
         self.attempt_count = attempt_count
         self.submit_outcome: SubmitOutcome = (
             self.default_submit_outcome if submit_outcome is None else submit_outcome
+        )
+        self.allow_fallback: bool = (
+            self.default_allow_fallback if allow_fallback is None else allow_fallback
         )
 
 
@@ -89,6 +94,12 @@ class ImageInputUnsupported(ImageProviderError):
 class ImageBudgetExceeded(ImageProviderError):
     code = "IMAGE_BUDGET_EXCEEDED"
     default_submit_outcome: SubmitOutcome = "not_accepted"
+
+
+class ImageProviderAccountNotReady(ImageProviderError):
+    code = "PROVIDER_ACCOUNT_NOT_READY"
+    default_submit_outcome: SubmitOutcome = "not_accepted"
+    default_allow_fallback: bool = False
 
 
 class ImageOutputInvalid(ImageProviderError):

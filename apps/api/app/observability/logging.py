@@ -99,6 +99,9 @@ _TEXT_REDACTION_PATTERNS: tuple[tuple[re.Pattern[str], str], ...] = (
         rf"\1={REDACTED}",
     ),
     (re.compile(r"(://[^/\s:@]+:)[^/\s@]+(@)"), rf"\1{REDACTED}\2"),
+    (re.compile(r"(?i)\b(app_?id|sub_?app_?id)\s*([=:])\s*\d{6,15}\b"), rf"\1\2{REDACTED}"),
+    (re.compile(r"(?i)(get\s+mps\s+id\s+failed\s*:\s*)\d{6,15}\b"), rf"\1{REDACTED}"),
+    (re.compile(r"(?i)\b\d{6,15}(\s+get\s+mps\s+id\s+failed)"), rf"{REDACTED}\1"),
 )
 
 

@@ -8,10 +8,10 @@ from app.adapters.providers.tencent_vod_aigc_image import (
     TencentVodAigcImageProvider,
 )
 from app.ports.image_provider import (
-    ImageBudgetExceeded,
     ImageGenerationRequest,
     ImageInputUnsupported,
     ImageOutputInvalid,
+    ImageProviderAccountNotReady,
     ImageProviderAuthError,
     ImageProviderRateLimited,
     ImageProviderUnavailable,
@@ -317,7 +317,7 @@ async def test_missing_output_is_invalid() -> None:
     [
         (400, ImageInputUnsupported, "not_accepted"),
         (401, ImageProviderAuthError, "not_accepted"),
-        (402, ImageBudgetExceeded, "not_accepted"),
+        (402, ImageProviderAccountNotReady, "not_accepted"),
         (403, ImageProviderAuthError, "not_accepted"),
         (408, ImageProviderUnavailable, "unknown"),
         (409, ImageProviderUnavailable, "unknown"),

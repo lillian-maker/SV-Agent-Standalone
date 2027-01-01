@@ -1,7 +1,8 @@
 import asyncio
 import json
+import logging
 import re
-from typing import Any
+from typing import Any, NoReturn
 from urllib.parse import urlparse
 
 import httpx
@@ -12,18 +13,88 @@ from app.adapters.providers.tencent_cloud import (
 )
 from app.domain.providers.credentials import parse_tencent_vod_aigc_secret
 from app.domain.providers.errors import ProviderCredentialInvalid
+from app.observability.logging import REDACTED, redact_text
+from app.observability.metrics import METRICS_REGISTRY
 from app.ports.image_provider import (
-    ImageBudgetExceeded,
     ImageGenerationItem,
     ImageGenerationRequest,
     ImageGenerationResult,
     ImageInputUnsupported,
     ImageOutputInvalid,
+    ImageProviderAccountNotReady,
     ImageProviderAuthError,
     ImageProviderNetworkError,
     ImageProviderRateLimited,
     ImageProviderUnavailable,
     ImageSubmission,
+)
+
+LOGGER = logging.getLogger(__name__)
+_TENCENT_ACCOUNT_ID_RE = re.compile(r"(?<!\d)\d{8,15}(?!\d)")
+
+# Official Tencent Cloud VOD SDK (tencentcloud/vod/v20180717/errorcodes.py)
+# and Tencent Cloud API 3.0 common service-not-activated / arrears codes.
+_VOD_EXCLUDED_RESOURCE_CODES: frozenset[str] = frozenset(
+    {
+        "resourceunavailable.masterplaylist",
+    }
+)
+_VOD_ACCOUNT_NOT_READY_CODES: frozenset[str] = frozenset(
+    {
+        "failedoperation.invalidvoduser",
+        "failedoperation.invalidaccount",
+        "failedoperation.userstatusinavlid",
+        "failedoperation.userstatusinvalid",
+        "failedoperation.noprivileges",
+        "failedoperation.userarrears",
+        "failedoperation.appidoverdue",
+        "failedoperation.arrearserror",
+        "failedoperation.unopenerror",
+        "failedoperation.serviceunopened",
+        "failedoperation.balanceinsufficient",
+        "resourcenotfound.servicenotexist",
+        "resourceinsufficient",
+        "resourceunavailable",
+        "resourceunavailable.noavailableaccount",
+        "resourceunavailable.servicenotopened",
+        "resourceunavailable.servicenotactivated",
+        "resourceunavailable.notopened",
+        "resourceunavailable.notready",
+        "resourceunavailable.lowbalance",
+        "resourceunavailable.balanceinsufficient",
+        "resourceunavailable.indebt",
+        "resourceunavailable.accountfrozen",
+        "limitexceeded.quota",
+    }
+)
+_VOD_ACCOUNT_NOT_READY_CODE_TOKENS: tuple[str, ...] = (
+    "insufficient",
+    "balance",
+    "arrears",
+    "overdue",
+    "quota",
+    "invalidvoduser",
+    "invalidaccount",
+    "userstatusinavlid",
+    "userstatusinvalid",
+    "servicenotexist",
+    "servicenotopen",
+    "servicenotactivated",
+    "unopen",
+    "indebt",
+    "accountfrozen",
+)
+_VOD_ACCOUNT_NOT_READY_MSG_MARKERS: tuple[str, ...] = (
+    "余额不足",
+    "欠费",
+    "未开通",
+    "已停服",
+    "没有开通",
+    "insufficient balance",
+    "account overdue",
+    "service not activated",
+    "not activated",
+    "postpaid",
 )
 
 _SERVICE = "vod"
@@ -374,13 +445,68 @@ def _raise_task_error(task: dict[str, Any]) -> None:
     )
 
 
-def _raise_task_error_code(code: str | None, message: str | None) -> None:
+def _redact_vod_detail(detail: str) -> str:
+    return _TENCENT_ACCOUNT_ID_RE.sub(REDACTED, redact_text(detail))
+
+
+def _is_vod_account_not_ready(code: str | None, message: str | None) -> bool:
+    normalized_code = (code or "").strip().lower()
+    if normalized_code in _VOD_EXCLUDED_RESOURCE_CODES:
+        return False
+    if normalized_code in _VOD_ACCOUNT_NOT_READY_CODES:
+        return True
+    if any(token in normalized_code for token in _VOD_ACCOUNT_NOT_READY_CODE_TOKENS):
+        return True
+    if normalized_code.startswith("resourceunavailable."):
+        return True
+    if message:
+        normalized_msg = message.lower()
+        if any(marker in normalized_msg for marker in _VOD_ACCOUNT_NOT_READY_MSG_MARKERS):
+            return True
+    return False
+
+
+def _raise_account_not_ready(
+    detail: str,
+    *,
+    status_code: int,
+    provider_error_code: str | None = None,
+) -> NoReturn:
+    redacted = _redact_vod_detail(detail)
+    LOGGER.error(
+        "upstream provider account not ready",
+        extra={
+            "event": "provider_account_not_ready",
+            "provider": "tencent_vod_aigc",
+            "operation": "image",
+            "error_code": "PROVIDER_ACCOUNT_NOT_READY",
+            "status_code": status_code,
+            "provider_error_code": provider_error_code,
+            "raw_error": redacted,
+        },
+    )
+    METRICS_REGISTRY.inc_provider_account_not_ready(
+        provider="tencent_vod_aigc",
+        operation="image",
+    )
+    raise ImageProviderAccountNotReady(
+        redacted,
+        submit_outcome="not_accepted",
+        allow_fallback=False,
+    )
+
+
+def _raise_task_error_code(code: str | None, message: str | None) -> NoReturn:
     normalized = (code or "").lower()
     detail = message or code or "Tencent VOD AIGC task failed."
     if "requestlimit" in normalized or "throttl" in normalized:
         raise ImageProviderRateLimited(detail)
-    if "insufficient" in normalized or "resource" in normalized or "quota" in normalized:
-        raise ImageBudgetExceeded(detail)
+    if _is_vod_account_not_ready(code, message):
+        _raise_account_not_ready(
+            detail,
+            status_code=200,
+            provider_error_code=code,
+        )
     if (
         "invalidparameter" in normalized
         or "contentmoderation" in normalized
@@ -393,12 +519,16 @@ def _raise_task_error_code(code: str | None, message: str | None) -> None:
     raise ImageProviderUnavailable(detail)
 
 
-def _raise_for_status(response: httpx.Response) -> None:
+def _raise_for_status(response: httpx.Response) -> NoReturn:
     message = _provider_message(response)
     if response.status_code == 429:
         raise ImageProviderRateLimited(message, submit_outcome="not_accepted")
     if response.status_code == 402:
-        raise ImageBudgetExceeded(message, submit_outcome="not_accepted")
+        _raise_account_not_ready(
+            message,
+            status_code=402,
+            provider_error_code=None,
+        )
     if response.status_code in (400, 422):
         raise ImageInputUnsupported(message, submit_outcome="not_accepted")
     if response.status_code in (401, 403):
@@ -409,17 +539,21 @@ def _raise_for_status(response: httpx.Response) -> None:
     raise ImageProviderUnavailable(message, submit_outcome="unknown")
 
 
-def _raise_provider_error(code: str | None, message: str | None) -> None:
+def _raise_provider_error(code: str | None, message: str | None) -> NoReturn:
     normalized = (code or "").lower()
     detail = message or code or "Tencent VOD AIGC rejected the request."
     if "requestlimit" in normalized or "throttl" in normalized:
         raise ImageProviderRateLimited(detail, submit_outcome="not_accepted")
-    if "insufficient" in normalized or "resource" in normalized:
-        raise ImageBudgetExceeded(detail, submit_outcome="not_accepted")
     if "auth" in normalized or "unauthorized" in normalized or "forbidden" in normalized:
         raise ImageProviderAuthError(
             "Tencent VOD AIGC authentication failed.",
             submit_outcome="not_accepted",
+        )
+    if _is_vod_account_not_ready(code, message):
+        _raise_account_not_ready(
+            detail,
+            status_code=200,
+            provider_error_code=code,
         )
     if "invalidparameter" in normalized or "missingparameter" in normalized:
         raise ImageInputUnsupported(detail, submit_outcome="not_accepted")
