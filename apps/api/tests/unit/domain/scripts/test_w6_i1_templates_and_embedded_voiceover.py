@@ -40,6 +40,7 @@ from app.domain.scripts.patterns import (
 )
 from app.domain.scripts.validation import (
     VOICEOVER_BREATH_MARGIN_SECONDS,
+    estimate_spoken_duration_seconds,
     shot_voiceover_max_units,
     validate_script,
 )
@@ -51,7 +52,11 @@ from app.domain.video.fact_gate import (
 )
 from app.domain.video.projects import FactBindingMode, VideoProject
 from app.domain.video.scenes import SceneKey, StepKey
-from app.domain.video.shots import VoiceoverTooLongError, validate_shot_voiceover_duration
+from app.domain.video.shots import (
+    VoiceoverTooLongError,
+    estimate_voiceover_duration_seconds,
+    validate_shot_voiceover_duration,
+)
 from app.domain.viral_replication.script_adapter import (
     V2_PATTERN_KEY_BY_MECHANISM,
     build_adapted_script_draft,
@@ -882,14 +887,40 @@ def test_speaking_rate_budget_formula_and_19_words_in_4s_blocked() -> None:
     assert shot_voiceover_max_units(5, "zh-CN") == 19
     assert shot_voiceover_max_units(6, "zh-CN") == 23
 
-    # Exact boundary checks on domain/video/shots.py::validate_shot_voiceover_duration
-    assert validate_shot_voiceover_duration("one two three four five six", duration_seconds=3, language="en-US") > 0
+    # Exact boundary checks on domain/video/shots.py::validate_shot_voiceover_duration (strict_budget=True)
+    assert (
+        validate_shot_voiceover_duration(
+            "one two three four five six",
+            duration_seconds=3,
+            language="en-US",
+            strict_budget=True,
+        )
+        > 0
+    )
     with pytest.raises(VoiceoverTooLongError):
-        validate_shot_voiceover_duration("one two three four five six seven", duration_seconds=3, language="en-US")
+        validate_shot_voiceover_duration(
+            "one two three four five six seven",
+            duration_seconds=3,
+            language="en-US",
+            strict_budget=True,
+        )
 
-    assert validate_shot_voiceover_duration("一二三四五六七八九十甲", duration_seconds=3, language="zh-CN") > 0
+    assert (
+        validate_shot_voiceover_duration(
+            "一二三四五六七八九十甲",
+            duration_seconds=3,
+            language="zh-CN",
+            strict_budget=True,
+        )
+        > 0
+    )
     with pytest.raises(VoiceoverTooLongError):
-        validate_shot_voiceover_duration("一二三四五六七八九十甲乙", duration_seconds=3, language="zh-CN")
+        validate_shot_voiceover_duration(
+            "一二三四五六七八九十甲乙",
+            duration_seconds=3,
+            language="zh-CN",
+            strict_budget=True,
+        )
 
     # Mandatory red-first case: 19 words in a 4s shot -> VOICEOVER_OVER_BUDGET
     nineteen_clean = (
@@ -899,7 +930,12 @@ def test_speaking_rate_budget_formula_and_19_words_in_4s_blocked() -> None:
     assert len(nineteen_clean.split()) == 19
 
     with pytest.raises(VoiceoverTooLongError):
-        validate_shot_voiceover_duration(nineteen_clean, duration_seconds=4, language="en-US")
+        validate_shot_voiceover_duration(
+            nineteen_clean,
+            duration_seconds=4,
+            language="en-US",
+            strict_budget=True,
+        )
 
     bundle, confirmed, _ = _kleanpal_bundle(locale="en-US")
     steam = confirmed["steam"]
@@ -1044,6 +1080,171 @@ def test_speaking_rate_budget_formula_and_19_words_in_4s_blocked() -> None:
         f.rule_id == "VOICEOVER_OVER_BUDGET" and f.path == "shots[1].voiceover"
         for f in report.blocking
     ), report.findings
+
+
+def test_legacy_v1_2s_8char_claim_passes_while_v2_embedded_blocks_over_budget() -> None:
+    """Coordinator review regression test: v1 15s 2s shot + 8-char Chinese claim passes, v2 blocks."""
+    snap_id = uuid4()
+    prod_id = uuid4()
+    snap = ProductSnapshot.create(
+        source_id=prod_id,
+        title="星云便携双层钛杯",
+        description="Synthetic fixture",
+        category_path=("户外",),
+        images=(),
+        price_amount=Decimal("299.00"),
+        price_currency="CNY",
+    )
+    claim_8 = "纯钛双层真空结构"
+    fact = _make_fact(snap.id, claim_8)
+    bundle = FactSnapshotBundle(
+        product_id=prod_id,
+        snapshot=snap,
+        selected_facts={fact.id: fact},
+        excluded_facts={},
+        all_snapshot_facts={fact.id: fact},
+        locale="zh-CN",
+        source_locale="zh-CN",
+        market_code="CN",
+    )
+
+    # 1) Legacy v1 15s myth_busting (2s opening shot) + 8-char claim -> PASSES
+    v1_pattern = compile_pattern("myth_busting", duration_seconds=15, language="zh-CN")
+    assert v1_pattern.shots[0].budget_weight == 2
+    assert validate_shot_voiceover_duration(claim_8, duration_seconds=2, language="zh-CN") == pytest.approx(2.0)
+    _, v1_draft = build_adapted_script_draft(
+        primary_mechanism="proof-demonstration",
+        target_duration_seconds=15,
+        language="zh-CN",
+        snapshot_id=snap.id,
+        selected_facts=[fact],
+    )
+    v1_report = validate_script(v1_draft, {fact.id: fact}, pattern_definition=v1_pattern)
+    assert v1_report.acceptable is True, v1_report.findings
+
+    # 2) v2 embedded_claim with same 2s shot + 8-char claim -> VOICEOVER_OVER_BUDGET
+    with pytest.raises(VoiceoverTooLongError):
+        validate_shot_voiceover_duration(
+            claim_8, duration_seconds=2, language="zh-CN", strict_budget=True
+        )
+    v2_script_res = validate_script_step_output(
+        step_key=StepKey.SCRIPTS,
+        voiceover_mode="embedded_claim",
+        data={
+            "voiceover_mode": "embedded_claim",
+            "voiceover": claim_8,
+            "shots": [
+                {
+                    "index": 1,
+                    "duration_seconds": 2.0,
+                    "visual": "产品桌面近景",
+                    "voiceover": claim_8,
+                    "voiceover_segments": [
+                        {"kind": "claim", "text": claim_8, "fact_id": str(fact.id)}
+                    ],
+                    "product_claims": [claim_8],
+                    "supported_fact_ids": [str(fact.id)],
+                }
+            ],
+            "summary": "",
+            "items": [],
+            "notes": "",
+        },
+        bundle=bundle,
+    )
+    assert v2_script_res.passed is False
+    assert any(
+        f.rule_id == "VOICEOVER_OVER_BUDGET" and f.path == "shots[0].voiceover"
+        for f in v2_script_res.findings
+    ), v2_script_res.findings
+
+    v2_draft = ScriptDraft(
+        target_duration_seconds=15,
+        language="zh-CN",
+        audience="general",
+        snapshot_id=snap.id,
+        voiceover_mode="embedded_claim",
+        phases=[
+            ScriptPhase(key="hook", purpose="Hook", start_seconds=0, end_seconds=2),
+            ScriptPhase(key="solution", purpose="Solution", start_seconds=2, end_seconds=15),
+        ],
+        shots=[
+            ScriptShot(
+                start_seconds=0,
+                end_seconds=2,
+                phase_key="hook",
+                voiceover=claim_8,
+                voiceover_segments=[
+                    VoiceoverSegment(kind="claim", text=claim_8, fact_id=fact.id)
+                ],
+                visual="桌面特写",
+                action="轻推",
+                camera="慢推",
+                caption=claim_8,
+                acceptance_shot="清晰",
+                supported_fact_ids=[fact.id],
+                product_claims=[claim_8],
+            ),
+            ScriptShot(
+                start_seconds=2,
+                end_seconds=15,
+                phase_key="solution",
+                voiceover=claim_8,
+                voiceover_segments=[
+                    VoiceoverSegment(kind="claim", text=claim_8, fact_id=fact.id)
+                ],
+                visual="台面演示",
+                action="拿起杯子",
+                camera="平视",
+                caption=claim_8,
+                acceptance_shot="清晰",
+                supported_fact_ids=[fact.id],
+                product_claims=[claim_8],
+            ),
+        ],
+        titles=["t"],
+        tags=["pov_pain_demo_v2"],
+        shooting_list=["cup"],
+    )
+    v2_report = validate_script(v2_draft, {fact.id: fact})
+    assert any(
+        f.rule_id == "VOICEOVER_OVER_BUDGET" and f.path == "shots[0].voiceover"
+        for f in v2_report.blocking
+    ), v2_report.findings
+    assert snap_id != prod_id
+
+
+@pytest.mark.parametrize(
+    ("text", "language", "speed"),
+    [
+        ("这款随行杯恒温十二小时", "zh-CN", 1.0),
+        ("Keep drinks warm for twelve hours", "en-US", 1.0),
+        ("KleanPal Pro 19分钟快洗", "zh-CN", 1.0),
+        ("KleanPal Pro 19分钟快洗", "zh-CN", 1.25),
+        ("Keep drinks warm for twelve hours", "en-US", 0.8),
+    ],
+)
+def test_estimate_voiceover_duration_equivalence_with_legacy_formula(
+    text: str,
+    language: str,
+    speed: float,
+) -> None:
+    """Prove shared estimate_spoken_duration_seconds matches legacy shots.py formula exactly."""
+    import re
+
+    stripped = text.strip()
+    effective_speed = speed if speed > 0 else 1.0
+    cjk_re = re.compile(r"[\u3400-\u9fff]")
+    latin_re = re.compile(r"\b[\w'-]+\b")
+    cjk_count = len(cjk_re.findall(stripped))
+    latin_words = len(latin_re.findall(cjk_re.sub(" ", stripped)))
+    if language.lower().startswith("zh") or cjk_count > 0:
+        expected = ((cjk_count / 4.0) + (latin_words / 2.5)) / effective_speed
+    else:
+        expected = (latin_words / 2.5) / effective_speed
+
+    assert estimate_spoken_duration_seconds(text, language=language, speed=speed) == expected
+    assert estimate_voiceover_duration_seconds(text, language=language, speed=speed) == expected
 
 
 # ---------------------------------------------------------------------------

@@ -314,13 +314,29 @@ def validate_shot_voiceover_duration(
     duration_seconds: int,
     language: str | None = None,
     speed: float = 1.0,
+    strict_budget: bool = False,
 ) -> float:
-    """Reject over-budget voiceover lines before incurring paid TTS (0.25s breath margin)."""
+    """Reject over-budget voiceover lines before incurring paid TTS.
+
+    Defaults to the legacy ``duration * 1.25 + 0.5`` ceiling so historical v1
+    15s patterns (e.g., 2s opening shot with an 8-char Chinese claim) never
+    regress. Callers with ``voiceover_mode="embedded_claim"`` (v2) pass
+    ``strict_budget=True`` to enforce the ``duration - 0.25s`` breath margin.
+    """
     estimated = estimate_voiceover_duration_seconds(text, language=language, speed=speed)
-    if not text.strip():
-        return 0.0
-    ceiling = max(0.0, float(duration_seconds) - VOICEOVER_BREATH_MARGIN_SECONDS)
-    if estimated > ceiling + 1e-9:
+    if strict_budget:
+        if not text.strip():
+            return 0.0
+        ceiling = max(0.0, float(duration_seconds) - VOICEOVER_BREATH_MARGIN_SECONDS)
+        if estimated > ceiling + 1e-9:
+            raise VoiceoverTooLongError(
+                f"Estimated voiceover duration ({estimated:.2f}s) exceeds shot duration "
+                f"budget ({duration_seconds}s, allowed ceiling {ceiling:.2f}s)."
+            )
+        return estimated
+
+    ceiling = duration_seconds * 1.25 + 0.5
+    if estimated > ceiling:
         raise VoiceoverTooLongError(
             f"Estimated voiceover duration ({estimated:.2f}s) exceeds shot duration "
             f"budget ({duration_seconds}s, allowed ceiling {ceiling:.2f}s)."

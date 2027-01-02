@@ -875,7 +875,7 @@ async def test_bound_storyboard_with_bad_voiceover_rejected_before_approval_and_
             assert sb is not None
             bad_draft = dict(sb.draft)
             bad_shots = [dict(s) for s in bad_draft["shots"]]
-            bad_shots[0]["voiceover"] = "完全编造文案"
+            bad_shots[0]["voiceover"] = "完全编造的口播文案"
             bad_draft["shots"] = bad_shots
             bad_sb_id = uuid4()
             bad_digest = hashlib.sha256(bad_sb_id.bytes).hexdigest()
