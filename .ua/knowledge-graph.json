@@ -132564,6 +132564,22 @@
         "pytest"
       ],
       "complexity": "moderate"
+    },
+    {
+      "id": "file:apps/api/tests/integration/video/test_w6_i3_review_fixes.py",
+      "type": "file",
+      "name": "test_w6_i3_review_fixes.py",
+      "filePath": "apps/api/tests/integration/video/test_w6_i3_review_fixes.py",
+      "summary": "W6-I3 PR #50 审查修复集成测试：覆盖 en-US 项目缺省 locale 继承、显式 zh-CN 仍走 B9、以及腾讯云大模型/精品音色 TTS 完整成本预留与结算回执。",
+      "tags": [
+        "python",
+        "code",
+        "test",
+        "video",
+        "pytest",
+        "integration"
+      ],
+      "complexity": "moderate"
     }
   ],
   "edges": [
@@ -294952,6 +294968,21 @@
       "source": "file:apps/api/app/adapters/media/ffmpeg_assembler.py",
       "target": "file:apps/api/tests/unit/media/test_ffmpeg_multilingual_subtitles.py",
       "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/application/video_shots.py",
+      "target": "file:apps/api/tests/integration/video/test_w6_i3_review_fixes.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/application/video_shot_executor.py",
+      "target": "file:apps/api/tests/integration/video/test_w6_i3_review_fixes.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/adapters/providers/tencent_cloud_tts.py",
+      "target": "file:apps/api/tests/integration/video/test_w6_i3_review_fixes.py",
+      "type": "tested_by"
     }
   ],
   "layers": [
@@ -296255,7 +296286,8 @@
         "file:apps/api/tests/unit/media/test_w6_i3_music_catalog.py",
         "file:apps/api/tests/unit/video/test_w6_i3_ass_subtitles.py",
         "file:apps/api/tests/unit/providers/test_w6_i3_tencent_cloud_tts.py",
-        "file:apps/api/tests/unit/video/test_w6_i3_avatar_rights_and_post.py"
+        "file:apps/api/tests/unit/video/test_w6_i3_avatar_rights_and_post.py",
+        "file:apps/api/tests/integration/video/test_w6_i3_review_fixes.py"
       ]
     },
     {

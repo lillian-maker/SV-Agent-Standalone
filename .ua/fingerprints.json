@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "gitCommitHash": "936e3396d37c79489af72fcbd60367284b0b16a9",
-  "generatedAt": "2027-01-02T04:46:12.517796Z",
+  "gitCommitHash": "c5e147aabceb301b1ea0f15d3d8330ceb50b28b0",
+  "generatedAt": "2027-01-02T05:04:52.340921Z",
   "files": {
     ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md": {
       "filePath": ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md",
@@ -17323,152 +17323,142 @@
     },
     "apps/api/app/api/routes/studio.py": {
       "filePath": "apps/api/app/api/routes/studio.py",
-      "contentHash": "0a7bc1da99a7500fdf258c55803fc49a13e1c1c0d381a5963c1f3859cf1e6d37",
+      "contentHash": "f60f6c7c93026940b45c62bfd4fe8be59d8651990a72e808cd610e75019fdd15",
       "functions": [
         {
           "name": "_utc_iso",
           "params": [
             "dt"
           ],
-          "exported": true,
-          "lineCount": 4,
-          "returnType": "str | None"
+          "returnType": "str | None",
+          "exported": false,
+          "lineCount": 4
         },
         {
           "name": "_cursor_iso",
           "params": [
             "dt"
           ],
-          "exported": true,
-          "lineCount": 3,
-          "returnType": "str"
+          "returnType": "str",
+          "exported": false,
+          "lineCount": 3
         },
         {
           "name": "_parse_cursor_dt",
           "params": [
             "raw"
           ],
-          "exported": true,
-          "lineCount": 5,
-          "returnType": "datetime"
+          "returnType": "datetime",
+          "exported": false,
+          "lineCount": 5
         },
         {
           "name": "_object_store",
           "params": [
             "output_root"
           ],
-          "exported": true,
-          "lineCount": 20,
-          "returnType": "DualWriteObjectStore"
+          "returnType": "DualWriteObjectStore",
+          "exported": false,
+          "lineCount": 20
         },
         {
           "name": "_raise_rate_limit",
           "params": [
             "exc"
           ],
-          "exported": true,
-          "lineCount": 8,
-          "returnType": "ApiProblem"
+          "returnType": "ApiProblem",
+          "exported": false,
+          "lineCount": 8
         },
         {
           "name": "_shot_domain_problem",
           "params": [
             "exc"
           ],
-          "exported": true,
-          "lineCount": 45,
-          "returnType": "ApiProblem"
+          "returnType": "ApiProblem",
+          "exported": false,
+          "lineCount": 45
         },
         {
           "name": "_derive_fast_mode",
           "params": [
             "project"
           ],
-          "exported": true,
-          "lineCount": 9,
-          "returnType": "bool"
+          "returnType": "bool",
+          "exported": false,
+          "lineCount": 9
         },
         {
           "name": "_shot_error_user_message",
           "params": [
             "error_code"
           ],
-          "exported": true,
-          "lineCount": 4,
-          "returnType": "str | None"
+          "returnType": "str | None",
+          "exported": false,
+          "lineCount": 4
         },
         {
           "name": "_resolve_product_titles",
           "params": [
-            "session",
-            "tenant_id",
-            "projects"
+            "session"
           ],
-          "exported": true,
-          "lineCount": 51,
-          "returnType": "dict[UUID, str]"
+          "returnType": "dict[UUID, str]",
+          "exported": false,
+          "lineCount": 51
         },
         {
           "name": "_load_fact_project_references",
           "params": [
-            "session",
-            "tenant_id",
-            "product_id",
-            "fact_ids"
+            "session"
           ],
-          "exported": true,
-          "lineCount": 71,
-          "returnType": "dict[UUID, tuple[int, list[FactReferencedProjectItem]]]"
+          "returnType": "dict[UUID, tuple[int, list[FactReferencedProjectItem]]]",
+          "exported": false,
+          "lineCount": 71
         },
         {
           "name": "_fact_out",
           "params": [
-            "fact",
-            "referenced_count",
-            "referenced_projects"
+            "fact"
           ],
-          "exported": true,
-          "lineCount": 17,
-          "returnType": "StudioFactOutput"
+          "returnType": "StudioFactOutput",
+          "exported": false,
+          "lineCount": 17
         },
         {
           "name": "_product_detail_out",
           "params": [
-            "view",
-            "fact_refs"
+            "view"
           ],
-          "exported": true,
-          "lineCount": 22,
-          "returnType": "ProductDetailOutput"
+          "returnType": "ProductDetailOutput",
+          "exported": false,
+          "lineCount": 22
         },
         {
           "name": "_context_pointers_out",
           "params": [
-            "project",
-            "tenant_id"
+            "project"
           ],
-          "exported": true,
-          "lineCount": 13,
-          "returnType": "EcosystemContextPointersModel"
+          "returnType": "EcosystemContextPointersModel",
+          "exported": false,
+          "lineCount": 13
         },
         {
           "name": "_gates_out",
           "params": [
-            "project",
-            "shots"
+            "project"
           ],
-          "exported": true,
-          "lineCount": 58,
-          "returnType": "list[GateStateSummary]"
+          "returnType": "list[GateStateSummary]",
+          "exported": false,
+          "lineCount": 58
         },
         {
           "name": "_artifact_exists",
           "params": [
             "project"
           ],
-          "exported": true,
-          "lineCount": 7,
-          "returnType": "bool"
+          "returnType": "bool",
+          "exported": false,
+          "lineCount": 7
         },
         {
           "name": "_shot_media_url",
@@ -17478,85 +17468,73 @@
             "version_number",
             "media_kind"
           ],
-          "exported": true,
-          "lineCount": 10,
-          "returnType": "str"
+          "returnType": "str",
+          "exported": false,
+          "lineCount": 10
         },
         {
           "name": "_studio_derivation_kind",
           "params": [
             "project"
           ],
-          "exported": true,
-          "lineCount": 12,
-          "returnType": "Literal['aspect_ratio', 'multilingual_dub'] | None"
+          "returnType": "Literal['aspect_ratio', 'multilingual_dub'] | None",
+          "exported": false,
+          "lineCount": 12
         },
         {
           "name": "_shot_out",
           "params": [
-            "shot",
-            "latest_error_code",
-            "bound_facts",
-            "keyframe_url",
-            "clip_url",
-            "status_override"
+            "shot"
           ],
-          "exported": true,
-          "lineCount": 37,
-          "returnType": "ShotOutput"
+          "returnType": "ShotOutput",
+          "exported": false,
+          "lineCount": 37
         },
         {
           "name": "_build_shot_outputs",
           "params": [
-            "session",
-            "tenant_id",
-            "shots",
-            "queued_shot_ids"
+            "session"
           ],
-          "exported": true,
-          "lineCount": 116,
-          "returnType": "list[ShotOutput]"
+          "returnType": "list[ShotOutput]",
+          "exported": false,
+          "lineCount": 116
         },
         {
           "name": "_resolve_pending_product_id",
           "params": [
-            "session",
-            "tenant_id",
-            "project"
+            "session"
           ],
-          "exported": true,
-          "lineCount": 23,
-          "returnType": "UUID | None"
+          "returnType": "UUID | None",
+          "exported": false,
+          "lineCount": 23
         },
         {
           "name": "_parse_optional_uuid",
           "params": [
             "raw"
           ],
-          "exported": true,
-          "lineCount": 7,
-          "returnType": "UUID | None"
+          "returnType": "UUID | None",
+          "exported": false,
+          "lineCount": 7
         },
         {
           "name": "_project_detail_out",
           "params": [
             "session",
-            "project",
-            "tenant_id"
+            "project"
           ],
-          "exported": true,
-          "lineCount": 162,
-          "returnType": "StudioProjectDetailOutput"
+          "returnType": "StudioProjectDetailOutput",
+          "exported": false,
+          "lineCount": 162
         },
         {
           "name": "_validate_context_pointers",
           "params": [
-            "pointers",
-            "active_tenant_id"
+            "pointers"
           ],
-          "exported": true,
-          "lineCount": 16,
-          "returnType": "dict[str, Any]"
+          "returnType": "dict[str, Any]",
+          "exported": false,
+          "lineCount": 16
         },
         {
           "name": "_actor_id",
@@ -17564,9 +17542,9 @@
             "request",
             "ctx"
           ],
-          "exported": true,
-          "lineCount": 3,
-          "returnType": "str | None"
+          "returnType": "str | None",
+          "exported": false,
+          "lineCount": 3
         },
         {
           "name": "submit_creation_intent_route",
@@ -17578,9 +17556,9 @@
             "guard",
             "idempotency_key"
           ],
+          "returnType": "CreationIntentOutput | JSONResponse",
           "exported": true,
-          "lineCount": 78,
-          "returnType": "CreationIntentOutput | JSONResponse"
+          "lineCount": 78
         },
         {
           "name": "list_studio_products",
@@ -17591,9 +17569,9 @@
             "limit",
             "q"
           ],
+          "returnType": "StudioProductPage",
           "exported": true,
-          "lineCount": 67,
-          "returnType": "StudioProductPage"
+          "lineCount": 67
         },
         {
           "name": "create_studio_product",
@@ -17602,9 +17580,9 @@
             "session",
             "account_context"
           ],
+          "returnType": "ProductDetailOutput",
           "exported": true,
-          "lineCount": 47,
-          "returnType": "ProductDetailOutput"
+          "lineCount": 47
         },
         {
           "name": "get_studio_product_detail",
@@ -17613,9 +17591,9 @@
             "session",
             "account_context"
           ],
+          "returnType": "ProductDetailOutput",
           "exported": true,
-          "lineCount": 21,
-          "returnType": "ProductDetailOutput"
+          "lineCount": 21
         },
         {
           "name": "batch_update_fact_status",
@@ -17625,9 +17603,9 @@
             "session",
             "account_context"
           ],
+          "returnType": "FactBatchStatusOutput",
           "exported": true,
-          "lineCount": 42,
-          "returnType": "FactBatchStatusOutput"
+          "lineCount": 42
         },
         {
           "name": "list_studio_video_projects",
@@ -17641,9 +17619,9 @@
             "parent_project_id",
             "q"
           ],
+          "returnType": "StudioProjectPage",
           "exported": true,
-          "lineCount": 143,
-          "returnType": "StudioProjectPage"
+          "lineCount": 143
         },
         {
           "name": "create_studio_video_project",
@@ -17654,9 +17632,9 @@
             "account_context",
             "idempotency_key"
           ],
+          "returnType": "StudioProjectDetailOutput | JSONResponse",
           "exported": true,
-          "lineCount": 321,
-          "returnType": "StudioProjectDetailOutput | JSONResponse"
+          "lineCount": 321
         },
         {
           "name": "get_studio_video_project",
@@ -17665,9 +17643,9 @@
             "session",
             "account_context"
           ],
+          "returnType": "StudioProjectDetailOutput",
           "exported": true,
-          "lineCount": 14,
-          "returnType": "StudioProjectDetailOutput"
+          "lineCount": 14
         },
         {
           "name": "cancel_video_project_route",
@@ -17676,9 +17654,9 @@
             "session",
             "account_context"
           ],
+          "returnType": "ProjectCancelOutput",
           "exported": true,
-          "lineCount": 83,
-          "returnType": "ProjectCancelOutput"
+          "lineCount": 83
         },
         {
           "name": "archive_video_project",
@@ -17687,9 +17665,9 @@
             "session",
             "account_context"
           ],
+          "returnType": "StudioProjectDetailOutput",
           "exported": true,
-          "lineCount": 35,
-          "returnType": "StudioProjectDetailOutput"
+          "lineCount": 35
         },
         {
           "name": "unarchive_video_project",
@@ -17698,9 +17676,9 @@
             "session",
             "account_context"
           ],
+          "returnType": "StudioProjectDetailOutput",
           "exported": true,
-          "lineCount": 27,
-          "returnType": "StudioProjectDetailOutput"
+          "lineCount": 27
         },
         {
           "name": "override_project_budget",
@@ -17712,9 +17690,9 @@
             "account_context",
             "idempotency_key"
           ],
+          "returnType": "BudgetOverrideOutput",
           "exported": true,
-          "lineCount": 47,
-          "returnType": "BudgetOverrideOutput"
+          "lineCount": 47
         },
         {
           "name": "list_project_shots",
@@ -17723,9 +17701,9 @@
             "session",
             "account_context"
           ],
+          "returnType": "ShotListOutput",
           "exported": true,
-          "lineCount": 17,
-          "returnType": "ShotListOutput"
+          "lineCount": 17
         },
         {
           "name": "create_project_shot",
@@ -17736,9 +17714,9 @@
             "account_context",
             "idempotency_key"
           ],
+          "returnType": "ShotOutput | JSONResponse",
           "exported": true,
-          "lineCount": 115,
-          "returnType": "ShotOutput | JSONResponse"
+          "lineCount": 115
         },
         {
           "name": "reorder_project_shots",
@@ -17748,9 +17726,9 @@
             "session",
             "account_context"
           ],
+          "returnType": "ShotListOutput",
           "exported": true,
-          "lineCount": 30,
-          "returnType": "ShotListOutput"
+          "lineCount": 30
         },
         {
           "name": "generate_all_shots",
@@ -17760,9 +17738,9 @@
             "account_context",
             "idempotency_key"
           ],
+          "returnType": "BatchShotDispatchOutput | JSONResponse",
           "exported": true,
-          "lineCount": 118,
-          "returnType": "BatchShotDispatchOutput | JSONResponse"
+          "lineCount": 118
         },
         {
           "name": "update_project_shot",
@@ -17773,9 +17751,9 @@
             "session",
             "account_context"
           ],
+          "returnType": "ShotOutput",
           "exported": true,
-          "lineCount": 80,
-          "returnType": "ShotOutput"
+          "lineCount": 80
         },
         {
           "name": "delete_project_shot",
@@ -17785,24 +17763,16 @@
             "session",
             "account_context"
           ],
+          "returnType": "ShotListOutput",
           "exported": true,
-          "lineCount": 29,
-          "returnType": "ShotListOutput"
+          "lineCount": 29
         },
         {
           "name": "_dispatch_single_shot",
-          "params": [
-            "project_id",
-            "shot_id",
-            "operation",
-            "regenerate_reason",
-            "idempotency_key",
-            "session",
-            "tenant_id"
-          ],
-          "exported": true,
-          "lineCount": 110,
-          "returnType": "ShotDispatchOutput | JSONResponse"
+          "params": [],
+          "returnType": "ShotDispatchOutput | JSONResponse",
+          "exported": false,
+          "lineCount": 110
         },
         {
           "name": "generate_single_shot",
@@ -17813,9 +17783,9 @@
             "account_context",
             "idempotency_key"
           ],
+          "returnType": "ShotDispatchOutput | JSONResponse",
           "exported": true,
-          "lineCount": 16,
-          "returnType": "ShotDispatchOutput | JSONResponse"
+          "lineCount": 16
         },
         {
           "name": "regenerate_single_shot",
@@ -17827,9 +17797,9 @@
             "idempotency_key",
             "payload"
           ],
+          "returnType": "ShotDispatchOutput | JSONResponse",
           "exported": true,
-          "lineCount": 17,
-          "returnType": "ShotDispatchOutput | JSONResponse"
+          "lineCount": 17
         },
         {
           "name": "cancel_single_shot",
@@ -17839,9 +17809,9 @@
             "session",
             "account_context"
           ],
+          "returnType": "ShotOutput",
           "exported": true,
-          "lineCount": 37,
-          "returnType": "ShotOutput"
+          "lineCount": 37
         },
         {
           "name": "list_shot_versions",
@@ -17853,9 +17823,9 @@
             "cursor",
             "limit"
           ],
+          "returnType": "ShotVersionPage",
           "exported": true,
-          "lineCount": 48,
-          "returnType": "ShotVersionPage"
+          "lineCount": 48
         },
         {
           "name": "get_shot_version_media",
@@ -17867,9 +17837,9 @@
             "session",
             "account_context"
           ],
+          "returnType": "FileResponse",
           "exported": true,
-          "lineCount": 117,
-          "returnType": "FileResponse"
+          "lineCount": 117
         },
         {
           "name": "decide_project_gate",
@@ -17881,9 +17851,9 @@
             "session",
             "account_context"
           ],
+          "returnType": "StudioProjectDetailOutput",
           "exported": true,
-          "lineCount": 46,
-          "returnType": "StudioProjectDetailOutput"
+          "lineCount": 46
         },
         {
           "name": "assemble_final_video",
@@ -17894,45 +17864,36 @@
             "idempotency_key",
             "payload"
           ],
+          "returnType": "AssembleDispatchOutput | JSONResponse",
           "exported": true,
-          "lineCount": 155,
-          "returnType": "AssembleDispatchOutput | JSONResponse"
+          "lineCount": 155
         },
         {
           "name": "_derive_media_aspect_ratio",
           "params": [
-            "record",
-            "project_brief"
+            "record"
           ],
-          "exported": true,
-          "lineCount": 22,
-          "returnType": "str | None"
+          "returnType": "str | None",
+          "exported": false,
+          "lineCount": 22
         },
         {
           "name": "_studio_asset_item",
           "params": [
-            "record",
-            "now",
-            "source_project_title",
-            "thumbnail_url",
-            "aspect_ratio",
-            "waiver_blocked"
+            "record"
           ],
-          "exported": true,
-          "lineCount": 37,
-          "returnType": "StudioMediaAssetItem"
+          "returnType": "StudioMediaAssetItem",
+          "exported": false,
+          "lineCount": 37
         },
         {
           "name": "_studio_asset_items",
           "params": [
-            "session",
-            "tenant_id",
-            "records",
-            "now"
+            "session"
           ],
-          "exported": true,
-          "lineCount": 103,
-          "returnType": "list[StudioMediaAssetItem]"
+          "returnType": "list[StudioMediaAssetItem]",
+          "exported": false,
+          "lineCount": 103
         },
         {
           "name": "list_studio_media_assets",
@@ -17946,9 +17907,9 @@
             "q",
             "include_archived"
           ],
+          "returnType": "StudioMediaAssetPage",
           "exported": true,
-          "lineCount": 32,
-          "returnType": "StudioMediaAssetPage"
+          "lineCount": 32
         },
         {
           "name": "get_studio_media_asset",
@@ -17957,9 +17918,9 @@
             "session",
             "account_context"
           ],
+          "returnType": "StudioMediaAssetDetail",
           "exported": true,
-          "lineCount": 27,
-          "returnType": "StudioMediaAssetDetail"
+          "lineCount": 27
         },
         {
           "name": "reuse_media_asset_in_project",
@@ -17971,9 +17932,9 @@
             "account_context",
             "idempotency_key"
           ],
+          "returnType": "StudioProjectDetailOutput | JSONResponse",
           "exported": true,
-          "lineCount": 107,
-          "returnType": "StudioProjectDetailOutput | JSONResponse"
+          "lineCount": 107
         },
         {
           "name": "estimate_credits",
@@ -17982,9 +17943,9 @@
             "session",
             "account_context"
           ],
+          "returnType": "CreditEstimateOutput",
           "exported": true,
-          "lineCount": 62,
-          "returnType": "CreditEstimateOutput"
+          "lineCount": 62
         },
         {
           "name": "get_studio_metadata",
@@ -17992,861 +17953,311 @@
             "session",
             "account_context"
           ],
+          "returnType": "StudioMetadataOutput",
           "exported": true,
-          "lineCount": 59,
-          "returnType": "StudioMetadataOutput"
+          "lineCount": 59
         }
       ],
       "classes": [
         {
           "name": "CreationIntentInput",
           "methods": [],
-          "exported": true,
-          "lineCount": 10
+          "exported": true
         },
         {
           "name": "CreationIntentOutput",
           "methods": [],
-          "exported": true,
-          "lineCount": 17
+          "exported": true
         },
         {
           "name": "StudioFactCreateInput",
           "methods": [],
-          "exported": true,
-          "lineCount": 6
+          "exported": true
         },
         {
           "name": "FactReferencedProjectItem",
           "methods": [],
-          "exported": true,
-          "lineCount": 3
+          "exported": true
         },
         {
           "name": "StudioFactOutput",
           "methods": [],
-          "exported": true,
-          "lineCount": 10
+          "exported": true
         },
         {
           "name": "StudioProductSummary",
           "methods": [],
-          "exported": true,
-          "lineCount": 6
+          "exported": true
         },
         {
           "name": "StudioProductPage",
           "methods": [],
-          "exported": true,
-          "lineCount": 4
+          "exported": true
         },
         {
           "name": "ManualProductCreateInput",
           "methods": [],
-          "exported": true,
-          "lineCount": 7
+          "exported": true
         },
         {
           "name": "ProductDetailOutput",
           "methods": [],
-          "exported": true,
-          "lineCount": 7
+          "exported": true
         },
         {
           "name": "FactBatchStatusInput",
           "methods": [],
-          "exported": true,
-          "lineCount": 5
+          "exported": true
         },
         {
           "name": "FactBatchStatusOutput",
           "methods": [],
-          "exported": true,
-          "lineCount": 3
+          "exported": true
         },
         {
           "name": "EcosystemContextPointersModel",
           "methods": [],
-          "exported": true,
-          "lineCount": 8
+          "exported": true
         },
         {
           "name": "StudioProjectSummary",
           "methods": [],
-          "exported": true,
-          "lineCount": 18
+          "exported": true
         },
         {
           "name": "StudioProjectPage",
           "methods": [],
-          "exported": true,
-          "lineCount": 4
+          "exported": true
         },
         {
           "name": "StudioProjectCreateInput",
           "methods": [],
-          "exported": true,
-          "lineCount": 12
+          "exported": true
         },
         {
           "name": "GateStateSummary",
           "methods": [],
-          "exported": true,
-          "lineCount": 4
+          "exported": true
         },
         {
           "name": "StudioProjectDetailOutput",
           "methods": [],
-          "exported": true,
-          "lineCount": 32
+          "exported": true
         },
         {
           "name": "ProjectCancelOutput",
           "methods": [],
-          "exported": true,
-          "lineCount": 7
+          "exported": true
         },
         {
           "name": "BudgetOverrideInput",
           "methods": [],
-          "exported": true,
-          "lineCount": 8
+          "exported": true
         },
         {
           "name": "BudgetOverrideOutput",
           "methods": [],
-          "exported": true,
-          "lineCount": 9
+          "exported": true
         },
         {
           "name": "ShotBoundFactItem",
           "methods": [],
-          "exported": true,
-          "lineCount": 4
+          "exported": true
         },
         {
           "name": "ShotOutput",
           "methods": [],
-          "exported": true,
-          "lineCount": 29
+          "exported": true
         },
         {
           "name": "ShotListOutput",
           "methods": [],
-          "exported": true,
-          "lineCount": 5
+          "exported": true
         },
         {
           "name": "ShotCreateRequest",
           "methods": [],
-          "exported": true,
-          "lineCount": 20
+          "exported": true
         },
         {
           "name": "ShotUpdateRequest",
           "methods": [],
-          "exported": true,
-          "lineCount": 17
+          "exported": true
         },
         {
           "name": "ShotOrderInput",
           "methods": [],
-          "exported": true,
-          "lineCount": 4
+          "exported": true
         },
         {
           "name": "ShotRegenerateInput",
           "methods": [],
-          "exported": true,
-          "lineCount": 4
+          "exported": true
         },
         {
           "name": "ShotDispatchOutput",
           "methods": [],
-          "exported": true,
-          "lineCount": 17
+          "exported": true
         },
         {
           "name": "BatchShotDispatchOutput",
           "methods": [],
-          "exported": true,
-          "lineCount": 6
+          "exported": true
         },
         {
           "name": "ShotVersionOutput",
           "methods": [],
-          "exported": true,
-          "lineCount": 8
+          "exported": true
         },
         {
           "name": "ShotVersionPage",
           "methods": [],
-          "exported": true,
-          "lineCount": 4
+          "exported": true
         },
         {
           "name": "GateDecisionInput",
           "methods": [],
-          "exported": true,
-          "lineCount": 5
+          "exported": true
         },
         {
           "name": "AssembleInput",
           "methods": [],
-          "exported": true,
-          "lineCount": 6
+          "exported": true
         },
         {
           "name": "AssembleDispatchOutput",
           "methods": [],
-          "exported": true,
-          "lineCount": 5
+          "exported": true
         },
         {
           "name": "StudioMediaAssetItem",
           "methods": [],
-          "exported": true,
-          "lineCount": 17
+          "exported": true
         },
         {
           "name": "StudioMediaAssetDetail",
           "methods": [],
-          "exported": true,
-          "lineCount": 3
+          "exported": true
         },
         {
           "name": "StudioMediaAssetPage",
           "methods": [],
-          "exported": true,
-          "lineCount": 4
+          "exported": true
         },
         {
           "name": "AssetReuseInput",
           "methods": [],
-          "exported": true,
-          "lineCount": 6
+          "exported": true
         },
         {
           "name": "CreditEstimateShotSpecInput",
           "methods": [],
-          "exported": true,
-          "lineCount": 8
+          "exported": true
         },
         {
           "name": "CreditEstimateInput",
           "methods": [],
-          "exported": true,
-          "lineCount": 13
+          "exported": true
         },
         {
           "name": "CreditEstimateBreakdownItem",
           "methods": [],
-          "exported": true,
-          "lineCount": 4
+          "exported": true
         },
         {
           "name": "CreditEstimateOutput",
           "methods": [],
-          "exported": true,
-          "lineCount": 7
+          "exported": true
         },
         {
           "name": "StudioOptionItem",
           "methods": [],
-          "exported": true,
-          "lineCount": 3
+          "exported": true
         },
         {
           "name": "StudioVoiceItem",
           "methods": [],
-          "exported": true,
-          "lineCount": 4
+          "exported": true
         },
         {
           "name": "StudioUploadLimitsOutput",
           "methods": [],
-          "exported": true,
-          "lineCount": 5
+          "exported": true
         },
         {
           "name": "StudioFeatureFlagsOutput",
           "methods": [],
-          "exported": true,
-          "lineCount": 7
+          "exported": true
         },
         {
           "name": "StudioLinksOutput",
           "methods": [],
-          "exported": true,
-          "lineCount": 5
+          "exported": true
         },
         {
           "name": "StudioMetadataOutput",
           "methods": [],
-          "exported": true,
-          "lineCount": 9
+          "exported": true
         }
       ],
       "imports": [
-        {
-          "source": "__future__",
-          "specifiers": [
-            "annotations"
-          ]
-        },
-        {
-          "source": "logging",
-          "specifiers": [
-            "logging"
-          ]
-        },
-        {
-          "source": "math",
-          "specifiers": [
-            "math"
-          ]
-        },
-        {
-          "source": "collections.abc",
-          "specifiers": [
-            "Sequence"
-          ]
-        },
-        {
-          "source": "datetime",
-          "specifiers": [
-            "UTC",
-            "datetime"
-          ]
-        },
-        {
-          "source": "decimal",
-          "specifiers": [
-            "Decimal"
-          ]
-        },
-        {
-          "source": "pathlib",
-          "specifiers": [
-            "Path"
-          ]
-        },
-        {
-          "source": "typing",
-          "specifiers": [
-            "Annotated",
-            "Any",
-            "Literal"
-          ]
-        },
-        {
-          "source": "uuid",
-          "specifiers": [
-            "UUID"
-          ]
-        },
-        {
-          "source": "fastapi",
-          "specifiers": [
-            "APIRouter",
-            "Depends",
-            "Header",
-            "Query",
-            "Request",
-            "status"
-          ]
-        },
-        {
-          "source": "fastapi.responses",
-          "specifiers": [
-            "FileResponse",
-            "JSONResponse"
-          ]
-        },
-        {
-          "source": "pydantic",
-          "specifiers": [
-            "BaseModel",
-            "ConfigDict",
-            "Field"
-          ]
-        },
-        {
-          "source": "sqlalchemy",
-          "specifiers": [
-            "func",
-            "select",
-            "tuple_"
-          ]
-        },
-        {
-          "source": "sqlalchemy",
-          "specifiers": [
-            "update"
-          ]
-        },
-        {
-          "source": "sqlalchemy.exc",
-          "specifiers": [
-            "SQLAlchemyError"
-          ]
-        },
-        {
-          "source": "sqlalchemy.ext.asyncio",
-          "specifiers": [
-            "AsyncSession"
-          ]
-        },
-        {
-          "source": "app.adapters.connectors.import_errors",
-          "specifiers": [
-            "classify_import_error"
-          ]
-        },
-        {
-          "source": "app.adapters.connectors.ssrf",
-          "specifiers": [
-            "SourceFetchBlocked",
-            "SsrfGuard"
-          ]
-        },
-        {
-          "source": "app.adapters.db.delivery_envelope_repository",
-          "specifiers": [
-            "DeliveryEnvelopeRepository"
-          ]
-        },
-        {
-          "source": "app.adapters.db.media_asset_models",
-          "specifiers": [
-            "AssetRenditionRecord",
-            "MediaAssetRecord"
-          ]
-        },
-        {
-          "source": "app.adapters.db.media_asset_repository",
-          "specifiers": [
-            "MediaAssetRepository"
-          ]
-        },
-        {
-          "source": "app.adapters.db.models",
-          "specifiers": [
-            "ProductFactRecord",
-            "ProductSnapshotRecord",
-            "ProductSourceRecord",
-            "ScriptGenerationRecord",
-            "ScriptVersionRecord",
-            "StoryboardVersionRecord"
-          ]
-        },
-        {
-          "source": "app.adapters.db.points_ledger_repository",
-          "specifiers": [
-            "PointsLedgerRepository"
-          ]
-        },
-        {
-          "source": "app.adapters.db.session",
-          "specifiers": [
-            "get_db_session"
-          ]
-        },
-        {
-          "source": "app.adapters.db.video_project_models",
-          "specifiers": [
-            "VideoProjectRecord"
-          ]
-        },
-        {
-          "source": "app.adapters.db.video_project_outbox_repository",
-          "specifiers": [
-            "VideoProjectOutboxRepository"
-          ]
-        },
-        {
-          "source": "app.adapters.db.video_project_repository",
-          "specifiers": [
-            "VideoProjectRepository"
-          ]
-        },
-        {
-          "source": "app.adapters.db.video_shot_models",
-          "specifiers": [
-            "VideoProjectShotRecord",
-            "VideoProjectShotVersionRecord"
-          ]
-        },
-        {
-          "source": "app.adapters.db.video_shot_repository",
-          "specifiers": [
-            "VideoShotRepository"
-          ]
-        },
-        {
-          "source": "app.adapters.storage.object_store",
-          "specifiers": [
-            "DualWriteObjectStore",
-            "build_object_store"
-          ]
-        },
-        {
-          "source": "app.api.account_context",
-          "specifiers": [
-            "AccountContextDependency"
-          ]
-        },
-        {
-          "source": "app.api.problems",
-          "specifiers": [
-            "ApiProblem"
-          ]
-        },
-        {
-          "source": "app.api.routes.product_imports",
-          "specifiers": [
-            "get_ssrf_guard"
-          ]
-        },
-        {
-          "source": "app.api.routes.studio_avatar_dubbing",
-          "specifiers": [
-            "AiDisclosureOutput"
-          ]
-        },
-        {
-          "source": "app.application.budget_overrides",
-          "specifiers": [
-            "BudgetOverrideError",
-            "apply_budget_override"
-          ]
-        },
-        {
-          "source": "app.application.direct_uploads",
-          "specifiers": [
-            "IMAGE_MIME_TYPES",
-            "VIDEO_MIME_TYPES",
-            "DirectUploadError",
-            "require_verified_uploads"
-          ]
-        },
-        {
-          "source": "app.application.media_assets",
-          "specifiers": [
-            "MediaAssetService"
-          ]
-        },
-        {
-          "source": "app.application.outbox",
-          "specifiers": [
-            "VIDEO_PROJECT_TASK_NAME",
-            "publish_job_outbox",
-            "publish_video_project_outbox"
-          ]
-        },
-        {
-          "source": "app.application.points_ledger",
-          "specifiers": [
-            "ArtifactWaivedNotDeliverableError"
-          ]
-        },
-        {
-          "source": "app.application.products",
-          "specifiers": [
-            "FactCommand",
-            "FactStateConflictError",
-            "ProductNotFoundError",
-            "ProductService",
-            "ProductView"
-          ]
-        },
-        {
-          "source": "app.application.studio_credits",
-          "specifiers": [
-            "PriceSpecNotFoundError",
-            "estimate_studio_credits_with_balance"
-          ]
-        },
-        {
-          "source": "app.application.studio_idempotency",
-          "specifiers": [
-            "StudioIdempotencyConflictError",
-            "lookup_idempotency_record",
-            "store_idempotency_record"
-          ]
-        },
-        {
-          "source": "app.application.studio_intents",
-          "specifiers": [
-            "StudioIntentError",
-            "submit_creation_intent"
-          ]
-        },
-        {
-          "source": "app.application.studio_limits",
-          "specifiers": [
-            "BUCKET_STUDIO_HIGH_COST",
-            "BUCKET_STUDIO_WRITE",
-            "RateLimitExceededError",
-            "enforce_concurrent_project_limit",
-            "enforce_tenant_rate_limit_committed"
-          ]
-        },
-        {
-          "source": "app.application.video_projects",
-          "specifiers": [
-            "VideoProjectNotFound",
-            "VideoProjectRunner"
-          ]
-        },
-        {
-          "source": "app.application.video_shots",
-          "specifiers": [
-            "ShotCreateInput"
-          ]
-        },
-        {
-          "source": "app.application.video_shots",
-          "specifiers": [
-            "ShotUpdateInput"
-          ]
-        },
-        {
-          "source": "app.application.video_shots",
-          "specifiers": [
-            "StoryboardNotFoundError",
-            "StoryboardProjectCreateCommand",
-            "VideoShotService",
-            "active_queued_shot_ids"
-          ]
-        },
-        {
-          "source": "app.domain.products.entities",
-          "specifiers": [
-            "FactStatus",
-            "ProductFact"
-          ]
-        },
-        {
-          "source": "app.domain.sage_contracts.error_codes",
-          "specifiers": [
-            "GENERIC_SHOT_USER_MESSAGE",
-            "seller_user_message"
-          ]
-        },
-        {
-          "source": "app.domain.studio.cursors",
-          "specifiers": [
-            "StudioCursorInvalidError",
-            "decode_cursor",
-            "encode_cursor"
-          ]
-        },
-        {
-          "source": "app.domain.video.context_pointers",
-          "specifiers": [
-            "ContextPointerValidationError",
-            "validate_context_pointers"
-          ]
-        },
-        {
-          "source": "app.domain.video.media_assets",
-          "specifiers": [
-            "MediaAssetError",
-            "MediaAssetKind",
-            "MediaAssetNotFoundError",
-            "MediaAssetReuseRole",
-            "MediaAssetReviewNotPassedError",
-            "MediaAssetRightsBlockedError",
-            "default_reuse_role_for_kind",
-            "resolve_media_asset_availability"
-          ]
-        },
-        {
-          "source": "app.domain.video.projects",
-          "specifiers": [
-            "FactBindingMode",
-            "FactBindingRequired",
-            "FactSelectionInvalid",
-            "FactSnapshotMismatch",
-            "FactSnapshotNotReady",
-            "InvalidVideoProjectTransition",
-            "ProjectCancelledError",
-            "VideoProject",
-            "VideoProjectRevisionConflict",
-            "VideoProjectStatus",
-            "VideoStepStatus"
-          ]
-        },
-        {
-          "source": "app.domain.video.scenes",
-          "specifiers": [
-            "GateKey",
-            "SceneKey",
-            "StepKey"
-          ]
-        },
-        {
-          "source": "app.domain.video.shots",
-          "specifiers": [
-            "FactBindingInvalidError",
-            "FactNotConfirmedError",
-            "LegacyProjectReadOnlyError",
-            "ShotConcurrencyLimitError",
-            "ShotDomainError",
-            "ShotDurationInvalidError",
-            "ShotDurationSumMismatchError",
-            "ShotLimitExceededError",
-            "ShotNotFoundError",
-            "ShotOrderInvalidError",
-            "ShotReconcileRequiredError",
-            "ShotsIncompleteError",
-            "ShotStatus",
-            "ShotSubmitActiveError",
-            "StoryboardBindingMismatchError",
-            "StoryboardNotApprovedError",
-            "StoryboardStaleError",
-            "TransitionType",
-            "VideoShot",
-            "VoiceoverTooLongError",
-            "derive_studio_project_status",
-            "project_legacy_single_clip_shot",
-            "studio_gate_key"
-          ]
-        },
-        {
-          "source": "app.domain.video.stream_events",
-          "specifiers": [
-            "EVENT_GATE_DECIDED",
-            "EVENT_PROJECT_CREATED",
-            "build_gate_decided_payload",
-            "build_project_created_payload"
-          ]
-        },
-        {
-          "source": "app.settings",
-          "specifiers": [
-            "settings"
-          ]
-        },
-        {
-          "source": "app.worker.tasks",
-          "specifiers": [
-            "dispatch_job",
-            "dispatch_video_project_step"
-          ]
-        }
-      ],
-      "exports": [
-        "_utc_iso",
-        "_cursor_iso",
-        "_parse_cursor_dt",
-        "_object_store",
-        "_raise_rate_limit",
-        "_shot_domain_problem",
-        "CreationIntentInput",
-        "CreationIntentOutput",
-        "StudioFactCreateInput",
-        "FactReferencedProjectItem",
-        "StudioFactOutput",
-        "StudioProductSummary",
-        "StudioProductPage",
-        "ManualProductCreateInput",
-        "ProductDetailOutput",
-        "FactBatchStatusInput",
-        "FactBatchStatusOutput",
-        "EcosystemContextPointersModel",
-        "StudioProjectSummary",
-        "StudioProjectPage",
-        "StudioProjectCreateInput",
-        "GateStateSummary",
-        "StudioProjectDetailOutput",
-        "ProjectCancelOutput",
-        "BudgetOverrideInput",
-        "BudgetOverrideOutput",
-        "ShotBoundFactItem",
-        "ShotOutput",
-        "ShotListOutput",
-        "ShotCreateRequest",
-        "ShotUpdateRequest",
-        "ShotOrderInput",
-        "ShotRegenerateInput",
-        "ShotDispatchOutput",
-        "BatchShotDispatchOutput",
-        "ShotVersionOutput",
-        "ShotVersionPage",
-        "GateDecisionInput",
-        "AssembleInput",
-        "AssembleDispatchOutput",
-        "StudioMediaAssetItem",
-        "StudioMediaAssetDetail",
-        "StudioMediaAssetPage",
-        "AssetReuseInput",
-        "CreditEstimateShotSpecInput",
-        "CreditEstimateInput",
-        "CreditEstimateBreakdownItem",
-        "CreditEstimateOutput",
-        "StudioOptionItem",
-        "StudioVoiceItem",
-        "StudioUploadLimitsOutput",
-        "StudioFeatureFlagsOutput",
-        "StudioLinksOutput",
-        "StudioMetadataOutput",
-        "_derive_fast_mode",
-        "_shot_error_user_message",
-        "_resolve_product_titles",
-        "_load_fact_project_references",
-        "_fact_out",
-        "_product_detail_out",
-        "_context_pointers_out",
-        "_gates_out",
-        "_artifact_exists",
-        "_shot_media_url",
-        "_studio_derivation_kind",
-        "_shot_out",
-        "_build_shot_outputs",
-        "_resolve_pending_product_id",
-        "_parse_optional_uuid",
-        "_project_detail_out",
-        "_validate_context_pointers",
-        "_actor_id",
-        "submit_creation_intent_route",
-        "list_studio_products",
-        "create_studio_product",
-        "get_studio_product_detail",
-        "batch_update_fact_status",
-        "list_studio_video_projects",
-        "create_studio_video_project",
-        "get_studio_video_project",
-        "cancel_video_project_route",
-        "archive_video_project",
-        "unarchive_video_project",
-        "override_project_budget",
-        "list_project_shots",
-        "create_project_shot",
-        "reorder_project_shots",
-        "generate_all_shots",
-        "update_project_shot",
-        "delete_project_shot",
-        "_dispatch_single_shot",
-        "generate_single_shot",
-        "regenerate_single_shot",
-        "cancel_single_shot",
-        "list_shot_versions",
-        "get_shot_version_media",
-        "decide_project_gate",
-        "assemble_final_video",
-        "_derive_media_aspect_ratio",
-        "_studio_asset_item",
-        "_studio_asset_items",
-        "list_studio_media_assets",
-        "get_studio_media_asset",
-        "reuse_media_asset_in_project",
-        "estimate_credits",
-        "get_studio_metadata"
-      ],
-      "totalLines": 3985,
-      "hasStructuralAnalysis": true
+        "__future__",
+        "app.adapters.connectors.import_errors",
+        "app.adapters.connectors.ssrf",
+        "app.adapters.db.delivery_envelope_repository",
+        "app.adapters.db.media_asset_models",
+        "app.adapters.db.media_asset_repository",
+        "app.adapters.db.models",
+        "app.adapters.db.points_ledger_repository",
+        "app.adapters.db.session",
+        "app.adapters.db.video_project_models",
+        "app.adapters.db.video_project_outbox_repository",
+        "app.adapters.db.video_project_repository",
+        "app.adapters.db.video_shot_models",
+        "app.adapters.db.video_shot_repository",
+        "app.adapters.storage.object_store",
+        "app.api.account_context",
+        "app.api.problems",
+        "app.api.routes.product_imports",
+        "app.api.routes.studio_avatar_dubbing",
+        "app.application.budget_overrides",
+        "app.application.direct_uploads",
+        "app.application.media_assets",
+        "app.application.outbox",
+        "app.application.points_ledger",
+        "app.application.products",
+        "app.application.studio_credits",
+        "app.application.studio_idempotency",
+        "app.application.studio_intents",
+        "app.application.studio_limits",
+        "app.application.video_projects",
+        "app.application.video_shots",
+        "app.domain.products.entities",
+        "app.domain.sage_contracts.error_codes",
+        "app.domain.studio.cursors",
+        "app.domain.video.context_pointers",
+        "app.domain.video.media_assets",
+        "app.domain.video.projects",
+        "app.domain.video.scenes",
+        "app.domain.video.shots",
+        "app.domain.video.stream_events",
+        "app.settings",
+        "app.worker.tasks",
+        "collections.abc",
+        "datetime",
+        "decimal",
+        "fastapi",
+        "fastapi.responses",
+        "logging",
+        "math",
+        "pathlib",
+        "pydantic",
+        "sqlalchemy",
+        "sqlalchemy.exc",
+        "sqlalchemy.ext.asyncio",
+        "typing",
+        "uuid"
+      ]
     },
     "apps/api/app/api/routes/studio_avatar_dubbing.py": {
       "filePath": "apps/api/app/api/routes/studio_avatar_dubbing.py",
@@ -38515,7 +37926,7 @@
     },
     "apps/api/app/application/video_project_executor.py": {
       "filePath": "apps/api/app/application/video_project_executor.py",
-      "contentHash": "cd721a99f3729de64bfbd79b35d6ff91adc1fd2e7c97c4cf0ae4f92bdb6c4c68",
+      "contentHash": "f06257cdcc6ce4033af419369f16a5b74e6ae0d0288e417acd957f8e6fe85615",
       "functions": [
         {
           "name": "_short_idempotency_key",
@@ -40401,8 +39812,19 @@
     },
     "apps/api/app/application/video_shot_executor.py": {
       "filePath": "apps/api/app/application/video_shot_executor.py",
-      "contentHash": "944172eca5bd4bb7c1588c10a6cb83560a011d0fa458e74e2c6e0b6775909f81",
-      "functions": [],
+      "contentHash": "7b18d2533a77d602f36d1111d59f37f6043c505e767ba78b43deb94b833521a4",
+      "functions": [
+        {
+          "name": "_resolve_shot_effective_locale",
+          "params": [
+            "version_locale",
+            "brief"
+          ],
+          "returnType": "str",
+          "exported": false,
+          "lineCount": 14
+        }
+      ],
       "classes": [
         {
           "name": "VideoShotExecutor",
@@ -40479,93 +39901,88 @@
     },
     "apps/api/app/application/video_shots.py": {
       "filePath": "apps/api/app/application/video_shots.py",
-      "contentHash": "e24d1994b82fa34f1b8fb304078dd46329b0e914303475bd9ac7839d8f8b20cb",
+      "contentHash": "6b293c82ab2e9e9615d31af3204bfc5e73a05c91beb2da6f4dbe5e101d50dbe9",
       "functions": [
         {
-          "name": "compute_shot_version_input_digest",
+          "name": "_resolve_project_default_locale",
           "params": [
-            "shot_id",
-            "version",
-            "visual_prompt",
-            "voiceover_text",
-            "caption_text",
-            "duration_seconds",
-            "bound_fact_ids",
-            "model",
-            "resolution",
-            "aspect_ratio",
-            "seed",
-            "shot_kind",
-            "avatar_asset_id",
-            "avatar_owner_scope",
-            "voice_asset_id",
-            "voice_owner_scope",
-            "locale",
-            "target_region",
-            "lip_sync_enabled"
+            "brief"
           ],
+          "returnType": "str",
+          "exported": false,
+          "lineCount": 9
+        },
+        {
+          "name": "_resolve_item_locale",
+          "params": [
+            "raw_locale",
+            "brief"
+          ],
+          "returnType": "str",
+          "exported": false,
+          "lineCount": 6
+        },
+        {
+          "name": "compute_shot_version_input_digest",
+          "params": [],
+          "returnType": "str",
           "exported": true,
-          "lineCount": 53,
-          "returnType": "str"
+          "lineCount": 53
         },
         {
           "name": "_is_quota_or_balance_code",
           "params": [
             "error_code"
           ],
-          "exported": true,
-          "lineCount": 4,
-          "returnType": "bool"
+          "returnType": "bool",
+          "exported": false,
+          "lineCount": 4
         },
         {
           "name": "read_generate_all_queue",
           "params": [
             "project"
           ],
+          "returnType": "tuple[list[UUID], str | None]",
           "exported": true,
-          "lineCount": 22,
-          "returnType": "tuple[list[UUID], str | None]"
+          "lineCount": 22
         },
         {
           "name": "active_queued_shot_ids",
           "params": [
             "project"
           ],
+          "returnType": "set[UUID]",
           "exported": true,
-          "lineCount": 8,
-          "returnType": "set[UUID]"
+          "lineCount": 8
         },
         {
           "name": "_read_cancel_requested_shot_ids",
           "params": [
             "project"
           ],
-          "exported": true,
-          "lineCount": 7,
-          "returnType": "list[str]"
+          "returnType": "list[str]",
+          "exported": false,
+          "lineCount": 7
         },
         {
           "name": "_estimate_shot_reserved_credits",
           "params": [
             "project",
-            "shot",
-            "model",
-            "resolution",
-            "aspect_ratio",
-            "reuse_paid_clip"
+            "shot"
           ],
-          "exported": true,
-          "lineCount": 70,
-          "returnType": "int"
+          "returnType": "int",
+          "exported": false,
+          "lineCount": 70
         },
         {
           "name": "_effective_target_duration",
           "params": [
             "project"
           ],
-          "exported": true,
-          "lineCount": 7,
-          "returnType": "int"
+          "returnType": "int",
+          "exported": false,
+          "lineCount": 7
         },
         {
           "name": "_safe_float",
@@ -40573,62 +39990,55 @@
             "value",
             "default"
           ],
-          "exported": true,
-          "lineCount": 11,
-          "returnType": "float"
+          "returnType": "float",
+          "exported": false,
+          "lineCount": 11
         },
         {
           "name": "attempt_status_is_active",
           "params": [
             "status"
           ],
+          "returnType": "bool",
           "exported": true,
-          "lineCount": 2,
-          "returnType": "bool"
+          "lineCount": 2
         }
       ],
       "classes": [
         {
           "name": "ShotCreateInput",
           "methods": [],
-          "exported": true,
-          "lineCount": 18
+          "exported": true
         },
         {
           "name": "ShotUpdateInput",
           "methods": [],
-          "exported": true,
-          "lineCount": 16
+          "exported": true
         },
         {
           "name": "StoryboardProjectCreateCommand",
           "methods": [],
-          "exported": true,
-          "lineCount": 11
+          "exported": true
         },
         {
           "name": "ShotDispatchResult",
           "methods": [],
-          "exported": true,
-          "lineCount": 5
+          "exported": true
         },
         {
           "name": "BatchShotDispatchPlan",
           "methods": [],
-          "exported": true,
-          "lineCount": 3
+          "exported": true
         },
         {
           "name": "CancelProjectResult",
           "methods": [],
-          "exported": true,
-          "lineCount": 5
+          "exported": true
         },
         {
           "name": "StoryboardNotFoundError",
           "methods": [],
-          "exported": true,
-          "lineCount": 2
+          "exported": true
         },
         {
           "name": "VideoShotService",
@@ -40655,239 +40065,36 @@
             "_validate_b9_shot_fields",
             "_maybe_upgrade_project_sell_card_for_b9_shot"
           ],
-          "exported": true,
-          "lineCount": 1669
+          "exported": true
         }
       ],
       "imports": [
-        {
-          "source": "__future__",
-          "specifiers": [
-            "annotations"
-          ]
-        },
-        {
-          "source": "collections.abc",
-          "specifiers": [
-            "Mapping",
-            "Sequence"
-          ]
-        },
-        {
-          "source": "dataclasses",
-          "specifiers": [
-            "dataclass",
-            "replace"
-          ]
-        },
-        {
-          "source": "datetime",
-          "specifiers": [
-            "UTC",
-            "datetime"
-          ]
-        },
-        {
-          "source": "typing",
-          "specifiers": [
-            "Any"
-          ]
-        },
-        {
-          "source": "uuid",
-          "specifiers": [
-            "UUID",
-            "uuid4"
-          ]
-        },
-        {
-          "source": "sqlalchemy.ext.asyncio",
-          "specifiers": [
-            "AsyncSession"
-          ]
-        },
-        {
-          "source": "app.adapters.db.points_ledger_repository",
-          "specifiers": [
-            "PointsLedgerRepository"
-          ]
-        },
-        {
-          "source": "app.adapters.db.repositories",
-          "specifiers": [
-            "ProductRepository",
-            "ScriptRepository"
-          ]
-        },
-        {
-          "source": "app.adapters.db.video_project_outbox_repository",
-          "specifiers": [
-            "VideoProjectOutboxRepository"
-          ]
-        },
-        {
-          "source": "app.adapters.db.video_project_repository",
-          "specifiers": [
-            "VideoProjectRepository"
-          ]
-        },
-        {
-          "source": "app.adapters.db.video_project_submit_repository",
-          "specifiers": [
-            "ACTIVE_ATTEMPT_STATUSES"
-          ]
-        },
-        {
-          "source": "app.adapters.db.video_shot_repository",
-          "specifiers": [
-            "VideoShotRepository"
-          ]
-        },
-        {
-          "source": "app.application.outbox",
-          "specifiers": [
-            "VIDEO_PROJECT_TASK_NAME"
-          ]
-        },
-        {
-          "source": "app.application.video_project_facts",
-          "specifiers": [
-            "resolve_and_validate_binding",
-            "verify_bound_facts_for_update"
-          ]
-        },
-        {
-          "source": "app.application.video_projects",
-          "specifiers": [
-            "VideoProjectNotFound"
-          ]
-        },
-        {
-          "source": "app.domain.common.canonical",
-          "specifiers": [
-            "canonical_digest"
-          ]
-        },
-        {
-          "source": "app.domain.products.entities",
-          "specifiers": [
-            "FactStatus"
-          ]
-        },
-        {
-          "source": "app.domain.video.budget",
-          "specifiers": [
-            "BudgetLimits"
-          ]
-        },
-        {
-          "source": "app.domain.video.consistency",
-          "specifiers": [
-            "validate_shots_provider_duration_preflight"
-          ]
-        },
-        {
-          "source": "app.domain.video.context_pointers",
-          "specifiers": [
-            "EcosystemContextPointers",
-            "validate_context_pointers"
-          ]
-        },
-        {
-          "source": "app.domain.video.projects",
-          "specifiers": [
-            "FactBindingMode",
-            "FactSnapshotNotReady",
-            "ProjectCancelledError",
-            "VideoProject",
-            "VideoProjectStatus",
-            "VideoStepStatus"
-          ]
-        },
-        {
-          "source": "app.domain.video.scenes",
-          "specifiers": [
-            "GateKey",
-            "SceneKey",
-            "StepKey"
-          ]
-        },
-        {
-          "source": "app.domain.video.shots",
-          "specifiers": [
-            "DEFAULT_TRANSITION_DURATION_SECONDS",
-            "MAX_CONCURRENT_ACTIVE_SHOTS_PER_PROJECT",
-            "FactBindingInvalidError",
-            "FactNotConfirmedError",
-            "LegacyProjectReadOnlyError",
-            "ShotConcurrencyLimitError",
-            "ShotDurationInvalidError",
-            "ShotDurationSumMismatchError",
-            "ShotKind",
-            "ShotLimitExceededError",
-            "ShotNotFoundError",
-            "ShotOrderInvalidError",
-            "ShotReconcileRequiredError",
-            "ShotStatus",
-            "ShotSubmitActiveError",
-            "StoryboardBindingMismatchError",
-            "StoryboardNotApprovedError",
-            "StoryboardStaleError",
-            "TransitionType",
-            "VideoShot",
-            "VideoShotVersion",
-            "derive_studio_project_status",
-            "max_shots_for_target_duration",
-            "project_legacy_single_clip_shot",
-            "shot_version_idempotency_key",
-            "validate_shot_duration",
-            "validate_shot_voiceover_duration",
-            "validate_transition_duration"
-          ]
-        },
-        {
-          "source": "app.domain.video.stream_events",
-          "specifiers": [
-            "EVENT_GATE_AWAITING_DECISION",
-            "EVENT_PROJECT_CANCELLED",
-            "EVENT_PROJECT_CREATED",
-            "EVENT_SHOT_CANCELLED",
-            "EVENT_SHOT_GENERATION_STARTED",
-            "EVENT_SHOT_QUEUED",
-            "EVENT_SHOT_REGENERATING",
-            "EVENT_SHOT_UPDATED",
-            "build_gate_awaiting_decision_payload",
-            "build_project_cancelled_payload",
-            "build_project_created_payload",
-            "build_shot_cancelled_payload",
-            "build_shot_generation_started_payload",
-            "build_shot_queued_payload",
-            "build_shot_regenerating_payload",
-            "build_shot_updated_payload"
-          ]
-        }
-      ],
-      "exports": [
-        "ShotCreateInput",
-        "ShotUpdateInput",
-        "compute_shot_version_input_digest",
-        "StoryboardProjectCreateCommand",
-        "_is_quota_or_balance_code",
-        "read_generate_all_queue",
-        "active_queued_shot_ids",
-        "_read_cancel_requested_shot_ids",
-        "ShotDispatchResult",
-        "BatchShotDispatchPlan",
-        "CancelProjectResult",
-        "StoryboardNotFoundError",
-        "_estimate_shot_reserved_credits",
-        "VideoShotService",
-        "_effective_target_duration",
-        "_safe_float",
-        "attempt_status_is_active"
-      ],
-      "totalLines": 2060,
-      "hasStructuralAnalysis": true
+        "__future__",
+        "app.adapters.db.points_ledger_repository",
+        "app.adapters.db.repositories",
+        "app.adapters.db.video_project_outbox_repository",
+        "app.adapters.db.video_project_repository",
+        "app.adapters.db.video_project_submit_repository",
+        "app.adapters.db.video_shot_repository",
+        "app.application.outbox",
+        "app.application.video_project_facts",
+        "app.application.video_projects",
+        "app.domain.common.canonical",
+        "app.domain.products.entities",
+        "app.domain.video.budget",
+        "app.domain.video.consistency",
+        "app.domain.video.context_pointers",
+        "app.domain.video.projects",
+        "app.domain.video.scenes",
+        "app.domain.video.shots",
+        "app.domain.video.stream_events",
+        "collections.abc",
+        "dataclasses",
+        "datetime",
+        "sqlalchemy.ext.asyncio",
+        "typing",
+        "uuid"
+      ]
     },
     "apps/api/app/application/video_stream_events.py": {
       "filePath": "apps/api/app/application/video_stream_events.py",
@@ -150947,7 +150154,7 @@
     },
     "apps/api/app/adapters/providers/tencent_cloud_tts.py": {
       "filePath": "apps/api/app/adapters/providers/tencent_cloud_tts.py",
-      "contentHash": "e30dbb81d2d0cb53b0311524a51e6f0dcbd13c9c33dc3901038e204f2229b8b2",
+      "contentHash": "86139771d214c54b1b090a2f777fd1f32206b4dc6b460cb7e23ea41e0fc315d2",
       "functions": [
         {
           "name": "resolve_english_voice",
@@ -150957,6 +150164,15 @@
           "returnType": "tuple[int, str, int]",
           "exported": true,
           "lineCount": 13
+        },
+        {
+          "name": "resolve_english_tts_model",
+          "params": [
+            "raw_voice"
+          ],
+          "returnType": "str",
+          "exported": true,
+          "lineCount": 4
         },
         {
           "name": "_map_speed_to_tencent_scale",
@@ -151009,6 +150225,7 @@
         {
           "name": "TencentCloudTtsProvider",
           "methods": [
+            "model_for_voice",
             "__init__",
             "synthesize",
             "_post",
@@ -151288,6 +150505,122 @@
         "pathlib",
         "pytest",
         "types",
+        "uuid"
+      ]
+    },
+    "apps/api/tests/integration/video/test_w6_i3_review_fixes.py": {
+      "filePath": "apps/api/tests/integration/video/test_w6_i3_review_fixes.py",
+      "contentHash": "0f12f81daed67be7bdc76809a59e819298aa4a21420dd033eed07414a0306174",
+      "functions": [
+        {
+          "name": "_db_url",
+          "params": [],
+          "returnType": "str",
+          "exported": false,
+          "lineCount": 5
+        },
+        {
+          "name": "_seed_tenant_with_credits",
+          "params": [
+            "factory"
+          ],
+          "returnType": "UUID",
+          "exported": false,
+          "lineCount": 25
+        },
+        {
+          "name": "_create_en_project",
+          "params": [
+            "factory",
+            "tid"
+          ],
+          "returnType": "VideoProject",
+          "exported": false,
+          "lineCount": 26
+        },
+        {
+          "name": "_make_executor",
+          "params": [
+            "factory",
+            "tid",
+            "tmp_path"
+          ],
+          "returnType": "VideoShotExecutor",
+          "exported": false,
+          "lineCount": 22
+        },
+        {
+          "name": "test_en_project_expand_and_create_shot_without_locale_use_native_en_fake_tts",
+          "params": [
+            "tmp_path",
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 101
+        },
+        {
+          "name": "test_http_create_shot_omitting_locale_inherits_project_en_us",
+          "params": [
+            "tmp_path",
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 48
+        },
+        {
+          "name": "test_tencent_cloud_tts_shot_execution_reserves_and_settles_without_unpriced_error",
+          "params": [
+            "tmp_path",
+            "monkeypatch",
+            "voice_id",
+            "expected_model",
+            "expected_unit_price"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 108
+        }
+      ],
+      "classes": [
+        {
+          "name": "_StubProbe",
+          "methods": [
+            "probe",
+            "probe_audio"
+          ],
+          "exported": false
+        }
+      ],
+      "imports": [
+        "__future__",
+        "app.adapters.db.points_ledger_models",
+        "app.adapters.db.tenant_guard",
+        "app.adapters.db.tenant_models",
+        "app.adapters.db.video_project_models",
+        "app.adapters.db.video_project_repository",
+        "app.adapters.providers.b9_factory",
+        "app.adapters.providers.tencent_cloud_tts",
+        "app.application.video_project_journal",
+        "app.application.video_shot_executor",
+        "app.application.video_shots",
+        "app.domain.video.budget",
+        "app.domain.video.projects",
+        "app.domain.video.scenes",
+        "app.ports.media_intake",
+        "app.settings",
+        "base64",
+        "datetime",
+        "decimal",
+        "httpx",
+        "json",
+        "os",
+        "pathlib",
+        "pytest",
+        "sqlalchemy",
+        "sqlalchemy.ext.asyncio",
+        "sqlalchemy.pool",
         "uuid"
       ]
     }
