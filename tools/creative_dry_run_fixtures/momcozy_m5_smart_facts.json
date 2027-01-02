@@ -95,7 +95,7 @@
         "width": 1200,
         "height": 1078
       },
-      "pad_rgb": [250, 248, 245]
+      "pad_rgb": "auto"
     }
   }
 }

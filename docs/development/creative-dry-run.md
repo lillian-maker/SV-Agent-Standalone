@@ -35,7 +35,7 @@ uv run --project apps/api python tools/creative_dry_run.py \
 
 ## 导出产物
 
-- `report.md`：负责人评审用可读报告（脚本/语速校验、合规报告与 4 条必拦探针、6 类镜头路由表、三模型提示词与载荷快照、图片净化对比含 `seamless_extension` / `pad_ratio` / `可作首帧？`、ASS 参数、费用预估与 ¥45 封顶判定、出站请求数）。
+- `report.md`：负责人评审用可读报告（脚本/语速校验、合规报告与 4 条必拦探针、6 类镜头路由表、三模型提示词与载荷快照、图片净化对比含 `填充色`（支持 `pad_rgb: "auto"` 自动取裁剪后四边像素通道中位数）/ `seamless_extension` / `pad_ratio` / `可作首帧？`、ASS 参数、费用预估与 ¥45 封顶判定、出站请求数）。
 - `report.json`：机器可读完整导出数据。
 - `subtitles.ass`：TikTok 风格 ASS 字幕（已校验剥离标签后通过 `fact_gate`）。
 - `cleaned_images/`：传入 `--image-dir` 时导出的确定性净化 9:16 PNG 图（信息图不导出）。

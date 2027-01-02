@@ -118,7 +118,7 @@
         "width": 1200,
         "height": 634
       },
-      "pad_rgb": [245, 242, 236]
+      "pad_rgb": "auto"
     },
     "kp_3.png": {
       "has_product_hero": false,
