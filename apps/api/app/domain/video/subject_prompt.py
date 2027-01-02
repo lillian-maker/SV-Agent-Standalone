@@ -6,7 +6,7 @@ import hashlib
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import urlparse
 from uuid import UUID
 
@@ -406,6 +406,37 @@ def resolve_locked_appearance_text(
                 return candidate
             return cleaned
     return build_product_appearance_lock(spec)
+
+
+_LOCK_PRODUCT_NAME_RE = re.compile(r"\b(?:Product|Brand context)\s*:\s*([^|—\]]+)")
+
+
+def extract_product_name_from_lock(appearance_lock: str) -> str | None:
+    """Extract the product name from a canonical appearance or brand-context lock string."""
+    match = _LOCK_PRODUCT_NAME_RE.search(appearance_lock)
+    if match is None:
+        return None
+    name = match.group(1).strip()
+    return name or None
+
+
+def build_minimal_product_context_lock(
+    *,
+    product_name: str,
+    mode: Literal["absent", "concealed"],
+) -> str:
+    """Build a minimal identity-only lock without Visual/Confirmed specs for absent or concealed shots."""
+    cleaned_name = product_name.strip()
+    if not cleaned_name:
+        raise BoundProductIdentityMissingError("Bound product_name must not be blank.")
+    if mode == "absent":
+        return f"[Brand context: {cleaned_name} — the product does not appear in this shot]"
+    if mode == "concealed":
+        return (
+            f"[Brand context: {cleaned_name} — worn fully concealed under opaque clothing, "
+            "no device visible]"
+        )
+    raise ValueError(f"Unsupported minimal lock mode: {mode!r}")
 
 
 def compose_bound_video_prompt(

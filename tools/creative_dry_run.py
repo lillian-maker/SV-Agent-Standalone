@@ -12,6 +12,7 @@ import base64
 import hashlib
 import importlib
 import json
+import shutil
 import socket
 import struct
 import subprocess
@@ -378,19 +379,30 @@ def _build_bundle(
 
 
 def _convert_image_to_png_bytes(src_path: Path, raw_bytes: bytes) -> bytes:
-    """Convert local JPEG/image files to PNG bytes without mutating ``--image-dir``."""
+    """Convert local JPEG/image files to PNG bytes via ffmpeg without mutating ``--image-dir``."""
     if raw_bytes.startswith(_PNG_SIGNATURE):
         return raw_bytes
-    with tempfile.TemporaryDirectory(prefix="w6i4_img_") as tmp_dir:
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if not ffmpeg_bin:
+        raise RuntimeError(
+            f"ffmpeg is required to convert {src_path.name} to PNG (not found on PATH)."
+        )
+    with tempfile.TemporaryDirectory(prefix="w6fix11_img_") as tmp_dir:
         out_png = Path(tmp_dir) / f"{src_path.stem}.png"
         proc = subprocess.run(
             [
-                "/usr/bin/sips",
-                "-s",
-                "format",
-                "png",
+                ffmpeg_bin,
+                "-v",
+                "error",
+                "-y",
+                "-i",
                 str(src_path),
-                "--out",
+                "-frames:v",
+                "1",
+                "-pix_fmt",
+                "rgb24",
+                "-c:v",
+                "png",
                 str(out_png),
             ],
             capture_output=True,
@@ -399,7 +411,7 @@ def _convert_image_to_png_bytes(src_path: Path, raw_bytes: bytes) -> bytes:
         )
         if proc.returncode != 0 or not out_png.is_file():
             raise RuntimeError(
-                f"Failed to convert {src_path.name} to PNG via sips: {proc.stderr.strip()}"
+                f"Failed to convert {src_path.name} to PNG via ffmpeg: {proc.stderr.strip()}"
             )
         return out_png.read_bytes()
 
@@ -507,6 +519,9 @@ def _run_image_hygiene(
                     "crop_rect": None,
                     "mask_rects": [],
                     "extended_aspect_ratio": None,
+                    "seamless_extension": False,
+                    "pad_ratio": None,
+                    "eligible_as_first_frame": False,
                     "cleaned_output_path": None,
                     "detected_claim_texts": list(detected_claims),
                     "claim_free_attested_by": None,
@@ -550,6 +565,9 @@ def _run_image_hygiene(
                 "crop_rect": record.crop_rect.to_dict() if record.crop_rect else None,
                 "mask_rects": [m.to_dict() for m in record.mask_rects],
                 "extended_aspect_ratio": record.extended_aspect_ratio,
+                "seamless_extension": record.seamless_extension,
+                "pad_ratio": record.pad_ratio,
+                "eligible_as_first_frame": bool(record.seamless_extension),
                 "cleaned_output_path": str(cleaned_path),
                 "detected_claim_texts": list(detected_claims),
                 "claim_free_attested_by": record.claim_free_attested_by,
@@ -834,8 +852,8 @@ def _render_markdown(report: Mapping[str, Any]) -> str:
     else:
         lines.extend(
             [
-                "| 文件 | 分级 | 原尺寸 | 净化尺寸 | `original_sha256` | `cleaned_sha256` | 签认/门禁状态 | 净化图输出 |",
-                "| --- | --- | --- | --- | --- | --- | --- | --- |",
+                "| 文件 | 分级 | 原尺寸 | 净化尺寸 | `seamless_extension` | `pad_ratio` | 可作首帧？ | `original_sha256` | `cleaned_sha256` | 签认/门禁状态 | 净化图输出 |",
+                "| --- | --- | --- | --- | :---: | ---: | :---: | --- | --- | --- | --- |",
             ]
         )
         for item in hygiene:
@@ -853,13 +871,26 @@ def _render_markdown(report: Mapping[str, Any]) -> str:
                 if item["cleaned_size"]
                 else "—"
             )
+            seamless_label = "`True`" if item.get("seamless_extension") else "`False`"
+            pad_val = item.get("pad_ratio")
+            pad_label = (
+                f"{float(pad_val):.4f} ({float(pad_val):.1%})"
+                if isinstance(pad_val, (int, float))
+                else "—"
+            )
+            if item.get("eligible_as_first_frame"):
+                first_frame_label = "是（签认后）"
+            elif item["grade"] != "REJECT_INFOGRAPHIC":
+                first_frame_label = "否（扩边非无缝）"
+            else:
+                first_frame_label = "否"
             out_p = (
                 f"`{item['cleaned_output_path']}`"
                 if item["cleaned_output_path"]
                 else "拒绝导出"
             )
             lines.append(
-                f"| `{item['filename']}` | `{item['grade']}` | {o_sz} | {c_sz} | {o_sha} | {c_sha} | "
+                f"| `{item['filename']}` | `{item['grade']}` | {o_sz} | {c_sz} | {seamless_label} | {pad_label} | {first_frame_label} | {o_sha} | {c_sha} | "
                 f"`{item['attestation_status']}` | {out_p} |"
             )
 
@@ -1006,6 +1037,19 @@ def run_dry_run(
             voiceover_mode=voiceover_mode,
         )
 
+        # Run image hygiene before shot routing so T1 reflects seamless_extension eligibility.
+        resolved_out.mkdir(parents=True, exist_ok=True)
+        image_hygiene = _run_image_hygiene(
+            image_dir=image_dir,
+            facts_data=facts_data,
+            out_dir=resolved_out,
+        )
+        has_seamless_first_frame = (
+            True
+            if image_dir is None
+            else any(item["eligible_as_first_frame"] for item in image_hygiene)
+        )
+
         # Synthetic non-copyrighted placeholder URI purely for routing T1/T2 payload shapes offline.
         placeholder_png = make_synthetic_png(16, 16, bg_rgb=(245, 245, 245))
         placeholder_uri = "data:image/png;base64," + base64.b64encode(
@@ -1086,6 +1130,7 @@ def run_dry_run(
                         if needs_img
                         else None,
                         execution_class=exec_class,
+                        seamless_extension=has_seamless_first_frame,
                     )
                     compiled = compile_video_prompt(
                         PromptCompileInput(
@@ -1133,6 +1178,7 @@ def run_dry_run(
                             "resolution": resolution,
                             "provider_duration_seconds": prov_dur,
                             "input_mode": decision.mode,
+                            "fallback_reason": decision.fallback_reason,
                             "dialect": compiled.model_dialect,
                             "prompt": compiled.prompt,
                             "prompt_length": len(compiled.prompt),
@@ -1214,13 +1260,6 @@ def run_dry_run(
 
         mandatory_probes = _run_mandatory_probes(bundle)
         all_probes_blocked = all(p["blocked"] for p in mandatory_probes)
-
-        resolved_out.mkdir(parents=True, exist_ok=True)
-        image_hygiene = _run_image_hygiene(
-            image_dir=image_dir,
-            facts_data=facts_data,
-            out_dir=resolved_out,
-        )
 
         ass_content = render_ass_subtitles(
             sub_cues,

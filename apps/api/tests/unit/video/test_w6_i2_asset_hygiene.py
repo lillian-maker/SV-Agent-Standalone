@@ -360,3 +360,232 @@ def test_b3_https_hygiene_record_fails_closed_with_unverifiable_bytes() -> None:
     with_bytes = checker.verify(rec, image_bytes=clean_png)
     assert with_bytes.passed is True
     assert with_bytes.error_code is None
+
+
+def _raw_test_rgba_png(
+    width: int,
+    height: int,
+    *,
+    bg_rgba: tuple[int, int, int, int] = (0, 0, 0, 0),
+    rects: tuple[tuple[int, int, int, int, tuple[int, int, int, int]], ...] = (),
+) -> bytes:
+    """Minimal pure-Python 8-bit RGBA (color_type=6) PNG builder for test fixtures."""
+    buf = bytearray(width * height * 4)
+    for idx in range(0, len(buf), 4):
+        buf[idx] = bg_rgba[0]
+        buf[idx + 1] = bg_rgba[1]
+        buf[idx + 2] = bg_rgba[2]
+        buf[idx + 3] = bg_rgba[3]
+    for rx, ry, rw, rh, (r, g, b, a) in rects:
+        for y in range(max(0, ry), min(height, ry + rh)):
+            row_start = y * width * 4
+            for x in range(max(0, rx), min(width, rx + rw)):
+                off = row_start + x * 4
+                buf[off] = r
+                buf[off + 1] = g
+                buf[off + 2] = b
+                buf[off + 3] = a
+
+    raw = bytearray()
+    stride = width * 4
+    for y in range(height):
+        raw.append(0)
+        raw.extend(buf[y * stride : (y + 1) * stride])
+
+    def _chunk(ctype: bytes, payload: bytes) -> bytes:
+        crc = zlib.crc32(ctype + payload) & 0xFFFFFFFF
+        return struct.pack(">I", len(payload)) + ctype + payload + struct.pack(">I", crc)
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + _chunk(b"IHDR", ihdr)
+        + _chunk(b"IDAT", zlib.compress(bytes(raw)))
+        + _chunk(b"IEND", b"")
+    )
+
+
+def _raw_test_gray_alpha_png(
+    width: int,
+    height: int,
+    *,
+    bg_ga: tuple[int, int] = (0, 0),
+    rects: tuple[tuple[int, int, int, int, tuple[int, int]], ...] = (),
+) -> bytes:
+    """Minimal pure-Python 8-bit grayscale+alpha (color_type=4) PNG builder for test fixtures."""
+    buf = bytearray(width * height * 2)
+    for idx in range(0, len(buf), 2):
+        buf[idx] = bg_ga[0]
+        buf[idx + 1] = bg_ga[1]
+    for rx, ry, rw, rh, (g, a) in rects:
+        for y in range(max(0, ry), min(height, ry + rh)):
+            row_start = y * width * 2
+            for x in range(max(0, rx), min(width, rx + rw)):
+                off = row_start + x * 2
+                buf[off] = g
+                buf[off + 1] = a
+
+    raw = bytearray()
+    stride = width * 2
+    for y in range(height):
+        raw.append(0)
+        raw.extend(buf[y * stride : (y + 1) * stride])
+
+    def _chunk(ctype: bytes, payload: bytes) -> bytes:
+        crc = zlib.crc32(ctype + payload) & 0xFFFFFFFF
+        return struct.pack(">I", len(payload)) + ctype + payload + struct.pack(">I", crc)
+
+    ihdr = struct.pack(">IIBBBBB", width, height, 8, 4, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + _chunk(b"IHDR", ihdr)
+        + _chunk(b"IDAT", zlib.compress(bytes(raw)))
+        + _chunk(b"IEND", b"")
+    )
+
+
+def test_f1_read_png_rgb_composites_rgba_and_gray_alpha_and_rejects_non_png() -> None:
+    """F1 red-light: RGBA & gray+alpha composite onto background_rgb; non-PNG raises IMAGE_FORMAT_UNSUPPORTED."""
+    from app.domain.video.asset_hygiene import IMAGE_FORMAT_UNSUPPORTED
+
+    rgba_png = _raw_test_rgba_png(
+        80,
+        100,
+        bg_rgba=(0, 0, 0, 0),
+        rects=(
+            (25, 25, 30, 50, (40, 120, 200, 255)),
+            (10, 10, 4, 4, (0, 0, 0, 128)),
+        ),
+    )
+    w, h, rgb = read_png_rgb(rgba_png)
+    assert (w, h) == (80, 100)
+    assert _pixel_at(rgb, w, 2, 2) == (255, 255, 255)
+    assert _pixel_at(rgb, w, 77, 97) == (255, 255, 255)
+    assert _pixel_at(rgb, w, 40, 50) == (40, 120, 200)
+    semi = _pixel_at(rgb, w, 11, 11)
+    assert all(126 <= c <= 129 for c in semi), f"Unexpected semi-transparent pixel: {semi}"
+
+    # Cleaning RGBA hero onto white 9:16 canvas keeps transparent border white, never black.
+    cleaned_bytes, record = clean_product_image_bytes(
+        rgba_png,
+        grade=AssetHygieneGrade.CLEANABLE_HERO,
+        target_aspect=(9, 16),
+        pad_rgb=(255, 255, 255),
+    )
+    cw, ch, crgb = read_png_rgb(cleaned_bytes)
+    pad_top = (ch - 100) // 2
+    assert _pixel_at(crgb, cw, 2, 2) == (255, 255, 255)
+    assert _pixel_at(crgb, cw, 2, pad_top + 2) == (255, 255, 255)
+    assert _pixel_at(crgb, cw, 40, pad_top + 50) == (40, 120, 200)
+    assert record.seamless_extension is True
+    assert record.pad_ratio > 0.0
+
+    # Grayscale + alpha (color_type=4) composited onto default white and custom warm studio bg.
+    ga_png = _raw_test_gray_alpha_png(
+        40,
+        40,
+        bg_ga=(0, 0),
+        rects=((10, 10, 20, 20, (100, 255)),),
+    )
+    gw, _gh, grgb_white = read_png_rgb(ga_png)
+    assert _pixel_at(grgb_white, gw, 2, 2) == (255, 255, 255)
+    assert _pixel_at(grgb_white, gw, 20, 20) == (100, 100, 100)
+
+    _, _, grgb_warm = read_png_rgb(ga_png, background_rgb=(250, 248, 245))
+    assert _pixel_at(grgb_warm, gw, 2, 2) == (250, 248, 245)
+    assert _pixel_at(grgb_warm, gw, 20, 20) == (100, 100, 100)
+
+    # Non-PNG inputs raise explicit IMAGE_FORMAT_UNSUPPORTED.
+    for bad in (b"\xff\xd8\xff\xe0\x00\x10JFIF", b"not-a-png"):
+        with pytest.raises(ImageHygieneError) as exc_info:
+            read_png_rgb(bad)
+        assert exc_info.value.code == IMAGE_FORMAT_UNSUPPORTED
+
+
+def test_f2_seamless_extension_detection_and_legacy_record_compat() -> None:
+    """F2 red-light: border match determines seamless_extension; legacy records default False."""
+    # Landscape non-solid photo -> seamless_extension=False, pad_ratio > 0.5
+    landscape_png = _raw_test_png(
+        160,
+        100,
+        bg_rgb=(160, 140, 110),
+        rects=((0, 0, 80, 100, (120, 118, 96)),),
+    )
+    _, land_rec = clean_product_image_bytes(
+        landscape_png,
+        grade=AssetHygieneGrade.CLEANABLE_HERO,
+        target_aspect=(9, 16),
+        pad_rgb=(245, 242, 236),
+    )
+    assert land_rec.seamless_extension is False
+    assert land_rec.pad_ratio > 0.5
+
+    # White-bg product photo -> seamless_extension=True, 0 < pad_ratio < 0.5
+    white_hero = _raw_test_png(
+        120,
+        150,
+        bg_rgb=(248, 248, 248),
+        rects=((30, 30, 60, 90, (110, 140, 125)),),
+    )
+    _, white_rec = clean_product_image_bytes(
+        white_hero,
+        grade=AssetHygieneGrade.CLEANABLE_HERO,
+        target_aspect=(9, 16),
+        pad_rgb=(250, 248, 245),
+    )
+    assert white_rec.seamless_extension is True
+    assert 0.0 < white_rec.pad_ratio < 0.5
+
+    # Transparent RGBA product photo -> seamless_extension=True
+    rgba_hero = _raw_test_rgba_png(
+        120,
+        150,
+        bg_rgba=(0, 0, 0, 0),
+        rects=((30, 30, 60, 90, (110, 140, 125, 255)),),
+    )
+    _, rgba_rec = clean_product_image_bytes(
+        rgba_hero,
+        grade=AssetHygieneGrade.CLEANABLE_HERO,
+        target_aspect=(9, 16),
+        pad_rgb=(255, 255, 255),
+    )
+    assert rgba_rec.seamless_extension is True
+    assert rgba_rec.pad_ratio > 0.0
+
+    # Native 9:16 photo with textured edges (no padding required) -> pad_ratio == 0.0, seamless_extension=True
+    native_9x16 = _raw_test_png(90, 160, bg_rgb=(40, 80, 120))
+    _, native_rec = clean_product_image_bytes(
+        native_9x16,
+        grade=AssetHygieneGrade.CLEAN_RAW,
+        target_aspect=(9, 16),
+        pad_rgb=(255, 255, 255),
+    )
+    assert native_rec.pad_ratio == 0.0
+    assert native_rec.seamless_extension is True
+
+    # to_dict / from_mapping round-trip + attest preservation
+    as_dict = land_rec.to_dict()
+    assert as_dict["seamless_extension"] is False
+    assert as_dict["pad_ratio"] == land_rec.pad_ratio
+    restored = ProductImageHygieneRecord.from_mapping(white_rec.to_dict())
+    assert restored.seamless_extension is True
+    assert restored.pad_ratio == white_rec.pad_ratio
+
+    attested = attest_hygiene_record(
+        white_rec,
+        attested_by="qa-reviewer",
+        attested_at="2027-01-02T12:00:00+00:00",
+    )
+    assert attested.seamless_extension is True
+    assert attested.pad_ratio == white_rec.pad_ratio
+
+    # Legacy record missing seamless_extension / pad_ratio defaults to False / 0.0
+    legacy = ProductImageHygieneRecord.from_mapping(
+        {
+            "original_sha256": "a" * 64,
+            "cleaned_sha256": "b" * 64,
+            "grade": AssetHygieneGrade.CLEANABLE_HERO.value,
+        }
+    )
+    assert legacy.seamless_extension is False
+    assert legacy.pad_ratio == 0.0
