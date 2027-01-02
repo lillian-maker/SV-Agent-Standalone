@@ -13,7 +13,12 @@ from app.ports.media_assembly import (
     MediaAssemblyResult,
     TimedAudioTrack,
 )
-from app.ports.media_intake import DownloadedMedia, MediaProbe, MediaProbeError
+from app.ports.media_intake import (
+    DownloadedMedia,
+    MediaProbe,
+    MediaProbeError,
+    MediaProbeResult,
+)
 
 _ALLOWED_SUBTITLE_SUFFIXES: frozenset[str] = frozenset({".srt", ".ass", ".ssa", ".vtt"})
 DEFAULT_SUBTITLE_FONT_NAME = "Noto Sans CJK SC"
@@ -250,32 +255,46 @@ class FfmpegMediaAssembler(MediaAssembler):
             for spec in request.transitions
         )
 
-    async def _probe_duration(self, path: Path, mime_type: str = "video/mp4") -> float | None:
+    async def _probe_media(
+        self, path: Path, mime_type: str = "video/mp4"
+    ) -> MediaProbeResult | None:
         try:
-            media = await self.probe.probe(
+            return await self.probe.probe(
                 DownloadedMedia(path=path, sha256="", size_bytes=0, mime_type=mime_type)
             )
         except MediaProbeError:
             return None
-        return media.duration_seconds
+
+    async def _probe_duration(self, path: Path, mime_type: str = "video/mp4") -> float | None:
+        media = await self._probe_media(path, mime_type=mime_type)
+        return media.duration_seconds if media is not None else None
 
     async def _normalize_clips(self, request: MediaAssemblyRequest, work_dir: Path) -> list[Path]:
-        from app.domain.video.aspect_ratio import build_video_fit_filter
+        from app.domain.video.aspect_ratio import build_video_fit_filter, resolve_clip_fit_mode
 
-        scale = build_video_fit_filter(
-            width=request.width,
-            height=request.height,
-            fit_mode=request.fit_mode,
-            crop_anchor=request.crop_anchor,
-        )
+        need_probe = request.fit_mode == "pad" or bool(request.clip_durations)
         normalized: list[Path] = []
         for index, clip in enumerate(request.clips):
             target = work_dir / f"clip-{index}.mp4"
+            probed = await self._probe_media(clip) if need_probe else None
+            effective_fit_mode = resolve_clip_fit_mode(
+                requested_fit_mode=request.fit_mode,
+                source_width=probed.width if probed is not None else None,
+                source_height=probed.height if probed is not None else None,
+                target_width=request.width,
+                target_height=request.height,
+            )
+            scale = build_video_fit_filter(
+                width=request.width,
+                height=request.height,
+                fit_mode=effective_fit_mode,
+                crop_anchor=request.crop_anchor,
+            )
             vf_parts = [scale, f"fps={request.fps}", "settb=AVTB", "setpts=PTS-STARTPTS"]
             duration_args: list[str] = []
             if request.clip_durations:
                 target_duration = float(request.clip_durations[index])
-                source_duration = await self._probe_duration(clip)
+                source_duration = probed.duration_seconds if probed is not None else None
                 if source_duration is not None and source_duration < target_duration:
                     pad_seconds = max(0.05, target_duration - source_duration + 0.1)
                     vf_parts.append(

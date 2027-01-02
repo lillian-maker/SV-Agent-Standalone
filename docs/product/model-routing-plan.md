@@ -73,7 +73,7 @@
 
 - Kling：`POST /v1/wand/kling/text-to-video`、`/image-to-video`、`/omni-video`、`/motion-control`
 - MiniMax：`POST /v1/wand/minimax-video-v2/generation`、`GET /v1/wand/minimax-video-v2/tasks/{task_id}`
-- PixVerse：`POST /v1/wand/pixverse/text-to-video`、`GET /v1/wand/pixverse/tasks/{task_id}`
+- PixVerse：`POST /v1/wand/pixverse/text-to-video`、`/image-to-video`、`/start-end-to-video`、`/reference-to-video`，`GET /v1/wand/pixverse/tasks/{task_id}`
 - Vidu：`POST /v1/wand/vidu/text-to-video`、`GET /v1/wand/vidu/tasks/{task_id}`
 
 ### 4.1 选中的 5 个视频模型
@@ -153,7 +153,7 @@ VOD AIGC 通过 `CreateAigcImageTask` 创建异步任务，`DescribeTaskDetail` 
 已实现的输入模式：
 
 - 首帧 / 首尾帧：Kling V3/V4、MiniMax H3、PixVerse C1。
-- 参考图 / 参考视频：Kling V4 Omni、MiniMax H3；PixVerse 使用 `img_ids`。
+- 参考图 / 参考视频：Kling V4 Omni、MiniMax H3；PixVerse 图生（`POST /v1/wand/pixverse/image-to-video`）不接受 `aspect_ratio`、输出比例跟随首帧图，且 `img_ids` 仅用于多图模板、不承载参考图；参考图生成改走参考生视频（`POST /v1/wand/pixverse/reference-to-video`），使用 `image_references`（每项 `{"img_id": url, "type": "subject"}`，最多 7 项，支持公网 URL 与 `data:` base64）并显式传递 `aspect_ratio`，共用 `GET /v1/wand/pixverse/tasks/{task_id}` 轮询（出处：腾讯云 TokenHub PixVerse 文档 [国内站](https://cloud.tencent.com/document/product/1823/135325) / [国际站](https://www.tencentcloud.com/document/product/1300/83713)）。
 - 动作控制请求映射：Kling Motion Control V3，`contents` 包含 `image` + `video`，`settings` 包含 `character_orientation`、`audio=off`、`resolution`。
 
 S1-S6 Fast 模式真实 executor 已跑通：

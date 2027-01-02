@@ -33,6 +33,7 @@ from app.ports.video_provider import (
 from app.settings import settings
 
 LOGGER = logging.getLogger(__name__)
+_PIXVERSE_MAX_REFERENCE_IMAGES = 7
 
 
 class TokenHubVideoProvider:
@@ -155,6 +156,10 @@ class TokenHubVideoProvider:
             if has_frames and request.reference_image_urls:
                 raise VideoInputUnsupported(
                     "PixVerse cannot mix first/last frame with reference images."
+                )
+            if len(request.reference_image_urls) > _PIXVERSE_MAX_REFERENCE_IMAGES:
+                raise VideoInputUnsupported(
+                    f"PixVerse supports at most {_PIXVERSE_MAX_REFERENCE_IMAGES} reference images."
                 )
             if request.reference_video_url or request.base_video_url:
                 raise VideoInputUnsupported("PixVerse does not support reference or base video.")
@@ -544,21 +549,33 @@ def _pixverse_payload(
         if request.seed is not None:
             payload["seed"] = request.seed
         return "/wand/pixverse/start-end-to-video", payload
-    if request.first_frame_url or request.reference_image_urls:
-        primary = request.first_frame_url or request.reference_image_urls[0]
+    if request.first_frame_url:
         payload = {
             "model": request.model,
             "prompt": request.prompt,
-            "img_id": primary,
+            "img_id": request.first_frame_url,
             "duration": request.duration_seconds,
             "quality": request.resolution,
             "generate_audio_switch": request.audio,
         }
-        if request.reference_image_urls:
-            payload["img_ids"] = list(request.reference_image_urls)
         if request.seed is not None:
             payload["seed"] = request.seed
         return "/wand/pixverse/image-to-video", payload
+    if request.reference_image_urls:
+        payload = {
+            "model": request.model,
+            "prompt": request.prompt,
+            "image_references": [
+                {"img_id": url, "type": "subject"} for url in request.reference_image_urls
+            ],
+            "aspect_ratio": request.aspect_ratio,
+            "duration": request.duration_seconds,
+            "quality": request.resolution,
+            "generate_audio_switch": request.audio,
+        }
+        if request.seed is not None:
+            payload["seed"] = request.seed
+        return "/wand/pixverse/reference-to-video", payload
     payload = {
         "model": request.model,
         "prompt": request.prompt,

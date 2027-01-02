@@ -306,3 +306,95 @@ def test_blur_pad_vertical_to_horizontal_preserves_edges_and_subtitle_ratio(tmp_
         f"Subtitle shrank too much: 16:9={sub_h_16}/720 ({sub_h_16/720:.4f}) "
         f"vs 9:16={sub_h_9}/1280 ({sub_h_9/1280:.4f})"
     )
+
+
+def _banded_horizontal_clip(
+    path: Path, *, width: int = 1280, height: int = 720, duration: float = 1.5
+) -> Path:
+    """Create a landscape clip with bright red top, green middle, and blue bottom bands."""
+    band_h = height // 3
+    subprocess.run(
+        [
+            "ffmpeg",
+            "-y",
+            "-loglevel",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            f"color=c=red:s={width}x{band_h}:d={duration}:r=24",
+            "-f",
+            "lavfi",
+            "-i",
+            f"color=c=green:s={width}x{band_h}:d={duration}:r=24",
+            "-f",
+            "lavfi",
+            "-i",
+            f"color=c=blue:s={width}x{height - 2 * band_h}:d={duration}:r=24",
+            "-filter_complex",
+            "[0:v][1:v][2:v]vstack=inputs=3[v]",
+            "-map",
+            "[v]",
+            "-an",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            str(path),
+        ],
+        check=True,
+        capture_output=True,
+    )
+    return path
+
+
+def test_default_pad_auto_blur_pads_landscape_clip_in_portrait_project_with_subtitles(
+    tmp_path: Path,
+) -> None:
+    """W5-FIX10: default fit_mode='pad' auto-selects blur_pad for 16:9 clip in 9:16 canvas."""
+    src = _banded_horizontal_clip(tmp_path / "landscape_16x9.mp4", width=1280, height=720, duration=1.5)
+    srt = tmp_path / "zh_caption.srt"
+    srt.write_text("1\n00:00:00,000 --> 00:00:01,500\n纯钛双层真空结构\n", encoding="utf-8")
+    assembler = FfmpegMediaAssembler()
+
+    out_nosub = tmp_path / "auto_blur_9x16_nosub.mp4"
+    out_sub = tmp_path / "auto_blur_9x16_sub.mp4"
+
+    asyncio.run(
+        assembler.compose(
+            MediaAssemblyRequest(
+                clips=(src,),
+                output_path=out_nosub,
+                width=720,
+                height=1280,
+                fps=24,
+            )
+        )
+    )
+    asyncio.run(
+        assembler.compose(
+            MediaAssemblyRequest(
+                clips=(src,),
+                output_path=out_sub,
+                width=720,
+                height=1280,
+                fps=24,
+                subtitles_path=srt,
+            )
+        )
+    )
+
+    assert _probe_dims(out_nosub) == (720, 1280)
+    assert _probe_dims(out_sub) == (720, 1280)
+
+    f_no = _extract_rgb_frame(out_nosub, 720, 1280, 0.5)
+    f_sub = _extract_rgb_frame(out_sub, 720, 1280, 0.5)
+
+    # Top and bottom bars must contain blurred non-black source pixels rather than black letterbox bars.
+    top_r, top_g, top_b = _pixel(f_no, 720, 360, 40)
+    bot_r, bot_g, bot_b = _pixel(f_no, 720, 360, 1240)
+    assert max(top_r, top_g, top_b) > 20, f"Top letterbox unexpectedly black: {(top_r, top_g, top_b)}"
+    assert max(bot_r, bot_g, bot_b) > 20, f"Bottom letterbox unexpectedly black: {(bot_r, bot_g, bot_b)}"
+
+    # Subtitle remains rendered in the lower portion of the frame.
+    assert _subtitle_vertical_span(f_no, f_sub, width=720, height=1280) > 10
