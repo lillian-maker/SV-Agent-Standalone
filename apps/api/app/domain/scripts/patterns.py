@@ -1,20 +1,30 @@
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Literal, cast
+from typing import Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.domain.scripts.audience import AudienceProfileKey, audience_context
+from app.domain.scripts.models import ShotExecutionClassHint, VoiceoverMode
 
 PATTERN_CONTRACT_VERSION: Literal["p1.3c"] = "p1.3c"
+PATTERN_V2_CONTRACT_VERSION: Literal["p2.0"] = "p2.0"
 _COMPILED_PATTERN_CONTRACT_VERSIONS = frozenset(
-    {"p1.3a", "p1.3b", PATTERN_CONTRACT_VERSION}
+    {"p1.3a", "p1.3b", PATTERN_CONTRACT_VERSION, PATTERN_V2_CONTRACT_VERSION}
 )
-PatternLanguage = Literal["en", "zh-CN"]
+PatternLanguage = Literal["en", "en-US", "zh-CN"]
 SUPPORTED_PATTERN_LANGUAGES: tuple[PatternLanguage, ...] = ("en", "zh-CN")
-_SUPPORTED_LANGUAGES = frozenset(SUPPORTED_PATTERN_LANGUAGES)
+V2_SUPPORTED_PATTERN_LANGUAGES: tuple[PatternLanguage, ...] = ("en-US", "en", "zh-CN")
+_SUPPORTED_LANGUAGES = frozenset({"en", "en-US", "zh-CN"})
 _FACT_BOUND_FIELDS = (
     "voiceover",
+    "caption",
+    "product_claims",
+    "supported_fact_ids",
+)
+_V2_FACT_BOUND_FIELDS = (
+    "voiceover",
+    "voiceover_segments",
     "caption",
     "product_claims",
     "supported_fact_ids",
@@ -24,6 +34,12 @@ _SERVER_OWNED_FIELDS = (
     "visual",
     "action",
     "acceptance_shot",
+    "titles",
+    "tags",
+    "shooting_list",
+)
+_V2_SERVER_OWNED_FIELDS = (
+    "phase.purpose",
     "titles",
     "tags",
     "shooting_list",
@@ -80,6 +96,16 @@ class PatternShotDefinition(BaseModel):
     role: str
     fact_role: Literal["required_selected"] = "required_selected"
     budget_weight: int = Field(ge=1)
+    purpose: str | None = None
+    recommended_shot_class: ShotExecutionClassHint | None = None
+
+    def model_dump(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        data: dict[str, Any] = super().model_dump(*args, **kwargs)
+        if data.get("purpose") is None:
+            data.pop("purpose", None)
+        if data.get("recommended_shot_class") is None:
+            data.pop("recommended_shot_class", None)
+        return data
 
 
 class SpeakingRateDefinition(BaseModel):
@@ -128,6 +154,24 @@ class CompiledPatternDefinition(BaseModel):
     cta_policy: CtaPolicyDefinition
     audience_policy: AudiencePolicyDefinition
     acceptance_checks: tuple[str, ...]
+    voiceover_mode: VoiceoverMode = "strict_verbatim"
+    preserve_shot_visuals: bool = False
+
+    def model_dump(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+        data: dict[str, Any] = super().model_dump(*args, **kwargs)
+        if data.get("voiceover_mode") == "strict_verbatim":
+            data.pop("voiceover_mode", None)
+        if data.get("preserve_shot_visuals") is False:
+            data.pop("preserve_shot_visuals", None)
+        raw_shots = data.get("shots")
+        if isinstance(raw_shots, list):
+            for shot_dict in raw_shots:
+                if isinstance(shot_dict, dict):
+                    if shot_dict.get("purpose") is None:
+                        shot_dict.pop("purpose", None)
+                    if shot_dict.get("recommended_shot_class") is None:
+                        shot_dict.pop("recommended_shot_class", None)
+        return data
 
     @property
     def phase_sequence(self) -> tuple[str, ...]:
@@ -136,6 +180,10 @@ class CompiledPatternDefinition(BaseModel):
     @property
     def is_compiled_contract(self) -> bool:
         return self.contract_version in _COMPILED_PATTERN_CONTRACT_VERSIONS
+
+    @property
+    def is_v2_contract(self) -> bool:
+        return self.contract_version == PATTERN_V2_CONTRACT_VERSION
 
     @property
     def shot_roles(self) -> tuple[str, ...]:
@@ -147,6 +195,8 @@ class DurationShotPlan:
     phase_key: str
     role: str
     budget_weight: int
+    purpose: str | None = None
+    recommended_shot_class: ShotExecutionClassHint | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -167,6 +217,7 @@ class CreativePattern:
     name: str
     hook_type: str
     duration_plans: tuple[DurationPatternPlan, ...]
+    is_v2: bool = False
 
     @property
     def supported_durations(self) -> tuple[int, ...]:
@@ -211,8 +262,11 @@ class CreativePattern:
             )
             for phase_key in plan.phase_sequence
         }
+        is_v2 = self.is_v2
         return CompiledPatternDefinition(
-            contract_version=PATTERN_CONTRACT_VERSION,
+            contract_version=(
+                PATTERN_V2_CONTRACT_VERSION if is_v2 else PATTERN_CONTRACT_VERSION
+            ),
             key=self.key,
             version=self.version,
             name=self.name,
@@ -232,6 +286,8 @@ class CreativePattern:
                     phase_key=shot.phase_key,
                     role=shot.role,
                     budget_weight=shot.budget_weight,
+                    purpose=shot.purpose,
+                    recommended_shot_class=shot.recommended_shot_class,
                 )
                 for shot in plan.shots
             ),
@@ -244,8 +300,8 @@ class CreativePattern:
                 max=4.0 if language == "zh-CN" else 2.5,
             ),
             field_policy=FieldPolicyDefinition(
-                fact_bound=_FACT_BOUND_FIELDS,
-                server_owned=_SERVER_OWNED_FIELDS,
+                fact_bound=_V2_FACT_BOUND_FIELDS if is_v2 else _FACT_BOUND_FIELDS,
+                server_owned=_V2_SERVER_OWNED_FIELDS if is_v2 else _SERVER_OWNED_FIELDS,
             ),
             server_owned_copy=ServerOwnedCopyDefinition(
                 visual=f"Show the product clearly in {audience.scene_context}.",
@@ -268,11 +324,22 @@ class CreativePattern:
             audience_policy=AudiencePolicyDefinition(
                 mode="server_owned_profile",
                 allowed_slots=(
-                    "visual", "action", "acceptance_shot", "titles", "tags", "shooting_list"
+                    ("titles", "tags", "shooting_list")
+                    if is_v2
+                    else (
+                        "visual",
+                        "action",
+                        "acceptance_shot",
+                        "titles",
+                        "tags",
+                        "shooting_list",
+                    )
                 ),
                 profile_key=audience.profile_key,
             ),
             acceptance_checks=_ACCEPTANCE_CHECKS,
+            voiceover_mode="embedded_claim" if is_v2 else "strict_verbatim",
+            preserve_shot_visuals=is_v2,
         )
 
 
@@ -397,6 +464,189 @@ CREATIVE_PATTERNS: tuple[CreativePattern, ...] = (
 )
 
 
+def _v2_plan(
+    duration_seconds: int,
+    phase_sequence: tuple[str, ...],
+    shots: tuple[tuple[str, str, str, ShotExecutionClassHint], ...],
+    weights: tuple[int, ...],
+) -> DurationPatternPlan:
+    return DurationPatternPlan(
+        duration_seconds=duration_seconds,
+        phase_sequence=phase_sequence,
+        shots=tuple(
+            DurationShotPlan(
+                phase_key=phase_key,
+                role=role,
+                budget_weight=weights[index],
+                purpose=purpose,
+                recommended_shot_class=shot_class,
+            )
+            for index, (phase_key, role, purpose, shot_class) in enumerate(shots)
+        ),
+    )
+
+
+_V2_SHORT_WEIGHTS = (3, 4, 4, 4)
+_V2_MEDIUM_WEIGHTS = (3, 5, 6, 6, 5, 5)
+_T1 = ShotExecutionClassHint.T1_PRODUCT_HERO_I2V
+_T2 = ShotExecutionClassHint.T2_HAND_INTERACTION_MID
+_T3 = ShotExecutionClassHint.T3_WORN_CONCEALED_LIFESTYLE
+_T4 = ShotExecutionClassHint.T4_PAIN_POINT_BROLL
+_T5 = ShotExecutionClassHint.T5_EMOTIONAL_PAYOFF
+_T6 = ShotExecutionClassHint.T6_STATIC_ENDCARD_PACKSHOT
+
+V2_CREATIVE_PATTERNS: tuple[CreativePattern, ...] = (
+    CreativePattern(
+        "pov_pain_demo_v2",
+        "2.0",
+        "POV Pain to Demo (v2)",
+        "pain_pov",
+        (
+            _v2_plan(
+                15,
+                ("hook", "solution", "cta"),
+                (
+                    ("hook", "problem", "hook", _T4),
+                    ("solution", "demo", "demo", _T2),
+                    ("solution", "hero", "hero", _T1),
+                    ("cta", "cta", "payoff_cta", _T5),
+                ),
+                _V2_SHORT_WEIGHTS,
+            ),
+            _v2_plan(
+                30,
+                ("hook", "problem", "solution", "cta"),
+                (
+                    ("hook", "problem", "hook", _T4),
+                    ("problem", "problem", "pain_escalation", _T4),
+                    ("solution", "demo", "demo", _T2),
+                    ("solution", "hero", "hero", _T1),
+                    ("solution", "result", "result", _T2),
+                    ("cta", "cta", "payoff_cta", _T5),
+                ),
+                _V2_MEDIUM_WEIGHTS,
+            ),
+        ),
+        is_v2=True,
+    ),
+    CreativePattern(
+        "discreet_lifestyle_v2",
+        "2.0",
+        "Discreet Lifestyle Montage (v2)",
+        "identity",
+        (
+            _v2_plan(
+                15,
+                ("hook", "lifestyle", "cta"),
+                (
+                    ("hook", "person", "hook", _T3),
+                    ("lifestyle", "lifestyle", "lifestyle", _T3),
+                    ("lifestyle", "utility", "utility", _T2),
+                    ("cta", "cta", "packshot_cta", _T1),
+                ),
+                _V2_SHORT_WEIGHTS,
+            ),
+            _v2_plan(
+                30,
+                ("hook", "lifestyle", "product", "cta"),
+                (
+                    ("hook", "person", "hook", _T3),
+                    ("lifestyle", "lifestyle", "lifestyle_outdoor", _T3),
+                    ("lifestyle", "lifestyle", "lifestyle_home", _T3),
+                    ("product", "utility", "utility", _T2),
+                    ("product", "hero", "hero", _T1),
+                    ("cta", "cta", "packshot_cta", _T6),
+                ),
+                _V2_MEDIUM_WEIGHTS,
+            ),
+        ),
+        is_v2=True,
+    ),
+    CreativePattern(
+        "skit_reveal_v2",
+        "2.0",
+        "Skit Question & Reveal (v2)",
+        "question_reveal",
+        (
+            _v2_plan(
+                15,
+                ("hook", "reveal", "cta"),
+                (
+                    ("hook", "question", "hook_question", _T3),
+                    ("reveal", "contrast", "reaction_contrast", _T3),
+                    ("reveal", "reveal", "product_reveal", _T1),
+                    ("cta", "cta", "payoff_cta", _T6),
+                ),
+                _V2_SHORT_WEIGHTS,
+            ),
+            _v2_plan(
+                30,
+                ("hook", "reaction", "reveal", "cta"),
+                (
+                    ("hook", "question", "hook_question", _T3),
+                    ("reaction", "contrast", "reaction_contrast", _T3),
+                    ("reveal", "reveal", "product_reveal", _T2),
+                    ("reveal", "hero", "hero", _T1),
+                    ("cta", "payoff", "payoff", _T5),
+                    ("cta", "cta", "payoff_cta", _T6),
+                ),
+                _V2_MEDIUM_WEIGHTS,
+            ),
+        ),
+        is_v2=True,
+    ),
+    CreativePattern(
+        "benefit_list_v2",
+        "2.0",
+        "Fast Benefit List (v2)",
+        "benefit_list",
+        (
+            _v2_plan(
+                15,
+                ("hook", "items", "cta"),
+                (
+                    ("hook", "hook", "hook", _T4),
+                    ("items", "item", "demo", _T2),
+                    ("items", "item", "hero", _T1),
+                    ("cta", "cta", "payoff_cta", _T6),
+                ),
+                _V2_SHORT_WEIGHTS,
+            ),
+            _v2_plan(
+                30,
+                ("hook", "items", "recap", "cta"),
+                (
+                    ("hook", "hook", "hook", _T4),
+                    ("items", "item", "demo", _T2),
+                    ("items", "item", "hero", _T1),
+                    ("items", "item", "demo", _T2),
+                    ("recap", "payoff", "payoff", _T5),
+                    ("cta", "cta", "payoff_cta", _T6),
+                ),
+                _V2_MEDIUM_WEIGHTS,
+            ),
+        ),
+        is_v2=True,
+    ),
+)
+
+ALL_CREATIVE_PATTERNS: tuple[CreativePattern, ...] = (
+    *CREATIVE_PATTERNS,
+    *V2_CREATIVE_PATTERNS,
+)
+
+
+def get_creative_pattern(key: str) -> CreativePattern | None:
+    return next((item for item in ALL_CREATIVE_PATTERNS if item.key == key), None)
+
+
+def is_v2_pattern_key(key: str | None) -> bool:
+    if not key:
+        return False
+    pattern = get_creative_pattern(key)
+    return bool(pattern is not None and pattern.is_v2)
+
+
 def _validate_plan(plan: DurationPatternPlan) -> None:
     if not plan.phase_sequence or not plan.shots:
         raise PatternCompileError("pattern plan must include phases and shots")
@@ -427,7 +677,7 @@ def compile_pattern(
     language: str,
     audience_profile_key: AudienceProfileKey = "general",
 ) -> CompiledPatternDefinition:
-    pattern = next((item for item in CREATIVE_PATTERNS if item.key == key), None)
+    pattern = get_creative_pattern(key)
     if pattern is None:
         raise PatternCompileError(f"pattern is not supported: {key}")
     return pattern.compile(

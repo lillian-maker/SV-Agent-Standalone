@@ -294,7 +294,7 @@ async def test_b7_viral_replication_injects_product_identity_and_reference_image
         job = await vr_svc.create_job(
             reference_upload_id=upload_id,
             product_id=product_id,
-            target_duration_seconds=15,
+            target_duration_seconds=30,
             aspect_ratio="9:16",
             language="zh-CN",
             rights_declaration_input={
