@@ -1333,6 +1333,7 @@ class VideoShotExecutor:
                 "sha256": rendered.sha256,
                 "consistency_mode": "local_ffmpeg",
                 "degraded_fields": [],
+                "fallback_reason": None,
                 "status": "succeeded",
                 "credits": 0,
             },
@@ -1347,6 +1348,7 @@ class VideoShotExecutor:
             "reservation_id": None,
             "consistency_mode": "local_ffmpeg",
             "degraded_fields": [],
+            "fallback_reason": None,
             "reference_image_fallback_reason": None,
         }
 
@@ -1398,6 +1400,11 @@ class VideoShotExecutor:
         product_primary_image_url: str | None = (
             subject_spec.primary_image_url if subject_spec is not None else None
         )
+        primary_image_seamless_extension = (
+            subject_spec.primary_image_seamless_extension
+            if subject_spec is not None
+            else False
+        )
         decision = resolve_shot_video_request(
             model=spec.model_id,
             duration_seconds=provider_duration,
@@ -1407,6 +1414,7 @@ class VideoShotExecutor:
             seed=version.seed,
             audio=False,  # Coordinator approval B2 item (7): native audio defaults OFF.
             execution_class=execution_class,
+            seamless_extension=primary_image_seamless_extension,
         )
         sensitive_category = (
             str(project.brief.get("sensitive_category")).strip()
@@ -1769,6 +1777,7 @@ class VideoShotExecutor:
                 "consistency_mode": decision.mode,
                 "degraded_fields": list(decision.degraded_fields),
                 "reference_image_count": len(decision.reference_image_urls),
+                "fallback_reason": fallback_reason,
                 "reference_image_fallback_reason": fallback_reason,
                 "status": "succeeded",
                 **cost_receipt,
@@ -1784,6 +1793,7 @@ class VideoShotExecutor:
             "reservation_id": attempt_id,
             "consistency_mode": decision.mode,
             "degraded_fields": list(decision.degraded_fields),
+            "fallback_reason": fallback_reason,
             "reference_image_fallback_reason": fallback_reason,
         }
 
