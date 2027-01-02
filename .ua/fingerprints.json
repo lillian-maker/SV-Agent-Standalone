@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "gitCommitHash": "4a5077f9c8cdd8e0acf986ed484f8afaa7cfd2ce",
-  "generatedAt": "2027-01-02T07:15:32.464Z",
+  "gitCommitHash": "0c2a0f139a91cbd873f139281865f9ee5c25e3c2",
+  "generatedAt": "2027-01-02T07:57:01.812Z",
   "files": {
     ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md": {
       "filePath": ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md",
@@ -39679,7 +39679,7 @@
     },
     "apps/api/app/application/video_project_executor.py": {
       "filePath": "apps/api/app/application/video_project_executor.py",
-      "contentHash": "0a208e90bbf90a783af7619e159457fa935bb21d68f64de786ee2268d8721478",
+      "contentHash": "1c74c88c1edf707e9ddf9b669082506d7fa98fb3beb0dbb546d4229af17f3e9d",
       "functions": [
         {
           "name": "_short_idempotency_key",
@@ -40204,7 +40204,7 @@
           ],
           "properties": [],
           "exported": true,
-          "lineCount": 2344
+          "lineCount": 2357
         }
       ],
       "imports": [
@@ -40589,7 +40589,7 @@
         "_video_defaults",
         "_clip_paths"
       ],
-      "totalLines": 4029,
+      "totalLines": 4041,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/application/video_project_facts.py": {
@@ -41963,7 +41963,7 @@
     },
     "apps/api/app/application/video_shot_executor.py": {
       "filePath": "apps/api/app/application/video_shot_executor.py",
-      "contentHash": "1af820f9b5313a097e512b4c596cbf11365c7c2e503c549f63da0387542f0328",
+      "contentHash": "ddc87171f02ff647a5e4a126c8e34ad73a4eb409ed139a711d60b38abe56e359",
       "functions": [
         {
           "name": "_resolve_shot_effective_locale",
@@ -42004,10 +42004,16 @@
           ],
           "properties": [],
           "exported": true,
-          "lineCount": 3450
+          "lineCount": 3460
         }
       ],
       "imports": [
+        {
+          "source": "__future__",
+          "specifiers": [
+            "annotations"
+          ]
+        },
         {
           "source": "hashlib",
           "specifiers": [
@@ -42344,7 +42350,7 @@
         "_resolve_shot_effective_locale",
         "VideoShotExecutor"
       ],
-      "totalLines": 3598,
+      "totalLines": 3607,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/application/video_shots.py": {
@@ -56150,7 +56156,7 @@
     },
     "apps/api/app/domain/video/subject_prompt.py": {
       "filePath": "apps/api/app/domain/video/subject_prompt.py",
-      "contentHash": "ee02368e8c017c4d794dc646351738eb874826a13004b8e0f99868722401844b",
+      "contentHash": "18c24a48d9b7914a024d00a9185c59745901648c15c24e237cc9d871b198e0c9",
       "functions": [
         {
           "name": "sanitize_visual_appearance_text",
@@ -56191,6 +56197,17 @@
           "lineCount": 56
         },
         {
+          "name": "_select_primary_product_image_with_record",
+          "params": [
+            "snapshot_images",
+            "brief",
+            "claim_checker"
+          ],
+          "returnType": "tuple[str | None, str | None, ProductImageHygieneRecord | None]",
+          "exported": true,
+          "lineCount": 74
+        },
+        {
           "name": "select_primary_product_image",
           "params": [
             "snapshot_images",
@@ -56199,7 +56216,7 @@
           ],
           "returnType": "tuple[str | None, str | None]",
           "exported": true,
-          "lineCount": 74
+          "lineCount": 13
         },
         {
           "name": "_is_safe_text",
@@ -56233,7 +56250,7 @@
           ],
           "returnType": "ProductSubjectSpec | None",
           "exported": true,
-          "lineCount": 55
+          "lineCount": 61
         },
         {
           "name": "build_product_appearance_lock",
@@ -56299,7 +56316,7 @@
           "methods": [],
           "properties": [],
           "exported": true,
-          "lineCount": 7
+          "lineCount": 8
         }
       ],
       "imports": [
@@ -56390,7 +56407,10 @@
         "ProductSubjectSpec",
         "is_usable_provider_image_url",
         "select_verified_hygiene_record",
+        "_select_primary_product_image_with_record",
         "select_primary_product_image",
+        "_is_safe_text",
+        "_prioritized_confirmed_specs",
         "build_product_subject_spec",
         "build_product_appearance_lock",
         "resolve_locked_appearance_text",
@@ -56398,7 +56418,7 @@
         "build_minimal_product_context_lock",
         "compose_bound_video_prompt"
       ],
-      "totalLines": 473,
+      "totalLines": 495,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/domain/viral_replication/__init__.py": {
@@ -135743,7 +135763,7 @@
         {
           "name": "ConfirmDialog",
           "params": [
-            "{\n  open,\n  title,\n  description,\n  confirmLabel = \"\u786e\u8ba4\",\n  cancelLabel = \"\u53d6\u6d88\",\n  variant = \"default\",\n  onConfirm,\n  onCancel,\n}"
+            "{\n  open,\n  title,\n  description,\n  confirmLabel = \"确认\",\n  cancelLabel = \"取消\",\n  variant = \"default\",\n  onConfirm,\n  onCancel,\n}"
           ],
           "exported": true,
           "lineCount": 91
@@ -135858,7 +135878,7 @@
         {
           "name": "ErrorStateCard",
           "params": [
-            "{\n  title,\n  message,\n  code,\n  lastUpdatedAt,\n  onRetry,\n  retryLabel = \"\u91cd\u8bd5\u8bfb\u53d6\",\n  actions,\n  className,\n}"
+            "{\n  title,\n  message,\n  code,\n  lastUpdatedAt,\n  onRetry,\n  retryLabel = \"重试读取\",\n  actions,\n  className,\n}"
           ],
           "exported": true,
           "lineCount": 42
@@ -135920,7 +135940,7 @@
         {
           "name": "RouteChunkBoundary",
           "params": [
-            "{\n  resetKey,\n  loadingLabel = \"\u6b63\u5728\u52a0\u8f7d\u9875\u9762\u2026\",\n  onReload,\n  children,\n}"
+            "{\n  resetKey,\n  loadingLabel = \"正在加载页面…\",\n  onReload,\n  children,\n}"
           ],
           "exported": true,
           "lineCount": 20
@@ -159682,6 +159702,405 @@
         "FixtureOracleTests"
       ],
       "totalLines": 326,
+      "hasStructuralAnalysis": true
+    },
+    "apps/api/tests/unit/video/test_w6_fix12_seamless_wiring.py": {
+      "filePath": "apps/api/tests/unit/video/test_w6_fix12_seamless_wiring.py",
+      "contentHash": "9f81a30e497323234f1a3414f8f66e09e9e4a51b0ec08c3c483727c96d932178",
+      "functions": [
+        {
+          "name": "_make_attested_entry",
+          "params": [
+            "bg_rgb",
+            "seamless_extension",
+            "attested",
+            "include_seamless_key"
+          ],
+          "returnType": "tuple[str, dict[str, Any]]",
+          "exported": true,
+          "lineCount": 21
+        },
+        {
+          "name": "_make_bundle",
+          "params": [],
+          "returnType": "FactSnapshotBundle",
+          "exported": true,
+          "lineCount": 28
+        },
+        {
+          "name": "_make_shot_and_version",
+          "params": [
+            "project",
+            "shot_id",
+            "model_id"
+          ],
+          "returnType": "tuple[VideoShot, VideoShotVersion]",
+          "exported": true,
+          "lineCount": 63
+        },
+        {
+          "name": "_make_shot_executor",
+          "params": [
+            "tmp_path",
+            "spy",
+            "journal",
+            "bundle"
+          ],
+          "returnType": "VideoShotExecutor",
+          "exported": true,
+          "lineCount": 25
+        },
+        {
+          "name": "_make_project_executor",
+          "params": [
+            "tmp_path",
+            "spy",
+            "journal"
+          ],
+          "returnType": "VideoProjectStepExecutor",
+          "exported": true,
+          "lineCount": 19
+        },
+        {
+          "name": "_allow_paid",
+          "params": [
+            "_op"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 2
+        },
+        {
+          "name": "test_shot_executor_t1_seamless_true_uses_first_frame",
+          "params": [
+            "tmp_path",
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 60
+        },
+        {
+          "name": "test_shot_executor_t1_seamless_false_degrades_to_reference_images_and_records_fallback_reason",
+          "params": [
+            "tmp_path",
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 83
+        },
+        {
+          "name": "test_legacy_hygiene_record_missing_seamless_extension_defaults_to_false",
+          "params": [
+            "tmp_path",
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 72
+        },
+        {
+          "name": "test_two_records_unattested_seamless_a_and_attested_non_seamless_b_never_borrows_flag",
+          "params": [
+            "tmp_path",
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 127
+        },
+        {
+          "name": "test_project_executor_explicit_first_frame_url_t1_keeps_first_frame_and_product_image_wiring",
+          "params": [
+            "tmp_path",
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 122
+        },
+        {
+          "name": "test_non_t1_shots_t2_and_t3_behavior_unchanged_and_unbound_spec_none",
+          "params": [
+            "tmp_path",
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 150
+        }
+      ],
+      "classes": [
+        {
+          "name": "_StubSessionCtx",
+          "methods": [
+            "__aenter__",
+            "__aexit__",
+            "begin"
+          ],
+          "properties": [],
+          "exported": true,
+          "lineCount": 9
+        },
+        {
+          "name": "_SpyVideoProvider",
+          "methods": [
+            "__init__",
+            "submit",
+            "get_status"
+          ],
+          "properties": [],
+          "exported": true,
+          "lineCount": 21
+        },
+        {
+          "name": "_FakeIntake",
+          "methods": [
+            "download"
+          ],
+          "properties": [],
+          "exported": true,
+          "lineCount": 12
+        },
+        {
+          "name": "_FakeProbe",
+          "methods": [
+            "probe"
+          ],
+          "properties": [],
+          "exported": true,
+          "lineCount": 10
+        },
+        {
+          "name": "_SpyReservation",
+          "methods": [],
+          "properties": [],
+          "exported": true,
+          "lineCount": 5
+        },
+        {
+          "name": "_SpyJournal",
+          "methods": [
+            "__init__",
+            "reserve_video_submit",
+            "record_submitted",
+            "record_provider_completed"
+          ],
+          "properties": [],
+          "exported": true,
+          "lineCount": 16
+        },
+        {
+          "name": "_NeverCancelled",
+          "methods": [
+            "is_cancelled"
+          ],
+          "properties": [],
+          "exported": true,
+          "lineCount": 4
+        }
+      ],
+      "imports": [
+        {
+          "source": "__future__",
+          "specifiers": [
+            "annotations"
+          ]
+        },
+        {
+          "source": "base64",
+          "specifiers": [
+            "base64"
+          ]
+        },
+        {
+          "source": "hashlib",
+          "specifiers": [
+            "hashlib"
+          ]
+        },
+        {
+          "source": "dataclasses",
+          "specifiers": [
+            "dataclass",
+            "replace"
+          ]
+        },
+        {
+          "source": "datetime",
+          "specifiers": [
+            "UTC",
+            "datetime"
+          ]
+        },
+        {
+          "source": "decimal",
+          "specifiers": [
+            "Decimal"
+          ]
+        },
+        {
+          "source": "pathlib",
+          "specifiers": [
+            "Path"
+          ]
+        },
+        {
+          "source": "typing",
+          "specifiers": [
+            "Any"
+          ]
+        },
+        {
+          "source": "uuid",
+          "specifiers": [
+            "uuid4"
+          ]
+        },
+        {
+          "source": "pytest",
+          "specifiers": [
+            "pytest"
+          ]
+        },
+        {
+          "source": "app.application",
+          "specifiers": [
+            "video_project_executor"
+          ]
+        },
+        {
+          "source": "app.application",
+          "specifiers": [
+            "video_shot_executor"
+          ]
+        },
+        {
+          "source": "app.application.video_project_executor",
+          "specifiers": [
+            "VideoProjectStepExecutor"
+          ]
+        },
+        {
+          "source": "app.application.video_shot_executor",
+          "specifiers": [
+            "VideoShotExecutor"
+          ]
+        },
+        {
+          "source": "app.domain.products.entities",
+          "specifiers": [
+            "FactStatus",
+            "ProductFact",
+            "ProductSnapshot"
+          ]
+        },
+        {
+          "source": "app.domain.video.asset_hygiene",
+          "specifiers": [
+            "AssetHygieneGrade",
+            "make_synthetic_png"
+          ]
+        },
+        {
+          "source": "app.domain.video.budget",
+          "specifiers": [
+            "BudgetLimits"
+          ]
+        },
+        {
+          "source": "app.domain.video.consistency",
+          "specifiers": [
+            "ShotExecutionClass"
+          ]
+        },
+        {
+          "source": "app.domain.video.contracts",
+          "specifiers": [
+            "VideoTaskState"
+          ]
+        },
+        {
+          "source": "app.domain.video.fact_gate",
+          "specifiers": [
+            "FactSnapshotBundle"
+          ]
+        },
+        {
+          "source": "app.domain.video.projects",
+          "specifiers": [
+            "FactBindingMode",
+            "VideoProject"
+          ]
+        },
+        {
+          "source": "app.domain.video.scenes",
+          "specifiers": [
+            "SceneKey",
+            "StepKey"
+          ]
+        },
+        {
+          "source": "app.domain.video.shots",
+          "specifiers": [
+            "ShotStatus",
+            "TransitionType",
+            "VideoShot",
+            "VideoShotVersion"
+          ]
+        },
+        {
+          "source": "app.domain.video.subject_prompt",
+          "specifiers": [
+            "build_product_subject_spec",
+            "select_primary_product_image"
+          ]
+        },
+        {
+          "source": "app.ports.media_intake",
+          "specifiers": [
+            "DownloadedMedia",
+            "MediaProbeResult"
+          ]
+        },
+        {
+          "source": "app.ports.video_provider",
+          "specifiers": [
+            "VideoGenerationRequest",
+            "VideoSubmission",
+            "VideoTaskStatus"
+          ]
+        },
+        {
+          "source": "app.settings",
+          "specifiers": [
+            "settings"
+          ]
+        }
+      ],
+      "exports": [
+        "_make_attested_entry",
+        "_make_bundle",
+        "_StubSessionCtx",
+        "_SpyVideoProvider",
+        "_FakeIntake",
+        "_FakeProbe",
+        "_SpyReservation",
+        "_SpyJournal",
+        "_make_shot_and_version",
+        "_NeverCancelled",
+        "_make_shot_executor",
+        "_make_project_executor",
+        "_allow_paid",
+        "test_shot_executor_t1_seamless_true_uses_first_frame",
+        "test_shot_executor_t1_seamless_false_degrades_to_reference_images_and_records_fallback_reason",
+        "test_legacy_hygiene_record_missing_seamless_extension_defaults_to_false",
+        "test_two_records_unattested_seamless_a_and_attested_non_seamless_b_never_borrows_flag",
+        "test_project_executor_explicit_first_frame_url_t1_keeps_first_frame_and_product_image_wiring",
+        "test_non_t1_shots_t2_and_t3_behavior_unchanged_and_unbound_spec_none"
+      ],
+      "totalLines": 935,
       "hasStructuralAnalysis": true
     }
   }
