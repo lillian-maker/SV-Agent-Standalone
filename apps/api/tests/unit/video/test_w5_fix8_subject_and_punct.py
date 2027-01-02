@@ -598,6 +598,16 @@ async def test_legacy_single_clip_video_executor_injects_subject_and_records_fal
             "tone": "factual",
             "duration_seconds": 4,
             "aspect_ratio": "9:16",
+            "product_image_hygiene": [
+                {
+                    "original_sha256": "a" * 64,
+                    "cleaned_sha256": "b" * 64,
+                    "grade": "CLEAN_RAW",
+                    "cleaned_image_url": "https://cdn.example.test/products/nebula-titanium-cup.jpg",
+                    "claim_free_attested_by": "test-reviewer",
+                    "claim_free_attested_at": "2027-01-02T12:00:00+00:00",
+                }
+            ],
         },
         product_id=bundle.product_id,
         fact_snapshot_id=bundle.snapshot.id,

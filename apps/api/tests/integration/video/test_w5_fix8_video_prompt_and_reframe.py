@@ -215,6 +215,19 @@ async def _seed_nebula_product(session: AsyncSession, *, tenant_id: UUID) -> tup
         return view.product_id, view.snapshot.id, confirmed_ids
 
 
+def _attested_hygiene(url: str) -> list[dict[str, str]]:
+    return [
+        {
+            "original_sha256": "a" * 64,
+            "cleaned_sha256": "b" * 64,
+            "grade": "CLEAN_RAW",
+            "cleaned_image_url": url,
+            "claim_free_attested_by": "test-reviewer",
+            "claim_free_attested_at": "2027-01-02T12:00:00+00:00",
+        }
+    ]
+
+
 def _make_shot_executor(
     *,
     factory: async_sessionmaker[AsyncSession],
@@ -343,6 +356,12 @@ async def test_b7_viral_replication_injects_product_identity_and_reference_image
         created = await vr_svc.create_project_from_replicated_storyboard(
             job_id=job.id, created_by_user_id="tester"
         )
+        p_repo_b7 = VideoProjectRepository(db_session, tenant_id=tid)
+        await p_repo_b7.update_brief_fields(
+            created.video_project_id,
+            {"product_image_hygiene": _attested_hygiene(_PRODUCT_IMAGE)},
+            updated_at=now,
+        )
         shot_svc = VideoShotService(db_session, tenant_id=tid)
         shots = await shot_svc.list_shots(created.video_project_id)
         assert shots
@@ -403,6 +422,7 @@ async def test_multishot_appearance_lock_across_3_shots_m2_regen_and_m3b_regen(
                 "tone": "factual",
                 "aspect_ratio": "9:16",
                 "duration_seconds": 15,
+                "product_image_hygiene": _attested_hygiene(_PRODUCT_IMAGE),
             },
             now=now,
             product_id=product_id,
@@ -552,6 +572,11 @@ async def test_b8_batch_variant_includes_product_name_and_reference_image(
             auto_start=True,
         )
         child_id = UUID(batch["variants"][0]["project_id"])
+        await VideoProjectRepository(db_session, tenant_id=tid).update_brief_fields(
+            child_id,
+            {"product_image_hygiene": _attested_hygiene(_PRODUCT_IMAGE)},
+            updated_at=datetime.now(UTC),
+        )
         shots = await VideoShotRepository(db_session, tenant_id=tid).list_shots(child_id)
         assert shots and shots[0].current_version_id is not None
         await db_session.commit()

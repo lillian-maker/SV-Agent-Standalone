@@ -156,6 +156,20 @@ VOD AIGC 通过 `CreateAigcImageTask` 创建异步任务，`DescribeTaskDetail` 
 - 参考图 / 参考视频：Kling V4 Omni、MiniMax H3；PixVerse 图生（`POST /v1/wand/pixverse/image-to-video`）不接受 `aspect_ratio`、输出比例跟随首帧图，且 `img_ids` 仅用于多图模板、不承载参考图；参考图生成改走参考生视频（`POST /v1/wand/pixverse/reference-to-video`），使用 `image_references`（每项 `{"img_id": url, "type": "subject"}`，最多 7 项，支持公网 URL 与 `data:` base64）并显式传递 `aspect_ratio`，共用 `GET /v1/wand/pixverse/tasks/{task_id}` 轮询（出处：腾讯云 TokenHub PixVerse 文档 [国内站](https://cloud.tencent.com/document/product/1823/135325) / [国际站](https://www.tencentcloud.com/document/product/1300/83713)）。
 - 动作控制请求映射：Kling Motion Control V3，`contents` 包含 `image` + `video`，`settings` 包含 `character_orientation`、`audio=off`、`resolution`。
 
+W6-I2 混合镜头路由、商品图净化门禁、提示词方言与 `negative_prompt` 官方文档核验（2027-01-02）：
+
+- 镜头执行分类 `ShotExecutionClass`（`apps/api/app/domain/video/consistency.py`）：
+  - `T1_PRODUCT_HERO_I2V` → `first_frame`（净化并人工签认的商品主图作首帧）；
+  - `T2_HAND_INTERACTION_MID` → `reference_images`（无脸手部单动作；缺参考图支持时安全降级）；
+  - `T3_WORN_CONCEALED_LIFESTYLE` / `T4_PAIN_POINT_BROLL` / `T5_EMOTIONAL_PAYOFF` → `text_only`；
+  - `T6_STATIC_ENDCARD_PACKSHOT` → `local_ffmpeg`（由 `apps/api/app/adapters/media/ffmpeg_endcard.py` 本地渲染轻推 + 叠字定版卡，零视频模型调用、零出站）。
+- 商品图净化门禁（`apps/api/app/domain/video/asset_hygiene.py`）：三档分级（`CLEAN_RAW` / `CLEANABLE_HERO` / `REJECT_INFOGRAPHIC`），纯标准库确定性掩膜/裁剪/扩 9:16（不改商品本体像素、零 OCR 依赖），默认 `ManualAttestationClaimChecker` 校验 `claim_free_attested_by`、`claim_free_attested_at` 与 `cleaned_sha256`；`select_primary_product_image` 不再直接透传未签认官网首图。
+- 三家视频接口 `negative_prompt` 与提示词方言核验（`apps/api/app/domain/video/prompt_compiler.py`、`tokenhub_video.py`）：
+  - **Kling**（[国内站](https://cloud.tencent.com/document/product/1823/135742) / [国际站](https://www.tencentcloud.com/document/product/1300/83714)）：提交接口未声明独立 `negative_prompt` 字段，官方明确 `prompt` 可同时承载正向与负向描述；`/wand/kling/omni-video`（`kling-video-v4` 带 `refer_image`）支持 `@image_1` 引用语法（仅该模式注入）。
+  - **MiniMax**（[国内站](https://cloud.tencent.com/document/product/1823/135737) / [国际站](https://www.tencentcloud.com/document/product/1300/83715)）：`/wand/minimax-video-v2/generation` 未声明 `negative_prompt` 字段且提示避免传未声明字段；支持海螺方括号运镜标签（如 `[Push in]`、`[Pan right]`、`[Static shot]`）。
+  - **PixVerse**（[国内站](https://cloud.tencent.com/document/product/1823/135325) / [国际站](https://www.tencentcloud.com/document/product/1300/83713)）：4 个提交端点入参表均未声明 `negative_prompt`（仅轮询响应 `Resp.negative_prompt` 存在该字段）；采用动作优先提示词写法。
+  - 因此当前 `TOKENHUB_NEGATIVE_PROMPT_SUPPORTED_ENDPOINTS` 为空集，所有负向质量与敏感品类（如 `wearable_breast_pump` 全遮挡及安全负向词）约束统一折叠进正向提示词（`Avoid: ...`）。
+
 S1-S6 Fast 模式真实 executor 已跑通：
 
 ```text

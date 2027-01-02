@@ -35,6 +35,43 @@ from app.settings import settings
 LOGGER = logging.getLogger(__name__)
 _PIXVERSE_MAX_REFERENCE_IMAGES = 7
 
+# Official Tencent Cloud TokenHub API docs verified 2027-01-02:
+# None of Kling, MiniMax, or PixVerse declare `negative_prompt` as a submit input parameter.
+# Negative constraints are therefore folded into the positive prompt by `domain/video/prompt_compiler.py`.
+TOKENHUB_NEGATIVE_PROMPT_SUPPORTED_ENDPOINTS: frozenset[str] = frozenset()
+TOKENHUB_VIDEO_ENDPOINT_DOCS: dict[str, dict[str, Any]] = {
+    "kling": {
+        "cn_doc": "https://cloud.tencent.com/document/product/1823/135742",
+        "intl_doc": "https://www.tencentcloud.com/document/product/1300/83714",
+        "supports_negative_prompt": False,
+        "notes": "Prompt accepts both positive and negative descriptions; omni-video supports @image_1.",
+    },
+    "minimax": {
+        "cn_doc": "https://cloud.tencent.com/document/product/1823/135737",
+        "intl_doc": "https://www.tencentcloud.com/document/product/1300/83715",
+        "supports_negative_prompt": False,
+        "notes": "Unified content array; undeclared fields discouraged; supports bracketed camera tags.",
+    },
+    "pixverse": {
+        "cn_doc": "https://cloud.tencent.com/document/product/1823/135325",
+        "intl_doc": "https://www.tencentcloud.com/document/product/1300/83713",
+        "supports_negative_prompt": False,
+        "notes": "Resp.negative_prompt appears on task query output only, not on submit input tables.",
+    },
+}
+
+
+def _maybe_attach_negative_prompt(
+    endpoint_path: str,
+    payload: dict[str, Any],
+    request: VideoGenerationRequest,
+) -> dict[str, Any]:
+    """Pass `negative_prompt` strictly on officially documented endpoints only."""
+    del request
+    if endpoint_path not in TOKENHUB_NEGATIVE_PROMPT_SUPPORTED_ENDPOINTS:
+        return payload
+    return payload
+
 
 class TokenHubVideoProvider:
     provider_label = "tokenhub"
@@ -169,12 +206,14 @@ class TokenHubVideoProvider:
         spec: VideoModelSpec, request: VideoGenerationRequest
     ) -> tuple[str, dict[str, Any]]:
         if spec.family is VideoModelFamily.KLING:
-            return _kling_payload(spec, request)
-        if spec.family is VideoModelFamily.MINIMAX:
-            return _minimax_payload(request)
-        if spec.family is VideoModelFamily.PIXVERSE:
-            return _pixverse_payload(request)
-        raise VideoInputUnsupported(f"Unsupported video model family: {spec.family}")
+            path, payload = _kling_payload(spec, request)
+        elif spec.family is VideoModelFamily.MINIMAX:
+            path, payload = _minimax_payload(request)
+        elif spec.family is VideoModelFamily.PIXVERSE:
+            path, payload = _pixverse_payload(request)
+        else:
+            raise VideoInputUnsupported(f"Unsupported video model family: {spec.family}")
+        return path, _maybe_attach_negative_prompt(path, payload, request)
 
     @staticmethod
     def _status_path(spec: VideoModelSpec, task_id: str) -> str:

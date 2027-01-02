@@ -1,7 +1,8 @@
-"""Pure product identity injection, reference image selection, and appearance lock helpers (W5-FIX8)."""
+"""Pure product identity injection, image hygiene gate, and visual appearance lock helpers (W5-FIX8 / W6-I2)."""
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
@@ -13,6 +14,15 @@ from app.domain.scripts.validation import (
     normalize_claim,
     validate_excluded_text,
     validate_prohibited_text,
+)
+from app.domain.video.asset_hygiene import (
+    IMAGE_CLAIM_ATTESTATION_REQUIRED,
+    IMAGE_CONTAINS_UNCONFIRMED_CLAIM,
+    AssetHygieneGrade,
+    ImageHygieneError,
+    ProductImageClaimChecker,
+    ProductImageHygieneRecord,
+    enforce_product_image_hygiene,
 )
 
 _ELIGIBLE_FACT_STATUSES = frozenset({FactStatus.CONFIRMED, FactStatus.LOCKED})
@@ -28,7 +38,46 @@ _VISUAL_CLAIM_TYPE_PRIORITY: tuple[str, ...] = (
     "feature",
 )
 _MAX_CONFIRMED_SPECS = 4
-_MAX_APPEARANCE_NOTES_CHARS = 120
+_MAX_APPEARANCE_NOTES_CHARS = 180
+
+# Strip numeric measurements, claims, awards, certifications, rankings, and efficacy terms
+# from visual appearance locks so video models do not hallucinate garbled text or badges.
+_NON_VISUAL_PHRASE_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\b\d[\d,]*(?:\.\d+)?\s*(?:%|pa|kpa|mpa|oz|ml|l|g|kg|w|v|mah|db|dbm|°f|°c|mins?|minutes?|hrs?|hours?|days?|x|倍|小时|分钟|秒|克|毫克|毫升|升|瓦|万|元)\b\+?", re.IGNORECASE),
+    re.compile(r"\b\d[\d,]*(?:\.\d+)?\s*\+\s*(?:families|users|customers|reviews|modes|jets|bottles|parts|levels)?\b", re.IGNORECASE),
+    re.compile(r"\b(?:global\s+|sales\s+)?no\.?\s*1\b", re.IGNORECASE),
+    re.compile(r"#\s*1\b"),
+    re.compile(r"\b(?:fda\s+approved|fda|hsa/?fsa|bpa[- ]?free|clinically\s+proven|certified|patented|award(?:s|-winning)?|winner|nappa|mom'?s\s+choice|mumsnet|buzzfeed|creative\s+child|mother\s*&\s*baby)\b", re.IGNORECASE),
+    re.compile(r"\b(?:rapid\s+wash|steam\s+sterilization|steriliz\w*|antibacterial|kills?\s+germs?|hygienic\s+storage|boosting\s+[\w\s]+efficiency|efficiency\s+boost|pumping\s+efficiency|water\s+pressure|multi-angle\s+jets?|auto\s+stop|suction\s+levels?|based\s+on\s+internal\s+user\s+feedback|less\s+water\s+than\s+hand\s+washing|internal\s+user\s+feedback)\b", re.IGNORECASE),
+    re.compile(r"(?:\d[\d,]*(?:\.\d+)?\s*(?:小时|分钟|秒|克|千克|毫升|升|倍|%|万|元|天|项|层|档))"),
+    re.compile(r"(?:全球第一|销量第一|榜首|第一品牌|认证|专利|检测|医用|抗菌|除菌|杀菌|消毒|保鲜|保温|保冷|烘干|吸力|水压|效率提升|自动停机|仅重|重)"),
+)
+_NUMERIC_CLAIM_CHECK_RE = re.compile(r"\d")
+
+
+def sanitize_visual_appearance_text(text: str) -> str:
+    """Remove numbers, rankings, certifications, and efficacy terms while keeping visual descriptors."""
+    cleaned = " ".join(text.strip().split())
+    if not cleaned:
+        return ""
+    for pat in _NON_VISUAL_PHRASE_PATTERNS:
+        cleaned = pat.sub("", cleaned)
+    # Remove orphaned punctuation separators left behind after stripping claim clauses.
+    cleaned = re.sub(r"\s*[,;，；|]+\s*(?=[,;，；|]|$)", "", cleaned)
+    cleaned = re.sub(r"^\s*[,;，；|*·-]+\s*", "", cleaned)
+    cleaned = re.sub(r"\s*[,;，；|*·-]+\s*$", "", cleaned)
+    cleaned = re.sub(r"\s{2,}", " ", cleaned)
+    return cleaned.strip()
+
+
+def is_pure_visual_descriptor(text: str) -> bool:
+    """Return True if a claim/note contains no digits, rankings, certs, or efficacy tokens."""
+    stripped = text.strip()
+    if not stripped:
+        return False
+    if _NUMERIC_CLAIM_CHECK_RE.search(stripped):
+        return False
+    return all(pat.search(stripped) is None for pat in _NON_VISUAL_PHRASE_PATTERNS)
 
 
 class BoundProductIdentityMissingError(ValueError):
@@ -59,14 +108,58 @@ def is_usable_provider_image_url(url: str) -> bool:
 def select_primary_product_image(
     snapshot_images: Sequence[str] = (),
     brief: Mapping[str, Any] | None = None,
+    *,
+    claim_checker: ProductImageClaimChecker | None = None,
 ) -> tuple[str | None, str | None]:
-    """Select the primary provider-usable product image URL, or return a fallback reason."""
+    """Select an attested, claim-clean primary product image URL; never pass through raw storefront images."""
+    src = brief or {}
+    saw_rejected = False
+    saw_unattested = False
+
+    hygiene_entries: list[Mapping[str, Any]] = []
+    for key in ("product_image_hygiene", "cleaned_product_images"):
+        raw_entries = src.get(key)
+        if isinstance(raw_entries, Mapping):
+            hygiene_entries.append(raw_entries)
+        elif isinstance(raw_entries, (list, tuple)):
+            for item in raw_entries:
+                if isinstance(item, Mapping):
+                    hygiene_entries.append(item)
+
+    for entry in hygiene_entries:
+        try:
+            record = ProductImageHygieneRecord.from_mapping(entry)
+        except ImageHygieneError as exc:
+            if exc.code == IMAGE_CONTAINS_UNCONFIRMED_CLAIM:
+                saw_rejected = True
+            else:
+                saw_unattested = True
+            continue
+        check = enforce_product_image_hygiene(record, checker=claim_checker)
+        if not check.passed:
+            if (
+                record.grade is AssetHygieneGrade.REJECT_INFOGRAPHIC
+                or check.error_code == IMAGE_CONTAINS_UNCONFIRMED_CLAIM
+            ):
+                saw_rejected = True
+            else:
+                saw_unattested = True
+            continue
+        cleaned_url = (record.cleaned_image_url or "").strip()
+        if cleaned_url and is_usable_provider_image_url(cleaned_url):
+            return cleaned_url, None
+        saw_unattested = True
+
+    if saw_rejected and not saw_unattested:
+        return None, IMAGE_CONTAINS_UNCONFIRMED_CLAIM
+    if saw_unattested:
+        return None, IMAGE_CLAIM_ATTESTATION_REQUIRED
+
     candidates: list[str] = []
     for img in snapshot_images:
         if isinstance(img, str) and img.strip():
             candidates.append(img.strip())
 
-    src = brief or {}
     for list_key in ("product_images", "reference_images"):
         raw = src.get(list_key)
         if isinstance(raw, (list, tuple)):
@@ -82,7 +175,9 @@ def select_primary_product_image(
         return None, None
     for candidate in candidates:
         if is_usable_provider_image_url(candidate):
-            return candidate, None
+            # W6-I2: raw storefront/snapshot images MUST NOT pass straight into video models
+            # without a verified ProductImageHygieneRecord attestation.
+            return None, IMAGE_CLAIM_ATTESTATION_REQUIRED
     return None, "product_image_url_not_provider_accessible"
 
 
@@ -123,6 +218,8 @@ def _prioritized_confirmed_specs(
     specs: list[str] = []
     for _idx, fact in ordered:
         claim = fact.claim.strip()
+        if not is_pure_visual_descriptor(claim):
+            continue
         norm = normalize_claim(claim)
         if not norm or norm in seen:
             continue
@@ -161,13 +258,21 @@ def build_product_subject_spec(
             category = cat_joined
 
     appearance_notes: str | None = None
-    if snapshot is not None and snapshot.description and snapshot.description.strip():
-        desc = " ".join(snapshot.description.strip().split())
+    explicit_visual = src_brief.get("visual_appearance_description")
+    if isinstance(explicit_visual, str) and explicit_visual.strip():
+        sanitized_explicit = sanitize_visual_appearance_text(explicit_visual)
         if (
-            desc != product_name
-            and _is_safe_text("appearance_notes", desc, excluded)
+            sanitized_explicit
+            and sanitized_explicit != product_name
+            and _is_safe_text("appearance_notes", sanitized_explicit, excluded)
         ):
-            appearance_notes = desc[:_MAX_APPEARANCE_NOTES_CHARS].rstrip()
+            appearance_notes = sanitized_explicit[:_MAX_APPEARANCE_NOTES_CHARS].rstrip()
+    if appearance_notes is None and snapshot is not None and snapshot.description and snapshot.description.strip():
+        desc = " ".join(snapshot.description.strip().split())
+        if desc != product_name and _is_safe_text("appearance_notes", desc, excluded):
+            sanitized_desc = sanitize_visual_appearance_text(desc)
+            if sanitized_desc:
+                appearance_notes = sanitized_desc[:_MAX_APPEARANCE_NOTES_CHARS].rstrip()
 
     confirmed_specs = _prioritized_confirmed_specs(selected_facts, excluded)
     snapshot_images = snapshot.images if snapshot is not None else ()
@@ -183,14 +288,17 @@ def build_product_subject_spec(
 
 
 def build_product_appearance_lock(spec: ProductSubjectSpec) -> str:
-    """Format the canonical, reusable appearance lock prefix shared by every shot in a project."""
+    """Format the canonical, pure-visual appearance lock prefix shared by every shot in a project."""
     parts = [f"Product: {spec.product_name}"]
     if spec.category:
         parts.append(f"Category: {spec.category}")
     if spec.appearance_notes:
-        parts.append(f"Appearance: {spec.appearance_notes}")
-    if spec.confirmed_specs:
-        parts.append(f"Confirmed specs: {'；'.join(spec.confirmed_specs)}")
+        cleaned_notes = sanitize_visual_appearance_text(spec.appearance_notes)
+        if cleaned_notes:
+            parts.append(f"Visual: {cleaned_notes}")
+    visual_specs = [s for s in spec.confirmed_specs if is_pure_visual_descriptor(s)]
+    if visual_specs:
+        parts.append(f"Confirmed specs: {'；'.join(visual_specs)}")
     return "[" + " | ".join(parts) + "]"
 
 
@@ -199,11 +307,39 @@ def resolve_locked_appearance_text(
     *,
     brief: Mapping[str, Any] | None = None,
 ) -> str:
-    """Reuse persisted brief.product_appearance_lock verbatim when valid, else compute it."""
+    """Reuse persisted brief.product_appearance_lock when valid and pure-visual, else recompute it."""
     raw = (brief or {}).get("product_appearance_lock")
     if isinstance(raw, str):
         cleaned = raw.strip()
         if cleaned and spec.product_name in cleaned:
+            inner = cleaned.removeprefix("[").removesuffix("]")
+            segments = [seg.strip() for seg in inner.split("|") if seg.strip()]
+            rebuilt: list[str] = []
+            for seg in segments:
+                if seg.startswith(("Product:", "Category:")):
+                    # Preserve product identity and category metadata verbatim.
+                    rebuilt.append(seg)
+                elif seg.startswith(("Visual:", "Appearance:")):
+                    label, _sep, body = seg.partition(":")
+                    sanitized = sanitize_visual_appearance_text(body)
+                    if sanitized:
+                        rebuilt.append(f"{label}: {sanitized}")
+                elif seg.startswith("Confirmed specs:"):
+                    _label, _sep, body = seg.partition(":")
+                    items = [
+                        item.strip()
+                        for item in re.split(r"[；;]", body)
+                        if item.strip() and is_pure_visual_descriptor(item.strip())
+                    ]
+                    if items:
+                        rebuilt.append(f"Confirmed specs: {'；'.join(items)}")
+                else:
+                    sanitized = sanitize_visual_appearance_text(seg)
+                    if sanitized:
+                        rebuilt.append(sanitized)
+            candidate = "[" + " | ".join(rebuilt) + "]" if rebuilt else ""
+            if candidate and spec.product_name in candidate:
+                return candidate
             return cleaned
     return build_product_appearance_lock(spec)
 

@@ -45,7 +45,10 @@ from app.domain.scripts.patterns import is_v2_pattern_key
 from app.domain.tenancy.errors import TenantContextRequiredError
 from app.domain.video.assets import AssetKind, StorageSyncState, VideoProjectAsset
 from app.domain.video.budget import BudgetExceeded, BudgetLimits, assert_budget
-from app.domain.video.consistency import resolve_shot_video_request
+from app.domain.video.consistency import (
+    parse_shot_execution_class,
+    resolve_shot_video_request,
+)
 from app.domain.video.contracts import video_model, video_route
 from app.domain.video.fact_gate import (
     FactSnapshotBundle,
@@ -61,6 +64,7 @@ from app.domain.video.projects import (
     VideoProject,
     VideoProjectStep,
 )
+from app.domain.video.prompt_compiler import PromptCompileInput, compile_video_prompt
 from app.domain.video.scenes import (
     DEFAULT_TTS_MODEL,
     SceneKey,
@@ -1734,19 +1738,14 @@ class VideoProjectStepExecutor:
                 brief=project.brief,
                 is_bound=True,
             )
-        if subject_spec is not None:
-            appearance_lock = resolve_locked_appearance_text(subject_spec, brief=project.brief)
-            prompt = compose_bound_video_prompt(
-                base_prompt=raw_prompt,
-                appearance_lock=appearance_lock,
-                product_name=subject_spec.product_name,
-            )
-            required_product_name: str | None = subject_spec.product_name
-            product_primary_image_url: str | None = subject_spec.primary_image_url
-        else:
-            prompt = raw_prompt
-            required_product_name = None
-            product_primary_image_url = None
+        required_product_name = subject_spec.product_name if subject_spec is not None else None
+        product_primary_image_url = subject_spec.primary_image_url if subject_spec is not None else None
+        appearance_lock = (
+            resolve_locked_appearance_text(subject_spec, brief=project.brief)
+            if subject_spec is not None
+            else None
+        )
+        execution_class = parse_shot_execution_class(project.brief.get("shot_execution_class"))
         consistency = resolve_shot_video_request(
             model=spec.model_id,
             duration_seconds=duration,
@@ -1756,7 +1755,51 @@ class VideoProjectStepExecutor:
             product_primary_image_url=product_primary_image_url,
             motion_video_url=motion_video_url,
             audio=False,
+            execution_class=execution_class,
         )
+        sensitive_category = (
+            str(project.brief.get("sensitive_category")).strip()
+            if isinstance(project.brief.get("sensitive_category"), str)
+            else None
+        )
+        scene_lighting = (
+            str(project.brief.get("scene_lighting_bible")).strip()
+            if isinstance(project.brief.get("scene_lighting_bible"), str)
+            else ""
+        )
+        has_compiler_context = bool(
+            execution_class is not None
+            or sensitive_category
+            or scene_lighting
+            or project.brief.get("camera")
+            or project.brief.get("action")
+        )
+        if has_compiler_context:
+            compiled = compile_video_prompt(
+                PromptCompileInput(
+                    model_id=spec.model_id,
+                    execution_class=execution_class,
+                    input_mode=consistency.mode,
+                    visual_description=raw_prompt,
+                    action=str(project.brief.get("action") or ""),
+                    camera=str(project.brief.get("camera") or ""),
+                    appearance_lock=appearance_lock,
+                    product_name=required_product_name,
+                    shared_scene_lighting=scene_lighting,
+                    sensitive_category=sensitive_category,
+                    aspect_ratio=aspect_ratio,
+                    reference_image_count=len(consistency.reference_image_urls),
+                )
+            )
+            prompt = compiled.prompt
+        elif subject_spec is not None and appearance_lock is not None:
+            prompt = compose_bound_video_prompt(
+                base_prompt=raw_prompt,
+                appearance_lock=appearance_lock,
+                product_name=subject_spec.product_name,
+            )
+        else:
+            prompt = raw_prompt
         fallback_reason = consistency.fallback_reason or (
             subject_spec.image_unavailable_reason if subject_spec is not None else None
         )
@@ -3914,12 +3957,26 @@ def _video_prompt(project: VideoProject) -> str:
         if isinstance(data, dict):
             shots = data.get("shots")
             if isinstance(shots, list):
-                for shot in shots:
+                shot_descriptions: list[str] = []
+                for idx, shot in enumerate(shots, start=1):
                     if not isinstance(shot, dict):
                         continue
-                    visual = shot.get("visual")
-                    if isinstance(visual, str) and visual.strip():
-                        return visual.strip()
+                    visual = str(shot.get("visual") or shot.get("visual_prompt") or "").strip()
+                    action = str(shot.get("action") or "").strip()
+                    camera = str(shot.get("camera") or shot.get("camera_motion") or "").strip()
+                    parts = [p for p in (visual,) if p]
+                    if action and action.lower() not in visual.lower():
+                        parts.append(f"Action: {action}")
+                    if camera and camera.lower() not in visual.lower():
+                        parts.append(f"Camera: {camera}")
+                    if parts:
+                        shot_descriptions.append(
+                            f"Shot {idx}: " + ". ".join(p.rstrip(".") for p in parts)
+                            if len(shots) > 1
+                            else ". ".join(p.rstrip(".") for p in parts)
+                        )
+                if shot_descriptions:
+                    return " | ".join(shot_descriptions)
         if isinstance(output.get("prompt"), str):
             return output["prompt"]
     brief_prompt = project.brief.get("prompt")
