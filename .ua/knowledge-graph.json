@@ -132445,6 +132445,125 @@
         "pytest"
       ],
       "complexity": "moderate"
+    },
+    {
+      "id": "file:apps/api/app/domain/media/__init__.py",
+      "type": "file",
+      "name": "__init__.py",
+      "filePath": "apps/api/app/domain/media/__init__.py",
+      "summary": "媒体领域包入口（BGM 目录与本地合成预设）。",
+      "tags": [
+        "python",
+        "code",
+        "domain",
+        "media"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:apps/api/app/domain/media/music_catalog.py",
+      "type": "file",
+      "name": "music_catalog.py",
+      "filePath": "apps/api/app/domain/media/music_catalog.py",
+      "summary": "W6-I3 背景音乐目录（按 market_code 打标签）与 FFmpeg aevalsrc 零费用本地铺底合成助手。",
+      "tags": [
+        "python",
+        "code",
+        "domain",
+        "media",
+        "bgm"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:apps/api/app/domain/video/ass_subtitles.py",
+      "type": "file",
+      "name": "ass_subtitles.py",
+      "filePath": "apps/api/app/domain/video/ass_subtitles.py",
+      "summary": "W6-I3 TikTok/Reels 与国内平台 ASS 字幕生成器（1080x1920、无底框细描边、单词/语义断行、claim 高亮与去标签还原）。",
+      "tags": [
+        "python",
+        "code",
+        "domain",
+        "video",
+        "subtitles"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:apps/api/app/adapters/providers/tencent_cloud_tts.py",
+      "type": "file",
+      "name": "tencent_cloud_tts.py",
+      "filePath": "apps/api/app/adapters/providers/tencent_cloud_tts.py",
+      "summary": "W6-I3 腾讯云语音合成 TextToVoice（501009/501008/101050）英文 TTS 适配器与零出站 FakeEnglishTtsProvider。",
+      "tags": [
+        "python",
+        "code",
+        "adapter",
+        "provider",
+        "tts"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:apps/api/tests/unit/media/test_w6_i3_music_catalog.py",
+      "type": "file",
+      "name": "test_w6_i3_music_catalog.py",
+      "filePath": "apps/api/tests/unit/media/test_w6_i3_music_catalog.py",
+      "summary": "W6-I3 单测：覆盖 BGM 目录按 market_code 筛选、aevalsrc 合成表达式与未选曲基线兼容。",
+      "tags": [
+        "python",
+        "code",
+        "test",
+        "media",
+        "pytest"
+      ],
+      "complexity": "simple"
+    },
+    {
+      "id": "file:apps/api/tests/unit/video/test_w6_i3_ass_subtitles.py",
+      "type": "file",
+      "name": "test_w6_i3_ass_subtitles.py",
+      "filePath": "apps/api/tests/unit/video/test_w6_i3_ass_subtitles.py",
+      "summary": "W6-I3 单测：覆盖 ASS 样式 profile、英文不腰斩单词、中文语义断行、claim 高亮与去标签过 fact_gate。",
+      "tags": [
+        "python",
+        "code",
+        "test",
+        "video",
+        "pytest"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:apps/api/tests/unit/providers/test_w6_i3_tencent_cloud_tts.py",
+      "type": "file",
+      "name": "test_w6_i3_tencent_cloud_tts.py",
+      "filePath": "apps/api/tests/unit/providers/test_w6_i3_tencent_cloud_tts.py",
+      "summary": "W6-I3 单测：零出站 MockTransport 断言腾讯云 TextToVoice 请求体、音色、采样率、TC3 签名头、错误映射与默认 fake。",
+      "tags": [
+        "python",
+        "code",
+        "test",
+        "providers",
+        "pytest"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:apps/api/tests/unit/video/test_w6_i3_avatar_rights_and_post.py",
+      "type": "file",
+      "name": "test_w6_i3_avatar_rights_and_post.py",
+      "filePath": "apps/api/tests/unit/video/test_w6_i3_avatar_rights_and_post.py",
+      "summary": "W6-I3 单测：覆盖原生 en-US 4 条件 AND 放行与拦截、隐式 AI 元数据、显式 blur_pad 保留、BGM/转场接线与 TTS 路由。",
+      "tags": [
+        "python",
+        "code",
+        "test",
+        "video",
+        "pytest"
+      ],
+      "complexity": "moderate"
     }
   ],
   "edges": [
@@ -294783,6 +294902,56 @@
       "source": "file:apps/api/app/ports/media_assembly.py",
       "target": "file:apps/api/tests/unit/media/test_w5_fix10_aspect_blur_pad.py",
       "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/domain/media/music_catalog.py",
+      "target": "file:apps/api/tests/unit/media/test_w6_i3_music_catalog.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/domain/video/ass_subtitles.py",
+      "target": "file:apps/api/tests/unit/video/test_w6_i3_ass_subtitles.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/adapters/providers/tencent_cloud_tts.py",
+      "target": "file:apps/api/tests/unit/providers/test_w6_i3_tencent_cloud_tts.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/adapters/providers/b9_factory.py",
+      "target": "file:apps/api/tests/unit/providers/test_w6_i3_tencent_cloud_tts.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/domain/video/avatar_rights.py",
+      "target": "file:apps/api/tests/unit/video/test_w6_i3_avatar_rights_and_post.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/application/video_shot_executor.py",
+      "target": "file:apps/api/tests/unit/video/test_w6_i3_avatar_rights_and_post.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/application/video_project_executor.py",
+      "target": "file:apps/api/tests/unit/video/test_w6_i3_avatar_rights_and_post.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/adapters/media/ffmpeg_quality.py",
+      "target": "file:apps/api/tests/unit/media/test_ffmpeg_quality.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/adapters/media/ffmpeg_assembler.py",
+      "target": "file:apps/api/tests/unit/media/test_ffmpeg_multishot_assembly.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/adapters/media/ffmpeg_assembler.py",
+      "target": "file:apps/api/tests/unit/media/test_ffmpeg_multilingual_subtitles.py",
+      "type": "tested_by"
     }
   ],
   "layers": [
@@ -295433,7 +295602,10 @@
         "file:apps/api/app/worker/__init__.py",
         "file:apps/api/app/worker/celery_app.py",
         "file:apps/api/app/worker/reconciler.py",
-        "file:apps/api/app/worker/tasks.py"
+        "file:apps/api/app/worker/tasks.py",
+        "file:apps/api/app/domain/media/__init__.py",
+        "file:apps/api/app/domain/media/music_catalog.py",
+        "file:apps/api/app/domain/video/ass_subtitles.py"
       ]
     },
     {
@@ -295589,7 +295761,8 @@
         "file:migrations/versions/0039_viral_replication_runtime.py",
         "file:migrations/versions/0040_batch_aspect_quotas.py",
         "file:migrations/versions/0041_avatar_licensing_dubbing.py",
-        "file:migrations/versions/0042_project_cancelled_status.py"
+        "file:migrations/versions/0042_project_cancelled_status.py",
+        "file:apps/api/app/adapters/providers/tencent_cloud_tts.py"
       ]
     },
     {
@@ -296078,7 +296251,11 @@
         "file:apps/api/tests/unit/providers/test_w5_fix9_text_thinking_and_truncation.py",
         "file:apps/api/tests/integration/video/test_w5_fix9_text_truncation_flow.py",
         "file:apps/api/tests/unit/providers/test_w5_fix10_pixverse_reference.py",
-        "file:apps/api/tests/unit/media/test_w5_fix10_aspect_blur_pad.py"
+        "file:apps/api/tests/unit/media/test_w5_fix10_aspect_blur_pad.py",
+        "file:apps/api/tests/unit/media/test_w6_i3_music_catalog.py",
+        "file:apps/api/tests/unit/video/test_w6_i3_ass_subtitles.py",
+        "file:apps/api/tests/unit/providers/test_w6_i3_tencent_cloud_tts.py",
+        "file:apps/api/tests/unit/video/test_w6_i3_avatar_rights_and_post.py"
       ]
     },
     {
