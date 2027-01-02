@@ -486,6 +486,8 @@ class VideoProjectStepExecutor:
         tts_provider: TtsProvider | None = None,
         tts_model: str = DEFAULT_TTS_MODEL,
         default_voice_id: str = "",
+        english_tts_provider: TtsProvider | None = None,
+        default_english_voice_id: str = "501009",
         intake: MediaIntake,
         probe: MediaProbe,
         assembler: MediaAssembler,
@@ -522,6 +524,8 @@ class VideoProjectStepExecutor:
         self.tts_provider = tts_provider
         self.tts_model = tts_model
         self.default_voice_id = default_voice_id
+        self.english_tts_provider = english_tts_provider
+        self.default_english_voice_id = default_english_voice_id
         self.intake = intake
         self.probe = probe
         self.assembler = assembler
@@ -2267,6 +2271,18 @@ class VideoProjectStepExecutor:
             )
         return images
 
+    def _resolve_tts_provider_for_project(self, project: VideoProject) -> TtsProvider | None:
+        from app.domain.video.locales import normalize_locale_bcp47
+
+        raw_lang = str(project.brief.get("language") or "zh-CN") if isinstance(project.brief, dict) else "zh-CN"
+        if normalize_locale_bcp47(raw_lang).startswith("en"):
+            if self.english_tts_provider is not None:
+                return self.english_tts_provider
+            from app.adapters.providers.tencent_cloud_tts import FakeEnglishTtsProvider
+
+            return FakeEnglishTtsProvider()
+        return self.tts_provider
+
     async def _tts(
         self,
         project: VideoProject,
@@ -2274,11 +2290,22 @@ class VideoProjectStepExecutor:
         lease_token: UUID | None = None,
         fact_bundle: FactSnapshotBundle | None = None,
     ) -> dict[str, Any]:
-        assert self.tts_provider is not None
+        from app.domain.video.locales import normalize_locale_bcp47
+
+        active_tts = self._resolve_tts_provider_for_project(project)
+        assert active_tts is not None
+        raw_lang = str(project.brief.get("language") or "zh-CN") if isinstance(project.brief, dict) else "zh-CN"
+        norm_lang = normalize_locale_bcp47(raw_lang)
+        is_en = norm_lang.startswith("en")
+        eff_default_voice = self.default_english_voice_id if is_en else self.default_voice_id
+        eff_tts_model = (
+            getattr(active_tts, "default_model", "tencent-cloud-tts-v1") if is_en else self.tts_model
+        )
         tts_request = _build_tts_request(
             project,
-            tts_model=self.tts_model,
-            default_voice_id=self.default_voice_id,
+            tts_model=eff_tts_model,
+            default_voice_id=eff_default_voice,
+            language=norm_lang,
         )
         text = tts_request.text
         tts_fact_gate_dict: dict[str, Any] | None = None
@@ -2301,7 +2328,8 @@ class VideoProjectStepExecutor:
         response_format = tts_request.response_format
         input_digest = canonical_digest(tts_request.model_dump(mode="json"))
         idempotency_key = _short_idempotency_key(project.id, StepKey.TTS_AUDIO.value, input_digest)
-        provider_label = getattr(self.tts_provider, "provider_label", "tts")
+        provider_label = getattr(active_tts, "provider_label", "tts")
+        tts_provider_mode = "fake" if bool(getattr(active_tts, "is_fake", False)) else "live"
         try:
             reservation = await self.journal.reserve_tts_submit(
                 project.id,
@@ -2309,7 +2337,7 @@ class VideoProjectStepExecutor:
                 input_digest=input_digest,
                 idempotency_key=idempotency_key,
                 provider=provider_label,
-                model=self.tts_model,
+                model=tts_request.model,
                 tts_characters=len(text),
                 limits=self.budget_limits,
                 lease_token=lease_token,
@@ -2322,7 +2350,7 @@ class VideoProjectStepExecutor:
                 reservation.receipt,
                 fallback_text=text,
                 fallback_voice_id=voice_id,
-                fallback_model=self.tts_model,
+                fallback_model=tts_request.model,
             )
             if restored is None:
                 raise StepBlocked(
@@ -2367,7 +2395,7 @@ class VideoProjectStepExecutor:
             raise
         target_duration = target_video_duration(project)
         try:
-            result = await self.tts_provider.synthesize(tts_request)
+            result = await active_tts.synthesize(tts_request)
         except TtsProviderError as exc:
             if exc.submit_outcome == "not_accepted":
                 if attempt_id is not None:
@@ -2467,6 +2495,7 @@ class VideoProjectStepExecutor:
             "mime_type": result.mime_type,
             "duration_seconds": result.duration_seconds,
             "target_duration_seconds": target_duration,
+            "tts_provider_mode": tts_provider_mode,
             "storage_sync": storage_sync,
         }
         units = {
@@ -2540,7 +2569,10 @@ class VideoProjectStepExecutor:
                     "No completed video clips or uploaded footage are available to assemble.",
                 )
             clips = [footage_path]
-        from app.domain.video.aspect_ratio import resolve_output_dimensions
+        from app.domain.media.music_catalog import resolve_project_music_selection
+        from app.domain.video.aspect_ratio import ALLOWED_FIT_MODES, resolve_output_dimensions
+        from app.domain.video.avatar_rights import build_implicit_ai_disclosure_metadata
+        from app.domain.video.locales import normalize_locale_bcp47
 
         default_w, default_h = resolve_output_dimensions(
             None,
@@ -2550,8 +2582,27 @@ class VideoProjectStepExecutor:
         width = _brief_int(project.brief, "width", default_w)
         height = _brief_int(project.brief, "height", default_h)
         fps = _brief_int(project.brief, "fps", 30)
+        raw_fit_mode = str(project.brief.get("fit_mode") or "pad").strip().lower()
+        fit_mode = raw_fit_mode if raw_fit_mode in ALLOWED_FIT_MODES else "pad"
+        raw_anchor = str(project.brief.get("crop_anchor") or "center").strip().lower()
+        crop_anchor = raw_anchor if raw_anchor in {"center", "top", "bottom"} else "center"
+        subtitle_locale = normalize_locale_bcp47(str(project.brief.get("language") or "zh-CN"))
         output_path = self._project_root(project.id) / "final.mp4"
         expected_duration = _expected_video_duration(project)
+        music_path, music_mix = resolve_project_music_selection(
+            brief=project.brief,
+            work_dir=self._project_root(project.id),
+            duration_seconds=expected_duration,
+        )
+        transitions = _resolve_assembly_transitions(project.brief, len(clips))
+        ai_meta = (
+            build_implicit_ai_disclosure_metadata(
+                locale=subtitle_locale,
+                target_region=str(project.brief.get("target_region") or "") or None,
+            )
+            if subtitle_locale != "zh-CN"
+            else None
+        )
         subtitle_fact_gate_dict: dict[str, Any] | None = None
         if fact_bundle is not None:
             cues = _subtitle_cues(project, expected_duration)
@@ -2584,7 +2635,17 @@ class VideoProjectStepExecutor:
                     height=height,
                     fps=fps,
                     voiceover_path=await self._resolve_voiceover_path(project),
+                    music_path=music_path,
+                    music_volume=music_mix.music_volume,
+                    enable_music_ducking=music_mix.enable_music_ducking,
+                    music_fade_in_seconds=music_mix.music_fade_in_seconds,
+                    music_fade_out_seconds=music_mix.music_fade_out_seconds,
+                    transitions=transitions,
                     subtitles_path=subtitle_path,
+                    fit_mode=fit_mode,  # type: ignore[arg-type]
+                    crop_anchor=crop_anchor,  # type: ignore[arg-type]
+                    subtitle_locale=subtitle_locale,
+                    ai_disclosure_metadata=ai_meta,
                 )
             )
         except MediaAssemblyError as exc:
@@ -2614,6 +2675,9 @@ class VideoProjectStepExecutor:
                     "max_volume_db": measured.max_volume_db,
                     "silence_seconds": measured.silence_seconds,
                     "black_seconds": measured.black_seconds,
+                    "first_second_black_seconds": measured.first_second_black_seconds,
+                    "first_second_black_verdict": measured.first_second_black_verdict,
+                    "first_second_black_detail": measured.first_second_black_detail,
                     "has_audio": measured.has_audio,
                 }
                 if measured.black_intervals:
@@ -2638,7 +2702,9 @@ class VideoProjectStepExecutor:
                 await self._sync_to_object_store(
                     subtitle_storage_path,
                     subtitle_path,
-                    content_type="application/x-subrip",
+                    content_type=(
+                    "text/x-ssa" if subtitle_path.suffix.lower() in {".ass", ".ssa"} else "application/x-subrip"
+                ),
                     project_id=project.id,
                     step_key=StepKey.ASSEMBLE_FINAL.value,
                 )
@@ -2655,6 +2721,7 @@ class VideoProjectStepExecutor:
                 "width": result.width,
                 "height": result.height,
                 "has_audio": result.has_audio,
+                "has_music": music_path is not None,
                 "voiceover_duration_seconds": voiceover_duration,
                 "video_duration_seconds": video_duration,
                 "audio_truncated": audio_truncated,
@@ -2691,6 +2758,7 @@ def _build_tts_request(
     *,
     tts_model: str = DEFAULT_TTS_MODEL,
     default_voice_id: str = "",
+    language: str = "zh-CN",
 ) -> TtsRequest:
     text = _voiceover_text(project)
     if not text:
@@ -2724,6 +2792,46 @@ def _build_tts_request(
         voice=voice_id,
         response_format=response_format,
         speed=speed,
+        language=language,
+    )
+
+
+def _resolve_assembly_transitions(
+    brief: dict[str, Any],
+    clip_count: int,
+) -> tuple[Any, ...]:
+    """Build TransitionSpec tuple for multi-clip legacy assembly (W6-I3 / §3.5.4)."""
+    from app.ports.media_assembly import TransitionSpec
+
+    if clip_count <= 1:
+        return ()
+    needed = clip_count - 1
+    raw_list = brief.get("transitions")
+    if isinstance(raw_list, list) and raw_list:
+        specs: list[TransitionSpec] = []
+        for idx in range(needed):
+            entry = raw_list[idx] if idx < len(raw_list) else {}
+            if isinstance(entry, dict):
+                t_type = str(entry.get("transition_type") or entry.get("type") or "none").strip().lower()
+                try:
+                    t_dur = float(entry.get("duration_seconds") or 0.0)
+                except (TypeError, ValueError):
+                    t_dur = 0.0
+                specs.append(TransitionSpec(transition_type=t_type, duration_seconds=t_dur if t_type != "none" else 0.0))
+            else:
+                specs.append(TransitionSpec())
+        return tuple(specs)
+    raw_type = str(brief.get("transition_type") or "").strip().lower()
+    if not raw_type or raw_type == "none":
+        return ()
+    try:
+        raw_dur = float(brief.get("transition_duration_seconds") or 0.25)
+    except (TypeError, ValueError):
+        raw_dur = 0.25
+    clamped_dur = max(0.05, min(1.0, raw_dur))
+    return tuple(
+        TransitionSpec(transition_type=raw_type, duration_seconds=clamped_dur)
+        for _ in range(needed)
     )
 
 
@@ -3096,6 +3204,32 @@ def _write_subtitles(
     if not cues:
         return None, 0
     base_dir = project_dir if project_dir is not None else output_root / str(project.id)
+    brief = project.brief if isinstance(project.brief, dict) else {}
+    from app.domain.video.locales import normalize_locale_bcp47
+
+    norm_locale = normalize_locale_bcp47(str(brief.get("language") or "zh-CN"))
+    raw_sub_fmt = str(brief.get("subtitle_format") or "").strip().lower()
+    use_ass = raw_sub_fmt == "ass" or (
+        raw_sub_fmt != "srt" and (norm_locale.startswith("en") or bool(brief.get("platform")))
+    )
+    if use_ass:
+        from app.domain.video.ass_subtitles import SubtitleCue, render_ass_subtitles
+
+        path = base_dir / "subtitles" / "assemble_final.ass"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        ass_cues = [
+            SubtitleCue(start_seconds=start, end_seconds=end, text=text, kind="claim")
+            for start, end, text in cues
+        ]
+        path.write_text(
+            render_ass_subtitles(
+                ass_cues,
+                locale=norm_locale,
+                platform=str(brief.get("platform") or "") or None,
+            ),
+            encoding="utf-8",
+        )
+        return path, len(cues)
     path = base_dir / "subtitles" / "assemble_final.srt"
     path.parent.mkdir(parents=True, exist_ok=True)
     blocks = [

@@ -25,6 +25,17 @@
 | `tencent_mps` | 配音 | `https://mps.tencentcloudapi.com` | `tts-l1-v3` | `REM_TENCENT_MPS_SECRET` |
 | `tencent_vod_aigc` | 图像 | `https://vod.tencentcloudapi.com` | `OG:image2_high` | `REM_TENCENT_VOD_AIGC_SECRET` |
 | `elevenlabs` | 配音 | `https://api.elevenlabs.io/v1` | `eleven_multilingual_v2` | `REM_ELEVENLABS_API_KEY` |
+| `tencent_cloud_tts`（W6-I3） | 原声英文配音（`TextToVoice`） | `https://tts.tencentcloudapi.com` | `501009`（WeWinny） | 复用 `REM_TENCENT_MPS_SECRET`（`SecretId:SecretKey`）；默认 `REM_ENGLISH_TTS_PROVIDER=fake` |
+
+### 2.1 原声英文配音配置开关（W6-I3）
+
+| 环境变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `REM_ENGLISH_TTS_PROVIDER` | `fake` | 默认关闭（走零出站假实现并标记 `tts_provider_mode="fake"`）；开通腾讯云语音合成后可设为 `tencent_cloud_tts` |
+| `REM_TENCENT_CLOUD_TTS_BASE_URL` | `https://tts.tencentcloudapi.com` | `TextToVoice` 接口地址（`service=tts`, `version=2019-08-23`） |
+| `REM_TENCENT_CLOUD_TTS_REGION` | `ap-guangzhou` | 请求地域头 `X-TC-Region` |
+| `REM_TENCENT_CLOUD_TTS_VOICE_ID` | `501009` | 支持 `501009`（WeWinny，24kHz）、`501008`（WeJames，24kHz）、`101050`（WeJack，16kHz） |
+| `REM_TENCENT_CLOUD_TTS_SAMPLE_RATE` | `24000` | 默认采样率（`101050` 固定 `16000`） |
 
 这张表来自历史 Short Video Factory（`<PUBLIC_DOMAIN>`；旧域名 `<DEPRECATED_DOMAIN>` 已废弃）的 `MODEL_ROUTE_GROUPS`，是 `S1–S5 + FAST` 场景复用的模型矩阵。
 

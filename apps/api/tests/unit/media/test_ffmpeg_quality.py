@@ -113,3 +113,52 @@ async def test_quality_probe_skips_audio_measurement_for_silent_video(
     assert result.mean_volume_db is None
     assert result.max_volume_db is None
     assert result.silence_seconds == 0
+
+
+async def test_w6_i3_first_second_black_frame_gate(tmp_path: Path) -> None:
+    """Opening 0.5s black segment fails the gate; clean bright opening passes without false alarm."""
+    import asyncio
+
+    black_head = tmp_path / "black_head.mp4"
+
+    def _make_black_head() -> None:
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-loglevel",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                "color=c=black:s=320x240:r=25:d=0.5",
+                "-f",
+                "lavfi",
+                "-i",
+                "testsrc2=size=320x240:rate=25:duration=1.5",
+                "-filter_complex",
+                "[0:v][1:v]concat=n=2:v=1:a=0[v]",
+                "-map",
+                "[v]",
+                "-c:v",
+                "libx264",
+                "-preset",
+                "ultrafast",
+                "-pix_fmt",
+                "yuv420p",
+                str(black_head),
+            ],
+            check=True,
+        )
+
+    await asyncio.to_thread(_make_black_head)
+    res_black = await FfmpegQualityProbe().measure(black_head)
+    assert res_black.first_second_black_seconds >= 0.4
+    assert res_black.first_second_black_verdict == "fail_opening_black_frame"
+    assert "0.08" in res_black.first_second_black_detail
+
+    clean_head = tmp_path / "clean_head.mp4"
+    _video(clean_head, audio=True)
+    res_clean = await FfmpegQualityProbe().measure(clean_head)
+    assert res_clean.first_second_black_seconds <= 0.08
+    assert res_clean.first_second_black_verdict == "pass"

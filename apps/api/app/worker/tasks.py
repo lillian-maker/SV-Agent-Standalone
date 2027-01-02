@@ -1233,6 +1233,13 @@ async def _run_video_project_step(
                     max_audio_bytes=settings.tts_max_audio_bytes,
                 )
                 tts_model = tts_credential.model
+            from app.adapters.providers.b9_factory import build_english_tts_provider
+
+            english_tts_provider = build_english_tts_provider(
+                settings,
+                client=client if settings.english_tts_provider == "tencent_cloud_tts" else None,
+                secret=tts_credential.api_key if tts_credential is not None else None,
+            )
             output_root = Path(settings.video_project_output_dir).resolve()
             object_store = build_object_store(
                 output_root,
@@ -1310,6 +1317,8 @@ async def _run_video_project_step(
                 tts_provider=tts_provider,
                 tts_model=tts_model,
                 default_voice_id=settings.tencent_mps_voice_id,
+                english_tts_provider=english_tts_provider,
+                default_english_voice_id=settings.tencent_cloud_tts_voice_id,
                 intake=HttpMediaIntake(
                     client,
                     max_bytes=settings.media_download_max_bytes,
@@ -1378,6 +1387,8 @@ async def _run_video_project_step(
                     tts_provider=tts_provider,
                     tts_model=tts_model,
                     default_voice_id=settings.tencent_mps_voice_id,
+                    english_tts_provider=english_tts_provider,
+                    default_english_voice_id=settings.tencent_cloud_tts_voice_id,
                     intake=HttpMediaIntake(
                         client,
                         max_bytes=settings.media_download_max_bytes,
@@ -1416,6 +1427,20 @@ async def _run_video_project_step(
                         trans_override = TransitionType(raw_trans)
                     except ValueError:
                         trans_override = None
+                from app.adapters.storage.tenant_paths import tenant_project_relative_prefix
+                from app.domain.media.music_catalog import resolve_project_music_selection
+
+                active_tid = get_active_tenant_id()
+                project_music_dir = (
+                    output_root / tenant_project_relative_prefix(active_tid, project_id)
+                    if active_tid is not None
+                    else output_root / str(project_id)
+                )
+                resolved_music_path, music_mix = resolve_project_music_selection(
+                    brief=project.brief if isinstance(project.brief, dict) else {},
+                    work_dir=project_music_dir,
+                    duration_seconds=float(project.target_duration_seconds or 15.0),
+                )
                 try:
                     assemble_output = await VideoShotExecutor(
                         session_factory=factory,
@@ -1425,6 +1450,8 @@ async def _run_video_project_step(
                         tts_provider=tts_provider,
                         tts_model=tts_model,
                         default_voice_id=settings.tencent_mps_voice_id,
+                        english_tts_provider=english_tts_provider,
+                        default_english_voice_id=settings.tencent_cloud_tts_voice_id,
                         intake=HttpMediaIntake(
                             client,
                             max_bytes=settings.media_download_max_bytes,
@@ -1445,7 +1472,11 @@ async def _run_video_project_step(
                         fact_loader=_load_project_facts,  # type: ignore[arg-type]
                     ).assemble_multishot(
                         project_id,
-                        enable_music_ducking=bool(project.brief.get("enable_background_music", True)),
+                        music_path=resolved_music_path,
+                        music_volume=music_mix.music_volume,
+                        enable_music_ducking=music_mix.enable_music_ducking,
+                        music_fade_in_seconds=music_mix.music_fade_in_seconds,
+                        music_fade_out_seconds=music_mix.music_fade_out_seconds,
                         default_transition_override=trans_override,
                     )
                 except (

@@ -2169,6 +2169,9 @@ async def test_assembly_writes_subtitles_cta_and_quality_facts(
         "max_volume_db": -1.0,
         "silence_seconds": 0.2,
         "black_seconds": 0.0,
+        "first_second_black_seconds": 0.0,
+        "first_second_black_verdict": "pass",
+        "first_second_black_detail": "",
         "has_audio": True,
     }
 

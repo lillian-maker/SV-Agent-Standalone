@@ -378,17 +378,21 @@ class FfmpegMediaAssembler(MediaAssembler):
             args.extend(["-protocol_whitelist", "file", "-i", str(_assert_safe_path(clip))])
 
         filter_parts: list[str] = []
-        current_label = "[0:v]"
+        # Normalize all inputs to a shared timebase (1/90000) AFTER fps so mixing
+        # hard-cut concat segments with xfade transitions never triggers a timebase mismatch.
+        for idx in range(len(clips)):
+            filter_parts.append(f"[{idx}:v]fps={request.fps},settb=1/90000[vin{idx}]")
+        current_label = "[vin0]"
         current_duration = durations[0]
         for idx in range(len(clips) - 1):
             spec = request.transitions[idx]
-            next_label = f"[{idx + 1}:v]"
+            next_label = f"[vin{idx + 1}]"
             out_label = f"[vxf{idx}]"
             next_dur = durations[idx + 1]
             if spec.transition_type == "none" or spec.duration_seconds <= 0:
                 # Hard cut implemented via zero-overlap concat filter segment.
                 filter_parts.append(
-                    f"{current_label}{next_label}concat=n=2:v=1:a=0{out_label}"
+                    f"{current_label}{next_label}concat=n=2:v=1:a=0,settb=1/90000{out_label}"
                 )
                 current_duration = current_duration + next_dur
             else:
@@ -400,8 +404,8 @@ class FfmpegMediaAssembler(MediaAssembler):
                 offset = max(0.0, current_duration - overlap)
                 filter_parts.append(
                     f"{current_label}{next_label}"
-                    f"xfade=transition={ff_name}:duration={overlap:.3f}:offset={offset:.3f}"
-                    f"{out_label}"
+                    f"xfade=transition={ff_name}:duration={overlap:.3f}:offset={offset:.3f},"
+                    f"settb=1/90000{out_label}"
                 )
                 current_duration = current_duration + next_dur - overlap
             current_label = out_label
@@ -612,14 +616,18 @@ class FfmpegMediaAssembler(MediaAssembler):
             font_name = await self._ensure_subtitle_font(request.subtitle_locale)
             subtitle_name = f"subs{suffix}"
             shutil.copyfile(request.subtitles_path, work_dir / subtitle_name)
-            force_style = build_subtitle_force_style(
-                font_name=font_name,
-                width=request.width,
-                height=request.height,
-            )
-            video_filters.append(
-                f"subtitles=filename={subtitle_name}:force_style='{force_style}'"
-            )
+            if suffix in {".ass", ".ssa"}:
+                # Preserve ASS/SSA embedded PlayRes, margins, outlines, and inline colour tags.
+                video_filters.append(f"subtitles=filename={subtitle_name}")
+            else:
+                force_style = build_subtitle_force_style(
+                    font_name=font_name,
+                    width=request.width,
+                    height=request.height,
+                )
+                video_filters.append(
+                    f"subtitles=filename={subtitle_name}:force_style='{force_style}'"
+                )
 
         if request.ai_disclosure_badge_text:
             badge_text = request.ai_disclosure_badge_text.strip()
