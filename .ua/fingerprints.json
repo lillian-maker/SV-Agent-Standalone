@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "gitCommitHash": "4a5077f9c8cdd8e0acf986ed484f8afaa7cfd2ce",
-  "generatedAt": "2027-01-02T07:15:32.464Z",
+  "gitCommitHash": "f747152bc9d385d9172160b477cc1d2fa362a386",
+  "generatedAt": "2027-01-02T08:04:54.703Z",
   "files": {
     ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md": {
       "filePath": ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md",
@@ -52069,7 +52069,7 @@
     },
     "apps/api/app/domain/video/asset_hygiene.py": {
       "filePath": "apps/api/app/domain/video/asset_hygiene.py",
-      "contentHash": "08d153fb9da2f255fc56c9edafffd5c5d39392993a7fef5a2765720a8620fe21",
+      "contentHash": "6efdb6cf5d6bfcac1c693bf56d0bf09d958fc302d060c10650711503f05d4a05",
       "functions": [
         {
           "name": "_is_valid_iso8601",
@@ -52107,7 +52107,7 @@
           ],
           "returnType": "ProductImageHygieneRecord",
           "exported": true,
-          "lineCount": 40
+          "lineCount": 41
         },
         {
           "name": "enforce_product_image_hygiene",
@@ -52202,6 +52202,17 @@
           "lineCount": 33
         },
         {
+          "name": "_sample_border_median_rgb",
+          "params": [
+            "rgb",
+            "width",
+            "height"
+          ],
+          "returnType": "tuple[int, int, int]",
+          "exported": true,
+          "lineCount": 34
+        },
+        {
           "name": "_is_border_seamless",
           "params": [
             "rgb",
@@ -52226,7 +52237,7 @@
           ],
           "returnType": "tuple[bytes, ProductImageHygieneRecord]",
           "exported": true,
-          "lineCount": 61
+          "lineCount": 84
         }
       ],
       "classes": [
@@ -52252,7 +52263,12 @@
             "to_dict",
             "from_mapping"
           ],
-          "properties": [],
+          "properties": [
+            "x",
+            "y",
+            "width",
+            "height"
+          ],
           "exported": true,
           "lineCount": 17
         },
@@ -52262,14 +52278,34 @@
             "to_dict",
             "from_mapping"
           ],
-          "properties": [],
+          "properties": [
+            "x",
+            "y",
+            "width",
+            "height",
+            "fill_rgb"
+          ],
           "exported": true,
           "lineCount": 27
         },
         {
           "name": "ImageAssetMetadata",
           "methods": [],
-          "properties": [],
+          "properties": [
+            "width",
+            "height",
+            "filename",
+            "source_url",
+            "has_product_hero",
+            "badge_regions",
+            "text_regions",
+            "is_infographic",
+            "is_collage",
+            "is_chart",
+            "is_xray_render",
+            "text_coverage_ratio",
+            "detected_claim_texts"
+          ],
           "exported": true,
           "lineCount": 14
         },
@@ -52279,14 +52315,35 @@
             "to_dict",
             "from_mapping"
           ],
-          "properties": [],
+          "properties": [
+            "original_sha256",
+            "cleaned_sha256",
+            "grade",
+            "cleaned_image_url",
+            "crop_rect",
+            "mask_rects",
+            "original_size",
+            "cleaned_size",
+            "extended_aspect_ratio",
+            "claim_free_attested_by",
+            "claim_free_attested_at",
+            "rejection_reason",
+            "seamless_extension",
+            "pad_ratio",
+            "pad_rgb"
+          ],
           "exported": true,
-          "lineCount": 92
+          "lineCount": 108
         },
         {
           "name": "ImageClaimCheckResult",
           "methods": [],
-          "properties": [],
+          "properties": [
+            "passed",
+            "error_code",
+            "reason",
+            "checker"
+          ],
           "exported": true,
           "lineCount": 5
         },
@@ -52310,12 +52367,6 @@
         }
       ],
       "imports": [
-        {
-          "source": "__future__",
-          "specifiers": [
-            "annotations"
-          ]
-        },
         {
           "source": "base64",
           "specifiers": [
@@ -52379,9 +52430,16 @@
           ]
         },
         {
+          "source": "statistics",
+          "specifiers": [
+            "median"
+          ]
+        },
+        {
           "source": "typing",
           "specifiers": [
             "Any",
+            "Literal",
             "Protocol"
           ]
         }
@@ -52395,17 +52453,24 @@
         "ProductImageHygieneRecord",
         "ImageClaimCheckResult",
         "ProductImageClaimChecker",
+        "_is_valid_iso8601",
         "decode_image_data_uri",
         "ManualAttestationClaimChecker",
         "classify_product_image",
         "attest_hygiene_record",
         "enforce_product_image_hygiene",
+        "_paeth_predictor",
         "read_png_rgb",
         "write_png_rgb",
         "make_synthetic_png",
+        "_apply_mask_rect",
+        "_apply_crop_rect",
+        "_extend_to_aspect_ratio",
+        "_sample_border_median_rgb",
+        "_is_border_seamless",
         "clean_product_image_bytes"
       ],
-      "totalLines": 771,
+      "totalLines": 849,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/domain/video/assets.py": {
@@ -52944,25 +53009,38 @@
         {
           "name": "ModelConsistencyCapabilities",
           "methods": [],
-          "properties": [],
+          "properties": [
+            "model_id",
+            "supports_first_frame",
+            "supports_last_frame",
+            "supports_reference_images",
+            "frames_and_refs_mutually_exclusive",
+            "max_reference_images",
+            "supports_seed",
+            "supports_native_audio",
+            "supports_motion_control"
+          ],
           "exported": true,
           "lineCount": 10
         },
         {
           "name": "ConsistencyDecision",
           "methods": [],
-          "properties": [],
+          "properties": [
+            "mode",
+            "first_frame_url",
+            "last_frame_url",
+            "reference_image_urls",
+            "seed",
+            "audio",
+            "degraded_fields",
+            "fallback_reason"
+          ],
           "exported": true,
           "lineCount": 9
         }
       ],
       "imports": [
-        {
-          "source": "__future__",
-          "specifiers": [
-            "annotations"
-          ]
-        },
         {
           "source": "math",
           "specifiers": [
@@ -53031,7 +53109,7 @@
         "validate_shots_provider_duration_preflight",
         "resolve_shot_video_request"
       ],
-      "totalLines": 400,
+      "totalLines": 401,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/domain/video/context_pointers.py": {
@@ -54964,25 +55042,44 @@
         {
           "name": "PromptCompileInput",
           "methods": [],
-          "properties": [],
+          "properties": [
+            "model_id",
+            "execution_class",
+            "input_mode",
+            "visual_description",
+            "action",
+            "camera",
+            "appearance_lock",
+            "product_name",
+            "framing_boundary",
+            "human_and_wardrobe",
+            "shared_scene_lighting",
+            "sensitive_category",
+            "extra_negatives",
+            "aspect_ratio",
+            "reference_image_count",
+            "max_length"
+          ],
           "exported": true,
           "lineCount": 17
         },
         {
           "name": "CompiledVideoPrompt",
           "methods": [],
-          "properties": [],
+          "properties": [
+            "prompt",
+            "negative_prompt",
+            "supports_negative_prompt_field",
+            "model_dialect",
+            "execution_class",
+            "docs_references",
+            "elements"
+          ],
           "exported": true,
           "lineCount": 8
         }
       ],
       "imports": [
-        {
-          "source": "__future__",
-          "specifiers": [
-            "annotations"
-          ]
-        },
         {
           "source": "re",
           "specifiers": [
@@ -55021,9 +55118,15 @@
         "PromptCompileInput",
         "CompiledVideoPrompt",
         "model_supports_negative_prompt_field",
+        "_resolve_dialect_key",
+        "_minimax_camera_bracket_tag",
+        "_dedupe_csv",
+        "_normalize_sentence",
+        "_trim_to_length",
+        "_assemble_prompt_text",
         "compile_video_prompt"
       ],
-      "totalLines": 613,
+      "totalLines": 614,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/domain/video/review.py": {
@@ -56297,18 +56400,19 @@
         {
           "name": "ProductSubjectSpec",
           "methods": [],
-          "properties": [],
+          "properties": [
+            "product_name",
+            "category",
+            "appearance_notes",
+            "confirmed_specs",
+            "primary_image_url",
+            "image_unavailable_reason"
+          ],
           "exported": true,
           "lineCount": 7
         }
       ],
       "imports": [
-        {
-          "source": "__future__",
-          "specifiers": [
-            "annotations"
-          ]
-        },
         {
           "source": "hashlib",
           "specifiers": [
@@ -56391,6 +56495,8 @@
         "is_usable_provider_image_url",
         "select_verified_hygiene_record",
         "select_primary_product_image",
+        "_is_safe_text",
+        "_prioritized_confirmed_specs",
         "build_product_subject_spec",
         "build_product_appearance_lock",
         "resolve_locked_appearance_text",
@@ -56398,7 +56504,7 @@
         "build_minimal_product_context_lock",
         "compose_bound_video_prompt"
       ],
-      "totalLines": 473,
+      "totalLines": 474,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/domain/viral_replication/__init__.py": {
@@ -107705,7 +107811,7 @@
     },
     "apps/api/tests/unit/tools/test_creative_dry_run.py": {
       "filePath": "apps/api/tests/unit/tools/test_creative_dry_run.py",
-      "contentHash": "28f8caaf4080f9aad7f068e2063612588120cca4c69427d014f0c1e7e528e033",
+      "contentHash": "c937cd4207fd1c56a5cc4740f4588abf63230fb2260cf2f50eef94dcacb0cc86",
       "functions": [
         {
           "name": "test_momcozy_fixtures_generate_reports_pass_budget_and_block_all_four_probes",
@@ -107816,16 +107922,19 @@
           "returnType": "None",
           "exported": true,
           "lineCount": 98
+        },
+        {
+          "name": "test_h2_auto_pad_rgb_fixtures_and_pad_color_report_column",
+          "params": [
+            "tmp_path"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 93
         }
       ],
       "classes": [],
       "imports": [
-        {
-          "source": "__future__",
-          "specifiers": [
-            "annotations"
-          ]
-        },
         {
           "source": "json",
           "specifiers": [
@@ -107918,9 +108027,10 @@
         "test_ass_subtitles_exported_and_pass_fact_gate",
         "test_in_repo_fixtures_contain_no_media_and_have_internal_notice",
         "test_f5_jpeg_conversion_uses_ffmpeg_not_sips_and_fails_clearly_if_missing",
-        "test_f5_hygiene_report_includes_seamless_extension_pad_ratio_and_first_frame_eligibility"
+        "test_f5_hygiene_report_includes_seamless_extension_pad_ratio_and_first_frame_eligibility",
+        "test_h2_auto_pad_rgb_fixtures_and_pad_color_report_column"
       ],
-      "totalLines": 611,
+      "totalLines": 707,
       "hasStructuralAnalysis": true
     },
     "apps/api/tests/unit/tools/test_openai_tts.py": {
@@ -112755,7 +112865,7 @@
     },
     "apps/api/tests/unit/video/test_w6_i2_asset_hygiene.py": {
       "filePath": "apps/api/tests/unit/video/test_w6_i2_asset_hygiene.py",
-      "contentHash": "f102a097df47b0f4f37b1c79bca1f49c814717e3d78aa9a3b77a2a6fdbf78175",
+      "contentHash": "be08df1101003c3ec6cde9e88e51ed598cb5e42aa265db60c6026556e03a73b2",
       "functions": [
         {
           "name": "_raw_test_png",
@@ -112863,16 +112973,17 @@
           "returnType": "None",
           "exported": true,
           "lineCount": 87
+        },
+        {
+          "name": "test_h1_auto_pad_rgb_samples_border_median_and_eliminates_seam_color_diff",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 169
         }
       ],
       "classes": [],
       "imports": [
-        {
-          "source": "__future__",
-          "specifiers": [
-            "annotations"
-          ]
-        },
         {
           "source": "base64",
           "specifiers": [
@@ -112942,16 +113053,21 @@
         }
       ],
       "exports": [
+        "_raw_test_png",
+        "_pixel_at",
         "test_infographic_kp3_to_kp8_rejected_as_reject_infographic",
         "test_clean_raw_classification",
         "test_cleanable_hero_mask_crop_extend_and_attestation_lifecycle",
         "test_select_primary_product_image_never_passes_through_unattested_storefront_image",
         "test_select_primary_product_image_keeps_inaccessible_reason_when_only_local_paths",
         "test_b3_https_hygiene_record_fails_closed_with_unverifiable_bytes",
+        "_raw_test_rgba_png",
+        "_raw_test_gray_alpha_png",
         "test_f1_read_png_rgb_composites_rgba_and_gray_alpha_and_rejects_non_png",
-        "test_f2_seamless_extension_detection_and_legacy_record_compat"
+        "test_f2_seamless_extension_detection_and_legacy_record_compat",
+        "test_h1_auto_pad_rgb_samples_border_median_and_eliminates_seam_color_diff"
       ],
-      "totalLines": 591,
+      "totalLines": 763,
       "hasStructuralAnalysis": true
     },
     "apps/api/tests/unit/video/test_w6_i2_prompt_compiler_and_routing.py": {
@@ -113053,12 +113169,6 @@
         }
       ],
       "imports": [
-        {
-          "source": "__future__",
-          "specifiers": [
-            "annotations"
-          ]
-        },
         {
           "source": "base64",
           "specifiers": [
@@ -113188,6 +113298,8 @@
         }
       ],
       "exports": [
+        "_PublicResolver",
+        "_make_provider",
         "test_camera_and_action_preserved_in_visual_prompt_and_legacy_video_prompt",
         "test_pure_visual_appearance_lock_strips_numbers_efficacy_certs_and_rankings",
         "test_shot_execution_class_routing_modes",
@@ -113199,7 +113311,7 @@
         "test_f3_appearance_lock_trimmed_by_shot_execution_class",
         "test_f4_minimax_unmatched_camera_omits_bracket_tag_and_sentence_capitalization"
       ],
-      "totalLines": 796,
+      "totalLines": 797,
       "hasStructuralAnalysis": true
     },
     "apps/api/tests/unit/video/test_w6_i3_ass_subtitles.py": {
@@ -135743,7 +135855,7 @@
         {
           "name": "ConfirmDialog",
           "params": [
-            "{\n  open,\n  title,\n  description,\n  confirmLabel = \"\u786e\u8ba4\",\n  cancelLabel = \"\u53d6\u6d88\",\n  variant = \"default\",\n  onConfirm,\n  onCancel,\n}"
+            "{\n  open,\n  title,\n  description,\n  confirmLabel = \"确认\",\n  cancelLabel = \"取消\",\n  variant = \"default\",\n  onConfirm,\n  onCancel,\n}"
           ],
           "exported": true,
           "lineCount": 91
@@ -135858,7 +135970,7 @@
         {
           "name": "ErrorStateCard",
           "params": [
-            "{\n  title,\n  message,\n  code,\n  lastUpdatedAt,\n  onRetry,\n  retryLabel = \"\u91cd\u8bd5\u8bfb\u53d6\",\n  actions,\n  className,\n}"
+            "{\n  title,\n  message,\n  code,\n  lastUpdatedAt,\n  onRetry,\n  retryLabel = \"重试读取\",\n  actions,\n  className,\n}"
           ],
           "exported": true,
           "lineCount": 42
@@ -135920,7 +136032,7 @@
         {
           "name": "RouteChunkBoundary",
           "params": [
-            "{\n  resetKey,\n  loadingLabel = \"\u6b63\u5728\u52a0\u8f7d\u9875\u9762\u2026\",\n  onReload,\n  children,\n}"
+            "{\n  resetKey,\n  loadingLabel = \"正在加载页面…\",\n  onReload,\n  children,\n}"
           ],
           "exported": true,
           "lineCount": 20
@@ -143749,12 +143861,12 @@
     },
     "docs/development/creative-dry-run.md": {
       "filePath": "docs/development/creative-dry-run.md",
-      "contentHash": "028a9ec3f260d8e249a93ec1142abdef098e1dcaa0a38be880ebc69c26835b6d",
+      "contentHash": "93499255518258cfde01c9a1a66cfa4cab950d5bfdb1c177ebc0ec32e290d4eb",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 47,
+      "totalLines": 48,
       "hasStructuralAnalysis": true
     },
     "docs/development/testing.md": {
@@ -151594,7 +151706,7 @@
     },
     "tools/creative_dry_run.py": {
       "filePath": "tools/creative_dry_run.py",
-      "contentHash": "b0fa5309e20806bd237a4b841662c653835f178138d64c61834ca3ed73fd0be1",
+      "contentHash": "7bfbfb248402579bd2b33472b5c5bbc6b790cad903d95c6623d6092a23372ef6",
       "functions": [
         {
           "name": "validate_output_dir_outside_repo",
@@ -151653,7 +151765,7 @@
           ],
           "returnType": "list[dict[str, Any]]",
           "exported": true,
-          "lineCount": 154
+          "lineCount": 170
         },
         {
           "name": "_sanitize_payload",
@@ -151703,7 +151815,7 @@
           ],
           "returnType": "str",
           "exported": true,
-          "lineCount": 194
+          "lineCount": 200
         },
         {
           "name": "run_dry_run",
@@ -151763,18 +151875,18 @@
         {
           "name": "DryRunResult",
           "methods": [],
-          "properties": [],
+          "properties": [
+            "exit_code",
+            "report_json_path",
+            "report_md_path",
+            "ass_path",
+            "report"
+          ],
           "exported": true,
           "lineCount": 6
         }
       ],
       "imports": [
-        {
-          "source": "__future__",
-          "specifiers": [
-            "annotations"
-          ]
-        },
         {
           "source": "argparse",
           "specifiers": [
@@ -152043,10 +152155,21 @@
         "ZeroEgressGuard",
         "DryRunResult",
         "validate_output_dir_outside_repo",
+        "_read_json",
+        "_build_bundle",
+        "_convert_image_to_png_bytes",
+        "_read_png_dimensions",
+        "_run_image_hygiene",
+        "_sanitize_payload",
+        "_resolve_tier_resolution",
+        "_run_mandatory_probes",
+        "_compute_cost_projection",
+        "_render_markdown",
         "run_dry_run",
+        "_parse_args",
         "main"
       ],
-      "totalLines": 1467,
+      "totalLines": 1490,
       "hasStructuralAnalysis": true
     },
     "tools/load/README.md": {
