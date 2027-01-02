@@ -27,7 +27,7 @@ uv run --project apps/api python tools/creative_dry_run.py \
 | --- | --- |
 | `--script` | 逐镜脚本 JSON（含 `voiceover_segments`、`duration`、`execution_class`、`visual`、`action`、`camera`） |
 | `--facts` | 商品元数据与 `confirmed_facts` / `excluded_facts` JSON |
-| `--image-dir` | 可选，只读参考图目录（支持 `.png` / `.jpg` / `.jpeg` 与可选 `hygiene_manifest.json`） |
+| `--image-dir` | 可选，只读参考图目录（支持 `.png` / `.jpg` / `.jpeg` 与可选 `hygiene_manifest.json`；JPEG 通过跨平台 `ffmpeg` 转 PNG，无 macOS `sips` 依赖） |
 | `--models` | 逗号分隔模型列表，默认 `kling-video-v4,minimax-video-h3,pixverse-video-c1` |
 | `--tier` | `standard` 或 `hd` |
 | `--price-card-version` | 价目卡版本，默认 `synthetic-2026-12-v1`（报告自动附带另一版本对照） |
@@ -35,7 +35,7 @@ uv run --project apps/api python tools/creative_dry_run.py \
 
 ## 导出产物
 
-- `report.md`：负责人评审用可读报告（脚本/语速校验、合规报告与 4 条必拦探针、6 类镜头路由表、三模型提示词与载荷快照、图片净化对比、ASS 参数、费用预估与 ¥45 封顶判定、出站请求数）。
+- `report.md`：负责人评审用可读报告（脚本/语速校验、合规报告与 4 条必拦探针、6 类镜头路由表、三模型提示词与载荷快照、图片净化对比含 `seamless_extension` / `pad_ratio` / `可作首帧？`、ASS 参数、费用预估与 ¥45 封顶判定、出站请求数）。
 - `report.json`：机器可读完整导出数据。
 - `subtitles.ass`：TikTok 风格 ASS 字幕（已校验剥离标签后通过 `fact_gate`）。
 - `cleaned_images/`：传入 `--image-dir` 时导出的确定性净化 9:16 PNG 图（信息图不导出）。

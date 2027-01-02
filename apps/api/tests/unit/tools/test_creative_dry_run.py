@@ -471,3 +471,141 @@ def test_in_repo_fixtures_contain_no_media_and_have_internal_notice() -> None:
     for jf in json_files:
         data = json.loads(jf.read_text(encoding="utf-8"))
         assert "仅内部质量实验，不对外发布投放" in str(data.get("_notice", ""))
+
+
+def test_f5_jpeg_conversion_uses_ffmpeg_not_sips_and_fails_clearly_if_missing(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """F5 red-light: JPEG->PNG uses ffmpeg instead of macOS sips and fails clearly when absent."""
+    import shutil
+    import subprocess
+
+    tool_src = (REPO_ROOT / "tools" / "creative_dry_run.py").read_text(encoding="utf-8")
+    assert "/usr/bin/sips" not in tool_src
+    assert '"sips"' not in tool_src
+
+    jpg_path = tmp_path / "sample.jpg"
+    jpg_path.write_bytes(b"\xff\xd8\xff\xe0fakejpg")
+    synth_png = make_synthetic_png(16, 16, bg_rgb=(250, 250, 250))
+    captured_cmds: list[list[str]] = []
+
+    def _fake_run(cmd: list[str], **_kwargs: Any) -> Any:
+        captured_cmds.append(list(cmd))
+        Path(cmd[-1]).write_bytes(synth_png)
+        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    monkeypatch.setattr(shutil, "which", lambda name: "/usr/local/bin/ffmpeg" if name == "ffmpeg" else None)
+    monkeypatch.setattr(subprocess, "run", _fake_run)
+
+    out_bytes = creative_dry_run._convert_image_to_png_bytes(jpg_path, jpg_path.read_bytes())
+    assert out_bytes == synth_png
+    assert len(captured_cmds) == 1
+    cmd = captured_cmds[0]
+    assert cmd[0] == "/usr/local/bin/ffmpeg"
+    assert "-c:v" in cmd and "png" in cmd
+    assert "sips" not in " ".join(cmd)
+
+    monkeypatch.setattr(shutil, "which", lambda _name: None)
+    with pytest.raises(RuntimeError, match="ffmpeg"):
+        creative_dry_run._convert_image_to_png_bytes(jpg_path, jpg_path.read_bytes())
+
+
+def test_f5_hygiene_report_includes_seamless_extension_pad_ratio_and_first_frame_eligibility(
+    tmp_path: Path,
+) -> None:
+    """F5 red-light: hygiene table exposes seamless_extension, pad_ratio, 可作首帧？ and degrades T1."""
+    img_dir = tmp_path / "imgs_mixed"
+    img_dir.mkdir()
+    seamless_png = make_synthetic_png(
+        120,
+        150,
+        bg_rgb=(250, 250, 250),
+        rects=[(30, 30, 60, 90, (120, 140, 130))],
+    )
+    landscape_png = make_synthetic_png(
+        160,
+        100,
+        bg_rgb=(150, 130, 100),
+    )
+    (img_dir / "seamless_hero.png").write_bytes(seamless_png)
+    (img_dir / "landscape_photo.png").write_bytes(landscape_png)
+    (img_dir / "hygiene_manifest.json").write_text(
+        json.dumps(
+            {
+                "seamless_hero.png": {"has_product_hero": True, "pad_rgb": [255, 255, 255]},
+                "landscape_photo.png": {"has_product_hero": True, "pad_rgb": [245, 242, 236]},
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    out_dir = tmp_path / "out_mixed"
+    assert (
+        creative_dry_run.main(
+            [
+                "--script",
+                str(FIXTURES_DIR / "momcozy_kleanpal_pro_script.json"),
+                "--facts",
+                str(FIXTURES_DIR / "momcozy_kleanpal_pro_facts.json"),
+                "--image-dir",
+                str(img_dir),
+                "--models",
+                MODELS_ARG,
+                "--tier",
+                "standard",
+                "--out",
+                str(out_dir),
+            ]
+        )
+        == 0
+    )
+    report_json = json.loads((out_dir / "report.json").read_text(encoding="utf-8"))
+    report_md = (out_dir / "report.md").read_text(encoding="utf-8")
+    by_name = {item["filename"]: item for item in report_json["image_hygiene"]}
+
+    assert by_name["seamless_hero.png"]["seamless_extension"] is True
+    assert by_name["seamless_hero.png"]["pad_ratio"] > 0.0
+    assert by_name["seamless_hero.png"]["eligible_as_first_frame"] is True
+
+    assert by_name["landscape_photo.png"]["seamless_extension"] is False
+    assert by_name["landscape_photo.png"]["pad_ratio"] > 0.0
+    assert by_name["landscape_photo.png"]["eligible_as_first_frame"] is False
+
+    for col in ("seamless_extension", "pad_ratio", "可作首帧？"):
+        assert col in report_md
+
+    # Landscape-only image dir MUST degrade T1 shot 3 off first_frame to reference_images.
+    land_dir = tmp_path / "imgs_land_only"
+    land_dir.mkdir()
+    (land_dir / "landscape_photo.png").write_bytes(landscape_png)
+    (land_dir / "hygiene_manifest.json").write_text(
+        json.dumps({"landscape_photo.png": {"has_product_hero": True, "pad_rgb": [245, 242, 236]}}),
+        encoding="utf-8",
+    )
+    land_out = tmp_path / "out_land_only"
+    assert (
+        creative_dry_run.main(
+            [
+                "--script",
+                str(FIXTURES_DIR / "momcozy_kleanpal_pro_script.json"),
+                "--facts",
+                str(FIXTURES_DIR / "momcozy_kleanpal_pro_facts.json"),
+                "--image-dir",
+                str(land_dir),
+                "--models",
+                MODELS_ARG,
+                "--tier",
+                "standard",
+                "--out",
+                str(land_out),
+            ]
+        )
+        == 0
+    )
+    land_report = json.loads((land_out / "report.json").read_text(encoding="utf-8"))
+    t1_shot = land_report["shots"][2]
+    assert t1_shot["execution_class"] == "T1_PRODUCT_HERO_I2V"
+    for entry in t1_shot["compiled_prompts"]:
+        assert entry["input_mode"] == "reference_images"
+        assert entry["fallback_reason"] == "first_frame_aspect_mismatch"

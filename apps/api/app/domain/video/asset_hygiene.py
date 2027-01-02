@@ -16,6 +16,15 @@ from typing import Any, Protocol
 
 IMAGE_CLAIM_ATTESTATION_REQUIRED = "IMAGE_CLAIM_ATTESTATION_REQUIRED"
 IMAGE_CONTAINS_UNCONFIRMED_CLAIM = "IMAGE_CONTAINS_UNCONFIRMED_CLAIM"
+IMAGE_FORMAT_UNSUPPORTED = "IMAGE_FORMAT_UNSUPPORTED"
+
+# Seamless 9:16 border-matching thresholds (calibrated against Momcozy real refs + synthetic fixtures):
+# - kp_1.png (RGBA -> white pad): mean_diff=0.0, match_ratio=1.000
+# - m5_1.jpg (cropped studio white -> warm pad): mean_diff=5.07, match_ratio=0.956
+# - kp_2.jpg (cropped landscape kitchen -> warm pad): mean_diff=121.15, match_ratio=0.000
+SEAMLESS_BORDER_PIXEL_MAX_DIFF = 25
+SEAMLESS_BORDER_MEAN_MAX_DIFF = 20.0
+SEAMLESS_BORDER_MIN_MATCH_RATIO = 0.85
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _PNG_SIGNATURE = b"\x89PNG\r\n\x1a\n"
@@ -117,6 +126,8 @@ class ProductImageHygieneRecord:
     claim_free_attested_by: str | None = None
     claim_free_attested_at: str | None = None
     rejection_reason: str | None = None
+    seamless_extension: bool = False
+    pad_ratio: float = 0.0
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -132,6 +143,8 @@ class ProductImageHygieneRecord:
             "claim_free_attested_by": self.claim_free_attested_by,
             "claim_free_attested_at": self.claim_free_attested_at,
             "rejection_reason": self.rejection_reason,
+            "seamless_extension": self.seamless_extension,
+            "pad_ratio": self.pad_ratio,
         }
         return payload
 
@@ -168,6 +181,14 @@ class ProductImageHygieneRecord:
         cleaned_url = raw.get("cleaned_image_url")
         rejection_reason = raw.get("rejection_reason")
         ext_ratio = raw.get("extended_aspect_ratio")
+        raw_seamless = raw.get("seamless_extension")
+        seamless_extension = raw_seamless if isinstance(raw_seamless, bool) else False
+        raw_pad = raw.get("pad_ratio")
+        pad_ratio = (
+            float(raw_pad)
+            if isinstance(raw_pad, (int, float)) and not isinstance(raw_pad, bool)
+            else 0.0
+        )
         return cls(
             original_sha256=str(raw.get("original_sha256") or "").strip().lower(),
             cleaned_sha256=str(raw.get("cleaned_sha256") or "").strip().lower(),
@@ -181,6 +202,8 @@ class ProductImageHygieneRecord:
             claim_free_attested_by=str(attested_by).strip() if isinstance(attested_by, str) and attested_by.strip() else None,
             claim_free_attested_at=str(attested_at).strip() if isinstance(attested_at, str) and attested_at.strip() else None,
             rejection_reason=str(rejection_reason).strip() if isinstance(rejection_reason, str) and rejection_reason.strip() else None,
+            seamless_extension=seamless_extension,
+            pad_ratio=pad_ratio,
         )
 
 
@@ -360,6 +383,8 @@ def attest_hygiene_record(
         claim_free_attested_by=reviewer,
         claim_free_attested_at=ts,
         rejection_reason=record.rejection_reason,
+        seamless_extension=record.seamless_extension,
+        pad_ratio=record.pad_ratio,
     )
 
 
@@ -386,10 +411,18 @@ def _paeth_predictor(a: int, b: int, c: int) -> int:
     return c
 
 
-def read_png_rgb(data: bytes) -> tuple[int, int, bytearray]:
-    """Read an 8-bit non-interlaced RGB/RGBA PNG using stdlib only (filters 0-4)."""
+def read_png_rgb(
+    data: bytes,
+    *,
+    background_rgb: tuple[int, int, int] = (255, 255, 255),
+) -> tuple[int, int, bytearray]:
+    """Read an 8-bit non-interlaced PNG (color_type 0/2/4/6) using stdlib only (filters 0-4).
+
+    Alpha-bearing formats (RGBA=6, grayscale+alpha=4) are composited over ``background_rgb``.
+    Non-PNG or unsupported PNG payloads raise ``ImageHygieneError(IMAGE_FORMAT_UNSUPPORTED, ...)``.
+    """
     if not data.startswith(_PNG_SIGNATURE):
-        raise ImageHygieneError(IMAGE_CLAIM_ATTESTATION_REQUIRED, "Input bytes are not a valid PNG.")
+        raise ImageHygieneError(IMAGE_FORMAT_UNSUPPORTED, "Input bytes are not a valid PNG.")
     pos = len(_PNG_SIGNATURE)
     width = 0
     height = 0
@@ -403,10 +436,12 @@ def read_png_rgb(data: bytes) -> tuple[int, int, bytearray]:
         chunk_start = pos + 8
         chunk_end = chunk_start + length
         if chunk_end + 4 > len(data):
-            raise ImageHygieneError(IMAGE_CLAIM_ATTESTATION_REQUIRED, "Truncated PNG chunk.")
+            raise ImageHygieneError(IMAGE_FORMAT_UNSUPPORTED, "Truncated PNG chunk.")
         payload = data[chunk_start:chunk_end]
         pos = chunk_end + 4
         if ctype == b"IHDR":
+            if len(payload) != 13:
+                raise ImageHygieneError(IMAGE_FORMAT_UNSUPPORTED, "Invalid PNG IHDR length.")
             width, height, bit_depth, color_type, _comp, _filt, interlace = struct.unpack(
                 ">IIBBBBB", payload
             )
@@ -416,23 +451,24 @@ def read_png_rgb(data: bytes) -> tuple[int, int, bytearray]:
             break
     if width <= 0 or height <= 0 or bit_depth != 8 or interlace != 0:
         raise ImageHygieneError(
-            IMAGE_CLAIM_ATTESTATION_REQUIRED,
+            IMAGE_FORMAT_UNSUPPORTED,
             f"Unsupported PNG format (size={width}x{height}, depth={bit_depth}, interlace={interlace}).",
         )
-    if color_type == 2:
-        bpp = 3
-    elif color_type == 6:
-        bpp = 4
-    else:
+    bpp_by_color_type = {0: 1, 2: 3, 4: 2, 6: 4}
+    bpp = bpp_by_color_type.get(color_type)
+    if bpp is None:
         raise ImageHygieneError(
-            IMAGE_CLAIM_ATTESTATION_REQUIRED,
-            f"Unsupported PNG color type {color_type}; expected 8-bit RGB (2) or RGBA (6).",
+            IMAGE_FORMAT_UNSUPPORTED,
+            f"Unsupported PNG color type {color_type}; expected 8-bit gray (0), RGB (2), gray+alpha (4), or RGBA (6).",
         )
-    raw = zlib.decompress(b"".join(idat_parts))
+    try:
+        raw = zlib.decompress(b"".join(idat_parts))
+    except zlib.error as exc:
+        raise ImageHygieneError(IMAGE_FORMAT_UNSUPPORTED, f"Corrupt PNG deflate stream: {exc}.") from exc
     stride = width * bpp
     expected_len = height * (1 + stride)
     if len(raw) != expected_len:
-        raise ImageHygieneError(IMAGE_CLAIM_ATTESTATION_REQUIRED, "Corrupt PNG scanline length.")
+        raise ImageHygieneError(IMAGE_FORMAT_UNSUPPORTED, "Corrupt PNG scanline length.")
 
     recon = bytearray(height * stride)
     for y in range(height):
@@ -456,17 +492,62 @@ def read_png_rgb(data: bytes) -> tuple[int, int, bytearray]:
             elif filt == 4:
                 val = (x_val + _paeth_predictor(left, up, up_left)) & 0xFF
             else:
-                raise ImageHygieneError(IMAGE_CLAIM_ATTESTATION_REQUIRED, f"Unsupported PNG filter {filt}.")
+                raise ImageHygieneError(IMAGE_FORMAT_UNSUPPORTED, f"Unsupported PNG filter {filt}.")
             recon[row_dst + i] = val
 
-    if bpp == 3:
+    if color_type == 2:
         return width, height, recon
 
-    rgb = bytearray(width * height * 3)
-    for idx in range(width * height):
-        rgb[idx * 3] = recon[idx * 4]
-        rgb[idx * 3 + 1] = recon[idx * 4 + 1]
-        rgb[idx * 3 + 2] = recon[idx * 4 + 2]
+    bg_r, bg_g, bg_b = background_rgb
+    pixel_count = width * height
+    rgb = bytearray(pixel_count * 3)
+    if color_type == 0:
+        for idx in range(pixel_count):
+            g = recon[idx]
+            dst = idx * 3
+            rgb[dst] = g
+            rgb[dst + 1] = g
+            rgb[dst + 2] = g
+        return width, height, rgb
+
+    if color_type == 4:
+        for idx in range(pixel_count):
+            gray = recon[idx * 2]
+            alpha = recon[idx * 2 + 1]
+            dst = idx * 3
+            if alpha == 255:
+                rgb[dst] = gray
+                rgb[dst + 1] = gray
+                rgb[dst + 2] = gray
+            elif alpha == 0:
+                rgb[dst] = bg_r
+                rgb[dst + 1] = bg_g
+                rgb[dst + 2] = bg_b
+            else:
+                inv_a = 255 - alpha
+                rgb[dst] = (gray * alpha + bg_r * inv_a + 127) // 255
+                rgb[dst + 1] = (gray * alpha + bg_g * inv_a + 127) // 255
+                rgb[dst + 2] = (gray * alpha + bg_b * inv_a + 127) // 255
+        return width, height, rgb
+
+    # color_type == 6 (RGBA)
+    for idx in range(pixel_count):
+        src = idx * 4
+        alpha = recon[src + 3]
+        dst = idx * 3
+        if alpha == 255:
+            rgb[dst] = recon[src]
+            rgb[dst + 1] = recon[src + 1]
+            rgb[dst + 2] = recon[src + 2]
+        elif alpha == 0:
+            rgb[dst] = bg_r
+            rgb[dst + 1] = bg_g
+            rgb[dst + 2] = bg_b
+        else:
+            inv_a = 255 - alpha
+            rgb[dst] = (recon[src] * alpha + bg_r * inv_a + 127) // 255
+            rgb[dst + 1] = (recon[src + 1] * alpha + bg_g * inv_a + 127) // 255
+            rgb[dst + 2] = (recon[src + 2] * alpha + bg_b * inv_a + 127) // 255
     return width, height, rgb
 
 
@@ -583,6 +664,50 @@ def _extend_to_aspect_ratio(
     return new_w, new_h, out
 
 
+def _is_border_seamless(
+    rgb: bytearray,
+    width: int,
+    height: int,
+    pad_rgb: tuple[int, int, int],
+) -> bool:
+    """Return True when all 4 edges of the unpadded image blend smoothly into ``pad_rgb``."""
+    if width <= 0 or height <= 0:
+        return False
+    pr, pg, pb = pad_rgb
+    total_delta = 0
+    match_count = 0
+    count = 0
+
+    def _accumulate(x: int, y: int) -> None:
+        nonlocal total_delta, match_count, count
+        off = (y * width + x) * 3
+        dr = abs(rgb[off] - pr)
+        dg = abs(rgb[off + 1] - pg)
+        db = abs(rgb[off + 2] - pb)
+        delta = max(dr, dg, db)
+        total_delta += delta
+        if delta <= SEAMLESS_BORDER_PIXEL_MAX_DIFF:
+            match_count += 1
+        count += 1
+
+    for x in range(width):
+        _accumulate(x, 0)
+        if height > 1:
+            _accumulate(x, height - 1)
+    for y in range(1, height - 1):
+        _accumulate(0, y)
+        if width > 1:
+            _accumulate(width - 1, y)
+
+    if count == 0:
+        return False
+    mean_diff = total_delta / count
+    match_ratio = match_count / count
+    return (mean_diff <= SEAMLESS_BORDER_MEAN_MAX_DIFF) and (
+        match_ratio >= SEAMLESS_BORDER_MIN_MATCH_RATIO
+    )
+
+
 def clean_product_image_bytes(
     raw_bytes: bytes,
     *,
@@ -600,7 +725,7 @@ def clean_product_image_bytes(
             "REJECT_INFOGRAPHIC images cannot be cleaned or passed to video generation.",
         )
     original_sha = hashlib.sha256(raw_bytes).hexdigest()
-    orig_w, orig_h, rgb = read_png_rgb(raw_bytes)
+    orig_w, orig_h, rgb = read_png_rgb(raw_bytes, background_rgb=pad_rgb)
 
     applied_masks = tuple(mask_rects)
     for mask in applied_masks:
@@ -611,9 +736,22 @@ def clean_product_image_bytes(
         cur_w, cur_h, rgb = _apply_crop_rect(rgb, cur_w, cur_h, crop_rect)
 
     extended_ratio: str | None = None
+    pad_ratio = 0.0
+    seamless_extension = False
     if target_aspect is not None:
-        cur_w, cur_h, rgb = _extend_to_aspect_ratio(rgb, cur_w, cur_h, target_aspect, pad_rgb)
+        pre_w, pre_h = cur_w, cur_h
+        new_w, new_h, padded_rgb = _extend_to_aspect_ratio(rgb, cur_w, cur_h, target_aspect, pad_rgb)
+        if new_w == pre_w and new_h == pre_h:
+            pad_ratio = 0.0
+            seamless_extension = True
+        else:
+            pad_ratio = round(1.0 - (pre_w * pre_h) / (new_w * new_h), 4)
+            seamless_extension = _is_border_seamless(rgb, pre_w, pre_h, pad_rgb)
+        cur_w, cur_h, rgb = new_w, new_h, padded_rgb
         extended_ratio = f"{target_aspect[0]}:{target_aspect[1]}"
+    else:
+        pad_ratio = 0.0
+        seamless_extension = abs((cur_w / cur_h) - (9 / 16)) <= 0.005
 
     cleaned_bytes = write_png_rgb(cur_w, cur_h, rgb)
     cleaned_sha = hashlib.sha256(cleaned_bytes).hexdigest()
@@ -627,5 +765,7 @@ def clean_product_image_bytes(
         original_size=(orig_w, orig_h),
         cleaned_size=(cur_w, cur_h),
         extended_aspect_ratio=extended_ratio,
+        seamless_extension=seamless_extension,
+        pad_ratio=pad_ratio,
     )
     return cleaned_bytes, record

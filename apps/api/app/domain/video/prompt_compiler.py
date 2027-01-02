@@ -7,7 +7,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 from app.domain.video.consistency import ShotExecutionClass
-from app.domain.video.subject_prompt import BoundProductIdentityMissingError
+from app.domain.video.subject_prompt import (
+    BoundProductIdentityMissingError,
+    build_minimal_product_context_lock,
+    extract_product_name_from_lock,
+)
 
 SENSITIVE_CATEGORY_BREAST_PUMP = "wearable_breast_pump"
 
@@ -205,7 +209,7 @@ def _minimax_camera_bracket_tag(camera_text: str) -> str:
     for pattern, tag in _CAMERA_TAG_RULES:
         if pattern.search(camera_text):
             return tag
-    return "[Static shot]"
+    return ""
 
 
 def _dedupe_csv(items: Sequence[str]) -> str:
@@ -227,6 +231,10 @@ def _normalize_sentence(text: str) -> str:
     cleaned = " ".join(text.strip().split())
     if not cleaned:
         return ""
+    if "a" <= cleaned[0] <= "z":
+        first_word = cleaned.split(" ", 1)[0]
+        if not any("A" <= ch <= "Z" for ch in first_word[1:]):
+            cleaned = cleaned[0].upper() + cleaned[1:]
     if cleaned[-1] in ".!?。！？":
         return cleaned
     return f"{cleaned}."
@@ -334,6 +342,24 @@ def compile_video_prompt(inp: PromptCompileInput) -> CompiledVideoPrompt:
         )
 
     exec_class = inp.execution_class
+    if exec_class in {
+        ShotExecutionClass.T4_PAIN_POINT_BROLL,
+        ShotExecutionClass.T5_EMOTIONAL_PAYOFF,
+    } and (lock or required_name):
+        resolved_name = required_name or extract_product_name_from_lock(lock) or ""
+        if resolved_name:
+            lock = build_minimal_product_context_lock(
+                product_name=resolved_name,
+                mode="absent",
+            )
+    elif exec_class is ShotExecutionClass.T3_WORN_CONCEALED_LIFESTYLE and (lock or required_name):
+        resolved_name = required_name or extract_product_name_from_lock(lock) or ""
+        if resolved_name:
+            lock = build_minimal_product_context_lock(
+                product_name=resolved_name,
+                mode="concealed",
+            )
+
     framing = inp.framing_boundary.strip() or (
         _DEFAULT_FRAMING_BY_CLASS.get(exec_class)
         if exec_class is not None
@@ -505,8 +531,13 @@ def compile_video_prompt(inp: PromptCompileInput) -> CompiledVideoPrompt:
 
     if len(final_prompt) > effective_max and cur_lock:
         # Preserve the bound product name in the appearance lock; strip extra visual lock prose only.
+        # Never shorten T3 concealed wording so the no-device-visible safety instruction survives.
         minimal_lock = f"[Product: {required_name}]" if required_name else ""
-        if minimal_lock != cur_lock:
+        if (
+            exec_class is not ShotExecutionClass.T3_WORN_CONCEALED_LIFESTYLE
+            and minimal_lock
+            and len(minimal_lock) < len(cur_lock)
+        ):
             cur_lock = minimal_lock
             final_prompt = _build(
                 l_txt=cur_lock,

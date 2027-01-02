@@ -195,6 +195,7 @@ def resolve_shot_video_request(
     seed: int | None = None,
     audio: bool = False,
     execution_class: ShotExecutionClass | str | None = None,
+    seamless_extension: bool = False,
 ) -> ConsistencyDecision:
     """Resolve consistency parameters per model capabilities and optional ShotExecutionClass.
 
@@ -268,14 +269,24 @@ def resolve_shot_video_request(
     eff_first_input = first_frame_url if (first_frame_url and caps.supports_first_frame) else None
 
     if resolved_class is ShotExecutionClass.T1_PRODUCT_HERO_I2V:
-        # T1 product hero anchors the attested real photo as first_frame_url for minimal drift.
-        if eff_first_input is None and clean_product_img is not None and caps.supports_first_frame:
-            eff_first_input = clean_product_img
-            clean_product_img = None
-            clean_refs_list = []
-        elif eff_first_input is not None:
-            clean_product_img = None
-            clean_refs_list = []
+        t1_candidate = eff_first_input or clean_product_img
+        if t1_candidate is not None:
+            if seamless_extension and caps.supports_first_frame:
+                # T1 product hero anchors the attested seamless photo as first_frame_url for minimal drift.
+                eff_first_input = t1_candidate
+                clean_product_img = None
+                clean_refs_list = []
+            else:
+                # Non-seamless 9:16 extension: degrade off first_frame to reference_images or text_only.
+                eff_first_input = None
+                clean_product_img = None
+                degraded.append("first_frame_url")
+                fallback_reason = "first_frame_aspect_mismatch"
+                if caps.supports_reference_images and not caps.supports_motion_control:
+                    if t1_candidate not in clean_refs_list:
+                        clean_refs_list.insert(0, t1_candidate)
+                else:
+                    clean_refs_list = []
 
     if clean_product_img is not None:
         if caps.supports_motion_control:

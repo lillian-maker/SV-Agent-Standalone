@@ -192,6 +192,7 @@ def test_shot_execution_class_routing_modes() -> None:
         aspect_ratio="9:16",
         product_primary_image_url=attested_img,
         execution_class=ShotExecutionClass.T1_PRODUCT_HERO_I2V,
+        seamless_extension=True,
     )
     assert t1.mode == "first_frame"
     assert t1.first_frame_url == attested_img
@@ -303,7 +304,7 @@ def test_prompt_compiler_sensitive_category_and_model_dialects() -> None:
         )
     )
     assert "[Push in]" in mm.prompt
-    assert mm.prompt.index("hands place two clean") < mm.prompt.index("[Push in]") < mm.prompt.index(shared_light)
+    assert mm.prompt.index("Hands place two clean") < mm.prompt.index("[Push in]") < mm.prompt.index(shared_light)
     assert "slow push-in stopping at medium shot" in mm.prompt
     # Non-sensitive product MUST NOT include breast-pump safety negatives.
     for neg in ("cleavage", "lingerie", "bra strap", "lifted shirt"):
@@ -328,7 +329,7 @@ def test_prompt_compiler_sensitive_category_and_model_dialects() -> None:
     )
     assert pv.model_dialect == "pixverse-c1"
     body = pv.prompt.split("] ", 1)[1]
-    assert body.startswith("tired parent hand")
+    assert body.startswith("Tired parent hand")
     assert pv.supports_negative_prompt_field is False
     assert "Avoid:" in pv.prompt
 
@@ -519,3 +520,277 @@ def test_m1_sanitize_visual_preserves_double_seal_and_heavy_texture_while_stripp
     assert "250g" not in cleaned
     assert "1.2千克" not in cleaned
     assert is_pure_visual_descriptor("双重密封厚重质感") is True
+
+
+def test_f2_t1_first_frame_requires_seamless_extension_else_degrades_safely() -> None:
+    """F2 red-light: T1 uses first_frame ONLY when seamless_extension=True; else degrades cleanly."""
+    from app.domain.video.asset_hygiene import (
+        AssetHygieneGrade,
+        clean_product_image_bytes,
+        make_synthetic_png,
+    )
+
+    attested_img = "data:image/png;base64," + base64.b64encode(b"fake-clean-png").decode("ascii")
+
+    ok = resolve_shot_video_request(
+        model="kling-video-v4",
+        duration_seconds=4,
+        resolution="720p",
+        aspect_ratio="9:16",
+        product_primary_image_url=attested_img,
+        execution_class=ShotExecutionClass.T1_PRODUCT_HERO_I2V,
+        seamless_extension=True,
+    )
+    assert ok.mode == "first_frame"
+    assert ok.first_frame_url == attested_img
+    assert ok.reference_image_urls == ()
+    assert ok.fallback_reason is None
+
+    # seamless_extension=False and default omitted on models supporting reference_images -> degrade to reference_images
+    for model_id, res in (("kling-video-v4", "720p"), ("minimax-video-h3", "768P")):
+        deg = resolve_shot_video_request(
+            model=model_id,
+            duration_seconds=4,
+            resolution=res,
+            aspect_ratio="9:16",
+            product_primary_image_url=attested_img,
+            execution_class=ShotExecutionClass.T1_PRODUCT_HERO_I2V,
+            seamless_extension=False,
+        )
+        assert deg.mode == "reference_images"
+        assert deg.first_frame_url is None
+        assert deg.reference_image_urls == (attested_img,)
+        assert deg.fallback_reason == "first_frame_aspect_mismatch"
+        assert "first_frame_url" in deg.degraded_fields
+
+    deg_default = resolve_shot_video_request(
+        model="kling-video-v4",
+        duration_seconds=4,
+        resolution="720p",
+        aspect_ratio="9:16",
+        product_primary_image_url=attested_img,
+        execution_class=ShotExecutionClass.T1_PRODUCT_HERO_I2V,
+    )
+    assert deg_default.mode == "reference_images"
+    assert deg_default.first_frame_url is None
+    assert deg_default.fallback_reason == "first_frame_aspect_mismatch"
+
+    # Model without reference_images support (kling-video-v3) degrades to text_only.
+    k3_deg = resolve_shot_video_request(
+        model="kling-video-v3",
+        duration_seconds=4,
+        resolution="720p",
+        aspect_ratio="9:16",
+        product_primary_image_url=attested_img,
+        execution_class=ShotExecutionClass.T1_PRODUCT_HERO_I2V,
+        seamless_extension=False,
+    )
+    assert k3_deg.mode == "text_only"
+    assert k3_deg.first_frame_url is None
+    assert k3_deg.reference_image_urls == ()
+    assert k3_deg.fallback_reason == "first_frame_aspect_mismatch"
+
+    # End-to-end wiring from clean_product_image_bytes -> resolve_shot_video_request
+    land_png = make_synthetic_png(160, 100, bg_rgb=(155, 130, 100))
+    _, land_rec = clean_product_image_bytes(
+        land_png,
+        grade=AssetHygieneGrade.CLEANABLE_HERO,
+        target_aspect=(9, 16),
+        pad_rgb=(245, 242, 236),
+    )
+    assert land_rec.seamless_extension is False
+    land_dec = resolve_shot_video_request(
+        model="kling-video-v4",
+        duration_seconds=4,
+        resolution="720p",
+        aspect_ratio="9:16",
+        product_primary_image_url=attested_img,
+        execution_class=ShotExecutionClass.T1_PRODUCT_HERO_I2V,
+        seamless_extension=land_rec.seamless_extension,
+    )
+    assert land_dec.mode == "reference_images"
+    assert land_dec.first_frame_url is None
+
+    white_png = make_synthetic_png(120, 150, bg_rgb=(250, 250, 250), rects=[(30, 30, 60, 90, (120, 140, 130))])
+    _, white_rec = clean_product_image_bytes(
+        white_png,
+        grade=AssetHygieneGrade.CLEANABLE_HERO,
+        target_aspect=(9, 16),
+        pad_rgb=(255, 255, 255),
+    )
+    assert white_rec.seamless_extension is True
+    white_dec = resolve_shot_video_request(
+        model="kling-video-v4",
+        duration_seconds=4,
+        resolution="720p",
+        aspect_ratio="9:16",
+        product_primary_image_url=attested_img,
+        execution_class=ShotExecutionClass.T1_PRODUCT_HERO_I2V,
+        seamless_extension=white_rec.seamless_extension,
+    )
+    assert white_dec.mode == "first_frame"
+    assert white_dec.first_frame_url == attested_img
+
+
+def test_f3_appearance_lock_trimmed_by_shot_execution_class() -> None:
+    """F3 red-light: T3 concealed & T4/T5 absent strip Visual/Confirmed specs across all 3 models."""
+    from app.domain.video.prompt_compiler import BREAST_PUMP_MODESTY_CONSTRAINT
+
+    m5_lock = (
+        "[Product: Momcozy M5 Smart | Category: Baby / Nursing & Feeding / Wearable Breast Pumps | "
+        "Visual: compact egg-shaped matte white wearable breast pump pair with oval dusty-rose top bezel, "
+        "clear lower collector cups | Confirmed specs: cord-free, hands-free pumping]"
+    )
+    kp_lock = (
+        "[Product: Momcozy KleanPal Pro | Category: Baby / Feeding / Bottle Washers & Sterilizers | "
+        "Visual: glossy white rounded-rectangular countertop bottle washer, sage-green handle knob | "
+        "Confirmed specs: countertop format]"
+    )
+    models = ("kling-video-v4", "minimax-video-h3", "pixverse-video-c1")
+
+    # M5 T3 concealed shot across all 3 models
+    for model_id in models:
+        compiled = compile_video_prompt(
+            PromptCompileInput(
+                model_id=model_id,
+                execution_class=ShotExecutionClass.T3_WORN_CONCEALED_LIFESTYLE,
+                input_mode="text_only",
+                visual_description="Smiling mother in opaque cream knit sweater holding dressed baby.",
+                action="walks calmly across sunlit living room",
+                camera="smooth lateral tracking shot",
+                appearance_lock=m5_lock,
+                product_name="Momcozy M5 Smart",
+                sensitive_category="wearable_breast_pump",
+            )
+        )
+        assert "Momcozy M5 Smart" in compiled.prompt
+        assert "worn fully concealed under opaque clothing, no device visible" in compiled.prompt
+        assert BREAST_PUMP_MODESTY_CONSTRAINT in compiled.prompt
+        for forbidden in ("egg-shaped", "collector cups", "Confirmed specs", "Visual:"):
+            assert forbidden not in compiled.prompt, f"{forbidden!r} leaked into T3 {model_id} prompt"
+        for neg in BREAST_PUMP_SAFETY_NEGATIVES:
+            assert neg in compiled.prompt
+
+    # KleanPal T4 & T5 absent shots across all 3 models
+    for exec_cls in (
+        ShotExecutionClass.T4_PAIN_POINT_BROLL,
+        ShotExecutionClass.T5_EMOTIONAL_PAYOFF,
+    ):
+        for model_id in models:
+            compiled = compile_video_prompt(
+                PromptCompileInput(
+                    model_id=model_id,
+                    execution_class=exec_cls,
+                    input_mode="text_only",
+                    visual_description="Kitchen sink piled with clear baby bottles.",
+                    action="a tired parent's hand pauses slightly",
+                    camera="gentle handheld POV drift",
+                    appearance_lock=kp_lock,
+                    product_name="Momcozy KleanPal Pro",
+                )
+            )
+            assert "Momcozy KleanPal Pro" in compiled.prompt
+            assert "does not appear" in compiled.prompt
+            for forbidden in ("Visual:", "Confirmed specs", "glossy white"):
+                assert forbidden not in compiled.prompt, f"{forbidden!r} leaked into {exec_cls} {model_id} prompt"
+
+    # T1, T2, T6, and None keep the full appearance lock unchanged.
+    for exec_cls in (
+        ShotExecutionClass.T1_PRODUCT_HERO_I2V,
+        ShotExecutionClass.T2_HAND_INTERACTION_MID,
+        ShotExecutionClass.T6_STATIC_ENDCARD_PACKSHOT,
+        None,
+    ):
+        compiled = compile_video_prompt(
+            PromptCompileInput(
+                model_id="kling-video-v4",
+                execution_class=exec_cls,
+                input_mode="first_frame" if exec_cls is ShotExecutionClass.T1_PRODUCT_HERO_I2V else "text_only",
+                visual_description="Clean studio bottle washer on counter.",
+                action="subtle warm sunlight sweeps across body",
+                camera="very slow push-in",
+                appearance_lock=kp_lock,
+                product_name="Momcozy KleanPal Pro",
+            )
+        )
+        assert compiled.prompt.startswith(kp_lock)
+        assert "Visual:" in compiled.prompt
+
+    # Product identity guard still enforces BoundProductIdentityMissingError on T3/T4/T5.
+    for exec_cls in (
+        ShotExecutionClass.T3_WORN_CONCEALED_LIFESTYLE,
+        ShotExecutionClass.T4_PAIN_POINT_BROLL,
+        ShotExecutionClass.T5_EMOTIONAL_PAYOFF,
+    ):
+        with pytest.raises(BoundProductIdentityMissingError):
+            compile_video_prompt(
+                PromptCompileInput(
+                    model_id="kling-video-v4",
+                    execution_class=exec_cls,
+                    input_mode="text_only",
+                    visual_description="Lifestyle shot.",
+                    appearance_lock="[Product: Wrong Item | Visual: unrelated]",
+                    product_name="Momcozy M5 Smart",
+                )
+            )
+
+
+def test_f4_minimax_unmatched_camera_omits_bracket_tag_and_sentence_capitalization() -> None:
+    """F4 red-light: unmatched MiniMax camera emits no bracket tag; static still maps [Static shot]; sentence-initial capitalization."""
+    from app.domain.video.prompt_compiler import _normalize_sentence
+
+    unmatched = compile_video_prompt(
+        PromptCompileInput(
+            model_id="minimax-video-h3",
+            execution_class=ShotExecutionClass.T4_PAIN_POINT_BROLL,
+            input_mode="text_only",
+            visual_description="Kitchen sink piled with clear baby bottles.",
+            action="a tired parent's hand holding a bottle brush enters and pauses slightly",
+            camera="gentle handheld POV drift",
+            appearance_lock="[Product: Momcozy KleanPal Pro | Visual: glossy white bottle washer]",
+            product_name="Momcozy KleanPal Pro",
+            shared_scene_lighting="Morning natural window light (5200K).",
+        )
+    )
+    for tag in (
+        "[Push in]",
+        "[Pull out]",
+        "[Pan left]",
+        "[Pan right]",
+        "[Tilt up]",
+        "[Tilt down]",
+        "[Tracking shot]",
+        "[Static shot]",
+    ):
+        assert tag not in unmatched.prompt
+    assert "Camera: gentle handheld POV drift." in unmatched.prompt
+    assert "A tired parent's hand holding a bottle brush enters and pauses slightly." in unmatched.prompt
+
+    for cam in ("locked-off static tripod shot", "static camera", "tripod shot"):
+        matched = compile_video_prompt(
+            PromptCompileInput(
+                model_id="minimax-video-h3",
+                execution_class=ShotExecutionClass.T2_HAND_INTERACTION_MID,
+                input_mode="reference_images",
+                visual_description="Bottle washer on counter.",
+                action="hands place bottles",
+                camera=cam,
+                appearance_lock="[Product: Momcozy KleanPal Pro | Visual: glossy white bottle washer]",
+                product_name="Momcozy KleanPal Pro",
+                reference_image_count=1,
+            )
+        )
+        assert "[Static shot]" in matched.prompt
+
+    assert (
+        _normalize_sentence("a tired parent's hand holding a bottle brush")
+        == "A tired parent's hand holding a bottle brush."
+    )
+    assert (
+        _normalize_sentence("a Momcozy KleanPal Pro on counter")
+        == "A Momcozy KleanPal Pro on counter."
+    )
+    assert (
+        _normalize_sentence("iPhone showing Momcozy app")
+        == "iPhone showing Momcozy app."
+    )
