@@ -98,6 +98,7 @@ class ProductSubjectSpec:
     confirmed_specs: tuple[str, ...] = ()
     primary_image_url: str | None = None
     image_unavailable_reason: str | None = None
+    primary_image_seamless_extension: bool = False
 
 
 def is_usable_provider_image_url(url: str) -> bool:
@@ -169,13 +170,13 @@ def select_verified_hygiene_record(
     return None, None, IMAGE_CLAIM_ATTESTATION_REQUIRED
 
 
-def select_primary_product_image(
+def _select_primary_product_image_with_record(
     snapshot_images: Sequence[str] = (),
     brief: Mapping[str, Any] | None = None,
     *,
     claim_checker: ProductImageClaimChecker | None = None,
-) -> tuple[str | None, str | None]:
-    """Select an attested, claim-clean primary product image URL; never pass through raw storefront images."""
+) -> tuple[str | None, str | None, ProductImageHygieneRecord | None]:
+    """Select an attested, claim-clean primary product image URL and its exact hygiene record."""
     src = brief or {}
     saw_rejected = False
     saw_unattested = False
@@ -211,13 +212,13 @@ def select_primary_product_image(
             continue
         cleaned_url = (record.cleaned_image_url or "").strip()
         if cleaned_url and is_usable_provider_image_url(cleaned_url):
-            return cleaned_url, None
+            return cleaned_url, None, record
         saw_unattested = True
 
     if saw_rejected and not saw_unattested:
-        return None, IMAGE_CONTAINS_UNCONFIRMED_CLAIM
+        return None, IMAGE_CONTAINS_UNCONFIRMED_CLAIM, None
     if saw_unattested:
-        return None, IMAGE_CLAIM_ATTESTATION_REQUIRED
+        return None, IMAGE_CLAIM_ATTESTATION_REQUIRED, None
 
     candidates: list[str] = []
     for img in snapshot_images:
@@ -236,13 +237,28 @@ def select_primary_product_image(
             candidates.append(raw_single.strip())
 
     if not candidates:
-        return None, None
+        return None, None, None
     for candidate in candidates:
         if is_usable_provider_image_url(candidate):
             # W6-I2: raw storefront/snapshot images MUST NOT pass straight into video models
             # without a verified ProductImageHygieneRecord attestation.
-            return None, IMAGE_CLAIM_ATTESTATION_REQUIRED
-    return None, "product_image_url_not_provider_accessible"
+            return None, IMAGE_CLAIM_ATTESTATION_REQUIRED, None
+    return None, "product_image_url_not_provider_accessible", None
+
+
+def select_primary_product_image(
+    snapshot_images: Sequence[str] = (),
+    brief: Mapping[str, Any] | None = None,
+    *,
+    claim_checker: ProductImageClaimChecker | None = None,
+) -> tuple[str | None, str | None]:
+    """Select an attested, claim-clean primary product image URL; never pass through raw storefront images."""
+    url, reason, _record = _select_primary_product_image_with_record(
+        snapshot_images,
+        brief,
+        claim_checker=claim_checker,
+    )
+    return url, reason
 
 
 def _is_safe_text(
@@ -340,7 +356,12 @@ def build_product_subject_spec(
 
     confirmed_specs = _prioritized_confirmed_specs(selected_facts, excluded)
     snapshot_images = snapshot.images if snapshot is not None else ()
-    primary_image_url, image_reason = select_primary_product_image(snapshot_images, src_brief)
+    primary_image_url, image_reason, primary_record = _select_primary_product_image_with_record(
+        snapshot_images, src_brief
+    )
+    primary_image_seamless_extension = (
+        bool(primary_record.seamless_extension) if primary_record is not None else False
+    )
     return ProductSubjectSpec(
         product_name=product_name,
         category=category,
@@ -348,6 +369,7 @@ def build_product_subject_spec(
         confirmed_specs=confirmed_specs,
         primary_image_url=primary_image_url,
         image_unavailable_reason=image_reason,
+        primary_image_seamless_extension=primary_image_seamless_extension,
     )
 
 

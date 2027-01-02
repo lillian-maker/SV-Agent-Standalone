@@ -1750,6 +1750,16 @@ class VideoProjectStepExecutor:
             else None
         )
         execution_class = parse_shot_execution_class(project.brief.get("shot_execution_class"))
+        has_explicit_first_frame = bool(first_frame_url and first_frame_url.strip())
+        seamless_extension = (
+            True
+            if has_explicit_first_frame
+            else (
+                subject_spec.primary_image_seamless_extension
+                if subject_spec is not None
+                else False
+            )
+        )
         consistency = resolve_shot_video_request(
             model=spec.model_id,
             duration_seconds=duration,
@@ -1760,6 +1770,7 @@ class VideoProjectStepExecutor:
             motion_video_url=motion_video_url,
             audio=False,
             execution_class=execution_class,
+            seamless_extension=seamless_extension,
         )
         sensitive_category = (
             str(project.brief.get("sensitive_category")).strip()
@@ -2034,6 +2045,7 @@ class VideoProjectStepExecutor:
                 "consistency_mode": consistency.mode,
                 "degraded_fields": list(consistency.degraded_fields),
                 "reference_image_count": len(consistency.reference_image_urls),
+                "fallback_reason": fallback_reason,
                 "reference_image_fallback_reason": fallback_reason,
                 "status": "succeeded",
                 **cost_receipt,
@@ -2056,6 +2068,7 @@ class VideoProjectStepExecutor:
                 "consistency_mode": consistency.mode,
                 "degraded_fields": list(consistency.degraded_fields),
                 "reference_image_count": len(consistency.reference_image_urls),
+                "fallback_reason": fallback_reason,
                 "reference_image_fallback_reason": fallback_reason,
             },
         }
