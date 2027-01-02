@@ -589,3 +589,174 @@ def test_f2_seamless_extension_detection_and_legacy_record_compat() -> None:
     )
     assert legacy.seamless_extension is False
     assert legacy.pad_ratio == 0.0
+
+
+def test_h1_auto_pad_rgb_samples_border_median_and_eliminates_seam_color_diff() -> None:
+    """H1 red-light: pad_rgb='auto' samples 4-edge median after mask/crop and eliminates seam jump."""
+    # Cold-white studio background (244, 246, 248) + dark center block.
+    cold_png = _raw_test_png(
+        120,
+        150,
+        bg_rgb=(244, 246, 248),
+        rects=((30, 30, 60, 90, (40, 50, 60)),),
+    )
+    cleaned_auto, rec_auto = clean_product_image_bytes(
+        cold_png,
+        grade=AssetHygieneGrade.CLEANABLE_HERO,
+        target_aspect=(9, 16),
+        pad_rgb="auto",
+    )
+    assert rec_auto.pad_rgb == [244, 246, 248]
+    assert rec_auto.seamless_extension is True
+
+    cw, ch, rgb_auto = read_png_rgb(cleaned_auto)
+    pad_top = (ch - 150) // 2
+    assert pad_top > 0
+    for x in range(cw):
+        top_diff = max(
+            abs(_pixel_at(rgb_auto, cw, x, pad_top - 1)[c] - _pixel_at(rgb_auto, cw, x, pad_top)[c])
+            for c in range(3)
+        )
+        bot_diff = max(
+            abs(
+                _pixel_at(rgb_auto, cw, x, pad_top + 149)[c]
+                - _pixel_at(rgb_auto, cw, x, pad_top + 150)[c]
+            )
+            for c in range(3)
+        )
+        assert top_diff <= 2, f"Top seam diff {top_diff} > 2 at x={x}"
+        assert bot_diff <= 2, f"Bottom seam diff {bot_diff} > 2 at x={x}"
+
+    # Same image with hardcoded warm white (250, 248, 245) MUST have seam diff > 2.
+    cleaned_warm, rec_warm = clean_product_image_bytes(
+        cold_png,
+        grade=AssetHygieneGrade.CLEANABLE_HERO,
+        target_aspect=(9, 16),
+        pad_rgb=(250, 248, 245),
+    )
+    assert rec_warm.pad_rgb == [250, 248, 245]
+    ww, wh, rgb_warm = read_png_rgb(cleaned_warm)
+    w_pad_top = (wh - 150) // 2
+    warm_top_diffs = [
+        max(
+            abs(
+                _pixel_at(rgb_warm, ww, x, w_pad_top - 1)[c]
+                - _pixel_at(rgb_warm, ww, x, w_pad_top)[c]
+            )
+            for c in range(3)
+        )
+        for x in range(ww)
+    ]
+    warm_bot_diffs = [
+        max(
+            abs(
+                _pixel_at(rgb_warm, ww, x, w_pad_top + 149)[c]
+                - _pixel_at(rgb_warm, ww, x, w_pad_top + 150)[c]
+            )
+            for c in range(3)
+        )
+        for x in range(ww)
+    ]
+    assert max(warm_top_diffs) > 2
+    assert max(warm_bot_diffs) > 2
+
+    # Landscape lifestyle-like image with noisy/heterogeneous edges -> auto still False.
+    noisy_landscape = _raw_test_png(
+        160,
+        100,
+        bg_rgb=(40, 60, 80),
+        rects=(
+            (80, 0, 80, 50, (200, 170, 130)),
+            (0, 50, 80, 50, (120, 90, 60)),
+            (80, 50, 80, 50, (80, 140, 100)),
+        ),
+    )
+    _, noisy_rec = clean_product_image_bytes(
+        noisy_landscape,
+        grade=AssetHygieneGrade.CLEANABLE_HERO,
+        target_aspect=(9, 16),
+        pad_rgb="auto",
+    )
+    assert isinstance(noisy_rec.pad_rgb, list) and len(noisy_rec.pad_rgb) == 3
+    assert noisy_rec.seamless_extension is False
+
+    # RGBA and grayscale+alpha composite onto white BEFORE sampling border median.
+    rgba_png = _raw_test_rgba_png(
+        120,
+        150,
+        bg_rgba=(0, 0, 0, 0),
+        rects=((30, 30, 60, 90, (40, 50, 60, 255)),),
+    )
+    _, rgba_rec = clean_product_image_bytes(
+        rgba_png,
+        grade=AssetHygieneGrade.CLEANABLE_HERO,
+        target_aspect=(9, 16),
+        pad_rgb="auto",
+    )
+    assert rgba_rec.pad_rgb == [255, 255, 255]
+    assert rgba_rec.seamless_extension is True
+
+    ga_png = _raw_test_gray_alpha_png(
+        120,
+        150,
+        bg_ga=(0, 0),
+        rects=((30, 30, 60, 90, (90, 255)),),
+    )
+    _, ga_rec = clean_product_image_bytes(
+        ga_png,
+        grade=AssetHygieneGrade.CLEANABLE_HERO,
+        target_aspect=(9, 16),
+        pad_rgb="auto",
+    )
+    assert ga_rec.pad_rgb == [255, 255, 255]
+    assert ga_rec.seamless_extension is True
+
+    # Mask and crop MUST execute BEFORE border sampling.
+    masked_cropped_png = _raw_test_png(
+        120,
+        150,
+        bg_rgb=(244, 246, 248),
+        rects=(
+            (30, 25, 60, 60, (40, 50, 60)),
+            (80, 0, 40, 20, (220, 30, 30)),
+            (0, 110, 120, 40, (20, 40, 200)),
+        ),
+    )
+    _, mc_rec = clean_product_image_bytes(
+        masked_cropped_png,
+        grade=AssetHygieneGrade.CLEANABLE_HERO,
+        crop_rect=CropRect(x=0, y=0, width=120, height=110),
+        mask_rects=(MaskRect(x=80, y=0, width=40, height=20, fill_rgb=(244, 246, 248)),),
+        target_aspect=(9, 16),
+        pad_rgb="auto",
+    )
+    assert mc_rec.pad_rgb == [244, 246, 248]
+    assert mc_rec.seamless_extension is True
+
+    # to_dict / from_mapping / attest_hygiene_record preserve pad_rgb; legacy records default None.
+    assert rec_auto.to_dict()["pad_rgb"] == [244, 246, 248]
+    restored = ProductImageHygieneRecord.from_mapping(rec_auto.to_dict())
+    assert restored.pad_rgb == [244, 246, 248]
+    attested = attest_hygiene_record(
+        rec_auto,
+        attested_by="qa",
+        attested_at="2027-01-02T12:00:00+00:00",
+    )
+    assert attested.pad_rgb == [244, 246, 248]
+
+    legacy_no_pad = ProductImageHygieneRecord.from_mapping(
+        {
+            "original_sha256": "a" * 64,
+            "cleaned_sha256": "b" * 64,
+            "grade": AssetHygieneGrade.CLEANABLE_HERO.value,
+        }
+    )
+    assert legacy_no_pad.pad_rgb is None
+
+    # Invalid string raises ValueError.
+    with pytest.raises(ValueError, match="auto"):
+        clean_product_image_bytes(
+            cold_png,
+            grade=AssetHygieneGrade.CLEANABLE_HERO,
+            pad_rgb="bogus",  # type: ignore[arg-type]
+        )

@@ -609,3 +609,98 @@ def test_f5_hygiene_report_includes_seamless_extension_pad_ratio_and_first_frame
     for entry in t1_shot["compiled_prompts"]:
         assert entry["input_mode"] == "reference_images"
         assert entry["fallback_reason"] == "first_frame_aspect_mismatch"
+
+
+def test_h2_auto_pad_rgb_fixtures_and_pad_color_report_column(tmp_path: Path) -> None:
+    """H2 red-light: fixtures use 'auto' for m5_1/kp_2 (keep kp_1 white) and report shows 填充色."""
+    m5_facts = json.loads((FIXTURES_DIR / "momcozy_m5_smart_facts.json").read_text(encoding="utf-8"))
+    kp_facts = json.loads(
+        (FIXTURES_DIR / "momcozy_kleanpal_pro_facts.json").read_text(encoding="utf-8")
+    )
+    assert m5_facts["image_hygiene_specs"]["m5_1.jpg"]["pad_rgb"] == "auto"
+    assert kp_facts["image_hygiene_specs"]["kp_2.jpg"]["pad_rgb"] == "auto"
+    assert kp_facts["image_hygiene_specs"]["kp_1.png"]["pad_rgb"] == [255, 255, 255]
+
+    img_dir = tmp_path / "imgs_auto_pad"
+    img_dir.mkdir()
+    cold_hero = make_synthetic_png(
+        120,
+        150,
+        bg_rgb=(244, 246, 248),
+        rects=[(30, 30, 60, 90, (40, 50, 60))],
+    )
+    white_hero = make_synthetic_png(120, 150, bg_rgb=(255, 255, 255))
+    busy_landscape = make_synthetic_png(
+        160,
+        100,
+        bg_rgb=(40, 60, 80),
+        rects=[
+            (80, 0, 80, 50, (200, 170, 130)),
+            (0, 50, 80, 50, (120, 90, 60)),
+            (80, 50, 80, 50, (80, 140, 100)),
+        ],
+    )
+    chart_reject = make_synthetic_png(120, 80, bg_rgb=(255, 255, 255))
+    (img_dir / "cold_hero.png").write_bytes(cold_hero)
+    (img_dir / "white_hero.png").write_bytes(white_hero)
+    (img_dir / "busy_landscape.png").write_bytes(busy_landscape)
+    (img_dir / "chart_reject.png").write_bytes(chart_reject)
+    (img_dir / "hygiene_manifest.json").write_text(
+        json.dumps(
+            {
+                "cold_hero.png": {"has_product_hero": True, "pad_rgb": "auto"},
+                "white_hero.png": {"has_product_hero": True, "pad_rgb": [255, 255, 255]},
+                "busy_landscape.png": {"has_product_hero": True, "pad_rgb": "auto"},
+                "chart_reject.png": {
+                    "has_product_hero": True,
+                    "is_infographic": True,
+                    "is_chart": True,
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+
+    out_dir = tmp_path / "out_auto_pad"
+    assert (
+        creative_dry_run.main(
+            [
+                "--script",
+                str(FIXTURES_DIR / "momcozy_kleanpal_pro_script.json"),
+                "--facts",
+                str(FIXTURES_DIR / "momcozy_kleanpal_pro_facts.json"),
+                "--image-dir",
+                str(img_dir),
+                "--models",
+                MODELS_ARG,
+                "--tier",
+                "standard",
+                "--out",
+                str(out_dir),
+            ]
+        )
+        == 0
+    )
+    report_json = json.loads((out_dir / "report.json").read_text(encoding="utf-8"))
+    report_md = (out_dir / "report.md").read_text(encoding="utf-8")
+    by_name = {item["filename"]: item for item in report_json["image_hygiene"]}
+
+    assert by_name["cold_hero.png"]["pad_rgb"] == [244, 246, 248]
+    assert by_name["cold_hero.png"]["seamless_extension"] is True
+    assert by_name["cold_hero.png"]["eligible_as_first_frame"] is True
+
+    assert by_name["white_hero.png"]["pad_rgb"] == [255, 255, 255]
+    assert by_name["white_hero.png"]["seamless_extension"] is True
+
+    assert (
+        isinstance(by_name["busy_landscape.png"]["pad_rgb"], list)
+        and len(by_name["busy_landscape.png"]["pad_rgb"]) == 3
+    )
+    assert by_name["busy_landscape.png"]["seamless_extension"] is False
+    assert by_name["busy_landscape.png"]["eligible_as_first_frame"] is False
+
+    assert by_name["chart_reject.png"]["pad_rgb"] is None
+
+    assert "填充色" in report_md
+    assert "rgb(244, 246, 248)" in report_md
+    assert "rgb(255, 255, 255)" in report_md

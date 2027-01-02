@@ -475,8 +475,22 @@ def _run_image_hygiene(
         crop_rect = (
             CropRect.from_mapping(raw_crop) if isinstance(raw_crop, Mapping) else None
         )
-        raw_pad = spec.get("pad_rgb") or (250, 248, 245)
-        pad_rgb = (int(raw_pad[0]), int(raw_pad[1]), int(raw_pad[2]))
+        raw_pad = spec.get("pad_rgb")
+        pad_rgb: tuple[int, int, int] | Literal["auto"]
+        if raw_pad is None:
+            pad_rgb = (250, 248, 245)
+        elif isinstance(raw_pad, str):
+            if raw_pad.strip().lower() != "auto":
+                raise ValueError(
+                    f"Invalid pad_rgb for {img_path.name}: {raw_pad!r}; expected 'auto' or [R, G, B]."
+                )
+            pad_rgb = "auto"
+        elif isinstance(raw_pad, (list, tuple)) and len(raw_pad) == 3:
+            pad_rgb = (int(raw_pad[0]), int(raw_pad[1]), int(raw_pad[2]))
+        else:
+            raise ValueError(
+                f"Invalid pad_rgb for {img_path.name}: {raw_pad!r}; expected 'auto' or [R, G, B]."
+            )
         detected_claims = tuple(
             str(t) for t in (spec.get("detected_claim_texts") or ())
         )
@@ -519,6 +533,7 @@ def _run_image_hygiene(
                     "crop_rect": None,
                     "mask_rects": [],
                     "extended_aspect_ratio": None,
+                    "pad_rgb": None,
                     "seamless_extension": False,
                     "pad_ratio": None,
                     "eligible_as_first_frame": False,
@@ -565,6 +580,7 @@ def _run_image_hygiene(
                 "crop_rect": record.crop_rect.to_dict() if record.crop_rect else None,
                 "mask_rects": [m.to_dict() for m in record.mask_rects],
                 "extended_aspect_ratio": record.extended_aspect_ratio,
+                "pad_rgb": list(record.pad_rgb) if record.pad_rgb is not None else None,
                 "seamless_extension": record.seamless_extension,
                 "pad_ratio": record.pad_ratio,
                 "eligible_as_first_frame": bool(record.seamless_extension),
@@ -852,8 +868,8 @@ def _render_markdown(report: Mapping[str, Any]) -> str:
     else:
         lines.extend(
             [
-                "| 文件 | 分级 | 原尺寸 | 净化尺寸 | `seamless_extension` | `pad_ratio` | 可作首帧？ | `original_sha256` | `cleaned_sha256` | 签认/门禁状态 | 净化图输出 |",
-                "| --- | --- | --- | --- | :---: | ---: | :---: | --- | --- | --- | --- |",
+                "| 文件 | 分级 | 原尺寸 | 净化尺寸 | 填充色 | `seamless_extension` | `pad_ratio` | 可作首帧？ | `original_sha256` | `cleaned_sha256` | 签认/门禁状态 | 净化图输出 |",
+                "| --- | --- | --- | --- | :---: | :---: | ---: | :---: | --- | --- | --- | --- |",
             ]
         )
         for item in hygiene:
@@ -869,6 +885,12 @@ def _render_markdown(report: Mapping[str, Any]) -> str:
             c_sz = (
                 f"{item['cleaned_size'][0]}×{item['cleaned_size'][1]}"
                 if item["cleaned_size"]
+                else "—"
+            )
+            pad_rgb_val = item.get("pad_rgb")
+            pad_rgb_label = (
+                f"`rgb({int(pad_rgb_val[0])}, {int(pad_rgb_val[1])}, {int(pad_rgb_val[2])})`"
+                if isinstance(pad_rgb_val, (list, tuple)) and len(pad_rgb_val) == 3
                 else "—"
             )
             seamless_label = "`True`" if item.get("seamless_extension") else "`False`"
@@ -890,7 +912,7 @@ def _render_markdown(report: Mapping[str, Any]) -> str:
                 else "拒绝导出"
             )
             lines.append(
-                f"| `{item['filename']}` | `{item['grade']}` | {o_sz} | {c_sz} | {seamless_label} | {pad_label} | {first_frame_label} | {o_sha} | {c_sha} | "
+                f"| `{item['filename']}` | `{item['grade']}` | {o_sz} | {c_sz} | {pad_rgb_label} | {seamless_label} | {pad_label} | {first_frame_label} | {o_sha} | {c_sha} | "
                 f"`{item['attestation_status']}` | {out_p} |"
             )
 

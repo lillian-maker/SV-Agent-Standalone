@@ -12,7 +12,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum
-from typing import Any, Protocol
+from statistics import median
+from typing import Any, Literal, Protocol
 
 IMAGE_CLAIM_ATTESTATION_REQUIRED = "IMAGE_CLAIM_ATTESTATION_REQUIRED"
 IMAGE_CONTAINS_UNCONFIRMED_CLAIM = "IMAGE_CONTAINS_UNCONFIRMED_CLAIM"
@@ -128,6 +129,7 @@ class ProductImageHygieneRecord:
     rejection_reason: str | None = None
     seamless_extension: bool = False
     pad_ratio: float = 0.0
+    pad_rgb: list[int] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         payload: dict[str, Any] = {
@@ -145,6 +147,7 @@ class ProductImageHygieneRecord:
             "rejection_reason": self.rejection_reason,
             "seamless_extension": self.seamless_extension,
             "pad_ratio": self.pad_ratio,
+            "pad_rgb": list(self.pad_rgb) if self.pad_rgb is not None else None,
         }
         return payload
 
@@ -189,6 +192,19 @@ class ProductImageHygieneRecord:
             if isinstance(raw_pad, (int, float)) and not isinstance(raw_pad, bool)
             else 0.0
         )
+        raw_pad_rgb = raw.get("pad_rgb")
+        pad_rgb: list[int] | None = (
+            [int(raw_pad_rgb[0]), int(raw_pad_rgb[1]), int(raw_pad_rgb[2])]
+            if (
+                isinstance(raw_pad_rgb, (list, tuple))
+                and len(raw_pad_rgb) == 3
+                and all(
+                    isinstance(c, int) and not isinstance(c, bool) and 0 <= c <= 255
+                    for c in raw_pad_rgb
+                )
+            )
+            else None
+        )
         return cls(
             original_sha256=str(raw.get("original_sha256") or "").strip().lower(),
             cleaned_sha256=str(raw.get("cleaned_sha256") or "").strip().lower(),
@@ -204,6 +220,7 @@ class ProductImageHygieneRecord:
             rejection_reason=str(rejection_reason).strip() if isinstance(rejection_reason, str) and rejection_reason.strip() else None,
             seamless_extension=seamless_extension,
             pad_ratio=pad_ratio,
+            pad_rgb=pad_rgb,
         )
 
 
@@ -385,6 +402,7 @@ def attest_hygiene_record(
         rejection_reason=record.rejection_reason,
         seamless_extension=record.seamless_extension,
         pad_ratio=record.pad_ratio,
+        pad_rgb=list(record.pad_rgb) if record.pad_rgb is not None else None,
     )
 
 
@@ -664,6 +682,42 @@ def _extend_to_aspect_ratio(
     return new_w, new_h, out
 
 
+def _sample_border_median_rgb(
+    rgb: bytearray,
+    width: int,
+    height: int,
+) -> tuple[int, int, int]:
+    """Sample all unique pixels along the 4 image borders and return per-channel median RGB."""
+    if width <= 0 or height <= 0:
+        return (255, 255, 255)
+    rs: list[int] = []
+    gs: list[int] = []
+    bs: list[int] = []
+
+    def _collect(x: int, y: int) -> None:
+        off = (y * width + x) * 3
+        rs.append(rgb[off])
+        gs.append(rgb[off + 1])
+        bs.append(rgb[off + 2])
+
+    for x in range(width):
+        _collect(x, 0)
+        if height > 1:
+            _collect(x, height - 1)
+    for y in range(1, height - 1):
+        _collect(0, y)
+        if width > 1:
+            _collect(width - 1, y)
+
+    if not rs:
+        return (255, 255, 255)
+    return (
+        max(0, min(255, round(median(rs)))),
+        max(0, min(255, round(median(gs)))),
+        max(0, min(255, round(median(bs)))),
+    )
+
+
 def _is_border_seamless(
     rgb: bytearray,
     width: int,
@@ -715,17 +769,33 @@ def clean_product_image_bytes(
     crop_rect: CropRect | None = None,
     mask_rects: Sequence[MaskRect] = (),
     target_aspect: tuple[int, int] | None = (9, 16),
-    pad_rgb: tuple[int, int, int] = (250, 248, 245),
+    pad_rgb: tuple[int, int, int] | Literal["auto"] = (250, 248, 245),
     cleaned_image_url: str | None = None,
 ) -> tuple[bytes, ProductImageHygieneRecord]:
-    """Deterministically mask, crop, and aspect-pad a product PNG without altering product body pixels."""
+    """Deterministically mask, crop, and aspect-pad a product PNG without altering product body pixels.
+
+    When ``pad_rgb="auto"``, RGBA/grayscale+alpha inputs are first composited onto white,
+    masks and crop are applied, and the padding color is taken as the per-channel median
+    of all pixels along the 4 edges of the post-crop image.
+    """
     if grade is AssetHygieneGrade.REJECT_INFOGRAPHIC:
         raise ImageHygieneError(
             IMAGE_CONTAINS_UNCONFIRMED_CLAIM,
             "REJECT_INFOGRAPHIC images cannot be cleaned or passed to video generation.",
         )
+    is_auto_pad = False
+    if isinstance(pad_rgb, str):
+        if pad_rgb.strip().lower() != "auto":
+            raise ValueError(
+                f"Unsupported pad_rgb string {pad_rgb!r}; expected 'auto' or an RGB 3-tuple."
+            )
+        is_auto_pad = True
+        decode_bg = (255, 255, 255)
+    else:
+        decode_bg = (int(pad_rgb[0]), int(pad_rgb[1]), int(pad_rgb[2]))
+
     original_sha = hashlib.sha256(raw_bytes).hexdigest()
-    orig_w, orig_h, rgb = read_png_rgb(raw_bytes, background_rgb=pad_rgb)
+    orig_w, orig_h, rgb = read_png_rgb(raw_bytes, background_rgb=decode_bg)
 
     applied_masks = tuple(mask_rects)
     for mask in applied_masks:
@@ -735,18 +805,24 @@ def clean_product_image_bytes(
     if crop_rect is not None:
         cur_w, cur_h, rgb = _apply_crop_rect(rgb, cur_w, cur_h, crop_rect)
 
+    resolved_pad_rgb = (
+        _sample_border_median_rgb(rgb, cur_w, cur_h) if is_auto_pad else decode_bg
+    )
+
     extended_ratio: str | None = None
     pad_ratio = 0.0
     seamless_extension = False
     if target_aspect is not None:
         pre_w, pre_h = cur_w, cur_h
-        new_w, new_h, padded_rgb = _extend_to_aspect_ratio(rgb, cur_w, cur_h, target_aspect, pad_rgb)
+        new_w, new_h, padded_rgb = _extend_to_aspect_ratio(
+            rgb, cur_w, cur_h, target_aspect, resolved_pad_rgb
+        )
         if new_w == pre_w and new_h == pre_h:
             pad_ratio = 0.0
             seamless_extension = True
         else:
             pad_ratio = round(1.0 - (pre_w * pre_h) / (new_w * new_h), 4)
-            seamless_extension = _is_border_seamless(rgb, pre_w, pre_h, pad_rgb)
+            seamless_extension = _is_border_seamless(rgb, pre_w, pre_h, resolved_pad_rgb)
         cur_w, cur_h, rgb = new_w, new_h, padded_rgb
         extended_ratio = f"{target_aspect[0]}:{target_aspect[1]}"
     else:
@@ -767,5 +843,6 @@ def clean_product_image_bytes(
         extended_aspect_ratio=extended_ratio,
         seamless_extension=seamless_extension,
         pad_ratio=pad_ratio,
+        pad_rgb=list(resolved_pad_rgb),
     )
     return cleaned_bytes, record
