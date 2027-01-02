@@ -40,6 +40,8 @@ from app.domain.billing.price_card import (
     normalize_image_resolution,
 )
 from app.domain.common.canonical import canonical_digest
+from app.domain.scripts.models import ShotExecutionClassHint, VoiceoverMode
+from app.domain.scripts.patterns import is_v2_pattern_key
 from app.domain.tenancy.errors import TenantContextRequiredError
 from app.domain.video.assets import AssetKind, StorageSyncState, VideoProjectAsset
 from app.domain.video.budget import BudgetExceeded, BudgetLimits, assert_budget
@@ -212,6 +214,7 @@ _STORYBOARD_SCHEMA = {
                     "index": {"type": "integer"},
                     "duration_seconds": {"type": "number"},
                     "visual": {"type": "string"},
+                    "action": {"type": "string"},
                     "voiceover": {"type": "string"},
                     "camera": {"type": "string"},
                     "on_screen_text": {"type": "string"},
@@ -399,6 +402,7 @@ _BOUND_STORYBOARD_SCHEMA = {
                     "index": {"type": "integer"},
                     "duration_seconds": {"type": "number"},
                     "visual": {"type": "string"},
+                    "action": {"type": "string"},
                     "voiceover": {
                         "type": "string",
                         "description": (
@@ -441,6 +445,135 @@ _BOUND_STORYBOARD_SCHEMA = {
         "notes": {"type": "string"},
     },
     "required": ["shots", "notes"],
+    "additionalProperties": False,
+}
+_VOICEOVER_SEGMENT_SCHEMA = {
+    "type": "array",
+    "description": (
+        "Ordered segments whose concatenation equals voiceover. "
+        "Use kind='connective' for natural non-claim phrasing (no digits, numbers, "
+        "unbound efficacy/material/certification words, or comparatives) and "
+        "kind='claim' with fact_id for exact verbatim confirmed facts."
+    ),
+    "items": {
+        "type": "object",
+        "properties": {
+            "kind": {"type": "string", "enum": ["connective", "claim"]},
+            "text": {"type": "string"},
+            "fact_id": {"type": ["string", "null"]},
+        },
+        "required": ["kind", "text"],
+        "additionalProperties": False,
+    },
+}
+_SHOT_CLASS_ENUM = [item.value for item in ShotExecutionClassHint]
+_BOUND_EMBEDDED_SCRIPT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "voiceover_mode": {"type": "string", "enum": ["embedded_claim"]},
+        "voiceover": {
+            "type": "string",
+            "description": "Space-joined concatenation of every shot's voiceover.",
+        },
+        "shots": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "index": {"type": "integer"},
+                    "duration_seconds": {"type": "number"},
+                    "purpose": {"type": "string"},
+                    "recommended_shot_class": {"type": "string", "enum": _SHOT_CLASS_ENUM},
+                    "visual": {"type": "string"},
+                    "action": {"type": "string"},
+                    "camera": {"type": "string"},
+                    "voiceover": {
+                        "type": "string",
+                        "description": (
+                            "Natural spoken line built by concatenating voiceover_segments. "
+                            "Keep every claim segment verbatim without rewriting."
+                        ),
+                    },
+                    "voiceover_segments": _VOICEOVER_SEGMENT_SCHEMA,
+                    "product_claims": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                    },
+                    "supported_fact_ids": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": [
+                    "index",
+                    "duration_seconds",
+                    "visual",
+                    "action",
+                    "camera",
+                    "voiceover",
+                    "voiceover_segments",
+                    "product_claims",
+                    "supported_fact_ids",
+                ],
+                "additionalProperties": False,
+            },
+        },
+        "summary": {"type": "string"},
+        "items": {"type": "array", "items": {"type": "string"}},
+        "notes": {"type": "string"},
+    },
+    "required": ["voiceover_mode", "voiceover", "shots", "summary", "items", "notes"],
+    "additionalProperties": False,
+}
+_BOUND_EMBEDDED_STORYBOARD_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "voiceover_mode": {"type": "string", "enum": ["embedded_claim"]},
+        "shots": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "index": {"type": "integer"},
+                    "duration_seconds": {"type": "number"},
+                    "purpose": {"type": "string"},
+                    "recommended_shot_class": {"type": "string", "enum": _SHOT_CLASS_ENUM},
+                    "visual": {"type": "string"},
+                    "action": {"type": "string"},
+                    "camera": {"type": "string"},
+                    "voiceover": {
+                        "type": "string",
+                        "description": "Preserve approved script shot voiceover verbatim.",
+                    },
+                    "voiceover_segments": _VOICEOVER_SEGMENT_SCHEMA,
+                    "on_screen_text": {
+                        "type": "string",
+                        "description": (
+                            "Confirmed claim text or clean non-claim connective hook "
+                            "with zero invented facts or numbers."
+                        ),
+                    },
+                    "product_claims": {
+                        "type": "array",
+                        "items": {"type": "string"},
+                    },
+                    "supported_fact_ids": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": [
+                    "index",
+                    "duration_seconds",
+                    "visual",
+                    "action",
+                    "camera",
+                    "voiceover",
+                    "voiceover_segments",
+                    "on_screen_text",
+                    "product_claims",
+                    "supported_fact_ids",
+                ],
+                "additionalProperties": False,
+            },
+        },
+        "notes": {"type": "string"},
+    },
+    "required": ["voiceover_mode", "shots", "notes"],
     "additionalProperties": False,
 }
 _BOUND_FAST_SCHEMA = {
@@ -917,28 +1050,54 @@ class VideoProjectStepExecutor:
             else ()
         )
         await ensure_paid_calls_enabled("text")
+        voiceover_mode = _project_voiceover_mode(project)
         system_prompt = (
             "You are one step in an evidence-first short-video workflow. "
             "Return only JSON matching the schema. Use only the supplied brief "
             "and previous step outputs. Do not invent product claims."
         )
         if step.key in {StepKey.SCRIPTS, StepKey.REMIX_SCRIPT, StepKey.STORYBOARDS}:
-            system_prompt += (
-                " Each shot's voiceover (and on_screen_text when present) MUST copy ONE "
-                "confirmed selling point verbatim character-for-character from product_claims, "
-                "without paraphrasing, abbreviating, combining multiple selling points, or "
-                "adding trailing punctuation "
-                "(卖点原文要逐字照抄，不要加句末标点；每个镜头的 voiceover 必须逐字等于一条已确认卖点，"
-                "不得改写、缩写或合并多条卖点。"
-                "正例：已确认卖点为“12小时长效保温保冷”和“整杯仅重180克轻便随行”时，"
-                "shots[0].voiceover 写“12小时长效保温保冷”；"
-                "反例：改写或合并成“纯钛双层，轻180克，保温12小时”均不合规，会被事实校验拦截)."
-            )
-        user_prompt = _text_prompt(project, step, fact_bundle=fact_bundle)
+            if voiceover_mode == "embedded_claim":
+                system_prompt += (
+                    " Use voiceover_mode='embedded_claim'. For every shot, emit "
+                    "voiceover_segments whose concatenation equals voiceover: "
+                    "kind='connective' allows natural spoken phrasing (questions, transitions, "
+                    "scene intros, CTA) with ZERO digits/number words, ZERO unbound "
+                    "efficacy/material/certification claims, and ZERO comparatives/superlatives/"
+                    "scarcity; kind='claim' MUST include fact_id and copy one confirmed selling "
+                    "point verbatim without paraphrasing, abbreviating, or rewriting. "
+                    "Match claim length to shot duration (reserving 0.25s breath margin): "
+                    "en-US <= floor(2.5*(d-0.25)) words, zh-CN <= floor(4.0*(d-0.25)) han chars; "
+                    "never shorten a claim to fit. Default to per-shot TTS with no cross-shot "
+                    "sentences. In storyboards, output concrete camera, action, and human/hand "
+                    "framing elements (using exact field names camera and action)."
+                )
+            else:
+                system_prompt += (
+                    " Each shot's voiceover (and on_screen_text when present) MUST copy ONE "
+                    "confirmed selling point verbatim character-for-character from product_claims, "
+                    "without paraphrasing, abbreviating, combining multiple selling points, or "
+                    "adding trailing punctuation "
+                    "(卖点原文要逐字照抄，不要加句末标点；每个镜头的 voiceover 必须逐字等于一条已确认卖点，"
+                    "不得改写、缩写或合并多条卖点。"
+                    "正例：已确认卖点为“12小时长效保温保冷”和“整杯仅重180克轻便随行”时，"
+                    "shots[0].voiceover 写“12小时长效保温保冷”；"
+                    "反例：改写或合并成“纯钛双层，轻180克，保温12小时”均不合规，会被事实校验拦截)."
+                )
+        user_prompt = _text_prompt(
+            project,
+            step,
+            fact_bundle=fact_bundle,
+            voiceover_mode=voiceover_mode,
+        )
         request = TextGenerationRequest(
             system_prompt=system_prompt,
             user_prompt=user_prompt,
-            json_schema=_schema_for(step.key, fact_bound=fact_bundle is not None),
+            json_schema=_schema_for(
+                step.key,
+                fact_bound=fact_bundle is not None,
+                voiceover_mode=voiceover_mode,
+            ),
             max_tokens=2500,
             image_data_uris=image_data_uris,
         )
@@ -1154,6 +1313,7 @@ class VideoProjectStepExecutor:
                 data=parsed,
                 bundle=fact_bundle,
                 upstream_shots=upstream_shots,
+                voiceover_mode=voiceover_mode,
             )
             if not gate.passed:
                 detail = "; ".join(item.message for item in gate.findings[:3])
@@ -3442,12 +3602,32 @@ def _prior_script_fact_claims(project: VideoProject) -> list[dict[str, Any]]:
     return []
 
 
-def _schema_for(step_key: StepKey, *, fact_bound: bool = False) -> dict[str, Any]:
+def _project_voiceover_mode(project: VideoProject) -> VoiceoverMode:
+    brief = project.brief if isinstance(project.brief, dict) else {}
+    raw_mode = brief.get("voiceover_mode")
+    if raw_mode in {"strict_verbatim", "embedded_claim"}:
+        return cast(VoiceoverMode, raw_mode)
+    pattern_key = brief.get("pattern_key") or brief.get("creative_pattern_key")
+    if isinstance(pattern_key, str) and is_v2_pattern_key(pattern_key):
+        return "embedded_claim"
+    return "strict_verbatim"
+
+
+def _schema_for(
+    step_key: StepKey,
+    *,
+    fact_bound: bool = False,
+    voiceover_mode: VoiceoverMode = "strict_verbatim",
+) -> dict[str, Any]:
     if step_key is StepKey.FAST_DRAFT:
         return _BOUND_FAST_SCHEMA if fact_bound else _FAST_SCHEMA
     if step_key is StepKey.SCRIPTS or step_key is StepKey.REMIX_SCRIPT:
+        if fact_bound and voiceover_mode == "embedded_claim":
+            return _BOUND_EMBEDDED_SCRIPT_SCHEMA
         return _BOUND_SCRIPT_SCHEMA if fact_bound else _SCRIPT_SCHEMA
     if step_key is StepKey.STORYBOARDS:
+        if fact_bound and voiceover_mode == "embedded_claim":
+            return _BOUND_EMBEDDED_STORYBOARD_SCHEMA
         return _BOUND_STORYBOARD_SCHEMA if fact_bound else _STORYBOARD_SCHEMA
     if step_key is StepKey.VIDEO_ANALYSIS:
         return _VIDEO_ANALYSIS_SCHEMA
@@ -3552,6 +3732,7 @@ def _text_prompt(
     step: VideoProjectStep,
     *,
     fact_bundle: FactSnapshotBundle | None = None,
+    voiceover_mode: VoiceoverMode = "strict_verbatim",
 ) -> str:
     previous = [
         {"step": item.key.value, "output": item.output}
@@ -3598,25 +3779,50 @@ def _text_prompt(
     if step.key is StepKey.SCRIPTS or step.key is StepKey.REMIX_SCRIPT:
         target = target_video_duration(project)
         max_words = max(6, int(target * 2.5))
-        max_chars = max(10, int(target * 2.5))
-        prompt += (
-            "Return 1-3 structured shots. Each shot must include index, "
-            "duration_seconds, visual and voiceover. The shot durations must "
-            "fit within the target duration. The top-level voiceover field is "
-            "the concatenation of the shot voiceovers and is the only text "
-            f"that will be spoken; it must be speakable in {target:.1f} seconds "
-            f"and contain at most {max_words} English words or {max_chars} "
-            "Chinese characters, including punctuation. Prefer one short "
-            "clause; put the product name in visual instead of voiceover if "
-            "needed. Do not put stage directions or shot descriptions in "
-            "voiceover; use visual, summary and items for those.\n"
-        )
+        max_chars = max(10, int(target * 4.0))
+        if voiceover_mode == "embedded_claim":
+            lang = str(
+                safe_brief.get("language")
+                or (fact_bundle.locale if fact_bundle is not None else "en-US")
+            )
+            layout_hint = (
+                "Use 6 shots [3,5,6,6,5,5] seconds for 30s"
+                if target >= 25
+                else "Use 4 shots [3,4,4,4] seconds for 15s"
+            )
+            prompt += (
+                f"Language: {lang}. {layout_hint}. Each shot must include index, "
+                "duration_seconds, purpose, recommended_shot_class (T1-T6 enum), "
+                "visual, action, camera, voiceover, and voiceover_segments. "
+                "Per-shot speaking-rate hard budget reserves a 0.25s breath margin: "
+                "en-US <= floor(2.5 * (duration_seconds - 0.25)) words; "
+                "zh-CN <= floor(4.0 * (duration_seconds - 0.25)) Chinese characters. "
+                f"Whole script must be speakable in {target:.1f} seconds "
+                f"and contain at most {max_words} English words or {max_chars} "
+                "Chinese characters. One complete clause per shot (no cross-shot TTS). "
+                "Never rewrite a confirmed claim to fit a shorter shot; assign a longer "
+                "shot duration or select a shorter confirmed claim instead.\n"
+            )
+        else:
+            prompt += (
+                "Return 1-3 structured shots. Each shot must include index, "
+                "duration_seconds, visual and voiceover. The shot durations must "
+                "fit within the target duration. The top-level voiceover field is "
+                "the concatenation of the shot voiceovers and is the only text "
+                f"that will be spoken; it must be speakable in {target:.1f} seconds "
+                f"and contain at most {max_words} English words or {max_chars} "
+                "Chinese characters, including punctuation. Prefer one short "
+                "clause; put the product name in visual instead of voiceover if "
+                "needed. Do not put stage directions or shot descriptions in "
+                "voiceover; use visual, summary and items for those.\n"
+            )
     elif step.key is StepKey.STORYBOARDS:
         prompt += (
             "Refine the approved scripts shots into a storyboard. Preserve "
             "the shot count, index, duration_seconds and voiceover exactly. "
-            "Add camera and on_screen_text to every shot, and make visual "
-            "directions concrete for image and video generation. Do not add "
+            "Add camera, action, and on_screen_text to every shot, with concrete "
+            "human/hand framing elements and movement suitable for image and video "
+            "generation (use exact field names camera and action). Do not add "
             "product claims that are not in the brief or approved script. Do "
             "not put product_url, cta_text or brand_name into on_screen_text; "
             "the server appends the CTA and brand line.\n"

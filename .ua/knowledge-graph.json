@@ -132580,6 +132580,36 @@
         "integration"
       ],
       "complexity": "moderate"
+    },
+    {
+      "id": "file:apps/api/app/domain/scripts/connective_rules.py",
+      "type": "file",
+      "name": "connective_rules.py",
+      "filePath": "apps/api/app/domain/scripts/connective_rules.py",
+      "summary": "双语（en-US / zh-CN）非卖点口语衔接词禁词规则与安全商品名 token 掩码（W6-I1）。",
+      "tags": [
+        "python",
+        "code",
+        "backend",
+        "compliance",
+        "scripts"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:apps/api/tests/unit/domain/scripts/test_w6_i1_templates_and_embedded_voiceover.py",
+      "type": "file",
+      "name": "test_w6_i1_templates_and_embedded_voiceover.py",
+      "filePath": "apps/api/tests/unit/domain/scripts/test_w6_i1_templates_and_embedded_voiceover.py",
+      "summary": "单元测试：覆盖 W6-I1 4 套 v2 模板、双语嵌入卖点四层门禁、语速硬预算、文本提示词/Schema 与 B7 复刻适配（仅 Momcozy 文字合成夹具）。",
+      "tags": [
+        "test",
+        "unit",
+        "scripts",
+        "compliance",
+        "w6-i1"
+      ],
+      "complexity": "moderate"
     }
   ],
   "edges": [
@@ -294983,6 +295013,70 @@
       "source": "file:apps/api/app/adapters/providers/tencent_cloud_tts.py",
       "target": "file:apps/api/tests/integration/video/test_w6_i3_review_fixes.py",
       "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/domain/scripts/connective_rules.py",
+      "target": "file:apps/api/app/domain/scripts/models.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.5,
+      "description": "Uses ValidationFinding"
+    },
+    {
+      "source": "file:apps/api/app/domain/scripts/validation.py",
+      "target": "file:apps/api/app/domain/scripts/connective_rules.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.5,
+      "description": "Runs bilingual connective claim/number checks"
+    },
+    {
+      "source": "file:apps/api/app/domain/video/fact_gate.py",
+      "target": "file:apps/api/app/domain/scripts/connective_rules.py",
+      "type": "imports",
+      "direction": "forward",
+      "weight": 0.5,
+      "description": "Extracts safe product-name tokens for embedded-claim checks"
+    },
+    {
+      "source": "file:apps/api/app/domain/scripts/connective_rules.py",
+      "target": "file:apps/api/tests/unit/domain/scripts/test_w6_i1_templates_and_embedded_voiceover.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5,
+      "description": "W6-I1 bilingual connective unit tests"
+    },
+    {
+      "source": "file:apps/api/app/domain/scripts/patterns.py",
+      "target": "file:apps/api/tests/unit/domain/scripts/test_w6_i1_templates_and_embedded_voiceover.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5,
+      "description": "W6-I1 v2 template unit tests"
+    },
+    {
+      "source": "file:apps/api/app/domain/scripts/validation.py",
+      "target": "file:apps/api/tests/unit/domain/scripts/test_w6_i1_templates_and_embedded_voiceover.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5,
+      "description": "W6-I1 embedded-claim and speaking-rate budget tests"
+    },
+    {
+      "source": "file:apps/api/app/domain/video/fact_gate.py",
+      "target": "file:apps/api/tests/unit/domain/scripts/test_w6_i1_templates_and_embedded_voiceover.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5,
+      "description": "W6-I1 L1-L4 fact gate parity tests"
+    },
+    {
+      "source": "file:apps/api/app/domain/viral_replication/script_adapter.py",
+      "target": "file:apps/api/tests/unit/domain/scripts/test_w6_i1_templates_and_embedded_voiceover.py",
+      "type": "tested_by",
+      "direction": "forward",
+      "weight": 0.5,
+      "description": "W6-I1 B7 v2 script adapter tests"
     }
   ],
   "layers": [
@@ -295636,7 +295730,8 @@
         "file:apps/api/app/worker/tasks.py",
         "file:apps/api/app/domain/media/__init__.py",
         "file:apps/api/app/domain/media/music_catalog.py",
-        "file:apps/api/app/domain/video/ass_subtitles.py"
+        "file:apps/api/app/domain/video/ass_subtitles.py",
+        "file:apps/api/app/domain/scripts/connective_rules.py"
       ]
     },
     {
@@ -296287,7 +296382,8 @@
         "file:apps/api/tests/unit/video/test_w6_i3_ass_subtitles.py",
         "file:apps/api/tests/unit/providers/test_w6_i3_tencent_cloud_tts.py",
         "file:apps/api/tests/unit/video/test_w6_i3_avatar_rights_and_post.py",
-        "file:apps/api/tests/integration/video/test_w6_i3_review_fixes.py"
+        "file:apps/api/tests/integration/video/test_w6_i3_review_fixes.py",
+        "file:apps/api/tests/unit/domain/scripts/test_w6_i1_templates_and_embedded_voiceover.py"
       ]
     },
     {

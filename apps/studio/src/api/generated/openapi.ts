@@ -316,13 +316,15 @@ export interface components {
       field_policy: components["schemas"]["FieldPolicyDefinition"];
       hook_type: string;
       key: string;
-      language: "en" | "zh-CN";
+      language: "en" | "en-US" | "zh-CN";
       name: string;
       phases: Array<components["schemas"]["PatternPhaseDefinition"]>;
+      preserve_shot_visuals?: boolean;
       server_owned_copy: components["schemas"]["ServerOwnedCopyDefinition"];
       shots: Array<components["schemas"]["PatternShotDefinition"]>;
       speaking_rate: components["schemas"]["SpeakingRateDefinition"];
       version: string;
+      voiceover_mode?: "strict_verbatim" | "embedded_claim";
     };
     CreativePatternOutput: {
       contracts: Array<components["schemas"]["CreativePatternContractOutput"]>;
@@ -330,7 +332,7 @@ export interface components {
       key: string;
       name: string;
       supported_durations: Array<number>;
-      supported_languages: Array<"en" | "zh-CN">;
+      supported_languages: Array<"en" | "en-US" | "zh-CN">;
       version: string;
     };
     CreditBalanceOutput: {
@@ -1123,6 +1125,8 @@ export interface components {
       budget_weight: number;
       fact_role?: "required_selected";
       phase_key: string;
+      purpose?: string | null;
+      recommended_shot_class?: components["schemas"]["ShotExecutionClassHint"] | null;
       role: string;
     };
     PendingReconciliationOutput: {
@@ -1495,6 +1499,7 @@ export interface components {
       tags: Array<string>;
       target_duration_seconds: number;
       titles: Array<string>;
+      voiceover_mode?: "strict_verbatim" | "embedded_claim";
     };
     ScriptFactContractItem: {
       claim: string;
@@ -1543,16 +1548,20 @@ export interface components {
     ScriptShot: {
       acceptance_shot: string;
       action: string;
+      camera?: string | null;
       caption: string;
       end_seconds: number;
       phase_key: string;
       product_claims?: Array<string>;
       promotion?: components["schemas"]["PromotionRender"] | null;
+      purpose?: string | null;
+      recommended_shot_class?: components["schemas"]["ShotExecutionClassHint"] | null;
       role?: string | null;
       start_seconds: number;
       supported_fact_ids: Array<string>;
       visual: string;
       voiceover: string;
+      voiceover_segments?: Array<components["schemas"]["VoiceoverSegment"]>;
     };
     ScriptVersionOutput: {
       actor_kind: "local_operator" | null;
@@ -1655,6 +1664,7 @@ export interface components {
       voice_asset_id?: string | null;
       voice_owner_scope?: "platform" | "tenant" | null;
     };
+    ShotExecutionClassHint: "T1_PRODUCT_HERO_I2V" | "T2_HAND_INTERACTION_MID" | "T3_WORN_CONCEALED_LIFESTYLE" | "T4_PAIN_POINT_BROLL" | "T5_EMOTIONAL_PAYOFF" | "T6_STATIC_ENDCARD_PACKSHOT";
     ShotListOutput: {
       is_legacy_single_clip: boolean;
       items: Array<components["schemas"]["ShotOutput"]>;
@@ -2497,6 +2507,11 @@ export interface components {
       updated_at: string;
       video_project_id?: string | null;
     };
+    VoiceoverSegment: {
+      fact_id?: string | null;
+      kind: "connective" | "claim";
+      text: string;
+    };
     WorkspaceAvailability: "available" | "unavailable" | "out_of_scope" | "quarantined";
   };
 }
@@ -2720,6 +2735,7 @@ export type SetupWizardSceneReadinessOutput = components["schemas"]["SetupWizard
 export type ShotBoundFactItem = components["schemas"]["ShotBoundFactItem"];
 export type ShotCreateRequest = components["schemas"]["ShotCreateRequest"];
 export type ShotDispatchOutput = components["schemas"]["ShotDispatchOutput"];
+export type ShotExecutionClassHint = components["schemas"]["ShotExecutionClassHint"];
 export type ShotListOutput = components["schemas"]["ShotListOutput"];
 export type ShotOrderInput = components["schemas"]["ShotOrderInput"];
 export type ShotOutput = components["schemas"]["ShotOutput"];
@@ -2818,6 +2834,7 @@ export type ViralReplicationPageOutput = components["schemas"]["ViralReplication
 export type ViralReplicationRightsOutput = components["schemas"]["ViralReplicationRightsOutput"];
 export type ViralReplicationStageDispatchOutput = components["schemas"]["ViralReplicationStageDispatchOutput"];
 export type ViralReplicationSummaryOutput = components["schemas"]["ViralReplicationSummaryOutput"];
+export type VoiceoverSegment = components["schemas"]["VoiceoverSegment"];
 export type WorkspaceAvailability = components["schemas"]["WorkspaceAvailability"];
 
 export interface paths {

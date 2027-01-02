@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "gitCommitHash": "c5e147aabceb301b1ea0f15d3d8330ceb50b28b0",
-  "generatedAt": "2027-01-02T05:04:52.340921Z",
+  "gitCommitHash": "932f186549e42e0f8f91d8536f7f9ab0f26db0a8",
+  "generatedAt": "2027-01-02T05:24:11.896282Z",
   "files": {
     ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md": {
       "filePath": ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md",
@@ -10539,7 +10539,7 @@
     },
     "apps/api/app/adapters/providers/deterministic.py": {
       "filePath": "apps/api/app/adapters/providers/deterministic.py",
-      "contentHash": "4bf0187d65d215af415b332989b082898586ff67035d4ff0f208b13bfd8c6527",
+      "contentHash": "f4ed61f3ad259d7cb9d7a52d09d1295f583c2666351f5d9b16f155f5e49ae965",
       "functions": [],
       "classes": [
         {
@@ -10582,7 +10582,7 @@
       "exports": [
         "DeterministicScriptProvider"
       ],
-      "totalLines": 77,
+      "totalLines": 238,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/adapters/providers/fake_avatar.py": {
@@ -10952,7 +10952,7 @@
     },
     "apps/api/app/adapters/providers/openai_compatible.py": {
       "filePath": "apps/api/app/adapters/providers/openai_compatible.py",
-      "contentHash": "109d21f3ef85756c0bc3403dc3c4767bb88c4ecc8436f8e767664861a8215a6f",
+      "contentHash": "f7036bf3c32196547aae72dfa2fed9537fda09ca315f12cf65b26d345ad4a3e8",
       "functions": [
         {
           "name": "_strict_json_schema",
@@ -11036,7 +11036,7 @@
         "OpenAICompatibleScriptProvider",
         "_strip_json_fence"
       ],
-      "totalLines": 176,
+      "totalLines": 196,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/adapters/providers/tencent_billing.py": {
@@ -37926,7 +37926,7 @@
     },
     "apps/api/app/application/video_project_executor.py": {
       "filePath": "apps/api/app/application/video_project_executor.py",
-      "contentHash": "f06257cdcc6ce4033af419369f16a5b74e6ae0d0288e417acd957f8e6fe85615",
+      "contentHash": "e84fcbad1d095ca4f7059d92389f7ce4e3c9fcbc586c82939d18cf10c05bc80b",
       "functions": [
         {
           "name": "_short_idempotency_key",
@@ -38460,7 +38460,8 @@
         "typing",
         "urllib.parse",
         "uuid"
-      ]
+      ],
+      "totalLines": 3966
     },
     "apps/api/app/application/video_project_facts.py": {
       "filePath": "apps/api/app/application/video_project_facts.py",
@@ -44224,7 +44225,7 @@
     },
     "apps/api/app/domain/scripts/creative_contract.py": {
       "filePath": "apps/api/app/domain/scripts/creative_contract.py",
-      "contentHash": "cec6427f3a74d6e80c170c91b06f85824a124536d57bb075088b4671c617f4f3",
+      "contentHash": "c3b409ad754bb421c8c9721b5e21a5888a6233bd0967ecd94714bc802cfad8c9",
       "functions": [
         {
           "name": "enforce_creative_contract",
@@ -44270,12 +44271,12 @@
       "exports": [
         "enforce_creative_contract"
       ],
-      "totalLines": 87,
+      "totalLines": 96,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/domain/scripts/models.py": {
       "filePath": "apps/api/app/domain/scripts/models.py",
-      "contentHash": "09ab6bcae5cc6c1b8d3f6593175f7672cb52d8450d3effefb55ff9744d19213a",
+      "contentHash": "1d914cecfdd49917254e381588d66001d5b2b9a7e1f4b47780fe1f4b4fefff91",
       "functions": [],
       "classes": [
         {
@@ -44397,12 +44398,12 @@
         "ValidationFinding",
         "ValidationReport"
       ],
-      "totalLines": 77,
+      "totalLines": 104,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/domain/scripts/patterns.py": {
       "filePath": "apps/api/app/domain/scripts/patterns.py",
-      "contentHash": "9eb4f036521d1373571cbb31f3497a079b5d158f95459e3de9d388ee9277ba7e",
+      "contentHash": "6e207767590d5b90982cc5ec8ad6b71300459737243d88daac07bea5c5d5799f",
       "functions": [
         {
           "name": "_plan",
@@ -44672,7 +44673,7 @@
         "compile_pattern",
         "load_persisted_pattern_definition"
       ],
-      "totalLines": 516,
+      "totalLines": 765,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/domain/scripts/storyboard.py": {
@@ -44866,7 +44867,7 @@
     },
     "apps/api/app/domain/scripts/validation.py": {
       "filePath": "apps/api/app/domain/scripts/validation.py",
-      "contentHash": "62918ffcad84710243fc593e8dea141962521dc45fe393e15a0b3b4da9139e0f",
+      "contentHash": "272942b7fd799a9a68d330b7990d09d69144b5a59e6ca87681aef3981207e1cc",
       "functions": [
         {
           "name": "_finding",
@@ -45109,7 +45110,7 @@
         "_validate_creative_contract",
         "validate_script"
       ],
-      "totalLines": 586,
+      "totalLines": 1134,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/domain/studio/__init__.py": {
@@ -49430,7 +49431,7 @@
     },
     "apps/api/app/domain/video/fact_gate.py": {
       "filePath": "apps/api/app/domain/video/fact_gate.py",
-      "contentHash": "3f04c413cb8d68c6892f1b156df51c80f3cf70f363db8323607cad3608778f4a",
+      "contentHash": "747d86c2e45201b23aed129bee816dc9a7ff09a2fd1679aa67d362dff50db062",
       "functions": [
         {
           "name": "normalize_localized_claim",
@@ -49720,7 +49721,7 @@
         "validate_subtitle_cues",
         "build_degraded_fact_gate"
       ],
-      "totalLines": 1149,
+      "totalLines": 1389,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/domain/video/generation.py": {
@@ -51076,7 +51077,7 @@
     },
     "apps/api/app/domain/video/shots.py": {
       "filePath": "apps/api/app/domain/video/shots.py",
-      "contentHash": "1f3f6b7ab9664836cefef81f679eaf6ea63a0ac525b71f9b953e881e5b134cf0",
+      "contentHash": "f1d9873f03ec510a18554d37dc04d408cb69ebf72d2683fef1adf987892a1b24",
       "functions": [
         {
           "name": "legacy_single_clip_shot_id",
@@ -51579,7 +51580,7 @@
         "shot_version_idempotency_key",
         "project_legacy_single_clip_shot"
       ],
-      "totalLines": 516,
+      "totalLines": 526,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/domain/video/stream_events.py": {
@@ -52519,7 +52520,7 @@
     },
     "apps/api/app/domain/viral_replication/script_adapter.py": {
       "filePath": "apps/api/app/domain/viral_replication/script_adapter.py",
-      "contentHash": "b6d498a6607a03a063896cfc2dc8685f9fe362f24f1c44bcd0aa0fb72c782711",
+      "contentHash": "d7e4ed9b5c46cf9fc388d31f55b16e4190ce041df7895cf21f1d6bade0411890",
       "functions": [
         {
           "name": "build_adapted_script_draft",
@@ -52597,7 +52598,7 @@
         "AdaptationValidationError",
         "build_adapted_script_draft"
       ],
-      "totalLines": 123,
+      "totalLines": 324,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/main.py": {
@@ -101189,7 +101190,7 @@
     },
     "apps/api/tests/unit/video/test_video_project_executor.py": {
       "filePath": "apps/api/tests/unit/video/test_video_project_executor.py",
-      "contentHash": "fcd13130e2e7f7f32d671dd319d2ef0ec2bf6488848c1ddf721b8f6ed03c75ae",
+      "contentHash": "9c45b43ed59d4c968dca286c118aabddbc903b210bcad311b31fa1b2d8eb3ea6",
       "functions": [
         {
           "name": "_executor",
@@ -101913,7 +101914,8 @@
         "pytest",
         "typing",
         "uuid"
-      ]
+      ],
+      "totalLines": 2549
     },
     "apps/api/tests/unit/video/test_video_projects.py": {
       "filePath": "apps/api/tests/unit/video/test_video_projects.py",
@@ -103560,12 +103562,12 @@
     },
     "apps/studio/src/api/generated/openapi.ts": {
       "filePath": "apps/studio/src/api/generated/openapi.ts",
-      "contentHash": "64704fe7573c18516d8be46c0d65cf3ec97e1ef5517067038baa48e65da08a05",
+      "contentHash": "af9b1fa1fcbb0583eee8b4ae725e9f97cabfcc21756dca9e061fdcf8601a6e2b",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 6543,
+      "totalLines": 6559,
       "hasStructuralAnalysis": true
     },
     "apps/studio/src/api/http.ts": {
@@ -123680,12 +123682,12 @@
     },
     "apps/web/src/api/generated/openapi.ts": {
       "filePath": "apps/web/src/api/generated/openapi.ts",
-      "contentHash": "64704fe7573c18516d8be46c0d65cf3ec97e1ef5517067038baa48e65da08a05",
+      "contentHash": "af9b1fa1fcbb0583eee8b4ae725e9f97cabfcc21756dca9e061fdcf8601a6e2b",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 6543,
+      "totalLines": 6559,
       "hasStructuralAnalysis": true
     },
     "apps/web/src/api/http.ts": {
@@ -150623,6 +150625,411 @@
         "sqlalchemy.pool",
         "uuid"
       ]
+    },
+    "apps/api/app/domain/scripts/connective_rules.py": {
+      "filePath": "apps/api/app/domain/scripts/connective_rules.py",
+      "contentHash": "148d21db324380d56cd9733649e8e237a4fd455925932fdaac3929aa1be010e9",
+      "functions": [
+        {
+          "name": "extract_product_name_tokens",
+          "params": [
+            "product_name"
+          ],
+          "exported": true,
+          "lineCount": 27
+        },
+        {
+          "name": "_mask_allowed_product_names",
+          "params": [
+            "text",
+            "allowed_product_names"
+          ],
+          "exported": false,
+          "lineCount": 11
+        },
+        {
+          "name": "validate_non_claim_connective",
+          "params": [
+            "text"
+          ],
+          "exported": true,
+          "lineCount": 42
+        }
+      ],
+      "classes": [
+        {
+          "name": "ConnectiveRule",
+          "methods": [],
+          "properties": [
+            "rule_id",
+            "pattern",
+            "description"
+          ],
+          "exported": true,
+          "lineCount": 4
+        }
+      ],
+      "imports": [
+        {
+          "source": "__future__",
+          "specifiers": [
+            "annotations"
+          ]
+        },
+        {
+          "source": "re",
+          "specifiers": []
+        },
+        {
+          "source": "collections.abc",
+          "specifiers": [
+            "Sequence"
+          ]
+        },
+        {
+          "source": "dataclasses",
+          "specifiers": [
+            "dataclass"
+          ]
+        },
+        {
+          "source": "app.domain.scripts.models",
+          "specifiers": [
+            "ValidationFinding"
+          ]
+        }
+      ],
+      "exports": [
+        "ConnectiveRule",
+        "extract_product_name_tokens",
+        "validate_non_claim_connective"
+      ],
+      "totalLines": 219,
+      "hasStructuralAnalysis": true
+    },
+    "apps/api/tests/unit/domain/scripts/test_w6_i1_templates_and_embedded_voiceover.py": {
+      "filePath": "apps/api/tests/unit/domain/scripts/test_w6_i1_templates_and_embedded_voiceover.py",
+      "contentHash": "62cbfc1eb9c20fb3202f318d7360986da0bf655c7c9f5c5145ca2435446123cc",
+      "functions": [
+        {
+          "name": "_make_fact",
+          "params": [
+            "snapshot_id",
+            "claim"
+          ],
+          "exported": false,
+          "lineCount": 18
+        },
+        {
+          "name": "_kleanpal_bundle",
+          "params": [],
+          "exported": false,
+          "lineCount": 62
+        },
+        {
+          "name": "_m5_bundle",
+          "params": [],
+          "exported": false,
+          "lineCount": 53
+        },
+        {
+          "name": "test_v2_templates_compile_durations_languages_and_metadata",
+          "params": [
+            "pattern_key",
+            "duration",
+            "expected_weights",
+            "language"
+          ],
+          "exported": true,
+          "lineCount": 26
+        },
+        {
+          "name": "test_v2_creative_contract_preserves_visual_action_camera_while_v1_stays_locked",
+          "params": [],
+          "exported": true,
+          "lineCount": 136
+        },
+        {
+          "name": "test_connective_word_lists_exist_and_are_separate",
+          "params": [],
+          "exported": true,
+          "lineCount": 6
+        },
+        {
+          "name": "test_embedded_claim_allows_momcozy_en_and_zh_samples_across_all_stages",
+          "params": [],
+          "exported": true,
+          "lineCount": 147
+        },
+        {
+          "name": "test_l2_connective_rules_block_numbers_claims_and_comparatives_across_stages",
+          "params": [
+            "bad_connective",
+            "expected_rule"
+          ],
+          "exported": true,
+          "lineCount": 70
+        },
+        {
+          "name": "test_l3_excluded_momcozy_claims_hard_blocked_in_all_fields_and_stages",
+          "params": [
+            "excluded_phrase"
+          ],
+          "exported": true,
+          "lineCount": 91
+        },
+        {
+          "name": "test_l1_blocks_tampered_concat_paraphrased_claim_and_unconfirmed_fact_id",
+          "params": [],
+          "exported": true,
+          "lineCount": 96
+        },
+        {
+          "name": "test_l3_w5_fix8_prohibited_warn_only_on_internal_notes_preserved",
+          "params": [],
+          "exported": true,
+          "lineCount": 32
+        },
+        {
+          "name": "test_speaking_rate_budget_formula_and_19_words_in_4s_blocked",
+          "params": [],
+          "exported": true,
+          "lineCount": 204
+        },
+        {
+          "name": "test_legacy_v1_2s_8char_claim_passes_while_v2_embedded_blocks_over_budget",
+          "params": [],
+          "exported": true,
+          "lineCount": 130
+        },
+        {
+          "name": "test_estimate_voiceover_duration_equivalence_with_legacy_formula",
+          "params": [
+            "text",
+            "language",
+            "speed"
+          ],
+          "exported": true,
+          "lineCount": 21
+        },
+        {
+          "name": "test_executor_v2_prompts_and_schemas_support_embedded_voiceover_and_camera_action",
+          "params": [
+            "tmp_path",
+            "monkeypatch"
+          ],
+          "exported": true,
+          "lineCount": 132
+        },
+        {
+          "name": "test_openai_compatible_v2_prompt_allows_embedded_claim_segments",
+          "params": [],
+          "exported": true,
+          "lineCount": 74
+        },
+        {
+          "name": "test_b7_script_adapter_v2_produces_segmented_natural_voiceover",
+          "params": [
+            "language",
+            "mechanism"
+          ],
+          "exported": true,
+          "lineCount": 25
+        },
+        {
+          "name": "test_deterministic_provider_supports_v2_embedded_voiceover",
+          "params": [
+            "language"
+          ],
+          "exported": true,
+          "lineCount": 26
+        }
+      ],
+      "classes": [],
+      "imports": [
+        {
+          "source": "__future__",
+          "specifiers": [
+            "annotations"
+          ]
+        },
+        {
+          "source": "json",
+          "specifiers": []
+        },
+        {
+          "source": "decimal",
+          "specifiers": [
+            "Decimal"
+          ]
+        },
+        {
+          "source": "typing",
+          "specifiers": [
+            "Any"
+          ]
+        },
+        {
+          "source": "uuid",
+          "specifiers": [
+            "UUID",
+            "uuid4"
+          ]
+        },
+        {
+          "source": "httpx",
+          "specifiers": []
+        },
+        {
+          "source": "pytest",
+          "specifiers": []
+        },
+        {
+          "source": "app.adapters.providers.deterministic",
+          "specifiers": [
+            "DeterministicScriptProvider"
+          ]
+        },
+        {
+          "source": "app.adapters.providers.openai_compatible",
+          "specifiers": [
+            "OpenAICompatibleScriptProvider"
+          ]
+        },
+        {
+          "source": "app.application",
+          "specifiers": [
+            "video_project_executor"
+          ]
+        },
+        {
+          "source": "app.application.video_project_executor",
+          "specifiers": [
+            "VideoProjectStepExecutor"
+          ]
+        },
+        {
+          "source": "app.domain.products.entities",
+          "specifiers": [
+            "FactStatus",
+            "ProductFact",
+            "ProductSnapshot"
+          ]
+        },
+        {
+          "source": "app.domain.scripts.connective_rules",
+          "specifiers": [
+            "EN_CONNECTIVE_RULES",
+            "ZH_CONNECTIVE_RULES",
+            "extract_product_name_tokens",
+            "validate_non_claim_connective"
+          ]
+        },
+        {
+          "source": "app.domain.scripts.creative_contract",
+          "specifiers": [
+            "enforce_creative_contract"
+          ]
+        },
+        {
+          "source": "app.domain.scripts.models",
+          "specifiers": [
+            "ScriptDraft",
+            "ScriptPhase",
+            "ScriptShot",
+            "ShotExecutionClassHint",
+            "VoiceoverSegment"
+          ]
+        },
+        {
+          "source": "app.domain.scripts.patterns",
+          "specifiers": [
+            "CREATIVE_PATTERNS",
+            "V2_CREATIVE_PATTERNS",
+            "compile_pattern"
+          ]
+        },
+        {
+          "source": "app.domain.scripts.validation",
+          "specifiers": [
+            "VOICEOVER_BREATH_MARGIN_SECONDS",
+            "estimate_spoken_duration_seconds",
+            "shot_voiceover_max_units",
+            "validate_script"
+          ]
+        },
+        {
+          "source": "app.domain.video.fact_gate",
+          "specifiers": [
+            "FactSnapshotBundle",
+            "validate_script_step_output",
+            "validate_subtitle_cues",
+            "validate_voiceover_for_tts"
+          ]
+        },
+        {
+          "source": "app.domain.video.projects",
+          "specifiers": [
+            "FactBindingMode",
+            "VideoProject"
+          ]
+        },
+        {
+          "source": "app.domain.video.scenes",
+          "specifiers": [
+            "SceneKey",
+            "StepKey"
+          ]
+        },
+        {
+          "source": "app.domain.video.shots",
+          "specifiers": [
+            "VoiceoverTooLongError",
+            "estimate_voiceover_duration_seconds",
+            "validate_shot_voiceover_duration"
+          ]
+        },
+        {
+          "source": "app.domain.viral_replication.script_adapter",
+          "specifiers": [
+            "V2_PATTERN_KEY_BY_MECHANISM",
+            "build_adapted_script_draft"
+          ]
+        },
+        {
+          "source": "app.ports.script_provider",
+          "specifiers": [
+            "ScriptGenerationRequest",
+            "SupportedFact"
+          ]
+        },
+        {
+          "source": "app.ports.text_provider",
+          "specifiers": [
+            "TextGenerationRequest",
+            "TextGenerationResult"
+          ]
+        }
+      ],
+      "exports": [
+        "test_v2_templates_compile_durations_languages_and_metadata",
+        "test_v2_creative_contract_preserves_visual_action_camera_while_v1_stays_locked",
+        "test_connective_word_lists_exist_and_are_separate",
+        "test_embedded_claim_allows_momcozy_en_and_zh_samples_across_all_stages",
+        "test_l2_connective_rules_block_numbers_claims_and_comparatives_across_stages",
+        "test_l3_excluded_momcozy_claims_hard_blocked_in_all_fields_and_stages",
+        "test_l1_blocks_tampered_concat_paraphrased_claim_and_unconfirmed_fact_id",
+        "test_l3_w5_fix8_prohibited_warn_only_on_internal_notes_preserved",
+        "test_speaking_rate_budget_formula_and_19_words_in_4s_blocked",
+        "test_legacy_v1_2s_8char_claim_passes_while_v2_embedded_blocks_over_budget",
+        "test_estimate_voiceover_duration_equivalence_with_legacy_formula",
+        "test_executor_v2_prompts_and_schemas_support_embedded_voiceover_and_camera_action",
+        "test_openai_compatible_v2_prompt_allows_embedded_claim_segments",
+        "test_b7_script_adapter_v2_produces_segmented_natural_voiceover",
+        "test_deterministic_provider_supports_v2_embedded_voiceover"
+      ],
+      "totalLines": 1527,
+      "hasStructuralAnalysis": true
     }
   }
 }

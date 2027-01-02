@@ -695,7 +695,7 @@ async def test_scripts_step_requests_a_timed_voiceover(tmp_path: Path) -> None:
     assert "voiceover" in request.json_schema["properties"]
     assert "shots" in request.json_schema["properties"]
     assert "at most 10 English words" in request.user_prompt
-    assert "10 Chinese characters" in request.user_prompt
+    assert "16 Chinese characters" in request.user_prompt
     assert "speakable in 4.0 seconds" in request.user_prompt
     assert "structured shots" in request.user_prompt
 

@@ -11,6 +11,10 @@ from enum import StrEnum
 from typing import Literal
 from uuid import UUID, uuid5
 
+from app.domain.scripts.validation import (
+    VOICEOVER_BREATH_MARGIN_SECONDS,
+    estimate_spoken_duration_seconds,
+)
 from app.domain.video.budget import MAX_SHOTS_BY_TARGET_DURATION
 from app.domain.video.projects import VideoProject, VideoProjectStatus, VideoStepStatus
 from app.domain.video.scenes import GateKey, StepKey
@@ -301,18 +305,7 @@ def estimate_voiceover_duration_seconds(
     speed: float = 1.0,
 ) -> float:
     """Zero-cost reading duration estimate for pre-TTS validation."""
-    stripped = text.strip()
-    if not stripped:
-        return 0.0
-    effective_speed = speed if speed > 0 else 1.0
-    cjk_count = len(_CJK_CHAR_RE.findall(stripped))
-    non_cjk_text = _CJK_CHAR_RE.sub(" ", stripped)
-    latin_words = len(_LATIN_WORD_RE.findall(non_cjk_text))
-    if (language and language.lower().startswith("zh")) or cjk_count > 0:
-        raw_seconds = (cjk_count / 4.0) + (latin_words / 2.5)
-    else:
-        raw_seconds = latin_words / 2.5
-    return raw_seconds / effective_speed
+    return estimate_spoken_duration_seconds(text, language=language, speed=speed)
 
 
 def validate_shot_voiceover_duration(
@@ -321,9 +314,27 @@ def validate_shot_voiceover_duration(
     duration_seconds: int,
     language: str | None = None,
     speed: float = 1.0,
+    strict_budget: bool = False,
 ) -> float:
-    """Reject obviously over-long voiceover lines before incurring paid TTS."""
+    """Reject over-budget voiceover lines before incurring paid TTS.
+
+    Defaults to the legacy ``duration * 1.25 + 0.5`` ceiling so historical v1
+    15s patterns (e.g., 2s opening shot with an 8-char Chinese claim) never
+    regress. Callers with ``voiceover_mode="embedded_claim"`` (v2) pass
+    ``strict_budget=True`` to enforce the ``duration - 0.25s`` breath margin.
+    """
     estimated = estimate_voiceover_duration_seconds(text, language=language, speed=speed)
+    if strict_budget:
+        if not text.strip():
+            return 0.0
+        ceiling = max(0.0, float(duration_seconds) - VOICEOVER_BREATH_MARGIN_SECONDS)
+        if estimated > ceiling + 1e-9:
+            raise VoiceoverTooLongError(
+                f"Estimated voiceover duration ({estimated:.2f}s) exceeds shot duration "
+                f"budget ({duration_seconds}s, allowed ceiling {ceiling:.2f}s)."
+            )
+        return estimated
+
     ceiling = duration_seconds * 1.25 + 0.5
     if estimated > ceiling:
         raise VoiceoverTooLongError(

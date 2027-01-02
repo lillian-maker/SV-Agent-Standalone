@@ -58,16 +58,36 @@ class OpenAICompatibleScriptProvider:
         self.provider_label = "openai_compatible"
 
     async def generate(self, request: ScriptGenerationRequest) -> ScriptDraft:
-        system_content = (
-            "Return only a JSON script matching the supplied schema. "
-            "Use only supplied facts and bind each product claim to fact IDs. "
-            "Never render excluded facts in any visible script field. "
-            "Every shots[].voiceover and shots[].caption must be copied verbatim "
-            "from one supplied fact claim. Do not paraphrase, add words, or combine claims. "
-            "The declared product_claims entry must be that exact same string. "
-            "Respect each shot's start and end seconds and the pattern speaking_rate: "
-            "the voiceover word count must not exceed duration_seconds * speaking_rate.max."
-        )
+        if (
+            request.pattern_definition.is_v2_contract
+            or request.pattern_definition.voiceover_mode == "embedded_claim"
+        ):
+            system_content = (
+                "Return only a JSON script matching the supplied schema. "
+                "Use voiceover_mode='embedded_claim' and populate shots[].voiceover_segments "
+                "whose concatenation equals shots[].voiceover. "
+                "kind='connective' allows natural conversational phrasing with ZERO digits, "
+                "ZERO number words+units, ZERO unbound efficacy/material/certification claims, "
+                "and ZERO comparatives/superlatives/scarcity. "
+                "kind='claim' MUST carry a confirmed fact_id and copy one supplied fact claim "
+                "verbatim without paraphrasing, abbreviating, or combining claims. "
+                "Never render excluded facts in any field. "
+                "Respect the per-shot speaking-rate budget reserving a 0.25s breath margin: "
+                "words/han chars <= floor(speaking_rate.max * (duration_seconds - 0.25)). "
+                "Provide concrete per-shot visual, action, camera, purpose, and "
+                "recommended_shot_class (T1-T6 enum)."
+            )
+        else:
+            system_content = (
+                "Return only a JSON script matching the supplied schema. "
+                "Use only supplied facts and bind each product claim to fact IDs. "
+                "Never render excluded facts in any visible script field. "
+                "Every shots[].voiceover and shots[].caption must be copied verbatim "
+                "from one supplied fact claim. Do not paraphrase, add words, or combine claims. "
+                "The declared product_claims entry must be that exact same string. "
+                "Respect each shot's start and end seconds and the pattern speaking_rate: "
+                "the voiceover word count must not exceed duration_seconds * speaking_rate.max."
+            )
         if self.json_mode == "plain":
             system_content += " Schema: " + self._schema_text()
         messages: list[dict[str, str]] = [
