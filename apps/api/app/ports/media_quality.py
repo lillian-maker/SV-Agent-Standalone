@@ -11,6 +11,9 @@ class MediaQualityResult:
     black_seconds: float
     has_audio: bool
     black_intervals: tuple[tuple[float, float], ...] = ()
+    first_second_black_seconds: float = 0.0
+    first_second_black_verdict: str = "pass"
+    first_second_black_detail: str = ""
 
 
 class MediaQualityError(Exception):

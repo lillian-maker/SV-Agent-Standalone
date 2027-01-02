@@ -307,6 +307,8 @@ async def test_dubbing_tts_never_falls_back_to_default_mps_voice_id(tmp_path: Pa
             "usage_scene": "Daily",
             "tone": "Warm",
             "language": "en-US",
+            "source_locale": "zh-CN",
+            "derivation_kind": "multilingual_dub",
             "target_region": "US",
         },
         now=now,

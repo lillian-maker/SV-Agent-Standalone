@@ -119,6 +119,22 @@ from app.ports.video_provider import (
 )
 
 
+def _resolve_shot_effective_locale(
+    version_locale: str | None,
+    brief: dict[str, Any] | None,
+) -> str:
+    """Fall back to project source_locale/language when a shot version has no locale set."""
+    from app.domain.video.locales import normalize_locale_bcp47
+
+    if isinstance(version_locale, str) and version_locale.strip():
+        return normalize_locale_bcp47(version_locale)
+    if isinstance(brief, dict):
+        raw_proj = brief.get("source_locale") or brief.get("language")
+        if isinstance(raw_proj, str) and raw_proj.strip():
+            return normalize_locale_bcp47(raw_proj)
+    return "zh-CN"
+
+
 class VideoShotExecutor:
     """Executes individual shot versions and assembles verified multi-shot outputs."""
 
@@ -132,6 +148,8 @@ class VideoShotExecutor:
         tts_provider: TtsProvider | None = None,
         tts_model: str = DEFAULT_TTS_MODEL,
         default_voice_id: str = "",
+        english_tts_provider: TtsProvider | None = None,
+        default_english_voice_id: str = "501009",
         intake: MediaIntake,
         probe: MediaProbe,
         assembler: MediaAssembler,
@@ -160,6 +178,8 @@ class VideoShotExecutor:
         self.image_task_provider = image_task_provider
         self.image_model = image_model
         self.tts_provider = tts_provider
+        self.english_tts_provider = english_tts_provider
+        self.default_english_voice_id = default_english_voice_id
         self.avatar_provider = avatar_provider
         self.dubbing_tts_provider = dubbing_tts_provider
         self.outbox_dispatcher = outbox_dispatcher
@@ -644,7 +664,9 @@ class VideoShotExecutor:
                             or shot_requires_licensed_voice(
                                 shot_kind=version.shot_kind.value,
                                 lip_sync_enabled=version.lip_sync_enabled,
-                                locale=version.locale or "zh-CN",
+                                locale=_resolve_shot_effective_locale(
+                                    version.locale, project.brief
+                                ),
                                 derivation_kind=project.derivation_kind,
                                 brief=project.brief,
                             )
@@ -2176,11 +2198,12 @@ class VideoShotExecutor:
         # 2. TTS preflight (provider, dubbing voice rights / voice_id, and bound fact gate)
         from app.domain.video.avatar_rights import shot_requires_licensed_voice
 
-        eff_locale = version.locale or "zh-CN"
+        eff_locale = _resolve_shot_effective_locale(version.locale, project.brief)
         requires_licensed_voice = shot_requires_licensed_voice(
             shot_kind=version.shot_kind.value,
             lip_sync_enabled=version.lip_sync_enabled,
             locale=eff_locale,
+            voice_asset_id=version.voice_asset_id,
             derivation_kind=project.derivation_kind,
             brief=project.brief,
         )
@@ -2189,13 +2212,17 @@ class VideoShotExecutor:
                 "TALENT_LICENSE_NOT_FOUND",
                 "Licensed voice_asset_id is required for avatar, lip-sync, and multilingual shots (no default voice fallback).",
             )
-        if needs_tts and self.tts_provider is not None:
+        is_native_en_tts = (not requires_licensed_voice) and eff_locale.startswith("en")
+        if needs_tts and (self.tts_provider is not None or is_native_en_tts):
             use_dubbing = requires_licensed_voice or version.voice_asset_id is not None
-            active_tts = (
-                self.dubbing_tts_provider
-                if (use_dubbing and self.dubbing_tts_provider is not None)
-                else self.tts_provider
-            )
+            if use_dubbing and self.dubbing_tts_provider is not None:
+                active_tts: TtsProvider | None = self.dubbing_tts_provider
+            elif is_native_en_tts:
+                from app.adapters.providers.tencent_cloud_tts import FakeEnglishTtsProvider
+
+                active_tts = self.english_tts_provider or FakeEnglishTtsProvider()
+            else:
+                active_tts = self.tts_provider
             if active_tts is None:
                 raise StepBlocked("TTS_PROVIDER_REQUIRED", "No TTS provider configured.")
             if use_dubbing:
@@ -2234,7 +2261,10 @@ class VideoShotExecutor:
                     except TalentLicenseError as exc:
                         raise StepBlocked(exc.code, str(exc)) from exc
             else:
-                voice_id = str(project.brief.get("voice_id") or self.default_voice_id).strip()
+                fallback_voice = (
+                    self.default_english_voice_id if is_native_en_tts else self.default_voice_id
+                )
+                voice_id = str(project.brief.get("voice_id") or fallback_voice).strip()
                 if not voice_id:
                     raise StepBlocked(
                         "TTS_VOICE_REQUIRED", "Set brief.voice_id or REM_TENCENT_MPS_VOICE_ID."
@@ -2268,22 +2298,27 @@ class VideoShotExecutor:
     ) -> dict[str, Any]:
         from app.domain.video.avatar_rights import shot_requires_licensed_voice
 
-        eff_locale = version.locale or "zh-CN"
+        eff_locale = _resolve_shot_effective_locale(version.locale, project.brief)
         use_dubbing = (
             shot_requires_licensed_voice(
                 shot_kind=version.shot_kind.value,
                 lip_sync_enabled=version.lip_sync_enabled,
                 locale=eff_locale,
+                voice_asset_id=version.voice_asset_id,
                 derivation_kind=project.derivation_kind,
                 brief=project.brief,
             )
             or version.voice_asset_id is not None
         )
-        active_tts = (
-            self.dubbing_tts_provider
-            if (use_dubbing and self.dubbing_tts_provider is not None)
-            else self.tts_provider
-        )
+        is_native_en_tts = (not use_dubbing) and eff_locale.startswith("en")
+        if use_dubbing and self.dubbing_tts_provider is not None:
+            active_tts: TtsProvider | None = self.dubbing_tts_provider
+        elif is_native_en_tts:
+            from app.adapters.providers.tencent_cloud_tts import FakeEnglishTtsProvider
+
+            active_tts = self.english_tts_provider or FakeEnglishTtsProvider()
+        else:
+            active_tts = self.tts_provider
         if active_tts is None:
             raise StepBlocked("TTS_PROVIDER_REQUIRED", "No TTS provider configured.")
         if use_dubbing:
@@ -2324,14 +2359,31 @@ class VideoShotExecutor:
                     raise StepBlocked(exc.code, str(exc)) from exc
             voice_id = voice_asset.provider_catalog_ref
         else:
-            voice_id = str(project.brief.get("voice_id") or self.default_voice_id).strip()
+            fallback_voice = (
+                self.default_english_voice_id if is_native_en_tts else self.default_voice_id
+            )
+            voice_id = str(project.brief.get("voice_id") or fallback_voice).strip()
         if not voice_id:
             raise StepBlocked("TTS_VOICE_REQUIRED", "Set brief.voice_id or REM_TENCENT_MPS_VOICE_ID.")
         fmt_raw = str(project.brief.get("tts_format") or "mp3").lower()
         response_format = cast(Literal["mp3", "wav", "opus"], fmt_raw if fmt_raw in {"mp3", "wav", "opus"} else "mp3")
         speed = float(project.brief.get("tts_speed") or 1.0)
+        model_for_voice_fn = getattr(active_tts, "model_for_voice", None)
+        resolved_model = (
+            "fake-dubbing-tts-v1"
+            if use_dubbing and self.dubbing_tts_provider is not None
+            else (
+                model_for_voice_fn(voice_id)
+                if (is_native_en_tts and callable(model_for_voice_fn))
+                else (
+                    getattr(active_tts, "default_model", "tencent-tts-llm-v1")
+                    if is_native_en_tts
+                    else self.tts_model
+                )
+            )
+        )
         request = TtsRequest(
-            model="fake-dubbing-tts-v1" if use_dubbing and self.dubbing_tts_provider is not None else self.tts_model,
+            model=resolved_model,
             text=version.voiceover_snapshot,
             voice=voice_id,
             response_format=response_format,
@@ -2533,16 +2585,22 @@ class VideoShotExecutor:
             {
                 "shot_id": str(version.shot_id),
                 "shot_version_id": str(version.id),
+                "model": request.model,
                 "storage_path": rel_path,
                 "sha256": sha,
                 "duration_seconds": measured_duration,
                 **cost_receipt,
             },
         )
+        tts_provider_mode = "fake" if bool(getattr(active_tts, "is_fake", False)) else "live"
         return {
             "storage_path": rel_path,
             "sha256": sha,
             "duration_seconds": measured_duration,
+            "provider": provider_label,
+            "model": request.model,
+            "tts_provider_mode": tts_provider_mode,
+            "estimated_cost_cny": cost_receipt.get("estimated_cost_cny"),
             "credits_settled": int(cost_receipt.get("credits") or 0),
             "reservation_id": attempt_id,
         }
@@ -2552,7 +2610,10 @@ class VideoShotExecutor:
         project_id: UUID,
         *,
         music_path: Path | None = None,
+        music_volume: float = 0.18,
         enable_music_ducking: bool = True,
+        music_fade_in_seconds: float = 0.3,
+        music_fade_out_seconds: float = 0.8,
         default_transition_override: TransitionType | None = None,
         tenant_id: UUID | None = None,
     ) -> dict[str, Any]:
@@ -2662,23 +2723,87 @@ class VideoShotExecutor:
 
         project_dir = self._project_root(project_id, tenant_id)
         project_dir.mkdir(parents=True, exist_ok=True)
+        brief = project.brief if isinstance(project.brief, dict) else {}
+        subtitle_locale = str(brief.get("language") or "zh-CN")
+        from app.domain.media.music_catalog import resolve_project_music_selection
+        from app.domain.video.locales import normalize_locale_bcp47
+
+        norm_sub_locale = normalize_locale_bcp47(subtitle_locale)
+        raw_sub_fmt = str(brief.get("subtitle_format") or "").strip().lower()
+        use_ass_subtitles = raw_sub_fmt == "ass" or (
+            raw_sub_fmt != "srt"
+            and (norm_sub_locale.startswith("en") or bool(brief.get("platform")))
+        )
         subtitle_path: Path | None = None
         if cues:
-            subtitle_path = project_dir / "captions.srt"
-            srt_lines = [
-                f"{idx}\n{_srt_timestamp(start)} --> {_srt_timestamp(end)}\n{text}\n"
-                for idx, (start, end, text) in enumerate(cues, start=1)
-            ]
-            subtitle_path.write_text("\n".join(srt_lines), encoding="utf-8")
+            if use_ass_subtitles:
+                from app.domain.video.ass_subtitles import (
+                    SubtitleCue,
+                    extract_plain_cues_from_ass,
+                    render_ass_subtitles,
+                )
 
-        from app.domain.video.aspect_ratio import resolve_output_dimensions
+                ass_cues = [
+                    SubtitleCue(start_seconds=start, end_seconds=end, text=text, kind="claim")
+                    for start, end, text in cues
+                ]
+                ass_content = render_ass_subtitles(
+                    ass_cues,
+                    locale=norm_sub_locale,
+                    platform=str(brief.get("platform") or "") or None,
+                )
+                if project.fact_binding_mode is FactBindingMode.BOUND and self.fact_loader is not None:
+                    plain_ass_cues = extract_plain_cues_from_ass(ass_content)
+                    bundle = await self.fact_loader(project)
+                    if bundle is not None:
+                        ass_gate = validate_subtitle_cues(
+                            cues=plain_ass_cues,
+                            has_cta_cue=bool(brief.get("cta_text")),
+                            bundle=bundle,
+                        )
+                        if not ass_gate.passed:
+                            raise StepBlocked(
+                                "FACT_GATE_BLOCKED",
+                                "Fact gate blocked ASS subtitles after tag stripping.",
+                                output={"fact_gate": ass_gate.to_dict()},
+                            )
+                subtitle_path = project_dir / "captions.ass"
+                subtitle_path.write_text(ass_content, encoding="utf-8")
+            else:
+                subtitle_path = project_dir / "captions.srt"
+                srt_lines = [
+                    f"{idx}\n{_srt_timestamp(start)} --> {_srt_timestamp(end)}\n{text}\n"
+                    for idx, (start, end, text) in enumerate(cues, start=1)
+                ]
+                subtitle_path.write_text("\n".join(srt_lines), encoding="utf-8")
+
+        from app.domain.video.aspect_ratio import ALLOWED_FIT_MODES, resolve_output_dimensions
 
         width, height = resolve_output_dimensions(project.brief)
         fps = int(project.brief.get("fps") or 30)
-        raw_fit_mode = str(project.brief.get("fit_mode") or "pad")
-        fit_mode = "crop" if raw_fit_mode == "crop" else "pad"
+        raw_fit_mode = str(project.brief.get("fit_mode") or "pad").strip().lower()
+        fit_mode = raw_fit_mode if raw_fit_mode in ALLOWED_FIT_MODES else "pad"
         raw_anchor = str(project.crop_anchor or project.brief.get("crop_anchor") or "center")
         crop_anchor = raw_anchor if raw_anchor in {"center", "top", "bottom"} else "center"
+        eff_music_path = music_path
+        eff_music_vol = music_volume
+        eff_ducking = enable_music_ducking
+        eff_fade_in = music_fade_in_seconds
+        eff_fade_out = music_fade_out_seconds
+        if eff_music_path is None:
+            resolved_music, mix = resolve_project_music_selection(
+                brief=brief,
+                work_dir=project_dir,
+                duration_seconds=float(
+                    project.target_duration_seconds or sum(s.duration_seconds for s in ordered)
+                ),
+            )
+            if resolved_music is not None:
+                eff_music_path = resolved_music
+                eff_music_vol = mix.music_volume
+                eff_ducking = mix.enable_music_ducking
+                eff_fade_in = mix.music_fade_in_seconds
+                eff_fade_out = mix.music_fade_out_seconds
         output_path = project_dir / "final.mp4"
         first_transition = transitions[0].transition_type if transitions else "none"
         await self.stream_event_writer.append(
@@ -2692,10 +2817,9 @@ class VideoShotExecutor:
                 transition_type=first_transition,
             ),
         )
-        brief = project.brief if isinstance(project.brief, dict) else {}
-        subtitle_locale = str(brief.get("language") or "zh-CN")
         from app.domain.video.avatar_rights import (
             AiDisclosureError,
+            build_implicit_ai_disclosure_metadata,
             resolve_project_ai_disclosure_policy,
         )
         from app.domain.video.locales import (
@@ -2734,6 +2858,13 @@ class VideoShotExecutor:
                 if disclosure_policy.visible_badge_applied
                 else None
             )
+        elif norm_sub_locale != "zh-CN":
+            # Native non-zh-CN standard_gen videos still carry mandatory implicit AI metadata
+            # while keeping legacy zh-CN standard_gen baseline untouched.
+            ai_meta = build_implicit_ai_disclosure_metadata(
+                locale=norm_sub_locale,
+                target_region=str(brief.get("target_region") or "") or None,
+            )
         preserve_audio_idx = tuple(
             idx
             for idx, s in enumerate(ordered)
@@ -2751,8 +2882,11 @@ class VideoShotExecutor:
                     clip_durations=clip_durations,
                     transitions=transitions,
                     shot_audio_tracks=timed_voiceover_tracks,
-                    music_path=music_path,
-                    enable_music_ducking=enable_music_ducking,
+                    music_path=eff_music_path,
+                    music_volume=eff_music_vol,
+                    enable_music_ducking=eff_ducking,
+                    music_fade_in_seconds=eff_fade_in,
+                    music_fade_out_seconds=eff_fade_out,
                     subtitles_path=subtitle_path,
                     fit_mode=fit_mode,  # type: ignore[arg-type]
                     crop_anchor=crop_anchor,  # type: ignore[arg-type]
@@ -2801,6 +2935,9 @@ class VideoShotExecutor:
                     "silence_seconds": measured.silence_seconds,
                     "black_seconds": measured.black_seconds,
                     "black_intervals": [list(pair) for pair in measured.black_intervals],
+                    "first_second_black_seconds": measured.first_second_black_seconds,
+                    "first_second_black_verdict": measured.first_second_black_verdict,
+                    "first_second_black_detail": measured.first_second_black_detail,
                     "has_audio": measured.has_audio,
                 }
 
@@ -2819,7 +2956,7 @@ class VideoShotExecutor:
                 aspect_ratio=str(project.brief.get("aspect_ratio") or "9:16"),
                 has_audio=bool(assembled.has_audio),
                 has_subtitles=subtitle_path is not None,
-                has_music=music_path is not None,
+                has_music=eff_music_path is not None,
             ),
         )
         step_data: dict[str, Any] = {
@@ -2831,7 +2968,7 @@ class VideoShotExecutor:
             "height": assembled.height,
             "has_audio": assembled.has_audio,
             "voiceover_duration_seconds": voiceover_duration_total,
-            "has_music": music_path is not None,
+            "has_music": eff_music_path is not None,
             "has_subtitles": subtitle_path is not None,
             "subtitle_path": sub_rel,
             "subtitle_cue_count": len(cues),

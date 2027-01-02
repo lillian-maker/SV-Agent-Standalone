@@ -25,6 +25,24 @@
 | `tencent_mps` | 配音 | `https://mps.tencentcloudapi.com` | `tts-l1-v3` | `REM_TENCENT_MPS_SECRET` |
 | `tencent_vod_aigc` | 图像 | `https://vod.tencentcloudapi.com` | `OG:image2_high` | `REM_TENCENT_VOD_AIGC_SECRET` |
 | `elevenlabs` | 配音 | `https://api.elevenlabs.io/v1` | `eleven_multilingual_v2` | `REM_ELEVENLABS_API_KEY` |
+| `tencent_cloud_tts`（W6-I3） | 原声英文配音（`TextToVoice`） | `https://tts.tencentcloudapi.com` | `501009`（WeWinny） | 复用 `REM_TENCENT_MPS_SECRET`（`SecretId:SecretKey`）；默认 `REM_ENGLISH_TTS_PROVIDER=fake` |
+
+### 2.1 原声英文配音配置开关（W6-I3）
+
+| 环境变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| `REM_ENGLISH_TTS_PROVIDER` | `fake` | 默认关闭（走零出站假实现并标记 `tts_provider_mode="fake"`）；开通腾讯云语音合成后可设为 `tencent_cloud_tts` |
+| `REM_TENCENT_CLOUD_TTS_BASE_URL` | `https://tts.tencentcloudapi.com` | `TextToVoice` 接口地址（`service=tts`, `version=2019-08-23`） |
+| `REM_TENCENT_CLOUD_TTS_REGION` | `ap-guangzhou` | 请求地域头 `X-TC-Region` |
+| `REM_TENCENT_CLOUD_TTS_VOICE_ID` | `501009` | 支持 `501009`（WeWinny，24kHz）、`501008`（WeJames，24kHz）、`101050`（WeJack，16kHz） |
+| `REM_TENCENT_CLOUD_TTS_SAMPLE_RATE` | `24000` | 默认采样率（`101050` 固定 `16000`） |
+
+**成本价目卡映射与计费出处（仅成本侧 `synthetic_price_cards.json`，不动售价卡与点数）**：
+
+- 官方计费文档：https://cloud.tencent.com/document/product/1073/34112
+- `tencent-tts-llm-v1`（大模型音色 `501009` WeWinny / `501008` WeJames）：预付费最小包参考 ¥1.00/万字符（¥0.10/1k_chars），后付费刊例 ¥1.20/万字符（¥0.12/1k_chars）；成本侧取更高的后付费刊例价 `0.120000` CNY/1k_chars 保守封顶。
+- `tencent-tts-premium-v1`（精品音色 `101050` WeJack）：预付费最小包参考 ¥0.21/万字符（¥0.021/1k_chars），后付费刊例 ¥0.30/万字符（¥0.03/1k_chars）；成本侧取更高的后付费刊例价 `0.030000` CNY/1k_chars。
+- `fake-english-tts-v1`（默认关闭时的零出站假配音）：与既有 `fake-tts` / `fake-dubbing-tts-v1` 对齐为 `0.200000` CNY/1k_chars，不免除价目卡校验。
 
 这张表来自历史 Short Video Factory（`<PUBLIC_DOMAIN>`；旧域名 `<DEPRECATED_DOMAIN>` 已废弃）的 `MODEL_ROUTE_GROUPS`，是 `S1–S5 + FAST` 场景复用的模型矩阵。
 

@@ -326,32 +326,62 @@ def resolve_ai_disclosure_policy(
     )
 
 
+def build_implicit_ai_disclosure_metadata(
+    *,
+    locale: str,
+    target_region: str | None = None,
+    policy_version: str = CURRENT_AVATAR_RIGHTS_POLICY_VERSION,
+) -> dict[str, str]:
+    """Build mandatory implicit MP4 metadata tags for AI-generated videos (W6-I3 / §3.5.2)."""
+    norm_locale = normalize_locale_bcp47(locale)
+    region_part = (target_region or "").strip().upper() or "GLOBAL"
+    return {
+        "comment": (
+            f"ai_generated=true;disclosure_policy={policy_version};"
+            f"target_region={region_part};locale={norm_locale}"
+        ),
+        "ai_generated": "true",
+    }
+
+
 def shot_requires_licensed_voice(
     *,
     shot_kind: str,
     lip_sync_enabled: bool = False,
     locale: str | None = None,
+    source_locale: str | None = None,
+    voice_asset_id: UUID | str | None = None,
     derivation_kind: str | None = None,
     brief: dict[str, Any] | None = None,
 ) -> bool:
     """Return True when a shot MUST use an authorized voice_asset_id (no default voice fallback).
 
-    Applies to:
-    - Any non-standard shot (shot_kind != 'standard_gen'),
-    - Any lip-sync-enabled shot (lip_sync_enabled=True),
-    - Any non-zh-CN shot (locale != 'zh-CN'),
-    - Any shot inside a multilingual_dub derived project.
+    Per W6-Q1 v1.2 §3.5.2, native non-zh-CN narration (e.g. original ``en-US`` project) is
+    allowed WITHOUT a B9 licensed voice asset ONLY when ALL 4 conditions hold simultaneously:
+    1. ``shot_kind == 'standard_gen'``
+    2. ``lip_sync_enabled is False``
+    3. Not a ``multilingual_dub`` derivation (arg or ``brief['derivation_kind']``)
+    4. Shot locale equals project ``source_locale`` AND no custom/licensed ``voice_asset_id`` is bound.
+
+    Foreign dubbing, cloned/licensed voices, digital humans, and lip-sync shots ALWAYS stay on B9.
     """
     if (shot_kind or "standard_gen") != "standard_gen":
         return True
     if bool(lip_sync_enabled):
         return True
-    eff_locale = (str(locale or "zh-CN").strip() or "zh-CN")
-    if normalize_locale_bcp47(eff_locale) != "zh-CN":
-        return True
     if derivation_kind == "multilingual_dub":
         return True
-    return isinstance(brief, dict) and brief.get("derivation_kind") == "multilingual_dub"
+    if isinstance(brief, dict) and brief.get("derivation_kind") == "multilingual_dub":
+        return True
+    if voice_asset_id is not None and str(voice_asset_id).strip():
+        return True
+
+    eff_locale = normalize_locale_bcp47(str(locale or "zh-CN").strip() or "zh-CN")
+    raw_source: object = source_locale
+    if (raw_source is None or not str(raw_source).strip()) and isinstance(brief, dict):
+        raw_source = brief.get("source_locale") or brief.get("language")
+    eff_source_locale = normalize_locale_bcp47(str(raw_source or "zh-CN").strip() or "zh-CN")
+    return eff_locale != eff_source_locale
 
 
 def project_ai_disclosure_trigger_shots(project: Any, shots: Any) -> list[Any]:

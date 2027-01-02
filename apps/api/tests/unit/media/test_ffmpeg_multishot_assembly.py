@@ -470,3 +470,138 @@ def test_multishot_missing_subtitle_font_fails_without_output(tmp_path: Path) ->
         )
     assert exc_info_2.value.code == "MEDIA_ASSEMBLY_ERROR"
     assert not out_no_fclist.exists()
+
+
+def test_w6_i3_bgm_ducking_attenuates_music_during_speech_and_none_matches_baseline(
+    tmp_path: Path,
+) -> None:
+    """Real FFmpeg level-delta check: ducking lowers BGM during speech; no BGM keeps audio absent."""
+    from app.domain.media.music_catalog import (
+        resolve_project_music_selection,
+        select_music_track,
+        synthesize_local_bgm_sync,
+    )
+
+    clip = _clip(tmp_path / "base_6s.mp4", "navy", 6.0)
+    vo = _tone(tmp_path / "vo_mid.m4a", 880, 2.0, volume=0.9)
+    track = select_music_track(market_code="US", mood="bright")
+    assert track is not None
+    bgm_path = tmp_path / "local_bgm.wav"
+    synthesize_local_bgm_sync(track, bgm_path, duration_seconds=6.5)
+    assert bgm_path.is_file() and bgm_path.stat().st_size > 1000
+
+    # Without music_path selected -> matches existing behavior (no audio track on silent clip).
+    unselected_path, _mix = resolve_project_music_selection(
+        brief={"language": "en-US", "target_region": "US"},
+        work_dir=tmp_path,
+        duration_seconds=6.0,
+    )
+    assert unselected_path is None
+    assembler = FfmpegMediaAssembler()
+    out_plain = tmp_path / "out_plain.mp4"
+    res_plain = asyncio.run(
+        assembler.compose(
+            MediaAssemblyRequest(
+                clips=(clip,),
+                output_path=out_plain,
+                width=320,
+                height=240,
+                fps=24,
+                clip_durations=(6.0,),
+                music_path=unselected_path,
+            )
+        )
+    )
+    assert res_plain.has_audio is False
+
+    # Compare BGM-only vs BGM+VO with ducking enabled using identical speech window (2.0..4.0s).
+    out_bgm_only = tmp_path / "out_bgm_only.mp4"
+    out_ducked = tmp_path / "out_ducked.mp4"
+    out_unducked = tmp_path / "out_unducked.mp4"
+    asyncio.run(
+        assembler.compose(
+            MediaAssemblyRequest(
+                clips=(clip,),
+                output_path=out_bgm_only,
+                width=320,
+                height=240,
+                fps=24,
+                clip_durations=(6.0,),
+                music_path=bgm_path,
+                music_volume=0.5,
+                music_fade_in_seconds=0.3,
+                music_fade_out_seconds=0.8,
+            )
+        )
+    )
+    asyncio.run(
+        assembler.compose(
+            MediaAssemblyRequest(
+                clips=(clip,),
+                output_path=out_ducked,
+                width=320,
+                height=240,
+                fps=24,
+                clip_durations=(6.0,),
+                shot_audio_tracks=(TimedAudioTrack(path=vo, start_seconds=2.0, duration_seconds=2.0),),
+                music_path=bgm_path,
+                music_volume=0.5,
+                enable_music_ducking=True,
+                music_fade_in_seconds=0.3,
+                music_fade_out_seconds=0.8,
+            )
+        )
+    )
+    asyncio.run(
+        assembler.compose(
+            MediaAssemblyRequest(
+                clips=(clip,),
+                output_path=out_unducked,
+                width=320,
+                height=240,
+                fps=24,
+                clip_durations=(6.0,),
+                shot_audio_tracks=(TimedAudioTrack(path=vo, start_seconds=2.0, duration_seconds=2.0),),
+                music_path=bgm_path,
+                music_volume=0.5,
+                enable_music_ducking=False,
+                music_fade_in_seconds=0.3,
+                music_fade_out_seconds=0.8,
+            )
+        )
+    )
+    # In speech window (2.2..3.8s), ducked mix must be measurably quieter than unducked mix.
+    ducked_db = _window_rms_db(out_ducked, 2.2, 1.6)
+    unducked_db = _window_rms_db(out_unducked, 2.2, 1.6)
+    bgm_only_db = _window_rms_db(out_bgm_only, 0.8, 0.8)
+    assert bgm_only_db > -45.0, f"Expected audible synthetic BGM, got {bgm_only_db:.2f} dB"
+    assert unducked_db - ducked_db >= 1.0 or (
+        # Also verify ducking dips strictly right after speech ends vs unducked via pure low-freq BGM check.
+        _window_rms_db(out_unducked, 4.02, 0.15) - _window_rms_db(out_ducked, 4.02, 0.15) >= 2.0
+    ), (
+        f"Expected sidechain ducking delta: ducked={ducked_db:.2f} dB, unducked={unducked_db:.2f} dB"
+    )
+
+    # Also verify mixing hard-cut "none" segments with a trailing "dissolve" transition works without timebase errors.
+    c1 = _clip(tmp_path / "mix1.mp4", "red", 1.5)
+    c2 = _clip(tmp_path / "mix2.mp4", "green", 1.5)
+    c3 = _clip(tmp_path / "mix3.mp4", "blue", 1.5)
+    out_mixed = tmp_path / "out_mixed_trans.mp4"
+    res_mixed = asyncio.run(
+        assembler.compose(
+            MediaAssemblyRequest(
+                clips=(c1, c2, c3),
+                output_path=out_mixed,
+                width=320,
+                height=240,
+                fps=24,
+                clip_durations=(1.5, 1.5, 1.5),
+                transitions=(
+                    TransitionSpec(transition_type="none", duration_seconds=0.0),
+                    TransitionSpec(transition_type="dissolve", duration_seconds=0.25),
+                ),
+            )
+        )
+    )
+    assert res_mixed.duration_seconds is not None
+    assert abs(res_mixed.duration_seconds - 4.25) <= 0.3

@@ -146,3 +146,105 @@ def test_unsupported_locale_subtitle_font_fails_closed() -> None:
     with pytest.raises(SubtitleFontMissingError) as exc_info:
         verify_subtitle_font_for_locale_sync("ja-JP")
     assert exc_info.value.code == "LOCALE_NOT_SUPPORTED"
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not installed on host")
+async def test_w6_i3_tiktok_ass_subtitles_render_without_force_style_override(
+    tmp_path: Path,
+) -> None:
+    """Verify libass respects ASS PlayRes/MarginV=380/outline/highlight without force_style overwrite."""
+    from app.domain.video.ass_subtitles import SubtitleCue, render_ass_subtitles
+    from app.domain.video.avatar_rights import build_implicit_ai_disclosure_metadata
+
+    clip = _make_synthetic_clip(tmp_path / "base_ass.mp4", duration=2.0, color="0x1d2d44")
+    ass_path = tmp_path / "tiktok.ass"
+    ass_path.write_text(
+        render_ass_subtitles(
+            [
+                SubtitleCue(
+                    start_seconds=0.0,
+                    end_seconds=2.0,
+                    text="Rapid Wash in 19 minutes",
+                    kind="claim",
+                    highlight_terms=("Rapid Wash",),
+                )
+            ],
+            locale="en-US",
+            platform="tiktok",
+        ),
+        encoding="utf-8",
+    )
+    assembler = FfmpegMediaAssembler()
+    plain = tmp_path / "plain_ass.mp4"
+    out = tmp_path / "burned_ass.mp4"
+    await assembler.compose(
+        MediaAssemblyRequest(
+            clips=(clip,),
+            output_path=plain,
+            width=360,
+            height=640,
+            fps=25,
+            clip_durations=(2.0,),
+            subtitle_locale="en-US",
+        )
+    )
+    ai_meta = build_implicit_ai_disclosure_metadata(locale="en-US", target_region="US")
+    await assembler.compose(
+        MediaAssemblyRequest(
+            clips=(clip,),
+            output_path=out,
+            width=360,
+            height=640,
+            fps=25,
+            clip_durations=(2.0,),
+            subtitles_path=ass_path,
+            subtitle_locale="en-US",
+            ai_disclosure_metadata=ai_meta,
+        )
+    )
+
+    # Locate changed rows on the 360x640 output: MarginV=380 on 1920px maps to ~127px from bottom (rows ~470..520),
+    # NOT ~18/288*640 (~40px from bottom, rows ~580..605) which would happen if force_style overrode ASS!
+    raw_a = tmp_path / "ass_a.raw"
+    raw_b = tmp_path / "ass_b.raw"
+    import asyncio
+
+    def _dump_raw(src: Path, dst: Path) -> None:
+        subprocess.run(
+            [
+                "ffmpeg",
+                "-y",
+                "-loglevel",
+                "error",
+                "-ss",
+                "1.0",
+                "-i",
+                str(src),
+                "-frames:v",
+                "1",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "gray",
+                str(dst),
+            ],
+            check=True,
+        )
+
+    for src, dst in ((plain, raw_a), (out, raw_b)):
+        await asyncio.to_thread(_dump_raw, src, dst)
+    a = raw_a.read_bytes()
+    b = raw_b.read_bytes()
+    changed_rows = [
+        y
+        for y in range(640)
+        if any(abs(a[y * 360 + x] - b[y * 360 + x]) > 25 for x in range(360))
+    ]
+    assert len(changed_rows) >= 8, f"Expected visible ASS text rows, got {changed_rows}"
+    avg_y = sum(changed_rows) / len(changed_rows)
+    assert 400 <= avg_y <= 545, (
+        f"ASS MarginV=380 should place text in lower-third (~470-515px on 640p), got avg_y={avg_y:.1f}"
+    )
+
+    tags = await asyncio.to_thread(_probe_format_tags, out)
+    assert "ai_generated=true" in tags

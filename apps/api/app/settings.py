@@ -270,6 +270,12 @@ class Settings(BaseSettings):
     # Provisional timeout (seconds) before reconciler releases dangling standalone
     # translation / script_generation reserves after a mid-call process crash (W4-FIX1).
     standalone_reservation_timeout_seconds: int = Field(default=1800, ge=60, le=86_400)
+    # Native English narration TTS (W6-I3 / W6-Q1 v1.2 §3.5.2). Default strictly fake (off).
+    english_tts_provider: Literal["fake", "tencent_cloud_tts"] = "fake"
+    tencent_cloud_tts_base_url: str = "https://tts.tencentcloudapi.com"
+    tencent_cloud_tts_region: str = "ap-guangzhou"
+    tencent_cloud_tts_voice_id: str = "501009"
+    tencent_cloud_tts_sample_rate: int = Field(default=24000, ge=8000, le=24000)
 
     def parsed_dubbing_supported_locales(self) -> tuple[str, ...]:
         items: list[str] = []
