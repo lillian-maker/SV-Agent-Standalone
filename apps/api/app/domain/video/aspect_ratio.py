@@ -50,6 +50,31 @@ def resolve_reframe_fit_mode(
     return "crop"
 
 
+def resolve_clip_fit_mode(
+    *,
+    requested_fit_mode: FitMode,
+    source_width: int | None,
+    source_height: int | None,
+    target_width: int,
+    target_height: int,
+) -> FitMode:
+    """Upgrade default `pad` to `blur_pad` when a clip's orientation opposes the canvas.
+
+    Explicit `crop` and `blur_pad` requests are preserved unchanged. Same-orientation,
+    square (1:1), or unprobed clips keep `pad`.
+    """
+    if (
+        requested_fit_mode == "pad"
+        and source_width is not None
+        and source_height is not None
+        and source_width > 0
+        and source_height > 0
+        and is_opposite_orientation(source_width, source_height, target_width, target_height)
+    ):
+        return "blur_pad"
+    return requested_fit_mode
+
+
 def build_subtitle_force_style(
     *,
     font_name: str,
