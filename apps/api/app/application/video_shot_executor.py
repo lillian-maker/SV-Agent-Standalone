@@ -40,7 +40,12 @@ from app.domain.sage_contracts.error_codes import (
     seller_user_message,
 )
 from app.domain.video.budget import BudgetLimits
-from app.domain.video.consistency import resolve_provider_duration, resolve_shot_video_request
+from app.domain.video.consistency import (
+    ShotExecutionClass,
+    parse_shot_execution_class,
+    resolve_provider_duration,
+    resolve_shot_video_request,
+)
 from app.domain.video.contracts import VideoTaskState, video_model, video_route
 from app.domain.video.fact_gate import (
     FactSnapshotBundle,
@@ -49,6 +54,11 @@ from app.domain.video.fact_gate import (
     validate_voiceover_for_tts,
 )
 from app.domain.video.projects import FactBindingMode, VideoProject
+from app.domain.video.prompt_compiler import (
+    PromptCompileInput,
+    compile_video_prompt,
+    resolve_model_prompt_max_length,
+)
 from app.domain.video.scenes import DEFAULT_TTS_MODEL, DEFAULT_TTS_PROVIDER, StepKey
 from app.domain.video.shots import (
     ShotsIncompleteError,
@@ -172,6 +182,7 @@ class VideoShotExecutor:
         avatar_provider: AvatarProvider | None = None,
         dubbing_tts_provider: TtsProvider | None = None,
         outbox_dispatcher: Callable[..., None] | None = None,
+        endcard_renderer: Any | None = None,
     ) -> None:
         self.session_factory = session_factory
         self.video_provider = video_provider
@@ -183,6 +194,7 @@ class VideoShotExecutor:
         self.avatar_provider = avatar_provider
         self.dubbing_tts_provider = dubbing_tts_provider
         self.outbox_dispatcher = outbox_dispatcher
+        self.endcard_renderer = endcard_renderer
         self.tts_model = tts_model
         self.default_voice_id = default_voice_id
         self.intake = intake
@@ -563,7 +575,10 @@ class VideoShotExecutor:
                     clip_storage_path = str(res["storage_path"])
                     clip_sha256 = str(res["sha256"])
                     clip_duration = float(res["duration_seconds"])
-                    provider_duration = int(res["provider_duration_seconds"])
+                    raw_provider_dur = res.get("provider_duration_seconds")
+                    provider_duration = (
+                        int(raw_provider_dur) if raw_provider_dur is not None else None
+                    )
                     settled_clip_credits = int(res.get("credits_settled") or 0)
                     total_settled += settled_clip_credits
                     clip_consistency_updates: dict[str, Any] = {}
@@ -1219,6 +1234,122 @@ class VideoShotExecutor:
         appearance_lock = resolve_locked_appearance_text(spec, brief=project.brief)
         return spec, appearance_lock
 
+    async def _execute_local_endcard_shot(
+        self,
+        *,
+        project: VideoProject,
+        shot: VideoShot,
+        version: VideoShotVersion,
+        resolution: str,
+        aspect_ratio: str,
+        shot_dir: Path,
+        shot_meta: dict[str, Any],
+        subject_spec: ProductSubjectSpec | None,
+    ) -> dict[str, Any]:
+        """Render a T6_STATIC_ENDCARD_PACKSHOT clip locally via FFmpeg with zero model calls."""
+        from app.adapters.media.ffmpeg_endcard import (
+            EndcardRenderError,
+            EndcardRenderRequest,
+            FfmpegEndcardRenderer,
+        )
+        from app.domain.video.aspect_ratio import resolve_output_dimensions
+        from app.domain.video.asset_hygiene import (
+            IMAGE_CLAIM_ATTESTATION_REQUIRED,
+        )
+        from app.domain.video.subject_prompt import select_verified_hygiene_record
+
+        # B1 & B2: T6 endcard image MUST come from an attested, byte-verifiable hygiene record.
+        # `endcard_image_url` is strictly a selector among brief hygiene entries, and local
+        # filesystem path copying is completely removed to eliminate path traversal / symlinks.
+        requested_endcard_url = (
+            str(shot_meta.get("endcard_image_url")).strip()
+            if isinstance(shot_meta.get("endcard_image_url"), str)
+            and shot_meta.get("endcard_image_url", "").strip()
+            else None
+        )
+        hygiene_record, decoded_bytes, hygiene_err = select_verified_hygiene_record(
+            project.brief if isinstance(project.brief, dict) else None,
+            selector_url=requested_endcard_url,
+        )
+        if hygiene_record is None or decoded_bytes is None:
+            raise StepBlocked(
+                hygiene_err or IMAGE_CLAIM_ATTESTATION_REQUIRED,
+                "T6 endcard requires a hygiene-cleaned, manually attested product image with verifiable bytes.",
+            )
+
+        source_path = shot_dir / "endcard_source.png"
+        shot_dir.mkdir(parents=True, exist_ok=True)
+        source_path.write_bytes(decoded_bytes)
+        written_sha = hashlib.sha256(source_path.read_bytes()).hexdigest()
+        if written_sha != hygiene_record.cleaned_sha256:
+            source_path.unlink(missing_ok=True)
+            raise StepBlocked(
+                IMAGE_CLAIM_ATTESTATION_REQUIRED,
+                "T6 endcard written bytes SHA-256 mismatch against attested cleaned_sha256.",
+            )
+
+        tier = "high" if resolution in {"1080p", "2K", "4K"} else "standard"
+        width, height = resolve_output_dimensions(None, aspect_ratio=aspect_ratio, quality_tier=tier)
+        headline = (
+            str(shot_meta.get("endcard_headline")).strip()
+            if isinstance(shot_meta.get("endcard_headline"), str)
+            else (subject_spec.product_name if subject_spec is not None else None)
+        )
+        cta = (
+            str(shot_meta.get("endcard_cta")).strip()
+            if isinstance(shot_meta.get("endcard_cta"), str)
+            else None
+        )
+        stable_path = shot_dir / "clip.mp4"
+        renderer = self.endcard_renderer or FfmpegEndcardRenderer()
+        try:
+            rendered = await renderer.render(
+                EndcardRenderRequest(
+                    image_path=source_path,
+                    output_path=stable_path,
+                    duration_seconds=float(version.duration_seconds),
+                    width=width,
+                    height=height,
+                    headline_text=headline or None,
+                    cta_text=cta or None,
+                )
+            )
+        except EndcardRenderError as exc:
+            raise StepExecutionFailed(exc.code, str(exc)) from exc
+
+        rel_path = str(stable_path.relative_to(self.output_root))
+        await self.journal.record_provider_completed(
+            project.id,
+            StepKey.SEEDANCE_CLIPS.value,
+            {
+                "operation": "endcard_local_ffmpeg",
+                "provider": "local_ffmpeg",
+                "model": "local_ffmpeg_endcard",
+                "task_id": f"endcard-{version.id}",
+                "shot_id": str(version.shot_id),
+                "shot_version_id": str(version.id),
+                "units": {"seconds": 0.0},
+                "storage_path": rel_path,
+                "sha256": rendered.sha256,
+                "consistency_mode": "local_ffmpeg",
+                "degraded_fields": [],
+                "status": "succeeded",
+                "credits": 0,
+            },
+        )
+        return {
+            "cancelled": False,
+            "storage_path": rel_path,
+            "sha256": rendered.sha256,
+            "duration_seconds": rendered.duration_seconds,
+            "provider_duration_seconds": None,
+            "credits_settled": 0,
+            "reservation_id": None,
+            "consistency_mode": "local_ffmpeg",
+            "degraded_fields": [],
+            "reference_image_fallback_reason": None,
+        }
+
     async def _execute_shot_video(
         self,
         *,
@@ -1232,23 +1363,41 @@ class VideoShotExecutor:
         shot_dir: Path,
         tenant_id: UUID | None = None,
     ) -> dict[str, Any] | None:
+        raw_routing_map = project.brief.get("shot_routing_metadata") if isinstance(project.brief, dict) else None
+        raw_shot_meta = (
+            raw_routing_map.get(str(shot.id))
+            if isinstance(raw_routing_map, dict)
+            else None
+        )
+        shot_meta = dict(raw_shot_meta) if isinstance(raw_shot_meta, dict) else {}
+        execution_class = parse_shot_execution_class(
+            shot_meta.get("execution_class")
+            or (project.brief.get("shot_execution_class") if isinstance(project.brief, dict) else None)
+        )
+
         spec = video_model(model_id)
-        provider_duration = resolve_provider_duration(spec.model_id, float(version.duration_seconds))
         subject_spec, appearance_lock = await self._load_bound_product_subject(
             project, tenant_id=tenant_id
         )
-        if subject_spec is not None and appearance_lock is not None:
-            effective_prompt = compose_bound_video_prompt(
-                base_prompt=version.prompt_snapshot,
-                appearance_lock=appearance_lock,
-                product_name=subject_spec.product_name,
+        if execution_class is ShotExecutionClass.T6_STATIC_ENDCARD_PACKSHOT:
+            return await self._execute_local_endcard_shot(
+                project=project,
+                shot=shot,
+                version=version,
+                resolution=resolution,
+                aspect_ratio=aspect_ratio,
+                shot_dir=shot_dir,
+                shot_meta=shot_meta,
+                subject_spec=subject_spec,
             )
-            required_product_name: str | None = subject_spec.product_name
-            product_primary_image_url: str | None = subject_spec.primary_image_url
-        else:
-            effective_prompt = version.prompt_snapshot
-            required_product_name = None
-            product_primary_image_url = None
+
+        provider_duration = resolve_provider_duration(spec.model_id, float(version.duration_seconds))
+        required_product_name: str | None = (
+            subject_spec.product_name if subject_spec is not None else None
+        )
+        product_primary_image_url: str | None = (
+            subject_spec.primary_image_url if subject_spec is not None else None
+        )
         decision = resolve_shot_video_request(
             model=spec.model_id,
             duration_seconds=provider_duration,
@@ -1257,7 +1406,54 @@ class VideoShotExecutor:
             product_primary_image_url=product_primary_image_url,
             seed=version.seed,
             audio=False,  # Coordinator approval B2 item (7): native audio defaults OFF.
+            execution_class=execution_class,
         )
+        sensitive_category = (
+            str(project.brief.get("sensitive_category")).strip()
+            if isinstance(project.brief, dict) and isinstance(project.brief.get("sensitive_category"), str)
+            else None
+        )
+        scene_lighting = (
+            str(project.brief.get("scene_lighting_bible")).strip()
+            if isinstance(project.brief, dict) and isinstance(project.brief.get("scene_lighting_bible"), str)
+            else ""
+        )
+        has_compiler_context = bool(
+            execution_class is not None
+            or shot_meta.get("camera")
+            or shot_meta.get("action")
+            or sensitive_category
+            or scene_lighting
+        )
+        if has_compiler_context:
+            compiled = compile_video_prompt(
+                PromptCompileInput(
+                    model_id=spec.model_id,
+                    execution_class=execution_class,
+                    input_mode=decision.mode,
+                    visual_description=version.prompt_snapshot,
+                    action=str(shot_meta.get("action") or ""),
+                    camera=str(shot_meta.get("camera") or ""),
+                    appearance_lock=appearance_lock,
+                    product_name=required_product_name,
+                    framing_boundary=str(shot_meta.get("framing_boundary") or ""),
+                    human_and_wardrobe=str(shot_meta.get("human_and_wardrobe") or ""),
+                    shared_scene_lighting=scene_lighting,
+                    sensitive_category=sensitive_category,
+                    aspect_ratio=aspect_ratio,
+                    reference_image_count=len(decision.reference_image_urls),
+                )
+            )
+            effective_prompt = compiled.prompt
+        elif subject_spec is not None and appearance_lock is not None:
+            effective_prompt = compose_bound_video_prompt(
+                base_prompt=version.prompt_snapshot,
+                appearance_lock=appearance_lock,
+                product_name=subject_spec.product_name,
+                max_length=resolve_model_prompt_max_length(spec.model_id),
+            )
+        else:
+            effective_prompt = version.prompt_snapshot
         fallback_reason = decision.fallback_reason or (
             subject_spec.image_unavailable_reason if subject_spec is not None else None
         )

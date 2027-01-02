@@ -398,3 +398,191 @@ def test_default_pad_auto_blur_pads_landscape_clip_in_portrait_project_with_subt
 
     # Subtitle remains rendered in the lower portion of the frame.
     assert _subtitle_vertical_span(f_no, f_sub, width=720, height=1280) > 10
+
+
+def test_w6_i2_t6_local_ffmpeg_endcard_zero_outbound_renders_valid_mp4(
+    tmp_path: Path,
+) -> None:
+    """W6-I2: T6 local FFmpeg endcard renders real 9:16 MP4 with zero outbound video calls."""
+    import base64
+    import hashlib
+    from dataclasses import dataclass
+    from datetime import UTC, datetime
+    from typing import Any
+    from uuid import uuid4
+
+    from app.adapters.media.ffmpeg_endcard import FfmpegEndcardRenderer
+    from app.application.video_shot_executor import VideoShotExecutor
+    from app.domain.video.asset_hygiene import AssetHygieneGrade, make_synthetic_png
+    from app.domain.video.budget import BudgetLimits
+    from app.domain.video.consistency import ShotExecutionClass
+    from app.domain.video.projects import FactBindingMode, VideoProject
+    from app.domain.video.scenes import SceneKey
+    from app.domain.video.shots import ShotStatus, TransitionType, VideoShot, VideoShotVersion
+
+    clean_png = make_synthetic_png(
+        360,
+        640,
+        bg_rgb=(250, 248, 245),
+        rects=((100, 180, 160, 280, (120, 150, 130)),),
+    )
+    clean_sha = hashlib.sha256(clean_png).hexdigest()
+    data_uri = "data:image/png;base64," + base64.b64encode(clean_png).decode("ascii")
+
+    class _BlockingVideoProvider:
+        provider_label = "tokenhub"
+
+        async def submit(self, request: Any) -> Any:
+            raise AssertionError(f"Outbound video provider call forbidden for T6: {request}")
+
+        async def get_status(self, submission: Any) -> Any:
+            raise AssertionError(f"Outbound video status call forbidden for T6: {submission}")
+
+    class _BlockingJournal:
+        def __init__(self) -> None:
+            self.events: list[dict[str, Any]] = []
+
+        async def reserve_video_submit(self, *args: Any, **kwargs: Any) -> Any:
+            raise AssertionError("Paid video reserve forbidden for T6 local endcard!")
+
+        async def record_provider_completed(
+            self, project_id: Any, step_key: str, payload: dict[str, Any]
+        ) -> None:
+            del project_id, step_key
+            self.events.append(payload)
+
+    @dataclass
+    class _Ctx:
+        async def __aenter__(self) -> Any:
+            return self
+
+        async def __aexit__(self, *_: object) -> None:
+            return None
+
+        def begin(self) -> _Ctx:
+            return self
+
+    journal = _BlockingJournal()
+    executor = VideoShotExecutor(
+        session_factory=lambda: _Ctx(),  # type: ignore[arg-type]
+        video_provider=_BlockingVideoProvider(),  # type: ignore[arg-type]
+        intake=object(),  # type: ignore[arg-type]
+        probe=object(),  # type: ignore[arg-type]
+        assembler=object(),  # type: ignore[arg-type]
+        journal=journal,  # type: ignore[arg-type]
+        output_root=tmp_path,
+        endcard_renderer=FfmpegEndcardRenderer(),
+    )
+    now = datetime.now(UTC)
+    shot_id = uuid4()
+    project = VideoProject.create(
+        scene=SceneKey.S1_PRODUCT_DIRECT,
+        title="Momcozy T6 Real FFmpeg",
+        brief={
+            "product_name": "Momcozy KleanPal Pro",
+            "selling_points": ["wash and dry"],
+            "usage_scene": "kitchen",
+            "tone": "warm",
+            "aspect_ratio": "9:16",
+            "duration_seconds": 15,
+            "product_image_hygiene": [
+                {
+                    "original_sha256": "1" * 64,
+                    "cleaned_sha256": clean_sha,
+                    "grade": AssetHygieneGrade.CLEANABLE_HERO.value,
+                    "cleaned_image_url": data_uri,
+                    "claim_free_attested_by": "qa-reviewer",
+                    "claim_free_attested_at": "2027-01-02T12:00:00+00:00",
+                }
+            ],
+            "shot_routing_metadata": {
+                str(shot_id): {
+                    "execution_class": ShotExecutionClass.T6_STATIC_ENDCARD_PACKSHOT.value,
+                    "camera": "gentle 4% push-in",
+                    "endcard_headline": "Momcozy KleanPal Pro",
+                    "endcard_cta": "Tap below to shop",
+                }
+            },
+        },
+        now=now,
+        fact_binding_mode=FactBindingMode.EXEMPT,
+    )
+    shot = VideoShot(
+        id=shot_id,
+        project_id=project.id,
+        position=4,
+        visual_prompt="Static endcard",
+        voiceover_text="",
+        caption_text="",
+        duration_seconds=4,
+        transition_type=TransitionType.NONE,
+        transition_duration_seconds=0.0,
+        bound_fact_ids=(),
+        status=ShotStatus.PENDING,
+        current_version_id=None,
+        current_version_number=1,
+        invalidated_downstream=False,
+        created_at=now,
+        updated_at=now,
+    )
+    version = VideoShotVersion(
+        id=uuid4(),
+        shot_id=shot.id,
+        project_id=project.id,
+        version_number=1,
+        status=ShotStatus.GENERATING,
+        prompt_snapshot="Static endcard",
+        voiceover_snapshot="",
+        caption_snapshot="",
+        duration_seconds=4,
+        requested_provider_duration_seconds=None,
+        bound_fact_ids_snapshot=(),
+        model="kling-video-v4",
+        resolution="720p",
+        aspect_ratio="9:16",
+        seed=None,
+        consistency_mode="local_ffmpeg",
+        degraded_fields=(),
+        input_digest="a" * 64,
+        idempotency_key="t6-real-ffmpeg-v1",
+        keyframe_storage_path=None,
+        keyframe_sha256=None,
+        clip_storage_path=None,
+        clip_sha256=None,
+        clip_duration_seconds=None,
+        tts_storage_path=None,
+        tts_sha256=None,
+        tts_duration_seconds=None,
+        credits_reserved=0,
+        credits_settled=0,
+        credits_released=0,
+        error_code=None,
+        error_detail=None,
+        regenerate_reason=None,
+        created_at=now,
+        updated_at=now,
+    )
+    shot_dir = tmp_path / "shots" / str(shot.id) / "v1"
+    shot_dir.mkdir(parents=True, exist_ok=True)
+    result = asyncio.run(
+        executor._execute_shot_video(
+            project=project,
+            shot=shot,
+            version=version,
+            model_id="kling-video-v4",
+            resolution="720p",
+            aspect_ratio="9:16",
+            limits=BudgetLimits(),
+            shot_dir=shot_dir,
+        )
+    )
+    assert result is not None
+    assert result["consistency_mode"] == "local_ffmpeg"
+    assert result["credits_settled"] == 0
+    out_mp4 = tmp_path / result["storage_path"]
+    assert out_mp4.is_file() and out_mp4.stat().st_size > 1000
+    assert _probe_dims(out_mp4) == (720, 1280)
+    assert result["duration_seconds"] == pytest.approx(4.0, abs=0.25)
+    f_start = _extract_rgb_frame(out_mp4, 720, 1280, 0.2)
+    f_end = _extract_rgb_frame(out_mp4, 720, 1280, 3.6)
+    assert f_start != f_end, "Expected subtle zoompan motion between start and end frames"

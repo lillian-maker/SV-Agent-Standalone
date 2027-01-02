@@ -12,6 +12,7 @@ from pydantic import ValidationError
 from app.application.video_project_executor import VideoProjectStepExecutor
 from app.domain.products.entities import FactStatus, ProductFact, ProductSnapshot
 from app.domain.scripts.validation import normalize_claim, validate_bound_claim_unit
+from app.domain.video.asset_hygiene import make_synthetic_png
 from app.domain.video.consistency import resolve_shot_video_request
 from app.domain.video.fact_gate import (
     FactSnapshotBundle,
@@ -588,6 +589,12 @@ async def test_legacy_single_clip_video_executor_injects_subject_and_records_fal
         output_root=tmp_path,
         poll_interval_seconds=0.01,
     )
+    import base64
+
+    clean_png = make_synthetic_png(32, 32, bg_rgb=(250, 248, 245))
+    clean_sha = hashlib.sha256(clean_png).hexdigest()
+    clean_data_uri = "data:image/png;base64," + base64.b64encode(clean_png).decode("ascii")
+
     project = VideoProject.create(
         scene=SceneKey.S1_PRODUCT_DIRECT,
         title="Legacy bound test",
@@ -598,6 +605,16 @@ async def test_legacy_single_clip_video_executor_injects_subject_and_records_fal
             "tone": "factual",
             "duration_seconds": 4,
             "aspect_ratio": "9:16",
+            "product_image_hygiene": [
+                {
+                    "original_sha256": "a" * 64,
+                    "cleaned_sha256": clean_sha,
+                    "grade": "CLEAN_RAW",
+                    "cleaned_image_url": clean_data_uri,
+                    "claim_free_attested_by": "test-reviewer",
+                    "claim_free_attested_at": "2027-01-02T12:00:00+00:00",
+                }
+            ],
         },
         product_id=bundle.product_id,
         fact_snapshot_id=bundle.snapshot.id,
@@ -608,9 +625,7 @@ async def test_legacy_single_clip_video_executor_injects_subject_and_records_fal
 
     out1 = await executor._video(project, step, fact_bundle=bundle)
     assert "星云便携双层钛杯" in captured_requests[0].prompt
-    assert captured_requests[0].reference_image_urls == [
-        "https://cdn.example.test/products/nebula-titanium-cup.jpg"
-    ]
+    assert captured_requests[0].reference_image_urls == [clean_data_uri]
     assert out1["data"]["consistency_mode"] == "reference_images"
     assert out1["data"]["reference_image_fallback_reason"] is None
 

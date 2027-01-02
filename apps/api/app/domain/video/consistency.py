@@ -5,6 +5,8 @@ from __future__ import annotations
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
+from enum import StrEnum
+from typing import Any
 
 from app.domain.video.budget import BudgetLimits
 from app.domain.video.contracts import (
@@ -18,6 +20,42 @@ from app.domain.video.shots import (
     ShotBudgetPreflightExceededError,
     ShotDurationInvalidError,
 )
+
+
+class ShotExecutionClass(StrEnum):
+    """Hybrid 6-class shot execution routing taxonomy (W6-Q1 v1.2 §3.2)."""
+
+    T1_PRODUCT_HERO_I2V = "T1_PRODUCT_HERO_I2V"
+    T2_HAND_INTERACTION_MID = "T2_HAND_INTERACTION_MID"
+    T3_WORN_CONCEALED_LIFESTYLE = "T3_WORN_CONCEALED_LIFESTYLE"
+    T4_PAIN_POINT_BROLL = "T4_PAIN_POINT_BROLL"
+    T5_EMOTIONAL_PAYOFF = "T5_EMOTIONAL_PAYOFF"
+    T6_STATIC_ENDCARD_PACKSHOT = "T6_STATIC_ENDCARD_PACKSHOT"
+
+
+SHOT_EXECUTION_INPUT_MODE_MAP: dict[ShotExecutionClass, str] = {
+    ShotExecutionClass.T1_PRODUCT_HERO_I2V: "first_frame",
+    ShotExecutionClass.T2_HAND_INTERACTION_MID: "reference_images",
+    ShotExecutionClass.T3_WORN_CONCEALED_LIFESTYLE: "text_only",
+    ShotExecutionClass.T4_PAIN_POINT_BROLL: "text_only",
+    ShotExecutionClass.T5_EMOTIONAL_PAYOFF: "text_only",
+    ShotExecutionClass.T6_STATIC_ENDCARD_PACKSHOT: "local_ffmpeg",
+}
+
+
+def parse_shot_execution_class(raw: Any) -> ShotExecutionClass | None:
+    """Parse a raw string/enum into ShotExecutionClass, returning None when absent or unrecognized."""
+    if isinstance(raw, ShotExecutionClass):
+        return raw
+    if not isinstance(raw, str):
+        return None
+    cleaned = raw.strip().upper()
+    if not cleaned:
+        return None
+    try:
+        return ShotExecutionClass(cleaned)
+    except ValueError:
+        return None
 
 
 @dataclass(frozen=True, slots=True)
@@ -156,12 +194,26 @@ def resolve_shot_video_request(
     motion_video_url: str | None = None,
     seed: int | None = None,
     audio: bool = False,
+    execution_class: ShotExecutionClass | str | None = None,
 ) -> ConsistencyDecision:
-    """Resolve consistency parameters per model capabilities without causing conflict errors.
+    """Resolve consistency parameters per model capabilities and optional ShotExecutionClass.
 
     Model native audio defaults to ``False`` (coordinator approval B2 item (7));
     the final video track consists solely of voiceover + background music.
     """
+    resolved_class = parse_shot_execution_class(execution_class)
+    if resolved_class is ShotExecutionClass.T6_STATIC_ENDCARD_PACKSHOT:
+        return ConsistencyDecision(
+            mode="local_ffmpeg",
+            first_frame_url=None,
+            last_frame_url=None,
+            reference_image_urls=(),
+            seed=None,
+            audio=False,
+            degraded_fields=(),
+            fallback_reason=None,
+        )
+
     spec = video_model(model)
     caps = MODEL_CONSISTENCY_MATRIX.get(model)
     if caps is None:
@@ -191,6 +243,22 @@ def resolve_shot_video_request(
     if seed is not None and not caps.supports_seed:
         degraded.append("seed")
 
+    if resolved_class in {
+        ShotExecutionClass.T3_WORN_CONCEALED_LIFESTYLE,
+        ShotExecutionClass.T4_PAIN_POINT_BROLL,
+        ShotExecutionClass.T5_EMOTIONAL_PAYOFF,
+    }:
+        return ConsistencyDecision(
+            mode="text_only",
+            first_frame_url=None,
+            last_frame_url=None,
+            reference_image_urls=(),
+            seed=effective_seed,
+            audio=effective_audio,
+            degraded_fields=tuple(dict.fromkeys(degraded)),
+            fallback_reason=None,
+        )
+
     clean_product_img = (
         product_primary_image_url.strip()
         if isinstance(product_primary_image_url, str) and product_primary_image_url.strip()
@@ -198,6 +266,16 @@ def resolve_shot_video_request(
     )
     clean_refs_list = [url.strip() for url in reference_image_urls if url and url.strip()]
     eff_first_input = first_frame_url if (first_frame_url and caps.supports_first_frame) else None
+
+    if resolved_class is ShotExecutionClass.T1_PRODUCT_HERO_I2V:
+        # T1 product hero anchors the attested real photo as first_frame_url for minimal drift.
+        if eff_first_input is None and clean_product_img is not None and caps.supports_first_frame:
+            eff_first_input = clean_product_img
+            clean_product_img = None
+            clean_refs_list = []
+        elif eff_first_input is not None:
+            clean_product_img = None
+            clean_refs_list = []
 
     if clean_product_img is not None:
         if caps.supports_motion_control:
