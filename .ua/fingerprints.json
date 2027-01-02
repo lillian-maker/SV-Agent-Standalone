@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "gitCommitHash": "d88b02cac7baf46f710cb50ebc5cde64a9dcb465",
-  "generatedAt": "2027-01-01T10:26:41.016536Z",
+  "gitCommitHash": "a37bb2df0f721f937883e7754b4b985314c3ff0b",
+  "generatedAt": "2027-01-02T03:55:21.011234Z",
   "files": {
     ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md": {
       "filePath": ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md",
@@ -9991,7 +9991,7 @@
     },
     "apps/api/app/adapters/media/ffmpeg_assembler.py": {
       "filePath": "apps/api/app/adapters/media/ffmpeg_assembler.py",
-      "contentHash": "1d02722d5631cf1c8a33eea4ac0b591438ec55aa1999e6f3eaa38d999c523fc2",
+      "contentHash": "69079cc79660470136a2d7888be38c3a5b53661e2980cd8cfac8d8e24ca9ac9c",
       "functions": [
         {
           "name": "verify_subtitle_font_for_locale_sync",
@@ -10001,9 +10001,9 @@
             "fc_list_path",
             "timeout_seconds"
           ],
+          "returnType": "str",
           "exported": true,
-          "lineCount": 56,
-          "returnType": "str"
+          "lineCount": 56
         },
         {
           "name": "verify_chinese_subtitle_font_sync",
@@ -10012,24 +10012,27 @@
             "fc_list_path",
             "timeout_seconds"
           ],
+          "returnType": "str",
           "exported": true,
-          "lineCount": 13,
-          "returnType": "str"
+          "lineCount": 13
         },
         {
           "name": "_assert_safe_path",
           "params": [
             "path"
           ],
-          "exported": true,
-          "lineCount": 5,
-          "returnType": "Path"
+          "returnType": "Path",
+          "exported": false,
+          "lineCount": 5
         }
       ],
       "classes": [
         {
           "name": "SubtitleFontMissingError",
           "methods": [],
+          "bases": [
+            "MediaAssemblyError"
+          ],
           "exported": true,
           "lineCount": 2
         },
@@ -10041,6 +10044,7 @@
             "compose",
             "_validate",
             "_has_active_transitions",
+            "_probe_media",
             "_probe_duration",
             "_normalize_clips",
             "_concat",
@@ -10052,57 +10056,60 @@
             "_run",
             "_result"
           ],
+          "bases": [
+            "MediaAssembler"
+          ],
           "exported": true,
-          "lineCount": 670
+          "lineCount": 684
         }
       ],
       "imports": [
         {
-          "source": "hashlib",
-          "specifiers": [
+          "module": "hashlib",
+          "names": [
             "hashlib"
           ]
         },
         {
-          "source": "shutil",
-          "specifiers": [
+          "module": "shutil",
+          "names": [
             "shutil"
           ]
         },
         {
-          "source": "subprocess",
-          "specifiers": [
+          "module": "subprocess",
+          "names": [
             "subprocess"
           ]
         },
         {
-          "source": "tempfile",
-          "specifiers": [
+          "module": "tempfile",
+          "names": [
             "tempfile"
           ]
         },
         {
-          "source": "pathlib",
-          "specifiers": [
+          "module": "pathlib",
+          "names": [
             "Path"
           ]
         },
         {
-          "source": "app.adapters.media._subprocess",
-          "specifiers": [
+          "module": "app.adapters.media._subprocess",
+          "names": [
             "MediaSubprocessTimeout",
             "run_media_subprocess"
           ]
         },
         {
-          "source": "app.adapters.media.ffprobe",
-          "specifiers": [
+          "module": "app.adapters.media.ffprobe",
+          "names": [
             "FfprobeMediaProbe"
           ]
         },
         {
-          "source": "app.ports.media_assembly",
-          "specifiers": [
+          "module": "app.ports.media_assembly",
+          "names": [
             "MediaAssembler",
             "MediaAssemblyError",
             "MediaAssemblyRequest",
@@ -10111,11 +10118,12 @@
           ]
         },
         {
-          "source": "app.ports.media_intake",
-          "specifiers": [
+          "module": "app.ports.media_intake",
+          "names": [
             "DownloadedMedia",
             "MediaProbe",
-            "MediaProbeError"
+            "MediaProbeError",
+            "MediaProbeResult"
           ]
         }
       ],
@@ -10123,10 +10131,9 @@
         "SubtitleFontMissingError",
         "verify_subtitle_font_for_locale_sync",
         "verify_chinese_subtitle_font_sync",
-        "_assert_safe_path",
         "FfmpegMediaAssembler"
       ],
-      "totalLines": 785,
+      "totalLines": 804,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/adapters/media/ffmpeg_contact_sheet.py": {
@@ -11965,7 +11972,7 @@
     },
     "apps/api/app/adapters/providers/tokenhub_video.py": {
       "filePath": "apps/api/app/adapters/providers/tokenhub_video.py",
-      "contentHash": "2aed02015e36529f433919f0216b3ffdcfd32a78a8db535882742752ea9d3159",
+      "contentHash": "20a9f31c8fe4a0224d36c34f12253f033524f292f9ed20a7a626461aff0e1ffa",
       "functions": [
         {
           "name": "_kling_payload",
@@ -11974,7 +11981,7 @@
             "request"
           ],
           "returnType": "tuple[str, dict[str, Any]]",
-          "exported": true,
+          "exported": false,
           "lineCount": 81
         },
         {
@@ -11983,7 +11990,7 @@
             "request"
           ],
           "returnType": "tuple[str, dict[str, Any]]",
-          "exported": true,
+          "exported": false,
           "lineCount": 58
         },
         {
@@ -11992,8 +11999,8 @@
             "request"
           ],
           "returnType": "tuple[str, dict[str, Any]]",
-          "exported": true,
-          "lineCount": 42
+          "exported": false,
+          "lineCount": 54
         },
         {
           "name": "_provider_message",
@@ -12001,7 +12008,7 @@
             "response"
           ],
           "returnType": "str",
-          "exported": true,
+          "exported": false,
           "lineCount": 16
         },
         {
@@ -12010,7 +12017,7 @@
             "value"
           ],
           "returnType": "VideoTaskState",
-          "exported": true,
+          "exported": false,
           "lineCount": 13
         },
         {
@@ -12019,7 +12026,7 @@
             "value"
           ],
           "returnType": "VideoTaskState",
-          "exported": true,
+          "exported": false,
           "lineCount": 10
         },
         {
@@ -12028,7 +12035,7 @@
             "value"
           ],
           "returnType": "dict[str, Any]",
-          "exported": true,
+          "exported": false,
           "lineCount": 2
         },
         {
@@ -12037,7 +12044,7 @@
             "value"
           ],
           "returnType": "dict[str, Any]",
-          "exported": true,
+          "exported": false,
           "lineCount": 8
         },
         {
@@ -12046,7 +12053,7 @@
             "value"
           ],
           "returnType": "str | None",
-          "exported": true,
+          "exported": false,
           "lineCount": 2
         },
         {
@@ -12055,7 +12062,7 @@
             "value"
           ],
           "returnType": "str | None",
-          "exported": true,
+          "exported": false,
           "lineCount": 26
         }
       ],
@@ -12077,47 +12084,53 @@
             "_raise_for_status",
             "_json"
           ],
-          "properties": [],
+          "bases": [],
           "exported": true,
-          "lineCount": 333
+          "lineCount": 352
         }
       ],
       "imports": [
         {
-          "source": "json",
-          "specifiers": [
+          "module": "json",
+          "names": [
             "json"
           ]
         },
         {
-          "source": "typing",
-          "specifiers": [
+          "module": "logging",
+          "names": [
+            "logging"
+          ]
+        },
+        {
+          "module": "typing",
+          "names": [
             "Any"
           ]
         },
         {
-          "source": "urllib.parse",
-          "specifiers": [
+          "module": "urllib.parse",
+          "names": [
             "quote"
           ]
         },
         {
-          "source": "httpx",
-          "specifiers": [
+          "module": "httpx",
+          "names": [
             "httpx"
           ]
         },
         {
-          "source": "app.adapters.connectors.ssrf",
-          "specifiers": [
+          "module": "app.adapters.connectors.ssrf",
+          "names": [
             "SourceFetchBlocked",
             "SsrfGuard",
             "validate_motion_video_url"
           ]
         },
         {
-          "source": "app.domain.video.contracts",
-          "specifiers": [
+          "module": "app.domain.video.contracts",
+          "names": [
             "VideoModelFamily",
             "VideoModelSpec",
             "VideoTaskState",
@@ -12126,12 +12139,24 @@
           ]
         },
         {
-          "source": "app.ports.video_provider",
-          "specifiers": [
-            "VideoBudgetExceeded",
+          "module": "app.observability.logging",
+          "names": [
+            "redact_text"
+          ]
+        },
+        {
+          "module": "app.observability.metrics",
+          "names": [
+            "METRICS_REGISTRY"
+          ]
+        },
+        {
+          "module": "app.ports.video_provider",
+          "names": [
             "VideoGenerationRequest",
             "VideoInputUnsupported",
             "VideoOutputInvalid",
+            "VideoProviderAccountNotReady",
             "VideoProviderAuthError",
             "VideoProviderRateLimited",
             "VideoProviderUnavailable",
@@ -12140,26 +12165,16 @@
           ]
         },
         {
-          "source": "app.settings",
-          "specifiers": [
+          "module": "app.settings",
+          "names": [
             "settings"
           ]
         }
       ],
       "exports": [
-        "TokenHubVideoProvider",
-        "_kling_payload",
-        "_minimax_payload",
-        "_pixverse_payload",
-        "_provider_message",
-        "_state",
-        "_pixverse_state",
-        "_dict",
-        "_first_dict",
-        "_text",
-        "_first_url"
+        "TokenHubVideoProvider"
       ],
-      "totalLines": 663,
+      "totalLines": 680,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/adapters/sagepack/__init__.py": {
@@ -49928,7 +49943,7 @@
     },
     "apps/api/app/domain/video/aspect_ratio.py": {
       "filePath": "apps/api/app/domain/video/aspect_ratio.py",
-      "contentHash": "3e5a77c7316f97bec9f0368f793e2b1216532461d63b61d245820fe80ff11622",
+      "contentHash": "fb42f8b391ccdf79b6b6a558ebf29ca5dc9126b31cfda048ec0fee3f6b82ab68",
       "functions": [
         {
           "name": "is_opposite_orientation",
@@ -49938,9 +49953,9 @@
             "target_width",
             "target_height"
           ],
+          "returnType": "bool",
           "exported": true,
-          "lineCount": 10,
-          "returnType": "bool"
+          "lineCount": 10
         },
         {
           "name": "resolve_reframe_fit_mode",
@@ -49950,9 +49965,22 @@
             "target_width",
             "target_height"
           ],
+          "returnType": "FitMode",
           "exported": true,
-          "lineCount": 11,
-          "returnType": "FitMode"
+          "lineCount": 11
+        },
+        {
+          "name": "resolve_clip_fit_mode",
+          "params": [
+            "requested_fit_mode",
+            "source_width",
+            "source_height",
+            "target_width",
+            "target_height"
+          ],
+          "returnType": "FitMode",
+          "exported": true,
+          "lineCount": 23
         },
         {
           "name": "build_subtitle_force_style",
@@ -49961,18 +49989,18 @@
             "width",
             "height"
           ],
+          "returnType": "str",
           "exported": true,
-          "lineCount": 17,
-          "returnType": "str"
+          "lineCount": 17
         },
         {
           "name": "_positive_int_or_none",
           "params": [
             "value"
           ],
-          "exported": true,
-          "lineCount": 15,
-          "returnType": "int | None"
+          "returnType": "int | None",
+          "exported": false,
+          "lineCount": 15
         },
         {
           "name": "resolve_output_dimensions",
@@ -49981,9 +50009,9 @@
             "aspect_ratio",
             "quality_tier"
           ],
+          "returnType": "tuple[int, int]",
           "exported": true,
-          "lineCount": 26,
-          "returnType": "tuple[int, int]"
+          "lineCount": 26
         },
         {
           "name": "build_video_fit_filter",
@@ -49993,28 +50021,28 @@
             "fit_mode",
             "crop_anchor"
           ],
+          "returnType": "str",
           "exported": true,
-          "lineCount": 31,
-          "returnType": "str"
+          "lineCount": 31
         }
       ],
       "classes": [],
       "imports": [
         {
-          "source": "__future__",
-          "specifiers": [
+          "module": "__future__",
+          "names": [
             "annotations"
           ]
         },
         {
-          "source": "collections.abc",
-          "specifiers": [
+          "module": "collections.abc",
+          "names": [
             "Mapping"
           ]
         },
         {
-          "source": "typing",
-          "specifiers": [
+          "module": "typing",
+          "names": [
             "Any",
             "Literal"
           ]
@@ -50023,12 +50051,12 @@
       "exports": [
         "is_opposite_orientation",
         "resolve_reframe_fit_mode",
+        "resolve_clip_fit_mode",
         "build_subtitle_force_style",
-        "_positive_int_or_none",
         "resolve_output_dimensions",
         "build_video_fit_filter"
       ],
-      "totalLines": 147,
+      "totalLines": 172,
       "hasStructuralAnalysis": true
     },
     "apps/api/app/domain/video/assets.py": {
@@ -94266,7 +94294,7 @@
     },
     "apps/api/tests/unit/media/test_ffmpeg_aspect_ratios.py": {
       "filePath": "apps/api/tests/unit/media/test_ffmpeg_aspect_ratios.py",
-      "contentHash": "482dbbff3c76213bedc9b4d9350993ab022b86efd9023025f330ee4b8be99bcc",
+      "contentHash": "4db2799369dd1f5c8dd73fd09eebff6a6345f72929da9b128e8abcf2dc3ba7b0",
       "functions": [
         {
           "name": "_banded_vertical_clip",
@@ -94276,9 +94304,9 @@
             "height",
             "duration"
           ],
+          "returnType": "Path",
           "exported": true,
-          "lineCount": 36,
-          "returnType": "Path"
+          "lineCount": 36
         },
         {
           "name": "_avg_rgb",
@@ -94286,36 +94314,36 @@
             "video_path",
             "at_seconds"
           ],
+          "returnType": "tuple[float, float, float]",
           "exported": true,
-          "lineCount": 28,
-          "returnType": "tuple[float, float, float]"
+          "lineCount": 28
         },
         {
           "name": "_probe_dims",
           "params": [
             "path"
           ],
+          "returnType": "tuple[int, int]",
           "exported": true,
-          "lineCount": 8,
-          "returnType": "tuple[int, int]"
+          "lineCount": 8
         },
         {
           "name": "test_aspect_ratio_9_16_16_9_1_1_real_dimensions",
           "params": [
             "tmp_path"
           ],
+          "returnType": "None",
           "exported": true,
-          "lineCount": 28,
-          "returnType": "None"
+          "lineCount": 28
         },
         {
           "name": "test_crop_reframe_anchors_center_top_bottom_and_reburns_subtitles",
           "params": [
             "tmp_path"
           ],
+          "returnType": "None",
           "exported": true,
-          "lineCount": 32,
-          "returnType": "None"
+          "lineCount": 32
         },
         {
           "name": "_extract_rgb_frame",
@@ -94325,9 +94353,9 @@
             "height",
             "at_seconds"
           ],
+          "returnType": "bytes",
           "exported": true,
-          "lineCount": 23,
-          "returnType": "bytes"
+          "lineCount": 23
         },
         {
           "name": "_pixel",
@@ -94337,9 +94365,9 @@
             "x",
             "y"
           ],
+          "returnType": "tuple[int, int, int]",
           "exported": true,
-          "lineCount": 3,
-          "returnType": "tuple[int, int, int]"
+          "lineCount": 3
         },
         {
           "name": "_subtitle_vertical_span",
@@ -94349,85 +94377,106 @@
             "width",
             "height"
           ],
+          "returnType": "int",
           "exported": true,
-          "lineCount": 21,
-          "returnType": "int"
+          "lineCount": 21
         },
         {
           "name": "test_blur_pad_vertical_to_horizontal_preserves_edges_and_subtitle_ratio",
           "params": [
             "tmp_path"
           ],
+          "returnType": "None",
           "exported": true,
-          "lineCount": 90,
-          "returnType": "None"
+          "lineCount": 90
+        },
+        {
+          "name": "_banded_horizontal_clip",
+          "params": [
+            "path",
+            "width",
+            "height",
+            "duration"
+          ],
+          "returnType": "Path",
+          "exported": true,
+          "lineCount": 38
+        },
+        {
+          "name": "test_default_pad_auto_blur_pads_landscape_clip_in_portrait_project_with_subtitles",
+          "params": [
+            "tmp_path"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 50
         }
       ],
       "classes": [],
       "imports": [
         {
-          "source": "__future__",
-          "specifiers": [
+          "module": "__future__",
+          "names": [
             "annotations"
           ]
         },
         {
-          "source": "asyncio",
-          "specifiers": [
+          "module": "asyncio",
+          "names": [
             "asyncio"
           ]
         },
         {
-          "source": "shutil",
-          "specifiers": [
+          "module": "shutil",
+          "names": [
             "shutil"
           ]
         },
         {
-          "source": "subprocess",
-          "specifiers": [
+          "module": "subprocess",
+          "names": [
             "subprocess"
           ]
         },
         {
-          "source": "pathlib",
-          "specifiers": [
+          "module": "pathlib",
+          "names": [
             "Path"
           ]
         },
         {
-          "source": "pytest",
-          "specifiers": [
+          "module": "pytest",
+          "names": [
             "pytest"
           ]
         },
         {
-          "source": "app.adapters.media.ffmpeg_assembler",
-          "specifiers": [
+          "module": "app.adapters.media.ffmpeg_assembler",
+          "names": [
             "FfmpegMediaAssembler"
           ]
         },
         {
-          "source": "app.adapters.media.ffprobe",
-          "specifiers": [
+          "module": "app.adapters.media.ffprobe",
+          "names": [
             "FfprobeMediaProbe"
           ]
         },
         {
-          "source": "app.domain.video.aspect_ratio",
-          "specifiers": [
+          "module": "app.domain.video.aspect_ratio",
+          "names": [
             "resolve_output_dimensions"
           ]
         },
         {
-          "source": "app.ports.media_assembly",
-          "specifiers": [
+          "module": "app.ports.media_assembly",
+          "names": [
             "MediaAssemblyRequest"
           ]
         },
         {
-          "source": "app.ports.media_intake",
-          "specifiers": [
+          "module": "app.ports.media_intake",
+          "names": [
             "DownloadedMedia"
           ]
         }
@@ -94441,9 +94490,11 @@
         "_extract_rgb_frame",
         "_pixel",
         "_subtitle_vertical_span",
-        "test_blur_pad_vertical_to_horizontal_preserves_edges_and_subtitle_ratio"
+        "test_blur_pad_vertical_to_horizontal_preserves_edges_and_subtitle_ratio",
+        "_banded_horizontal_clip",
+        "test_default_pad_auto_blur_pads_landscape_clip_in_portrait_project_with_subtitles"
       ],
-      "totalLines": 308,
+      "totalLines": 400,
       "hasStructuralAnalysis": true
     },
     "apps/api/tests/unit/media/test_ffmpeg_assembler.py": {
@@ -135378,12 +135429,12 @@
     },
     "docs/product/model-routing-plan.md": {
       "filePath": "docs/product/model-routing-plan.md",
-      "contentHash": "b8af6287f215b4ce1514605e470921065dd682224e53544d0797d916de10f91d",
+      "contentHash": "52090ce439d0953aadc650b5b6e0b3e33414201375407849f4ab60803bdb4789",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 229,
+      "totalLines": 228,
       "hasStructuralAnalysis": true
     },
     "docs/product/momcozy-insight-storyline.md": {
@@ -152441,6 +152492,278 @@
         "test_item6_prohibited_words_block_consumer_visible_and_warn_internal_notes"
       ],
       "totalLines": 854,
+      "hasStructuralAnalysis": true
+    },
+    "apps/api/tests/unit/providers/test_w5_fix10_pixverse_reference.py": {
+      "filePath": "apps/api/tests/unit/providers/test_w5_fix10_pixverse_reference.py",
+      "contentHash": "7ae54f9de05b6af4c58f73209bc8824705eb2a50d9b26c36943de3367c05250a",
+      "functions": [
+        {
+          "name": "_provider",
+          "params": [
+            "handler"
+          ],
+          "returnType": "TokenHubVideoProvider",
+          "exported": true,
+          "lineCount": 7
+        },
+        {
+          "name": "_request",
+          "params": [],
+          "returnType": "VideoGenerationRequest",
+          "exported": true,
+          "lineCount": 11
+        },
+        {
+          "name": "test_pixverse_reference_to_video_payload_and_shared_status_polling",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 69
+        },
+        {
+          "name": "test_pixverse_reference_to_video_passes_data_uri_verbatim",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 17
+        },
+        {
+          "name": "test_pixverse_first_frame_stays_image_to_video_without_img_ids_or_aspect_ratio",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 23
+        },
+        {
+          "name": "test_pixverse_start_end_and_text_to_video_unchanged",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 30
+        },
+        {
+          "name": "test_pixverse_reference_images_limit_accepts_7_and_rejects_8_before_http",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 24
+        },
+        {
+          "name": "test_pixverse_rejects_mixing_frames_and_reference_images",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 17
+        },
+        {
+          "name": "test_pixverse_consistency_decision_routes_to_reference_to_video",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 36
+        }
+      ],
+      "classes": [
+        {
+          "name": "_PublicResolver",
+          "methods": [
+            "resolve"
+          ],
+          "bases": [],
+          "exported": false,
+          "lineCount": 5
+        }
+      ],
+      "imports": [
+        {
+          "module": "__future__",
+          "names": [
+            "annotations"
+          ]
+        },
+        {
+          "module": "json",
+          "names": [
+            "json"
+          ]
+        },
+        {
+          "module": "typing",
+          "names": [
+            "Any"
+          ]
+        },
+        {
+          "module": "httpx",
+          "names": [
+            "httpx"
+          ]
+        },
+        {
+          "module": "pytest",
+          "names": [
+            "pytest"
+          ]
+        },
+        {
+          "module": "app.adapters.connectors.ssrf",
+          "names": [
+            "SsrfGuard"
+          ]
+        },
+        {
+          "module": "app.adapters.providers.tokenhub_video",
+          "names": [
+            "TokenHubVideoProvider"
+          ]
+        },
+        {
+          "module": "app.domain.video.consistency",
+          "names": [
+            "resolve_provider_duration",
+            "resolve_shot_video_request"
+          ]
+        },
+        {
+          "module": "app.domain.video.contracts",
+          "names": [
+            "VideoTaskState"
+          ]
+        },
+        {
+          "module": "app.ports.video_provider",
+          "names": [
+            "VideoGenerationRequest",
+            "VideoInputUnsupported"
+          ]
+        }
+      ],
+      "exports": [
+        "_provider",
+        "_request",
+        "test_pixverse_reference_to_video_payload_and_shared_status_polling",
+        "test_pixverse_reference_to_video_passes_data_uri_verbatim",
+        "test_pixverse_first_frame_stays_image_to_video_without_img_ids_or_aspect_ratio",
+        "test_pixverse_start_end_and_text_to_video_unchanged",
+        "test_pixverse_reference_images_limit_accepts_7_and_rejects_8_before_http",
+        "test_pixverse_rejects_mixing_frames_and_reference_images",
+        "test_pixverse_consistency_decision_routes_to_reference_to_video"
+      ],
+      "totalLines": 276,
+      "hasStructuralAnalysis": true
+    },
+    "apps/api/tests/unit/media/test_w5_fix10_aspect_blur_pad.py": {
+      "filePath": "apps/api/tests/unit/media/test_w5_fix10_aspect_blur_pad.py",
+      "contentHash": "9c9c362b78ddf47c4274ed51bf49ca96b34907e909115d00ebeebd60a9893168",
+      "functions": [
+        {
+          "name": "_extract_vf",
+          "params": [
+            "args"
+          ],
+          "returnType": "str",
+          "exported": true,
+          "lineCount": 3
+        },
+        {
+          "name": "test_resolve_clip_fit_mode_matrix",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 25
+        },
+        {
+          "name": "test_assembler_uses_blur_pad_for_landscape_clip_in_portrait_project",
+          "params": [
+            "tmp_path",
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 46
+        },
+        {
+          "name": "test_assembler_per_clip_mixed_orientations_and_square_keep_pad_where_appropriate",
+          "params": [
+            "tmp_path",
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 50
+        },
+        {
+          "name": "test_assembler_preserves_explicit_crop_on_opposite_orientation",
+          "params": [
+            "tmp_path",
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 35
+        }
+      ],
+      "classes": [
+        {
+          "name": "_MapProbe",
+          "methods": [
+            "__init__",
+            "probe",
+            "probe_audio"
+          ],
+          "bases": [],
+          "exported": false,
+          "lineCount": 9
+        }
+      ],
+      "imports": [
+        {
+          "module": "__future__",
+          "names": [
+            "annotations"
+          ]
+        },
+        {
+          "module": "pathlib",
+          "names": [
+            "Path"
+          ]
+        },
+        {
+          "module": "pytest",
+          "names": [
+            "pytest"
+          ]
+        },
+        {
+          "module": "app.adapters.media.ffmpeg_assembler",
+          "names": [
+            "FfmpegMediaAssembler"
+          ]
+        },
+        {
+          "module": "app.ports.media_assembly",
+          "names": [
+            "MediaAssemblyRequest"
+          ]
+        },
+        {
+          "module": "app.ports.media_intake",
+          "names": [
+            "DownloadedMedia",
+            "MediaProbeResult"
+          ]
+        }
+      ],
+      "exports": [
+        "_extract_vf",
+        "test_resolve_clip_fit_mode_matrix",
+        "test_assembler_uses_blur_pad_for_landscape_clip_in_portrait_project",
+        "test_assembler_per_clip_mixed_orientations_and_square_keep_pad_where_appropriate",
+        "test_assembler_preserves_explicit_crop_on_opposite_orientation"
+      ],
+      "totalLines": 191,
       "hasStructuralAnalysis": true
     }
   }

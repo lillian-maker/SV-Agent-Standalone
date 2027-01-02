@@ -132415,6 +132415,36 @@
         "reframe"
       ],
       "complexity": "moderate"
+    },
+    {
+      "id": "file:apps/api/tests/unit/providers/test_w5_fix10_pixverse_reference.py",
+      "type": "file",
+      "name": "test_w5_fix10_pixverse_reference.py",
+      "filePath": "apps/api/tests/unit/providers/test_w5_fix10_pixverse_reference.py",
+      "summary": "W5-FIX10 单测：覆盖 PixVerse reference-to-video（image_references、aspect_ratio、data URI 透传、7 张上限、共享任务轮询）与首帧/首尾帧/文生路径分离。",
+      "tags": [
+        "python",
+        "code",
+        "test",
+        "providers",
+        "pytest"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:apps/api/tests/unit/media/test_w5_fix10_aspect_blur_pad.py",
+      "type": "file",
+      "name": "test_w5_fix10_aspect_blur_pad.py",
+      "filePath": "apps/api/tests/unit/media/test_w5_fix10_aspect_blur_pad.py",
+      "summary": "W5-FIX10 单测：覆盖 resolve_clip_fit_mode 矩阵与 FfmpegMediaAssembler 异方向自动 blur_pad、同向/方形保留 pad、显式 crop 保持不变。",
+      "tags": [
+        "python",
+        "code",
+        "test",
+        "media",
+        "pytest"
+      ],
+      "complexity": "moderate"
     }
   ],
   "edges": [
@@ -294723,6 +294753,36 @@
       "source": "file:apps/api/app/application/video_project_journal.py",
       "target": "file:apps/api/tests/integration/video/test_w5_fix9_text_truncation_flow.py",
       "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/adapters/providers/tokenhub_video.py",
+      "target": "file:apps/api/tests/unit/providers/test_w5_fix10_pixverse_reference.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/domain/video/consistency.py",
+      "target": "file:apps/api/tests/unit/providers/test_w5_fix10_pixverse_reference.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/ports/video_provider.py",
+      "target": "file:apps/api/tests/unit/providers/test_w5_fix10_pixverse_reference.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/domain/video/aspect_ratio.py",
+      "target": "file:apps/api/tests/unit/media/test_w5_fix10_aspect_blur_pad.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/adapters/media/ffmpeg_assembler.py",
+      "target": "file:apps/api/tests/unit/media/test_w5_fix10_aspect_blur_pad.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:apps/api/app/ports/media_assembly.py",
+      "target": "file:apps/api/tests/unit/media/test_w5_fix10_aspect_blur_pad.py",
+      "type": "tested_by"
     }
   ],
   "layers": [
@@ -296016,7 +296076,9 @@
         "file:apps/api/tests/unit/providers/test_w5_fix7_mps_vod_account_not_ready.py",
         "file:apps/api/tests/integration/video/test_w5_fix7_mps_vod_account_not_ready_flow.py",
         "file:apps/api/tests/unit/providers/test_w5_fix9_text_thinking_and_truncation.py",
-        "file:apps/api/tests/integration/video/test_w5_fix9_text_truncation_flow.py"
+        "file:apps/api/tests/integration/video/test_w5_fix9_text_truncation_flow.py",
+        "file:apps/api/tests/unit/providers/test_w5_fix10_pixverse_reference.py",
+        "file:apps/api/tests/unit/media/test_w5_fix10_aspect_blur_pad.py"
       ]
     },
     {
