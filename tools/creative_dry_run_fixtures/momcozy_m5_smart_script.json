@@ -1,0 +1,121 @@
+{
+  "_notice": "仅内部质量实验，不对外发布投放。本夹具仅包含商品元数据与脚本文本，严禁包含官网图片、TikTok 视频或其截图。",
+  "template_key": "discreet_lifestyle_v2",
+  "locale": "en-US",
+  "platform": "tiktok",
+  "target_duration_seconds": 15,
+  "voiceover_mode": "embedded_claim",
+  "shots": [
+    {
+      "shot_index": 1,
+      "duration": 3,
+      "execution_class": "T3_WORN_CONCEALED_LIFESTYLE",
+      "purpose": "hook",
+      "voiceover": "Busy mornings don't slow you down.",
+      "voiceover_segments": [
+        {
+          "kind": "connective",
+          "text": "Busy mornings don't slow you down."
+        }
+      ],
+      "product_claims": [],
+      "supported_fact_ids": [],
+      "visual": "Smiling mother wearing full-coverage opaque cream knit sweater holding dressed baby.",
+      "action": "walks calmly across sunlit living room.",
+      "camera": "smooth lateral tracking shot"
+    },
+    {
+      "shot_index": 2,
+      "duration": 4,
+      "execution_class": "T3_WORN_CONCEALED_LIFESTYLE",
+      "purpose": "lifestyle",
+      "voiceover": "Meet M5 Smart: cord-free, hands-free pumping anywhere.",
+      "voiceover_segments": [
+        {
+          "kind": "connective",
+          "text": "Meet M5 Smart: "
+        },
+        {
+          "kind": "claim",
+          "text": "cord-free, hands-free pumping",
+          "fact_id": "22222222-2222-4222-8222-222222222101"
+        },
+        {
+          "kind": "connective",
+          "text": " anywhere."
+        }
+      ],
+      "product_claims": [
+        "cord-free, hands-free pumping"
+      ],
+      "supported_fact_ids": [
+        "22222222-2222-4222-8222-222222222101"
+      ],
+      "visual": "Rear three-quarter view of mother in opaque olive sweatshirt on park walkway.",
+      "action": "pushes beige stroller smoothly with both hands.",
+      "camera": "pan right following relaxed stride"
+    },
+    {
+      "shot_index": 3,
+      "duration": 4,
+      "execution_class": "T2_HAND_INTERACTION_MID",
+      "purpose": "utility",
+      "voiceover": "Back home: Only 4 parts to clean.",
+      "voiceover_segments": [
+        {
+          "kind": "connective",
+          "text": "Back home: "
+        },
+        {
+          "kind": "claim",
+          "text": "Only 4 parts to clean",
+          "fact_id": "22222222-2222-4222-8222-222222222102"
+        },
+        {
+          "kind": "connective",
+          "text": "."
+        }
+      ],
+      "product_claims": [
+        "Only 4 parts to clean"
+      ],
+      "supported_fact_ids": [
+        "22222222-2222-4222-8222-222222222102"
+      ],
+      "visual": "Waist-up hands-only kitchen counter beside cream carrying case.",
+      "action": "hands pour milk smoothly from detached clear collector cup into clear glass baby bottle.",
+      "camera": "locked-off static tripod shot"
+    },
+    {
+      "shot_index": 4,
+      "duration": 4,
+      "execution_class": "T6_STATIC_ENDCARD_PACKSHOT",
+      "purpose": "packshot_cta",
+      "voiceover": "With 30-minute auto stop. Tap below to shop.",
+      "voiceover_segments": [
+        {
+          "kind": "connective",
+          "text": "With "
+        },
+        {
+          "kind": "claim",
+          "text": "30-minute auto stop",
+          "fact_id": "22222222-2222-4222-8222-222222222103"
+        },
+        {
+          "kind": "connective",
+          "text": ". Tap below to shop."
+        }
+      ],
+      "product_claims": [
+        "30-minute auto stop"
+      ],
+      "supported_fact_ids": [
+        "22222222-2222-4222-8222-222222222103"
+      ],
+      "visual": "Cleaned M5 Smart packshot endcard with cream carrying case and pump pair.",
+      "action": "local FFmpeg subtle 3% zoompan packshot hold",
+      "camera": "locked-off static packshot zoompan"
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 {
   "version": "1.0.0",
-  "gitCommitHash": "43ed4dfe34c28e073c1e55386df15607451b7e14",
-  "generatedAt": "2027-01-02T05:53:38.021Z",
+  "gitCommitHash": "8d021ad4732fdb62db676337a339af33d11833e5",
+  "generatedAt": "2027-01-02T06:35:37.028Z",
   "files": {
     ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md": {
       "filePath": ".agents/workflows/viral-replication/01-narrative-transformation/SOP.md",
@@ -107748,6 +107748,199 @@
       "totalLines": 9,
       "hasStructuralAnalysis": true
     },
+    "apps/api/tests/unit/tools/test_creative_dry_run.py": {
+      "filePath": "apps/api/tests/unit/tools/test_creative_dry_run.py",
+      "contentHash": "7a39cae302c381b0eda606eecf26cec2cd7d84158715dacbbed32b090cd614fe",
+      "functions": [
+        {
+          "name": "test_momcozy_fixtures_generate_reports_pass_budget_and_block_all_four_probes",
+          "params": [
+            "tmp_path",
+            "facts_file",
+            "script_file"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 45
+        },
+        {
+          "name": "test_over_budget_voiceover_marks_violation_and_exits_nonzero",
+          "params": [
+            "tmp_path"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 37
+        },
+        {
+          "name": "test_breast_pump_vs_bottle_washer_prompt_constraints_and_payload_snapshots",
+          "params": [
+            "tmp_path"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 69
+        },
+        {
+          "name": "test_t6_shot_produces_no_model_payload_and_zero_cost",
+          "params": [
+            "tmp_path",
+            "tier"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 28
+        },
+        {
+          "name": "test_synthetic_image_hygiene_cleaning_unattested_and_infographic_rejection",
+          "params": [
+            "tmp_path"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 78
+        },
+        {
+          "name": "test_out_inside_repo_rejected_before_writing",
+          "params": [
+            "tmp_path"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 40
+        },
+        {
+          "name": "test_zero_egress_guard_blocks_socket_httpx_and_aiohttp",
+          "params": [
+            "monkeypatch"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 23
+        },
+        {
+          "name": "test_cost_estimate_standard_vs_hd_and_owner_cap_highlight",
+          "params": [
+            "tmp_path"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 65
+        },
+        {
+          "name": "test_ass_subtitles_exported_and_pass_fact_gate",
+          "params": [
+            "tmp_path"
+          ],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 25
+        },
+        {
+          "name": "test_in_repo_fixtures_contain_no_media_and_have_internal_notice",
+          "params": [],
+          "returnType": "None",
+          "exported": true,
+          "lineCount": 9
+        }
+      ],
+      "classes": [],
+      "imports": [
+        {
+          "source": "json",
+          "specifiers": [
+            "json"
+          ]
+        },
+        {
+          "source": "socket",
+          "specifiers": [
+            "socket"
+          ]
+        },
+        {
+          "source": "sys",
+          "specifiers": [
+            "sys"
+          ]
+        },
+        {
+          "source": "types",
+          "specifiers": [
+            "types"
+          ]
+        },
+        {
+          "source": "decimal",
+          "specifiers": [
+            "Decimal"
+          ]
+        },
+        {
+          "source": "pathlib",
+          "specifiers": [
+            "Path"
+          ]
+        },
+        {
+          "source": "typing",
+          "specifiers": [
+            "Any"
+          ]
+        },
+        {
+          "source": "creative_dry_run",
+          "specifiers": [
+            "creative_dry_run"
+          ]
+        },
+        {
+          "source": "httpx",
+          "specifiers": [
+            "httpx"
+          ]
+        },
+        {
+          "source": "pytest",
+          "specifiers": [
+            "pytest"
+          ]
+        },
+        {
+          "source": "app.domain.billing.price_card",
+          "specifiers": [
+            "get_default_price_card_registry"
+          ]
+        },
+        {
+          "source": "app.domain.video.asset_hygiene",
+          "specifiers": [
+            "make_synthetic_png"
+          ]
+        },
+        {
+          "source": "app.domain.video.prompt_compiler",
+          "specifiers": [
+            "BREAST_PUMP_MODESTY_CONSTRAINT",
+            "BREAST_PUMP_SAFETY_NEGATIVES"
+          ]
+        }
+      ],
+      "exports": [
+        "test_momcozy_fixtures_generate_reports_pass_budget_and_block_all_four_probes",
+        "test_over_budget_voiceover_marks_violation_and_exits_nonzero",
+        "test_breast_pump_vs_bottle_washer_prompt_constraints_and_payload_snapshots",
+        "test_t6_shot_produces_no_model_payload_and_zero_cost",
+        "test_synthetic_image_hygiene_cleaning_unattested_and_infographic_rejection",
+        "test_out_inside_repo_rejected_before_writing",
+        "test_zero_egress_guard_blocks_socket_httpx_and_aiohttp",
+        "test_cost_estimate_standard_vs_hd_and_owner_cap_highlight",
+        "test_ass_subtitles_exported_and_pass_fact_gate",
+        "test_in_repo_fixtures_contain_no_media_and_have_internal_notice"
+      ],
+      "totalLines": 474,
+      "hasStructuralAnalysis": true
+    },
     "apps/api/tests/unit/tools/test_openai_tts.py": {
       "filePath": "apps/api/tests/unit/tools/test_openai_tts.py",
       "contentHash": "633ff5d89e8d929710f52269442752fd2c67de21b979324672cb66b7c84542f9",
@@ -143500,6 +143693,16 @@
       "totalLines": 138,
       "hasStructuralAnalysis": true
     },
+    "docs/development/creative-dry-run.md": {
+      "filePath": "docs/development/creative-dry-run.md",
+      "contentHash": "67ad6d1d31d3ba4ddaee1c14a8f214a23c27ecece5cde4121aaaeea87ddb045e",
+      "functions": [],
+      "classes": [],
+      "imports": [],
+      "exports": [],
+      "totalLines": 48,
+      "hasStructuralAnalysis": true
+    },
     "docs/development/testing.md": {
       "filePath": "docs/development/testing.md",
       "contentHash": "aa135258009b01ba999f2c9c073ed7756b9f2ec9b99a02a5b0cc484cca96e6d3",
@@ -143572,12 +143775,12 @@
     },
     "docs/index.md": {
       "filePath": "docs/index.md",
-      "contentHash": "819f9e8b372094b60d95e87803b2c05deebab01843173e44aacc240f2d5c12bc",
+      "contentHash": "f03ce9e72c95939b1734323b7141f78cde736b727c4789c2484fa6d0e86c97c4",
       "functions": [],
       "classes": [],
       "imports": [],
       "exports": [],
-      "totalLines": 110,
+      "totalLines": 111,
       "hasStructuralAnalysis": true
     },
     "docs/operations/git-history-rewrite-runbook.md": {
@@ -151333,6 +151536,468 @@
         "ScanSellerSanitizationTests"
       ],
       "totalLines": 174,
+      "hasStructuralAnalysis": true
+    },
+    "tools/creative_dry_run.py": {
+      "filePath": "tools/creative_dry_run.py",
+      "contentHash": "dd0a230094a61bd110a113add4239bbe7fb7b8ecbbd0cd054392ff5c0c553ecd",
+      "functions": [
+        {
+          "name": "validate_output_dir_outside_repo",
+          "params": [
+            "out_dir",
+            "repo_root"
+          ],
+          "returnType": "Path",
+          "exported": true,
+          "lineCount": 22
+        },
+        {
+          "name": "_read_json",
+          "params": [
+            "path"
+          ],
+          "returnType": "dict[str, Any]",
+          "exported": true,
+          "lineCount": 5
+        },
+        {
+          "name": "_build_bundle",
+          "params": [
+            "facts_data",
+            "locale"
+          ],
+          "returnType": "tuple[FactSnapshotBundle, list[ProductFact], list[ProductFact]]",
+          "exported": true,
+          "lineCount": 71
+        },
+        {
+          "name": "_convert_image_to_png_bytes",
+          "params": [
+            "src_path",
+            "raw_bytes"
+          ],
+          "returnType": "bytes",
+          "exported": true,
+          "lineCount": 25
+        },
+        {
+          "name": "_read_png_dimensions",
+          "params": [
+            "data"
+          ],
+          "returnType": "tuple[int, int]",
+          "exported": true,
+          "lineCount": 6
+        },
+        {
+          "name": "_run_image_hygiene",
+          "params": [
+            "image_dir",
+            "facts_data",
+            "out_dir"
+          ],
+          "returnType": "list[dict[str, Any]]",
+          "exported": true,
+          "lineCount": 148
+        },
+        {
+          "name": "_sanitize_payload",
+          "params": [
+            "value"
+          ],
+          "returnType": "Any",
+          "exported": true,
+          "lineCount": 13
+        },
+        {
+          "name": "_resolve_tier_resolution",
+          "params": [
+            "tier",
+            "model_id"
+          ],
+          "returnType": "str",
+          "exported": true,
+          "lineCount": 6
+        },
+        {
+          "name": "_run_mandatory_probes",
+          "params": [
+            "bundle"
+          ],
+          "returnType": "list[dict[str, Any]]",
+          "exported": true,
+          "lineCount": 21
+        },
+        {
+          "name": "_compute_cost_projection",
+          "params": [
+            "models",
+            "tier",
+            "shot_rows",
+            "locale",
+            "price_card_version"
+          ],
+          "returnType": "dict[str, Any]",
+          "exported": true,
+          "lineCount": 128
+        },
+        {
+          "name": "_render_markdown",
+          "params": [
+            "report"
+          ],
+          "returnType": "str",
+          "exported": true,
+          "lineCount": 181
+        },
+        {
+          "name": "run_dry_run",
+          "params": [
+            "script_path",
+            "facts_path",
+            "out_dir",
+            "models",
+            "tier",
+            "image_dir",
+            "price_card_version"
+          ],
+          "returnType": "DryRunResult",
+          "exported": true,
+          "lineCount": 415
+        },
+        {
+          "name": "_parse_args",
+          "params": [
+            "argv"
+          ],
+          "returnType": "argparse.Namespace",
+          "exported": true,
+          "lineCount": 44
+        },
+        {
+          "name": "main",
+          "params": [
+            "argv"
+          ],
+          "returnType": "int",
+          "exported": true,
+          "lineCount": 38
+        }
+      ],
+      "classes": [
+        {
+          "name": "DryRunEgressBlockedError",
+          "methods": [],
+          "properties": [],
+          "exported": true,
+          "lineCount": 2
+        },
+        {
+          "name": "ZeroEgressGuard",
+          "methods": [
+            "__init__",
+            "_block",
+            "_save_and_set",
+            "__enter__",
+            "__exit__"
+          ],
+          "properties": [],
+          "exported": true,
+          "lineCount": 117
+        },
+        {
+          "name": "DryRunResult",
+          "methods": [],
+          "properties": [
+            "exit_code",
+            "report_json_path",
+            "report_md_path",
+            "ass_path",
+            "report"
+          ],
+          "exported": true,
+          "lineCount": 6
+        }
+      ],
+      "imports": [
+        {
+          "source": "argparse",
+          "specifiers": [
+            "argparse"
+          ]
+        },
+        {
+          "source": "base64",
+          "specifiers": [
+            "base64"
+          ]
+        },
+        {
+          "source": "hashlib",
+          "specifiers": [
+            "hashlib"
+          ]
+        },
+        {
+          "source": "importlib",
+          "specifiers": [
+            "importlib"
+          ]
+        },
+        {
+          "source": "json",
+          "specifiers": [
+            "json"
+          ]
+        },
+        {
+          "source": "socket",
+          "specifiers": [
+            "socket"
+          ]
+        },
+        {
+          "source": "struct",
+          "specifiers": [
+            "struct"
+          ]
+        },
+        {
+          "source": "subprocess",
+          "specifiers": [
+            "subprocess"
+          ]
+        },
+        {
+          "source": "sys",
+          "specifiers": [
+            "sys"
+          ]
+        },
+        {
+          "source": "tempfile",
+          "specifiers": [
+            "tempfile"
+          ]
+        },
+        {
+          "source": "types",
+          "specifiers": [
+            "types"
+          ]
+        },
+        {
+          "source": "urllib.request",
+          "specifiers": [
+            "urllib.request"
+          ]
+        },
+        {
+          "source": "collections.abc",
+          "specifiers": [
+            "Mapping",
+            "Sequence"
+          ]
+        },
+        {
+          "source": "dataclasses",
+          "specifiers": [
+            "dataclass"
+          ]
+        },
+        {
+          "source": "datetime",
+          "specifiers": [
+            "UTC",
+            "datetime"
+          ]
+        },
+        {
+          "source": "decimal",
+          "specifiers": [
+            "ROUND_HALF_UP",
+            "Decimal"
+          ]
+        },
+        {
+          "source": "pathlib",
+          "specifiers": [
+            "Path"
+          ]
+        },
+        {
+          "source": "typing",
+          "specifiers": [
+            "Any",
+            "Literal",
+            "Self"
+          ]
+        },
+        {
+          "source": "uuid",
+          "specifiers": [
+            "UUID",
+            "uuid4"
+          ]
+        },
+        {
+          "source": "httpx",
+          "specifiers": [
+            "httpx"
+          ]
+        },
+        {
+          "source": "app.adapters.providers.tencent_cloud_tts",
+          "specifiers": [
+            "resolve_english_tts_model"
+          ]
+        },
+        {
+          "source": "app.adapters.providers.tokenhub_video",
+          "specifiers": [
+            "TOKENHUB_NEGATIVE_PROMPT_SUPPORTED_ENDPOINTS",
+            "TOKENHUB_VIDEO_ENDPOINT_DOCS",
+            "TokenHubVideoProvider"
+          ]
+        },
+        {
+          "source": "app.domain.billing.price_card",
+          "specifiers": [
+            "DEFAULT_PRICE_CARD_VERSION",
+            "get_default_price_card_registry"
+          ]
+        },
+        {
+          "source": "app.domain.products.entities",
+          "specifiers": [
+            "FactStatus",
+            "ProductFact",
+            "ProductSnapshot"
+          ]
+        },
+        {
+          "source": "app.domain.scripts.connective_rules",
+          "specifiers": [
+            "extract_product_name_tokens"
+          ]
+        },
+        {
+          "source": "app.domain.scripts.models",
+          "specifiers": [
+            "VoiceoverMode",
+            "VoiceoverSegment"
+          ]
+        },
+        {
+          "source": "app.domain.scripts.validation",
+          "specifiers": [
+            "_spoken_units",
+            "check_shot_voiceover_budget",
+            "shot_voiceover_budget_seconds",
+            "shot_voiceover_max_units"
+          ]
+        },
+        {
+          "source": "app.domain.video.ass_subtitles",
+          "specifiers": [
+            "SubtitleCue",
+            "extract_plain_cues_from_ass",
+            "render_ass_subtitles",
+            "resolve_subtitle_profile"
+          ]
+        },
+        {
+          "source": "app.domain.video.asset_hygiene",
+          "specifiers": [
+            "IMAGE_CONTAINS_UNCONFIRMED_CLAIM",
+            "AssetHygieneGrade",
+            "CropRect",
+            "ImageAssetMetadata",
+            "MaskRect",
+            "ProductImageHygieneRecord",
+            "classify_product_image",
+            "clean_product_image_bytes",
+            "enforce_product_image_hygiene",
+            "make_synthetic_png",
+            "read_png_rgb"
+          ]
+        },
+        {
+          "source": "app.domain.video.consistency",
+          "specifiers": [
+            "SHOT_EXECUTION_INPUT_MODE_MAP",
+            "ShotExecutionClass",
+            "parse_shot_execution_class",
+            "resolve_provider_duration",
+            "resolve_shot_video_request"
+          ]
+        },
+        {
+          "source": "app.domain.video.contracts",
+          "specifiers": [
+            "video_model"
+          ]
+        },
+        {
+          "source": "app.domain.video.fact_gate",
+          "specifiers": [
+            "FactSnapshotBundle",
+            "validate_script_step_output",
+            "validate_subtitle_cues",
+            "validate_voiceover_for_tts"
+          ]
+        },
+        {
+          "source": "app.domain.video.prompt_compiler",
+          "specifiers": [
+            "BREAST_PUMP_MODESTY_CONSTRAINT",
+            "BREAST_PUMP_SAFETY_NEGATIVES",
+            "PromptCompileInput",
+            "compile_video_prompt",
+            "resolve_model_prompt_max_length"
+          ]
+        },
+        {
+          "source": "app.domain.video.scenes",
+          "specifiers": [
+            "StepKey"
+          ]
+        },
+        {
+          "source": "app.domain.video.subject_prompt",
+          "specifiers": [
+            "build_product_appearance_lock",
+            "build_product_subject_spec"
+          ]
+        },
+        {
+          "source": "app.ports.video_provider",
+          "specifiers": [
+            "VideoGenerationRequest"
+          ]
+        }
+      ],
+      "exports": [
+        "DryRunEgressBlockedError",
+        "ZeroEgressGuard",
+        "DryRunResult",
+        "validate_output_dir_outside_repo",
+        "_read_json",
+        "_build_bundle",
+        "_convert_image_to_png_bytes",
+        "_read_png_dimensions",
+        "_run_image_hygiene",
+        "_sanitize_payload",
+        "_resolve_tier_resolution",
+        "_run_mandatory_probes",
+        "_compute_cost_projection",
+        "_render_markdown",
+        "run_dry_run",
+        "_parse_args",
+        "main"
+      ],
+      "totalLines": 1429,
       "hasStructuralAnalysis": true
     },
     "tools/load/README.md": {

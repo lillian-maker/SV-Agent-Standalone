@@ -132715,6 +132715,50 @@
         "pytest"
       ],
       "complexity": "moderate"
+    },
+    {
+      "id": "file:tools/creative_dry_run.py",
+      "type": "file",
+      "name": "creative_dry_run.py",
+      "filePath": "tools/creative_dry_run.py",
+      "summary": "W6-I4 零付费干跑导出 CLI：调用 W6-I1/I2/I3 领域函数与合成价目卡，挂 socket/httpx/aiohttp/urllib 三层零出站守卫，强制 --out 在仓库外，导出脚本/语速校验、4 条必拦探针、6 类镜头路由、三模型提示词与载荷快照、未签认净化图、ASS 字幕与费用预估。",
+      "tags": [
+        "python",
+        "code",
+        "tooling",
+        "video",
+        "dry-run"
+      ],
+      "complexity": "complex"
+    },
+    {
+      "id": "file:apps/api/tests/unit/tools/test_creative_dry_run.py",
+      "type": "file",
+      "name": "test_creative_dry_run.py",
+      "filePath": "apps/api/tests/unit/tools/test_creative_dry_run.py",
+      "summary": "W6-I4 单测：Momcozy 双商品夹具干跑、超语速非零退出、吸奶器与清洗机提示词约束对比、T6 零载荷零成本、合成图净化与信息图拒绝、仓内输出与符号链接逃逸阻断、三层零出站阻断、档位封顶标红、ASS 字幕过门禁与夹具无媒体校验。",
+      "tags": [
+        "python",
+        "code",
+        "test",
+        "tooling",
+        "pytest"
+      ],
+      "complexity": "moderate"
+    },
+    {
+      "id": "file:docs/development/creative-dry-run.md",
+      "type": "file",
+      "name": "creative-dry-run.md",
+      "filePath": "docs/development/creative-dry-run.md",
+      "summary": "W6-I4 零付费干跑导出工具使用说明、参数表与安全红线边界。",
+      "tags": [
+        "documentation",
+        "markdown",
+        "development",
+        "dry-run"
+      ],
+      "complexity": "simple"
     }
   ],
   "edges": [
@@ -295272,6 +295316,66 @@
       "source": "file:apps/api/app/application/video_shot_executor.py",
       "target": "file:apps/api/tests/integration/video/test_w6_i2_camera_and_hygiene_flow.py",
       "type": "tested_by"
+    },
+    {
+      "source": "file:tools/creative_dry_run.py",
+      "target": "file:apps/api/tests/unit/tools/test_creative_dry_run.py",
+      "type": "tested_by"
+    },
+    {
+      "source": "file:tools/creative_dry_run.py",
+      "target": "file:apps/api/app/domain/scripts/validation.py",
+      "type": "imports"
+    },
+    {
+      "source": "file:tools/creative_dry_run.py",
+      "target": "file:apps/api/app/domain/scripts/connective_rules.py",
+      "type": "imports"
+    },
+    {
+      "source": "file:tools/creative_dry_run.py",
+      "target": "file:apps/api/app/domain/video/fact_gate.py",
+      "type": "imports"
+    },
+    {
+      "source": "file:tools/creative_dry_run.py",
+      "target": "file:apps/api/app/domain/video/asset_hygiene.py",
+      "type": "imports"
+    },
+    {
+      "source": "file:tools/creative_dry_run.py",
+      "target": "file:apps/api/app/domain/video/prompt_compiler.py",
+      "type": "imports"
+    },
+    {
+      "source": "file:tools/creative_dry_run.py",
+      "target": "file:apps/api/app/domain/video/consistency.py",
+      "type": "imports"
+    },
+    {
+      "source": "file:tools/creative_dry_run.py",
+      "target": "file:apps/api/app/domain/video/subject_prompt.py",
+      "type": "imports"
+    },
+    {
+      "source": "file:tools/creative_dry_run.py",
+      "target": "file:apps/api/app/domain/video/ass_subtitles.py",
+      "type": "imports"
+    },
+    {
+      "source": "file:tools/creative_dry_run.py",
+      "target": "file:apps/api/app/domain/billing/price_card.py",
+      "type": "imports"
+    },
+    {
+      "source": "file:tools/creative_dry_run.py",
+      "target": "file:apps/api/app/adapters/providers/tokenhub_video.py",
+      "type": "imports"
+    },
+    {
+      "source": "file:tools/creative_dry_run.py",
+      "target": "file:apps/api/app/adapters/providers/tencent_cloud_tts.py",
+      "type": "imports"
     }
   ],
   "layers": [
@@ -296147,7 +296251,8 @@
         "file:tools/video_smoke/provider_config.py",
         "file:tools/video_smoke/run.py",
         "file:tools/video_smoke/tokenhub_image.py",
-        "file:tools/video_smoke/tts.py"
+        "file:tools/video_smoke/tts.py",
+        "file:tools/creative_dry_run.py"
       ]
     },
     {
@@ -296582,7 +296687,8 @@
         "file:apps/api/tests/unit/video/test_w6_i2_asset_hygiene.py",
         "file:apps/api/tests/unit/video/test_w6_i2_prompt_compiler_and_routing.py",
         "file:apps/api/tests/unit/media/test_w6_i2_endcard_unit.py",
-        "file:apps/api/tests/integration/video/test_w6_i2_camera_and_hygiene_flow.py"
+        "file:apps/api/tests/integration/video/test_w6_i2_camera_and_hygiene_flow.py",
+        "file:apps/api/tests/unit/tools/test_creative_dry_run.py"
       ]
     },
     {
@@ -296792,7 +296898,8 @@
         "file:docs/product/studio/design/prototype/verify/f6-scan-tokens.mjs",
         "file:docs/product/studio/design/prototype/verify/scan-tokens.mjs",
         "file:docs/reports/momcozy-capability-fusion.html",
-        "file:docs/reports/viral-replication-plan.html"
+        "file:docs/reports/viral-replication-plan.html",
+        "file:docs/development/creative-dry-run.md"
       ]
     },
     {

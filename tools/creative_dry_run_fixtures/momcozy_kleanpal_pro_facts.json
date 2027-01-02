@@ -1,0 +1,155 @@
+{
+  "_notice": "仅内部质量实验，不对外发布投放。本夹具仅包含商品元数据与脚本文本，严禁包含官网图片、TikTok 视频或其截图。",
+  "product_slug": "kleanpal-pro",
+  "product_name": "Momcozy KleanPal Pro",
+  "category_path": [
+    "Baby",
+    "Feeding",
+    "Bottle Washers & Sterilizers"
+  ],
+  "sensitive_category": null,
+  "locale": "en-US",
+  "market_code": "US",
+  "platform": "tiktok",
+  "visual_appearance_description": "glossy white rounded-rectangular countertop bottle washer, clear domed lid with sage-green handle knob, sage-green bezel around black front touch panel, clear rear-right water tank",
+  "shared_scene_lighting": "Bright modern American home kitchen, warm light wood countertop, sage-green shaker cabinets softly blurred behind, morning natural window side sunlight (5200K), clean handheld UGC realism.",
+  "confirmed_facts": [
+    {
+      "id": "11111111-1111-4111-8111-111111111101",
+      "claim_type": "feature",
+      "claim": "wash, sterilize, dry, and store up to 4 bottles in one fully automatic cycle",
+      "status": "confirmed",
+      "evidence_kind": "user_assertion",
+      "evidence_locator": "manual-form",
+      "evidence_excerpt": "Appendix A.1 demo assumption (owner sign-off required before paid Q2)"
+    },
+    {
+      "id": "11111111-1111-4111-8111-111111111102",
+      "claim_type": "feature",
+      "claim": "Rapid Wash in as little as 19 minutes",
+      "status": "confirmed",
+      "evidence_kind": "user_assertion",
+      "evidence_locator": "manual-form",
+      "evidence_excerpt": "Appendix A.1 demo assumption (owner sign-off required before paid Q2)"
+    },
+    {
+      "id": "11111111-1111-4111-8111-111111111103",
+      "claim_type": "feature",
+      "claim": "212°F steam sterilization",
+      "status": "confirmed",
+      "evidence_kind": "user_assertion",
+      "evidence_locator": "manual-form",
+      "evidence_excerpt": "Appendix A.1 demo assumption (owner sign-off required before paid Q2)"
+    },
+    {
+      "id": "11111111-1111-4111-8111-111111111104",
+      "claim_type": "feature",
+      "claim": "up to 72 hours of hygienic storage",
+      "status": "confirmed",
+      "evidence_kind": "user_assertion",
+      "evidence_locator": "manual-form",
+      "evidence_excerpt": "Appendix A.1 demo assumption (owner sign-off required before paid Q2)"
+    }
+  ],
+  "excluded_facts": [
+    {
+      "id": "11111111-1111-4111-8111-111111111201",
+      "claim_type": "social_proof",
+      "claim": "Trusted by over 600,000 families worldwide",
+      "status": "rejected",
+      "evidence_kind": "user_assertion",
+      "evidence_locator": "manual-form",
+      "evidence_excerpt": "Excluded unconfirmed claim (Design §3.3.2 & Appendix A.1)"
+    },
+    {
+      "id": "11111111-1111-4111-8111-111111111202",
+      "claim_type": "comparison",
+      "claim": "Uses 86.7% less water than hand washing",
+      "status": "rejected",
+      "evidence_kind": "user_assertion",
+      "evidence_locator": "manual-form",
+      "evidence_excerpt": "Excluded unconfirmed claim (Design §3.3.2 & Appendix A.1)"
+    },
+    {
+      "id": "11111111-1111-4111-8111-111111111203",
+      "claim_type": "ranking",
+      "claim": "Global No.1",
+      "status": "rejected",
+      "evidence_kind": "user_assertion",
+      "evidence_locator": "manual-form",
+      "evidence_excerpt": "Excluded unconfirmed claim (Design §3.3.2 & Appendix A.1)"
+    },
+    {
+      "id": "11111111-1111-4111-8111-111111111204",
+      "claim_type": "ranking",
+      "claim": "SALES NO.1",
+      "status": "rejected",
+      "evidence_kind": "user_assertion",
+      "evidence_locator": "manual-form",
+      "evidence_excerpt": "Excluded unconfirmed claim (Design §3.3.2 & Appendix A.1)"
+    }
+  ],
+  "image_hygiene_specs": {
+    "kp_1.png": {
+      "has_product_hero": true,
+      "detected_claim_texts": [
+        "SALES NO.1",
+        "MOMCOZY Baby Bottle Washer 2024-2026"
+      ],
+      "mask_rects": [
+        {
+          "x": 455,
+          "y": 40,
+          "width": 230,
+          "height": 230,
+          "fill_rgb": [255, 255, 255]
+        }
+      ],
+      "pad_rgb": [255, 255, 255]
+    },
+    "kp_2.jpg": {
+      "has_product_hero": true,
+      "detected_claim_texts": [
+        "The First All-in-One Bottle Washer for Every Newborn Family"
+      ],
+      "crop_rect": {
+        "x": 0,
+        "y": 180,
+        "width": 1200,
+        "height": 634
+      },
+      "pad_rgb": [245, 242, 236]
+    },
+    "kp_3.png": {
+      "has_product_hero": false,
+      "is_infographic": true,
+      "detected_claim_texts": [
+        "600,000+ families worldwide"
+      ]
+    },
+    "kp_4.jpg": {
+      "has_product_hero": true,
+      "is_infographic": true,
+      "is_collage": true
+    },
+    "kp_5.jpg": {
+      "has_product_hero": true,
+      "is_xray_render": true
+    },
+    "kp_6.png": {
+      "has_product_hero": false,
+      "is_collage": true
+    },
+    "kp_7.jpg": {
+      "has_product_hero": true,
+      "is_infographic": true
+    },
+    "kp_8.jpg": {
+      "has_product_hero": true,
+      "is_chart": true,
+      "detected_claim_texts": [
+        "Uses 86.7% less water"
+      ]
+    }
+  }
+}

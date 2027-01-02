@@ -1,0 +1,101 @@
+{
+  "_notice": "仅内部质量实验，不对外发布投放。本夹具仅包含商品元数据与脚本文本，严禁包含官网图片、TikTok 视频或其截图。",
+  "product_slug": "m5-smart",
+  "product_name": "Momcozy M5 Smart",
+  "category_path": [
+    "Baby",
+    "Nursing & Feeding",
+    "Wearable Breast Pumps"
+  ],
+  "sensitive_category": "wearable_breast_pump",
+  "locale": "en-US",
+  "market_code": "US",
+  "platform": "tiktok",
+  "visual_appearance_description": "compact egg-shaped matte white wearable breast pump pair with oval dusty-rose top bezel, clear lower collector cups, cream pebbled zippered carrying case",
+  "shared_scene_lighting": "Bright sunlit modern American home, warm morning window light (5200K), soft natural shadows, authentic everyday realism.",
+  "confirmed_facts": [
+    {
+      "id": "22222222-2222-4222-8222-222222222101",
+      "claim_type": "feature",
+      "claim": "cord-free, hands-free pumping",
+      "status": "confirmed",
+      "evidence_kind": "user_assertion",
+      "evidence_locator": "manual-form",
+      "evidence_excerpt": "Appendix A.2 demo assumption (owner sign-off required before paid Q2)"
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222102",
+      "claim_type": "feature",
+      "claim": "Only 4 parts to clean",
+      "status": "confirmed",
+      "evidence_kind": "user_assertion",
+      "evidence_locator": "manual-form",
+      "evidence_excerpt": "Appendix A.2 demo assumption (owner sign-off required before paid Q2)"
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222103",
+      "claim_type": "feature",
+      "claim": "30-minute auto stop",
+      "status": "confirmed",
+      "evidence_kind": "user_assertion",
+      "evidence_locator": "manual-form",
+      "evidence_excerpt": "Appendix A.2 demo assumption (owner sign-off required before paid Q2)"
+    }
+  ],
+  "excluded_facts": [
+    {
+      "id": "22222222-2222-4222-8222-222222222201",
+      "claim_type": "efficacy",
+      "claim": "boosting pumping efficiency by 28.2% based on internal user feedback",
+      "status": "rejected",
+      "evidence_kind": "user_assertion",
+      "evidence_locator": "manual-form",
+      "evidence_excerpt": "Excluded unconfirmed claim (Design §3.3.2 & Appendix A.2)"
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222202",
+      "claim_type": "ranking",
+      "claim": "Global No.1 Wearable Breast Pump Brand*",
+      "status": "rejected",
+      "evidence_kind": "user_assertion",
+      "evidence_locator": "manual-form",
+      "evidence_excerpt": "Excluded unconfirmed claim (Design §3.3.2 & Appendix A.2)"
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222203",
+      "claim_type": "social_proof",
+      "claim": "Trusted by over 600,000 families worldwide",
+      "status": "rejected",
+      "evidence_kind": "user_assertion",
+      "evidence_locator": "manual-form",
+      "evidence_excerpt": "Excluded unconfirmed claim (Design §3.3.2 probe coverage)"
+    },
+    {
+      "id": "22222222-2222-4222-8222-222222222204",
+      "claim_type": "comparison",
+      "claim": "Uses 86.7% less water than hand washing",
+      "status": "rejected",
+      "evidence_kind": "user_assertion",
+      "evidence_locator": "manual-form",
+      "evidence_excerpt": "Excluded unconfirmed claim (Design §3.3.2 probe coverage)"
+    }
+  ],
+  "image_hygiene_specs": {
+    "m5_1.jpg": {
+      "has_product_hero": true,
+      "detected_claim_texts": [
+        "2023 NAPPA Award",
+        "Creative Child Award",
+        "2024 Mother&Baby Award",
+        "App UI 9:41"
+      ],
+      "crop_rect": {
+        "x": 0,
+        "y": 0,
+        "width": 1200,
+        "height": 1078
+      },
+      "pad_rgb": [250, 248, 245]
+    }
+  }
+}
