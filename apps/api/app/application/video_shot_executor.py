@@ -119,6 +119,22 @@ from app.ports.video_provider import (
 )
 
 
+def _resolve_shot_effective_locale(
+    version_locale: str | None,
+    brief: dict[str, Any] | None,
+) -> str:
+    """Fall back to project source_locale/language when a shot version has no locale set."""
+    from app.domain.video.locales import normalize_locale_bcp47
+
+    if isinstance(version_locale, str) and version_locale.strip():
+        return normalize_locale_bcp47(version_locale)
+    if isinstance(brief, dict):
+        raw_proj = brief.get("source_locale") or brief.get("language")
+        if isinstance(raw_proj, str) and raw_proj.strip():
+            return normalize_locale_bcp47(raw_proj)
+    return "zh-CN"
+
+
 class VideoShotExecutor:
     """Executes individual shot versions and assembles verified multi-shot outputs."""
 
@@ -648,7 +664,9 @@ class VideoShotExecutor:
                             or shot_requires_licensed_voice(
                                 shot_kind=version.shot_kind.value,
                                 lip_sync_enabled=version.lip_sync_enabled,
-                                locale=version.locale or "zh-CN",
+                                locale=_resolve_shot_effective_locale(
+                                    version.locale, project.brief
+                                ),
                                 derivation_kind=project.derivation_kind,
                                 brief=project.brief,
                             )
@@ -2179,9 +2197,8 @@ class VideoShotExecutor:
 
         # 2. TTS preflight (provider, dubbing voice rights / voice_id, and bound fact gate)
         from app.domain.video.avatar_rights import shot_requires_licensed_voice
-        from app.domain.video.locales import normalize_locale_bcp47
 
-        eff_locale = normalize_locale_bcp47(version.locale or "zh-CN")
+        eff_locale = _resolve_shot_effective_locale(version.locale, project.brief)
         requires_licensed_voice = shot_requires_licensed_voice(
             shot_kind=version.shot_kind.value,
             lip_sync_enabled=version.lip_sync_enabled,
@@ -2280,9 +2297,8 @@ class VideoShotExecutor:
         tenant_id: UUID | None = None,
     ) -> dict[str, Any]:
         from app.domain.video.avatar_rights import shot_requires_licensed_voice
-        from app.domain.video.locales import normalize_locale_bcp47
 
-        eff_locale = normalize_locale_bcp47(version.locale or "zh-CN")
+        eff_locale = _resolve_shot_effective_locale(version.locale, project.brief)
         use_dubbing = (
             shot_requires_licensed_voice(
                 shot_kind=version.shot_kind.value,
@@ -2352,13 +2368,18 @@ class VideoShotExecutor:
         fmt_raw = str(project.brief.get("tts_format") or "mp3").lower()
         response_format = cast(Literal["mp3", "wav", "opus"], fmt_raw if fmt_raw in {"mp3", "wav", "opus"} else "mp3")
         speed = float(project.brief.get("tts_speed") or 1.0)
+        model_for_voice_fn = getattr(active_tts, "model_for_voice", None)
         resolved_model = (
             "fake-dubbing-tts-v1"
             if use_dubbing and self.dubbing_tts_provider is not None
             else (
-                getattr(active_tts, "default_model", "tencent-cloud-tts-v1")
-                if is_native_en_tts
-                else self.tts_model
+                model_for_voice_fn(voice_id)
+                if (is_native_en_tts and callable(model_for_voice_fn))
+                else (
+                    getattr(active_tts, "default_model", "tencent-tts-llm-v1")
+                    if is_native_en_tts
+                    else self.tts_model
+                )
             )
         )
         request = TtsRequest(
@@ -2564,6 +2585,7 @@ class VideoShotExecutor:
             {
                 "shot_id": str(version.shot_id),
                 "shot_version_id": str(version.id),
+                "model": request.model,
                 "storage_path": rel_path,
                 "sha256": sha,
                 "duration_seconds": measured_duration,
@@ -2576,7 +2598,9 @@ class VideoShotExecutor:
             "sha256": sha,
             "duration_seconds": measured_duration,
             "provider": provider_label,
+            "model": request.model,
             "tts_provider_mode": tts_provider_mode,
+            "estimated_cost_cny": cost_receipt.get("estimated_cost_cny"),
             "credits_settled": int(cost_receipt.get("credits") or 0),
             "reservation_id": attempt_id,
         }

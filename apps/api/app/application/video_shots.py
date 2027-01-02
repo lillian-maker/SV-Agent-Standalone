@@ -119,9 +119,28 @@ class ShotCreateInput:
     avatar_owner_scope: str | None = None
     voice_asset_id: UUID | None = None
     voice_owner_scope: str | None = None
-    locale: str = "zh-CN"
+    locale: str | None = None
     target_region: str | None = None
     lip_sync_enabled: bool = False
+
+
+def _resolve_project_default_locale(brief: Mapping[str, Any] | None) -> str:
+    """Resolve default shot locale from project brief (source_locale -> language -> zh-CN)."""
+    from app.domain.video.locales import normalize_locale_bcp47
+
+    if isinstance(brief, Mapping):
+        raw = brief.get("source_locale") or brief.get("language")
+        if isinstance(raw, str) and raw.strip():
+            return normalize_locale_bcp47(raw)
+    return "zh-CN"
+
+
+def _resolve_item_locale(raw_locale: object, brief: Mapping[str, Any] | None) -> str:
+    from app.domain.video.locales import normalize_locale_bcp47
+
+    if isinstance(raw_locale, str) and raw_locale.strip():
+        return normalize_locale_bcp47(raw_locale)
+    return _resolve_project_default_locale(brief)
 
 
 @dataclass(frozen=True, slots=True)
@@ -665,6 +684,7 @@ class VideoShotService:
                     invalidated_downstream=False,
                     created_at=now,
                     updated_at=now,
+                    locale=_resolve_item_locale(item.get("locale"), project.brief),
                 )
             )
 
@@ -814,6 +834,7 @@ class VideoShotService:
                     invalidated_downstream=False,
                     created_at=now,
                     updated_at=now,
+                    locale=_resolve_item_locale(item.get("locale"), project.brief),
                 )
             )
         if created:
@@ -862,6 +883,7 @@ class VideoShotService:
         )
         if data.bound_fact_ids:
             await self._verify_shot_fact_ids(project, data.bound_fact_ids)
+        eff_locale = _resolve_item_locale(data.locale, project.brief)
         eff_region = await self._validate_b9_shot_fields(
             project,
             shot_kind=data.shot_kind,
@@ -869,7 +891,7 @@ class VideoShotService:
             avatar_owner_scope=data.avatar_owner_scope,
             voice_asset_id=data.voice_asset_id,
             voice_owner_scope=data.voice_owner_scope,
-            locale=data.locale,
+            locale=eff_locale,
             target_region=data.target_region,
             lip_sync_enabled=data.lip_sync_enabled,
             action="shot_create_rights_check",
@@ -899,7 +921,7 @@ class VideoShotService:
             avatar_owner_scope=data.avatar_owner_scope,
             voice_asset_id=data.voice_asset_id,
             voice_owner_scope=data.voice_owner_scope,
-            locale=data.locale,
+            locale=eff_locale,
             target_region=eff_region,
             lip_sync_enabled=data.lip_sync_enabled,
         )

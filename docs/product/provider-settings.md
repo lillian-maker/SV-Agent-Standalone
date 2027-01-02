@@ -37,6 +37,13 @@
 | `REM_TENCENT_CLOUD_TTS_VOICE_ID` | `501009` | 支持 `501009`（WeWinny，24kHz）、`501008`（WeJames，24kHz）、`101050`（WeJack，16kHz） |
 | `REM_TENCENT_CLOUD_TTS_SAMPLE_RATE` | `24000` | 默认采样率（`101050` 固定 `16000`） |
 
+**成本价目卡映射与计费出处（仅成本侧 `synthetic_price_cards.json`，不动售价卡与点数）**：
+
+- 官方计费文档：https://cloud.tencent.com/document/product/1073/34112
+- `tencent-tts-llm-v1`（大模型音色 `501009` WeWinny / `501008` WeJames）：预付费最小包参考 ¥1.00/万字符（¥0.10/1k_chars），后付费刊例 ¥1.20/万字符（¥0.12/1k_chars）；成本侧取更高的后付费刊例价 `0.120000` CNY/1k_chars 保守封顶。
+- `tencent-tts-premium-v1`（精品音色 `101050` WeJack）：预付费最小包参考 ¥0.21/万字符（¥0.021/1k_chars），后付费刊例 ¥0.30/万字符（¥0.03/1k_chars）；成本侧取更高的后付费刊例价 `0.030000` CNY/1k_chars。
+- `fake-english-tts-v1`（默认关闭时的零出站假配音）：与既有 `fake-tts` / `fake-dubbing-tts-v1` 对齐为 `0.200000` CNY/1k_chars，不免除价目卡校验。
+
 这张表来自历史 Short Video Factory（`<PUBLIC_DOMAIN>`；旧域名 `<DEPRECATED_DOMAIN>` 已废弃）的 `MODEL_ROUTE_GROUPS`，是 `S1–S5 + FAST` 场景复用的模型矩阵。
 
 `tencent_mps` 使用腾讯云 API 3.0 的 TC3-HMAC-SHA256 签名，不是 Bearer key。界面只有一个加密密钥字段，因此把 `SecretId` 和 `SecretKey` 以 `SecretId:SecretKey` 形式保存；也接受两行或 JSON。`REM_TENCENT_MPS_SECRET` 使用同样格式。默认音色为 `REM_TENCENT_MPS_VOICE_ID=5mZxJZhSmJTjL7GoYfYI`，也可用项目 brief 的 `voice_id` 覆盖。TTS-L1 实测 `tts-l1-v3` + 该音色可生成 2.688 秒 MP3；`DescribeVoices` 返回的 `s1_` 系统音色可能绑定其他底层引擎，不能保证与 TTS-L1 模型兼容。

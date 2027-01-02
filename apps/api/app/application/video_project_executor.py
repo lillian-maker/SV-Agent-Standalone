@@ -2298,8 +2298,16 @@ class VideoProjectStepExecutor:
         norm_lang = normalize_locale_bcp47(raw_lang)
         is_en = norm_lang.startswith("en")
         eff_default_voice = self.default_english_voice_id if is_en else self.default_voice_id
+        eff_voice_for_model = _voice_id(project) or eff_default_voice.strip()
+        model_for_voice_fn = getattr(active_tts, "model_for_voice", None)
         eff_tts_model = (
-            getattr(active_tts, "default_model", "tencent-cloud-tts-v1") if is_en else self.tts_model
+            (
+                model_for_voice_fn(eff_voice_for_model)
+                if callable(model_for_voice_fn)
+                else getattr(active_tts, "default_model", "tencent-tts-llm-v1")
+            )
+            if is_en
+            else self.tts_model
         )
         tts_request = _build_tts_request(
             project,

@@ -2580,7 +2580,7 @@ async def create_project_shot(
                         avatar_owner_scope=payload.avatar_owner_scope,
                         voice_asset_id=payload.voice_asset_id,
                         voice_owner_scope=payload.voice_owner_scope,
-                        locale=payload.locale,
+                        locale=payload.locale if "locale" in payload.model_fields_set else None,
                         target_region=payload.target_region,
                         lip_sync_enabled=payload.lip_sync_enabled,
                     ),

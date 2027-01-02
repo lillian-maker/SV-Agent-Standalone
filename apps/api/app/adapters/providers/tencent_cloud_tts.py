@@ -58,11 +58,21 @@ _DEFAULT_BASE_URL = "https://tts.tencentcloudapi.com"
 _DEFAULT_REGION = "ap-guangzhou"
 _MAX_AUDIO_BYTES = 20 * 1024 * 1024
 
+# Billing-tier model IDs matched in app/domain/billing/synthetic_price_cards.json
+# Source: https://cloud.tencent.com/document/product/1073/34112
+TENCENT_TTS_LLM_MODEL = "tencent-tts-llm-v1"
+TENCENT_TTS_PREMIUM_MODEL = "tencent-tts-premium-v1"
+
 # Official voice ID -> (display_name, recommended_sample_rate_hz)
 SUPPORTED_ENGLISH_VOICES: dict[int, tuple[str, int]] = {
     501009: ("WeWinny", 24000),
     501008: ("WeJames", 24000),
     101050: ("WeJack", 16000),
+}
+_VOICE_MODEL_BY_ID: dict[int, str] = {
+    501009: TENCENT_TTS_LLM_MODEL,
+    501008: TENCENT_TTS_LLM_MODEL,
+    101050: TENCENT_TTS_PREMIUM_MODEL,
 }
 _VOICE_ALIAS_TO_ID: dict[str, int] = {
     str(voice_id): voice_id for voice_id in SUPPORTED_ENGLISH_VOICES
@@ -106,6 +116,12 @@ def resolve_english_voice(raw_voice: str) -> tuple[int, str, int]:
     return voice_id, name, sample_rate
 
 
+def resolve_english_tts_model(raw_voice: str) -> str:
+    """Map English voice ID/alias to its billing-tier model identifier."""
+    voice_id, _name, _sr = resolve_english_voice(raw_voice)
+    return _VOICE_MODEL_BY_ID.get(voice_id, TENCENT_TTS_LLM_MODEL)
+
+
 def _map_speed_to_tencent_scale(speed: float) -> float:
     """Map TtsRequest speed (0.5..2.0, neutral 1.0) onto Tencent TextToVoice Speed (-2.0..2.0)."""
     if speed <= 1.0:
@@ -123,7 +139,11 @@ class TencentCloudTtsProvider(TtsProvider):
     """Tencent Cloud ``tts.tencentcloudapi.com`` ``TextToVoice`` adapter implementing ``TtsProvider``."""
 
     provider_label = "tencent_cloud_tts"
+    default_model = TENCENT_TTS_LLM_MODEL
     is_fake = False
+
+    def model_for_voice(self, raw_voice: str) -> str:
+        return resolve_english_tts_model(raw_voice)
 
     def __init__(
         self,
@@ -196,7 +216,7 @@ class TencentCloudTtsProvider(TtsProvider):
             ),
         )
         return TtsResult(
-            model=request.model,
+            model=request.model or self.model_for_voice(request.voice),
             audio=audio,
             mime_type=mime_type,
             duration_seconds=est_duration,
