@@ -64,7 +64,11 @@ from app.domain.video.projects import (
     VideoProject,
     VideoProjectStep,
 )
-from app.domain.video.prompt_compiler import PromptCompileInput, compile_video_prompt
+from app.domain.video.prompt_compiler import (
+    PromptCompileInput,
+    compile_video_prompt,
+    resolve_model_prompt_max_length,
+)
 from app.domain.video.scenes import (
     DEFAULT_TTS_MODEL,
     SceneKey,
@@ -1797,6 +1801,7 @@ class VideoProjectStepExecutor:
                 base_prompt=raw_prompt,
                 appearance_lock=appearance_lock,
                 product_name=subject_spec.product_name,
+                max_length=resolve_model_prompt_max_length(spec.model_id),
             )
         else:
             prompt = raw_prompt

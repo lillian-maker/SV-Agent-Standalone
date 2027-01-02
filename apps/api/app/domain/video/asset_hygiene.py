@@ -277,18 +277,27 @@ class ManualAttestationClaimChecker:
                     reason="Unable to decode cleaned_image_url data URI for SHA-256 verification.",
                     checker=self.name,
                 )
-        if actual_bytes is not None:
-            actual_sha = hashlib.sha256(actual_bytes).hexdigest()
-            if actual_sha != record.cleaned_sha256:
-                return ImageClaimCheckResult(
-                    passed=False,
-                    error_code=IMAGE_CLAIM_ATTESTATION_REQUIRED,
-                    reason=(
-                        f"cleaned_sha256 mismatch (recorded={record.cleaned_sha256[:12]}..., "
-                        f"actual={actual_sha[:12]}...)."
-                    ),
-                    checker=self.name,
-                )
+        if actual_bytes is None:
+            return ImageClaimCheckResult(
+                passed=False,
+                error_code=IMAGE_CLAIM_ATTESTATION_REQUIRED,
+                reason=(
+                    "Cannot verify cleaned_sha256: unverifiable bytes "
+                    "(provide raw image_bytes or a base64 data:image/* cleaned_image_url)."
+                ),
+                checker=self.name,
+            )
+        actual_sha = hashlib.sha256(actual_bytes).hexdigest()
+        if actual_sha != record.cleaned_sha256:
+            return ImageClaimCheckResult(
+                passed=False,
+                error_code=IMAGE_CLAIM_ATTESTATION_REQUIRED,
+                reason=(
+                    f"cleaned_sha256 mismatch (recorded={record.cleaned_sha256[:12]}..., "
+                    f"actual={actual_sha[:12]}...)."
+                ),
+                checker=self.name,
+            )
         return ImageClaimCheckResult(passed=True, checker=self.name)
 
 

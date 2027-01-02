@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -22,6 +23,7 @@ from app.domain.video.asset_hygiene import (
     ImageHygieneError,
     ProductImageClaimChecker,
     ProductImageHygieneRecord,
+    decode_image_data_uri,
     enforce_product_image_hygiene,
 )
 
@@ -43,6 +45,10 @@ _MAX_APPEARANCE_NOTES_CHARS = 180
 # Strip numeric measurements, claims, awards, certifications, rankings, and efficacy terms
 # from visual appearance locks so video models do not hallucinate garbled text or badges.
 _NON_VISUAL_PHRASE_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(
+        r"(?:(?:仅|净|毛)?重|重量(?:约|仅|为)?)\s*\d[\d,]*(?:\.\d+)?\s*(?:毫克|千克|公斤|克|斤|mg|kg|g|oz|lbs?)",
+        re.IGNORECASE,
+    ),
     re.compile(r"\b\d[\d,]*(?:\.\d+)?\s*(?:%|pa|kpa|mpa|oz|ml|l|g|kg|w|v|mah|db|dbm|°f|°c|mins?|minutes?|hrs?|hours?|days?|x|倍|小时|分钟|秒|克|毫克|毫升|升|瓦|万|元)\b\+?", re.IGNORECASE),
     re.compile(r"\b\d[\d,]*(?:\.\d+)?\s*\+\s*(?:families|users|customers|reviews|modes|jets|bottles|parts|levels)?\b", re.IGNORECASE),
     re.compile(r"\b(?:global\s+|sales\s+)?no\.?\s*1\b", re.IGNORECASE),
@@ -50,7 +56,7 @@ _NON_VISUAL_PHRASE_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"\b(?:fda\s+approved|fda|hsa/?fsa|bpa[- ]?free|clinically\s+proven|certified|patented|award(?:s|-winning)?|winner|nappa|mom'?s\s+choice|mumsnet|buzzfeed|creative\s+child|mother\s*&\s*baby)\b", re.IGNORECASE),
     re.compile(r"\b(?:rapid\s+wash|steam\s+sterilization|steriliz\w*|antibacterial|kills?\s+germs?|hygienic\s+storage|boosting\s+[\w\s]+efficiency|efficiency\s+boost|pumping\s+efficiency|water\s+pressure|multi-angle\s+jets?|auto\s+stop|suction\s+levels?|based\s+on\s+internal\s+user\s+feedback|less\s+water\s+than\s+hand\s+washing|internal\s+user\s+feedback)\b", re.IGNORECASE),
     re.compile(r"(?:\d[\d,]*(?:\.\d+)?\s*(?:小时|分钟|秒|克|千克|毫升|升|倍|%|万|元|天|项|层|档))"),
-    re.compile(r"(?:全球第一|销量第一|榜首|第一品牌|认证|专利|检测|医用|抗菌|除菌|杀菌|消毒|保鲜|保温|保冷|烘干|吸力|水压|效率提升|自动停机|仅重|重)"),
+    re.compile(r"(?:全球第一|销量第一|榜首|第一品牌|认证|专利|检测|医用|抗菌|除菌|杀菌|消毒|保鲜|保温|保冷|烘干|吸力|水压|效率提升|自动停机)"),
 )
 _NUMERIC_CLAIM_CHECK_RE = re.compile(r"\d")
 
@@ -103,6 +109,64 @@ def is_usable_provider_image_url(url: str) -> bool:
         return ";base64," in cleaned
     parsed = urlparse(cleaned)
     return parsed.scheme == "https" and bool(parsed.netloc)
+
+
+def select_verified_hygiene_record(
+    brief: Mapping[str, Any] | None,
+    *,
+    selector_url: str | None = None,
+    claim_checker: ProductImageClaimChecker | None = None,
+) -> tuple[ProductImageHygieneRecord | None, bytes | None, str | None]:
+    """Select an attested, byte-verifiable hygiene record; selector_url only picks among recorded entries."""
+    src = brief or {}
+    selector = selector_url.strip() if isinstance(selector_url, str) and selector_url.strip() else None
+    saw_rejected = False
+    saw_unattested = False
+
+    hygiene_entries: list[Mapping[str, Any]] = []
+    for key in ("product_image_hygiene", "cleaned_product_images"):
+        raw_entries = src.get(key)
+        if isinstance(raw_entries, Mapping):
+            hygiene_entries.append(raw_entries)
+        elif isinstance(raw_entries, (list, tuple)):
+            for item in raw_entries:
+                if isinstance(item, Mapping):
+                    hygiene_entries.append(item)
+
+    for entry in hygiene_entries:
+        try:
+            record = ProductImageHygieneRecord.from_mapping(entry)
+        except ImageHygieneError as exc:
+            if exc.code == IMAGE_CONTAINS_UNCONFIRMED_CLAIM:
+                saw_rejected = True
+            else:
+                saw_unattested = True
+            continue
+        cleaned_url = (record.cleaned_image_url or "").strip()
+        if selector is not None and cleaned_url != selector:
+            continue
+        check = enforce_product_image_hygiene(record, checker=claim_checker)
+        if not check.passed:
+            if (
+                record.grade is AssetHygieneGrade.REJECT_INFOGRAPHIC
+                or check.error_code == IMAGE_CONTAINS_UNCONFIRMED_CLAIM
+            ):
+                saw_rejected = True
+            else:
+                saw_unattested = True
+            continue
+        decoded = decode_image_data_uri(cleaned_url)
+        if decoded is None:
+            saw_unattested = True
+            continue
+        if hashlib.sha256(decoded).hexdigest() != record.cleaned_sha256:
+            saw_unattested = True
+            continue
+        return record, decoded, None
+
+    if saw_rejected and not saw_unattested:
+        return None, None, IMAGE_CONTAINS_UNCONFIRMED_CLAIM
+    return None, None, IMAGE_CLAIM_ATTESTATION_REQUIRED
 
 
 def select_primary_product_image(

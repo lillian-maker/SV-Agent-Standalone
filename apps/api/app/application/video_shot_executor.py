@@ -54,7 +54,11 @@ from app.domain.video.fact_gate import (
     validate_voiceover_for_tts,
 )
 from app.domain.video.projects import FactBindingMode, VideoProject
-from app.domain.video.prompt_compiler import PromptCompileInput, compile_video_prompt
+from app.domain.video.prompt_compiler import (
+    PromptCompileInput,
+    compile_video_prompt,
+    resolve_model_prompt_max_length,
+)
 from app.domain.video.scenes import DEFAULT_TTS_MODEL, DEFAULT_TTS_PROVIDER, StepKey
 from app.domain.video.shots import (
     ShotsIncompleteError,
@@ -571,7 +575,10 @@ class VideoShotExecutor:
                     clip_storage_path = str(res["storage_path"])
                     clip_sha256 = str(res["sha256"])
                     clip_duration = float(res["duration_seconds"])
-                    provider_duration = int(res["provider_duration_seconds"])
+                    raw_provider_dur = res.get("provider_duration_seconds")
+                    provider_duration = (
+                        int(raw_provider_dur) if raw_provider_dur is not None else None
+                    )
                     settled_clip_credits = int(res.get("credits_settled") or 0)
                     total_settled += settled_clip_credits
                     clip_consistency_updates: dict[str, Any] = {}
@@ -1248,58 +1255,38 @@ class VideoShotExecutor:
         from app.domain.video.aspect_ratio import resolve_output_dimensions
         from app.domain.video.asset_hygiene import (
             IMAGE_CLAIM_ATTESTATION_REQUIRED,
-            IMAGE_CONTAINS_UNCONFIRMED_CLAIM,
-            decode_image_data_uri,
         )
+        from app.domain.video.subject_prompt import select_verified_hygiene_record
 
-        # Hygiene gate: block unattested or rejected packshot images before rendering.
-        endcard_source_url = (
+        # B1 & B2: T6 endcard image MUST come from an attested, byte-verifiable hygiene record.
+        # `endcard_image_url` is strictly a selector among brief hygiene entries, and local
+        # filesystem path copying is completely removed to eliminate path traversal / symlinks.
+        requested_endcard_url = (
             str(shot_meta.get("endcard_image_url")).strip()
             if isinstance(shot_meta.get("endcard_image_url"), str)
             and shot_meta.get("endcard_image_url", "").strip()
             else None
         )
-        if endcard_source_url is None and subject_spec is not None:
-            endcard_source_url = subject_spec.primary_image_url
-            if endcard_source_url is None and subject_spec.image_unavailable_reason in {
-                IMAGE_CONTAINS_UNCONFIRMED_CLAIM,
-                IMAGE_CLAIM_ATTESTATION_REQUIRED,
-            }:
-                raise StepBlocked(
-                    subject_spec.image_unavailable_reason,
-                    "T6 endcard product image failed hygiene attestation gate.",
-                )
-        if endcard_source_url is None:
-            from app.domain.video.subject_prompt import select_primary_product_image
-
-            endcard_source_url, hy_reason = select_primary_product_image((), project.brief)
-            if endcard_source_url is None:
-                err_code = (
-                    hy_reason
-                    if hy_reason in {IMAGE_CONTAINS_UNCONFIRMED_CLAIM, IMAGE_CLAIM_ATTESTATION_REQUIRED}
-                    else IMAGE_CLAIM_ATTESTATION_REQUIRED
-                )
-                raise StepBlocked(
-                    err_code,
-                    "T6 endcard requires a hygiene-cleaned and manually attested product image.",
-                )
+        hygiene_record, decoded_bytes, hygiene_err = select_verified_hygiene_record(
+            project.brief if isinstance(project.brief, dict) else None,
+            selector_url=requested_endcard_url,
+        )
+        if hygiene_record is None or decoded_bytes is None:
+            raise StepBlocked(
+                hygiene_err or IMAGE_CLAIM_ATTESTATION_REQUIRED,
+                "T6 endcard requires a hygiene-cleaned, manually attested product image with verifiable bytes.",
+            )
 
         source_path = shot_dir / "endcard_source.png"
         shot_dir.mkdir(parents=True, exist_ok=True)
-        decoded = decode_image_data_uri(endcard_source_url)
-        if decoded is not None:
-            source_path.write_bytes(decoded)
-        else:
-            candidate_local = Path(endcard_source_url)
-            if not candidate_local.is_absolute():
-                candidate_local = (self.output_root / endcard_source_url).resolve()
-            if candidate_local.is_file() and candidate_local.is_relative_to(self.output_root):
-                shutil.copyfile(candidate_local, source_path)
-            else:
-                raise StepBlocked(
-                    IMAGE_CLAIM_ATTESTATION_REQUIRED,
-                    "T6 endcard source must be an attested data URI or local output-root file.",
-                )
+        source_path.write_bytes(decoded_bytes)
+        written_sha = hashlib.sha256(source_path.read_bytes()).hexdigest()
+        if written_sha != hygiene_record.cleaned_sha256:
+            source_path.unlink(missing_ok=True)
+            raise StepBlocked(
+                IMAGE_CLAIM_ATTESTATION_REQUIRED,
+                "T6 endcard written bytes SHA-256 mismatch against attested cleaned_sha256.",
+            )
 
         tier = "high" if resolution in {"1080p", "2K", "4K"} else "standard"
         width, height = resolve_output_dimensions(None, aspect_ratio=aspect_ratio, quality_tier=tier)
@@ -1355,7 +1342,7 @@ class VideoShotExecutor:
             "storage_path": rel_path,
             "sha256": rendered.sha256,
             "duration_seconds": rendered.duration_seconds,
-            "provider_duration_seconds": 0,
+            "provider_duration_seconds": None,
             "credits_settled": 0,
             "reservation_id": None,
             "consistency_mode": "local_ffmpeg",
@@ -1378,7 +1365,7 @@ class VideoShotExecutor:
     ) -> dict[str, Any] | None:
         raw_routing_map = project.brief.get("shot_routing_metadata") if isinstance(project.brief, dict) else None
         raw_shot_meta = (
-            raw_routing_map.get(str(shot.position))
+            raw_routing_map.get(str(shot.id))
             if isinstance(raw_routing_map, dict)
             else None
         )
@@ -1463,6 +1450,7 @@ class VideoShotExecutor:
                 base_prompt=version.prompt_snapshot,
                 appearance_lock=appearance_lock,
                 product_name=subject_spec.product_name,
+                max_length=resolve_model_prompt_max_length(spec.model_id),
             )
         else:
             effective_prompt = version.prompt_snapshot

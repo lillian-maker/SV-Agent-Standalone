@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -41,6 +42,7 @@ from app.application.viral_replication import ViralReplicationService
 from app.application.viral_replication_executor import ViralReplicationExecutor
 from app.domain.billing.sell_price_card import DEFAULT_B8_SELL_PRICE_CARD_VERSION
 from app.domain.products.entities import FactStatus
+from app.domain.video.asset_hygiene import make_synthetic_png
 from app.domain.video.contracts import VideoTaskState, video_route
 from app.domain.video.projects import (
     FactBindingMode,
@@ -65,6 +67,11 @@ from app.settings import settings
 _MINIMAL_MP4 = b"\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00mp42isom" + b"\x00" * 128
 _PRODUCT_NAME = "星云便携双层钛杯"
 _PRODUCT_IMAGE = "https://cdn.example.test/products/nebula-titanium-cup.jpg"
+_CLEAN_PNG_BYTES = make_synthetic_png(32, 32, bg_rgb=(250, 248, 245))
+_CLEAN_PNG_SHA256 = hashlib.sha256(_CLEAN_PNG_BYTES).hexdigest()
+_CLEAN_PRODUCT_IMAGE_URI = (
+    "data:image/png;base64," + base64.b64encode(_CLEAN_PNG_BYTES).decode("ascii")
+)
 _CLAIMS = (
     "纯钛双层真空结构",
     "12小时长效保温保冷",
@@ -215,13 +222,14 @@ async def _seed_nebula_product(session: AsyncSession, *, tenant_id: UUID) -> tup
         return view.product_id, view.snapshot.id, confirmed_ids
 
 
-def _attested_hygiene(url: str) -> list[dict[str, str]]:
+def _attested_hygiene(url: str | None = None) -> list[dict[str, str]]:
+    del url
     return [
         {
             "original_sha256": "a" * 64,
-            "cleaned_sha256": "b" * 64,
+            "cleaned_sha256": _CLEAN_PNG_SHA256,
             "grade": "CLEAN_RAW",
-            "cleaned_image_url": url,
+            "cleaned_image_url": _CLEAN_PRODUCT_IMAGE_URI,
             "claim_free_attested_by": "test-reviewer",
             "claim_free_attested_at": "2027-01-02T12:00:00+00:00",
         }
@@ -391,8 +399,8 @@ async def test_b7_viral_replication_injects_product_identity_and_reference_image
     req = spy.requests[0]
     assert _PRODUCT_NAME in req.prompt, f"Product name missing from B7 prompt: {req.prompt!r}"
     assert any(c in req.prompt for c in _CLAIMS), f"No confirmed spec in B7 prompt: {req.prompt!r}"
-    assert req.reference_image_urls == [_PRODUCT_IMAGE], (
-        f"Expected primary product reference image, got {req.reference_image_urls!r}"
+    assert req.reference_image_urls == [_CLEAN_PRODUCT_IMAGE_URI], (
+        f"Expected attested primary product reference image, got {req.reference_image_urls!r}"
     )
 
 
@@ -477,7 +485,7 @@ async def test_multishot_appearance_lock_across_3_shots_m2_regen_and_m3b_regen(
         expected_lock = lock_prefixes[0]
         assert _PRODUCT_NAME in expected_lock
         for r in spy.requests:
-            assert r.reference_image_urls == [_PRODUCT_IMAGE]
+            assert r.reference_image_urls == [_CLEAN_PRODUCT_IMAGE_URI]
         persisted_vers = [
             await VideoShotRepository(db_session, tenant_id=tid).get_shot_version(vid)
             for vid in ver_ids
@@ -496,7 +504,7 @@ async def test_multishot_appearance_lock_across_3_shots_m2_regen_and_m3b_regen(
         await db_session.commit()
         await shot_exec.execute_shot_version(project.id, m2.version.id, tenant_id=tid)
         assert spy.requests[-1].prompt.startswith(expected_lock)
-        assert spy.requests[-1].reference_image_urls == [_PRODUCT_IMAGE]
+        assert spy.requests[-1].reference_image_urls == [_CLEAN_PRODUCT_IMAGE_URI]
 
         # Mark project completed to run M3b regenerate derivation
         cur = await p_repo.get(project.id)
@@ -539,7 +547,7 @@ async def test_multishot_appearance_lock_across_3_shots_m2_regen_and_m3b_regen(
             child_id, child_shots[0].current_version_id, tenant_id=tid
         )
         assert spy.requests[-1].prompt.startswith(expected_lock)
-        assert spy.requests[-1].reference_image_urls == [_PRODUCT_IMAGE]
+        assert spy.requests[-1].reference_image_urls == [_CLEAN_PRODUCT_IMAGE_URI]
 
 
 @pytest.mark.asyncio
@@ -595,7 +603,7 @@ async def test_b8_batch_variant_includes_product_name_and_reference_image(
         )
         assert len(spy.requests) == 1
         assert _PRODUCT_NAME in spy.requests[0].prompt
-        assert spy.requests[0].reference_image_urls == [_PRODUCT_IMAGE]
+        assert spy.requests[0].reference_image_urls == [_CLEAN_PRODUCT_IMAGE_URI]
 
 
 @pytest.mark.asyncio

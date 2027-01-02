@@ -456,3 +456,66 @@ async def test_three_model_payload_snapshots_match_official_tokenhub_docs() -> N
     assert p_body["image_references"] == [{"img_id": ref_url, "type": "subject"}]
     assert p_body["aspect_ratio"] == "9:16"
     assert hashlib.sha256(b"ok").hexdigest()
+
+
+@pytest.mark.parametrize(
+    ("model_id", "expected_limit"),
+    [
+        ("kling-video-v3", 2500),
+        ("kling-video-motion-control-v3.0", 2500),
+        ("pixverse-video-c1", 5000),
+        ("minimax-video-h3", 7000),
+        ("kling-video-v4", 11000),
+    ],
+)
+def test_b5_truncation_preserves_safety_constraints_and_respects_per_model_limits(
+    model_id: str,
+    expected_limit: int,
+) -> None:
+    """B5 red-light: overlong visual truncates first; safety negatives, modesty, framing & product name survive."""
+    from app.domain.video.prompt_compiler import BREAST_PUMP_MODESTY_CONSTRAINT
+
+    lock = "[Product: Momcozy M5 Smart | Visual: compact egg-shaped matte white wearable breast pump pair]"
+    framing = "Vertical 9:16 safe waist-up framing with generous margins."
+    long_8shot_visual = " | ".join(
+        f"Shot {i}: " + ("Warm sunlit kitchen countertop lifestyle detail with soft bokeh. " * 32)
+        for i in range(1, 9)
+    )
+    assert len(long_8shot_visual) > expected_limit + 2000
+
+    res = compile_video_prompt(
+        PromptCompileInput(
+            model_id=model_id,
+            execution_class=ShotExecutionClass.T3_WORN_CONCEALED_LIFESTYLE,
+            input_mode="text_only",
+            visual_description=long_8shot_visual,
+            action="walks calmly across sunlit living room",
+            camera="smooth lateral tracking shot",
+            appearance_lock=lock,
+            product_name="Momcozy M5 Smart",
+            framing_boundary=framing,
+            shared_scene_lighting="Bright sunlit modern American home, morning window light (5200K).",
+            sensitive_category="wearable_breast_pump",
+        )
+    )
+    assert len(res.prompt) <= expected_limit
+    assert "Momcozy M5 Smart" in res.prompt
+    assert BREAST_PUMP_MODESTY_CONSTRAINT in res.prompt
+    assert framing in res.prompt
+    for neg in BREAST_PUMP_SAFETY_NEGATIVES:
+        assert neg in res.prompt, f"Safety negative {neg!r} truncated for {model_id}!"
+
+
+def test_m1_sanitize_visual_preserves_double_seal_and_heavy_texture_while_stripping_numeric_weight() -> None:
+    """M1 red-light: narrow Chinese weight regex so '双重密封' and '厚重质感' stay intact."""
+    from app.domain.video.subject_prompt import is_pure_visual_descriptor
+
+    raw = "纯钛双重密封杯体，厚重质感，整杯仅重180克，外壳重 250g，净重1.2千克"
+    cleaned = sanitize_visual_appearance_text(raw)
+    assert "双重密封" in cleaned
+    assert "厚重质感" in cleaned
+    assert "180克" not in cleaned
+    assert "仅重" not in cleaned
+    assert "250g" not in cleaned
+    assert "1.2千克" not in cleaned
+    assert is_pure_visual_descriptor("双重密封厚重质感") is True

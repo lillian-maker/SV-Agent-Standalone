@@ -474,6 +474,7 @@ def test_w6_i2_t6_local_ffmpeg_endcard_zero_outbound_renders_valid_mp4(
         endcard_renderer=FfmpegEndcardRenderer(),
     )
     now = datetime.now(UTC)
+    shot_id = uuid4()
     project = VideoProject.create(
         scene=SceneKey.S1_PRODUCT_DIRECT,
         title="Momcozy T6 Real FFmpeg",
@@ -495,7 +496,7 @@ def test_w6_i2_t6_local_ffmpeg_endcard_zero_outbound_renders_valid_mp4(
                 }
             ],
             "shot_routing_metadata": {
-                "4": {
+                str(shot_id): {
                     "execution_class": ShotExecutionClass.T6_STATIC_ENDCARD_PACKSHOT.value,
                     "camera": "gentle 4% push-in",
                     "endcard_headline": "Momcozy KleanPal Pro",
@@ -507,7 +508,7 @@ def test_w6_i2_t6_local_ffmpeg_endcard_zero_outbound_renders_valid_mp4(
         fact_binding_mode=FactBindingMode.EXEMPT,
     )
     shot = VideoShot(
-        id=uuid4(),
+        id=shot_id,
         project_id=project.id,
         position=4,
         visual_prompt="Static endcard",

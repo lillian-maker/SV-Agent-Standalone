@@ -112,6 +112,39 @@ _CAMERA_TAG_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
 )
 
 
+# Official Tencent Cloud TokenHub per-model prompt length ceilings (verified 2027-01-02):
+# - Kling (1823/135742, 1300/83714):
+#   v4: pure EN <= 26000, pure non-EN <= 11000, mixed en/26000 + non_en/11000 <= 1 -> 11000
+#   v3: i2v <= 2500, t2v/omni <= 3072 (<= 2500 recommended) -> 2500
+#   motion-control-v3.0: <= 2500
+# - MiniMax (1823/135737, 1300/83715): text <= 7000
+# - PixVerse (1823/135325, 1300/83713): all 4 submit endpoints <= 5000
+CONSERVATIVE_DEFAULT_PROMPT_MAX_LENGTH = 2500
+MODEL_PROMPT_MAX_LENGTHS: dict[str, int] = {
+    "kling-video-v4": 11000,
+    "kling-video-v3": 2500,
+    "kling-video-motion-control-v3.0": 2500,
+    "minimax-video-h3": 7000,
+    "pixverse-video-c1": 5000,
+}
+
+
+def resolve_model_prompt_max_length(model_id: str) -> int:
+    """Return the official TokenHub prompt length limit for a model, defaulting conservatively."""
+    normalized = model_id.strip().lower()
+    if normalized in MODEL_PROMPT_MAX_LENGTHS:
+        return MODEL_PROMPT_MAX_LENGTHS[normalized]
+    if normalized.startswith("kling-video-v4"):
+        return 11000
+    if normalized.startswith("kling"):
+        return 2500
+    if normalized.startswith("minimax"):
+        return 7000
+    if normalized.startswith("pixverse"):
+        return 5000
+    return CONSERVATIVE_DEFAULT_PROMPT_MAX_LENGTH
+
+
 @dataclass(frozen=True, slots=True)
 class PromptCompileInput:
     model_id: str
@@ -129,7 +162,7 @@ class PromptCompileInput:
     extra_negatives: Sequence[str] = ()
     aspect_ratio: str = "9:16"
     reference_image_count: int = 0
-    max_length: int = 5000
+    max_length: int | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -199,8 +232,100 @@ def _normalize_sentence(text: str) -> str:
     return f"{cleaned}."
 
 
+def _trim_to_length(text: str, max_chars: int) -> str:
+    if max_chars <= 0:
+        return ""
+    cleaned = " ".join(text.strip().split())
+    if len(cleaned) <= max_chars:
+        return cleaned
+    if max_chars == 1:
+        return ""
+    # Reserve 1 char for sentence period when trimming body text cleanly.
+    cut = cleaned[: max_chars - 1].rstrip(" ,;:|/-")
+    if not cut:
+        return ""
+    return cut if cut[-1] in ".!?。！？" else f"{cut}."
+
+
+def _assemble_prompt_text(
+    *,
+    dialect: str,
+    lock_text: str,
+    kling_ref_clause: str,
+    framing_text: str,
+    visual_text: str,
+    action_text: str,
+    human_text: str,
+    minimax_tag: str,
+    scene_lighting_text: str,
+    camera_text: str,
+    avoid_clause: str,
+) -> str:
+    body_segments: list[str] = []
+    if dialect == "minimax-h3":
+        if visual_text:
+            body_segments.append(_normalize_sentence(visual_text))
+        if action_text:
+            body_segments.append(_normalize_sentence(action_text))
+        if human_text:
+            body_segments.append(_normalize_sentence(human_text))
+        if minimax_tag:
+            body_segments.append(minimax_tag)
+        if scene_lighting_text:
+            body_segments.append(_normalize_sentence(scene_lighting_text))
+        if camera_text:
+            body_segments.append(_normalize_sentence(f"Camera: {camera_text}"))
+        if framing_text:
+            body_segments.append(_normalize_sentence(framing_text))
+    elif dialect == "pixverse-c1":
+        # PixVerse C1 responds best when the primary physical motion leads the prompt body.
+        if action_text:
+            body_segments.append(_normalize_sentence(action_text))
+        if visual_text:
+            body_segments.append(_normalize_sentence(visual_text))
+        if human_text:
+            body_segments.append(_normalize_sentence(human_text))
+        if camera_text:
+            body_segments.append(_normalize_sentence(f"Camera: {camera_text}"))
+        if scene_lighting_text:
+            body_segments.append(_normalize_sentence(scene_lighting_text))
+        if framing_text:
+            body_segments.append(_normalize_sentence(framing_text))
+    else:
+        if kling_ref_clause:
+            body_segments.append(kling_ref_clause)
+        if framing_text:
+            body_segments.append(_normalize_sentence(framing_text))
+        if visual_text:
+            body_segments.append(_normalize_sentence(visual_text))
+        if action_text:
+            body_segments.append(_normalize_sentence(action_text))
+        if human_text:
+            body_segments.append(_normalize_sentence(human_text))
+        if scene_lighting_text:
+            body_segments.append(_normalize_sentence(scene_lighting_text))
+        if camera_text:
+            body_segments.append(_normalize_sentence(f"Camera: {camera_text}"))
+
+    if avoid_clause:
+        body_segments.append(avoid_clause)
+
+    body = " ".join(seg for seg in body_segments if seg).strip()
+    if lock_text and body:
+        return f"{lock_text} {body}"
+    return lock_text or body
+
+
 def compile_video_prompt(inp: PromptCompileInput) -> CompiledVideoPrompt:
-    """Compile a 7-element video generation prompt adapted to the target model dialect."""
+    """Compile a 7-element video prompt adapted to model dialect with safety-preserving truncation."""
+    model_cap = resolve_model_prompt_max_length(inp.model_id)
+    if inp.max_length is None:
+        effective_max = model_cap
+    else:
+        if inp.max_length <= 0:
+            raise ValueError(f"max_length must be positive, got {inp.max_length}.")
+        effective_max = min(inp.max_length, model_cap)
+
     lock = (inp.appearance_lock or "").strip()
     required_name = (inp.product_name or "").strip()
     if required_name and lock and required_name not in lock:
@@ -220,22 +345,20 @@ def compile_video_prompt(inp: PromptCompileInput) -> CompiledVideoPrompt:
     camera = inp.camera.strip() or "gentle natural stabilized motion"
     scene_lighting = inp.shared_scene_lighting.strip()
 
-    human_parts: list[str] = []
+    base_human_parts: list[str] = []
     if inp.human_and_wardrobe.strip():
-        human_parts.append(inp.human_and_wardrobe.strip())
+        base_human_parts.append(inp.human_and_wardrobe.strip())
     elif exec_class is not None:
-        human_parts.append(_DEFAULT_HUMAN_BY_CLASS[exec_class])
+        base_human_parts.append(_DEFAULT_HUMAN_BY_CLASS[exec_class])
+    base_human = " ".join(p for p in base_human_parts if p).strip()
 
     is_sensitive_pump = (inp.sensitive_category or "").strip().lower() == SENSITIVE_CATEGORY_BREAST_PUMP
-    if is_sensitive_pump:
-        human_parts.append(BREAST_PUMP_MODESTY_CONSTRAINT)
-    human_wardrobe = " ".join(p for p in human_parts if p).strip()
+    modesty_clause = BREAST_PUMP_MODESTY_CONSTRAINT if is_sensitive_pump else ""
 
-    negative_items: list[str] = list(DEFAULT_QUALITY_NEGATIVES)
-    if is_sensitive_pump:
-        negative_items.extend(BREAST_PUMP_SAFETY_NEGATIVES)
-    negative_items.extend(inp.extra_negatives)
-    negative_csv = _dedupe_csv(negative_items)
+    quality_negatives = list(DEFAULT_QUALITY_NEGATIVES)
+    safety_negatives = list(BREAST_PUMP_SAFETY_NEGATIVES) if is_sensitive_pump else []
+    extra_negatives = list(inp.extra_negatives)
+    negative_csv = _dedupe_csv([*quality_negatives, *safety_negatives, *extra_negatives])
 
     supports_neg_field = model_supports_negative_prompt_field(inp.model_id, inp.input_mode)
     dialect = _resolve_dialect_key(inp.model_id)
@@ -249,85 +372,208 @@ def compile_video_prompt(inp: PromptCompileInput) -> CompiledVideoPrompt:
         ),
     )
 
-    body_segments: list[str] = []
-    if dialect == "minimax-h3":
-        tag = _minimax_camera_bracket_tag(camera)
-        if visual:
-            body_segments.append(_normalize_sentence(visual))
-        if action:
-            body_segments.append(_normalize_sentence(action))
-        if human_wardrobe:
-            body_segments.append(_normalize_sentence(human_wardrobe))
-        body_segments.append(tag)
-        if scene_lighting:
-            body_segments.append(_normalize_sentence(scene_lighting))
-        body_segments.append(_normalize_sentence(f"Camera: {camera}"))
-        body_segments.append(_normalize_sentence(framing))
-    elif dialect == "pixverse-c1":
-        # PixVerse C1 responds best when the primary physical motion leads the prompt body.
-        if action:
-            body_segments.append(_normalize_sentence(action))
-        if visual:
-            body_segments.append(_normalize_sentence(visual))
-        if human_wardrobe:
-            body_segments.append(_normalize_sentence(human_wardrobe))
-        body_segments.append(_normalize_sentence(f"Camera: {camera}"))
-        if scene_lighting:
-            body_segments.append(_normalize_sentence(scene_lighting))
-        body_segments.append(_normalize_sentence(framing))
-    else:
-        # Kling V4 (and generic): only emit `@image_1` when using omni reference_images mode.
+    kling_ref_clause = (
+        "@image_1 defines the exact product silhouette, color, lid, and panel. Keep @image_1 consistent."
         if (
             dialect == "kling-video-v4"
             and inp.input_mode in {"reference_images", "first_frame_and_reference"}
             and inp.reference_image_count >= 1
-        ):
-            body_segments.append(
-                "@image_1 defines the exact product silhouette, color, lid, and panel. Keep @image_1 consistent."
-            )
-        body_segments.append(_normalize_sentence(framing))
-        if visual:
-            body_segments.append(_normalize_sentence(visual))
-        if action:
-            body_segments.append(_normalize_sentence(action))
-        if human_wardrobe:
-            body_segments.append(_normalize_sentence(human_wardrobe))
-        if scene_lighting:
-            body_segments.append(_normalize_sentence(scene_lighting))
-        body_segments.append(_normalize_sentence(f"Camera: {camera}"))
+        )
+        else ""
+    )
+    minimax_tag = _minimax_camera_bracket_tag(camera) if dialect == "minimax-h3" else ""
 
-    if not supports_neg_field and negative_csv:
-        body_segments.append(f"Avoid: {negative_csv}.")
+    def _build(
+        *,
+        l_txt: str = lock,
+        k_ref: str = kling_ref_clause,
+        f_txt: str = framing,
+        v_txt: str = visual,
+        a_txt: str = action,
+        bh_txt: str = base_human,
+        m_tag: str = minimax_tag,
+        s_txt: str = scene_lighting,
+        c_txt: str = camera,
+        neg_csv: str = negative_csv,
+    ) -> str:
+        h_txt = " ".join(p for p in (bh_txt, modesty_clause) if p).strip()
+        avoid = f"Avoid: {neg_csv}." if (not supports_neg_field and neg_csv) else ""
+        return _assemble_prompt_text(
+            dialect=dialect,
+            lock_text=l_txt,
+            kling_ref_clause=k_ref,
+            framing_text=f_txt,
+            visual_text=v_txt,
+            action_text=a_txt,
+            human_text=h_txt,
+            minimax_tag=m_tag,
+            scene_lighting_text=s_txt,
+            camera_text=c_txt,
+            avoid_clause=avoid,
+        )
 
-    body = " ".join(seg for seg in body_segments if seg).strip()
-    if lock:
-        available_for_body = inp.max_length - len(lock) - 1
-        if available_for_body <= 0:
-            final_prompt = lock[: inp.max_length].strip()
-        elif body:
-            final_prompt = f"{lock} {body[:available_for_body].rstrip()}".strip()
+    cur_lock = lock
+    cur_kref = kling_ref_clause
+    cur_framing = framing
+    cur_visual = visual
+    cur_action = action
+    cur_base_human = base_human
+    cur_mtag = minimax_tag
+    cur_scene = scene_lighting
+    cur_camera = camera
+    cur_neg_csv = negative_csv
+
+    final_prompt = _build()
+    if len(final_prompt) > effective_max:
+        # Priority truncation: shrink lowest-priority visual prose FIRST while NEVER dropping
+        # product identity, breast-pump modesty clause, or safety negatives.
+        without_visual = _build(v_txt="")
+        if len(without_visual) <= effective_max:
+            overhead = len(without_visual) + (1 if cur_visual else 0)
+            budget = max(0, effective_max - overhead)
+            cur_visual = _trim_to_length(cur_visual, budget)
+            final_prompt = _build(v_txt=cur_visual)
+            if len(final_prompt) > effective_max:
+                cur_visual = ""
+                final_prompt = _build(v_txt="")
         else:
-            final_prompt = lock[: inp.max_length].strip()
-    else:
-        final_prompt = body[: inp.max_length].strip()
+            cur_visual = ""
+            final_prompt = without_visual
+
+    if len(final_prompt) > effective_max and cur_scene:
+        without_scene = _build(v_txt=cur_visual, s_txt="")
+        if len(without_scene) <= effective_max:
+            budget = max(0, effective_max - len(without_scene) - 1)
+            cur_scene = _trim_to_length(cur_scene, budget)
+            final_prompt = _build(v_txt=cur_visual, s_txt=cur_scene)
+        else:
+            cur_scene = ""
+            final_prompt = without_scene
+
+    if len(final_prompt) > effective_max and cur_base_human:
+        cur_base_human = ""
+        final_prompt = _build(v_txt=cur_visual, s_txt=cur_scene, bh_txt="")
+
+    if len(final_prompt) > effective_max and cur_action:
+        without_action = _build(v_txt=cur_visual, s_txt=cur_scene, bh_txt=cur_base_human, a_txt="")
+        if len(without_action) <= effective_max:
+            budget = max(0, effective_max - len(without_action) - 1)
+            cur_action = _trim_to_length(cur_action, budget)
+            final_prompt = _build(
+                v_txt=cur_visual, s_txt=cur_scene, bh_txt=cur_base_human, a_txt=cur_action
+            )
+        else:
+            cur_action = ""
+            final_prompt = without_action
+
+    if len(final_prompt) > effective_max and cur_framing:
+        without_framing = _build(
+            v_txt=cur_visual,
+            s_txt=cur_scene,
+            bh_txt=cur_base_human,
+            a_txt=cur_action,
+            f_txt="",
+        )
+        if len(without_framing) <= effective_max:
+            budget = max(0, effective_max - len(without_framing) - 1)
+            cur_framing = _trim_to_length(cur_framing, budget)
+            final_prompt = _build(
+                v_txt=cur_visual,
+                s_txt=cur_scene,
+                bh_txt=cur_base_human,
+                a_txt=cur_action,
+                f_txt=cur_framing,
+            )
+        else:
+            cur_framing = ""
+            final_prompt = without_framing
+
+    if len(final_prompt) > effective_max and (cur_camera or cur_kref or cur_mtag):
+        cur_camera = ""
+        cur_kref = ""
+        cur_mtag = ""
+        final_prompt = _build(
+            v_txt=cur_visual,
+            s_txt=cur_scene,
+            bh_txt=cur_base_human,
+            a_txt=cur_action,
+            f_txt=cur_framing,
+            c_txt="",
+            k_ref="",
+            m_tag="",
+        )
+
+    if len(final_prompt) > effective_max and cur_lock:
+        # Preserve the bound product name in the appearance lock; strip extra visual lock prose only.
+        minimal_lock = f"[Product: {required_name}]" if required_name else ""
+        if minimal_lock != cur_lock:
+            cur_lock = minimal_lock
+            final_prompt = _build(
+                l_txt=cur_lock,
+                v_txt=cur_visual,
+                s_txt=cur_scene,
+                bh_txt=cur_base_human,
+                a_txt=cur_action,
+                f_txt=cur_framing,
+                c_txt=cur_camera,
+                k_ref=cur_kref,
+                m_tag=cur_mtag,
+            )
+
+    if len(final_prompt) > effective_max:
+        # Last resort: drop non-safety negatives, keeping ALL BREAST_PUMP_SAFETY_NEGATIVES intact.
+        for candidate_neg in (
+            _dedupe_csv([*quality_negatives, *safety_negatives]),
+            _dedupe_csv(safety_negatives),
+        ):
+            cur_neg_csv = candidate_neg
+            final_prompt = _build(
+                l_txt=cur_lock,
+                v_txt=cur_visual,
+                s_txt=cur_scene,
+                bh_txt=cur_base_human,
+                a_txt=cur_action,
+                f_txt=cur_framing,
+                c_txt=cur_camera,
+                k_ref=cur_kref,
+                m_tag=cur_mtag,
+                neg_csv=cur_neg_csv,
+            )
+            if len(final_prompt) <= effective_max:
+                break
+
+    if len(final_prompt) > effective_max:
+        raise ValueError(
+            f"max_length={effective_max} is too small to preserve mandatory product identity "
+            "and safety constraints."
+        )
 
     if required_name and required_name not in final_prompt:
         raise BoundProductIdentityMissingError(
             f"Compiled video prompt is missing bound product name: {required_name!r}."
         )
+    if is_sensitive_pump:
+        if BREAST_PUMP_MODESTY_CONSTRAINT not in final_prompt:
+            raise ValueError("Sensitive-category modesty constraint was unexpectedly dropped.")
+        if not supports_neg_field:
+            for neg in BREAST_PUMP_SAFETY_NEGATIVES:
+                if neg not in final_prompt:
+                    raise ValueError(
+                        f"Sensitive-category safety negative {neg!r} was unexpectedly dropped."
+                    )
 
     elements = {
-        "appearance_lock": lock,
-        "framing_boundary": framing,
-        "primary_action": action,
-        "human_and_wardrobe": human_wardrobe,
-        "shared_scene_lighting": scene_lighting,
-        "one_move_camera": camera,
-        "quality_and_safety_negative": negative_csv,
+        "appearance_lock": cur_lock,
+        "framing_boundary": cur_framing,
+        "primary_action": cur_action,
+        "human_and_wardrobe": " ".join(p for p in (cur_base_human, modesty_clause) if p).strip(),
+        "shared_scene_lighting": cur_scene,
+        "one_move_camera": cur_camera,
+        "quality_and_safety_negative": cur_neg_csv,
     }
     return CompiledVideoPrompt(
         prompt=final_prompt,
-        negative_prompt=negative_csv,
+        negative_prompt=cur_neg_csv,
         supports_negative_prompt_field=supports_neg_field,
         model_dialect=dialect,
         execution_class=exec_class,

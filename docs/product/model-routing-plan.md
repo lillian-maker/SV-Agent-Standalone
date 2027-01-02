@@ -159,15 +159,17 @@ VOD AIGC 通过 `CreateAigcImageTask` 创建异步任务，`DescribeTaskDetail` 
 W6-I2 混合镜头路由、商品图净化门禁、提示词方言与 `negative_prompt` 官方文档核验（2027-01-02）：
 
 - 镜头执行分类 `ShotExecutionClass`（`apps/api/app/domain/video/consistency.py`）：
+  - 路由元数据按 `str(shot.id)` 存储在 `brief["shot_routing_metadata"]`（`reorder`/`archive`/`create`/`update` 不会串位；`expand_shots_from_step_output` 全量替换旧键）；
   - `T1_PRODUCT_HERO_I2V` → `first_frame`（净化并人工签认的商品主图作首帧）；
   - `T2_HAND_INTERACTION_MID` → `reference_images`（无脸手部单动作；缺参考图支持时安全降级）；
   - `T3_WORN_CONCEALED_LIFESTYLE` / `T4_PAIN_POINT_BROLL` / `T5_EMOTIONAL_PAYOFF` → `text_only`；
-  - `T6_STATIC_ENDCARD_PACKSHOT` → `local_ffmpeg`（由 `apps/api/app/adapters/media/ffmpeg_endcard.py` 本地渲染轻推 + 叠字定版卡，零视频模型调用、零出站）。
-- 商品图净化门禁（`apps/api/app/domain/video/asset_hygiene.py`）：三档分级（`CLEAN_RAW` / `CLEANABLE_HERO` / `REJECT_INFOGRAPHIC`），纯标准库确定性掩膜/裁剪/扩 9:16（不改商品本体像素、零 OCR 依赖），默认 `ManualAttestationClaimChecker` 校验 `claim_free_attested_by`、`claim_free_attested_at` 与 `cleaned_sha256`；`select_primary_product_image` 不再直接透传未签认官网首图。
-- 三家视频接口 `negative_prompt` 与提示词方言核验（`apps/api/app/domain/video/prompt_compiler.py`、`tokenhub_video.py`）：
-  - **Kling**（[国内站](https://cloud.tencent.com/document/product/1823/135742) / [国际站](https://www.tencentcloud.com/document/product/1300/83714)）：提交接口未声明独立 `negative_prompt` 字段，官方明确 `prompt` 可同时承载正向与负向描述；`/wand/kling/omni-video`（`kling-video-v4` 带 `refer_image`）支持 `@image_1` 引用语法（仅该模式注入）。
-  - **MiniMax**（[国内站](https://cloud.tencent.com/document/product/1823/135737) / [国际站](https://www.tencentcloud.com/document/product/1300/83715)）：`/wand/minimax-video-v2/generation` 未声明 `negative_prompt` 字段且提示避免传未声明字段；支持海螺方括号运镜标签（如 `[Push in]`、`[Pan right]`、`[Static shot]`）。
-  - **PixVerse**（[国内站](https://cloud.tencent.com/document/product/1823/135325) / [国际站](https://www.tencentcloud.com/document/product/1300/83713)）：4 个提交端点入参表均未声明 `negative_prompt`（仅轮询响应 `Resp.negative_prompt` 存在该字段）；采用动作优先提示词写法。
+  - `T6_STATIC_ENDCARD_PACKSHOT` → `local_ffmpeg`（由 `apps/api/app/adapters/media/ffmpeg_endcard.py` 本地渲染轻推 + 叠字定版卡，零视频模型调用、零出站；仅接受通过 `ProductImageHygieneRecord` 净化签认且具备可校验字节的记录，写盘后二次校验 `cleaned_sha256`，已移除本地路径拷贝分支）。
+- 商品图净化门禁（`apps/api/app/domain/video/asset_hygiene.py`）：三档分级（`CLEAN_RAW` / `CLEANABLE_HERO` / `REJECT_INFOGRAPHIC`），纯标准库确定性掩膜/裁剪/扩 9:16（不改商品本体像素、零 OCR 依赖），默认 `ManualAttestationClaimChecker` 严格 fail-closed 校验 `claim_free_attested_by`、`claim_free_attested_at`、可校验字节及 `cleaned_sha256`（仅 `https` URL 无字节时以 `IMAGE_CLAIM_ATTESTATION_REQUIRED` / `unverifiable bytes` 拦截）；`select_primary_product_image` 不再直接透传未签认官网首图。
+- 三家视频接口 `negative_prompt`、提示词上限与方言核验（`apps/api/app/domain/video/prompt_compiler.py`、`tokenhub_video.py`）：
+  - **Kling**（[国内站](https://cloud.tencent.com/document/product/1823/135742) / [国际站](https://www.tencentcloud.com/document/product/1300/83714)）：提交接口未声明独立 `negative_prompt` 字段，官方明确 `prompt` 可同时承载正向与负向描述；`/wand/kling/omni-video`（`kling-video-v4` 带 `refer_image`）支持 `@image_1` 引用语法（仅该模式注入）；上限 `kling-video-v4` = 11000（纯英 26000 / 非英 11000 / 混合加权 ≤ 1）、`kling-video-v3` = 2500（t2v/omni 推荐 ≤ 2500，i2v ≤ 2500）、`kling-video-motion-control-v3.0` = 2500。
+  - **MiniMax**（[国内站](https://cloud.tencent.com/document/product/1823/135737) / [国际站](https://www.tencentcloud.com/document/product/1300/83715)）：`/wand/minimax-video-v2/generation` 未声明 `negative_prompt` 字段且提示避免传未声明字段；支持海螺方括号运镜标签（如 `[Push in]`、`[Pan right]`、`[Static shot]`）；上限 `minimax-video-h3` = 7000。
+  - **PixVerse**（[国内站](https://cloud.tencent.com/document/product/1823/135325) / [国际站](https://www.tencentcloud.com/document/product/1300/83713)）：4 个提交端点入参表均未声明 `negative_prompt`（仅轮询响应 `Resp.negative_prompt` 存在该字段）；采用动作优先提示词写法；上限 `pixverse-video-c1` = 5000。
+  - 截断优先级：优先裁剪 `visual` 正文，其次 `scene_lighting`、`human_and_wardrobe`（不含敏感约束）、`action`、`framing`、`camera`；商品身份名、吸奶器全遮挡约束与 `BREAST_PUMP_SAFETY_NEGATIVES` 安全负向词永不截断。
   - 因此当前 `TOKENHUB_NEGATIVE_PROMPT_SUPPORTED_ENDPOINTS` 为空集，所有负向质量与敏感品类（如 `wearable_breast_pump` 全遮挡及安全负向词）约束统一折叠进正向提示词（`Avoid: ...`）。
 
 S1-S6 Fast 模式真实 executor 已跑通：

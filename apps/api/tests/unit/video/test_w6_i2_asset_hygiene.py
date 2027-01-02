@@ -328,3 +328,35 @@ def test_select_primary_product_image_keeps_inaccessible_reason_when_only_local_
     assert url is None
     assert reason == "product_image_url_not_provider_accessible"
     assert not Path("/nonexistent").exists()
+
+
+def test_b3_https_hygiene_record_fails_closed_with_unverifiable_bytes() -> None:
+    """B3 red-light: attested https record without verifiable bytes MUST fail closed."""
+    clean_png = _raw_test_png(32, 32, bg_rgb=(240, 240, 240))
+    clean_sha = hashlib.sha256(clean_png).hexdigest()
+    rec = ProductImageHygieneRecord(
+        original_sha256="a" * 64,
+        cleaned_sha256=clean_sha,
+        grade=AssetHygieneGrade.CLEAN_RAW,
+        cleaned_image_url="https://cdn.example.test/cleaned.png",
+        claim_free_attested_by="qa-reviewer",
+        claim_free_attested_at="2027-01-02T12:00:00+00:00",
+    )
+
+    checker = ManualAttestationClaimChecker()
+    no_bytes = checker.verify(rec, image_bytes=None)
+    assert no_bytes.passed is False
+    assert no_bytes.error_code == IMAGE_CLAIM_ATTESTATION_REQUIRED
+    assert "unverifiable bytes" in (no_bytes.reason or "").lower()
+
+    selected, reason = select_primary_product_image(
+        (),
+        {"product_image_hygiene": [rec.to_dict()]},
+    )
+    assert selected is None
+    assert reason == IMAGE_CLAIM_ATTESTATION_REQUIRED
+
+    # Passing verified raw bytes directly still succeeds when SHA-256 matches.
+    with_bytes = checker.verify(rec, image_bytes=clean_png)
+    assert with_bytes.passed is True
+    assert with_bytes.error_code is None

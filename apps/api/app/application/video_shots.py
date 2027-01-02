@@ -672,10 +672,11 @@ class VideoShotService:
         for idx, item in enumerate(raw_shots, start=1):
             if not isinstance(item, dict):
                 continue
+            shot_id = uuid4()
             visual = compose_shot_visual_prompt(item, index=idx)
             shot_meta = extract_shot_routing_entry(item)
             if shot_meta:
-                routing_metadata[str(idx)] = shot_meta
+                routing_metadata[str(shot_id)] = shot_meta
             voiceover = str(item.get("voiceover") or item.get("voiceover_text") or "").strip()
             caption = str(
                 item.get("caption")
@@ -726,7 +727,7 @@ class VideoShotService:
             )
             parsed_shots.append(
                 VideoShot(
-                    id=uuid4(),
+                    id=shot_id,
                     project_id=project.id,
                     position=idx,
                     source_storyboard_shot_index=int(item.get("index", idx)),
@@ -791,13 +792,15 @@ class VideoShotService:
                             f"Storyboard shot {shot_item.position} voiceover failed fact gate: {detail}"
                         )
         if routing_metadata:
-            existing_meta = project.brief.get(SHOT_ROUTING_METADATA_KEY)
-            merged_meta = dict(existing_meta) if isinstance(existing_meta, Mapping) else {}
-            merged_meta.update(routing_metadata)
             project = replace(
                 project,
-                brief={**project.brief, SHOT_ROUTING_METADATA_KEY: merged_meta},
+                brief={**project.brief, SHOT_ROUTING_METADATA_KEY: routing_metadata},
             )
+        elif SHOT_ROUTING_METADATA_KEY in project.brief:
+            cleaned_brief = {
+                k: v for k, v in project.brief.items() if k != SHOT_ROUTING_METADATA_KEY
+            }
+            project = replace(project, brief=cleaned_brief)
         await self._projects.add(project)
         await self._shots.add_shots(parsed_shots)
         studio_status = derive_studio_project_status(project, parsed_shots)
@@ -880,12 +883,13 @@ class VideoShotService:
             shot_fact_ids = tuple(UUID(str(fid)) for fid in (raw_fact_ids or ()))
             if shot_fact_ids and project.fact_binding_mode is FactBindingMode.BOUND:
                 await self._verify_shot_fact_ids(project, shot_fact_ids)
+            shot_id = uuid4()
             shot_meta = extract_shot_routing_entry(item)
             if shot_meta:
-                routing_metadata[str(idx)] = shot_meta
+                routing_metadata[str(shot_id)] = shot_meta
             created.append(
                 VideoShot(
-                    id=uuid4(),
+                    id=shot_id,
                     project_id=project_id,
                     position=idx,
                     source_storyboard_shot_index=int(item.get("index", idx)),
@@ -914,12 +918,16 @@ class VideoShotService:
                 target_duration_seconds=target_duration_seconds,
             )
         if routing_metadata:
-            existing_meta = project.brief.get(SHOT_ROUTING_METADATA_KEY)
-            merged_meta = dict(existing_meta) if isinstance(existing_meta, Mapping) else {}
-            merged_meta.update(routing_metadata)
             await self._projects.update_brief_fields(
                 project_id,
-                {SHOT_ROUTING_METADATA_KEY: merged_meta},
+                {SHOT_ROUTING_METADATA_KEY: routing_metadata},
+                updated_at=now,
+            )
+        elif SHOT_ROUTING_METADATA_KEY in project.brief:
+            await self._projects.update_brief_fields(
+                project_id,
+                {},
+                remove_keys=(SHOT_ROUTING_METADATA_KEY,),
                 updated_at=now,
             )
         await self._shots.add_shots(created)
@@ -1005,6 +1013,22 @@ class VideoShotService:
             lip_sync_enabled=data.lip_sync_enabled,
         )
         await self._shots.add_shot(shot)
+        shot_meta = extract_shot_routing_entry(
+            {
+                "camera": data.camera,
+                "action": data.action,
+                "execution_class": data.execution_class,
+            }
+        )
+        if shot_meta:
+            existing_meta = project.brief.get(SHOT_ROUTING_METADATA_KEY)
+            merged_meta = dict(existing_meta) if isinstance(existing_meta, Mapping) else {}
+            merged_meta[str(shot.id)] = shot_meta
+            await self._projects.update_brief_fields(
+                project_id,
+                {SHOT_ROUTING_METADATA_KEY: merged_meta},
+                updated_at=now,
+            )
         await self._maybe_upgrade_project_sell_card_for_b9_shot(project, shot)
         await self._projects.update_stale_flags(
             project_id, assembly_stale=True, review_stale=True, updated_at=now
@@ -1151,12 +1175,54 @@ class VideoShotService:
                     "lip_sync_enabled": eff_lip_sync,
                 }
             )
+        routing_touched = any(
+            v is not None for v in (data.camera, data.action, data.execution_class)
+        )
         mark_stale = shot.current_version_id is not None or data.duration_seconds is not None
         if mark_stale:
             values["invalidated_downstream"] = True
         now = datetime.now(UTC)
         updated = await self._shots.update_shot(project_id, shot_id, values=values, updated_at=now)
         assert updated is not None
+        if routing_touched:
+            existing_meta = project.brief.get(SHOT_ROUTING_METADATA_KEY)
+            merged_meta = dict(existing_meta) if isinstance(existing_meta, Mapping) else {}
+            raw_entry = merged_meta.get(str(shot_id))
+            entry = dict(raw_entry) if isinstance(raw_entry, Mapping) else {}
+            for key, raw_val in (
+                ("camera", data.camera),
+                ("action", data.action),
+                ("execution_class", data.execution_class),
+            ):
+                if raw_val is None:
+                    continue
+                cleaned_val = raw_val.strip()
+                if cleaned_val:
+                    entry[key] = cleaned_val
+                else:
+                    entry.pop(key, None)
+            if entry:
+                merged_meta[str(shot_id)] = entry
+                await self._projects.update_brief_fields(
+                    project_id,
+                    {SHOT_ROUTING_METADATA_KEY: merged_meta},
+                    updated_at=now,
+                )
+            else:
+                merged_meta.pop(str(shot_id), None)
+                if merged_meta:
+                    await self._projects.update_brief_fields(
+                        project_id,
+                        {SHOT_ROUTING_METADATA_KEY: merged_meta},
+                        updated_at=now,
+                    )
+                elif SHOT_ROUTING_METADATA_KEY in project.brief:
+                    await self._projects.update_brief_fields(
+                        project_id,
+                        {},
+                        remove_keys=(SHOT_ROUTING_METADATA_KEY,),
+                        updated_at=now,
+                    )
         if b9_touched:
             await self._maybe_upgrade_project_sell_card_for_b9_shot(project, updated)
         if mark_stale:
@@ -1231,6 +1297,22 @@ class VideoShotService:
             else:
                 await self._projects.update_brief_fields(
                     project_id, {}, remove_keys=(GENERATE_ALL_QUEUE_KEY,), updated_at=now
+                )
+        existing_meta = project.brief.get(SHOT_ROUTING_METADATA_KEY)
+        if isinstance(existing_meta, Mapping) and str(shot_id) in existing_meta:
+            merged_meta = {k: v for k, v in existing_meta.items() if k != str(shot_id)}
+            if merged_meta:
+                await self._projects.update_brief_fields(
+                    project_id,
+                    {SHOT_ROUTING_METADATA_KEY: merged_meta},
+                    updated_at=now,
+                )
+            else:
+                await self._projects.update_brief_fields(
+                    project_id,
+                    {},
+                    remove_keys=(SHOT_ROUTING_METADATA_KEY,),
+                    updated_at=now,
                 )
         remaining = await self._shots.archive_shot(project_id, shot_id, archived_at=now)
         await self._projects.update_stale_flags(

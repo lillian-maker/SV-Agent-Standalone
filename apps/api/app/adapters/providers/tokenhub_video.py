@@ -44,18 +44,29 @@ TOKENHUB_VIDEO_ENDPOINT_DOCS: dict[str, dict[str, Any]] = {
         "cn_doc": "https://cloud.tencent.com/document/product/1823/135742",
         "intl_doc": "https://www.tencentcloud.com/document/product/1300/83714",
         "supports_negative_prompt": False,
+        "prompt_max_chars": {
+            "kling-video-v4": 11000,  # EN<=26000, non-EN<=11000, mixed ratio<=1
+            "kling-video-v3": 2500,  # i2v<=2500, t2v/omni<=3072 (<=2500 recommended)
+            "kling-video-motion-control-v3.0": 2500,
+        },
         "notes": "Prompt accepts both positive and negative descriptions; omni-video supports @image_1.",
     },
     "minimax": {
         "cn_doc": "https://cloud.tencent.com/document/product/1823/135737",
         "intl_doc": "https://www.tencentcloud.com/document/product/1300/83715",
         "supports_negative_prompt": False,
+        "prompt_max_chars": {
+            "minimax-video-h3": 7000,
+        },
         "notes": "Unified content array; undeclared fields discouraged; supports bracketed camera tags.",
     },
     "pixverse": {
         "cn_doc": "https://cloud.tencent.com/document/product/1823/135325",
         "intl_doc": "https://www.tencentcloud.com/document/product/1300/83713",
         "supports_negative_prompt": False,
+        "prompt_max_chars": {
+            "pixverse-video-c1": 5000,
+        },
         "notes": "Resp.negative_prompt appears on task query output only, not on submit input tables.",
     },
 }
